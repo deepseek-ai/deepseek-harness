@@ -1,9 +1,10 @@
 /**
- * The two chat-history export requests of the Harness API. Each is authenticated through `ctx.deepseekAuth` with
- * the account sign-in, and the requests of one import all belong to the sign-in that authenticated the first.
+ * The two chat-history export requests of the Harness API. The account service authorizes each one, and the
+ * requests of one import all belong to the sign-in that authorized the first.
  */
-import { parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
-import type { DeepSeekAuth, DeepSeekAuthClient, DeepSeekAuthRequest } from '@deepseek-ai/dsh-deepseek-auth'
+import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
+import { HARNESS_BIZ_API_DOMAIN, parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
+import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
 import { z } from 'zod'
 import { ExportSourceError } from './archive.ts'
 
@@ -63,7 +64,7 @@ export interface AccountExportSource {
    * @param client - identity of the requesting UI, sent with each request.
    * @returns the requests.
    */
-  open(client: DeepSeekAuthClient): AccountExportAccess
+  open(client: AccountClientMetadata): AccountExportAccess
 }
 
 /** Business codes of `GET /api/v0/chat_history/export`. */
@@ -122,46 +123,28 @@ function exportTask({ bizCode, bizData }: Answer, loopbackHttp: boolean): ChatHi
   return { status: 'finished', downloadUrl: parsed.data.history_download_url, exportedAt: parsed.data.exported_at * 1000 }
 }
 
-/** The authorization request of one export endpoint. */
-function exportRequest(path: string, client?: DeepSeekAuthClient): DeepSeekAuthRequest {
-  return {
-    consumer: 'deepseek-chat-import', accepts: ['account'], destination: { deployment: 'harness', path },
-    ...client === undefined ? {} : { client },
-  }
-}
-
-/**
- * Whether the composition can send the export requests: a registered source serves the account sign-in on the
- * Harness API. Reads no credential, so it does not tell whether an account is signed in.
- * @param auth - the authentication service.
- * @returns whether an account import can be offered.
- */
-export function accountExportServed(auth: Pick<DeepSeekAuth, 'candidates'>): boolean {
-  return auth.candidates(exportRequest(EXPORT_PATH)).length > 0
-}
-
 /**
  * The export requests sent to the Harness API with the account sign-in. A request that fails, or whose answer is
  * outside the API's documented answers, rejects; a sign-in the server refuses is invalidated and answers null.
- * @param auth - the authentication service.
+ * @param account - the account service, which authorizes each request.
  * @param requestTimeoutMs - deadline of each request, in milliseconds.
  * @returns the source an account import opens.
  */
-export function harnessExportSource(auth: Pick<DeepSeekAuth, 'authorize'>, requestTimeoutMs: number): AccountExportSource {
+export function harnessExportSource(account: Pick<DeepSeekAccount, 'authorize'>, requestTimeoutMs: number): AccountExportSource {
   return {
     open: (client) => {
-      /** The withdrawal signal of the sign-in that authenticated the first request of this access. */
+      /** The withdrawal signal of the sign-in that authorized the first request of this access. */
       let pinned: AbortSignal | undefined
       // Read through a function: the signal aborts during the awaits below, which a narrowed property read would miss.
       const withdrawn = (): boolean => pinned?.aborted === true
       const ask = async <T>(path: string, signal: AbortSignal, read: (answer: Answer, loopbackHttp: boolean) => T): Promise<T | null> => {
         if (withdrawn()) return null
-        const authorization = await auth.authorize(exportRequest(path, client), signal)
+        const authorization = await account.authorize(HARNESS_BIZ_API_DOMAIN, path, client)
         if (authorization === undefined) return null
         // A later request authorized after the sign-in changed carries another account's token, so it is not sent.
         pinned ??= authorization.revoked
         if (withdrawn()) return null
-        const deadline = AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs), ...pinned === undefined ? [] : [pinned]])
+        const deadline = AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs), pinned])
         try {
           const response = await fetch(authorization.endpoint, {
             method: 'GET', redirect: 'error', headers: authorization.headers, signal: deadline,
@@ -170,7 +153,7 @@ export function harnessExportSource(auth: Pick<DeepSeekAuth, 'authorize'>, reque
           // An answer that arrives after the sign-in changed belongs to the previous account.
           if (withdrawn()) return null
           if (answer.rejected) {
-            await authorization.reject?.()
+            await authorization.reject()
             return null
           }
           return read(answer, new URL(authorization.endpoint).protocol === 'http:')

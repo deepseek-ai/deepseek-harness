@@ -1347,7 +1347,7 @@ export interface Config extends CuaConfig {
 export interface Config {
   /** Platform origin serving auth-api and browser pages. */
   platformOrigin?: string
-  /** Harness API origin: the `harness` deployment the account source serves. */
+  /** Harness API origin: the `harness` domain that `authorize()` serves. */
   harnessOrigin?: string
   /** Native desktop identity for account and embedded Platform requests; null identifies the client as web. */
   desktopPlatform?: 'darwin' | 'win32' | 'linux' | null
@@ -1384,7 +1384,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-deepseek-account-notifications`
 
-- `inject`: `deepseekAuth`
+- `inject`: `deepseekAccount`
 - `source`: [`packages/account/deepseek-account-notifications/src/index.ts`](../packages/account/deepseek-account-notifications/src/index.ts)
 
 ```ts config-catalog

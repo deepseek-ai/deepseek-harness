@@ -1,7 +1,8 @@
-/** A loopback Harness API answering the two chat-history export routes, and the account source that serves it. */
+/** A loopback Harness API answering the two chat-history export routes, and the account service that authorizes its requests. */
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { DeepSeekAuthRelease, DeepSeekAuthSource } from '@deepseek-ai/dsh-deepseek-auth'
+import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
+import type { AccountBizApiDomain, AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
 
 /** One scripted answer; `code` other than zero answers without business data. */
 export interface HarnessAnswer {
@@ -23,11 +24,11 @@ export interface HarnessRequest {
 
 /** The stand-in account sign-in: one token at a time, withdrawn when it is removed or replaced. */
 export interface HarnessAccount {
-  /** The account source to register with `ctx.deepseekAuth`; it serves `origin` as the `harness` deployment. */
-  readonly source: DeepSeekAuthSource
-  /** Every release the source was asked for, in order. */
-  readonly released: DeepSeekAuthRelease[]
-  /** Tokens whose rejection the source was told of, in order. */
+  /** The account service stand-in; it authorizes requests to `origin`. */
+  readonly service: Pick<DeepSeekAccount, 'authorize'>
+  /** Every authorization the stand-in was asked for, in order. */
+  readonly asked: Array<{ domain: AccountBizApiDomain; path: string; client: AccountClientMetadata }>
+  /** Tokens whose rejection the stand-in was told of, in order. */
   readonly rejected: string[]
   /** Store a sign-in, replacing the current one. */
   signIn(token?: string): void
@@ -36,16 +37,16 @@ export interface HarnessAccount {
 }
 
 /**
- * An account source as the account service registers it for the Harness API: the token header, the language of the
+ * An account service authorizing Harness API requests as the real one does: the token header, the language of the
  * requesting UI, a signal that aborts when the sign-in is removed or replaced, and a rejection that removes the
  * sign-in while it still is the rejected one.
- * @param origin - origin of the `harness` deployment.
- * @returns the source and the controls of its sign-in.
+ * @param origin - origin of the Harness API.
+ * @returns the stand-in and the controls of its sign-in.
  */
 export function harnessAccount(origin: string): HarnessAccount {
   let token: string | undefined
   let lifetime = new AbortController()
-  const released: DeepSeekAuthRelease[] = []
+  const asked: HarnessAccount['asked'] = []
   const rejected: string[] = []
   const replace = (next: string | undefined): void => {
     lifetime.abort()
@@ -53,18 +54,17 @@ export function harnessAccount(origin: string): HarnessAccount {
     token = next
   }
   return {
-    released, rejected,
+    asked, rejected,
     signIn: (next = 'test-account-token') => { replace(next) },
     signOut: () => { replace(undefined) },
-    source: {
-      kind: 'account',
-      deployments: { harness: origin },
-      resolve: async (release) => {
-        released.push(release)
+    service: {
+      authorize: async (domain, path, client) => {
+        asked.push({ domain, path, client })
         const current = token
         if (current === undefined) return undefined
         return {
-          headers: { 'x-dsh-auth-token': current, 'x-client-locale': release.client?.locale ?? '' },
+          endpoint: `${origin}${path}`,
+          headers: { 'x-dsh-auth-token': current, 'x-client-locale': client.locale },
           revoked: lifetime.signal,
           reject: async () => {
             rejected.push(current)
@@ -84,7 +84,7 @@ export interface HarnessAnswers {
 
 /**
  * Listen on a loopback port as the Harness API. A path other than the two export routes answers HTTP 404.
- * @returns the origin, the requests received, the answers the spec sets, the account source, and the closer the
+ * @returns the origin, the requests received, the answers the spec sets, the account stand-in, and the closer the
  *   spec must run on teardown.
  */
 export async function harnessApi(): Promise<{

@@ -1,7 +1,8 @@
-/** The notification service's Remote binding, request deadline, and unloading, over a stand-in account source. */
+/** The notification service's Remote binding, request deadline, and unloading, over a stand-in account service. */
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import DeepSeekAuth, { type DeepSeekAuthorization } from '@deepseek-ai/dsh-deepseek-auth'
+import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
+import { HARNESS_BIZ_API_DOMAIN } from '@deepseek-ai/dsh-deepseek-account/api-response'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 import DeepSeekAccountNotifications, { type AccountNotificationId } from '../src/index.ts'
 
@@ -14,19 +15,19 @@ afterEach(async () => {
 const client = { version: '1.2.3', locale: 'en-US', timezoneOffsetSeconds: 0 }
 const ID = 'notice' as AccountNotificationId
 
-/** Mount the service beside an account source that always releases one sign-in for the Harness deployment. */
-async function fixture(requestTimeoutMs = 5_000) {
+/** Mount the service beside an account service that authorizes every Harness request with one sign-in, or with none. */
+async function fixture(options: { requestTimeoutMs?: number; signedIn?: boolean } = {}) {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(DeepSeekAuth)
   const rejected = vi.fn(async () => {})
-  ctx.effect(() => ctx.deepseekAuth.registerSource({
-    kind: 'account', deployments: { harness: 'https://harness.example.test' },
-    resolve: async () => ({ headers: { 'x-dsh-auth-token': 'test-account-token' }, revoked: new AbortController().signal, reject: rejected }),
-  }), 'test: account source')
-  const service = ctx.plugin(DeepSeekAccountNotifications, { requestTimeoutMs })
+  const authorize = vi.fn<DeepSeekAccount['authorize']>(async (_domain, path) => options.signedIn === false ? undefined : {
+    endpoint: `https://harness.example.test${path}`, headers: { 'x-dsh-auth-token': 'test-account-token' },
+    revoked: new AbortController().signal, reject: rejected,
+  })
+  ctx.provide('deepseekAccount', { authorize } as never)
+  const service = ctx.plugin(DeepSeekAccountNotifications, { requestTimeoutMs: options.requestTimeoutMs ?? 5_000 })
   await service
-  return { ctx, service, api: ctx.deepseekAccountNotifications, rejected }
+  return { ctx, service, api: ctx.deepseekAccountNotifications, authorize, rejected }
 }
 
 /** Leave every request unanswered until its signal aborts, as a server that never responds does. */
@@ -50,7 +51,7 @@ it('binds its three client-safe operations to the accountNotifications namespace
 })
 
 it('sends each request to its Harness API path with the released headers and follows no redirect', async () => {
-  const { api } = await fixture()
+  const { api, authorize } = await fixture()
   const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const list = typeof input === 'string' && input.endsWith('/list')
     return Response.json({ code: 0, data: { biz_code: 0, biz_data: list ? { next_poll_after: 60, notifications: [] } : { acked: true } } })
@@ -62,10 +63,14 @@ it('sends each request to its Harness API path with the released headers and fol
     ['https://harness.example.test/api/v0/users/notifications/events', 'POST', 'error',
       { 'x-dsh-auth-token': 'test-account-token', 'content-type': 'application/json' }, JSON.stringify({ notification_id: ID, type: 'displayed' })],
   ])
+  expect(authorize.mock.calls).toEqual([
+    [HARNESS_BIZ_API_DOMAIN, '/api/v0/users/notifications/list', client],
+    [HARNESS_BIZ_API_DOMAIN, '/api/v0/users/notifications/events', client],
+  ])
 })
 
 it('fails a request that passes its deadline, and keeps the sign-in', async () => {
-  const { api, rejected } = await fixture(20)
+  const { api, rejected } = await fixture({ requestTimeoutMs: 20 })
   unanswered()
   const failure = await api.getNotifications(client).catch((error: unknown) => error)
   expect(failure).toMatchObject({ name: 'AccountNotificationError', code: 'ACCOUNT_NOTIFICATION_REQUEST_FAILED' })
@@ -83,27 +88,10 @@ it('ends the requests in flight when it unloads, with the signed-out outcome of 
   expect(await pending).toEqual([null, null, false])
 })
 
-it('sends a request whose authorization carries neither a withdrawal signal nor an invalidation', async () => {
-  const ctx = new Context()
-  cleanups.push(() => ctx.fiber.dispose())
-  const authorization: DeepSeekAuthorization = {
-    kind: 'account', endpoint: 'https://harness.example.test/api/v0/users/notifications/list', headers: { 'x-dsh-auth-token': 'unwithdrawn-token' },
-  }
-  ctx.provide('deepseekAuth', { authorize: () => Promise.resolve(authorization) } as never)
-  await ctx.plugin(DeepSeekAccountNotifications)
-  vi.spyOn(console, 'error').mockImplementation(() => undefined)
-  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 401 }))
-  // The server refused the sign-in; without an invalidation the outcome is still the signed-out one.
-  expect(await ctx.deepseekAccountNotifications.getNotifications(client)).toBeNull()
-  expect(fetcher).toHaveBeenCalledOnce()
-})
-
-it('answers the signed-out outcome without a request when no source serves the Harness API', async () => {
-  const ctx = new Context()
-  cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(DeepSeekAccountNotifications)
+it('answers the signed-out outcome of each operation without a request while the account service releases nothing', async () => {
+  const { api } = await fixture({ signedIn: false })
   const fetcher = vi.spyOn(globalThis, 'fetch')
-  expect(await ctx.deepseekAccountNotifications.getNotifications(client)).toBeNull()
+  expect(await api.getNotifications(client)).toBeNull()
+  expect(await api.reportNotificationEvent(ID, 'displayed', client)).toBe(false)
   expect(fetcher).not.toHaveBeenCalled()
 })

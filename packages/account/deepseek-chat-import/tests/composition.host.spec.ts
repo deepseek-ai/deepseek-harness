@@ -9,7 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import * as AgentRegistry from '@deepseek-ai/dsh-agent'
-import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
+import { HARNESS_BIZ_API_DOMAIN } from '@deepseek-ai/dsh-deepseek-account/api-response'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
@@ -70,7 +70,7 @@ function chat(id: string, leafAt: number): ExportSessionFile {
 
 /**
  * Boot the plugin rows through the Loader with stand-ins for the Connection route registry and the attachment store.
- * When `account` is given, the composition also has the DeepSeek authentication service with that account source.
+ * When `account` is given, the composition also has that stand-in as the DeepSeek account service.
  */
 async function boot(
   saveImage: (input: SaveImageAttachment) => Promise<ImageAttachmentRef> = () => Promise.reject(new Error('unused')),
@@ -107,7 +107,6 @@ async function boot(
     '    writeEveryEvents: 1',
     '    writeIntervalMs: 1000',
     "- name: '@deepseek-ai/dsh-typert-registry'",
-    ...account === undefined ? [] : ["- name: '@deepseek-ai/dsh-deepseek-auth'"],
     '- id: deepseek-chat-import',
     "  name: '@deepseek-ai/dsh-deepseek-chat-import'",
     '  config:',
@@ -146,7 +145,6 @@ async function boot(
     ['@deepseek-ai/dsh-session-title', SessionTitle],
     ['@deepseek-ai/dsh-session-projection-cache', SessionProjectionCache],
     ['@deepseek-ai/dsh-typert-registry', TypertRegistry],
-    ['@deepseek-ai/dsh-deepseek-auth', DeepSeekAuth],
     ['@deepseek-ai/dsh-deepseek-chat-import', DeepseekChatImport],
   ])
   context.loader.internal = {
@@ -160,11 +158,7 @@ async function boot(
   await context.loader.await()
 
   const ctx = context
-  if (account !== undefined) {
-    const auth = ctx.get('deepseekAuth')
-    if (auth === undefined) throw new Error('the authentication service is not mounted')
-    ctx.effect(() => auth.registerSource(account.source), 'test: account source')
-  }
+  if (account !== undefined) ctx.provide('deepseekAccount', account.service as never)
   ctx.agents.setFactory({
     async start(ownerCtx, request) {
       if (request.kind !== 'data') throw new Error('the import creates Agents from data only')
@@ -214,7 +208,7 @@ it('imports an uploaded archive through the registered route into a chosen Works
       uplink: <In>(): AsyncIterable<In> => ({ [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true, value: undefined }) }) }),
     } satisfies RemoteInvocation,
   }).deepseekChatImport
-  // This composition mounts no authentication service, so the account import is not offered.
+  // This composition mounts no account service, so the account import is not offered.
   expect(ctx.get('deepseekChatImport')?.limits(signal)).toEqual({ maxUploadBytes: 4096, maxSessions: 1, account: false })
   expect(as({ kind: 'owner' }).limits(signal)).toEqual({ maxUploadBytes: 4096, maxSessions: 1, account: false })
   expect(() => as({ kind: 'test-guest', guest: 'viewer' }).limits(signal))
@@ -222,7 +216,7 @@ it('imports an uploaded archive through the registered route into a chosen Works
   expect(routes.get(UPLOAD_PATH)).toMatchObject({ methods: ['POST'], requestBody: 'streaming' })
   expect(routes.get(ACCOUNT_PATH)).toMatchObject({ methods: ['POST'], requestBody: 'buffered' })
   expect(await lines(await postAccount())).toEqual([{
-    type: 'outcome', outcome: { ok: false, error: { reason: 'signed-out', message: 'the DeepSeek authentication service is not mounted' } },
+    type: 'outcome', outcome: { ok: false, error: { reason: 'signed-out', message: 'the DeepSeek account service is not mounted' } },
   }])
 
   // An unsupported image type exercises the Host log: it stays a placeholder.
@@ -385,7 +379,7 @@ it('imports the export of the signed-in account through the registered account r
     ['/api/v0/chat_history/download', 'test-account-token', CLIENT.locale],
     ['/api/v0/chat_history/download', 'test-account-token', CLIENT.locale],
   ])
-  expect(api.account.released.map(release => [release.deployment, release.client?.version])).toEqual([
-    ['harness', '1.2.3'], ['harness', '1.2.3'], ['harness', '1.2.3'],
+  expect(api.account.asked.map(asked => [asked.domain, asked.client.version])).toEqual([
+    [HARNESS_BIZ_API_DOMAIN, '1.2.3'], [HARNESS_BIZ_API_DOMAIN, '1.2.3'], [HARNESS_BIZ_API_DOMAIN, '1.2.3'],
   ])
 })

@@ -1,12 +1,10 @@
-/** The two chat-history export requests over the real Host HTTP path, authenticated through `ctx.deepseekAuth`. */
+/** The two chat-history export requests over the real Host HTTP path, authorized by the account service. */
 import { afterEach, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import DeepSeekAuth, { type DeepSeekAuthorization } from '@deepseek-ai/dsh-deepseek-auth'
+import { HARNESS_BIZ_API_DOMAIN } from '@deepseek-ai/dsh-deepseek-account/api-response'
 import { ExportSourceError } from '../src/archive.ts'
-import { accountExportServed, harnessExportSource } from '../src/export-requests.ts'
+import { harnessExportSource } from '../src/export-requests.ts'
 import { CLIENT } from './helpers/account-source.ts'
 import { finishedWire, harnessAccount, harnessApi, unfinishedWire } from './helpers/harness-api.ts'
-import type { HarnessAccount } from './helpers/harness-api.ts'
 
 const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => {
@@ -16,21 +14,11 @@ afterEach(async () => {
 
 const never = new AbortController().signal
 
-/** Mount the authentication service with `account` registered as the account source. */
-async function authWith(account: HarnessAccount | undefined) {
-  const ctx = new Context()
-  cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(DeepSeekAuth)
-  if (account !== undefined) ctx.effect(() => ctx.deepseekAuth.registerSource(account.source), 'test: account source')
-  return ctx.deepseekAuth
-}
-
-/** A loopback Harness API, a signed-in account source serving it, and the export requests sent through both. */
+/** A loopback Harness API, an account service authorizing its requests, and the export requests sent with both. */
 async function fixture(requestTimeoutMs = 5_000) {
   const api = await harnessApi()
   cleanups.push(api.close)
-  const auth = await authWith(api.account)
-  return { ...api, auth, source: harnessExportSource(auth, requestTimeoutMs) }
+  return { ...api, source: harnessExportSource(api.account.service, requestTimeoutMs) }
 }
 
 it.each([
@@ -41,8 +29,7 @@ it.each([
   f.answers.export = { bizCode }
   expect(await f.source.open(CLIENT).request(never)).toBe(outcome)
   expect(f.requests).toEqual([{ method: 'GET', url: '/api/v0/chat_history/export', token: 'test-account-token', locale: 'zh-CN' }])
-  // The source was asked by deployment name, so only the Harness API can receive this sign-in.
-  expect(f.account.released).toEqual([{ endpoint: `${f.origin}/api/v0/chat_history/export`, deployment: 'harness', client: CLIENT }])
+  expect(f.account.asked).toEqual([{ domain: HARNESS_BIZ_API_DOMAIN, path: '/api/v0/chat_history/export', client: CLIENT }])
 })
 
 it.each([
@@ -159,23 +146,13 @@ it('sends no request when the sign-in changes while a later request is being aut
   f.account.signIn('token-a')
   const access = f.source.open(CLIENT)
   expect(await access.request(never)).toBe('created')
-  const resolve = f.account.source.resolve.bind(f.account.source)
-  vi.spyOn(f.account.source, 'resolve').mockImplementationOnce((release) => {
+  const authorize = f.account.service.authorize.bind(f.account.service)
+  vi.spyOn(f.account.service, 'authorize').mockImplementationOnce((...asked) => {
     f.account.signIn('token-b')
-    return resolve(release)
+    return authorize(...asked)
   })
   expect(await access.read(never)).toBeNull()
   expect(f.requests.map(request => request.token)).toEqual(['token-a'])
-})
-
-it('sends a request whose authorization carries no withdrawal signal', async () => {
-  const authorization: DeepSeekAuthorization = {
-    kind: 'account', endpoint: 'https://harness.example.test/api/v0/chat_history/export', headers: { 'x-dsh-auth-token': 'unwithdrawn-token' },
-  }
-  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 0, msg: '', data: { biz_code: 2, biz_data: null } }))
-  const source = harnessExportSource({ authorize: () => Promise.resolve(authorization) }, 5_000)
-  expect(await source.open(CLIENT).request(never)).toBe('exists')
-  expect(request.mock.calls[0]?.[1]?.headers).toEqual({ 'x-dsh-auth-token': 'unwithdrawn-token' })
 })
 
 it('ends an access when its sign-in is removed, also after the same token is stored again', async () => {
@@ -228,7 +205,7 @@ it('ends the request when its caller cancels, without a diagnostic', async () =>
 it('does not fetch a loopback HTTP link beside an HTTPS Harness API', async () => {
   const account = harnessAccount('https://harness.example.test')
   account.signIn()
-  const source = harnessExportSource(await authWith(account), 5_000)
+  const source = harnessExportSource(account.service, 5_000)
   const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
     code: 0, msg: '', data: { biz_code: 0, biz_msg: '', biz_data: finishedWire('http://127.0.0.1:9/export.zip') },
   }))
@@ -236,12 +213,4 @@ it('does not fetch a loopback HTTP link beside an HTTPS Harness API', async () =
     reason: 'account-request-failed', message: 'the DeepSeek chat-history API answered a download link the Host does not fetch',
   })
   expect(request.mock.calls[0]?.[0]).toBe('https://harness.example.test/api/v0/chat_history/download')
-})
-
-it('is served only while a registered source serves the account sign-in on the Harness API', async () => {
-  expect(accountExportServed(await authWith(undefined))).toBe(false)
-  const account = harnessAccount('https://harness.example.test')
-  // Served without a stored sign-in: the answer names the composition, not the account state.
-  expect(accountExportServed(await authWith(account))).toBe(true)
-  expect(account.released).toEqual([])
 })

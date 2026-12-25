@@ -27,9 +27,6 @@
       "path": "../deepseek-account"
     },
     {
-      "path": "../deepseek-auth"
-    },
-    {
       "path": "../../../vendor/schemastery"
     },
     {

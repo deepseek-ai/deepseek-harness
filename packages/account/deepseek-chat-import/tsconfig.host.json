@@ -22,7 +22,6 @@
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },
     { "path": "../deepseek-account" },
-    { "path": "../deepseek-auth" },
     { "path": "../../attachment/attachment" },
     { "path": "../../client/connection/tsconfig.host.json" },
     { "path": "../../core/agent" },

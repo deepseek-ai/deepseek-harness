@@ -81,6 +81,35 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/**
+ * A domain whose business APIs the account sign-in authenticates. The account service holds the origin of each
+ * domain and the headers its requests carry; the paths, requests, and answers belong to the package that calls them.
+ */
+export type AccountBizApiDomain = 'harness'
+
+/**
+ * What the account service releases for one business API request. Host-only: `headers` holds the token and never
+ * crosses the Remote. The caller sends the request and reads the answer itself.
+ */
+export interface AccountBizApiAuthorization {
+  /** Absolute URL the request is sent to. */
+  readonly endpoint: string
+  /** Request headers ready to send: the deployment headers, the identity of the requesting UI, and the token. */
+  readonly headers: Readonly<Record<string, string>>
+  /**
+   * Remove the stored token after the destination rejected it, unless a newer sign-in replaced it. The removal runs
+   * on the account service mounted when this is called. Storage failures are contained: the caller reports the
+   * destination's rejection, and the next rejection retries the removal.
+   * @returns settlement after the removal attempt.
+   */
+  reject(): Promise<void>
+  /**
+   * Aborts when the stored grant is removed or replaced. The caller ends the request that carries the token and
+   * discards an answer that arrives afterwards, which would belong to another sign-in.
+   */
+  readonly revoked: AbortSignal
+}
+
 /** Host-only credentials for an embedded Platform document; never expose through account RPC. */
 export interface PlatformSession {
   readonly origin: string

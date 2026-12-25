@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-deepseek-account",
-  "description": "Sign in to DeepSeek and keep the account credential that DeepSeek request authentication releases",
+  "description": "Sign in to DeepSeek and keep the account credential that authenticates model API and Harness API requests",
   "version": "0.4.0-alpha.2",
   "publishConfig": {
     "access": "public"
@@ -60,7 +60,6 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-brand": "workspace:*",
-    "@deepseek-ai/dsh-util-values": "workspace:*",
     "@deepseek-ai/dsh-authorization": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
     "@deepseek-ai/dsh-deepseek-auth": "workspace:*",
@@ -76,7 +75,6 @@
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-client-connection": "workspace:*",
     "@deepseek-ai/dsh-brand": "workspace:*",
-    "@deepseek-ai/dsh-util-values": "workspace:*",
     "@deepseek-ai/dsh-authorization": "workspace:*",
     "@deepseek-ai/dsh-credentials": "workspace:*",
     "@deepseek-ai/dsh-deepseek-auth": "workspace:*",

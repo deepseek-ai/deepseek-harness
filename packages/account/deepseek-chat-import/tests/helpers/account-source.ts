@@ -1,11 +1,11 @@
 /** Stand-ins for the export requests and the file host of an account import. */
 import { createServer } from 'node:http'
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http'
-import type { DeepSeekAuthClient } from '@deepseek-ai/dsh-deepseek-auth'
+import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
 import type { AccountExportSource, ChatHistoryExport, ChatHistoryExportRequestOutcome } from '../../src/export-requests.ts'
 
 /** Identity of the requesting UI used by the account import specs. */
-export const CLIENT: DeepSeekAuthClient = { version: '1.2.3', locale: 'zh-CN', timezoneOffsetSeconds: 28_800 }
+export const CLIENT: AccountClientMetadata = { version: '1.2.3', locale: 'zh-CN', timezoneOffsetSeconds: 28_800 }
 
 /** One scripted answer: a value, a thrown error, or a function deciding at call time. */
 type Scripted<T> = T | null | Error | ((signal: AbortSignal) => Promise<T | null>)
@@ -20,8 +20,8 @@ type Scripted<T> = T | null | Error | ((signal: AbortSignal) => Promise<T | null
 export function scriptedAccount(script: {
   requests: Array<Scripted<ChatHistoryExportRequestOutcome>>
   tasks?: Array<Scripted<ChatHistoryExport>>
-}): { source: AccountExportSource; calls: Array<['request' | 'task', DeepSeekAuthClient]>; opened: () => number } {
-  const calls: Array<['request' | 'task', DeepSeekAuthClient]> = []
+}): { source: AccountExportSource; calls: Array<['request' | 'task', AccountClientMetadata]>; opened: () => number } {
+  const calls: Array<['request' | 'task', AccountClientMetadata]> = []
   const take = async <T>(entries: Array<Scripted<T>>, index: number, signal: AbortSignal): Promise<T | null> => {
     const entry = entries[Math.min(index, entries.length - 1)]
     if (entry === undefined) throw new Error('the script has no answer for this call')

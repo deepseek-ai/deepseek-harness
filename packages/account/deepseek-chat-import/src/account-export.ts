@@ -5,7 +5,7 @@
  */
 
 import { setTimeout as delay } from 'node:timers/promises'
-import type { DeepSeekAuthClient } from '@deepseek-ai/dsh-deepseek-auth'
+import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
 import { ExportSourceError } from './archive.ts'
 import type { AccountExportSource, ChatHistoryExport } from './export-requests.ts'
 import { stageBody } from './staged-archive.ts'
@@ -14,7 +14,7 @@ import type { StagedArchive } from './staged-archive.ts'
 /** One account export to obtain. */
 export interface AccountExportRequest {
   /** Identity of the requesting UI, sent with each export request. */
-  readonly client: DeepSeekAuthClient
+  readonly client: AccountClientMetadata
   /** Wait between two reads of the export task, in milliseconds. */
   readonly pollIntervalMs: number
   /** Longest wait for the server to finish the export, in milliseconds. */

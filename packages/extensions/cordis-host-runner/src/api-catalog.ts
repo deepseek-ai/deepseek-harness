@@ -1264,6 +1264,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'a Host-only snapshot, or null while signed out or when the credential changed during the read.',
       },
       {
+        signature: 'async authorize( domain: AccountBizApiDomain, path: string, client: AccountClientMetadata, ): Promise<AccountBizApiAuthorization | undefined>',
+        description: 'Authorize one request to a business API of `domain` with the stored sign-in. Host-only. The caller sends the request and reads the answer; a consumer of the model API asks `ctx.deepseekAuth` instead, which chooses between this sign-in and the API key.',
+        parameters: [{ name: 'domain', description: 'the domain the request goes to.' }, { name: 'path', description: 'path and query under the domain\'s origin, starting with `/`.' }, { name: 'client', description: 'identity of the requesting UI, sent as client headers.' }],
+        returns: 'the endpoint, the request headers, the invalidation, and the withdrawal signal, or undefined while signed out.',
+        throws: ['{PlatformAuthError} `protocol` for a path that leaves the domain\'s origin or a grant another Platform issued, `storage` for an unreadable grant.'],
+      },
+      {
         signature: '@Remote async startSignIn(client: AccountClientMetadata, callbackOrigin: string, loginSource: \'web\' | \'desktop\'): Promise<AccountView>',
         description: 'Join an active attempt or start browser authorization.',
         parameters: [{ name: 'client', description: 'identity of the requesting UI; a new attempt captures it, and joining retains the original attempt\'s identity.' }, { name: 'callbackOrigin', description: 'browser-accessible loopback HTTP origin, including any SSH local port.' }, { name: 'loginSource', description: 'initiating UI, used to return from a failed exchange.' }],
@@ -1349,7 +1356,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'registerSource(source: DeepSeekAuthSource): () => void',
         description: 'Register the provider of one credential kind. Call it from within `ctx.effect()`. The API-key source is built into this service, so only another kind can be registered. `deepseek-auth/sources-changed` fires after the registration and after its disposal.',
-        parameters: [{ name: 'source', description: 'the kind it provides, the named deployments it serves, and how it releases a credential.' }],
+        parameters: [{ name: 'source', description: 'the kind it provides and how it releases a credential for an endpoint.' }],
         returns: 'the disposer removing the source.',
         throws: ['{DeepSeekAuthError} code `DUPLICATE_SOURCE` when the kind already has a source.'],
       },
@@ -1370,7 +1377,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'candidates(request: DeepSeekAuthRequest): (DeepSeekAuthCandidate | DeepSeekAuthUnresolved)[]',
         description: 'The kinds one request can authenticate with, in the order its billing tries them, each bound to its destination. Nothing is read from a credential store.',
         parameters: [{ name: 'request', description: 'the request.' }],
-        returns: 'candidates and unresolved kinds, first preferred; empty when the destination accepts no kind the billing allows, no allowed kind serves an absolute destination, or no allowed kind has a source serving a named deployment.',
+        returns: 'candidates and unresolved kinds, first preferred; empty when the destination accepts no kind the billing allows or no allowed kind serves an absolute destination.',
       },
       {
         signature: 'async authorize(request: DeepSeekAuthRequest, signal?: AbortSignal): Promise<DeepSeekAuthorization | undefined>',
@@ -7845,6 +7852,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
 /** Shapes of every exported type the Service and Event signatures reference (transitively), sorted by name. */
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
+    name: 'AccountBizApiAuthorization',
+    declaration: 'export interface AccountBizApiAuthorization {\n    readonly endpoint: string;\n    readonly headers: Readonly<Record<string, string>>;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
+  },
+  {
+    name: 'AccountBizApiDomain',
+    declaration: 'export type AccountBizApiDomain = \'harness\';',
+  },
+  {
     name: 'AccountClientMetadata',
     declaration: 'export interface AccountClientMetadata {\n    readonly version: string;\n    readonly locale: string;\n    readonly timezoneOffsetSeconds: number;\n}',
   },
@@ -8973,10 +8988,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeepSeekAuthCandidate {\n    readonly kind: DeepSeekAuthKind;\n    readonly endpoint: string;\n    readonly reference?: CredentialRef;\n    configured(): Promise<boolean>;\n    resolve(signal?: AbortSignal): Promise<DeepSeekAuthorization | undefined>;\n}',
   },
   {
-    name: 'DeepSeekAuthClient',
-    declaration: 'export interface DeepSeekAuthClient {\n    readonly version: string;\n    readonly locale: string;\n    readonly timezoneOffsetSeconds: number;\n}',
-  },
-  {
     name: 'DeepSeekAuthConnection',
     declaration: 'export interface DeepSeekAuthConnection {\n    readonly baseURL: string;\n    readonly reference?: CredentialRef;\n    readonly owner?: string;\n}',
   },
@@ -8985,12 +8996,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeepSeekAuthCredential {\n    readonly headers: Readonly<Record<string, string>>;\n    readonly credentialHeaders?: Readonly<Record<string, string>> | undefined;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
   },
   {
-    name: 'DeepSeekAuthDeployment',
-    declaration: 'export type DeepSeekAuthDeployment = \'harness\';',
-  },
-  {
     name: 'DeepSeekAuthDestination',
-    declaration: 'export type DeepSeekAuthDestination = {\n    readonly path: string;\n} | {\n    readonly url: string;\n} | {\n    readonly deployment: DeepSeekAuthDeployment;\n    readonly path: string;\n};',
+    declaration: 'export type DeepSeekAuthDestination = {\n    readonly path: string;\n} | {\n    readonly url: string;\n};',
   },
   {
     name: 'DeepSeekAuthKind',
@@ -9001,16 +9008,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeepSeekAuthorization {\n    readonly kind: DeepSeekAuthKind;\n    readonly endpoint: string;\n    readonly headers: Readonly<Record<string, string>>;\n    readonly credentialHeaders?: Readonly<Record<string, string>> | undefined;\n    readonly reference?: CredentialRef;\n    reject?(): Promise<void>;\n    readonly revoked?: AbortSignal;\n}',
   },
   {
-    name: 'DeepSeekAuthRelease',
-    declaration: 'export interface DeepSeekAuthRelease {\n    readonly endpoint: string;\n    readonly deployment?: DeepSeekAuthDeployment;\n    readonly client?: DeepSeekAuthClient;\n}',
-  },
-  {
     name: 'DeepSeekAuthRequest',
-    declaration: 'export interface DeepSeekAuthRequest {\n    readonly consumer: string;\n    readonly accepts: readonly DeepSeekAuthKind[];\n    readonly billing?: DeepSeekAuthBilling;\n    readonly route?: string | undefined;\n    readonly destination: DeepSeekAuthDestination;\n    readonly connections?: Readonly<Partial<Record<DeepSeekAuthKind, DeepSeekAuthConnection>>>;\n    readonly apiKeyHeaders?: readonly DeepSeekApiKeyHeader[];\n    readonly client?: DeepSeekAuthClient;\n}',
+    declaration: 'export interface DeepSeekAuthRequest {\n    readonly consumer: string;\n    readonly accepts: readonly DeepSeekAuthKind[];\n    readonly billing?: DeepSeekAuthBilling;\n    readonly route?: string | undefined;\n    readonly destination: DeepSeekAuthDestination;\n    readonly connections?: Readonly<Partial<Record<DeepSeekAuthKind, DeepSeekAuthConnection>>>;\n    readonly apiKeyHeaders?: readonly DeepSeekApiKeyHeader[];\n}',
   },
   {
     name: 'DeepSeekAuthSource',
-    declaration: 'export interface DeepSeekAuthSource {\n    readonly kind: DeepSeekAuthKind;\n    readonly deployments: Readonly<Partial<Record<DeepSeekAuthDeployment, string>>>;\n    resolve(release: DeepSeekAuthRelease): Promise<DeepSeekAuthCredential | undefined>;\n}',
+    declaration: 'export interface DeepSeekAuthSource {\n    readonly kind: DeepSeekAuthKind;\n    resolve(endpoint: string): Promise<DeepSeekAuthCredential | undefined>;\n}',
   },
   {
     name: 'DeepSeekAuthUnresolved',

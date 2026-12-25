@@ -16,12 +16,12 @@ import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-client-connection'
-import type {} from '@deepseek-ai/dsh-deepseek-auth'
+import type {} from '@deepseek-ai/dsh-deepseek-account'
 import type {} from '@deepseek-ai/dsh-session-data'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type { EnvironmentStore, Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import { accountExportServed, harnessExportSource } from './export-requests.ts'
+import { harnessExportSource } from './export-requests.ts'
 import { importDeepseekChatExport } from './importer.ts'
 import type { DeepseekChatImportWorkspace } from './importer.ts'
 import { ACCOUNT_PATH, UPLOAD_PATH } from './protocol.ts'
@@ -151,10 +151,10 @@ export default class DeepseekChatImportService extends TypertRemoteService {
         path: ACCOUNT_PATH, methods: ['POST'], requestBody: 'buffered',
         fetch: createAccountRoute({
           ...handler,
-          // The authentication service is optional and may be replaced, so each request reads the one mounted now.
+          // The account service is optional and may be replaced, so each request reads the one mounted now.
           account: () => {
-            const auth = ctx.get('deepseekAuth')
-            return auth === undefined ? undefined : harnessExportSource(auth, config.exportRequestTimeoutMs)
+            const account = ctx.get('deepseekAccount')
+            return account === undefined ? undefined : harnessExportSource(account, config.exportRequestTimeoutMs)
           },
           pollIntervalMs: config.exportPollIntervalMs,
           waitTimeoutMs: config.exportWaitTimeoutMs,
@@ -186,14 +186,8 @@ export default class DeepseekChatImportService extends TypertRemoteService {
     return {
       maxUploadBytes: this.config.maxUploadBytes,
       maxSessions: this.config.maxSessions,
-      account: this.accountExportServed(),
+      account: this.ctx.get('deepseekAccount') !== undefined,
     }
-  }
-
-  /** Whether a mounted authentication service has a source serving the account sign-in on the Harness API. */
-  private accountExportServed(): boolean {
-    const auth = this.ctx.get('deepseekAuth')
-    return auth !== undefined && accountExportServed(auth)
   }
 
   private claim(): ImportClaim | undefined {

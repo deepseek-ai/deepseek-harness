@@ -1,13 +1,13 @@
 /**
  * Notifications of the signed-in DeepSeek account over Typert Remote: the unconsumed list, the localized content of
- * one notification, and interaction reports. Each request goes to the Harness API with the account sign-in that
- * `ctx.deepseekAuth` releases, and this package sends it and reads its answer.
+ * one notification, and interaction reports. Each request goes to the Harness API with the authorization the
+ * account service releases, and this package sends it and reads its answer.
  * @module @deepseek-ai/dsh-deepseek-account-notifications
  */
 import type { Context } from '@deepseek-ai/cordis'
-import { parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
+import type {} from '@deepseek-ai/dsh-deepseek-account'
+import { HARNESS_BIZ_API_DOMAIN, parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
 import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
-import type {} from '@deepseek-ai/dsh-deepseek-auth'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import Schema from '@deepseek-ai/schemastery'
@@ -45,13 +45,13 @@ const Config = Schema.object({
 
 /** `ctx.deepseekAccountNotifications`: the notification API of the signed-in account, served to the browser. */
 export class DeepSeekAccountNotifications extends TypertRemoteService {
-  static inject = ['deepseekAuth']
+  static inject = ['deepseekAccount']
   static Config = Config
   private readonly requestTimeout: number
   /** Aborted when the plugin unloads, which ends the requests in flight. */
   private readonly unloaded = new AbortController()
 
-  /** @param ctx - Host with the DeepSeek authentication service. @param config - request deadline. */
+  /** @param ctx - Host with the DeepSeek account service. @param config - request deadline. */
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'deepseekAccountNotifications', { namespace: 'accountNotifications' })
     this.requestTimeout = Config(config).requestTimeoutMs
@@ -111,14 +111,11 @@ export class DeepSeekAccountNotifications extends TypertRemoteService {
    *   sign-in was removed or replaced before the answer was read.
    */
   private async ask(path: string, client: AccountClientMetadata, body?: JsonValue): Promise<{ readonly data: unknown } | undefined> {
-    const authorization = await this.ctx.deepseekAuth.authorize({
-      consumer: 'deepseek-account-notifications', accepts: ['account'], destination: { deployment: 'harness', path }, client,
-    }, this.unloaded.signal)
+    const authorization = await this.ctx.deepseekAccount.authorize(HARNESS_BIZ_API_DOMAIN, path, client)
     if (authorization === undefined) return undefined
     const { revoked } = authorization
-    const withdrawn = (): boolean => revoked?.aborted === true || this.unloaded.signal.aborted
-    const deadline = AbortSignal.timeout(this.requestTimeout)
-    const signal = AbortSignal.any([this.unloaded.signal, deadline, ...revoked === undefined ? [] : [revoked]])
+    const withdrawn = (): boolean => revoked.aborted || this.unloaded.signal.aborted
+    const signal = AbortSignal.any([this.unloaded.signal, AbortSignal.timeout(this.requestTimeout), revoked])
     const init: RequestInit = body === undefined
       ? { method: 'GET', headers: authorization.headers }
       : { method: 'POST', headers: { ...authorization.headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }
@@ -133,7 +130,7 @@ export class DeepSeekAccountNotifications extends TypertRemoteService {
     }
     if (withdrawn()) return undefined
     if (answer.rejected) {
-      await authorization.reject?.()
+      await authorization.reject()
       return undefined
     }
     if (answer.bizCode !== 0) {

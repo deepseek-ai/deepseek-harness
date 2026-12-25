@@ -1,4 +1,4 @@
-/** Notification reads and interaction reports over the real Host HTTP path, with the account service as the credential source. */
+/** Notification reads and interaction reports over the real Host HTTP path, authorized by the account service. */
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -9,7 +9,6 @@ import AuthorizationService from '@deepseek-ai/dsh-authorization'
 import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import DeepSeekAccount, { type AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account'
-import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import DeepSeekAccountNotifications, { type AccountNotificationBatch, type AccountNotificationId } from '../src/index.ts'
 
 const cleanups: Array<() => Promise<unknown>> = []
@@ -127,22 +126,15 @@ async function fixture() {
   await credentials
   const authorization = ctx.plugin(AuthorizationService)
   await authorization
-  const auth = ctx.plugin(DeepSeekAuth)
-  await auth
-  const registered = Promise.withResolvers<undefined>()
-  const stop = ctx.on('deepseek-auth/sources-changed', () => { registered.resolve(undefined) })
   // The composed client identity is this fixture's choice; `null` is the web profile's documented setting.
   const provider = ctx.plugin(DeepSeekAccount, {
     platformOrigin: origin, harnessOrigin: origin, allowLoopbackHttp: true, requestTimeoutMs: 5_000, desktopPlatform: null,
   })
   await provider
-  // The account source registers once the authentication service reaches the account service.
-  await registered.promise
-  stop()
   const service = ctx.plugin(DeepSeekAccountNotifications, { requestTimeoutMs: 5_000 })
   await service
   cleanups.push(async () => {
-    await service.dispose(); await provider.dispose(); await auth.dispose(); await authorization.dispose(); await credentials.dispose()
+    await service.dispose(); await provider.dispose(); await authorization.dispose(); await credentials.dispose()
   })
   const key = credentialKey('deepseek-account-platform', 'default')
   return {

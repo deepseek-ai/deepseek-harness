@@ -16,8 +16,8 @@ function account(signedIn: boolean) {
   let current = signedIn, revoked = new AbortController()
   const rejected: string[] = []
   const source: DeepSeekAuthSource = {
-    kind: 'account', deployments: {},
-    resolve: async ({ endpoint }) => {
+    kind: 'account',
+    resolve: async (endpoint) => {
       if (!current) return undefined
       const credentialHeaders = { 'x-dsh-auth-token': 'account-token' }
       return { headers: { ...credentialHeaders, 'x-client-platform': 'web', 'x-client-version': '1.2.3' },

@@ -1,11 +1,19 @@
 /**
- * Parses the responses of the DeepSeek APIs that the account sign-in authenticates on the Harness and Platform
- * origins. Their JSON answers share one envelope, `{ code, data: { biz_code, biz_data } }`. The model API under
- * `api.deepseek.com` answers without that envelope and is not parsed here. A consumer imports this entry without
- * calling the account service: it sends the request itself, with the endpoint and headers `ctx.deepseekAuth` released.
+ * What a package that calls a Harness business API shares with the account service at run time: the name of the
+ * Harness domain, and the parser of the responses that the Harness and Platform origins answer with. Their JSON
+ * answers share one envelope, `{ code, data: { biz_code, biz_data } }`. The model API under `api.deepseek.com`
+ * answers without that envelope and is not parsed here. The caller sends the request itself, with the endpoint and
+ * headers `ctx.deepseekAccount.authorize()` released.
  * @module @deepseek-ai/dsh-deepseek-account/api-response
  */
 import { AccountUnauthorizedError, callerCancelled, parseAnswer } from './protocol.ts'
+import type { AccountBizApiDomain } from './types.ts'
+
+/**
+ * The Harness API domain, passed to `ctx.deepseekAccount.authorize()` by every request to that API. Its origin is
+ * the account service's `harnessOrigin`.
+ */
+export const HARNESS_BIZ_API_DOMAIN = 'harness' satisfies AccountBizApiDomain
 
 /**
  * What one response says. `rejected` means the destination refused the sign-in the request carried; otherwise the
