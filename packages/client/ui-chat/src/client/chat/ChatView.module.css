@@ -54,9 +54,8 @@
   overflow-anchor: none;
 }
 
-/* Inside a Conversation scrollport the transcript grows with it. `.scroll` is
-   not a scroller then, and its overflow-anchor above keeps the transcript from
-   anchoring that scrollport while Chat follows the tail. */
+/* Inside a Conversation scrollport the transcript grows with it. ChatViewport
+   sets the two behaviors above on that scrollport while Chat is mounted. */
 .frame:is(:global([data-conversation-scroll]) *),
 .root:is(:global([data-conversation-scroll]) *) {
   flex: 0 0 auto;

@@ -42,6 +42,30 @@ it('isolates fold anchoring and batch room between viewports', async () => {
   expect(vi.getTimerCount()).toBe(0)
 })
 
+it('sets its scrollport for the tail and for folds, and leaves it clean on detach', async () => {
+  const test = viewport()
+  const anchoring = () => test.list.style.overflowAnchor
+  try {
+    expect(anchoring()).toBe('')
+    test.owner.setFollowing(true)
+    expect(anchoring()).toBe('none')
+    test.owner.motion.collapse(test.row, () => { test.row.hidden = true })
+    await Promise.resolve()
+    test.owner.setFollowing(false)
+    expect(anchoring()).toBe('none')
+    test.owner.motion.clear()
+    expect(anchoring()).toBe('')
+    test.owner.setFollowing(true)
+    expect(test.list.style.overscrollBehaviorY).toBe('none')
+    test.owner.detach()
+    expect([anchoring(), test.list.style.overscrollBehaviorY]).toEqual(['', ''])
+    test.owner.attach(test.list, test.list.firstElementChild as HTMLElement)
+    expect([anchoring(), test.list.style.overscrollBehaviorY]).toEqual(['none', 'none'])
+  } finally {
+    test.dispose()
+  }
+})
+
 function Searchable({ hidden }: { hidden: boolean }) {
   const ref = useSearchableHidden(hidden, () => {})
   return <div ref={ref} data-testid="row">Details</div>

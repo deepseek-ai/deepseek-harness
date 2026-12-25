@@ -522,7 +522,6 @@ describe('Chat scroll collapse timing', () => {
     first.startFold()
     second.update({ submissionId: 'second-view-input' })
     expect(second.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 600, behavior: 'smooth' })
-    expect(second.scroller.style.overflowAnchor).toBe('')
     first.finishFold()
     expect(second.scrollTo).toHaveBeenCalledTimes(1)
     expect(first.scrollTo).not.toHaveBeenCalled()
@@ -566,7 +565,8 @@ describe('Chat scroll collapse timing', () => {
     act(() => { vi.advanceTimersByTime(400) })
     expect(h.scrollTo).not.toHaveBeenCalled()
     expect(h.scroller.scrollTop).toBe(520)
-    expect(h.scroller.style.overflowAnchor).toBe('')
+    // The fold ended, but Chat still follows the tail.
+    expect(h.scroller.style.overflowAnchor).toBe('none')
   })
 
   it('keeps only the visible deficit when submitted input is smaller than the fold', async () => {

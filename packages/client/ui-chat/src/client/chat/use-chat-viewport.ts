@@ -100,11 +100,15 @@ export class ChatViewport {
   private tailInput = false
   /** Switches the running batch to a tail landing; null while no batch runs. */
   private retarget: (() => void) | null = null
+  /** Published follow state and a running fold batch; either one keeps browser scroll anchoring off. */
+  private following = false
+  private folding = false
   /** Transition state and row callbacks owned by this viewport's attachment. */
   readonly motion = createFlowMotion(
     () => this.foldDriver(),
     (active) => {
-      if (this.elements !== null) this.elements.scroller.style.overflowAnchor = active ? 'none' : ''
+      this.folding = active
+      this.updateAnchoring()
     },
     (element) => { this.measureClosing(element) },
   )
@@ -121,6 +125,9 @@ export class ChatViewport {
     const spacer = list.querySelector<HTMLElement>('[data-chat-turn-spacer]')
     const elements = { list, column, scroller, composer, spacer }
     this.elements = elements
+    // The scrollport may belong to the Conversation: Chat sets what it needs there and clears it on detach.
+    scroller.style.overscrollBehaviorY = 'none'
+    this.updateAnchoring()
     if (spacer !== null) spacer.style.height = ''
     scroller.addEventListener('scroll', this.onHistoryScroll, { passive: true, capture: true })
     scroller.addEventListener('pointerdown', this.onHistoryPointerDown, { passive: true, capture: true })
@@ -150,14 +157,30 @@ export class ChatViewport {
     }
   }
 
+  /**
+   * Adopt the published follow state. Browser scroll anchoring would move a scrollport that follows its floor.
+   * @param active - whether Chat follows the tail.
+   */
+  setFollowing(active: boolean): void {
+    this.following = active
+    this.updateAnchoring()
+  }
+
+  private updateAnchoring(): void {
+    if (this.elements !== null) this.elements.scroller.style.overflowAnchor = this.following || this.folding ? 'none' : ''
+  }
+
   /** Disconnect DOM resources and clear observations for the detached view. */
   detach(): void {
     this.historyPrepend = null
     this.stopPreserving()
     this.motion.clear()
-    if (this.elements !== null) this.elements.scroller.style.overflowAnchor = ''
     this.dropClosing()
     const scroller = this.elements?.scroller
+    if (scroller !== undefined) {
+      scroller.style.overflowAnchor = ''
+      scroller.style.overscrollBehaviorY = ''
+    }
     scroller?.removeEventListener('scroll', this.onHistoryScroll, true)
     scroller?.removeEventListener('pointerdown', this.onHistoryPointerDown, true)
     scroller?.removeEventListener('touchstart', this.onHistoryTouch, true)

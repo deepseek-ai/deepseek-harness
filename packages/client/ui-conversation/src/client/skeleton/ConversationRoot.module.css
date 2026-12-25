@@ -639,11 +639,6 @@
   min-height: auto;
 }
 
-/* Not on the home: there a wheel must pass on to a pinch-zoomed viewport. */
-.body[data-content-phase='active'] :where(:scope, *) .scrollBody {
-  overscroll-behavior-y: none;
-}
-
 .root[data-phase='active'] :where(:scope, *) .composerSeat,
 .embeddedBody[data-content-phase='active'] :where(:scope, *) .composerSeat {
   position: sticky;

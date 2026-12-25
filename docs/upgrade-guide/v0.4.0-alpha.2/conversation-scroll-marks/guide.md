@@ -11,17 +11,16 @@ English | [中文](guide.zh.md)
 
 A `conversation.view` contribution used to change the Conversation scrollport and the composer with three attributes. They have no effect now:
 
-- `data-conversation-overscroll="none"`: the scrollport does not overscroll vertically while it shows a View, with or without the attribute.
-- `data-conversation-scroll-anchor="none"`: without a change, the browser anchors the scroll position to the View's content.
+- `data-conversation-overscroll="none"`: without a change, the scrollport overscrolls vertically at its ends.
+- `data-conversation-scroll-anchor="none"`: without a change, the browser may move the scroll position when the layout changes.
 - `data-conversation-composer-overlay`: without a change, the View ends above the composer, grows with its content, and the width handles take presses over it.
 
 Views that set none of these attributes need no change.
 
 ## Migration
 
-1. Remove `data-conversation-overscroll`. It needs no replacement.
-2. Replace `data-conversation-scroll-anchor` with `overflow-anchor: none` in your stylesheet, on the element that carried it and under the same condition.
-3. Replace `data-conversation-composer-overlay` with these declarations on the element that your View component returns. Remove `height: 100%` from it.
+1. Replace `data-conversation-overscroll` and `data-conversation-scroll-anchor` with inline styles on the scrollport, the closest `[data-conversation-scroll]` ancestor of your View. Set `style.overscrollBehaviorY` or `style.overflowAnchor` to `'none'` before the first paint, under the same condition as the attribute, and to `''` when the condition ends or the View unmounts. Setting `overflow-anchor` on your own content is not enough: the browser can still anchor to an element around it.
+2. Replace `data-conversation-composer-overlay` with these declarations on the element that your View component returns. Remove `height: 100%` from it.
 
    ```css
    .root {
@@ -34,4 +33,4 @@ Views that set none of these attributes need no change.
    ```
 
    Keep the end of your own scrollers clear of the composer with `--dsh-composer-height`, as before.
-4. Open a Session and show the View. It reaches the lower edge of the window under the composer, the composer stays where it is in Chat, and the wheel scrolls only your own scrollers.
+3. Open a Session and show the View. In the browser's developer tools, the scrollport has the values that you set, and loses them when you switch to another View. A View with an overlay reaches the lower edge of the window under the composer, the composer stays where it is in Chat, and the wheel scrolls only your own scrollers.
