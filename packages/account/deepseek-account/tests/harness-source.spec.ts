@@ -94,6 +94,14 @@ it('releases nothing while signed out, and nothing to the Harness origin unless 
   expect(await f.auth.authorize(absolute)).toBeUndefined()
 })
 
+it('refuses a Harness path that would move the request to another host', async () => {
+  const f = await mount()
+  await f.signIn()
+  // Appended to the origin, this path makes the configured host the user name of another host.
+  const moved = harness({ destination: { deployment: 'harness', path: '@other.example.test/api/v0/things' } })
+  expect(await f.auth.authorize(moved)).toBeUndefined()
+})
+
 it('fails for a grant another Platform issued instead of sending it to the Harness API', async () => {
   const f = await mount()
   await f.signIn('other-token', 'https://other-platform.example.test')

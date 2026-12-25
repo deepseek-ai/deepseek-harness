@@ -136,7 +136,7 @@ function exportRequest(path: string, client?: DeepSeekAuthClient): DeepSeekAuthR
  * @param auth - the authentication service.
  * @returns whether an account import can be offered.
  */
-export function accountExportServed(auth: DeepSeekAuth): boolean {
+export function accountExportServed(auth: Pick<DeepSeekAuth, 'candidates'>): boolean {
   return auth.candidates(exportRequest(EXPORT_PATH)).length > 0
 }
 
@@ -147,31 +147,35 @@ export function accountExportServed(auth: DeepSeekAuth): boolean {
  * @param requestTimeoutMs - deadline of each request, in milliseconds.
  * @returns the source an account import opens.
  */
-export function harnessExportSource(auth: DeepSeekAuth, requestTimeoutMs: number): AccountExportSource {
+export function harnessExportSource(auth: Pick<DeepSeekAuth, 'authorize'>, requestTimeoutMs: number): AccountExportSource {
   return {
     open: (client) => {
       /** The withdrawal signal of the sign-in that authenticated the first request of this access. */
-      let withdrawn: AbortSignal | undefined
+      let pinned: AbortSignal | undefined
+      // Read through a function: the signal aborts during the awaits below, which a narrowed property read would miss.
+      const withdrawn = (): boolean => pinned?.aborted === true
       const ask = async <T>(path: string, signal: AbortSignal, read: (answer: Answer, loopbackHttp: boolean) => T): Promise<T | null> => {
-        if (withdrawn?.aborted === true) return null
+        if (withdrawn()) return null
         const authorization = await auth.authorize(exportRequest(path, client), signal)
         if (authorization === undefined) return null
         // A later request authorized after the sign-in changed carries another account's token, so it is not sent.
-        withdrawn ??= authorization.revoked
-        if (withdrawn?.aborted === true) return null
-        const deadline = AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs), ...withdrawn === undefined ? [] : [withdrawn]])
+        pinned ??= authorization.revoked
+        if (withdrawn()) return null
+        const deadline = AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs), ...pinned === undefined ? [] : [pinned]])
         try {
-          const response = await fetch(authorization.endpoint, { method: 'GET', redirect: 'error', headers: authorization.headers, signal: deadline })
+          const response = await fetch(authorization.endpoint, {
+            method: 'GET', redirect: 'error', headers: authorization.headers, signal: deadline,
+          })
           const answer = await parseAccountApiResponse(response, deadline)
           // An answer that arrives after the sign-in changed belongs to the previous account.
-          if (withdrawn?.aborted === true) return null
+          if (withdrawn()) return null
           if (answer.rejected) {
             await authorization.reject?.()
             return null
           }
           return read(answer, new URL(authorization.endpoint).protocol === 'http:')
         } catch (error) {
-          if (withdrawn?.aborted === true) return null
+          if (withdrawn()) return null
           throw error
         }
       }

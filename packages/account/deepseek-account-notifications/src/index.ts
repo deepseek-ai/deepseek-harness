@@ -137,7 +137,9 @@ export class DeepSeekAccountNotifications extends TypertRemoteService {
       return undefined
     }
     if (answer.bizCode !== 0) {
-      throw new AccountNotificationError(`the notification API answered business code ${answer.bizCode}`, 'ACCOUNT_NOTIFICATION_INVALID_ANSWER')
+      throw new AccountNotificationError(
+        `the notification API answered business code ${answer.bizCode}`, 'ACCOUNT_NOTIFICATION_INVALID_ANSWER',
+      )
     }
     return { data: answer.bizData }
   }

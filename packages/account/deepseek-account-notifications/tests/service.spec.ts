@@ -1,7 +1,7 @@
 /** The notification service's Remote binding, request deadline, and unloading, over a stand-in account source. */
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
+import DeepSeekAuth, { type DeepSeekAuthorization } from '@deepseek-ai/dsh-deepseek-auth'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 import DeepSeekAccountNotifications, { type AccountNotificationId } from '../src/index.ts'
 
@@ -80,6 +80,21 @@ it('ends the requests in flight when it unloads, with the signed-out outcome of 
   await vi.waitFor(() => { expect(fetcher).toHaveBeenCalledTimes(3) })
   await service.dispose()
   expect(await pending).toEqual([null, null, false])
+})
+
+it('sends a request whose authorization carries neither a withdrawal signal nor an invalidation', async () => {
+  const ctx = new Context()
+  cleanups.push(() => ctx.fiber.dispose())
+  const authorization: DeepSeekAuthorization = {
+    kind: 'account', endpoint: 'https://harness.example.test/api/v0/users/notifications/list', headers: { 'x-dsh-auth-token': 'unwithdrawn-token' },
+  }
+  ctx.provide('deepseekAuth', { authorize: () => Promise.resolve(authorization) } as never)
+  await ctx.plugin(DeepSeekAccountNotifications)
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 401 }))
+  // The server refused the sign-in; without an invalidation the outcome is still the signed-out one.
+  expect(await ctx.deepseekAccountNotifications.getNotifications(client)).toBeNull()
+  expect(fetcher).toHaveBeenCalledOnce()
 })
 
 it('answers the signed-out outcome without a request when no source serves the Harness API', async () => {

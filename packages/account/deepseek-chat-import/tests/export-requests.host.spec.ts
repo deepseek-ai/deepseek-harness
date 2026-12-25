@@ -1,7 +1,7 @@
 /** The two chat-history export requests over the real Host HTTP path, authenticated through `ctx.deepseekAuth`. */
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
+import DeepSeekAuth, { type DeepSeekAuthorization } from '@deepseek-ai/dsh-deepseek-auth'
 import { ExportSourceError } from '../src/archive.ts'
 import { accountExportServed, harnessExportSource } from '../src/export-requests.ts'
 import { CLIENT } from './helpers/account-source.ts'
@@ -152,6 +152,30 @@ it('keeps an access on the sign-in of its first request: a sign-in that replaces
   // An access opened afterwards belongs to the account signed in now.
   expect(await f.source.open(CLIENT).read(never)).toMatchObject({ status: 'finished' })
   expect(f.requests.at(-1)?.token).toBe('token-b')
+})
+
+it('sends no request when the sign-in changes while a later request is being authorized', async () => {
+  const f = await fixture()
+  f.account.signIn('token-a')
+  const access = f.source.open(CLIENT)
+  expect(await access.request(never)).toBe('created')
+  const resolve = f.account.source.resolve.bind(f.account.source)
+  vi.spyOn(f.account.source, 'resolve').mockImplementationOnce((release) => {
+    f.account.signIn('token-b')
+    return resolve(release)
+  })
+  expect(await access.read(never)).toBeNull()
+  expect(f.requests.map(request => request.token)).toEqual(['token-a'])
+})
+
+it('sends a request whose authorization carries no withdrawal signal', async () => {
+  const authorization: DeepSeekAuthorization = {
+    kind: 'account', endpoint: 'https://harness.example.test/api/v0/chat_history/export', headers: { 'x-dsh-auth-token': 'unwithdrawn-token' },
+  }
+  const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ code: 0, msg: '', data: { biz_code: 2, biz_data: null } }))
+  const source = harnessExportSource({ authorize: () => Promise.resolve(authorization) }, 5_000)
+  expect(await source.open(CLIENT).request(never)).toBe('exists')
+  expect(request.mock.calls[0]?.[1]?.headers).toEqual({ 'x-dsh-auth-token': 'unwithdrawn-token' })
 })
 
 it('ends an access when its sign-in is removed, also after the same token is stored again', async () => {
