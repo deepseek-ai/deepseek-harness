@@ -1,16 +1,20 @@
-/* Full-bleed, fixed-height host for the trajectory ledger. Isolation keeps the
-   sticky toolbar's z-index inside this view, so the conversation tab row
-   stacked above the view still paints its active bar over the view's top
-   edge. */
+/* Full-bleed host for the trajectory ledger, an ordinary flex item of the
+   Conversation's View area. Its negative end margin is the published composer
+   height, so it reaches under the composer and leaves the scrollport nothing to
+   scroll. The start margin keeps clear of the active tab bar, which hangs up to
+   1px below the header. The rank puts the view above the width handles (0),
+   which would take its clicks, and holds the sticky toolbar's z-index inside. */
 .root {
   --dsh-trajectory-toolbar-height: 32px;
 
   isolation: isolate;
+  z-index: 1;
   display: flex;
+  flex: 1 1 0;
   flex-direction: column;
   overflow: hidden;
-  height: 100%;
   min-height: 0;
+  margin-block: 1px calc(-1 * var(--dsh-composer-height, 152px));
   width: 100%;
   box-sizing: border-box;
   color: var(--dsw-alias-label-primary);

@@ -136,7 +136,7 @@ The width-handle indicator follows the pointer only during a captured drag; ordi
 
 <a id="scrollport-marks"></a>
 
-A View turns off the scrollport's vertical overscroll by marking one of its own elements with `data-conversation-overscroll="none"`, and the browser's scroll anchoring with `data-conversation-scroll-anchor="none"`. A mark holds while the marked element is inside the scrollport, so a View states these needs on its own content and does not style the scrollport.
+The scrollport does not overscroll vertically while it shows a View. A View states its other needs on its own elements and does not style the scrollport. Content that must not serve as a scroll anchor sets `overflow-anchor: none` on itself. The composer's place does not depend on the View. A View that owns its scrollers and should reach under the composer does so in its own stylesheet: its root fills the View area with `flex: 1 1 0` and `min-height: 0`, extends itself with a `margin-bottom` of minus `--dsh-composer-height`, ranks above the width handles with `z-index: 1`, and leaves the active tab bar visible with a 1px top margin. Its scrollers keep `--dsh-composer-height` free at their end ([Trajectory](../ui-trajectory/src/client/views.module.css) does all of this).
 
 <a id="end-reserve"></a>
 
