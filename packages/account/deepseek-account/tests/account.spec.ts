@@ -217,7 +217,8 @@ async function fixture(
         consumer: 'account-spec', accepts: ['account'], billing: 'account', destination: { url }, connections: { account: { baseURL: url } },
       })
       if (authorization === undefined) return undefined
-      const { headers, credentialHeaders, reject, revoked } = authorization
+      const { headers, credentialHeaders, revoked } = authorization
+      const reject = authorization.reject?.bind(authorization)
       if (reject === undefined || revoked === undefined) throw new Error('an account authorization carries reject and revoked')
       return { headers, credentialHeaders, reject, revoked }
     },

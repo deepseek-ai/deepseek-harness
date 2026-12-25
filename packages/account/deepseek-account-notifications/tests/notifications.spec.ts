@@ -407,8 +407,10 @@ it('retains the grant when an acknowledgement returns HTTP 500', async () => {
   const f = await fixture()
   await f.grant('test-account-token')
   f.failAck(0, 500)
-  await expect(f.api.reportNotificationEvent(ORDER as AccountNotificationId, 'displayed', clientMetadata('en')))
-    .rejects.toMatchObject({ code: 'ACCOUNT_NOTIFICATION_REQUEST_FAILED', cause: expect.objectContaining({ message: 'account: network' }) })
+  const failure = await f.api.reportNotificationEvent(ORDER as AccountNotificationId, 'displayed', clientMetadata('en'))
+    .catch((error: unknown) => error)
+  expect(failure).toMatchObject({ code: 'ACCOUNT_NOTIFICATION_REQUEST_FAILED' })
+  expect(failure).toHaveProperty('cause.message', 'account: network')
   expect(await f.account.getState()).toMatchObject({ status: 'credential-stored' })
 })
 
@@ -534,7 +536,9 @@ it.each([401, 500])('handles a content HTTP %s without discarding a usable grant
     expect(await result).toBeNull()
     expect(await f.account.getState()).toMatchObject({ status: 'signed-out' })
   } else {
-    await expect(result).rejects.toMatchObject({ code: 'ACCOUNT_NOTIFICATION_REQUEST_FAILED', cause: expect.objectContaining({ message: 'account: network' }) })
+    const failure = await result.catch((error: unknown) => error)
+    expect(failure).toMatchObject({ code: 'ACCOUNT_NOTIFICATION_REQUEST_FAILED' })
+    expect(failure).toHaveProperty('cause.message', 'account: network')
     expect(await f.account.getState()).toMatchObject({ status: 'credential-stored' })
   }
 })

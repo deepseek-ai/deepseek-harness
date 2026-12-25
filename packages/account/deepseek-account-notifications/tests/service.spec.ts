@@ -51,9 +51,10 @@ it('binds its three client-safe operations to the accountNotifications namespace
 
 it('sends each request to its Harness API path with the released headers and follows no redirect', async () => {
   const { api } = await fixture()
-  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => Response.json({
-    code: 0, data: { biz_code: 0, biz_data: String(input).endsWith('/list') ? { next_poll_after: 60, notifications: [] } : { acked: true } },
-  }))
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const list = typeof input === 'string' && input.endsWith('/list')
+    return Response.json({ code: 0, data: { biz_code: 0, biz_data: list ? { next_poll_after: 60, notifications: [] } : { acked: true } } })
+  })
   expect(await api.getNotifications(client)).toEqual({ nextPollAfterSeconds: 60, notifications: [] })
   expect(await api.reportNotificationEvent(ID, 'displayed', client)).toBe(true)
   expect(fetcher.mock.calls.map(([input, init]) => [input, init?.method, init?.redirect, init?.headers, init?.body])).toEqual([
@@ -66,9 +67,9 @@ it('sends each request to its Harness API path with the released headers and fol
 it('fails a request that passes its deadline, and keeps the sign-in', async () => {
   const { api, rejected } = await fixture(20)
   unanswered()
-  await expect(api.getNotifications(client)).rejects.toMatchObject({
-    name: 'AccountNotificationError', code: 'ACCOUNT_NOTIFICATION_REQUEST_FAILED', cause: expect.objectContaining({ name: 'TimeoutError' }),
-  })
+  const failure = await api.getNotifications(client).catch((error: unknown) => error)
+  expect(failure).toMatchObject({ name: 'AccountNotificationError', code: 'ACCOUNT_NOTIFICATION_REQUEST_FAILED' })
+  expect(failure).toHaveProperty('cause.name', 'TimeoutError')
   expect(rejected).not.toHaveBeenCalled()
 })
 
