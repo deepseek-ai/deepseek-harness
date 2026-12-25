@@ -35,7 +35,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 
 export { CuaAccess } from './access.ts'
 export type { CuaCompanionLauncher, CuaOperationInput, CuaOperationPrepareEvent, CuaOperationSubmitEvent, CuaStartupCapabilities } from './types.ts'
-export type { CuaPrograms } from './tool-registration.ts'
+export type { CuaProgramExtension, CuaPrograms } from './tool-registration.ts'
 
 const DEFAULT_BLOCK_SYSTEM_INPUT = false
 

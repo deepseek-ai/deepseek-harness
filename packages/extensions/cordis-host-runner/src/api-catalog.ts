@@ -1209,10 +1209,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'release(agent: Agent): Promise<void>',
-        description: 'Release one Agent\'s retained program environment with the dedicated runtime\'s owner release. The program process exits, a program of that Agent that is still running fails as aborted, and the next `cua_run_code` call starts a fresh process that re-creates the `cua` global. The Agent, its application grants and native connection, and the desktop applications themselves are unaffected. Held input is released. The runtime rejects that Agent\'s programs until the release settles, so the caller holds them back; after a failed release it rejects them until a later release succeeds. Resolves when no environment exists.',
+        description: 'Release one Agent\'s retained program environment with the dedicated runtime\'s owner release. The program process exits, a program of that Agent that is still running fails as aborted, and the next `cua_run_code` call starts a fresh process that re-creates the `cua` global. The Agent, its application grants and native connection, and the desktop applications themselves are unaffected. Held input is released. The runtime rejects that Agent\'s programs until the release settles, so the caller holds them back; after a failed release it rejects them until a later release succeeds. Release remains available while workingDirectory reloads. During runtime teardown, release still waits for the Agent\'s process to exit. Resolves when no environment exists.',
         parameters: [{ name: 'agent', description: 'Agent whose `cua_run_code` state owner is released.' }],
         returns: 'Completion after the process has exited, its output has drained, and held-input cleanup has settled.',
-        throws: ['When environment or input cleanup fails, reporting both causes if both fail.'],
+        throws: ['When environment or input cleanup fails, reporting both causes if both fail. An initializer cleanup failure during dependency unload also rejects release until cleanup succeeds.'],
       },
       {
         signature: 'releaseInputs(agent: Agent): Promise<void>',
@@ -1225,6 +1225,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Request-image target the provider delivered for a stored screenshot when `screenshotTarget` is configured. A host that forwards screenshots outside a model request reads the same request version with it, so the image a caller sees matches the coordinate space the provider mapped.',
         parameters: [{ name: 'image', description: 'Durable screenshot attachment from a `cua` result.' }],
         returns: 'The fixed target, or undefined when the Agent\'s model route selects the delivered version.',
+      },
+      {
+        signature: 'registerExtension(extension: CuaProgramExtension): () => void',
+        description: 'Register a tool binding and initializer statement merged onto `globalThis.cua` inside `cua_run_code`. Program-mode Agent creation waits for the latest runtime. Reload failures are logged and reject creation and release until the next extension change or provider reload succeeds.',
+        parameters: [{ name: 'extension', description: 'Tool binding and initializer statement active until disposed.' }],
+        returns: 'A one-shot disposer for this registration. Registrations of the same object share one binding and initializer until the last disposer runs. Adding or removing a binding reloads the runtime.',
       },
     ],
   },
@@ -8926,6 +8932,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CuaPermissionProcess',
     declaration: 'export interface CuaPermissionProcess {\n    pid: number;\n    path?: string | undefined;\n    name?: string | undefined;\n}',
+  },
+  {
+    name: 'CuaProgramExtension',
+    declaration: 'export interface CuaProgramExtension {\n    readonly tool: ToolDefinition;\n    readonly initializer: string;\n}',
   },
   {
     name: 'CuaSessionApp',

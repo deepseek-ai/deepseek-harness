@@ -443,6 +443,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ListBundlesOptions: 'boot.md',
   BrowserUseProviderName: 'browser-use.md',
   ComputerUseProviderName: 'computer-use.md',
+  CuaProgramExtension: 'computer-use.md',
   AppCastOverlaySource: 'computer-use.md',
   AppCastSurface: 'computer-use.md',
   AppCastTarget: 'computer-use.md',
