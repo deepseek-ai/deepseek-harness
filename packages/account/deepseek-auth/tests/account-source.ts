@@ -12,6 +12,8 @@ export interface AccountSourceOptions {
   readonly signedOut?: AbortSignal
   /** Optional client identity supplied alongside the fixture token. */
   readonly clientHeaders?: Readonly<Record<string, string>>
+  /** Origins of the named deployments the stand-in serves; none when omitted. */
+  readonly deployments?: DeepSeekAuthSource['deployments']
 }
 
 /**
@@ -24,6 +26,7 @@ export function accountSource(options: AccountSourceOptions): DeepSeekAuthSource
   const signedOut = options.signedOut ?? new AbortController().signal
   return {
     kind: 'account',
+    deployments: options.deployments ?? {},
     async resolve({ endpoint }) {
       const token = await options.token(endpoint)
       if (token === undefined || token.length === 0) return undefined

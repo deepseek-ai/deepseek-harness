@@ -10,8 +10,8 @@ import type { ApiKeyRejection } from '@deepseek-ai/dsh-credentials'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import type {
-  DeepSeekAuthCandidate, DeepSeekAuthConnection, DeepSeekAuthCredential, DeepSeekAuthKind, DeepSeekAuthRequest,
-  DeepSeekAuthSource, DeepSeekAuthUnresolved, DeepSeekAuthorization,
+  DeepSeekAuthCandidate, DeepSeekAuthConnection, DeepSeekAuthCredential, DeepSeekAuthKind, DeepSeekAuthRelease,
+  DeepSeekAuthRequest, DeepSeekAuthSource, DeepSeekAuthUnresolved, DeepSeekAuthorization,
 } from './types.ts'
 
 export type * from './types.ts'
@@ -98,7 +98,7 @@ export class DeepSeekAuth extends Service {
    * Register the provider of one credential kind. Call it from within `ctx.effect()`. The API-key source is built
    * into this service, so only another kind can be registered. `deepseek-auth/sources-changed` fires after the
    * registration and after its disposal.
-   * @param source - the kind it provides and how it releases a credential for an endpoint.
+   * @param source - the kind it provides, the named deployments it serves, and how it releases a credential.
    * @returns the disposer removing the source.
    * @throws {DeepSeekAuthError} code `DUPLICATE_SOURCE` when the kind already has a source.
    */
@@ -147,7 +147,8 @@ export class DeepSeekAuth extends Service {
    * Nothing is read from a credential store.
    * @param request - the request.
    * @returns candidates and unresolved kinds, first preferred; empty when the destination accepts no kind the
-   *   billing allows or no allowed kind serves an absolute destination.
+   *   billing allows, no allowed kind serves an absolute destination, or no allowed kind has a source serving a
+   *   named deployment.
    */
   candidates(request: DeepSeekAuthRequest): (DeepSeekAuthCandidate | DeepSeekAuthUnresolved)[] {
     return this.order(request).filter(kind => request.accepts.includes(kind)).flatMap(kind => this.candidate(kind, request))
@@ -189,8 +190,18 @@ export class DeepSeekAuth extends Service {
     }
   }
 
-  /** Bind one kind to the request's destination; empty when the kind does not serve an absolute destination. */
+  /**
+   * Bind one kind to the request's destination; empty when the kind does not serve an absolute destination or no
+   * source of the kind serves a named deployment.
+   */
   private candidate(kind: DeepSeekAuthKind, request: DeepSeekAuthRequest): (DeepSeekAuthCandidate | DeepSeekAuthUnresolved)[] {
+    const { destination, client } = request
+    const ui = client === undefined ? {} : { client }
+    if ('deployment' in destination) {
+      const origin = this.sources.get(kind)?.deployments[destination.deployment]
+      if (origin === undefined) return []
+      return [this.sourced(kind, { endpoint: `${origin}${destination.path}`, deployment: destination.deployment, ...ui })]
+    }
     let connection: DeepSeekAuthConnection
     try { connection = request.connections?.[kind] ?? this.connections.get(kind)?.connection() ?? this.unconnected(kind) }
     catch (error: unknown) {
@@ -200,14 +211,14 @@ export class DeepSeekAuth extends Service {
     let endpoint: string
     try {
       const deployment = new URL(connection.baseURL)
-      if ('path' in request.destination) endpoint = `${deployment.origin}${request.destination.path}`
+      if ('path' in destination) endpoint = `${deployment.origin}${destination.path}`
       else {
-        const destination = new URL(request.destination.url)
-        if (destination.origin !== deployment.origin || destination.username !== '' || destination.password !== '') return []
-        endpoint = request.destination.url
+        const absolute = new URL(destination.url)
+        if (absolute.origin !== deployment.origin || absolute.username !== '' || absolute.password !== '') return []
+        endpoint = destination.url
       }
     } catch (error: unknown) { return [{ kind, unresolved: 'connection', error }] }
-    return [kind === 'api-key' ? this.apiKey(connection, endpoint, request) : this.sourced(kind, endpoint)]
+    return [kind === 'api-key' ? this.apiKey(connection, endpoint, request) : this.sourced(kind, { endpoint, ...ui })]
   }
 
   /** The connection of a kind no model route plugin connected. */
@@ -251,8 +262,9 @@ export class DeepSeekAuth extends Service {
    * The credential the registered source of a kind releases for the endpoint. The source is read when the candidate
    * is asked, so a candidate listed before its source registered still resolves; it is absent without a source.
    */
-  private sourced(kind: DeepSeekAuthKind, endpoint: string): DeepSeekAuthCandidate {
-    const release = (): Promise<DeepSeekAuthCredential | undefined> | undefined => this.sources.get(kind)?.resolve({ endpoint })
+  private sourced(kind: DeepSeekAuthKind, asked: DeepSeekAuthRelease): DeepSeekAuthCandidate {
+    const { endpoint } = asked
+    const release = (): Promise<DeepSeekAuthCredential | undefined> | undefined => this.sources.get(kind)?.resolve(asked)
     return {
       kind, endpoint,
       configured: async () => (await release()) !== undefined,

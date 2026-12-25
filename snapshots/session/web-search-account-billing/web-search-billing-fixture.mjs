@@ -40,6 +40,7 @@ export async function apply(ctx, config) {
   const signedOut = new AbortController()
   ctx.effect(() => ctx.deepseekAuth.registerSource({
     kind: 'account',
+    deployments: {},
     resolve: async ({ endpoint }) => endpoint.startsWith('https://api.deepseek.com/')
       ? { headers: { 'x-dsh-auth-token': ACCOUNT_TOKEN }, revoked: signedOut.signal, reject: async () => {} }
       : undefined,

@@ -1,24 +1,20 @@
 /**
- * Account source of an import: ask the DeepSeek account service to export the
- * signed-in account's chat history, follow the export task until the server
- * finishes it, and download the ZIP into an unnamed file of the staging
- * directory.
+ * Account source of an import: ask the server to export the signed-in
+ * account's chat history, follow the export task until the server finishes
+ * it, and download the ZIP into an unnamed file of the staging directory.
  */
 
 import { setTimeout as delay } from 'node:timers/promises'
-import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
-import type { AccountClientMetadata, ChatHistoryExport } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { DeepSeekAuthClient } from '@deepseek-ai/dsh-deepseek-auth'
 import { ExportSourceError } from './archive.ts'
+import type { AccountExportSource, ChatHistoryExport } from './export-requests.ts'
 import { stageBody } from './staged-archive.ts'
 import type { StagedArchive } from './staged-archive.ts'
 
-/** The account-service operation an account import calls, as the `deepseekAccount` service declares it. */
-export type AccountExportSource = Pick<DeepSeekAccount, 'openChatHistoryExport'>
-
 /** One account export to obtain. */
 export interface AccountExportRequest {
-  /** Identity of the requesting UI, which the account service sends with each request. */
-  readonly client: AccountClientMetadata
+  /** Identity of the requesting UI, sent with each export request. */
+  readonly client: DeepSeekAuthClient
   /** Wait between two reads of the export task, in milliseconds. */
   readonly pollIntervalMs: number
   /** Longest wait for the server to finish the export, in milliseconds. */
@@ -63,7 +59,7 @@ function next(task: Exclude<ChatHistoryExport, { status: 'finished' }>): 'wait' 
  * requested once more. Every request belongs to the account signed in when
  * the call started: a sign-in that replaces or removes it ends the wait as
  * `signed-out`, so the export of another account is never downloaded.
- * @param account - account service.
+ * @param account - where the export requests of the signed-in account are opened.
  * @param request - limits and progress callbacks.
  * @param signal - cancels the wait and the download; the server-side export continues.
  * @returns the staged ZIP file and when the server finished the export.
@@ -79,13 +75,14 @@ export async function downloadAccountExport(
       answer = await call()
     } catch (error) {
       signal.throwIfAborted()
+      if (error instanceof ExportSourceError) throw error
       throw new ExportSourceError('account-request-failed', 'a request to the DeepSeek account API failed', { cause: error })
     }
     if (answer === null) throw new ExportSourceError('signed-out', 'no DeepSeek account is signed in, or the sign-in changed during the import')
     return answer
   }
   const deadline = performance.now() + request.waitTimeoutMs
-  const access = account.openChatHistoryExport(request.client)
+  const access = account.open(request.client)
   request.onState('requesting')
   let requested = await ask(() => access.request(signal))
   let requestedAgain = false

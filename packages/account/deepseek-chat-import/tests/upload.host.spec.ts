@@ -311,14 +311,14 @@ describe('createAccountRoute', () => {
     expect(busy()).toBe(false)
   })
 
-  it('answers an unknown Workspace, a missing account service, and a second import without starting an export', async () => {
+  it('answers an unknown Workspace, a missing authentication service, and a second import without starting an export', async () => {
     const account = scriptedAccount({ requests: ['created'], tasks: [{ status: 'queued' }] })
     const { fetch, busy } = accountRoute(account.source)
     expect(await lines(await fetch(accountRequest({ ...VALID, workspaceId: 'missing' }))))
       .toEqual(failure('workspace-not-found', 'workspace missing does not exist'))
     const unmounted = accountRoute(undefined)
     expect(await lines(await unmounted.fetch(accountRequest(VALID))))
-      .toEqual(failure('signed-out', 'the DeepSeek account service is not mounted'))
+      .toEqual(failure('signed-out', 'the DeepSeek authentication service is not mounted'))
     expect([busy(), unmounted.busy(), account.calls]).toEqual([false, false, []])
     const running = await fetch(accountRequest(VALID))
     expect(await lines(await fetch(accountRequest(VALID)))).toEqual(failure('busy', 'another import is running'))

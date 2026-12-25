@@ -9,7 +9,7 @@
 
 import { z } from 'zod'
 import { downloadAccountExport } from './account-export.ts'
-import type { AccountExportSource } from './account-export.ts'
+import type { AccountExportSource } from './export-requests.ts'
 import { ExportSourceError } from './archive.ts'
 import type { DeepseekChatImportWorkspace } from './importer.ts'
 import { stageBody } from './staged-archive.ts'
@@ -64,8 +64,8 @@ export interface UploadRouteHandler {
 /** What the account route needs beyond the upload route. */
 export interface AccountRouteHandler extends UploadRouteHandler {
   /**
-   * Read the account service mounted now.
-   * @returns its export operations, or undefined when the composition has no account service.
+   * Read where the export requests go now.
+   * @returns the export requests, or undefined when the composition has no DeepSeek authentication service.
    */
   account(): AccountExportSource | undefined
   /** Wait between two reads of the export task, in milliseconds. */
@@ -87,7 +87,7 @@ const NDJSON_HEADERS = {
 /** Bytes between two download lines, so a large export does not send one line per network chunk. */
 const DOWNLOAD_LINE_BYTES = 1024 * 1024
 
-/** Header-safe printable ASCII; the account service sends these values as request headers. */
+/** Header-safe printable ASCII; the account source sends these values as request headers. */
 const headerText = z.string().max(64).regex(/^[\x20-\x7e]*$/u)
 
 /** Body of one account-route request. */
@@ -158,7 +158,7 @@ export function createAccountRoute(handler: AccountRouteHandler): (request: Requ
       const workspace = handler.workspace(workspaceId)
       if (workspace === undefined) return failure('workspace-not-found', `workspace ${workspaceId} does not exist`)
       const account = handler.account()
-      if (account === undefined) return failure('signed-out', 'the DeepSeek account service is not mounted')
+      if (account === undefined) return failure('signed-out', 'the DeepSeek authentication service is not mounted')
       const cancel = new AbortController()
       const signal = AbortSignal.any([claim.signal, request.signal, cancel.signal])
       streaming = true

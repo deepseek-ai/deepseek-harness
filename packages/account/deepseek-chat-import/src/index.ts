@@ -16,11 +16,12 @@ import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-client-connection'
-import type {} from '@deepseek-ai/dsh-deepseek-account'
+import type {} from '@deepseek-ai/dsh-deepseek-auth'
 import type {} from '@deepseek-ai/dsh-session-data'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type { EnvironmentStore, Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import { accountExportServed, harnessExportSource } from './export-requests.ts'
 import { importDeepseekChatExport } from './importer.ts'
 import type { DeepseekChatImportWorkspace } from './importer.ts'
 import { ACCOUNT_PATH, UPLOAD_PATH } from './protocol.ts'
@@ -30,7 +31,8 @@ import type { DeepseekChatImportLimits } from './types.ts'
 
 export { ExportEntryError, ExportSourceError } from './archive.ts'
 export { ExportConversationError } from './conversation.ts'
-export type { AccountExportArchive, AccountExportRequest, AccountExportSource } from './account-export.ts'
+export type { AccountExportArchive, AccountExportRequest } from './account-export.ts'
+export type { AccountExportAccess, AccountExportSource, ChatHistoryExport, ChatHistoryExportRequestOutcome } from './export-requests.ts'
 export type { ExportArchive, ExportEntryErrorCode } from './archive.ts'
 export type { ConvertConversationOptions, ConvertedConversation, ExportConversationErrorCode } from './conversation.ts'
 export type { DeepseekChatImportDependencies, DeepseekChatImportRequest, DeepseekChatImportWorkspace } from './importer.ts'
@@ -60,6 +62,8 @@ export interface Config {
   exportPollIntervalMs: number
   /** Account import: longest wait, in milliseconds, for the server to finish the export; the server-side export continues after it. */
   exportWaitTimeoutMs: number
+  /** Account import: deadline, in milliseconds, of each request that asks for an export or reads its task. */
+  exportRequestTimeoutMs: number
 }
 
 /**
@@ -106,6 +110,8 @@ export default class DeepseekChatImportService extends TypertRemoteService {
     exportWaitTimeoutMs: Schema.natural().min(1).default(30 * 60 * 1000)
       .description('Account import: longest wait, in milliseconds, for the server to finish the export; '
         + 'the server-side export continues after it.'),
+    exportRequestTimeoutMs: Schema.natural().min(1).max(120_000).default(30_000)
+      .description('Account import: deadline, in milliseconds, of each request that asks for an export or reads its task.'),
   })
 
   /** The running import, which owns the single import slot. */
@@ -145,8 +151,11 @@ export default class DeepseekChatImportService extends TypertRemoteService {
         path: ACCOUNT_PATH, methods: ['POST'], requestBody: 'buffered',
         fetch: createAccountRoute({
           ...handler,
-          // The account service is optional and may be replaced, so each request reads the one mounted now.
-          account: () => ctx.get('deepseekAccount'),
+          // The authentication service is optional and may be replaced, so each request reads the one mounted now.
+          account: () => {
+            const auth = ctx.get('deepseekAuth')
+            return auth === undefined ? undefined : harnessExportSource(auth, config.exportRequestTimeoutMs)
+          },
           pollIntervalMs: config.exportPollIntervalMs,
           waitTimeoutMs: config.exportWaitTimeoutMs,
         }),
@@ -177,8 +186,14 @@ export default class DeepseekChatImportService extends TypertRemoteService {
     return {
       maxUploadBytes: this.config.maxUploadBytes,
       maxSessions: this.config.maxSessions,
-      account: this.ctx.get('deepseekAccount') !== undefined,
+      account: this.accountExportServed(),
     }
+  }
+
+  /** Whether a mounted authentication service has a source serving the account sign-in on the Harness API. */
+  private accountExportServed(): boolean {
+    const auth = this.ctx.get('deepseekAuth')
+    return auth !== undefined && accountExportServed(auth)
   }
 
   private claim(): ImportClaim | undefined {

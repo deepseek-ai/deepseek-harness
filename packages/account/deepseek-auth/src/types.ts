@@ -29,10 +29,31 @@ export interface DeepSeekAuthConnection {
 }
 
 /**
- * Where one request goes: a path appended to the origin of the chosen kind's deployment, or one absolute URL, which a
- * kind serves only when the URL is under the origin of that kind's deployment and embeds no credentials.
+ * A named deployment a registered source serves besides the model API deployment. The source that registers a name
+ * supplies its origin and decides which credential goes there.
  */
-export type DeepSeekAuthDestination = { readonly path: string } | { readonly url: string }
+export type DeepSeekAuthDeployment = 'harness'
+
+/**
+ * Where one request goes. `path` alone is appended to the origin of the chosen kind's model API deployment. `url` is
+ * one absolute URL, which a kind serves only when the URL is under the origin of that deployment and embeds no
+ * credentials. `deployment` with `path` names a deployment a registered source declared; a kind without a source
+ * serving that name is no candidate.
+ */
+export type DeepSeekAuthDestination =
+  | { readonly path: string }
+  | { readonly url: string }
+  | { readonly deployment: DeepSeekAuthDeployment; readonly path: string }
+
+/** Identity of the UI a request is made for. A source that sends client identity derives its headers from it. */
+export interface DeepSeekAuthClient {
+  /** Version of the UI. */
+  readonly version: string
+  /** Active UI language, such as `zh-CN` or `en-US`. */
+  readonly locale: string
+  /** Offset from UTC in seconds, positive east of Greenwich. */
+  readonly timezoneOffsetSeconds: number
+}
 
 /** One DeepSeek API request that needs authentication. */
 export interface DeepSeekAuthRequest {
@@ -53,6 +74,8 @@ export interface DeepSeekAuthRequest {
   readonly connections?: Readonly<Partial<Record<DeepSeekAuthKind, DeepSeekAuthConnection>>>
   /** Headers an API key is sent in; `authorization` when omitted. The account sign-in chooses its own header. */
   readonly apiKeyHeaders?: readonly DeepSeekApiKeyHeader[]
+  /** The UI the request is made for, passed to the source; omitted for a request no UI started. An API key ignores it. */
+  readonly client?: DeepSeekAuthClient
 }
 
 /** The credential of one kind released for one request, ready to send. */
@@ -86,6 +109,10 @@ export interface DeepSeekAuthorization {
 export interface DeepSeekAuthRelease {
   /** Absolute URL the request is sent to. */
   readonly endpoint: string
+  /** The named deployment the consumer asked for; absent for a destination under the model API deployment. */
+  readonly deployment?: DeepSeekAuthDeployment
+  /** The UI the request is made for, when the consumer named one. */
+  readonly client?: DeepSeekAuthClient
 }
 
 /** The credential a source released for one endpoint, as the request carries it. */
@@ -106,14 +133,19 @@ export interface DeepSeekAuthCredential {
 
 /**
  * A credential provider registered with `ctx.deepseekAuth`. The source decides which endpoints receive its
- * credential; the service only passes on the endpoint a consumer's request resolved to.
+ * credential and which headers carry it; the service passes on the endpoint a consumer's request resolved to.
  */
 export interface DeepSeekAuthSource {
   /** The kind of credential this source provides; a consumer selects it through `accepts`. */
   readonly kind: DeepSeekAuthKind
   /**
+   * Origins of the named deployments this source serves; a consumer selects one through `destination.deployment`.
+   * The model API deployment is not listed: a model route plugin connects it.
+   */
+  readonly deployments: Readonly<Partial<Record<DeepSeekAuthDeployment, string>>>
+  /**
    * Release the credential for one endpoint. Store failures reject.
-   * @param release - the endpoint the request is sent to.
+   * @param release - the endpoint the request is sent to, the named deployment it was asked under, and the UI.
    * @returns the credential, or `undefined` when none is stored or the source does not serve the endpoint.
    */
   resolve(release: DeepSeekAuthRelease): Promise<DeepSeekAuthCredential | undefined>

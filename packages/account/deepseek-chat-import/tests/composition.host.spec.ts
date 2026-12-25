@@ -9,6 +9,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import * as AgentRegistry from '@deepseek-ai/dsh-agent'
+import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
@@ -26,9 +27,10 @@ import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import * as TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import * as Workspace from '@deepseek-ai/dsh-workspace'
 import * as DeepseekChatImport from '../src/index.ts'
-import type { AccountExportSource } from '../src/account-export.ts'
 import { ACCOUNT_PATH, UPLOAD_PATH } from '../src/protocol.ts'
-import { CLIENT, fileHost, finishedTask, scriptedAccount } from './helpers/account-source.ts'
+import { CLIENT, fileHost } from './helpers/account-source.ts'
+import { finishedWire, harnessApi, unfinishedWire } from './helpers/harness-api.ts'
+import type { HarnessAccount } from './helpers/harness-api.ts'
 import type { ExportSessionFile } from '../src/format.ts'
 import type { DeepseekChatImportLine } from '../src/types.ts'
 import type { PeerId, Principal, RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
@@ -67,12 +69,12 @@ function chat(id: string, leafAt: number): ExportSessionFile {
 }
 
 /**
- * Boot the plugin rows through the Loader with stand-ins for the Connection route registry, the attachment store, and,
- * when `account` is given, the DeepSeek account service.
+ * Boot the plugin rows through the Loader with stand-ins for the Connection route registry and the attachment store.
+ * When `account` is given, the composition also has the DeepSeek authentication service with that account source.
  */
 async function boot(
   saveImage: (input: SaveImageAttachment) => Promise<ImageAttachmentRef> = () => Promise.reject(new Error('unused')),
-  account?: AccountExportSource,
+  account?: HarnessAccount,
 ) {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-deepseek-import-loader-')))
   const workspacePath = join(root, 'project')
@@ -105,6 +107,7 @@ async function boot(
     '    writeEveryEvents: 1',
     '    writeIntervalMs: 1000',
     "- name: '@deepseek-ai/dsh-typert-registry'",
+    ...account === undefined ? [] : ["- name: '@deepseek-ai/dsh-deepseek-auth'"],
     '- id: deepseek-chat-import',
     "  name: '@deepseek-ai/dsh-deepseek-chat-import'",
     '  config:',
@@ -128,7 +131,6 @@ async function boot(
     },
   } as never)
   context.provide('attachments', { saveImage } as never)
-  if (account !== undefined) context.provide('deepseekAccount', account as never)
   await context.plugin(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
@@ -144,6 +146,7 @@ async function boot(
     ['@deepseek-ai/dsh-session-title', SessionTitle],
     ['@deepseek-ai/dsh-session-projection-cache', SessionProjectionCache],
     ['@deepseek-ai/dsh-typert-registry', TypertRegistry],
+    ['@deepseek-ai/dsh-deepseek-auth', DeepSeekAuth],
     ['@deepseek-ai/dsh-deepseek-chat-import', DeepseekChatImport],
   ])
   context.loader.internal = {
@@ -157,6 +160,11 @@ async function boot(
   await context.loader.await()
 
   const ctx = context
+  if (account !== undefined) {
+    const auth = ctx.get('deepseekAuth')
+    if (auth === undefined) throw new Error('the authentication service is not mounted')
+    ctx.effect(() => auth.registerSource(account.source), 'test: account source')
+  }
   ctx.agents.setFactory({
     async start(ownerCtx, request) {
       if (request.kind !== 'data') throw new Error('the import creates Agents from data only')
@@ -206,7 +214,7 @@ it('imports an uploaded archive through the registered route into a chosen Works
       uplink: <In>(): AsyncIterable<In> => ({ [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true, value: undefined }) }) }),
     } satisfies RemoteInvocation,
   }).deepseekChatImport
-  // This composition mounts no account service, so the account import is not offered.
+  // This composition mounts no authentication service, so the account import is not offered.
   expect(ctx.get('deepseekChatImport')?.limits(signal)).toEqual({ maxUploadBytes: 4096, maxSessions: 1, account: false })
   expect(as({ kind: 'owner' }).limits(signal)).toEqual({ maxUploadBytes: 4096, maxSessions: 1, account: false })
   expect(() => as({ kind: 'test-guest', guest: 'viewer' }).limits(signal))
@@ -214,7 +222,7 @@ it('imports an uploaded archive through the registered route into a chosen Works
   expect(routes.get(UPLOAD_PATH)).toMatchObject({ methods: ['POST'], requestBody: 'streaming' })
   expect(routes.get(ACCOUNT_PATH)).toMatchObject({ methods: ['POST'], requestBody: 'buffered' })
   expect(await lines(await postAccount())).toEqual([{
-    type: 'outcome', outcome: { ok: false, error: { reason: 'signed-out', message: 'the DeepSeek account service is not mounted' } },
+    type: 'outcome', outcome: { ok: false, error: { reason: 'signed-out', message: 'the DeepSeek authentication service is not mounted' } },
   }])
 
   // An unsupported image type exercises the Host log: it stays a placeholder.
@@ -339,8 +347,12 @@ it('imports the export of the signed-in account through the registered account r
   })
   const host = await fileHost((response) => { response.writeHead(200, { 'content-length': String(archive.byteLength) }).end(archive) })
   closers.push(host.close)
-  const account = scriptedAccount({ requests: ['exists'], tasks: [{ status: 'running' }, finishedTask(host.url, 1_700_000_000_000)] })
-  const { ctx, workspace, workspacePath, postAccount } = await boot(undefined, account.source)
+  const api = await harnessApi()
+  closers.push(api.close)
+  api.answers.export = { bizCode: 2 }
+  api.answers.download = [{ bizData: unfinishedWire('PENDING') }, { bizData: finishedWire(host.url, 1_700_000_000) }]
+  api.account.signIn()
+  const { ctx, workspace, workspacePath, postAccount } = await boot(undefined, api.account)
   expect(ctx.get('deepseekChatImport')?.limits(new AbortController().signal)).toEqual({ maxUploadBytes: 4096, maxSessions: 1, account: true })
 
   const answer = await lines(await postAccount())
@@ -367,7 +379,13 @@ it('imports the export of the signed-in account through the registered account r
     await handle.close()
   }
   expect(ctx.workspaceRegistry.get(workspace.id)?.sessionIds).toEqual([sessionId])
-  expect(account.calls.map(([operation, client]) => [operation, client.version])).toEqual([
-    ['request', '1.2.3'], ['task', '1.2.3'], ['task', '1.2.3'],
+  // The sign-in went to the two export routes of the Harness API, each time with the requesting UI.
+  expect(api.requests.map(request => [request.url, request.token, request.locale])).toEqual([
+    ['/api/v0/chat_history/export', 'test-account-token', CLIENT.locale],
+    ['/api/v0/chat_history/download', 'test-account-token', CLIENT.locale],
+    ['/api/v0/chat_history/download', 'test-account-token', CLIENT.locale],
+  ])
+  expect(api.account.released.map(release => [release.deployment, release.client?.version])).toEqual([
+    ['harness', '1.2.3'], ['harness', '1.2.3'], ['harness', '1.2.3'],
   ])
 })

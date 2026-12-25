@@ -2,7 +2,7 @@
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
 import { createRequire } from 'node:module'
-import type { DeepSeekAuthCredential, DeepSeekAuthRelease } from '@deepseek-ai/dsh-deepseek-auth'
+import type { DeepSeekAuthClient, DeepSeekAuthCredential, DeepSeekAuthRelease } from '@deepseek-ai/dsh-deepseek-auth'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { arch, platform, release } from 'node:os'
 import { promises as streamPromises } from 'node:stream'
@@ -10,13 +10,13 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
+import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type AccountDetails, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
-import { readExport, requestExport } from './chat-history.ts'
 import { readNotificationContent, readNotifications, sendNotificationEvent } from './notifications.ts'
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
 import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin } from './protocol.ts'
@@ -44,7 +44,7 @@ const device = z.object({ id: z.uuid() })
 export interface Config {
   /** Platform origin serving auth-api and browser pages. */
   platformOrigin?: string
-  /** Harness API origin for account notifications and chat-history export. */
+  /** Harness API origin: the `harness` deployment the account source serves, and the notification requests. */
   harnessOrigin?: string
   /** Native desktop identity for account and embedded Platform requests; null identifies the client as web. */
   desktopPlatform?: 'darwin' | 'win32' | 'linux' | null
@@ -115,7 +115,6 @@ export class DeepSeekAccount extends TypertRemoteService {
   private readonly embeddedPageDist: string
   private readonly inferenceOrigin: string
   private readonly rewriteBrowserOrigin: boolean
-  private readonly allowLoopbackHttp: boolean
   private readonly platform: 'darwin' | 'win32' | 'linux' | null
   private readonly requestHeaders: Record<string, string>
   private readonly accountRequestHeaders: Record<string, string>
@@ -146,7 +145,6 @@ export class DeepSeekAccount extends TypertRemoteService {
     this.embeddedPageDist = resolved.embeddedPageDist
     this.origin = platformOrigin(resolved.platformOrigin, resolved.allowLoopbackHttp, 'platformOrigin')
     this.harnessOrigin = platformOrigin(resolved.harnessOrigin, resolved.allowLoopbackHttp, 'harnessOrigin')
-    this.allowLoopbackHttp = resolved.allowLoopbackHttp
     const inference = new URL(resolved.inferenceOrigin)
     if (!['http:', 'https:'].includes(inference.protocol) || inference.username || inference.password
       || inference.pathname !== '/' || inference.search || inference.hash) {
@@ -185,7 +183,7 @@ export class DeepSeekAccount extends TypertRemoteService {
     // The authentication service is optional: sign-in, profile, and balance work without it.
     ctx.inject(['deepseekAuth'], (scope) => {
       scope.effect(() => scope.deepseekAuth.registerSource({
-        kind: 'account', resolve: release => this.releaseCredential(release),
+        kind: 'account', deployments: { harness: this.harnessOrigin }, resolve: release => this.releaseCredential(release),
       }), 'account: credential source')
     })
     ctx.effect(() => async () => {
@@ -344,45 +342,6 @@ export class DeepSeekAccount extends TypertRemoteService {
   }
 
   /**
-   * Open the chat-history export requests of the account signed in now. Host-only: a consumer that imports the
-   * export requests it, then follows the task. Every request of one access is sent with the grant stored when the
-   * access was opened, so a sequence of requests never continues with another account.
-   * @param client - identity of the requesting UI, sent with each request.
-   * @returns the requests; each answers null once that grant is replaced or removed.
-   */
-  openChatHistoryExport(client: AccountClientMetadata): ChatHistoryExportAccess {
-    const lifetime = this.detailsLifetime
-    const headers = this.detailHeaders(client)
-    return {
-      request: signal => this.chatHistory(lifetime, headers, signal, requestExport),
-      read: signal => this.chatHistory(lifetime, headers, signal, (origin, token, requestSignal, requestHeaders) =>
-        readExport(origin, token, requestSignal, requestHeaders, this.allowLoopbackHttp)),
-    }
-  }
-
-  /**
-   * Send one chat-history request with the grant of `lifetime`; a rejected grant is removed like any account
-   * request's. A credential change ends `lifetime`, after which no request is sent.
-   */
-  private async chatHistory<T>(lifetime: AbortController, headers: Record<string, string>, signal: AbortSignal,
-    request: (origin: string, token: string, signal: AbortSignal, headers: Record<string, string>) => Promise<T>): Promise<T | null> {
-    const stored = await this.readCurrentGrant(lifetime)
-    if (stored === null) return null
-    try {
-      const value = await request(this.harnessOrigin, stored.token,
-        AbortSignal.any([lifetime.signal, signal, AbortSignal.timeout(this.requestTimeout)]), headers)
-      return this.detailsLifetime === lifetime ? value : null
-    } catch (error) {
-      if (this.detailsLifetime !== lifetime) return null
-      if (error instanceof AccountUnauthorizedError) {
-        await this.expireCredential(stored.token, lifetime)
-        return null
-      }
-      throw error
-    }
-  }
-
-  /**
    * Cache one ready profile against the grant token it was read with, so identity reuse cannot cross
    * a credential change. A stable ID that first appears or changes notifies identity-enabled watch consumers, so
    * identity consumers re-read getPlatformSession; repeated IDs stay silent.
@@ -525,23 +484,61 @@ export class DeepSeekAccount extends TypertRemoteService {
 
   /**
    * Release the account credential for one request as the request carries it: the source this service registers
-   * with `ctx.deepseekAuth`. `reject()` removes the stored token unless a newer sign-in replaced it, and runs on the
-   * account service mounted when it is called. `revoked` aborts when this service signs out of that credential,
-   * once the `deepseek-account/signed-out` listeners have run; it stays unaborted after this service is unloaded.
-   * @param release - the endpoint the request is sent to.
-   * @returns the request credential, or undefined for other origins or a signed-out account.
+   * with `ctx.deepseekAuth`. Without a named deployment the request goes to the model API; every other destination
+   * is refused. `reject()` removes the stored token unless a newer sign-in replaced it, and runs on the account
+   * service mounted when it is called.
+   * @param release - the endpoint, the named deployment it was asked under, and the requesting UI.
+   * @returns the request credential, or undefined for a destination this service does not serve or a signed-out account.
    */
   private async releaseCredential(release: DeepSeekAuthRelease): Promise<DeepSeekAuthCredential | undefined> {
+    switch (release.deployment) {
+      case undefined: return this.inferenceCredential(release.endpoint)
+      case 'harness': return this.harnessCredential(release.endpoint, release.client)
+      /* v8 ignore next -- closed-union exhaustiveness guard */
+      default: return assertNever(release.deployment, 'DeepSeek deployment')
+    }
+  }
+
+  /**
+   * The sign-in for one model API request, with the Host's own client identity. `revoked` aborts when this service
+   * signs out of that credential, once the `deepseek-account/signed-out` listeners have run; it stays unaborted
+   * after this service is unloaded.
+   */
+  private async inferenceCredential(endpoint: string): Promise<DeepSeekAuthCredential | undefined> {
     // Captured before the token is read, so a sign-out that completes during the read aborts this credential's signal.
     const revoked = this.signedOut.signal
-    const token = await this.resolveToken(release.endpoint)
+    const token = await this.resolveToken(endpoint)
     if (token === undefined) return undefined
+    return this.requestCredential(token, clientIdentityHeaders(this.platform, HARNESS_VERSION), revoked)
+  }
+
+  /**
+   * The sign-in for one Harness API request: the deployment headers, the identity of the requesting UI or, without
+   * one, of the Host, and the token of a grant the configured Platform issued. `revoked` aborts when the stored
+   * grant is removed or replaced, because these requests serve UI that must not show another account's answer.
+   */
+  private async harnessCredential(
+    endpoint: string, client: DeepSeekAuthClient | undefined,
+  ): Promise<DeepSeekAuthCredential | undefined> {
+    const destination = new URL(endpoint)
+    if (destination.origin !== this.harnessOrigin || destination.username || destination.password) return undefined
+    const lifetime = this.detailsLifetime
+    const stored = await this.readCurrentGrant(lifetime)
+    if (stored === null) return undefined
+    const identity = client === undefined
+      ? clientIdentityHeaders(this.platform, HARNESS_VERSION)
+      : platformClientHeaders(this.platform, client)
+    return this.requestCredential(stored.token, { ...this.accountRequestHeaders, ...identity }, lifetime.signal)
+  }
+
+  /** One request credential: `headers` plus the token, which deployment headers cannot override. */
+  private requestCredential(token: string, headers: Record<string, string>, revoked: AbortSignal): DeepSeekAuthCredential {
     // The destination answers after a reload may have replaced this instance, so the rejection runs on the account
     // service mounted at that time; without one, the grant stays for the next mounted service to reject.
     const { ctx } = this
     const credentialHeaders = { [ACCOUNT_TOKEN_HEADER]: token }
     return {
-      headers: { ...clientIdentityHeaders(this.platform, HARNESS_VERSION), ...credentialHeaders },
+      headers: { ...headers, ...credentialHeaders },
       credentialHeaders,
       revoked,
       reject: async () => {
