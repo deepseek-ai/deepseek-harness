@@ -13,13 +13,12 @@ import { z } from 'zod'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type AccountDetails, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
+import { type AccountClientMetadata, type AccountDetails, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
-import { readNotificationContent, readNotifications, sendNotificationEvent } from './notifications.ts'
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
-import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin } from './protocol.ts'
+import { ACCOUNT_TOKEN_HEADER, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin } from './protocol.ts'
 
 export type * from './types.ts'
 
@@ -44,7 +43,7 @@ const device = z.object({ id: z.uuid() })
 export interface Config {
   /** Platform origin serving auth-api and browser pages. */
   platformOrigin?: string
-  /** Harness API origin: the `harness` deployment the account source serves, and the notification requests. */
+  /** Harness API origin: the `harness` deployment the account source serves. */
   harnessOrigin?: string
   /** Native desktop identity for account and embedded Platform requests; null identifies the client as web. */
   desktopPlatform?: 'darwin' | 'win32' | 'linux' | null
@@ -56,9 +55,9 @@ export interface Config {
   allowLoopbackHttp?: boolean
   /** Map authorization and completion pages to platformOrigin for private development proxies. */
   rewriteBrowserOrigin?: boolean
-  /** Host-only headers for Platform and notification APIs; account authorization cannot be overridden. */
+  /** Host-only headers for Platform and Harness APIs; account authorization cannot be overridden. */
   requestHeaders?: Record<string, string>
-  /** Overrides for profile, balance, notification and embedded Platform requests;
+  /** Overrides for profile, balance, Harness API and embedded Platform requests;
    * Cookie pairs merge by name. Logout retains requestHeaders.
    */
   accountRequestHeaders?: Record<string, string>
@@ -259,86 +258,6 @@ export class DeepSeekAccount extends TypertRemoteService {
   @Remote
   getBalance(client: AccountClientMetadata): Promise<AccountDetails['balance'] | null> {
     return this.getDetail('balance', this.detailHeaders(client))
-  }
-
-  /**
-   * Query unconsumed account notifications in server order without reading profile data.
-   * @param client - identity of the requesting UI for this call; its language selects the server-authored message.
-   * @returns notifications with their next query delay, or null if signed out or the grant changed during the query.
-   */
-  @Remote
-  async getNotifications(client: AccountClientMetadata): Promise<AccountNotificationBatch | null> {
-    const lifetime = this.detailsLifetime
-    const headers = this.detailHeaders(client)
-    const stored = await this.readCurrentGrant(lifetime)
-    if (stored === null) return null
-    try {
-      const batch = await readNotifications(this.harnessOrigin, stored.token,
-        AbortSignal.any([lifetime.signal, AbortSignal.timeout(this.requestTimeout)]), headers)
-      return this.detailsLifetime === lifetime ? batch : null
-    } catch (error) {
-      if (this.detailsLifetime !== lifetime) return null
-      if (error instanceof AccountUnauthorizedError) {
-        await this.expireCredential(stored.token, lifetime)
-        return null
-      }
-      throw error
-    }
-  }
-
-  /**
-   * Query localized content of a notification, including one already consumed.
-   * @param id - notification whose content is requested.
-   * @param client - identity of the requesting UI; its language selects the localized content.
-   * @returns content without changing consumption, or null if signed out or the grant changed.
-   */
-  @Remote
-  async getNotificationContent(id: AccountNotificationId,
-    client: AccountClientMetadata): Promise<AccountNotification | null> {
-    const lifetime = this.detailsLifetime
-    const headers = this.detailHeaders(client)
-    const stored = await this.readCurrentGrant(lifetime)
-    if (stored === null) return null
-    try {
-      const content = await readNotificationContent(this.harnessOrigin, stored.token, id,
-        AbortSignal.any([lifetime.signal, AbortSignal.timeout(this.requestTimeout)]), headers)
-      return this.detailsLifetime === lifetime ? content : null
-    } catch (error) {
-      if (this.detailsLifetime !== lifetime) return null
-      if (error instanceof AccountUnauthorizedError) {
-        await this.expireCredential(stored.token, lifetime)
-        return null
-      }
-      throw error
-    }
-  }
-
-  /**
-   * Report a notification interaction; the backend decides consumption.
-   * @param id - notification the user interacted with.
-   * @param event - displayed frame, non-dismiss action click, or explicit dismissal.
-   * @param client - identity of the requesting UI for this call.
-   * @returns true once the server accepts the event; false if signed out or credentials changed during the call.
-   */
-  @Remote
-  async reportNotificationEvent(id: AccountNotificationId,
-    event: AccountNotificationEvent, client: AccountClientMetadata): Promise<boolean> {
-    const lifetime = this.detailsLifetime
-    const headers = this.detailHeaders(client)
-    const stored = await this.readCurrentGrant(lifetime)
-    if (stored === null) return false
-    try {
-      await sendNotificationEvent(this.harnessOrigin, stored.token, id, event,
-        AbortSignal.any([lifetime.signal, AbortSignal.timeout(this.requestTimeout)]), headers)
-      return this.detailsLifetime === lifetime
-    } catch (error) {
-      if (this.detailsLifetime !== lifetime) return false
-      if (error instanceof AccountUnauthorizedError) {
-        await this.expireCredential(stored.token, lifetime)
-        return false
-      }
-      throw error
-    }
   }
 
   /**

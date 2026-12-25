@@ -164,6 +164,10 @@
     - id: ui-account-notifications
       name: '@deepseek-ai/dsh-client-ui-account-notifications'
 
+    # The Host half of account notifications: it sends the list, content, and event requests with the account sign-in.
+    - id: deepseek-account-notifications
+      name: '@deepseek-ai/dsh-deepseek-account-notifications'
+
     - id: settings-controller
       name: '@deepseek-ai/dsh-api-settings-controller'
 

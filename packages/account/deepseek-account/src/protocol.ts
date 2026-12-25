@@ -1,6 +1,6 @@
 /** Validated platform HTTP messages and restricted browser destinations. */
 import { z } from 'zod'
-import type { AccountNotificationEvent, AccountNotificationId, SignInErrorCode } from './types.ts'
+import type { SignInErrorCode } from './types.ts'
 
 /** Request header carrying the account token on every request the token authenticates. */
 export const ACCOUNT_TOKEN_HEADER = 'x-dsh-auth-token'
@@ -117,53 +117,6 @@ export function requestAccount(origin: string, path: '/auth-api/v0/users/current
   return platformRequest(`${origin}${path}`, { method: 'GET', headers: accountHeaders(headers, token) }, signal)
 }
 
-/**
- * Read unconsumed account notifications in server order.
- * @param origin - configured account API origin.
- * @param token - stored account grant.
- * @param signal - credential lifetime and request timeout.
- * @param headers - deployment and client identity headers for this origin.
- * @returns successful business payload holding the notification list.
- */
-export function requestNotifications(origin: string, token: string,
-  signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
-  return platformRequest(`${origin}/api/v0/users/notifications/list`,
-    { method: 'GET', headers: accountHeaders(headers, token) }, signal)
-}
-
-/**
- * Read localized notification content, including a consumed notification.
- * @param origin - configured account API origin.
- * @param token - stored account grant.
- * @param id - notification requested by its owning account.
- * @param signal - credential lifetime and request timeout.
- * @param headers - deployment and client identity headers for this origin.
- * @returns successful business payload containing one notification.
- */
-export function requestNotificationContent(origin: string, token: string, id: AccountNotificationId,
-  signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
-  return platformRequest(`${origin}/api/v0/users/notifications/content?id=${encodeURIComponent(id)}`,
-    { method: 'GET', headers: accountHeaders(headers, token) }, signal)
-}
-
-/**
- * Report an account notification interaction to the events endpoint.
- * @param origin - configured account API origin.
- * @param token - stored account grant.
- * @param id - notification the user interacted with.
- * @param event - displayed frame, business-action click, or explicit dismissal.
- * @param signal - credential lifetime and request timeout.
- * @param headers - deployment and client identity headers for this origin.
- * @returns successful business payload containing the consumption decision.
- */
-export function requestNotificationEvent(origin: string, token: string, id: AccountNotificationId,
-  event: AccountNotificationEvent, signal: AbortSignal, headers: Record<string, string>): Promise<unknown> {
-  return platformRequest(`${origin}/api/v0/users/notifications/events`, {
-    method: 'POST', headers: { ...accountHeaders(headers, token), 'content-type': 'application/json' },
-    body: JSON.stringify({ notification_id: id, type: event }),
-  }, signal)
-}
-
 /** The business code and data of one answer; their meaning belongs to the API that answered. */
 export interface ApiAnswer {
   /** `biz_code` of the answer; zero and the endpoint's documented non-zero codes are all outcomes, not failures. */
@@ -202,15 +155,8 @@ export function callerCancelled(signal: AbortSignal): boolean {
   return signal.aborted && !(reason instanceof Error && reason.name === 'TimeoutError')
 }
 
+/** Send one request to a Platform API and read the business data of its answer; a non-zero business code fails. */
 async function platformRequest(url: string, init: RequestInit, signal: AbortSignal): Promise<unknown> {
-  return (await platformAnswer(url, init, signal, false)).bizData
-}
-
-/**
- * Send one request to a Platform or Harness API and read its bounded answer. With `business` unset, a non-zero
- * business code is a protocol failure; with it set, every business code is returned for the caller to interpret.
- */
-async function platformAnswer(url: string, init: RequestInit, signal: AbortSignal, business: boolean): Promise<ApiAnswer> {
   const path = new URL(url).pathname
   let response: Response
   try {
@@ -219,9 +165,10 @@ async function platformAnswer(url: string, init: RequestInit, signal: AbortSigna
     if (!callerCancelled(signal)) console.error('[deepseek-account] request failed', { path, errorCode: 'no-response', aborted: signal.aborted })
     throw new PlatformAuthError('no-response')
   }
-  return parseAnswer(response, {
-    path, authenticated: new Headers(init.headers).has(ACCOUNT_TOKEN_HEADER), business, quiet: () => callerCancelled(signal),
+  const answer = await parseAnswer(response, {
+    path, authenticated: new Headers(init.headers).has(ACCOUNT_TOKEN_HEADER), business: false, quiet: () => callerCancelled(signal),
   })
+  return answer.bizData
 }
 
 /** How one response is parsed and what its diagnostics name. */

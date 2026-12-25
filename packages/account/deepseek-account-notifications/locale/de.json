@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Kontobenachrichtigungsdienst",
+    "description": "Liest die Benachrichtigungen des angemeldeten DeepSeek-Kontos und meldet, wie der Nutzer mit ihnen umgegangen ist."
+  }
+}
