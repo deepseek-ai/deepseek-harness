@@ -9,7 +9,7 @@ description: "Cordis 关联服务键名现在使用 `:` 而非 `.`（`remote:<na
 
 ## 变更
 
-Cordis 现在使用 `:` 而非 `.` 解析关联子服务，与上游 [cordiverse/cordis#383](https://github.com/cordiverse/cordis/pull/383) 的关联服务分隔符改动一致。三组内置关联服务的键名发生变更，而 `ctx` 上的 JavaScript 属性访问保持 `.` 不变：
+Cordis 现在使用 `:` 而非 `.` 解析关联子服务，与上游 [cordiverse/cordis#383](https://github.com/cordiverse/cordis/pull/383) 的改动一致（不含 `std` 命名空间）。三组内置关联服务的键名发生变更，而 `ctx` 上的 JavaScript 属性访问保持 `.` 不变：
 
 | 旧服务键名 | 新服务键名 | 不变的属性访问写法 |
 |---|---|---|
