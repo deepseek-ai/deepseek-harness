@@ -222,6 +222,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   cuaAppCastHelperPath: 'bundled Windows capture helper executable path from cua-windows — packages/computer-use/cua-windows/README.md owns its packaging',
   desktopFrameReceiver: 'internal Desktop receiver for the frame-forwarding plugin — packages/shared-texture/frame-forwarding/README.md owns its availability and lifecycle',
   timeline: 'experimental session data service internal to the bundle — packages/experimental/timeline/README.md owns its behavior',
+  settingsNavigation: 'client-side Settings navigation for plugin pages — packages/client/ui-settings-general/README.md owns the API',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
   deviceRecognition: 'client-side evidence request for the active device recognizer — packages/host/device-hub/README.md owns the API',
   fileActions: 'client-side interface-typed file actions — packages/client/ui-file-actions/README.md owns the API',

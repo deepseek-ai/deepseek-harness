@@ -109,7 +109,11 @@ On a loopback browser, the shell renders **Open configuration file** only when t
 
 The onboarding ledger projects in ascending order and mounts exactly one step at a time. Registrants own durable completion, capability readiness, copy, mutations, and their visible wrapper, so independently registered flows cannot stack and the shell does not become a second configuration fact source. Visible steps own their dialog chrome and app-root `inert` lifecycle.
 
-Access: the settings shell and the `settings.open` shortcut are registered only while the current Peer may call `settings/describe`. The owner always has access.
+### Opening Settings from another plugin
+
+Other Client plugins read the optional `settingsNavigation` service through `ctx.get` and call `open({ section })` to open the dialog on a `settings.section` id; an unknown id opens the default section. The service exists with the settings shell, so it is absent when the current Peer lacks access.
+
+Access: the settings shell, `settingsNavigation`, and the `settings.open` shortcut are registered only while the current Peer may call `settings/describe`. The owner always has access.
 
 -----
 
