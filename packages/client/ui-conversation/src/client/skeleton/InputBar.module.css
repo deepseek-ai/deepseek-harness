@@ -102,7 +102,7 @@
 
 /* The card and notice consume the width caps. The controls below them and
    the statistics dock size themselves against their own containers. */
-.card > .scroll,
+.card > .draft,
 .card > .row,
 .card > .accessory,
 .card > .overlayAnchor,

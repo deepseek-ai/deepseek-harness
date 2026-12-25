@@ -515,26 +515,26 @@ export const InputBar = memo(function InputBar({
           })}
         </div>
         <div className={css.draft}>
-          <DraftEditor
-            classNames={css}
-            editor={editor}
-            scrollRef={scrollRef}
-            scrollId={scrollId}
-            expanded={expanded}
-            editable={editable}
-            editorDisabled={editorDisabled}
-            phase={input?.phase ?? 'inert'}
-            placeholderText={placeholderText}
-            placeholderSessionId={editable && !canSteerQueue ? sessionId : undefined}
-            renderSlot={renderSlot}
-            renderSlotChain={renderSlotChain}
-            ariaLabel={workspaceTrigger ? t('hero.chooseWorkspace') : placeholderText}
-            workspaceTrigger={workspaceTrigger}
-            workspacePickerOpen={workspacePickerOpen}
-            onWorkspaceKeyDown={onWorkspaceKeyDown}
-            hint={hint}
-            showPlaceholder={draft === '' && attachments.length === 0 && !claimActive}
-          />
+          <div ref={scrollRef} id={scrollId} className={css.scroll} data-input-scroll>
+            <DraftEditor
+              classNames={css}
+              editor={editor}
+              expanded={expanded}
+              editable={editable}
+              editorDisabled={editorDisabled}
+              phase={input?.phase ?? 'inert'}
+              placeholderText={placeholderText}
+              placeholderSessionId={editable && !canSteerQueue ? sessionId : undefined}
+              renderSlot={renderSlot}
+              renderSlotChain={renderSlotChain}
+              ariaLabel={workspaceTrigger ? t('hero.chooseWorkspace') : placeholderText}
+              workspaceTrigger={workspaceTrigger}
+              workspacePickerOpen={workspacePickerOpen}
+              onWorkspaceKeyDown={onWorkspaceKeyDown}
+              hint={hint}
+              showPlaceholder={draft === '' && attachments.length === 0 && !claimActive}
+            />
+          </div>
           {canExpand && (
             <Tooltip label={expandHint} side="top" delayMs={500} disabled={mobile || machineBusy} portal>
               <button
