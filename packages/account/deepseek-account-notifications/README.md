@@ -93,7 +93,7 @@ The service keeps no state between requests. Unloading the plugin aborts the req
 
 - [Account package map](../README.md) — the account service, request authentication, and this service.
 - [DeepSeek account subsystem](../../../docs/subsystems/account.md) — the notification types and the generated Remote reference.
-- [Unified request authentication](../../../.agents/notes/implemented/architecture/2026-12-25-deepseek-credential-sources.md) — why notification requests live outside the account service.
+- [DeepSeek account credential source](../../../.agents/notes/implemented/architecture/2026-12-25-deepseek-credential-sources.md) — why notification requests live outside the account service.
 
 -----
 

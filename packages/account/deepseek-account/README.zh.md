@@ -42,7 +42,7 @@ getPlatformSession 仅在已存授权的 issuer 与 platformOrigin 一致时导�
 
 `/client-metadata` 为 Host 使用方提供纯函数形式的 Platform 请求头和 Cookie 辅助函数。配置 schema 为 `DeepSeekAccount.Config`；插件入口不导出辅助函数。
 
-`/api-response` 入口导出 `parseAccountApiResponse(response, signal?)`，用来解析 Harness 和 Platform API 应答共用的外壳 `{ code, data: { biz_code, biz_data } }`。它最多读取 64 KiB；HTTP 401 或代码 40003 时返回 `{ rejected: true }`，否则返回业务码和业务数据；其他状态码和不符合外壳的应答按失败处理。调用 Harness API 的包用 `ctx.deepseekAuth` 释放的地址和请求头自己发请求，用这个函数解析响应，并在凭据被拒绝后调用授权的 `reject()`。[账号通知](../deepseek-account-notifications/README.zh.md)和 [DeepSeek 会话导入](../deepseek-chat-import/README.zh.md)就是这样做的。
+`/api-response` 入口导出 `parseAccountApiResponse(response, signal?)`，用来解析 Harness 和 Platform API 应答共用的外壳 `{ code, data: { biz_code, biz_data } }`。它最多读取 64 KiB；HTTP 401 或代码 40003 时返回 `{ rejected: true }`，否则返回业务码和业务数据；其他状态码和不符合外壳的应答按失败处理。[账号通知](../deepseek-account-notifications/README.zh.md)和 [DeepSeek 会话导入](../deepseek-chat-import/README.zh.md)用 `ctx.deepseekAuth` 释放的地址和请求头自己发送 Harness API 请求，用这个函数解析响应，并在凭据被拒绝后调用授权的 `reject()`。
 
 `hasRunningAccountTasks()` 通过模型路由在 `ctx.effect()` 内用 `registerRunningTaskReport()` 注册的报告作答；没有报告时视为没有运行中的工作。`llm-deepseek-account` 路由注册一份报告，并负责在退登后取消其运行中的 Agent。
 

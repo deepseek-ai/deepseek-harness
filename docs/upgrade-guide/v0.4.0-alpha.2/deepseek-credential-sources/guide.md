@@ -21,30 +21,22 @@ The types `AccountRequestCredential`, `ChatHistoryExportAccess`, `ChatHistoryExp
 
 In the browser, the three notification methods move from the Remote namespace `account` to `accountNotifications`. Their names, arguments, and results are unchanged.
 
-`ctx.deepseekAuth` gains `registerSource()`, the destination `{ deployment: 'harness', path }`, the request field `client`, and the event `deepseek-auth/sources-changed`. `@deepseek-ai/dsh-deepseek-chat-import` gains the setting `exportRequestTimeoutMs`.
+`ctx.deepseekAuth` gains `registerSource()`, through which the account service supplies the sign-in, and the event `deepseek-auth/sources-changed`. `@deepseek-ai/dsh-deepseek-chat-import` gains the setting `exportRequestTimeoutMs`.
 
 A plugin is affected when it calls a removed method, imports a moved type, or stands in for the account service in tests by providing `deepseekAccount` with `resolveRequestCredential`. A composition is affected when it mounts `@deepseek-ai/dsh-client-ui-account-notifications` without the `web-app` bundle. Signed-in users and stored grants are not affected.
 
 ## Migration
 
-1. Replace a `resolveRequestCredential` call with `authorize()`. For a Harness API, name the deployment and parse the response with the account package's parser:
+1. Replace a `resolveRequestCredential(url)` call with `authorize()`. The authorization carries the same `headers`, `credentialHeaders`, `reject()`, and `revoked`:
 
    ```ts
    import type { Context } from '@deepseek-ai/cordis'
-   import { parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
-   import type { DeepSeekAuthClient } from '@deepseek-ai/dsh-deepseek-auth'
+   import type { DeepSeekAuthorization } from '@deepseek-ai/dsh-deepseek-auth'
 
-   async function read(ctx: Context, client: DeepSeekAuthClient): Promise<unknown> {
-     const authorization = await ctx.deepseekAuth.authorize({
-       consumer: 'my-plugin', accepts: ['account'], destination: { deployment: 'harness', path: '/api/v0/things' }, client,
+   async function accountCredential(ctx: Context): Promise<DeepSeekAuthorization | undefined> {
+     return await ctx.deepseekAuth.authorize({
+       consumer: 'my-plugin', accepts: ['account'], billing: 'account', destination: { path: '/v1/tools/search' },
      })
-     if (authorization === undefined) return undefined
-     const signal = authorization.revoked ?? null
-     const response = await fetch(authorization.endpoint, { redirect: 'error', headers: authorization.headers, signal })
-     const answer = await parseAccountApiResponse(response)
-     if (!answer.rejected) return answer.bizData
-     await authorization.reject?.()
-     return undefined
    }
    ```
 

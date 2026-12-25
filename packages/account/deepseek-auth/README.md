@@ -66,7 +66,7 @@ await fetch(authorization.endpoint, {
 
 A route belongs to the first two `auto` rows only while the plugin that registers it is mounted and has connected it. A conversation recorded on `deepseek-account` or `deepseek-official` whose plugin is not mounted follows the last row.
 
-`destination` is a path appended to the origin of the chosen kind's deployment, or one absolute `url`. A kind serves an absolute URL only when the URL is under the origin of that kind's deployment and embeds no credentials, so a key is never sent to another origin. A third form, `{ deployment: 'harness', path }`, names a deployment a registered source declared: the endpoint is the path under that source's origin, and a kind without a source serving the name is no candidate, so `authorize()` returns `undefined`. `client` carries the version, language, and UTC offset of the UI the request is made for; the service passes it to the source, which derives client headers from it.
+`destination` is a path appended to the origin of the chosen kind's deployment, or one absolute `url`. A kind serves an absolute URL only when the URL is under the origin of that kind's deployment and embeds no credentials, so a key is never sent to another origin. A third form, `{ deployment: 'harness', path }`, names the Harness deployment the account source declared: the endpoint is the path under that origin, and without the account source no kind is a candidate, so `authorize()` returns `undefined`. `client` carries the version, language, and UTC offset of the UI the request is made for; the service passes it to the source, which derives client headers from it.
 
 An authorization carries `kind`, `endpoint`, and `headers` ready to send. An API key is sent as `Authorization: Bearer` unless `apiKeyHeaders` specifies `x-api-key` or both headers. For DSH account-token requests, the authentication service returns the source's `headers` and optional `credentialHeaders` unchanged. Use `credentialHeaders ?? headers` to compute credential fingerprints without client metadata. For account authorization, call `reject()` after the destination rejected the credential to invalidate it. When `revoked` aborts, stop the request and report a request failure, not caller cancellation; the source decides when it aborts, which for the account sign-in is at sign-out and, for a Harness credential, also when another sign-in replaces it.
 
@@ -99,26 +99,11 @@ The service calls the function for each request, so a settings change reaches th
 
 A key is read through the credentials service when one is mounted and through the launch environment otherwise, as [`dsh-credentials`](../../credentials/credentials/README.md) defines for references.
 
-### Registering a credential source
+### The account source
 
-A provider of one credential kind registers itself from within `ctx.effect()`. It declares the kind, the origins of the named deployments it serves, and how it releases the credential for one endpoint:
+The account sign-in reaches this service through `registerSource()`. The [account service](../deepseek-account/README.md) calls it from within `ctx.effect()` once this service is mounted, with the kind `account`, the origin of its `harness` deployment, and a `resolve` function.
 
-```ts
-import type { Context } from '@deepseek-ai/cordis'
-import type { DeepSeekAuthCredential, DeepSeekAuthRelease } from '@deepseek-ai/dsh-deepseek-auth'
-
-declare const ctx: Context
-declare const harnessOrigin: string
-declare function release(asked: DeepSeekAuthRelease): Promise<DeepSeekAuthCredential | undefined>
-
-ctx.effect(() => ctx.deepseekAuth.registerSource({
-  kind: 'account',
-  deployments: { harness: harnessOrigin },
-  resolve: release,
-}))
-```
-
-`resolve` receives the endpoint, the deployment name when the consumer asked by name, and the consumer's `client`. It returns the request headers, a `reject()`, and a `revoked` signal, or `undefined` when no credential is stored or the source does not serve the endpoint. The source decides which endpoints receive its credential. The API-key source is built into the service, so `account` is the only kind a plugin registers; the [account service](../deepseek-account/README.md) does. `deepseek-auth/sources-changed` fires after each registration and each disposal, and a consumer that shows availability re-reads `candidates()` on it.
+`resolve` receives the endpoint, the deployment name when the consumer asked by name, and the consumer's `client`. It returns the request headers, a `reject()`, and a `revoked` signal, or `undefined` when no sign-in is stored or the account service does not serve the endpoint. The account service decides which endpoints receive the sign-in. The API-key source is built into this service. `deepseek-auth/sources-changed` fires after the registration and after its disposal, and a consumer that shows availability re-reads `candidates()` on it.
 
 ### What can go wrong
 
@@ -143,7 +128,7 @@ This section explains the design decisions behind the service; the observable be
 - **Consumers declare what their API accepts; the service chooses.** DeepSeek adds account authentication to its APIs one at a time. A consumer's `accepts` list is the only place that records what one API accepts, so widening it is the whole change when an API gains a kind.
 - **A credential is bound to its deployment.** Each kind has one deployment at a time, and a credential is released only for destinations under that deployment's origin.
 - **The model routes are consumers.** The route plugins connect their settings and ask for authorization like every other consumer, so the transport and the model service hold no credential interface.
-- **The service depends on no consumer and no provider.** It reads the credential store and names neither a model route nor the account service: each route plugin passes its own route id when it connects, `auto` billing compares the conversation's route with the connected ids, and a provider registers itself as a source.
+- **The service depends on no consumer and no provider.** It reads the credential store and names neither a model route nor the account service: each route plugin passes its own route id when it connects, `auto` billing compares the conversation's route with the connected ids, and the account service registers its sign-in as a source.
 
 ### Source map
 
@@ -154,7 +139,7 @@ This section explains the design decisions behind the service; the observable be
 
 ### Lifecycle
 
-The service holds only the connections model route plugins registered and the sources providers registered; each disposer removes one. Nothing else is retained between requests: every `candidates()` call reads the connected settings again, and every `resolve()` reads the credential again.
+The service holds only the connections model route plugins registered and the source the account service registered; each disposer removes one. Nothing else is retained between requests: every `candidates()` call reads the connected settings again, and every `resolve()` reads the credential again.
 
 </details>
 
@@ -166,7 +151,7 @@ The service holds only the connections model route plugins registered and the so
 - [Account package map](../README.md) — the account service and this service.
 - [DeepSeek account subsystem](../../../docs/subsystems/account.md) — the account sign-in and the request credentials this service releases.
 - [Credential-reference seam](../../credentials/credentials/README.md) — how a key reference is read and checked.
-- [DeepSeek credential sources](../../../.agents/notes/implemented/architecture/2026-12-25-deepseek-credential-sources.md) — why providers register and how a Harness API consumer authorizes.
+- [DeepSeek account credential source](../../../.agents/notes/implemented/architecture/2026-12-25-deepseek-credential-sources.md) — why the account service registers its sign-in, and how notifications and the chat import authorize.
 
 -----
 
@@ -185,7 +170,6 @@ No invalidation; no credential enters a request prefix.
 
 These limits define when this package is a poor fit or needs special care. They are current package constraints, not a task backlog.
 
-- **One source per kind** — a second provider of the account sign-in cannot register beside the account service.
 - **One deployment per kind** — a second `deepseek-official` style route with its own key and endpoint cannot connect; a consumer that needs another key passes its own connection in the request.
 - **A route counts as a DeepSeek route only while its plugin is connected** — a conversation recorded on `deepseek-account` or `deepseek-official` follows the order of other routes, API key and then account sign-in, while that plugin is not mounted, and so does a DeepSeek model reached through another provider plugin.
 - **No credential validation** — `configured()` reports presence only, so a wrong key counts as configured until the destination rejects it.

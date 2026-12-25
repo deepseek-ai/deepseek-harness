@@ -93,7 +93,7 @@ Harness API 的 origin 和请求头属于账号服务，由它声明 `harness` �
 
 - [账号包地图](../README.zh.md)——账号服务、请求鉴权和本服务。
 - [DeepSeek 账号子系统](../../../docs/subsystems/account.zh.md)——通知类型和生成的 Remote 参考。
-- [统一的请求鉴权](../../../.agents/notes/implemented/architecture/2026-12-25-deepseek-credential-sources.zh.md)——通知请求为什么放在账号服务之外。
+- [DeepSeek 账号凭据来源](../../../.agents/notes/implemented/architecture/2026-12-25-deepseek-credential-sources.zh.md)——通知请求为什么放在账号服务之外。
 
 -----
 

@@ -21,30 +21,22 @@ description: "DeepSeekAccount 不再有 resolveRequestCredential、openChatHisto
 
 在浏览器里，三个通知方法从 Remote 命名空间 `account` 移到 `accountNotifications`。方法名、参数和返回值不变。
 
-`ctx.deepseekAuth` 新增 `registerSource()`、目的地 `{ deployment: 'harness', path }`、请求字段 `client` 和事件 `deepseek-auth/sources-changed`。`@deepseek-ai/dsh-deepseek-chat-import` 新增设置 `exportRequestTimeoutMs`。
+`ctx.deepseekAuth` 新增 `registerSource()`（账号服务通过它提供账号登录）和事件 `deepseek-auth/sources-changed`。`@deepseek-ai/dsh-deepseek-chat-import` 新增设置 `exportRequestTimeoutMs`。
 
 插件在调用被移除的方法、导入被移走的类型，或者在测试里用带 `resolveRequestCredential` 的 `deepseekAccount` 充当账号服务时受影响。组合在不通过 `web-app` Bundle 而单独挂载 `@deepseek-ai/dsh-client-ui-account-notifications` 时受影响。已登录的用户和已存储的授权不受影响。
 
 ## 迁移
 
-1. 把 `resolveRequestCredential` 调用换成 `authorize()`。对 Harness API，指名部署，并用账号包的解析函数解析响应：
+1. 把 `resolveRequestCredential(url)` 调用换成 `authorize()`。授权里带有同样的 `headers`、`credentialHeaders`、`reject()` 和 `revoked`：
 
    ```ts
    import type { Context } from '@deepseek-ai/cordis'
-   import { parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
-   import type { DeepSeekAuthClient } from '@deepseek-ai/dsh-deepseek-auth'
+   import type { DeepSeekAuthorization } from '@deepseek-ai/dsh-deepseek-auth'
 
-   async function read(ctx: Context, client: DeepSeekAuthClient): Promise<unknown> {
-     const authorization = await ctx.deepseekAuth.authorize({
-       consumer: 'my-plugin', accepts: ['account'], destination: { deployment: 'harness', path: '/api/v0/things' }, client,
+   async function accountCredential(ctx: Context): Promise<DeepSeekAuthorization | undefined> {
+     return await ctx.deepseekAuth.authorize({
+       consumer: 'my-plugin', accepts: ['account'], billing: 'account', destination: { path: '/v1/tools/search' },
      })
-     if (authorization === undefined) return undefined
-     const signal = authorization.revoked ?? null
-     const response = await fetch(authorization.endpoint, { redirect: 'error', headers: authorization.headers, signal })
-     const answer = await parseAccountApiResponse(response)
-     if (!answer.rejected) return answer.bizData
-     await authorization.reject?.()
-     return undefined
    }
    ```
 
