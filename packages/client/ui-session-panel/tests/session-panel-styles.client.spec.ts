@@ -232,10 +232,9 @@ describe('SessionPanel.module.css docking geometry', () => {
     expect([probeWidth(347, 0), probeWidth(348, 0)]).toEqual([0, 1])
   })
 
-  it('asks the Conversation body for exactly the gutter that docks the panel while the probe carries the mark', () => {
-    // One subject-compound :has() matches the body that contains the probe and sets the request there; the body
-    // derives the end inset from it (ui-conversation's end reserve).
-    const request = declarationsOf(':global([data-conversation-content]):has(.dockProbe[data-session-panel-reserve])')
+  it('asks the Conversation body for exactly the gutter that docks the panel while the body carries the mark', () => {
+    // The panel marks the body, which derives the end inset from the request (ui-conversation's end reserve).
+    const request = declarationsOf(':global([data-conversation-content][data-session-panel-reserve])')
     expect(request).toEqual({ '--dsh-chat-end-reserve': 'calc(var(--panel-clear) + var(--panel-edge) + var(--panel-min-width))' })
     expect(css.match(/--dsh-chat-end-reserve:/g)).toHaveLength(1)
   })
