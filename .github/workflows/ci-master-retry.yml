@@ -1,0 +1,62 @@
+name: CI master retry
+
+on:
+  workflow_run:
+    workflows: ['CI master']
+    branches: [master]
+    types: [completed]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: ci-master-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+env:
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
+
+jobs:
+  retry-failed-jobs:
+    if: >-
+      github.event.workflow_run.event == 'push'
+      && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'timed_out')
+      && (github.event.workflow_run.run_attempt == 1 || github.event.workflow_run.run_attempt == 2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Retry failed CI master jobs
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        with:
+          script: |
+            const { id, run_attempt: attempt } = context.payload.workflow_run
+            const run = { ...context.repo, run_id: id }
+            const actions = github.rest.actions
+            const report = message => core.summary.addRaw(`CI master run ${id}, attempt ${attempt} — ${message}`).write()
+
+            const jobs = await github.paginate(actions.listJobsForWorkflowRunAttempt, {
+              ...run, attempt_number: attempt, per_page: 100,
+            })
+            const failures = ['failure', 'timed_out']
+            const failed = jobs.filter(job => failures.includes(job.conclusion)).map(job => job.name)
+            if (!failed.length) return report('No failed jobs.')
+            core.info(`Failed jobs: ${JSON.stringify(failed)}`)
+
+            // GitHub reruns the latest attempt. A manual rerun can start while we read the jobs.
+            const { data: live } = await actions.getWorkflowRun(run)
+            if (live.run_attempt !== attempt || live.status !== 'completed' || !failures.includes(live.conclusion)) {
+              return report('Skipped because this attempt is no longer the latest completed failure.')
+            }
+
+            try {
+              await actions.reRunWorkflowFailedJobs(run)
+            } catch (error) {
+              if (error.status !== 409 && error.status !== 422) throw error
+              const { data: current } = await actions.getWorkflowRun(run)
+              if (current.run_attempt > attempt || (current.status && current.status !== 'completed')) {
+                return report('Another rerun has already started.')
+              }
+              throw error
+            }
+            await report(`Requested attempt ${attempt + 1} for ${failed.length} failed job(s) and their dependents.`)
