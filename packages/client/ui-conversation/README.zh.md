@@ -136,7 +136,7 @@ Session 首次绑定或缓存的 Session 成为 current 时，shell 会在渲染
 
 <a id="scrollport-marks"></a>
 
-滚动区域不从所显示的 View 读取任何信息。需要它改变滚动行为（如 `overflow-anchor` 或 `overscroll-behavior-y`）的 View，在挂载期间给最近的 `[data-conversation-scroll]` 祖先设置行内样式，卸载时清除，[Chat](../ui-chat/src/client/chat/use-chat-viewport.ts) 就是这样做的。输入框的位置不随 View 变化。自带滚动容器、需要延伸到输入框下面的 View，在自己的样式表里完成：根元素用 `flex: 1 1 0` 和 `min-height: 0` 占满 View 区域，用等于负 `--dsh-composer-height` 的 `margin-bottom` 向下延伸，用 `z-index: 1` 高于宽度拖拽条，用 1px 的上边距露出选中标签的下划线。它的滚动容器在末尾留出 `--dsh-composer-height`（[Trajectory](../ui-trajectory/src/client/views.module.css) 就是这样做的）。
+View 用 `data-conversation-overscroll="none"` 关闭滚动区域的纵向过度滚动，用 `data-conversation-scroll-anchor="none"` 关闭浏览器的滚动锚定。标记由 View 在 layout effect 中写在滚动区域本身，即最近的 `[data-conversation-scroll]` 祖先上，不再需要或 View 卸载时移除，[Chat](../ui-chat/src/client/chat/use-chat-scroll.ts) 就是这样做的。滚动区域不到 View 内部查找标记。输入框的位置不随 View 变化。自带滚动容器、需要延伸到输入框下面的 View，在自己的样式表里完成：根元素用 `flex: 1 1 0` 和 `min-height: 0` 占满 View 区域，用等于负 `--dsh-composer-height` 的 `margin-bottom` 向下延伸，用 `z-index: 1` 高于宽度拖拽条，用 1px 的上边距露出选中标签的下划线。它的滚动容器在末尾留出 `--dsh-composer-height`（[Trajectory](../ui-trajectory/src/client/views.module.css) 就是这样做的）。
 
 <a id="end-reserve"></a>
 

@@ -1,25 +1,24 @@
 ---
 kind: upgrade-guide
-description: The Conversation scrollport no longer reads the marks that a View sets for it.
+description: The Conversation scrollport reads a View's scroll marks only on itself and no longer supports the composer overlay mark.
 ---
 
-# Style a Conversation View itself instead of marking it
+# Set Conversation scroll marks on the scrollport
 
 English | [中文](guide.zh.md)
 
 ## Change
 
-A `conversation.view` contribution used to change the Conversation scrollport and the composer with three attributes. They have no effect now:
+A `conversation.view` contribution used to change the Conversation scrollport and the composer with three attributes on its own elements. Attributes inside the View have no effect now:
 
-- `data-conversation-overscroll="none"`: without a change, the scrollport overscrolls vertically at its ends.
-- `data-conversation-scroll-anchor="none"`: without a change, the browser may move the scroll position when the layout changes.
-- `data-conversation-composer-overlay`: without a change, the View ends above the composer, grows with its content, and the width handles take presses over it.
+- `data-conversation-overscroll="none"` and `data-conversation-scroll-anchor="none"` still work, but only on the scrollport itself, the closest `[data-conversation-scroll]` ancestor of the View. Without a change, the scrollport overscrolls vertically at its ends, and the browser may move the scroll position when the layout changes.
+- `data-conversation-composer-overlay` is gone. Without a change, the View ends above the composer, grows with its content, and the width handles take presses over it.
 
 Views that set none of these attributes need no change.
 
 ## Migration
 
-1. Replace `data-conversation-overscroll` and `data-conversation-scroll-anchor` with inline styles on the scrollport, the closest `[data-conversation-scroll]` ancestor of your View. Set `style.overscrollBehaviorY` or `style.overflowAnchor` to `'none'` before the first paint, under the same condition as the attribute, and to `''` when the condition ends or the View unmounts. Setting `overflow-anchor` on your own content is not enough: the browser can still anchor to an element around it.
+1. Move `data-conversation-overscroll` and `data-conversation-scroll-anchor` to the scrollport. In a layout effect, find `element.closest('[data-conversation-scroll]')` and set the attribute under the same condition as before. Remove it in the effect's cleanup, so that the next View does not inherit it.
 2. Replace `data-conversation-composer-overlay` with these declarations on the element that your View component returns. Remove `height: 100%` from it.
 
    ```css
@@ -33,4 +32,4 @@ Views that set none of these attributes need no change.
    ```
 
    Keep the end of your own scrollers clear of the composer with `--dsh-composer-height`, as before.
-3. Open a Session and show the View. In the browser's developer tools, the scrollport has the values that you set, and loses them when you switch to another View. A View with an overlay reaches the lower edge of the window under the composer, the composer stays where it is in Chat, and the wheel scrolls only your own scrollers.
+3. Open a Session and show the View. In the browser's developer tools, the scrollport carries the marks that you set, and loses them when you switch to another View. A View with an overlay reaches the lower edge of the window under the composer, and the composer stays where it is in Chat.

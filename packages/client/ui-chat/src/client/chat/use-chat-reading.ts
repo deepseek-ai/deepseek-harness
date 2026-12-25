@@ -277,8 +277,6 @@ export function useChatReading(
   const follow = useScrollFollow(state.followingTail, FOLLOW_THRESHOLD + 1)
   const [reading] = useState(() => new ChatReading(viewport, store, state, setState, follow))
   useLayoutEffect(() => { reading.setStore(store) }, [reading, store])
-  // At commit, so the scrollport changes together with the rows that the same state renders.
-  useLayoutEffect(() => { viewport.setFollowing(state.followingTail) }, [viewport, state.followingTail])
   useLayoutEffect(() => reading.bindFolds(), [reading])
   useLayoutEffect(() => () => { reading.dispose() }, [reading])
   return { reading, state }

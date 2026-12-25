@@ -54,8 +54,10 @@
   overflow-anchor: none;
 }
 
-/* Inside a Conversation scrollport the transcript grows with it. ChatViewport
-   sets the two behaviors above on that scrollport while Chat is mounted. */
+/* Inside a Conversation scrollport the transcript grows with it, and
+   use-chat-scroll asks that scrollport for the same two behaviors with
+   ui-conversation's data-conversation-overscroll and
+   data-conversation-scroll-anchor marks. */
 .frame:is(:global([data-conversation-scroll]) *),
 .root:is(:global([data-conversation-scroll]) *) {
   flex: 0 0 auto;

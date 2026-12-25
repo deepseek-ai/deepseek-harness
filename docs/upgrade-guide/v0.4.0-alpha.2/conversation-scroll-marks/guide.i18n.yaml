@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.2/conversation-scroll-marks/guide.md
 /:
-  en: 1d5fd8bd8e9a9c85
-  zh: 03da40ffccb77da6
-/style-a-conversation-view-itself-instead-of-marking-it:
-  en: 86c8910590873e7c
-  zh: 685e96eacba1bd6a
-/style-a-conversation-view-itself-instead-of-marking-it/change:
-  en: 1fa8445c4e680eac
-  zh: 9c80348d371ec662
-/style-a-conversation-view-itself-instead-of-marking-it/migration:
-  en: b8957d10b0f7b4c0
-  zh: cfb3150f84fb4d1d
+  en: 11f8b88610eb40b3
+  zh: f65dc2270b07bdd6
+/set-conversation-scroll-marks-on-the-scrollport:
+  en: 57fe3fc0d999cebd
+  zh: f1f03c64242ba442
+/set-conversation-scroll-marks-on-the-scrollport/change:
+  en: 472d077e4680ad76
+  zh: 464d167b6029e045
+/set-conversation-scroll-marks-on-the-scrollport/migration:
+  en: 2fa018f8b7171cf3
+  zh: 0a4796a31056ed83
