@@ -253,8 +253,7 @@ export function ChatView({
         />
       )}
       <ChatAside renderSlot={renderSlot} />
-      <div className={css.root} data-chat-following-tail={scroll.followingTail ? '' : undefined}
-        data-conversation-overscroll="none" data-conversation-scroll-anchor={scroll.followingTail ? 'none' : undefined}>
+      <div className={css.root} data-chat-following-tail={scroll.followingTail ? '' : undefined}>
         <div ref={listRef} className={css.scroll} tabIndex={-1}>
           <div ref={scroll.columnRef} className={css.column} data-chat-flow=""
             data-chat-motion={deferCompletedTurns && scroll.initialized

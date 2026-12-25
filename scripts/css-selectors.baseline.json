@@ -7,13 +7,6 @@
       ".column[data-input-fold] > :not([data-chat-motion])": 1
     }
   },
-  "packages/client/ui-conversation/src/client/skeleton/ConversationRoot.module.css": {
-    "has-outside-subject": {
-      ".root:has([data-conversation-composer-overlay]) .widthHandle": 1,
-      ".scrollBody:has([data-conversation-composer-overlay]) > :global([data-slot=\"conversation.session\"]) > .viewArea": 1,
-      ".scrollBody:has([data-conversation-composer-overlay]) > .composerSeat": 1
-    }
-  },
   "packages/client/ui-primitives/src/client/JsonTree.module.css": {
     "has-outside-subject": {
       ".row:has(:scope > .copySlot) > .stringField .stringToggleSlot": 1,

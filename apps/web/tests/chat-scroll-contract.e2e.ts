@@ -1894,6 +1894,60 @@ describe('web e2e: long Chat scroll contract', () => {
     })
   }, 180_000)
 
+  it.skipIf(MODE === 'record')('stays at the tail when the window changes width after a tall draft', async () => {
+    const fixture = await createChatScrollFixture({ markerPrefix: 'TAIL_WIDTH', title: 'CHAT_TAIL_WIDTH', turns: 24 })
+    await withScrollWorld({
+      failureShot: 'web-e2e-chat-tail-width',
+      seeds: [{ fixture, id: 'chat-tail-width-e2e' }],
+    }, async (world) => {
+      const { page } = world
+      /** Wait until the scrollport has kept its position and size for ten frames, so its scroll events are delivered. */
+      const settled = () => page.locator('[data-conversation-scroll]').evaluate(async (element) => {
+        let last = ''
+        for (let still = 0; still < 10; still++) {
+          await new Promise<void>(resolve => requestAnimationFrame(() => { resolve() }))
+          const now = [element.scrollTop, element.scrollHeight, element.clientWidth, element.clientHeight].join()
+          if (now !== last) still = 0
+          last = now
+        }
+      })
+      const setWidth = async (width: number): Promise<void> => {
+        await page.setViewportSize({ width, height: 1000 })
+        await settled()
+      }
+      await page.setViewportSize({ width: 1680, height: 1000 })
+      await openSeed(page, fixture, fixture.markers.assistant(fixture.turns))
+      await expectBottom(page)
+      const input = page.locator('[data-composer-input][contenteditable="true"]').last()
+      const height = () => page.locator('[data-composer-seat]').evaluate(element => element.getBoundingClientRect().height)
+      const resting = await height()
+      // The tall draft gives the browser an offset to restore: without one, width changes never leave the tail.
+      await input.click()
+      for (let line = 0; line < 24; line++) {
+        await page.keyboard.type(`line ${line}`)
+        await page.keyboard.press('Shift+Enter')
+      }
+      await expect.poll(height).toBeGreaterThan(resting + 200)
+      await page.keyboard.press('ControlOrMeta+A')
+      await page.keyboard.press('Backspace')
+      await expect.poll(height).toBe(resting)
+      await expectBottom(page)
+      await settled()
+      for (const width of [800, 600, 1680]) {
+        await setWidth(width)
+        await expectBottom(page)
+      }
+      // Input that grows the composer reveals whether Chat still follows.
+      await setWidth(800)
+      await input.click()
+      for (let line = 0; line < 6; line++) await page.keyboard.press('Shift+Enter')
+      await expect.poll(height).toBeGreaterThan(resting)
+      await expectBottom(page)
+      expect(await page.getByRole('button', { name: 'Back to bottom', exact: true }).count()).toBe(0)
+      assertClean(world)
+    })
+  })
+
   it.skipIf(MODE === 'record')('keeps composer resizing on the correct scroll owner across reopened Sessions', async () => {
     await withScrollWorld({
       failureShot: 'web-e2e-chat-scroll-restore-composer',

@@ -367,17 +367,18 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
       const seat = host?.querySelector('[data-composer-seat]') ?? null
       const pane = table.parentElement
       return {
-        hostPosition: host === null ? null : getComputedStyle(host).position,
+        hostScrollableHeight: host === null ? null : host.scrollHeight - host.clientHeight,
         paneOverflowX: pane === null ? null : getComputedStyle(pane).overflowX,
         paneScrollableWidth: pane === null ? null : pane.scrollWidth - pane.clientWidth,
-        seatPosition: seat === null ? null : getComputedStyle(seat).position,
+        seatOverPane: seat === null || pane === null ? null
+          : seat.getBoundingClientRect().top < pane.getBoundingClientRect().bottom,
       }
     })
     expect(overlayLayout).toEqual({
-      hostPosition: 'relative',
+      hostScrollableHeight: 0,
       paneOverflowX: 'hidden',
       paneScrollableWidth: 0,
-      seatPosition: 'absolute',
+      seatOverPane: true,
     })
     expect({
       pageErrors: tripwire.pageErrors,
