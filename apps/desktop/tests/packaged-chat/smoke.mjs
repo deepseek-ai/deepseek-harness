@@ -7,8 +7,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
 import { startMockLlmServer } from '@deepseek-ai/dsh-llm-mock-server'
-import { downloadPackage } from '../../../desktop/tests/packaged-chat/artifact.mjs'
-import { launchApplication, prepareApplication } from '../../../desktop/tests/packaged-chat/desktop.mjs'
+import { downloadPackage } from './artifact.mjs'
+import { launchApplication, prepareApplication } from './desktop.mjs'
 
 // Observe the startup request made by the renderer. Calling initializeDefault again would change the scenario.
 function watchWorkspaceInitialization(context) {
@@ -124,6 +124,7 @@ async function main() {
   try {
     stage('resolve artifact')
     const artifact = await downloadPackage(values.run, values.attempt, directory, stage)
+    for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) delete process.env[name]
     stage('prepare package')
     const app = await prepareApplication(artifact, directory, onCleanup, stage)
     const marker = randomUUID()
@@ -137,7 +138,7 @@ async function main() {
     await mkdir(home)
     await writeFile(join(home, '.env'), `DEEPSEEK_BASE_URL=${mock.baseURL}\nDEEPSEEK_API_KEY=${key}\n`)
     const env = { ...process.env, DSH_HOME: home, DEEPSEEK_BASE_URL: mock.baseURL, DEEPSEEK_API_KEY: key, DSH_TELEMETRY_DISABLED: '1' }
-    for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']) delete env[name]
+    if (process.platform === 'linux') env.TMPDIR = directory
     stage('launch application')
     let browser
     // Release the process tree before closing its CDP client; either close path can exit Electron.

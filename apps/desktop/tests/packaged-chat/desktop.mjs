@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as delay } from 'node:timers/promises'
 import extract from 'extract-zip'
+import { isWindowsInstaller } from './artifact.mjs'
 
 async function singleFile(directory, matches) {
   const files = (await readdir(directory)).filter(matches)
@@ -36,10 +37,10 @@ export async function prepareApplication(artifact, directory, onCleanup, stage) 
     return { executable, args: ['--appimage-extract-and-run'] }
   }
 
-  const installer = await singleFile(unpacked, name => name.endsWith('-win-x64.exe'))
-  const installed = join(directory, 'installed')
+  const installer = await singleFile(unpacked, isWindowsInstaller)
+  const installed = join(directory, 'installed Desktop')
   stage('install Windows package')
-  execFileSync(installer, ['/S', '/D=' + installed], { timeout: 180_000 })
+  execFileSync(installer, ['/S', '/D=' + installed], { timeout: 180_000, windowsVerbatimArguments: true })
   const executable = await singleFile(installed, name => /\.exe$/i.test(name) && !/uninstall/i.test(name))
   return { executable, args: [] }
 }

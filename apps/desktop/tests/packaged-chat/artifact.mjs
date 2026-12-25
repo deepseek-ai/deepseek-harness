@@ -10,6 +10,10 @@ const workflows = {
   'darwin-arm64': ['macos-package', 'macos-arm64-', '.dmg'],
 }
 
+export function isWindowsInstaller(name) {
+  return /-win-x64(?:-unsigned)?\.exe$/i.test(name)
+}
+
 export function selectArtifact({ platform, run, attempt, workflow, artifacts }) {
   const target = workflows[platform]
   if (!target) throw new Error(`Unsupported test platform: ${platform}`)

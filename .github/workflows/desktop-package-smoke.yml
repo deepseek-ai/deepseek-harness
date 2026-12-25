@@ -18,6 +18,8 @@ on:
 permissions:
   contents: read
   actions: read
+env:
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 jobs:
   smoke:
     runs-on: ${{ inputs.platform == 'windows' && 'blacksmith-2vcpu-windows-2025' || inputs.platform == 'macos' && 'macos-15' || 'blacksmith-4vcpu-ubuntu-2404' }}
@@ -33,10 +35,13 @@ jobs:
         with:
           node-version: '24'
       - name: Prepare smoke runner
-        shell: bash
-        run: |
-          npm install --prefix "$RUNNER_TEMP/smoke" --ignore-scripts --no-audit --no-fund playwright@1.61.1 extract-zip@2.0.1 esbuild@0.25.12
-          node -e "require(process.argv[1]).buildSync({entryPoints:['apps/web/tests/packaged-desktop/smoke.mjs'],bundle:true,format:'esm',platform:'node',alias:{'@deepseek-ai/dsh-llm-mock-server':'./packages/test-support/llm-mock-server/src/index.ts'},external:['extract-zip','playwright'],outfile:process.argv[2]})" "$RUNNER_TEMP/smoke/node_modules/esbuild" "$RUNNER_TEMP/smoke/test.mjs"
+        run: npm install --prefix .smoke-runner --ignore-scripts --no-audit --no-fund playwright@1.61.1 extract-zip@2.0.1 esbuild@0.25.12
+      - name: Bundle smoke runner
+        run: >
+          node -e "require('./.smoke-runner/node_modules/esbuild').buildSync({
+          entryPoints:['apps/desktop/tests/packaged-chat/smoke.mjs'],bundle:true,format:'esm',platform:'node',
+          alias:{'@deepseek-ai/dsh-llm-mock-server':'./packages/test-support/llm-mock-server/src/index.ts'},
+          external:['extract-zip','playwright'],outfile:'.smoke-runner/test.mjs'})"
       - name: Configure Linux Documents directory
         if: runner.os == 'Linux'
         shell: bash
@@ -44,17 +49,23 @@ jobs:
           if ! command -v xdg-user-dir; then sudo apt-get update -qq && sudo apt-get install -y xdg-user-dirs; fi
           mkdir -p "$HOME/Documents"
           xdg-user-dirs-update --set DOCUMENTS "$HOME/Documents"
-      - name: Run packaged conversation
+      - name: Run packaged conversation on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .smoke-runner/test.mjs --run "$env:PACKAGE_RUN" --attempt "$env:PACKAGE_ATTEMPT" --output-dir "$env:RUNNER_TEMP/smoke-evidence"
+      - name: Run packaged conversation on Linux or macOS
+        if: runner.os != 'Windows'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          command=(node "$RUNNER_TEMP/smoke/test.mjs" --run "$PACKAGE_RUN" --attempt "$PACKAGE_ATTEMPT" --output-dir "$RUNNER_TEMP/smoke-evidence")
+          command=(node .smoke-runner/test.mjs --run "$PACKAGE_RUN" --attempt "$PACKAGE_ATTEMPT" --output-dir "$RUNNER_TEMP/smoke-evidence")
           if [[ "$RUNNER_OS" == Linux ]]; then xvfb-run -a "${command[@]}"; else "${command[@]}"; fi
       - name: Supply diagnostic screenshot if the window was unavailable
         if: always()
-        shell: bash
-        run: python apps/desktop/tests/packaged-chat/diagnostic-image.py "$RUNNER_TEMP/smoke-evidence"
+        run: node apps/desktop/tests/packaged-chat/diagnostic-image.mjs
       - name: Upload smoke evidence
         if: always()
         id: evidence
@@ -66,8 +77,6 @@ jobs:
           retention-days: 7
       - name: Link evidence in job summary
         if: always() && steps.evidence.outputs.artifact-url != ''
-        shell: bash
         env:
           EVIDENCE_URL: ${{ steps.evidence.outputs.artifact-url }}
-        run: |
-          echo "[Download Desktop smoke report and screenshot]($EVIDENCE_URL)" >> "$GITHUB_STEP_SUMMARY"
+        run: node -e "require('node:fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY,'[Download Desktop smoke report and screenshot]('+process.env.EVIDENCE_URL+')\n')"

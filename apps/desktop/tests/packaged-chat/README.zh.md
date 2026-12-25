@@ -12,8 +12,8 @@ xvfb-run -a pnpm --dir apps/desktop test:packaged-chat --run <linux-package-run-
 
 Windows 和 macOS 从 `pnpm` 开始执行同一条命令。指定与本机操作系统对应的打包 run，以及**生成该安装包**的构建 attempt。单独重跑上传 job 时，产物名仍包含原构建的 attempt。
 
-命令会校验 workflow，选择一个未过期的安装包产物，核对 SHA-256 摘要，并用新配置目录启动应用。测试从新会话输入框发送唯一消息。通过时，本机 mock 必须收到匹配的用户消息，提交消息的窗口必须在可见的助手消息正文中显示完整预期回复，流式生成已结束，输入框恢复可编辑。命令打印所选 artifact ID，失败时返回非零退出码。
+命令会校验 workflow，选择一个未过期的安装包产物，核对 SHA-256 摘要，并用新配置目录启动应用。测试从新会话输入框发送唯一消息。通过时，本机 mock 必须收到匹配的用户消息，助手消息正文必须与预期回复完整匹配，且至少有一行在提交消息的窗口中可见，流式生成已结束，输入框恢复可编辑。命令打印所选 artifact ID，失败时返回非零退出码。
 
-[测试入口](../../../web/tests/packaged-desktop/smoke.mjs)在回环地址启动仓库已有的[模型 mock server](../../../../packages/test-support/llm-mock-server/README.zh.md)，并将 endpoint 传给应用。通过 `--output-dir <directory>` 指定证据根目录，默认使用系统临时目录。每次运行生成独立子目录，`report.json` 记录平台、构建 run 和 attempt、各阶段耗时（毫秒）、结果及错误阶段。成功或失败时，只要窗口可用，就在清理前将窗口截图保存为同目录的 `window.png`。
+[测试入口](./smoke.mjs)在回环地址启动仓库已有的[模型 mock server](../../../../packages/test-support/llm-mock-server/README.zh.md)，并将 endpoint 传给应用。通过 `--output-dir <directory>` 指定证据根目录，默认使用系统临时目录。每次运行生成独立子目录，`report.json` 记录平台、构建 run 和 attempt、各阶段耗时（毫秒）、结果及错误阶段。成功或失败时，只要窗口可用，就在清理前将窗口截图保存为同目录的 `window.png`。
 
 在 Actions 手动运行 [Manual packaged Desktop smoke](../../../../.github/workflows/desktop-package-smoke.yml)，选择平台并输入打包 run 和 attempt。job 汇总提供证据 artifact 的下载链接，保留期为 7 天。若未取得窗口截图，workflow 会截取明确标注的诊断页并保存为 `diagnostic.png`。本地运行的证据目录由操作者或操作系统清理。
