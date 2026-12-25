@@ -578,6 +578,15 @@
     ))
   );
   --dsh-chat-end-inset: var(--dsh-chat-end-inset-resolved);
+
+  /* Works around a Chromium defect: adding a custom property can leave another
+     one's old value behind in Blink's copy of the set, which then compares as
+     changed below every reset. The scrollport adds both of these from script,
+     so in some page loads a change of the composer's height restyled the whole
+     transcript. With the names declared here, the scrollport only overwrites
+     them. Remove once the supported Chromium versions clear that value. */
+  --dsh-composer-height: initial;
+  --dsh-conversation-viewport-height: initial;
 }
 
 /* An embedded occurrence makes no room: its column already follows its frame's width. */
