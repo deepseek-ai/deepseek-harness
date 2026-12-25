@@ -346,6 +346,9 @@
 
 .fileMention:focus {
   outline: none;
+}
+
+.fileMention:focus:not([data-ref-chip="browser-tab"]) {
   text-decoration: underline dotted var(--dsw-alias-link);
   text-underline-offset: 3px;
 }

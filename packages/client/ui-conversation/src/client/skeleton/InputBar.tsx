@@ -461,6 +461,7 @@ export const InputBar = memo(function InputBar({
         tabIndex={-1}
         className={clsx(css.card, workspaceTrigger && css.cardWorkspaceTrigger)}
         data-composer-card
+        data-composer-session={sessionId}
         onClick={workspaceTrigger ? onRequestWorkspace : undefined}
         onPointerDown={workspaceTrigger ? (e) => { e.stopPropagation() } : undefined}
         onMouseDown={onCardMouseDown}
@@ -496,6 +497,7 @@ export const InputBar = memo(function InputBar({
           phase={input?.phase ?? 'inert'}
           placeholderText={placeholderText}
           placeholderSessionId={editable && !canSteerQueue ? sessionId : undefined}
+          renderSlot={renderSlot}
           renderSlotChain={renderSlotChain}
           ariaLabel={workspaceTrigger ? t('hero.chooseWorkspace') : placeholderText}
           workspaceTrigger={workspaceTrigger}

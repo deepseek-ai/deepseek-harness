@@ -69,6 +69,18 @@ describe('menuReduce hit', () => {
 })
 
 describe('menuReduce source-settled', () => {
+  it('retains the highlight at the same position and follows the candidate value after a reorder', () => {
+    const goal = { name: 'goal', value: 'goal' }
+    const plan = { name: 'plan', value: 'plan' }
+    const settled = { type: 'source-settled', generation: 1, source: 'command' } as const
+    const state = menuReduce(open(['command']), { ...settled, items: [goal, plan] })
+    const updated = { ...goal, name: 'updated' }
+    const refreshed = menuReduce(state, { ...settled, items: [updated, plan] })
+    expect(refreshed.highlight).toBe(state.highlight)
+    const moved = menuReduce(refreshed, { ...settled, items: [plan, updated] })
+    expect(moved.highlight).toEqual({ source: 'command', index: 1 })
+  })
+
   it('marks the group ready and highlights the first item', () => {
     let s = open(['command', 'skill'])
     s = menuReduce(s, { type: 'source-settled', generation: 1, source: 'command', items: [item('goal')] })

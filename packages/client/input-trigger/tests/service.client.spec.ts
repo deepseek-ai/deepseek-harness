@@ -134,6 +134,7 @@ describe('registerSource', () => {
     expect(cb.menu.getSnapshot().groups.map(g => g.source)).toEqual(['alpha', 'beta'])
 
     disposeB()
+    expect(b.pending.map(request => request.signal.aborted)).toEqual([true, true])
     expect(ca.menu.getSnapshot().groups.map(g => g.source)).toEqual(['alpha'])
     expect(cb.menu.getSnapshot().groups.map(g => g.source)).toEqual(['alpha'])
     // The name is free again, and a stale double-dispose stays a no-op.
@@ -323,6 +324,105 @@ describe('track', () => {
     const { controller } = controllerBench([cmd.source])
     controller.track('/g', 2, { tier: 'plain' }, 1)
     expect(cmd.pending[0]!.session).toEqual({ sessionId: sid('a') })
+  })
+
+  it('refreshes only the live source, preserves the highlighted reference and stops when the menu closes', async () => {
+    vi.useFakeTimers()
+    try {
+      const rows = [{ name: 'Same', value: 'one' }, { name: 'Same', value: 'two' }]
+      let reads = 0
+      const other = deferredSource('@', 'files')
+      const { controller } = controllerBench([{
+        trigger: '@', name: 'tabs', order: -1, onPick: () => undefined,
+        async candidates(_session, request) {
+          request.refreshAfter?.(1000)
+          return reads++ === 0 ? rows : rows.toReversed()
+        },
+      }, other.source])
+      controller.track('@', 1, { tier: 'plain' }, 1)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(controller.menu.getSnapshot().highlight).toEqual({ source: 'tabs', index: 1 })
+      expect(other.pending).toHaveLength(1)
+      controller.track('done', 4, { tier: 'plain' }, 2)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(reads).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancels a scheduled refresh when the last empty group closes the menu', async () => {
+    vi.useFakeTimers()
+    try {
+      const other = deferredSource('@', 'files')
+      const { controller } = controllerBench([{
+        trigger: '@', name: 'tabs', onPick: () => undefined,
+        async candidates(_session, request) {
+          request.refreshAfter?.(1000)
+          return []
+        },
+      }, other.source])
+      controller.track('@', 1, { tier: 'plain' }, 1)
+      await tick()
+      expect(vi.getTimerCount()).toBe(1)
+      other.pending[0]!.resolve([])
+      await tick()
+      expect(controller.menu.getSnapshot().open).toBe(false)
+      expect(vi.getTimerCount()).toBe(0)
+      expect(other.pending[0]!.signal.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancels a removed source while other groups keep loading', async () => {
+    vi.useFakeTimers()
+    try {
+      const other = deferredSource('@', 'files')
+      const live: InputTriggerSource = {
+        trigger: '@', name: 'tabs', onPick: () => undefined,
+        async candidates(_session, request) {
+          request.refreshAfter?.(1000)
+          return [{ name: 'Notes' }]
+        },
+      }
+      const { controller } = controllerBench([live, other.source])
+      controller.track('@', 1, { tier: 'plain' }, 1)
+      await tick()
+      expect(vi.getTimerCount()).toBe(1)
+      controller.sourceRemoved(live)
+      expect(vi.getTimerCount()).toBe(0)
+      expect(other.pending[0]!.signal.aborted).toBe(false)
+      other.pending[0]!.resolve([{ name: 'file' }])
+      await tick()
+      expect(controller.menu.getSnapshot().highlight).toEqual({ source: 'files', index: 0 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('drops the old refresh when a menu subscriber immediately changes the query', async () => {
+    const { controller } = controllerBench([{
+      trigger: '@', name: 'tabs', onPick: () => undefined,
+      async candidates(_session, request) {
+        if (request.query === '') request.refreshAfter?.(1000)
+        return [{ name: request.query || 'all' }]
+      },
+    }])
+    const unsubscribe = controller.menu.subscribe(() => {
+      const menu = controller.menu.getSnapshot()
+      if (menu.hit?.query === '' && menu.groups[0]?.status === 'ready') controller.track('@docs', 5, { tier: 'plain' }, 2)
+    })
+    vi.useFakeTimers()
+    try {
+      controller.track('@', 1, { tier: 'plain' }, 1)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(controller.menu.getSnapshot().groups[0]?.items).toEqual([{ name: 'docs' }])
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+      unsubscribe()
+    }
   })
 
   it('query refinement supersedes the old generation and aborts its fetch', async () => {

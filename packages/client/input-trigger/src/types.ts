@@ -22,7 +22,7 @@ export interface ReferenceInsert {
   readonly source: string
   readonly ref: string
   readonly label: string
-  readonly appearance?: 'session' | 'file' | 'folder'
+  readonly appearance?: 'session' | 'file' | 'folder' | 'browser-tab'
   readonly clipboardText: string
 }
 
@@ -219,7 +219,7 @@ export interface SubmitEnvelope {
   readonly attachments: number
 }
 
-/** Candidate request passed to a source. The signal is superseded on query change / menu close. */
+/** Candidate request for one source in the open menu. */
 export interface CandidateRequest {
   readonly query: string
   /** Whether the active @file token is an open quoted path. */
@@ -227,7 +227,10 @@ export interface CandidateRequest {
   readonly position: TriggerPosition
   /** Whether this menu was opened or last re-scoped by a drill pick; see {@link HeaderRequest.drilled}. */
   readonly drilled: boolean
+  /** Shared across this source's timed refreshes. Aborted on source removal, query change or menu close. */
   readonly signal: AbortSignal
+  /** Schedule a new lookup for this source after the current one settles, while the menu remains open. */
+  readonly refreshAfter?: (delayMs: number) => void
 }
 
 /** Everything a source receives on pick: candidate + session projection + the span snapshot for CAS. */

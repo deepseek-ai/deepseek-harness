@@ -23,6 +23,8 @@ export function UserTextRun({ text }: UserTextRunProps): ReactNode {
 /** Presentation selected by a reference renderer, independent of its matching grammar. */
 export interface ReferenceChipProps {
   readonly appearance: ReferenceIconKind | 'skill' | 'command'
+  /** Decorative icon supplied by the reference owner, in the surrounding text's size. */
+  readonly renderIcon?: (props: { size: number; className: string | undefined }) => ReactNode
   /** Explicit object-menu gesture bindings; absent for display-only references. */
   readonly contextMenuProps?: Pick<HTMLAttributes<HTMLElement>, 'onContextMenu' | 'onKeyDown' | 'tabIndex'>
   readonly label: string
@@ -38,11 +40,12 @@ export interface ReferenceChipProps {
  * @returns an inline label, or a keyboard-accessible button when activation is supplied.
  */
 export function ReferenceChip({
-  appearance, label, title, onActivate, contextMenuProps,
+  appearance, label, title, onActivate, contextMenuProps, renderIcon,
 }: ReferenceChipProps): ReactNode {
   const slash = appearance === 'skill' || appearance === 'command'
   const contents = <>
-    {!slash && <ReferenceIconRegular kind={appearance} size={16} className={css.refIcon} />}
+    {!slash && (renderIcon?.({ size: 16, className: css.refIcon })
+      ?? <ReferenceIconRegular kind={appearance} size={16} className={css.refIcon} />)}
     {label}
   </>
   const className = clsx(css.refChip, slash && css.slashChip)

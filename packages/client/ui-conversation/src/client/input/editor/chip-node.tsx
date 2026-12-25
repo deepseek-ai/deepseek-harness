@@ -7,13 +7,12 @@
  * projection (trigger scanning and TokenSpan coordinates) counts every chip
  * as one U+FFFC instead; see projection.ts.
  */
-import type { JSX } from 'react'
 import type {
   EditorConfig, LexicalNode, NodeKey, SerializedLexicalNode, Spread,
 } from 'lexical'
 import { DecoratorNode } from 'lexical'
 import type { ReferenceInsert } from '../../contract/draft-editor.ts'
-import { ReferenceChip } from './ReferenceChip.tsx'
+import type { ReferenceChipData } from './ReferenceChip.tsx'
 
 /** JSON form of one chip (Lexical node serialization contract). */
 export type SerializedReferenceChipNode = Spread<{
@@ -26,7 +25,7 @@ export type SerializedReferenceChipNode = Spread<{
 }, SerializedLexicalNode>
 
 /** One inline reference occurrence as an atomic decorator node. */
-export class ReferenceChipNode extends DecoratorNode<JSX.Element> {
+export class ReferenceChipNode extends DecoratorNode<ReferenceChipData> {
   /** Owning source name (serializer routing key). */
   __source: string
   /** Owner-scoped reference id. */
@@ -183,15 +182,15 @@ export class ReferenceChipNode extends DecoratorNode<JSX.Element> {
     return this.getLatest().__appearance
   }
 
-  /** React face rendered into the host element by the decorator portal. */
-  override decorate(): JSX.Element {
-    return (
-      <ReferenceChip
-        label={this.__label}
-        appearance={this.__appearance}
-        invalid={this.__invalid}
-      />
-    )
+  /** Display data for the editor's reference portal. */
+  override decorate(): ReferenceChipData {
+    return {
+      source: this.__source,
+      reference: this.__ref,
+      label: this.__label,
+      appearance: this.__appearance,
+      invalid: this.__invalid,
+    }
   }
 }
 
