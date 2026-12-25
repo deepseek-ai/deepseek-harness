@@ -349,6 +349,10 @@ describe('web e2e: composer draft scrolling', () => {
     // The paste path, measured the way a user meets it: a short draft, the
     // caret at its end, one long block pasted in.
     await typeDraft(page, ['one short line'])
+    // The old and pasted drafts share the same cap. Wait for the short draft to shrink first.
+    const scroll = page.locator('[data-input-scroll]').first()
+    await expect.poll(() => scroll.evaluate(el => el.clientHeight)).toBeLessThan(top.clientHeight)
+    await settleComposerHeight(page)
     await surface(page).evaluate((el, text) => {
       const data = new DataTransfer()
       data.setData('text/plain', text)
@@ -357,6 +361,7 @@ describe('web e2e: composer draft scrolling', () => {
     await expect.poll(async () => (await measureComposer(page)).overflows, { timeout: 10_000 }).toBe(true)
     await expect.poll(async () => (await measureComposer(page)).scrollTop, { timeout: 10_000 }).toBeGreaterThan(0)
     await expect.poll(async () => (await measureComposer(page)).clientHeight).toBe(top.clientHeight)
+    await settleComposerHeight(page)
     const pasted = await measureComposer(page)
     await compareOrRefreshGolden(GEOMETRY_EXPECTED, renderGeometry(top, bottom, trailingNewline, pasted), MODE)
     expect(tripwire.pageErrors).toEqual([])
@@ -381,6 +386,7 @@ describe('web e2e: composer draft scrolling', () => {
       await typeDraft(page, DRAFT_ROWS)
       const editor = await surface(page).elementHandle()
       const text = await draftText(page)
+      await settleComposerHeight(page)
       const collapsed = await measureComposer(page)
       await surface(page).evaluate((el) => { el.blur() })
       const scroll = page.locator('[data-input-scroll]').first()
@@ -392,6 +398,7 @@ describe('web e2e: composer draft scrolling', () => {
       await expect.poll(() => collapse.getAttribute('aria-expanded')).toBe('true')
       await expect.poll(() => scroll.getAttribute('data-observed-resize-transition')).toBe('')
       await expect.poll(async () => (await measureComposer(page)).clientHeight).toBeGreaterThan(collapsed.clientHeight)
+      await settleComposerHeight(page)
       const send = await page.getByRole('button', { name: 'Send message', exact: true }).boundingBox()
       expect(send).not.toBeNull()
       expect(send!.y + send!.height).toBeLessThanOrEqual(680)

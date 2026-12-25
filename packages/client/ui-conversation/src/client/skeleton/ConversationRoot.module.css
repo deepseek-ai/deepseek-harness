@@ -685,6 +685,11 @@
   overflow-anchor: none;
 }
 
+/* Keep the bottom of the transcript fixed while previous work details fold. */
+.scrollBody:has([data-input-fold]) {
+  --dsh-composer-transition-properties: none;
+}
+
 /* The bar also stops 2px short of the scroller's ends, matching its 2px edge
    offset. WebKit-only: the Firefox path has no track to inset. */
 .scrollBody::-webkit-scrollbar-track {

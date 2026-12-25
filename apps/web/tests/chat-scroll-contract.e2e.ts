@@ -1018,6 +1018,11 @@ describe('web e2e: long Chat scroll contract', () => {
           const movingSamples = samples.filter((sample, index) => index > 0
             && Math.abs(sample.bodyY - samples[index - 1]!.bodyY) > 0.25)
           expect.soft(movingSamples.length).toBeGreaterThan(1)
+          if (scenario.name === 'large-input') {
+            // The tail must already use the cleared draft's height when the rows start moving.
+            const drift = movingSamples.map(sample => Math.abs(sample.composerTop - last.composerTop))
+            expect.soft(Math.max(...drift)).toBeLessThanOrEqual(GEOMETRY_TOLERANCE)
+          }
           expect.soft(firstFoldIdle).toBeGreaterThan(0)
         }
         if (scenario.name === 'visible-steps') {

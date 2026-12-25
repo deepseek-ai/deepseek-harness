@@ -192,7 +192,7 @@
   height: min(var(--composer-content-height), var(--composer-rest-height));
   max-height: var(--composer-rest-height);
   overflow-y: auto;
-  transition-property: height, max-height;
+  transition-property: var(--dsh-composer-transition-properties, height, max-height);
   transition-duration: 260ms;
   transition-timing-function: cubic-bezier(0.2, 0.75, 0.3, 1);
   /* Keeps the bar off the card's right border; .input's right pad gives the
