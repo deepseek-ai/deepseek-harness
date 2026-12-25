@@ -2,11 +2,13 @@ name: Build PR preview
 
 # Every push to a pull request publishes that pull request's preview to
 # Cloudflare Pages under its own branch alias, behind Cloudflare Access. The
-# upload carries build products plus the snapshot diff page, which embeds
-# committed `snapshots/` diff text: the workflow never grants the deployment
-# platform access to this repository's sources. This lane also owns the
-# aggregate test and script type checks that the required Linux consumers no
-# longer repeat on every pull request.
+# upload carries build products, the snapshot diff page, which embeds committed
+# `snapshots/` diff text, and the API Map page, which embeds the API
+# evidence exported from the Host and Client sources of both revisions: the
+# workflow never grants the deployment platform access to this
+# repository's sources. This lane also owns the aggregate test and script type
+# checks that the required Linux consumers no longer repeat on every pull
+# request.
 
 on:
   pull_request:
@@ -36,7 +38,14 @@ env:
   DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
+  api-map:
+    permissions:
+      contents: read
+    uses: deepseek-harness/dsh-api-map-pages/.github/workflows/api-map-pr.yml@dev/api-map-viewer
+
   preview:
+    needs: api-map
+    if: ${{ !cancelled() }}
     # The required outcome is the build, which runs four TypeScript programs
     # (Host and Client package compilation, then each face's aggregate test and
     # script check) after the Typert pass. Publishing is best effort: transport,
@@ -96,6 +105,16 @@ jobs:
           DSH_CLIENT_TITLE: DSH preview pr-${{ github.event.pull_request.number }}
         run: pnpm --filter @deepseek-ai/dsh-web-frontend run build:preview
 
+      # The private Pages workflow owns the two exports, metadata and viewer. No archive credential reaches PRs.
+      - name: Download the PR API Map
+        id: api-map
+        if: needs.api-map.outputs.artifact != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: ${{ needs.api-map.outputs.artifact }}
+          path: apps/web/dist/api-map
+
       # Sourcemaps carry complete sources and stay off the deployment platform.
       # index.html is the served page, which cannot boot without a host
       # injecting window.__DSH_BOOT__; replacing it with the worker page makes
@@ -119,6 +138,7 @@ jobs:
 
       - name: Upload to Cloudflare Pages
         id: upload
+        if: steps.api-map.outcome == 'success'
         continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -145,6 +165,7 @@ jobs:
       # about what the platform does with a body that is already compressed.
       - name: Verify the protected deployment serves the image
         id: verify
+        if: steps.upload.outcome == 'success'
         continue-on-error: true
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
@@ -187,16 +208,19 @@ jobs:
       # an existing comment with older text is edited in place.
       - name: Comment the preview URL
         id: comment
+        if: steps.verify.outcome == 'success'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR: ${{ github.event.pull_request.number }}
           SNAPSHOT_DIFF: ${{ steps.snapshot-diff.outcome }}
+          API_MAP: ${{ steps.api-map.outcome }}
         run: |
           marker='<!-- dsh-preview-url -->'
           url="https://pr-$PR.${CF_PROJECT}.pages.dev"
           links="[Preview for #$PR]($url)"
           if [ "$SNAPSHOT_DIFF" = success ]; then links="$links · [snapshot changes]($url/snapshot-diff/)"; fi
+          if [ "$API_MAP" = success ]; then links="$links · [API Map]($url/api-map/)"; fi
           # The marker sits on its own line: markdown renders no link on a
           # line that opens with a raw HTML comment.
           body=$(printf '%s\n\n%s\n' "$marker" "$links (requires Cloudflare Access sign-in)")
@@ -210,14 +234,14 @@ jobs:
             echo "preview URL already commented"
           fi
 
-      # Publishing stays outside the required verdict: a snapshot diff page,
-      # Cloudflare, Access, or comment failure warns, while a build failure
-      # still fails this check.
+      # Publishing stays outside the required verdict: a snapshot diff or API
+      # Map page, Cloudflare, Access, or comment failure warns, while a build
+      # failure still fails this check.
       - name: Report preview publication failures
         if: >-
-          steps.snapshot-diff.outcome == 'failure' || steps.upload.outcome == 'failure'
+          steps.snapshot-diff.outcome == 'failure' || steps.api-map.outcome != 'success' || steps.upload.outcome == 'failure'
           || steps.verify.outcome == 'failure' || steps.comment.outcome == 'failure'
         run: |
-          message='preview publication failed; the build passed, see the snapshot diff, upload, verify, and comment steps'
+          message='preview publication failed; see the API Map job, snapshot diff, download, upload, verify, and comment steps'
           echo "::warning::$message"
           echo "$message" >> "$GITHUB_STEP_SUMMARY"
