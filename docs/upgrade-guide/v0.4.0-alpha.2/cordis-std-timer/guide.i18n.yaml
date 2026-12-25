@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.2/cordis-std-timer/guide.md
+/:
+  en: 90ecbe94d5fedba0
+  zh: 0c747c587b7032b2
+/timer-service-moves-to-std-timer:
+  en: 7074e8664710c911
+  zh: 14a3832d52fefaba
+/timer-service-moves-to-std-timer/change:
+  en: eb58563c421dc75d
+  zh: e1eb076f89b7bd47
+/timer-service-moves-to-std-timer/migration:
+  en: c72ec63f9cddde6a
+  zh: 7540d5a9553a08f3

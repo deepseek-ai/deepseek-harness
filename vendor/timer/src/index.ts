@@ -2,7 +2,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 
 declare module '@deepseek-ai/cordis' {
   interface Context extends Pick<TimerService, 'interval' | 'timeout' | 'throttle' | 'debounce' | 'setTimeout' | 'setInterval'> {
-    timer: TimerService
+    'std:timer': TimerService
   }
 }
 
@@ -11,8 +11,8 @@ type Scheduled<F extends (...args: any[]) => any> = ((...args: Parameters<F>) =>
 /** Disposable timer helpers mixed into Cordis contexts. */
 export class TimerService extends Service {
   constructor(ctx: Context) {
-    super(ctx, 'timer')
-    ctx.mixin('timer', ['timeout', 'interval', 'throttle', 'debounce', 'setTimeout', 'setInterval'])
+    super(ctx, 'std:timer')
+    ctx.mixin('std:timer', ['timeout', 'interval', 'throttle', 'debounce', 'setTimeout', 'setInterval'])
   }
 
   /** @deprecated use `ctx.timeout()` instead */

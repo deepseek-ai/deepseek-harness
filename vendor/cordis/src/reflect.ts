@@ -101,6 +101,27 @@ function isSpecialProperty(prop: string | symbol): prop is symbol {
     || prop.startsWith('_')
 }
 
+/** Proxy handler for a `namespace` accessor: maps each property to a prefixed service key. */
+class NamespaceHandler implements ProxyHandler<object> {
+  constructor(private ctx: Context, private prefix: string) {}
+
+  get(target: object, prop: string | symbol) {
+    if (prop === symbols.original) return target
+    if (isSpecialProperty(prop)) return Reflect.get(target, prop)
+    return Reflect.get(this.ctx, this.prefix + prop)
+  }
+
+  set(target: object, prop: string | symbol, value: any) {
+    if (isSpecialProperty(prop)) return false
+    return Reflect.set(this.ctx, this.prefix + prop, value)
+  }
+
+  has(target: object, prop: string | symbol) {
+    if (isSpecialProperty(prop)) return Reflect.has(target, prop)
+    return Reflect.has(this.ctx, this.prefix + prop)
+  }
+}
+
 /** Context property definition known by the reflection service. */
 export type Property = Property.Service | Property.Accessor
 
@@ -409,6 +430,20 @@ export class ReflectService {
       this.props[name] = { type: 'accessor', ...options }
       return () => delete this.props[name]
     }, `ctx.accessor(${JSON.stringify(name)})`)
+  }
+
+  /**
+   * Expose `name:key` as `ctx[name][key]` in the accessing context.
+   *
+   * @param name — the namespace prefix.
+   * @returns a disposer removing the namespace accessor.
+   */
+  namespace(name: string) {
+    const target = Object.freeze(Object.create(null))
+    const prefix = name + ':'
+    return this.accessor(name, {
+      get() { return new Proxy(target, new NamespaceHandler(this, prefix)) },
+    })
   }
 
   /**

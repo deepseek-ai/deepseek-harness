@@ -702,6 +702,8 @@ export function sandboxRegisterTool(ctx: Context, tool: unknown): () => void {
  */
 const CTX_VERBS = new Set(['effect', 'on', 'once', 'provide', 'timeout', 'interval', 'setTimeout', 'setInterval', 'throttle', 'debounce'])
 const TIMER_VERBS = new Set(['timeout', 'interval', 'setTimeout', 'setInterval', 'throttle', 'debounce'])
+/** Cordis namespace accessors (`ctx.std.foo` reads `std:foo`), gated like direct service reads. */
+const NAMESPACES = new Set(['std'])
 
 /**
  * The tool-registry façade: `register` (marker-guarded) plus READ-ONLY
@@ -800,7 +802,8 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
     }
     return rejectGuard(reportFailure,
       `sandbox ctx does not expose "${prop}". Available: ctx.tools.register / ctx.on / ctx.provide / `
-      + 'the timer helpers after injecting timer, and any service you declared in inject. '
+      + 'the timer helpers after injecting std:timer, and any service you declared in inject, '
+      + 'including std:<name> as ctx.std.<name>. '
       + 'Framework internals (root, fiber, registry, extend, plugin, …) are withheld by design.',
     )
   }
@@ -821,16 +824,29 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
   // in separate programs where `Context` merges different service keys — so the
   // duplication is declared here instead of hidden behind a config exception.
   /* jscpd:ignore-start */
+  // `ctx.std.<name>` maps to the declared service `std:<name>` through the same read gate.
+  const namespaces = new Map([...NAMESPACES].map(ns => [ns, new Proxy(Object.freeze(Object.create(null)), {
+    get(_target, key) {
+      if (typeof key !== 'string' || key === 'then') return undefined
+      return readService(`${ns}:${key}`, true)
+    },
+    set(_target, key) {
+      return rejectGuard(reportFailure, `sandbox ctx is read-only; cannot assign "${ns}.${String(key)}"`)
+    },
+    has: (_target, key) => typeof key === 'string' && declared.has(normalizeServiceName(`${ns}:${key}`)),
+  }) as object]))
   return new Proxy({}, {
     get(_target, prop) {
       if (prop === 'tools') return tools
       if (prop === 'get') return get
       if (typeof prop !== 'string') return undefined
+      const namespace = namespaces.get(prop)
+      if (namespace !== undefined) return namespace
       // Lazy verb forwarder — reads `ctx[verb]` only when called. Timer mixins
       // additionally require the Service declaration before Cordis resolves them.
       if (CTX_VERBS.has(prop)) {
         return (...args: unknown[]): unknown => {
-          if (TIMER_VERBS.has(prop) && !declared.has('timer')) return denyRead('timer')
+          if (TIMER_VERBS.has(prop) && !declared.has('std:timer')) return denyRead('std:timer')
           const method = ctx[prop as keyof Context]
           return Reflect.apply(method as (...a: unknown[]) => unknown, ctx, args)
         }
@@ -846,7 +862,8 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
     // (whether or not currently live). Does not resolve/wrap — no throw.
     has: (_target, prop) => prop === 'tools' || prop === 'get'
       || (typeof prop === 'string'
-        && ((CTX_VERBS.has(prop) && (!TIMER_VERBS.has(prop) || declared.has('timer')))
+        && (NAMESPACES.has(prop)
+          || (CTX_VERBS.has(prop) && (!TIMER_VERBS.has(prop) || declared.has('std:timer')))
           || declared.has(normalizeServiceName(prop)))),
   }) as Context
   /* jscpd:ignore-end */

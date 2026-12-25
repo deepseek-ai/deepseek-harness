@@ -7,6 +7,14 @@ import { getTraceable, normalizeServiceName, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
 
 /**
+ * The properties `N:foo` of `C`, exposed as the properties `foo` of an object.
+ * Properties whose remaining names contain a colon are excluded.
+ */
+export type Namespace<C, N extends string> = {
+  [K in keyof C as K extends `${N}:${infer R}` ? R extends `${string}:${string}` ? never : R : never]: C[K]
+}
+
+/**
  * Public shape of a Cordis context.
  *
  * The concrete `Context` class is proxied at runtime, so this interface is
@@ -30,6 +38,8 @@ export interface Context {
   reflect: ReflectService
   /** The plugin registry. Its methods are mixed onto `ctx` (`ctx.plugin`, `ctx.inject`). */
   registry: RegistryService
+  /** Namespace accessor exposing `std:*` services as `ctx.std.*`. */
+  std: Namespace<this, 'std'>
 }
 
 /**
@@ -81,6 +91,7 @@ export class Context {
     this.registry = new RegistryService(self)
     this.events = new EventsService(self)
     this.logger = new LoggerService(self)
+    this.reflect.namespace('std')
     this.fiber._disposables.clear()
     return self
   }
