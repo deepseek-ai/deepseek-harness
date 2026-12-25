@@ -35,7 +35,7 @@ export class ChatReading {
     private state: ChatReadingState,
     private readonly onChange: (state: ChatReadingState) => void,
     private readonly follow: ScrollFollow,
-  ) { viewport.setFollowing(state.followingTail) }
+  ) {}
 
   /**
    * Expose pending reader ownership to navigation and resize handlers.
@@ -218,7 +218,6 @@ export class ChatReading {
 
   private publish(state: ChatReadingState): void {
     this.follow.setFollowing(state.followingTail)
-    this.viewport.setFollowing(state.followingTail)
     if (state.initialized === this.state.initialized && state.followingTail === this.state.followingTail
       && state.activeTurn === this.state.activeTurn) return
     this.state = state
@@ -278,6 +277,8 @@ export function useChatReading(
   const follow = useScrollFollow(state.followingTail, FOLLOW_THRESHOLD + 1)
   const [reading] = useState(() => new ChatReading(viewport, store, state, setState, follow))
   useLayoutEffect(() => { reading.setStore(store) }, [reading, store])
+  // At commit, so the scrollport changes together with the rows that the same state renders.
+  useLayoutEffect(() => { viewport.setFollowing(state.followingTail) }, [viewport, state.followingTail])
   useLayoutEffect(() => reading.bindFolds(), [reading])
   useLayoutEffect(() => () => { reading.dispose() }, [reading])
   return { reading, state }

@@ -100,7 +100,7 @@ export class ChatViewport {
   private tailInput = false
   /** Switches the running batch to a tail landing; null while no batch runs. */
   private retarget: (() => void) | null = null
-  /** Published follow state and a running fold batch; either one keeps browser scroll anchoring off. */
+  /** Committed follow state and a running fold batch; either one keeps browser scroll anchoring off. */
   private following = false
   private folding = false
   /** Transition state and row callbacks owned by this viewport's attachment. */
@@ -158,7 +158,7 @@ export class ChatViewport {
   }
 
   /**
-   * Adopt the published follow state. Browser scroll anchoring would move a scrollport that follows its floor.
+   * Adopt the committed follow state. Browser scroll anchoring would move a scrollport that follows its floor.
    * @param active - whether Chat follows the tail.
    */
   setFollowing(active: boolean): void {
