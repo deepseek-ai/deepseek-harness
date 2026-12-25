@@ -428,7 +428,7 @@
         - listitem:
           - paragraph: 检查工具卡片布局，并列出三个最值得改进的地方。
 - button "Inspect"
-- button "List subagents 3 agents" [expanded]
+- button "List agents 3 agents" [expanded]
 - text: Recorded result
 - list:
   - listitem: 检查工具卡片布局 Running agent-demo-review
@@ -596,7 +596,7 @@
     - term: Context
     - definition: fresh
 - button "Inspect"
-- button "List subagents 3 agents" [expanded]
+- button "List agents 2 subagents" [expanded]
 - text: Recorded result
 - list:
   - listitem:
