@@ -30,6 +30,38 @@ function harness() {
   return { controller, instance, layout, entries, copies, only, host, occurrence, closed, titles }
 }
 
+it('keeps new and reused resources in the background until an explicit destination reveals the tab', () => {
+  const h = harness()
+  h.controller.openResource(A)
+  const selected = h.only('a.txt')
+  h.instance.actions.setExpanded(SESSION, false)
+  h.controller.openResource(B, { openMode: 'background-lazy' })
+  const background = h.only('b.txt')
+  expect(h.layout().expanded).toBe(false)
+  expect(h.controller.active()?.id).toBe(selected)
+  h.controller.openResource(B, { openMode: 'background-lazy', params: { line: 7 } })
+  expect(h.only('b.txt')).toBe(background)
+  expect(h.occurrence(background).navigation.getSnapshot()).toEqual({ address: B, params: { line: 7 }, openMode: 'background-lazy', revision: 2 })
+  expect(h.layout().expanded).toBe(false)
+  expect(h.controller.active()?.id).toBe(selected)
+
+  h.controller.openResource(B, { openMode: 'background-eager', destination: 'sidebar' })
+  expect(h.layout().expanded).toBe(true)
+  expect(h.controller.active()?.id).toBe(background)
+  expect(h.occurrence(background).navigation.getSnapshot().openMode).toBe('foreground')
+})
+
+it('expands the column when a background open replaces a docked tab', () => {
+  const h = harness()
+  h.controller.openResource(A)
+  h.instance.actions.setExpanded(SESSION, false)
+  h.controller.openResource(B, { openMode: 'background-eager', replaceTab: h.only('a.txt') })
+  expect(h.titles()).toEqual(['b.txt'])
+  expect(h.layout().expanded).toBe(true)
+  expect(h.controller.active()?.id).toBe(h.only('b.txt'))
+  expect(h.occurrence(h.only('b.txt')).navigation.getSnapshot().openMode).toBe('foreground')
+})
+
 describe('openResource with a destination — six transitions', () => {
   it('1. opens unopened content in the default docked pane and expands the column, without splitting or a seeded guide', () => {
     const h = harness()
@@ -39,7 +71,7 @@ describe('openResource with a destination — six transitions', () => {
     expect(h.layout().expanded).toBe(true)
     expect(dockPaneIds(h.layout())).toHaveLength(1)
     expect(h.titles()).toEqual(['a.txt'])
-    expect(h.occurrence(a).navigation.getSnapshot()).toEqual({ address: A, params: { line: 3 }, revision: 1 })
+    expect(h.occurrence(a).navigation.getSnapshot()).toEqual({ address: A, params: { line: 3 }, openMode: 'foreground', revision: 1 })
     expect(h.entries()).toBe(1)
   })
 
@@ -54,7 +86,7 @@ describe('openResource with a destination — six transitions', () => {
     expect(h.titles()).toEqual(['a.txt'])
     expect(getPane(h.layout(), h.layout().rootId).tabs).toEqual([])
     expect(h.layout().activePaneId).toBe(findTabPane(h.layout(), a).id)
-    expect(h.occurrence(a).navigation.getSnapshot()).toEqual({ address: A, params: { line: 7 }, revision: 1 })
+    expect(h.occurrence(a).navigation.getSnapshot()).toEqual({ address: A, params: { line: 7 }, openMode: 'foreground', revision: 1 })
     expect(h.entries()).toBe(1)
   })
 
@@ -83,7 +115,7 @@ describe('openResource with a destination — six transitions', () => {
     expect(h.only('a.txt')).toBe(a)
     expect(getPane(h.layout(), h.layout().activePaneId).activeTabId).toBe(a)
     expect(h.occurrence(a)).toBe(held)
-    expect(held.navigation.getSnapshot()).toEqual({ address: A, params: { line: 9 }, revision: 2 })
+    expect(held.navigation.getSnapshot()).toEqual({ address: A, params: { line: 9 }, openMode: 'foreground', revision: 2 })
     // Switching to the tab is the visible change; only a reveal of the tab already on screen flashes.
     expect(h.controller.flashOf(SESSION).getSnapshot()).toBeUndefined()
     h.controller.openResource(A, { destination: 'sidebar' })
@@ -104,7 +136,7 @@ describe('openResource with a destination — six transitions', () => {
     expect(h.layout().expanded).toBe(true)
     expect(h.occurrence(a)).toBe(held)
     expect(held.signal.aborted).toBe(false)
-    expect(held.navigation.getSnapshot()).toEqual({ address: A, params: { line: 4 }, revision: 2 })
+    expect(held.navigation.getSnapshot()).toEqual({ address: A, params: { line: 4 }, openMode: 'foreground', revision: 2 })
     expect(h.closed).not.toHaveBeenCalled()
     expect(h.controller.flashOf(SESSION).getSnapshot()).toBeUndefined()
     expect(h.entries()).toBe(before + 1)
@@ -156,7 +188,7 @@ describe('openResource with a destination — six transitions', () => {
     // The collapsed empty root takes the tab; nothing else is seeded beside it.
     expect(h.titles()).toEqual(['a.txt'])
     expect(h.occurrence(a)).toBe(held)
-    expect(held.navigation.getSnapshot()).toEqual({ address: A, params: { line: 5 }, revision: 2 })
+    expect(held.navigation.getSnapshot()).toEqual({ address: A, params: { line: 5 }, openMode: 'foreground', revision: 2 })
     expect(h.closed).not.toHaveBeenCalled()
     expect(h.entries()).toBe(before + 1)
     h.controller._undo()

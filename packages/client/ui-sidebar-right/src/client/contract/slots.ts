@@ -10,7 +10,7 @@ import type { RightbarOwnerProps } from '@deepseek-ai/dsh-client-ui-layout/clien
 // The locale plugin's own merge carries the shared `common` vocabulary that the
 // lookup chain consults after this namespace misses.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-import type { PaneId, TabId, TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { PaneId, TabId, TabNavigation, TabOpenMode, TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SlotHookFactory } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TabHookContext } from '../tab-info.ts'
 import type { SidebarRightKey } from '../locales.ts'
@@ -90,18 +90,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
-/** Where a tab was last navigated to: what the `open` that created or revealed it carried. */
-export interface SidebarRightTabNavigation {
+/**
+ * A seeded or restored tab starts at revision zero. When the Session leaves the screen,
+ * an unretained tab switches from background-eager to background-lazy at the same revision.
+ */
+export interface SidebarRightTabNavigation extends TabNavigation {
   /** The address opened; for a tab record this is its `contentId`. */
   readonly address: string
   /** The opener's `params` (see `contract/params.ts`); `undefined` when it gave none. */
   readonly params: SidebarRightNavigationParams
-  /**
-   * Incremented on every navigation to this tab, whether or not `params`
-   * changed, so a body can act on "navigated again" alone. `0` for a record
-   * nobody opened by address: a seeded guide, or a tab restored by undo.
-   */
-  readonly revision: number
 }
 
 /**
@@ -119,6 +116,8 @@ export interface SidebarRightTabPlacement {
   readonly preferNewPane?: boolean
   /** Resource tabs reveal existing content by default; `false` permits duplicates. Pages always deduplicate within the target pane. */
   readonly revealIfOpened?: boolean
+  /** Defaults to foreground. A live replacement target or explicit destination takes precedence. */
+  readonly openMode?: TabOpenMode
   /**
    * `true` lands new content in this tab's place and closes this tab: a docked
    * tab lends its pane and strip slot; a floating tab is replaced in its panel,
@@ -160,7 +159,9 @@ export interface SidebarRightTabActions {
    * @param kind - the page type's kind.
    * @param options - placement and that kind's navigation parameters.
    */
-  openTab<K extends string>(kind: K, options?: SidebarRightTabPlacement & { readonly params?: SidebarRightTabParamsFor<K> }): void
+  openTab<K extends string>(kind: K, options?: SidebarRightTabPlacement & {
+    readonly params?: SidebarRightTabParamsFor<K>
+  }): void
   /** Close this tab. */
   close(): void
 }

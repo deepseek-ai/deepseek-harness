@@ -33,7 +33,7 @@ function harness() {
     autoFullscreen: () => room.autoFullscreen,
     openWithFocus: (_sessionId, open) => { open() },
     closeWithFocus: (_sessionId, _paneId, close) => { close() },
-  })
+  }, () => () => {})
   const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'guide' })).create()
   releases.push(adopt(SESSION, store), () => { controller.tabDomain.dispose() })
   store.actions.setExpanded(SESSION, true)

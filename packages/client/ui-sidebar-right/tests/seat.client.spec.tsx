@@ -360,6 +360,106 @@ function element(container: HTMLElement, selector: string): HTMLElement {
 }
 
 describe('RightbarSeat presentation', () => {
+  it('mounts a hidden body after the opener releases the background Session in the same turn', async () => {
+    const h = await mountSeat(1440, true, 0, false, true)
+    await act(async () => { await h.runtime.sessions.add({ id: OTHER }) })
+    let pending: Promise<() => void>
+    act(() => { pending = h.controller.retain(OTHER, new AbortController().signal) })
+    const release = await pending!
+    const id = await act(() => {
+      const opened = h.controller.openTabIn(OTHER, 'text', { openMode: 'background-eager' })
+      release()
+      return opened!
+    })
+    const body = element(h.view.container, `[data-tab-body="${id}"]`)
+    expect(body.closest('[data-dockkit-content]')).toHaveProperty('inert', true)
+    expect(h.controller.mounted.getSnapshot()).toBe(SESSION)
+    act(() => {
+      expect(h.controller.openTabIn(OTHER, 'text', { openMode: 'background-eager' })).toBe(id)
+    })
+    expect(element(h.view.container, `[data-tab-body="${id}"]`)).toBe(body)
+    act(() => { h.controller.closeIn(OTHER, id) })
+    expect(h.view.container.querySelector(`[data-sidebar-right-session="${OTHER}"]`)).toBeNull()
+  })
+
+  it('opens a resource lazily, mounts it in the background on reuse, then reveals the same body', async () => {
+    const h = await mountSeat()
+    const selected = h.open()
+    const { tabActions } = h.controller.tabDomain.occurrence(SESSION, selected)
+    const address = 'dsh-resource://file/session/s-test/b.txt'
+    act(() => { h.actions.setExpanded(SESSION, false) })
+    act(() => { tabActions.openResource(address, { openMode: 'background-lazy' }) })
+    const target = Object.values(h.layout().tabs).find(tab => tab.contentId === address)!
+    const selector = `[data-tab-body="${target.id}"]`
+    expect(h.view.container.querySelector(selector)).toBeNull()
+    act(() => { tabActions.openResource(address, { openMode: 'background-eager', params: { line: 7 } }) })
+    const body = element(h.view.container, selector)
+    expect(h.bodies.get(target.id)?.tab.navigation).toMatchObject({ openMode: 'background-eager', params: { line: 7 } })
+    expect(h.controller.active()?.id).toBe(selected.id)
+    expect(h.layout().expanded).toBe(false)
+    act(() => { h.controller.openResource(address, { openMode: 'foreground' }) })
+    expect(h.controller.active()?.id).toBe(target.id)
+    expect(h.bodies.get(target.id)?.tab.navigation.openMode).toBe('foreground')
+    expect(h.layout().expanded).toBe(true)
+    expect(element(h.view.container, selector)).toBe(body)
+  })
+
+  it('mounts an unretained body until its first display for each eager open', async () => {
+    const h = await mountSeat()
+    const selected = h.open('selected.txt')
+    const open = () => h.controller.openTabIn(SESSION, 'text', { openMode: 'background-eager' })!
+    const id = await act(open)
+    const selector = `[data-tab-body="${id}"]`
+    const body = element(h.view.container, selector)
+    expect(body.closest('[data-dockkit-content]')).toHaveProperty('inert', true)
+    expect(h.controller.active()?.id).toBe(selected.id)
+    act(() => { h.controller.focus(id) })
+    expect(element(h.view.container, selector)).toBe(body)
+    act(() => { h.controller.focus(selected.id) })
+    expect(h.view.container.querySelector(selector)).toBeNull()
+
+    const { navigation } = h.controller.tabDomain.occurrence(SESSION, { id })
+    const previous = navigation.getSnapshot()
+    const layout = h.layout()
+    expect(await act(open)).toBe(id)
+    expect(h.layout()).toBe(layout)
+    const { revision } = navigation.getSnapshot()
+    expect(revision).toBe(previous.revision + 1)
+    const reopened = element(h.view.container, selector)
+    expect(reopened).not.toBe(body)
+
+    await act(async () => { await h.runtime.sessions.add({ id: OTHER }) })
+    act(() => { h.selectSession(OTHER) })
+    expect(navigation.getSnapshot()).toMatchObject({ openMode: 'background-lazy', revision })
+    act(() => { h.selectSession(SESSION) })
+    expect(h.view.container.querySelector(selector)).toBeNull()
+    expect(await act(open)).toBe(id)
+    expect(element(h.view.container, selector)).not.toBe(reopened)
+    act(() => { h.controller.openTab('text', { openMode: 'background-lazy' }) })
+    expect(h.view.container.querySelector(selector)).toBeNull()
+  })
+
+  it('mounts a hidden retained tab when a second background open requests its body', async () => {
+    const h = await mountSeat(1440, true, 0, false, true)
+    const selected = h.open('selected.txt')
+    act(() => { h.actions.setExpanded(SESSION, false) })
+    const id = await act(() => h.controller.openTabIn(SESSION, 'text', { openMode: 'background-lazy' })!)
+    const layout = h.layout()
+    const selector = `[data-tab-body="${id}"]`
+    expect(h.view.container.querySelector(selector)).toBeNull()
+
+    act(() => {
+      expect(h.controller.openTabIn(SESSION, 'text', { openMode: 'background-eager' })).toBe(id)
+    })
+    expect(h.layout()).toBe(layout)
+    expect(layout.expanded).toBe(false)
+    expect(h.controller.active()?.id).toBe(selected.id)
+    const body = element(h.view.container, selector)
+    expect(body.closest('[data-dockkit-content]')).toHaveProperty('inert', true)
+    act(() => { h.controller.focus(id, { reveal: true }) })
+    expect(element(h.view.container, selector)).toBe(body)
+  })
+
   it('keeps a background retained body through standard-source registration and removal', async () => {
     const h = await mountSeat(1440, true, 0, false, true)
     const tab = h.open('retained.txt')
@@ -367,6 +467,8 @@ describe('RightbarSeat presentation', () => {
     await act(async () => { await h.runtime.sessions.add({ id: OTHER }) })
     act(() => { h.selectSession(OTHER) })
     expect(body.isConnected).toBe(true)
+    expect(h.controller.isShowingIn(SESSION, tab.id)).toBe(true)
+    expect(h.bodies.get(tab.id)?.tab.visible).toBe(false)
     let withdraw = () => {}
     act(() => {
       withdraw = h.runtime.ctx.uiSession.provide({

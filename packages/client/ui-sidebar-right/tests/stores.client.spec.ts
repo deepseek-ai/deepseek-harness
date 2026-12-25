@@ -37,6 +37,19 @@ function harness() {
 }
 
 describe('createSidebarRightStore — the sequence', () => {
+  it('opens a background tab in a collapsed column without selecting it', () => {
+    const { actions, layout, guide, expand } = harness()
+    expand()
+    actions.setExpanded(SESSION, false)
+    const selected = guide()
+    const settled = vi.fn()
+    actions.openContent(SESSION, { kind: 'browser', contentId: 'browser:tab', title: 'Page', openMode: 'background-lazy' }, settled)
+    const pane = getPane(layout(), layout().activePaneId)
+    expect(layout().expanded).toBe(false)
+    expect(pane.tabs).toEqual([selected, settled.mock.calls[0]![0]])
+    expect(pane.activeTabId).toBe(selected)
+  })
+
   it.each(['left', 'right'] as const)('splits one pane at its %s edge and records the tab move as one reversible intent', (zone) => {
     const { actions, layout, entries, guide, expand } = harness()
     expand()

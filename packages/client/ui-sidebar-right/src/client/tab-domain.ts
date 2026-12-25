@@ -9,7 +9,6 @@ import type { LayoutState, PaneId, TabId, TabRecord } from '@deepseek-ai/dsh-cli
 import { findTabPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SidebarRightNavigationParams } from './contract/params.ts'
 import type { SidebarRightTabActions, SidebarRightTabCommands, SidebarRightTabNavigation, SidebarRightTabPlacement } from './contract/slots.ts'
 import type { SidebarRightOpenResourceOptions, SidebarRightOpenTabOptions, SidebarRightPlacement } from './service.ts'
 
@@ -118,9 +117,9 @@ export class TabDomain {
    * the body's first render already carries the opener's `params`.
    * @param sessionId - the session opened into.
    * @param tabId - the tab the open settled on.
-   * @param target - the address and the opener's params.
+   * @param target - the address, opener's params and effective opening mode.
    */
-  navigate(sessionId: SessionId, tabId: TabId, target: { address: string; params: SidebarRightNavigationParams }): void {
+  navigate(sessionId: SessionId, tabId: TabId, target: Omit<SidebarRightTabNavigation, 'revision'>): void {
     const existing = this.session(sessionId).get(tabId)
     if (existing === undefined) {
       this.hold(sessionId, tabId, { ...target, revision: 1 })
@@ -160,6 +159,7 @@ export class TabDomain {
       ...placement.paneId === undefined ? {} : { paneId: placement.paneId },
       ...placement.preferNewPane === undefined ? {} : { preferNewPane: placement.preferNewPane },
       ...placement.revealIfOpened === undefined ? {} : { revealIfOpened: placement.revealIfOpened },
+      ...placement.openMode === undefined ? {} : { openMode: placement.openMode },
     })
     const held: Held = {
       id: randomUUID() as SidebarRightOccurrenceId,

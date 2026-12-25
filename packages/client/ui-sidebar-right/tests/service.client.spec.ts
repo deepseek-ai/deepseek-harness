@@ -23,6 +23,63 @@ declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
 }
 
 describe('SidebarRightController — opening', () => {
+  it('opens background tabs from a floating page without moving focus or adding a pane', () => {
+    const h = harness()
+    h.tabs.register({ id: 'test/browser', kind: 'browser', multiple: true, title: () => 'Browser' })
+    const release = h.publish()
+    try {
+      h.expand()
+      h.controller.openTab('browser')
+      const source = h.controller.active()!
+      h.controller.float(source.id)
+      const floating = findTabPane(h.layout(), source.id).id
+      const { tabActions } = h.controller.tabDomain.occurrence(SESSION, source)
+      tabActions.openTab('browser', { paneId: floating, openMode: 'background-eager', preferNewPane: true })
+      const [dock] = dockPaneIds(h.layout())
+      const child = Object.values(h.layout().tabs).find(tab => tab.kind === 'browser' && tab.id !== source.id)!
+      expect(dockPaneIds(h.layout())).toEqual([dock])
+      expect(h.controller.tabDomain.occurrence(SESSION, child).navigation.getSnapshot().openMode).toBe('background-eager')
+      expect(findTabPane(h.layout(), child.id).id).toBe(dock)
+      expect(h.controller.active()?.id).toBe(source.id)
+
+      h.controller.openTab('guide', { openMode: 'background-lazy' })
+      expect(h.controller.active()?.id).toBe(source.id)
+    } finally { release() }
+  })
+
+  it('records the mount request for a background tab in a collapsed sidebar', () => {
+    const { controller, instance, layout, tabs } = harness()
+    tabs.register({ id: 'test/browser', kind: 'browser', multiple: true, title: () => 'Browser' })
+    const original = controller.openTabIn(SESSION, 'browser')
+    instance.actions.setExpanded(SESSION, false)
+    const background = controller.openTabIn(SESSION, 'browser', { openMode: 'background-eager' })
+    expect(background).not.toBe(original)
+    const { navigation } = controller.tabDomain.occurrence(SESSION, { id: background! })
+    expect(navigation.getSnapshot().openMode).toBe('background-eager')
+    expect(getPane(layout(), layout().activePaneId).activeTabId).toBe(original)
+    expect(layout().expanded).toBe(false)
+  })
+
+  it('reveals a docked tab on request and keeps the column collapsed for a floating tab', () => {
+    const h = harness()
+    h.tabs.register({ id: 'test/browser', kind: 'browser', multiple: true, title: () => 'Browser' })
+    const release = h.publish()
+    try {
+      const browser = h.controller.openTabIn(SESSION, 'browser', { openMode: 'background-lazy' })!
+      h.controller.focus(browser)
+      expect(h.layout().expanded).toBe(false)
+      h.controller.focus(browser, { reveal: true })
+      expect(h.layout().expanded).toBe(true)
+      expect(h.controller.active()?.id).toBe(browser)
+
+      h.controller.float(browser)
+      h.instance.actions.setExpanded(SESSION, false)
+      h.controller.focus(browser, { reveal: true })
+      expect(h.layout().expanded).toBe(false)
+      expect(h.controller.active()?.id).toBe(browser)
+    } finally { release() }
+  })
+
   it('opens transient content directly in a float and reuses its occurrence when docking updated content', () => {
     const h = harness()
     h.tabs.register({ id: 'test/preview', kind: 'test-preview', title: () => 'Preview' })
@@ -318,10 +375,10 @@ describe('SidebarRightController — opening', () => {
     publish()
     controller.openResource('dsh-resource://file/session/s-test/a.txt', { params: { line: 3 } })
     const occurrence = controller.tabDomain.occurrence(SESSION, { id: tabOf('a.txt') })
-    expect(occurrence.navigation.getSnapshot()).toEqual({ address: 'dsh-resource://file/session/s-test/a.txt', params: { line: 3 }, revision: 1 })
+    expect(occurrence.navigation.getSnapshot()).toEqual({ address: 'dsh-resource://file/session/s-test/a.txt', params: { line: 3 }, openMode: 'foreground', revision: 1 })
     publish()
     controller.openResource('dsh-resource://file/session/s-test/a.txt')
-    expect(occurrence.navigation.getSnapshot()).toEqual({ address: 'dsh-resource://file/session/s-test/a.txt', params: undefined, revision: 2 })
+    expect(occurrence.navigation.getSnapshot()).toEqual({ address: 'dsh-resource://file/session/s-test/a.txt', params: undefined, openMode: 'foreground', revision: 2 })
   })
 
   it('closes a tab of the mounted session', () => {
@@ -1004,5 +1061,103 @@ describe('SidebarRightController — page uniqueness for a floating replacement'
     expect(findTabPane(h.layout(), floating.id)).toMatchObject({ id: panel.id, host: 'float' })
     expect(Object.keys(h.layout().tabs)).toHaveLength(tabs)
     expect(h.controller.flashOf(SESSION).getSnapshot()).toBe(flashed)
+  })
+})
+
+describe('background Session operations', () => {
+  it('waits for a held Session store before tab operations and releases the hold on abandonment', async () => {
+    const h = harness()
+    const release = h.release
+    await expect(h.controller.retain(SESSION, new AbortController().signal)).resolves.toBe(release)
+    const other = 'other' as SessionId
+    const waiting = h.controller.retain(other, new AbortController().signal)
+    const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'seed' })).create()
+    const replaced = h.adopt(other, store)
+    await expect(waiting).resolves.toBe(release)
+    // A replaced adoption's release leaves the current one; the current release withdraws the Session.
+    const current = h.adopt(other, store)
+    replaced()
+    await expect(h.controller.retain(other, new AbortController().signal)).resolves.toBe(release)
+    current()
+    const readopted = h.controller.retain(other, new AbortController().signal)
+    h.adopt(other, store)
+    await expect(readopted).resolves.toBe(release)
+    const abandoned = new AbortController()
+    const later = h.controller.retain('later' as SessionId, abandoned.signal)
+    abandoned.abort(new Error('gone'))
+    await expect(later).rejects.toThrow('gone')
+    expect(release).toHaveBeenCalledOnce()
+    const reasonless = new AbortController()
+    const plain = h.controller.retain('plain' as SessionId, reasonless.signal)
+    reasonless.abort('gone')
+    await expect(plain).rejects.toMatchObject({ message: 'Sidebar retention aborted', cause: 'gone' })
+    await expect(h.controller.retain(SESSION, AbortSignal.abort(new Error('aborted')))).rejects.toThrow('aborted')
+  })
+
+  it('selects an unselected tab of a background Session without touching layout history', () => {
+    const h = harness()
+    h.tabs.register({ id: 'test/browser', kind: 'browser', multiple: true, title: () => 'Browser' })
+    h.expand()
+    const first = h.controller.openTabIn(SESSION, 'browser')!
+    const second = h.controller.openTabIn(SESSION, 'browser', { openMode: 'background-lazy' })!
+    // An undone entry leaves a redo branch that a recorded selection would drop.
+    h.instance.actions.setExpanded(SESSION, false)
+    h.instance.actions.undo(SESSION)
+    const history = h.instance.getSnapshot().bySession[SESSION]!.history
+    expect(history.cursor).toBeLessThan(history.entries.length)
+    expect(findTabPane(h.layout(), second).activeTabId).toBe(first)
+    h.controller.selectIn(SESSION, second)
+    expect(findTabPane(h.layout(), second).activeTabId).toBe(second)
+    expect(h.layout().expanded).toBe(true)
+    expect(h.instance.getSnapshot().bySession[SESSION]!.history).toBe(history)
+    const unchanged = h.instance.getSnapshot()
+    h.controller.selectIn(SESSION, second)
+    h.controller.selectIn(SESSION, 'missing' as TabId)
+    h.controller.selectIn('unknown' as SessionId, first)
+    expect(h.instance.getSnapshot().bySession[SESSION]).toBe(unchanged.bySession[SESSION])
+  })
+
+  it('docks a floating browser tab into the collapsed column in one entry while another page keeps the column', () => {
+    const h = harness()
+    h.tabs.register({ id: 'test/browser', kind: 'browser', multiple: true, title: () => 'Browser' })
+    h.tabs.register({ id: 'test/terminal', kind: 'terminal', multiple: true, title: () => 'Terminal' })
+    h.expand()
+    const browser = h.controller.openTabIn(SESSION, 'browser')!
+    const terminal = h.controller.openTabIn(SESSION, 'terminal')!
+    // Unknown tabs and Sessions are left alone.
+    expect(h.controller.isShowingIn(SESSION, 'missing' as TabId)).toBe(false)
+    expect(h.controller.isShowingIn('unknown' as SessionId, browser)).toBe(false)
+    h.controller.dockIn(SESSION, 'missing' as TabId, false)
+    h.controller.dockIn('unknown' as SessionId, browser, false)
+    expect(h.layout().expanded).toBe(true)
+    // A docked tab behind another page is not drawn.
+    expect(h.controller.isShowingIn(SESSION, browser)).toBe(false)
+    h.instance.actions.floatTab(SESSION, browser)
+    expect(findTabPane(h.layout(), browser).host).toBe('float')
+    expect(findTabPane(h.layout(), terminal).activeTabId).toBe(terminal)
+    expect(h.controller.isShowingIn(SESSION, browser)).toBe(true)
+    // A floating panel stays drawn over a collapsed column.
+    h.instance.actions.setExpanded(SESSION, false)
+    expect(h.controller.isShowingIn(SESSION, browser)).toBe(true)
+    h.instance.actions.setExpanded(SESSION, true)
+    const entries = h.instance.getSnapshot().bySession[SESSION]!.history.entries.length
+
+    h.controller.dockIn(SESSION, browser, false)
+    expect(findTabPane(h.layout(), browser).host).toBe('dock')
+    expect(findTabPane(h.layout(), browser).activeTabId).toBe(browser)
+    expect(h.layout().floats).toEqual([])
+    expect(h.layout().expanded).toBe(false)
+    expect(h.controller.isShowingIn(SESSION, browser)).toBe(false)
+    expect(h.instance.getSnapshot().bySession[SESSION]!.history.entries.length).toBe(entries + 1)
+    // Expanding again shows the docked page instead of restoring the floating panel.
+    h.controller.dockIn(SESSION, browser, true)
+    expect(h.layout().expanded).toBe(true)
+    expect(findTabPane(h.layout(), browser).host).toBe('dock')
+    expect(h.controller.isShowingIn(SESSION, browser)).toBe(true)
+    // One undo restores the floating panel over the column it collapsed.
+    h.instance.actions.undo(SESSION)
+    h.instance.actions.undo(SESSION)
+    expect(findTabPane(h.layout(), browser).host).toBe('float')
+    expect(h.layout().expanded).toBe(true)
   })
 })

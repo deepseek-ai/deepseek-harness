@@ -9,7 +9,7 @@
 export type {
   ApplyResult, DockMode, DockZone, FloatRect, LayoutNode, LayoutOp, LayoutState, NodeId,
   PaneAttachment, PaneHost, PaneId, PaneNode, SplitAxis, SplitDirection, SplitId,
-  SplitNode, TabId, TabRecord,
+  SplitNode, TabId, TabNavigation, TabOpenMode, TabRecord,
 } from './contract/types.ts'
 export { applyOp, replay } from './engine/operations.ts'
 export {

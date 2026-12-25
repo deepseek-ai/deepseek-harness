@@ -40,6 +40,7 @@ function spyIntents(): DockIntents & Record<keyof DockIntents, ReturnType<typeof
     addTab: vi.fn(),
     closeTab: vi.fn(),
     duplicateTab: vi.fn(),
+    dropOutside: vi.fn(),
     floatTab: vi.fn(),
     unfloatPane: vi.fn(),
     placeTab: vi.fn(),
@@ -1008,6 +1009,14 @@ describe('tab drags', () => {
     expect(document.querySelector('[data-dockkit-dock-zone]')?.getAttribute('data-dockkit-dock-zone')).toBe('top')
     fireEvent.pointerUp(window, { pointerId: 7, clientX: 208 + 104, clientY: 100 })
     expect(intents.dropTab).toHaveBeenCalledWith(fileTabId, second, 'top')
+  })
+
+  it('keeps the tab docked when an external target accepts the release', () => {
+    const { intents, fileTabId, chip } = twoPanes()
+    intents.dropOutside.mockReturnValue(true)
+    drag(chip(fileTabId), FILE_CHIP, [2000, 900])
+    expect(intents.dropOutside).toHaveBeenCalledWith(fileTabId, 2000, 900)
+    expect(gestureIntents(intents)).toEqual([])
   })
 
   it('floats a tab released clear of the surface, with the panel under the drop point', () => {

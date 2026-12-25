@@ -1,5 +1,5 @@
 /** A real registry, controller and adopted Session store; each spec decides when to show it. */
-import { vi } from 'vitest'
+import { vi, type Mock } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { LayoutState, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
@@ -26,12 +26,13 @@ export function controllerHarness() {
     id: 'test/text', kind: 'text', patterns: ['dsh-resource://file/**'], priority: 'fallback',
     title: address => address.slice(address.lastIndexOf('/') + 1),
   })
-  const pin = vi.fn<(address: string, signal: AbortSignal) => void>()
+  const pin: Mock<(address: string, signal: AbortSignal) => void> = vi.fn()
+  const release: Mock<() => void> = vi.fn()
   const { controller, adopt, forget, show, measure } = createSidebarRightController(tabs, pin, {
     autoFullscreen: () => false,
     openWithFocus: (_sessionId, open) => { open() },
     closeWithFocus: (_sessionId, _paneId, close) => { close() },
-  })
+  }, () => release)
   const instance = createSidebarRightStore(() => ({ kind: 'guide', title: 'seed' })).create()
   const unadopt = adopt(SESSION, instance)
   const layout = (): LayoutState => {
@@ -57,5 +58,8 @@ export function controllerHarness() {
   }
   const entries = (): number => instance.getSnapshot().bySession[SESSION]?.history.entries.length ?? 0
   const expand = (): void => { instance.actions.setExpanded(SESSION, true) }
-  return { controller, adopt, unadopt, forget, show, measure, tabs, instance, pin, publish, titles, tabOf, layout, entries, room, expand }
+  return {
+    controller, release, adopt, unadopt, forget, show, measure, tabs, instance, pin,
+    publish, titles, tabOf, layout, entries, room, expand,
+  }
 }
