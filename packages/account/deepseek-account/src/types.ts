@@ -112,33 +112,6 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /**
- * The account credential released for one request destination, as the request
- * carries it. Host-only: it holds the token and never crosses the Remote.
- */
-export interface AccountRequestCredential {
-  /** Request headers ready to send, including the account token and any client identity. */
-  readonly headers: Readonly<Record<string, string>>
-  /** Credential-only headers for cache scopes. When omitted, {@link headers} already contains only credentials. */
-  readonly credentialHeaders?: Readonly<Record<string, string>> | undefined
-  /**
-   * Remove the stored token after the destination rejected it, unless a newer
-   * sign-in replaced it. The removal runs on the account service mounted when
-   * this is called, so a reload between the request and the rejection does
-   * not keep the token; without a mounted service the token stays for the
-   * next one to reject. Storage failures are contained: the caller reports
-   * the destination's rejection, and the next rejection retries the removal.
-   * @returns settlement after the removal attempt.
-   */
-  reject(): Promise<void>
-  /**
-   * Aborts when the account signs out of the sign-in this token belongs to, by the user or after a rejection, once
-   * `deepseek-account/signed-out` listeners have run. A consumer ends the request that carries the token. It stays
-   * unaborted when the account service that released it has been unloaded, because no sign-out reaches it then.
-   */
-  readonly revoked: AbortSignal
-}
-
-/**
  * What the server answered to a chat-history export request: `created` started a new export task, `exists` refused
  * because an earlier task is still running or its result is recent, and `no-chat-user` means the account has never
  * used DeepSeek chat.

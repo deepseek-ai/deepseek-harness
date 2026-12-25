@@ -2,6 +2,7 @@
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
 import { createRequire } from 'node:module'
+import type { DeepSeekAuthCredential, DeepSeekAuthRelease } from '@deepseek-ai/dsh-deepseek-auth'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { arch, platform, release } from 'node:os'
 import { promises as streamPromises } from 'node:stream'
@@ -11,7 +12,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
+import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
@@ -180,6 +181,12 @@ export class DeepSeekAccount extends TypertRemoteService {
       if (key !== KEY) return
       this.invalidateDetails()
       this.changed('credentials-changed')
+    })
+    // The authentication service is optional: sign-in, profile, and balance work without it.
+    ctx.inject(['deepseekAuth'], (scope) => {
+      scope.effect(() => scope.deepseekAuth.registerSource({
+        kind: 'account', resolve: release => this.releaseCredential(release),
+      }), 'account: credential source')
     })
     ctx.effect(() => async () => {
       this.closed = true
@@ -517,17 +524,17 @@ export class DeepSeekAccount extends TypertRemoteService {
   }
 
   /**
-   * Release the account credential for one request to `url` as the request
-   * carries it, together with its invalidation, which runs on the account
-   * service mounted when it is called, and the signal this service aborts
-   * when it signs out of that credential. Host-only.
-   * @param url - actual request destination or API base URL.
+   * Release the account credential for one request as the request carries it: the source this service registers
+   * with `ctx.deepseekAuth`. `reject()` removes the stored token unless a newer sign-in replaced it, and runs on the
+   * account service mounted when it is called. `revoked` aborts when this service signs out of that credential,
+   * once the `deepseek-account/signed-out` listeners have run; it stays unaborted after this service is unloaded.
+   * @param release - the endpoint the request is sent to.
    * @returns the request credential, or undefined for other origins or a signed-out account.
    */
-  async resolveRequestCredential(url: string): Promise<AccountRequestCredential | undefined> {
+  private async releaseCredential(release: DeepSeekAuthRelease): Promise<DeepSeekAuthCredential | undefined> {
     // Captured before the token is read, so a sign-out that completes during the read aborts this credential's signal.
     const revoked = this.signedOut.signal
-    const token = await this.resolveToken(url)
+    const token = await this.resolveToken(release.endpoint)
     if (token === undefined) return undefined
     // The destination answers after a reload may have replaced this instance, so the rejection runs on the account
     // service mounted at that time; without one, the grant stays for the next mounted service to reject.
