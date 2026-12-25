@@ -74,7 +74,8 @@
     "zod": "4.6.6",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/dsh-storage-domain": "workspace:*",
-    "picomatch": "^4.0.7"
+    "picomatch": "^4.0.7",
+    "@deepseek-ai/dsh-util-text-detection": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",

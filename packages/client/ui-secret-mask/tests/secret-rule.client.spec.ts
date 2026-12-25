@@ -1,13 +1,13 @@
 /**
- * Credential recognition, masking forms, and forward-query behavior through the
- * production UserText evaluator.
+ * Masking forms and forward-query behavior of the `secret` rule through the
+ * production UserText evaluator. Recognition by format is tested with the
+ * scanner in `dsh-util-text-secrets`.
  */
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import type { UserTextNode, UserTextRule, UserTextTransformContext } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { UserTextNode, UserTextRule } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { UserTextRegistry } from '@deepseek-ai/dsh-client-ui-conversation/src/client/conversation/user-text-registry.ts'
 import { collapseWhitespaceRule, trimWhitespaceRule } from '@deepseek-ai/dsh-client-ui-conversation/src/client/user-text/whitespace-rules.ts'
-import { formatTables } from '../src/client/format-tables.ts'
 import { createSecretRule } from '../src/client/secret-rule.ts'
 
 // Samples are assembled at run time so the repository holds no literal in a credential format.
@@ -24,51 +24,10 @@ function setup(rules: readonly UserTextRule[] = [createSecretRule()]) {
   return registry.createEvaluator()
 }
 
-const context: UserTextTransformContext = { read: () => undefined }
 const isSecret = (node: UserTextNode): node is UserTextNode<'secret'> => node.id === 'secret'
 const secrets = (text: string): UserTextNode<'secret'>[] => setup()({ text, facts: {} }).filter(isSecret)
 const found = (text: string): string[] => secrets(text).map(node => text.slice(node.start, node.end))
 const masks = (text: string): string[] => secrets(text).map(node => node.data.masked)
-
-describe('secretRule recognition', () => {
-  it.each([
-    ['a model-service key', join('sk', '-', hex(32))],
-    ['a project-scoped model-service key', join('sk', '-proj-', mixed(48))],
-    ['a Google API key', join('AI', 'za', mixed(35))],
-    ['a GitHub classic token', join('gh', 'p_', mixed(36))],
-    ['a GitHub fine-grained token', join('github', '_pat_', mixed(22), '_', mixed(59))],
-    ['a GitLab token', join('gl', 'pat-', mixed(20))],
-    ['an npm token', join('np', 'm_', mixed(36))],
-    ['a Hugging Face token', join('h', 'f_', mixed(34))],
-    ['an AWS access key ID', join('AK', 'IA', 'ABCDEFGHIJ234567')],
-    ['a temporary AWS access key ID', join('AS', 'IA', 'ABCDEFGHIJ234567')],
-    ['an Alibaba Cloud AccessKey ID', join('LT', 'AI', mixed(20))],
-    ['a Tencent Cloud SecretId', join('AK', 'ID', mixed(32))],
-    ['a Slack token', join('xo', 'xb-', '1234567890-', mixed(24))],
-    ['a Stripe secret key', join('sk', '_live_', mixed(24))],
-    ['a Stripe restricted key', join('rk', '_test_', mixed(24))],
-    ['a Stripe webhook secret', join('wh', 'sec_', mixed(32))],
-    ['a JSON Web Token', join('ey', 'J', mixed(17), '.', 'ey', 'J', mixed(30), '.', mixed(43))],
-  ])('recognizes %s inside a sentence', (_name, sample) => {
-    expect(found(`用 ${sample} 试试`)).toEqual([sample])
-  })
-
-  it.each([
-    ['ordinary prose', '把密码改一下，token 用量也看看，password=hunter2'],
-    ['a hyphenated identifier without digits', 'sk-button-primary-large-rounded'],
-    ['a key prefix that is too short', 'sk-12345'],
-    ['a key prefix inside a longer word', join('task', '-', hex(32))],
-    ['a commit hash', hex(40)],
-    ['a UUID', '123e4567-e89b-12d3-a456-426614174000'],
-  ])('leaves %s alone', (_name, text) => {
-    expect(found(text)).toEqual([])
-  })
-
-  it('leaves addresses without a password alone', () => {
-    expect(found('https://example.com:8080/a@b https://user@example.com/x git@github.com:o/r.git')).toEqual([])
-    expect(found('https://example.com:8443?email=alice@example.org https://example.com:8443#alice@example.org')).toEqual([])
-  })
-})
 
 describe('secretRule masking', () => {
   it('keeps the first eight characters of a key and masks every other character', () => {
@@ -196,12 +155,6 @@ describe('secretRule masking', () => {
 })
 
 describe('secretRule scheduling', () => {
-  it('finds format starts through grouped literals only, so scanning cannot backtrack', () => {
-    const literals = formatTables().prefixSource.replace(/\\./gu, '').replaceAll('(?:', '').replaceAll(')', '')
-    expect(literals.split('|').length).toBeGreaterThan(20)
-    expect(literals).not.toMatch(/[*+?{}()[\].^$]/u)
-  })
-
   it('reads no Facts, queries forward once per credential, and reuses the result across Facts updates', () => {
     const read = vi.fn()
     const rule = createSecretRule()
@@ -221,15 +174,6 @@ describe('secretRule scheduling', () => {
     expect(evaluate({ text, facts: { collapseWhitespace: true } })).toBe(before)
     expect(match).toHaveBeenCalledTimes(3)
     expect(read).not.toHaveBeenCalled()
-  })
-
-  it.each(['postgres://admin:p4ss@db', 'redis://:p4ss@cache'])('finds the same address password in %s from any cursor before it', (text) => {
-    const start = text.indexOf('p4ss')
-    for (let from = 0; from <= start; from++) {
-      // A fresh instance per cursor: no query earlier in the text warms its memo.
-      expect(createSecretRule().match(text, from, context), `from ${String(from)}`).toEqual({ id: 'secret', start, end: start + 4, data: { masked: stars(4) } })
-    }
-    expect(createSecretRule().match(text, start + 1, context)).toBeUndefined()
   })
 
   it('keeps line breaks of a private key block when queue whitespace transforms run beside it', () => {

@@ -43,6 +43,8 @@ const NO_MODEL_EXPERIENCE_SECTION: Readonly<Record<string, string>> = {
   'packages/util/values': 'The package only validates, snapshots, compares, freezes, or rejects caller-owned values; consumers own every model-facing use.',
   'packages/util/official-bundles': 'The package only lists bundle package names and their display metadata; the loaded plugin tree owns model context.',
   'packages/util/code-language': 'The package only maps a filename suffix to a syntax-highlighting language id; the read consumer owns the persisted hint.',
+  'packages/util/text-detection': 'The package only classifies and decodes caller-supplied bytes; consumers own every model-facing use.',
+  'packages/util/text-secrets': 'The package only recognizes credentials in caller-supplied text; consumers own every model-facing use.',
 }
 
 /**

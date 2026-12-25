@@ -1,6 +1,6 @@
 /** Patch parsing into the panel's diff model, untracked files as added in full, and numstat records. */
 import { describe, expect, it } from 'vitest'
-import { decodeText, oversizedUntrackedFile, parseDiff, parseNumstat, untrackedFile } from '../src/diff.ts'
+import { oversizedUntrackedFile, parseDiff, parseNumstat, untrackedFile } from '../src/diff.ts'
 
 /**
  * A `git diff` patch with a binary change, a pure rename, a quoted path, a path
@@ -173,7 +173,7 @@ describe('untrackedFile', () => {
   it('looks for a NUL byte only among the first 8000 bytes, as Git does', () => {
     const late = new Uint8Array(8001).fill(0x61)
     late[8000] = 0
-    expect(decodeText(late)).toBe(`${'a'.repeat(8000)}\0`)
+    expect(untrackedFile('late', late)).toMatchObject({ binary: false, additions: 1 })
   })
 })
 
