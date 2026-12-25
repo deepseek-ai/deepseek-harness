@@ -153,34 +153,6 @@ function motionAfter(
 }
 
 /**
- * Mark the Conversation around the panel: its body with `data-session-panel-reserve` while the docking
- * preference is on, and its scrollport with `data-session-panel-moving` while the panel plays its entrance
- * or exit. One effect changes both marks and only unmounting clears them: clearing them before each change
- * would let another component's layout effect measure the room already gone and not yet animated.
- * @param reserve - whether the docking preference is on.
- * @param moving - whether the panel plays its entrance or exit.
- * @returns the ref of an element inside the Conversation.
- */
-function useConversationMarks(reserve: boolean, moving: boolean): { current: HTMLElement | null } {
-  const inside = useRef<HTMLElement>(null)
-  const marked = useRef<{ readonly body: Element | null | undefined; readonly scrollport: Element | null | undefined }>(null)
-  useLayoutEffect(() => {
-    const body = inside.current?.closest('[data-conversation-content]')
-    const scrollport = inside.current?.closest('[data-conversation-scroll]')
-    marked.current = { body, scrollport }
-    return () => {
-      body?.removeAttribute('data-session-panel-reserve')
-      scrollport?.removeAttribute('data-session-panel-moving')
-    }
-  }, [])
-  useLayoutEffect(() => {
-    marked.current?.body?.toggleAttribute('data-session-panel-reserve', reserve)
-    marked.current?.scrollport?.toggleAttribute('data-session-panel-moving', moving)
-  }, [reserve, moving])
-  return inside
-}
-
-/**
  * Let the reader reorder the sections by dragging a section's drag handle onto
  * another section. The drag is the browser's own, with an offscreen copy of
  * the title row as its image, and a drop moves the section through
@@ -254,12 +226,12 @@ function useSectionReorder(moveSection: (id: string, target: string, placement: 
  * one whose body rendered nothing); activity-backed sections omit themselves
  * while their activity list is empty and render through {@link ActivitySection}
  * with a total count badge beside their section title.
- * @param props - Session values, shared visibility, sections, live activities, dock probes, and copy.
+ * @param props - Session values, shared visibility, sections, live activities, dock probes, Chat's marks, and copy.
  * @returns the dock probe and, unless hidden, the panel.
  */
 export function SessionPanel({
   sessionId, useVisibility, useSections, useProbes, useActivityItems, watchActivityItems,
-  createProbeRef, closeOverlay, moveSection, renderSlot, useContextMenu, useMediaQuery, t,
+  createProbeRef, closeOverlay, moveSection, markConversation, renderSlot, useContextMenu, useMediaQuery, t,
 }: SessionPanelProps): ReactNode {
   const probe = useId()
   // One ref lifecycle for this mounted panel: the entry remounts with its Session, so the Session is fixed.
@@ -292,11 +264,17 @@ export function SessionPanel({
   const dismissOverlay = useCallback(() => { closeOverlay(sessionId) }, [closeOverlay, sessionId])
   const [motion, setMotion] = useState<PanelMotion>({ presentation, fits })
   if (motion.presentation !== presentation || motion.fits !== fits) setMotion(motionAfter(motion, presentation, fits, reducedMotion))
-  const inside = useConversationMarks(docks, motion.phase !== undefined)
-  const attachProbe = useCallback((element: HTMLElement | null): void => {
-    inside.current = element
-    probeRef(element)
-  }, [inside, probeRef])
+  const moving = motion.phase !== undefined
+  // Both marks change in one effect whose cleanup runs only on unmount: a cleanup between two changes would let
+  // another layout effect measure the room already gone and not yet animated.
+  useLayoutEffect(() => {
+    markConversation('body', 'data-session-panel-reserve', docks)
+    markConversation('scroller', 'data-session-panel-moving', moving)
+  }, [markConversation, docks, moving])
+  useLayoutEffect(() => () => {
+    markConversation('body', 'data-session-panel-reserve', false)
+    markConversation('scroller', 'data-session-panel-moving', false)
+  }, [markConversation])
   const rendered = presentation === 'hidden' && motion.leaving !== undefined ? motion.leaving : presentation
   const owner = useMemo((): SessionPanelSectionOwnerProps | undefined => rendered === 'hidden'
     ? undefined
@@ -313,10 +291,10 @@ export function SessionPanel({
   return (
     <>
       <span
-        ref={attachProbe}
+        ref={probeRef}
         className={css.dockProbe}
         data-session-panel-probe=""
-        data-session-panel-moving={motion.phase === undefined ? undefined : ''}
+        data-session-panel-moving={moving ? '' : undefined}
       />
       {owner !== undefined && (
         <aside

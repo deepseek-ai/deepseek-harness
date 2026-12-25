@@ -284,6 +284,10 @@ describe('SessionPanel', () => {
   })
 
   /** Panel props whose dock probes all have, or all lack, room to dock. */
+  /** Stands in for Chat, which holds the Conversation body and its scroll container; see {@link conversation}. */
+  let mark: SessionPanelProps['markConversation'] = () => {}
+  beforeEach(() => { mark = () => {} })
+
   function panelProps(
     dockable: boolean,
     visibility: SessionPanelVisibility,
@@ -327,6 +331,7 @@ describe('SessionPanel', () => {
       createProbeRef,
       closeOverlay,
       moveSection,
+      markConversation: mark,
       renderSlot,
       useContextMenu: contextMenuHook(),
       t,
@@ -548,26 +553,18 @@ describe('SessionPanel', () => {
     }
   })
 
-  /** A Conversation body and its scrollport around the panel, and the marks they carry. */
+  /** Give the panels rendered from now on a Conversation, and read the marks they set on it. */
   function conversation() {
-    const body = document.createElement('div')
-    body.setAttribute('data-conversation-content', '')
-    const scrollport = document.createElement('div')
-    scrollport.setAttribute('data-conversation-scroll', '')
-    body.append(scrollport)
-    document.body.append(body)
-    onTestFinished(() => { body.remove() })
-    return {
-      scrollport,
-      marks: () => ({
-        reserve: body.hasAttribute('data-session-panel-reserve'), moving: scrollport.hasAttribute('data-session-panel-moving'),
-      }),
-    }
+    const elements = { body: document.createElement('div'), scroller: document.createElement('div') }
+    mark = (target, name, on) => { elements[target].toggleAttribute(name, on) }
+    return () => ({
+      reserve: elements.body.hasAttribute('data-session-panel-reserve'), moving: elements.scroller.hasAttribute('data-session-panel-moving'),
+    })
   }
 
   it('marks the Conversation body to ask for room while the docking preference is on, whether or not it shows', () => {
-    const { scrollport, marks } = conversation()
-    const docked = render(<SessionPanel {...panelProps(true, DOCKED).props} />, { container: scrollport })
+    const marks = conversation()
+    const docked = render(<SessionPanel {...panelProps(true, DOCKED).props} />)
     expect(marks()).toEqual({ reserve: true, moving: false })
     // Without room the panel is hidden or an overlay, and the mark stays: the transcript makes room once it can.
     docked.rerender(<SessionPanel {...panelProps(false, DOCKED).props} />)
@@ -639,7 +636,7 @@ describe('SessionPanel', () => {
 
     it('marks the scrollport while the transcript moves, and never shows a layout effect the room changed without that mark', () => {
       allowMotion()
-      const { scrollport, marks } = conversation()
+      const marks = conversation()
       const seen: ReturnType<typeof marks>[] = []
       // Rendered before the panel, so its layout effect runs first in the same commit, as another component's measurement does.
       const Measure = (): null => {
@@ -649,7 +646,7 @@ describe('SessionPanel', () => {
       const show = (visibility: SessionPanelVisibility): ReactNode => (
         <><Measure /><SessionPanel {...panelProps(true, visibility).props} /></>
       )
-      const view = render(show(HIDDEN), { container: scrollport })
+      const view = render(show(HIDDEN))
       view.rerender(show(DOCKED))
       expect(marks()).toEqual({ reserve: true, moving: true })
       endAnimation(panelOf()!)
@@ -826,7 +823,7 @@ describe('SessionPanel', () => {
         runtime.slots.register({ name: body, id: 'zero' }, () => 0)
         runtime.slots.register({ name: body, id: 'element' }, () => <span />)
       }
-      runtime.renderSlot('conversation.chat.aside', {}, { session })
+      runtime.renderSlot('conversation.chat.aside', { markConversation: () => {} }, { session })
       const shown = screen.getAllByRole('region')
       expect(shown.map(region => region.dataset.sessionPanelSection)).toEqual(ids)
       const grip = gripOf('text')!
