@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.0-alpha.3/llm-type-map-declarations/guide.md
+/:
+  en: b82ed8a8d1f92de8
+  zh: 56fc1b4953b79f09
+/declare-llm-map-entries-on-deepseek-ai-dsh-llm-types:
+  en: 11d8eeb6e3bee0d7
+  zh: bca2edc02b731f87
+/declare-llm-map-entries-on-deepseek-ai-dsh-llm-types/change:
+  en: 5074704909cd8792
+  zh: b4e1f7906bd07ff9
+/declare-llm-map-entries-on-deepseek-ai-dsh-llm-types/migration:
+  en: 772ca65185deaeb4
+  zh: 3eeb880dbbe0818f

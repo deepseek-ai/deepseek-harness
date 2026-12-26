@@ -59,7 +59,7 @@ import type {
   ClientConnectionRpc, ConnectionRpcFailure, ConnectionRpcResult, RpcResult,
 } from '@deepseek-ai/dsh-client-connection/client'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** Fixture-authored context injection, namespaced as the v3-to-v4 migration names external producers. */
     'plugin:fixture': { kind: 'plugin:fixture' }

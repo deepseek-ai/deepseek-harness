@@ -32,7 +32,7 @@ import {
 import { expandOwningTurnProcess, isOlderSessionEventsRequest, newEnglishPage, pinBrowserClock, pinHostClock, saveFailureShot, WEB_FIXTURE_TIME } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'fixture': { kind: 'fixture' } & ContextFormed
   }

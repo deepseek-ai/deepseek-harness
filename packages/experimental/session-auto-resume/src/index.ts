@@ -39,7 +39,7 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** The continuation request sent to a Session this plugin resumed after a Host restart. */
     'session-auto-resume': { readonly kind: 'session-auto-resume' }
