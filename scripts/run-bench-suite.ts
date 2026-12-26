@@ -12,6 +12,8 @@ export const SERIAL_BENCH_FILES = [
   'benchmarks/long-session-browser/long-session.bench.ts',
   'benchmarks/rightbar-drag-browser/rightbar-drag.bench.ts',
   'benchmarks/tool-history-browser/tool-history.bench.ts',
+  // Counts work, not time; it runs alone because eight pages at a time would slow a sibling.
+  'benchmarks/transcript-restyle-browser/transcript-restyle.bench.ts',
   'benchmarks/user-text/user-text.bench.client.ts',
   // Decode minima budget 10 ms and 30 ms; a sibling's sustained CPU load
   // slows every sample, which a minimum cannot absorb.

@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-26-transcript-restyle-counts.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-12-26-transcript-restyle-counts.md
+/agent-note-limit-the-elements-that-everyday-operations-restyle:
+  en: 36f3dc85a16d740f
+  zh: 551f3efb3e98be2e
+/agent-note-limit-the-elements-that-everyday-operations-restyle/problem:
+  en: 3de04d4cd59f444b
+  zh: d3358b3d505caf35
+/agent-note-limit-the-elements-that-everyday-operations-restyle/decision:
+  en: 41c14c860064241c
+  zh: c78a1475c3ecd493
+/agent-note-limit-the-elements-that-everyday-operations-restyle/calibration:
+  en: 63cc6b2666c436c3
+  zh: 4388f7c941141053
+/agent-note-limit-the-elements-that-everyday-operations-restyle/alternatives-considered:
+  en: 8849e961fdd8190a
+  zh: 3cc7617608ede1a1
+/agent-note-limit-the-elements-that-everyday-operations-restyle/consequences:
+  en: d7921b5451d8db8e
+  zh: 68ccb5fbb0316f9f

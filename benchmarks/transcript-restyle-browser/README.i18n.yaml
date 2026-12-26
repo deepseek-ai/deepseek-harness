@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write benchmarks/transcript-restyle-browser/README.md
+/transcript-restyle-browser-benchmark:
+  en: 6e46dd899ba9da8e
+  zh: 650d55baa2f7c076
+/transcript-restyle-browser-benchmark/run:
+  en: 4d4f5c9fcd59b2a4
+  zh: 9459a5dbe65061c3
+/transcript-restyle-browser-benchmark/workload:
+  en: 0338177f86eda143
+  zh: 8c5f4a0622a97b6e
+/transcript-restyle-browser-benchmark/measurements:
+  en: 18cd247336a84c89
+  zh: ab3e3d193fe95c59
+/transcript-restyle-browser-benchmark/limits:
+  en: fb2050aae0e34d66
+  zh: 3aa5ea6acff41e55
+/transcript-restyle-browser-benchmark/what-still-grows-with-the-history:
+  en: 97e48b267f65bd82
+  zh: 99d061badae8c899
+/transcript-restyle-browser-benchmark/what-it-cannot-catch:
+  en: 90507e1b30a51a68
+  zh: ca86da2664aac459
