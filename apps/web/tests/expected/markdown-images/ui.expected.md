@@ -110,6 +110,10 @@
       - img "Item caption page"
     - text: Source 5
 - paragraph:
+  - text: Lead line
+  - 'button "View full image: Lead line page"':
+    - img "Lead line page"
+- paragraph:
   - text: Press
   - 'button "View full image: Sentence icon"':
     - img "Sentence icon"

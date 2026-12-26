@@ -222,3 +222,14 @@ it('lays out a caption the same way without an image delegate', () => {
   expect(screen.getByRole('img').classList).toContain(css.imageLine)
   expect(container.querySelector('br')).toBeNull()
 })
+
+it.each([
+  ['a caption below', '![a](a.png)\nSource: one', [[false, true]]],
+  ['a lead line above', 'Result:\n![a](a.png)', [[true, false]]],
+  ['text on both sides', 'Result:\n![a](a.png)\nSource: one', [[true, true]]],
+  ['captions of two images', '![a](a.png)\nSource: one\n![b](b.png)\nSource: two', [[false, true], [true, true]]],
+])('spaces an image only from the content of its own paragraph: %s', (_name, text, sides) => {
+  const { container } = mount(text)
+  expect([...container.querySelectorAll('button')].map(({ classList }) =>
+    [classList.contains(css.contentAbove!), classList.contains(css.contentBelow!)])).toEqual(sides)
+})
