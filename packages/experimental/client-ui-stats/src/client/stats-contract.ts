@@ -1,6 +1,6 @@
 /** Published performance model: per-step metrics, per-turn aggregates, and marker contributions. */
 
-import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import type {
   ConversationLocation, ConversationViewNode,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'

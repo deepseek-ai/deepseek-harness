@@ -24,7 +24,7 @@
       "path": "../../util/official-bundles"
     },
     {
-      "path": "../webworker-runtime"
+      "path": "../webworker-runtime/tsconfig.host.json"
     },
     {
       "path": "../../session/session-format"

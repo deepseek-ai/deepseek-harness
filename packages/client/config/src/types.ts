@@ -40,10 +40,3 @@ export interface SyncedConfigService {
    */
   resolveConfigByPackage<C>(packageName: string): SyncedConfig<C> | undefined
 }
-
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    /** Read-only lookup of other packages' synced Config, provided by the client-modules plugin face. */
-    config: SyncedConfigService
-  }
-}

@@ -2,8 +2,8 @@
 
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { SessionEventLike } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import type { AssistantMessage, ContentBlock, StreamChunk, UserMessage } from '@deepseek-ai/dsh-llm'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
+import type { AssistantMessage, ContentBlock, StreamChunk, UserMessage } from '@deepseek-ai/dsh-llm/types'
 import { assistantStreamFirstTokenTime } from '@deepseek-ai/dsh-llm/assistant-stream'
 // Type-only: the PTC event members this fold reads.
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'

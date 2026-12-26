@@ -1,0 +1,21 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo",
+    "lib": [
+      "ES2024",
+      "DOM"
+    ]
+  },
+  "files": [
+    "src/platform.ts",
+    "src/apply-injections.ts"
+  ],
+  "references": [
+    {
+      "path": "../../host/webserver/tsconfig.host.json"
+    }
+  ]
+}

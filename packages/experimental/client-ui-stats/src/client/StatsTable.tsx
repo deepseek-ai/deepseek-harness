@@ -7,7 +7,7 @@ import {
   Fragment, useCallback, useEffect, useMemo, useState,
   type ReactElement, type ReactNode,
 } from 'react'
-import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { HoverCard, ImageLightbox, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MarkdownLabels } from '@deepseek-ai/dsh-client-ui-primitives/client'
