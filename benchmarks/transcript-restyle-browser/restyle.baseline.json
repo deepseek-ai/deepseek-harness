@@ -3,7 +3,7 @@
     "elements": {
       "composer": {
         "count": 1,
-        "of": 130,
+        "of": 132,
         "cause": "ui-session-panel/src/client/SessionPanel.module.css: `[data-conversation-content][data-session-panel-reserve]` changes the inherited `--dsh-chat-end-inset`"
       },
       "conversation header": {
@@ -32,8 +32,8 @@
         "cause": "ui-layout/src/client/AppFrame.module.css: `.frame[data-animating] .handle` and `.frame[data-dragging] .handle` match the handles of both Sidebars"
       },
       "composer": {
-        "count": 31,
-        "of": 130,
+        "count": 27,
+        "of": 132,
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css passes `--dsh-composer-card-max-width` to the card; InputBar.module.css also changes the model slot display variables when the control row expands"
       },
       "conversation header": {
@@ -92,7 +92,7 @@
       },
       "composer": {
         "count": 1,
-        "of": 130,
+        "of": 132,
         "cause": "ui-model-selection/src/client/ModelSelect.module.css: the model trigger icon follows the compact state of the composer controls"
       },
       "conversation shell": {
@@ -134,7 +134,7 @@
     "elements": {
       "composer": {
         "count": 1,
-        "of": 128,
+        "of": 130,
         "cause": "ui-conversation/src/client/skeleton/ConversationContent.tsx writes `--dsh-composer-height` on the scrollport, and its content inherits it"
       },
       "conversation shell": {
@@ -154,7 +154,7 @@
       "Session list": {
         "count": 2,
         "of": 179,
-        "cause": "ui-sidebar/src/client/SidebarRoot.module.css: `.root.quietBars` changes the thumb colours on `[data-sidebar-list-area]`; `.treeBody` in ui-workspace/src/client/rows/WorkspaceBrowser.module.css resets both for the rows"
+        "cause": "ui-workspace/src/client/rows/WorkspaceBrowser.module.css: `.listArea[data-sidebar-scrollbar-quiet]` changes the thumb colours; `.treeBody` resets them for the rows"
       }
     },
     "rules": {
@@ -183,7 +183,7 @@
     "elements": {
       "composer": {
         "count": 1,
-        "of": 130,
+        "of": 132,
         "cause": "ui-session-panel/src/client/SessionPanel.module.css: `[data-conversation-content][data-session-panel-reserve]` changes the inherited `--dsh-chat-end-inset`"
       },
       "conversation header": {
@@ -209,7 +209,7 @@
       "Session list": {
         "count": 2,
         "of": 179,
-        "cause": "ui-sidebar/src/client/SidebarRoot.module.css: `.root.quietBars` changes the thumb colours on `[data-sidebar-list-area]`; `.treeBody` in ui-workspace/src/client/rows/WorkspaceBrowser.module.css resets both for the rows"
+        "cause": "ui-workspace/src/client/rows/WorkspaceBrowser.module.css: `.listArea[data-sidebar-scrollbar-quiet]` changes the thumb colours; `.treeBody` resets them for the rows"
       }
     },
     "rules": {
@@ -225,7 +225,7 @@
       },
       "composer": {
         "count": 17,
-        "of": 130,
+        "of": 132,
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       },
       "conversation header": {
@@ -272,7 +272,7 @@
     "elements": {
       "composer": {
         "count": 16,
-        "of": 130,
+        "of": 132,
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       },
       "conversation shell": {
@@ -315,7 +315,7 @@
     "elements": {
       "composer": {
         "count": 1,
-        "of": 128,
+        "of": 130,
         "cause": "ui-conversation/src/client/skeleton/InputBar.tsx: the hidden file input changes `disabled` while a reply runs"
       },
       "conversation header": {
