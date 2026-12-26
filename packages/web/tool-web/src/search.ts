@@ -16,7 +16,8 @@ import { truncateWithoutSplittingSurrogatePair } from '@deepseek-ai/dsh-output-r
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { WebError } from '@deepseek-ai/dsh-web'
 import type {
-  WebImageSearchRequest, WebSearchImageRegion, WebSearchQueryImage, WebSearchResult, WebSearchSource, WebSearchSourceImage,
+  WebImageSearchRequest, WebImageSearchResult, WebSearchImageRegion, WebSearchQueryImage, WebSearchResult, WebSearchSource,
+  WebSearchSourceImage,
 } from '@deepseek-ai/dsh-web'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
@@ -448,7 +449,7 @@ async function runImageSearches(
 ): Promise<WebSearchResult> {
   const image = plan.image === undefined ? undefined : await loadQueryImage(ctx, plan.image, agent, signal)
   const requests = imageSearchRequests(plan.queries, image, maxResults)
-  let results: WebSearchResult[]
+  let results: WebImageSearchResult[]
   try {
     results = await runEach(requests, (request, runSignal) => ctx.web.searchImages(request, runSignal), signal)
   } catch (error: unknown) {
@@ -456,7 +457,7 @@ async function runImageSearches(
   }
   const [only] = results
   if (results.length === 1 && only !== undefined) return only
-  return mergeSearchResults(plan.queries, results, maxResults, source => source.image?.originUrl ?? source.image?.url ?? source.url)
+  return mergeSearchResults(plan.queries, results, maxResults, source => source.image.originUrl ?? source.image.url)
 }
 
 /** The seam requests of one image search: one per query, or one for the query image alone. */
@@ -547,14 +548,14 @@ function isRasterImage(data: Uint8Array): boolean {
  *   image source.
  * @returns the merged result.
  */
-function mergeSearchResults(
+function mergeSearchResults<S extends WebSearchSource>(
   queries: readonly string[],
-  results: readonly WebSearchResult[],
+  results: readonly { readonly content?: string; readonly sources: readonly S[]; readonly truncated: boolean }[],
   maxResults: number,
-  keyOf: (source: WebSearchSource) => string,
+  keyOf: (source: S) => string,
 ): WebSearchResult {
   const seen = new Set<string>()
-  const sources: WebSearchSource[] = []
+  const sources: S[] = []
   let sourceRanks = 0
   for (const result of results) {
     sourceRanks = Math.max(sourceRanks, result.sources.length)

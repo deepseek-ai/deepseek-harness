@@ -54,7 +54,7 @@ export interface DeepSeekSearchApiOptions {
  */
 export function mapSearchResponse(response: unknown): WebSearchResult {
   if (!isRecord(response) || !Array.isArray(response.results)) throw invalidResponse()
-  return { sources: response.results.map(item => pageSource(item)), truncated: false }
+  return { sources: response.results.map((item: unknown) => pageSource(resultRecord(item))), truncated: false }
 }
 
 /**
@@ -67,16 +67,23 @@ export function mapSearchResponse(response: unknown): WebSearchResult {
 export function mapImageSearchResponse(response: unknown): WebImageSearchResult {
   if (!isRecord(response) || !Array.isArray(response.results)) throw invalidResponse()
   const sources = response.results.flatMap((item: unknown) => {
-    const page = pageSource(item)
-    const image = isRecord(item) ? sourceImage(item.image) : undefined
+    const result = resultRecord(item)
+    const page = pageSource(result)
+    const image = sourceImage(result.image)
     return image === undefined ? [] : [{ ...page, image }]
   })
   return { sources, truncated: false }
 }
 
+/** One Search API result as an object; any other JSON value is an invalid response. */
+function resultRecord(item: unknown): Record<string, unknown> {
+  if (!isRecord(item)) throw invalidResponse()
+  return item
+}
+
 /** Validate the page fields of one Search API result, shared by text and image results. */
-function pageSource(item: unknown): WebSearchSource {
-  if (!isRecord(item) || typeof item.url !== 'string' || item.url.length === 0
+function pageSource(item: Record<string, unknown>): WebSearchSource {
+  if (typeof item.url !== 'string' || item.url.length === 0
     || typeof item.title !== 'string' || typeof item.snippet !== 'string'
     || (item.summary !== undefined && typeof item.summary !== 'string')
     || (item.date !== null && typeof item.date !== 'string')) throw invalidResponse()

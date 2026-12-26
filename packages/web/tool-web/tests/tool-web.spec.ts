@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
@@ -1693,6 +1693,7 @@ describe('web_search image search', () => {
 
   it('titles a call by its queries and its query image', () => {
     expect(presentSearchCall({ image: { source: '/tmp/shots/poster.png' } }).title).toBe('poster.png')
+    expect(presentSearchCall({ image: { source: '/' } }).title).toBe('/')
     expect(presentSearchCall({ queries: ['night'], image: { source: 'https://img.test/a/b.png' } }).title).toBe('night · img.test')
   })
 
@@ -1756,12 +1757,27 @@ describe('web_search image search', () => {
   })
 
   describe('with a query image file', () => {
-    /** Mount the tools with a local filesystem and a working directory holding an image, a text file, and a directory. */
+    /** The first bytes of each accepted image format besides PNG, and of a RIFF file that is not WebP. */
+    const SIGNATURES: Record<string, string> = {
+      'shot.jpg': '\xff\xd8\xff\xe0 jpeg',
+      'old.gif': 'GIF87a gif',
+      'new.gif': 'GIF89a gif',
+      'shot.webp': 'RIFF\x10\x00\x00\x00WEBPVP8 ',
+      'sound.wav': 'RIFF\x10\x00\x00\x00WAVEfmt ',
+    }
+
+    /**
+     * Mount the tools with a local filesystem and a working directory holding one file per signature, a text file,
+     * a directory, and a PNG one byte over the query image limit.
+     */
     async function mountWithFiles(seen: WebImageSearchRequest[]) {
       const dir = await mkdtemp(join(tmpdir(), 'tool-web-image-'))
       await writeFile(join(dir, 'shot.png'), Uint8Array.from(PNG))
+      for (const [name, head] of Object.entries(SIGNATURES)) await writeFile(join(dir, name), Buffer.from(head, 'latin1'))
       await writeFile(join(dir, 'notes.txt'), 'plain text')
       await mkdir(join(dir, 'folder.png'))
+      await writeFile(join(dir, 'huge.png'), Uint8Array.from(PNG))
+      await truncate(join(dir, 'huge.png'), 32 * 1024 * 1024 + 1)
       const mounted = await mountImageTools(imageProvider(noImages, seen))
       await mounted.ctx.plugin(LocalFileSystem, { cwd: dir })
       mounted.ctx.provide('workingDirectory', { ensure: () => Promise.resolve(dir) } as never)
@@ -1779,10 +1795,21 @@ describe('web_search image search', () => {
       await dispose()
     })
 
+    it.each(['shot.jpg', 'old.gif', 'new.gif', 'shot.webp'])('accepts %s by its signature', async (source) => {
+      const seen: WebImageSearchRequest[] = []
+      const { call, dispose } = await mountWithFiles(seen)
+      expect((await call('web_search', { image: { source } })).isError).toBe(false)
+      const image = seen[0]?.image
+      expect(image?.kind === 'bytes' ? Buffer.from(image.data).toString('latin1') : undefined).toBe(SIGNATURES[source])
+      await dispose()
+    })
+
     it.each([
       ['notes.txt', 'is not a PNG, JPEG, WebP, or GIF image'],
+      ['sound.wav', 'is not a PNG, JPEG, WebP, or GIF image'],
       ['missing.png', 'does not exist'],
       ['folder.png', 'is not a regular file'],
+      ['huge.png', 'exceeds the 33554432-byte query image limit'],
     ])('refuses %s without searching', async (source, reason) => {
       const seen: WebImageSearchRequest[] = []
       const { call, dispose } = await mountWithFiles(seen)
