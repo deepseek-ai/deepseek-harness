@@ -308,14 +308,14 @@
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       },
       "conversation shell": {
-        "count": 112,
+        "count": 20,
         "of": 122,
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       },
       "right Sidebar": {
-        "count": 80,
+        "count": 6,
         "of": 86,
-        "cause": "ui-sidebar-right/src/client/shell/SidebarRight.module.css: the width of the collapsed `.panel` follows the window, its content inherits `--dsh-sidebar-width`, and `[data-dockkit-host=\"dock\"]` animates to it"
+        "cause": "ui-sidebar-right/src/client/shell/SidebarRight.module.css: the collapsed `.panel` still follows the window and passes `--dsh-sidebar-width` to its sliding grid items"
       },
       "transcript": {
         "count": 4,

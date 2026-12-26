@@ -60,6 +60,12 @@
   --dsh-sidebar-width: var(--dsh-sidebar-right-panel-width);
 }
 
+/* The grid item slides by the panel width. Its pane and tab contents do not. */
+.panel :global([data-dockkit-content]),
+.panel :global([data-dockkit-empty]) > :global([data-dockkit-pane]) {
+  --dsh-sidebar-width: initial;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .panel[data-sidebar-right-opening] {
     --dsh-sidebar-width: var(--dsh-sidebar-right-panel-width);

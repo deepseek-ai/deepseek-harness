@@ -22,6 +22,9 @@
 }
 
 .frame {
+  /* The slot consumes the column width. The rail and its marks use fixed widths. */
+  --dsh-chat-content-width: initial;
+  --dsh-composer-card-max-width: initial;
   /* The band a reader actually sees: the scrollport minus the sticky composer
      stack covering its floor. ConversationRoot publishes both measurements on
      the scrollport; the fallbacks carry the first paint before its observer
