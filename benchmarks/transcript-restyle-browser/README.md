@@ -28,7 +28,7 @@ The benchmark then puts six rules back that this repository removed. Each must m
 
 If an operation is truly meant to change more, state that in [meant-work.ts](meant-work.ts) with the reason.
 
-The largest entries: the first key after the mouse restyles the whole page; sending a message or loading a page restyles ten elements in every other Turn; the pointer entering the left Sidebar restyles all of it; opening, closing, and resizing beside the composer restyles all of the composer. Two rules are evaluated by most operations because the only key of their subject is a tag.
+The largest entries: sending a message or loading a page restyles ten elements in every other Turn; the pointer entering the left Sidebar restyles all of it; opening, closing, and resizing beside the composer restyles all of the composer. Two rules are evaluated by most operations because the only key of their subject is a tag.
 
 ## How it is measured
 
@@ -43,7 +43,6 @@ The largest entries: the first key after the mouse restyles the whole page; send
 - Script time, paint, and compositing, and slow work outside style and layout. The [long Session benchmark](../long-session-browser/README.md) budgets those as time.
 - A slower layout of the same elements. The rule check cannot distinguish necessary and unrelated rules within a listed stylesheet. Chromium does not report how many elements a `:has()` searched.
 - Properties that Chromium copies to descendants without computing their style. They cost far less per element.
-- A new `:has()` rule during the first key after the mouse. The whole page restyles there, so its rules are not checked until that is fixed.
 - Operations, content kinds, and plugins that the workload does not contain, such as a review with thousands of changed lines.
 - The Chromium defect with certainty. Without the declarations that work around it, one run finds the composer height in about 11 of 12 cases and the content width in 1 of 4. The suite repeats a failed phase once and passes if the second attempt does, so CI reports them in about 5 of 6 and 1 of 14 cases. The [unit test of those declarations](../../packages/client/ui-conversation/tests/end-reserve-styles.client.spec.ts) catches a missing one every time.
 

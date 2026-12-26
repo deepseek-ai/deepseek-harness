@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Keyboard navigation and pointer focus use distinct tooltip and ring policies. */
 import { afterEach, describe, expect, it } from 'vitest'
-import { INPUT_MODALITY, INPUT_MODALITY_ATTRIBUTE, pointerModality } from '../src/client/input-modality.ts'
+import { INPUT_MODALITY, INPUT_MODALITY_ATTRIBUTE, POINTER_FOCUS_ATTRIBUTE, pointerModality } from '../src/client/input-modality.ts'
 
 const press = (key: string, init: KeyboardEventInit = {}): void => {
   document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, composed: true, ...init }))
@@ -21,6 +21,25 @@ afterEach(() => {
 })
 
 describe('input modality', () => {
+  it('moves pointer suppression with focus and clears it on navigation without a focus change', () => {
+    const first = button()
+    const second = button()
+    const marked = () => [...document.querySelectorAll(`[${POINTER_FOCUS_ATTRIBUTE}]`)]
+    click()
+    expect(marked()).toEqual([])
+    first.focus()
+    expect(marked()).toEqual([first])
+    second.focus()
+    press('Shift')
+    expect(marked()).toEqual([second])
+    press('Home')
+    expect(marked()).toEqual([])
+    click()
+    expect(marked()).toEqual([second])
+    second.blur()
+    expect(marked()).toEqual([])
+  })
+
   it('returns tooltips to the keyboard on any key', () => {
     for (const key of ['Shift', 'Escape', 'a', 'Enter', 'Tab']) {
       click()
@@ -54,6 +73,7 @@ describe('input modality', () => {
     destination.focus()
     expect(document.activeElement).toBe(destination)
     expect(published()).toBe(INPUT_MODALITY.keyboard)
+    expect(destination.hasAttribute(POINTER_FOCUS_ATTRIBUTE)).toBe(false)
   })
 
   it('keeps keyboard modality when a navigation key moves focus', () => {

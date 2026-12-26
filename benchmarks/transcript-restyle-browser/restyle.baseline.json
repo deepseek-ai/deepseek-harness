@@ -291,50 +291,13 @@
   "press the first key after the mouse, closing Settings": {
     "elements": {
       "Session list": {
-        "count": 61,
+        "count": 9,
         "of": 179,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "app shell": {
-        "count": 42,
-        "of": 46,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "composer": {
-        "count": 112,
-        "of": 130,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "conversation header": {
-        "count": 97,
-        "of": 103,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "conversation shell": {
-        "count": 121,
-        "of": 122,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "icon sprite": {
-        "count": 979,
-        "of": 979,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "left Sidebar": {
-        "count": 145,
-        "of": 160,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "right Sidebar": {
-        "count": 36,
-        "of": 38,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "transcript": {
-        "count": 10691,
-        "of": 19851,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
+        "cause": "ui-workspace/src/client/rows/Rows.module.css: `html[data-input-modality='keyboard'] .sessionRow:focus-within` invalidates `.rowActions` and `.rowResting` even in rows without focus"
       }
+    },
+    "rules": {
+      "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one"
     }
   },
   "resize the window": {
