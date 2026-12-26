@@ -48,8 +48,8 @@
   en: deb655b3b1860576
   zh: 79f56e41a9dfe01f
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/design-philosophy:
-  en: 18097a5987564067
-  zh: ed1bda515fa725b4
+  en: 5ebd5ff00d119a12
+  zh: 28c40555721aea74
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/automatic-triggers-and-overflow-recovery:
   en: a3769a816e5e6e31
   zh: 1289ce06d9635691
@@ -102,8 +102,8 @@
   en: 5b4a4f3a4cf82c6f
   zh: 74c0f659e96114f9
 /deepseek-ai-dsh-compaction-basic/model-experience/auxiliary-summarizer-request/kv-cache-effect:
-  en: af711a02cc321745
-  zh: 5a19655f6212178c
+  en: 372f634213812d4b
+  zh: 3d92ec7988e7e39f
 /deepseek-ai-dsh-compaction-basic/known-limitations-and-deferred-work:
   en: cd5dc383ef3738fd
   zh: f7d4169d6fa49a0a

@@ -3241,6 +3241,84 @@ describe('default one-shot summarizer', () => {
   })
 })
 
+describe('summary request reasoning effort', () => {
+  const HIGH = brandString<ReasoningEffortId>('high')
+  const MAX = brandString<ReasoningEffortId>('max')
+
+  class ReasoningScriptedAdapter extends ScriptedAdapter {
+    override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+      return Promise.resolve({
+        provider,
+        id: model,
+        name: model,
+        reasoning: { efforts: [{ id: HIGH, name: 'High' }, { id: MAX, name: 'Max' }], defaultEffort: HIGH },
+      })
+    }
+  }
+
+  async function harness(config: BasicCompactionConfig = { auto: false }) {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    void new TokenMeter(ctx)
+    onTestFinished(() => ctx.fiber.dispose())
+    const adapter = new ReasoningScriptedAdapter([{ type: 'text', text: 'summary' }])
+    ctx.llm.registerAdapter([MODEL], adapter)
+    const compact = new ExposedCompactionEngine(ctx, config)
+    return { ctx, adapter, compact }
+  }
+
+  it('inherits the latest routed reasoning effort when the summary targets the same route', async () => {
+    const { adapter, compact, ctx } = await harness()
+    const session = await conversation(ctx, 2)
+    session.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL, reasoningEffort: MAX } },
+      reason: 'change',
+    })
+
+    await compact.runSummarize(promptInput('transcript'), agent(session, MODEL))
+
+    expect(adapter.lastOptions).toMatchObject({
+      provider: MODEL,
+      model: MODEL,
+      reasoningEffort: MAX,
+      purpose: 'compaction',
+    })
+  })
+
+  it('leaves the effort to the target route default when the summary targets a different route', async () => {
+    const { ctx, adapter, compact } = await harness({
+      auto: false,
+      summarizationProvider: 'other',
+      summarizationModel: 'other',
+    })
+    const other = new ScriptedAdapter([{ type: 'text', text: 'other summary' }])
+    ctx.llm.registerAdapter(['other'], other)
+    const session = await conversation(ctx, 2)
+    session.append('request/header', {
+      header: { config: { provider: MODEL, model: MODEL, reasoningEffort: MAX } },
+      reason: 'change',
+    })
+
+    const output = await compact.runSummarize(promptInput('transcript'), agent(session, MODEL))
+
+    expect(output).toMatchObject({ provider: 'other', model: 'other' })
+    expect(other.lastOptions).not.toHaveProperty('reasoningEffort')
+    expect(adapter.lastOptions).toBeUndefined()
+  })
+
+  it('keeps the adapter default when the latest routed header carries no effort', async () => {
+    const { adapter, compact, ctx } = await harness()
+    const session = await conversation(ctx, 2)
+
+    await compact.runSummarize(promptInput('transcript'), agent(session, MODEL))
+
+    expect(adapter.lastOptions?.reasoningEffort).toBe(HIGH)
+  })
+})
+
 describe('model-switch pressure', () => {
 
   /** Propose a step on `config`'s route; resolves to that config once pre-step admits the step. */
