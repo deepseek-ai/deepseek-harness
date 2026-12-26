@@ -3,23 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write benchmarks/transcript-restyle-browser/README.md
 /transcript-restyle-browser-benchmark:
-  en: 6e46dd899ba9da8e
-  zh: 650d55baa2f7c076
+  en: ba09b907301c5446
+  zh: 5dbbd997135bb526
 /transcript-restyle-browser-benchmark/run:
-  en: 4d4f5c9fcd59b2a4
-  zh: 9459a5dbe65061c3
-/transcript-restyle-browser-benchmark/workload:
-  en: 0338177f86eda143
-  zh: 8c5f4a0622a97b6e
-/transcript-restyle-browser-benchmark/measurements:
-  en: 18cd247336a84c89
-  zh: ab3e3d193fe95c59
-/transcript-restyle-browser-benchmark/limits:
-  en: fb2050aae0e34d66
-  zh: 3aa5ea6acff41e55
-/transcript-restyle-browser-benchmark/what-still-grows-with-the-history:
-  en: 97e48b267f65bd82
-  zh: 99d061badae8c899
+  en: b405008ee21c8ba8
+  zh: b9aabf96ad0a3615
+/transcript-restyle-browser-benchmark/what-is-checked:
+  en: 8671fc0c83d28b60
+  zh: 784202aea2f3e61d
+/transcript-restyle-browser-benchmark/work-to-optimize:
+  en: 21787789594b5083
+  zh: 99f41dd3f2860bd4
+/transcript-restyle-browser-benchmark/how-it-is-measured:
+  en: 54be98e7694b2d48
+  zh: 9a60524b190298e5
 /transcript-restyle-browser-benchmark/what-it-cannot-catch:
-  en: 90507e1b30a51a68
-  zh: ca86da2664aac459
+  en: 329c601d96d9f149
+  zh: 8619ebc65bbb1747

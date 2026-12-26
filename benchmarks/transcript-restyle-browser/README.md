@@ -2,76 +2,49 @@
 
 English | [中文](README.zh.md)
 
-The required Chromium cases in [transcript-restyle.bench.ts](transcript-restyle.bench.ts) run everyday operations beside a long transcript and count the elements whose style Chromium computes again. An operation that changes a few controls restyles a few hundred elements at most; when a style rule or an inherited property reaches the transcript, the same operation restyles more than 10,000. Absolute limits between these two sizes keep past optimizations in place. The shipped Web scaffold owns the isolated home, persistence, and loopback listener; Chromium loads the built Web artifacts.
+The required Chromium cases in [transcript-restyle.bench.ts](transcript-restyle.bench.ts) run everyday operations beside a long transcript. For each operation they ask which elements and `:has()` rules it is meant to touch, as the reader sees it, and fail when Chromium's own trace shows that it touched another one. Typing a letter, for example, may restyle no element of the transcript. The shipped Web scaffold owns the isolated home, persistence, and loopback listener; Chromium loads the built Web artifacts.
 
 ## Run
 
-`pnpm run test:bench` builds libraries, workers, and Web artifacts before running the serial benchmark inventory. With artifacts already built, select this directory through `pnpm exec vitest run --config vitest.bench.config.ts benchmarks/transcript-restyle-browser`; it takes 95 to 110 seconds on four cores. A shell that exports `NODE_USE_ENV_PROXY` unsets it first, as the [test proxy setup](../../scripts/test-proxy-environment.ts) requires.
+`pnpm run test:bench` builds libraries, workers, and Web artifacts before running the serial benchmark inventory. With artifacts already built, select this directory through `pnpm exec vitest run --config vitest.bench.config.ts benchmarks/transcript-restyle-browser`; it takes 130 to 150 seconds on four cores. A shell that exports `NODE_USE_ENV_PROXY` unsets it first, as the [test proxy setup](../../scripts/test-proxy-environment.ts) requires.
 
-## Workload
+## What is checked
 
-The fixture holds 80 Turns of mixed-language prose, lists, code fences, tables, reasoning, and 160 Tool results, and three one-Turn Sessions for the Session list. The benchmark opens the long Session with its newest page, 17 Turns, runs every operation, loads all older pages, and runs every operation again beside about 15,000 transcript elements. The operations are typing, growing and clearing the draft, scrolling, expanding and collapsing a Turn, a Tool group and a Tool card, opening and closing the Session panel, hovering the Session list, opening the account menu and Settings, closing Settings from the keyboard, opening, dragging and closing the right Sidebar, resizing the window to four widths, and sending a message whose reply streams in. Loading the last older page is measured once.
+The benchmark opens a synthetic Session of 80 Turns, loads all older pages, and performs the twenty operations of [meant-work.ts](meant-work.ts) once, beside about 15,000 transcript elements. Before each operation it puts the pointer on a blank place, waits for the page to rest, and notes the area of every element: transcript, composer, Session list, and nine others.
 
-Each trace starts from a page at rest and continues with the input device used last, because switching between pointer and keyboard restyles the page and is measured on its own. It ends when no animation runs for two frames. Playwright finds the elements to press before the trace, because looking them up computes styles.
+- **Elements:** An element that existed before and is restyled must be one that the operation is meant to change: the pressed control, the block that opens, a table cell whose width follows the window. Every other element counts as work to optimize, whatever its area.
+- **`:has()` rules:** A rule that Chromium evaluates must serve the operation. A wide search restyles nothing, so only this check sees it. Chromium reports that a rule was evaluated, not how many elements it searched.
+- **Repeated work:** Each operation has a limit on style computations and on layouts, because the first check counts an element once, however often it is restyled. Inserted elements are printed and only bounded by this limit.
+- **A Chromium defect on many page loads:** It lets a changed custom property pass a descendant that resets it, depending on the addresses of two property names, so a page load restyles the transcript or not by chance. Thirty-two fresh pages first shuffle the free memory slots of such names, then grow the draft and narrow the window. No pass may restyle more than 500 elements.
 
-## Measurements
+The benchmark then puts six rules back that this repository removed. Each must make an operation fail, with a message that names the rule or the transcript. [measurement.bench.ts](measurement.bench.ts) checks the measurement on small pages with a known number of elements, where it must agree with Chromium's own counters.
 
-- **Elements in one pass:** The counts come from Chromium's `StyleResolver::ResolveStyle` trace events, one per element, assigned to the `UpdateLayoutTree` or `Layout` that contains them. `UpdateLayoutTree.elementCount` is not enough: when a size container's own layout changed, Chromium computes the styles below it during `Layout`, where that field does not count them. A minimal page reported 2 elements and restyled 6,003.
-- **Elements in one pass, without the inserted ones:** Loading an older page must style the page it inserts. The benchmark tells these elements from the ones that were there before.
-- **All passes together, and layouts:** These catch an operation that makes many small passes.
-- **Elements that one `:has()` evaluation may visit:** Chromium counts an element that evaluates a `:has()` once, however many elements the search visits, both in its style passes and in its selector statistics. The benchmark therefore reads the page's stylesheets, resolves every `:has()` to the elements that evaluate it, and counts the elements its argument can visit from the costliest one.
-- **Growth with the history:** The largest pass and the widest search may grow only by a stated number after all older pages are loaded. This catches a cost that is still below the absolute limits but follows the history.
-- **Changed composer heights and content widths on many page loads:** A Chromium defect lets a changed custom property pass a descendant that resets it, depending on the addresses of two property names. A page load therefore restyles the transcript or not by chance, and repeated loads of one build usually agree. Thirty-two fresh pages first shuffle the free memory slots of such names, then grow the draft and narrow the window.
+## Work to optimize
 
-Chromium now and then drops trace events, seen while other builds loaded the machine. The counts are then too low, so the case starts over, at most three times in all. An exceeded limit fails at once.
+[restyle.baseline.json](restyle.baseline.json) records what operations still touch and should not, each with its cause: a file, and a selector or property. An entry for elements holds their `count`, and `of`: how many elements the area had then. An entry is a known defect, not permission. As with the [selector gate](../../scripts/verify-css-selectors.ts):
 
-Every operation also prints `tracedStyleMs` and `tracedLayoutMs`. No limit reads them, and they must not be compared between builds: they include the cost of the trace events, which grows with the number of invalidated elements. One change that made sending a message three times cheaper made its traced duration five times longer.
+- **More than recorded fails.** Each element added to a recorded area since raises its limit by one, so that a new button in the composer does not fail for a cause that already reaches the whole composer. In an area of the same size, and in one without an entry, a single further element fails. The message holds the entry that would record it. There is no command that adds one: fix the cause, or add the entry by hand, with its cause, for review.
+- **Less than recorded passes**, with a note. `DSH_RESTYLE_BASELINE=prune`, set for the command above, removes what no longer happens and lowers what happens less, and updates `of` where the count did not grow. It never adds an entry or raises a count.
 
-## Limits
+If an operation is truly meant to change more, state that in [meant-work.ts](meant-work.ts) with the reason.
 
-| Limit | Value | Healthy maximum | After a regression |
-|---|---:|---:|---:|
-| Elements in one pass | 500 | 239 | 11,000–12,900 |
-| Elements in all passes | 2,000 | 400 | |
-| Layouts | 150 | 21 | |
-| Growth of the largest pass with the history | 100 | 6 | 8,300–8,600 |
-| Elements visited by one `:has()` evaluation | 300 | 135 | 404–15,582 |
-| Growth of the widest search with the history | 100 | 0 | 319–11,672 |
+The largest entries: the first key after the mouse restyles the whole page; sending a message or loading a page restyles ten elements in every other Turn; the pointer entering the left Sidebar restyles all of it; opening, closing, and resizing beside the composer restyles all of the composer. Two rules are evaluated by most operations because the only key of their subject is a tag.
 
-Four operations have limits of their own in `EXCEPTIONS`:
+## How it is measured
 
-| Operation | Healthy | Limit |
-|---|---:|---:|
-| Send a message and stream the reply | 846–889 in one pass | 1,500 |
-| Load the last older page | 3,460 in one pass, of which 692 were there before | 5,000 and 1,500 |
-| Resize the window | 355 in one pass, 2,960 in all four widths | 500 and 5,000 |
-| First key after the mouse | the whole page, once | once |
-
-The same file also puts rules back that this repository removed, and requires each of them to violate a limit: the universal and the tag-keyed spacing rules, the inherited content width, and three kinds of `:has()`.
-
-Lower a limit when a change makes an operation cheaper; do not raise one to accept a regression.
-
-## What still grows with the history
-
-- **Ten elements in each Turn after a row is inserted or removed**, which makes up most of the 846–889 for a sent message and of the 692 for a loaded page. Several sibling rules match the same elements, so removing one of them alone changes nothing. Without all of them, inserting a row restyles 12 elements instead of 814.
-
-  | Elements in each Turn | Rules that match them |
-  |---:|---|
-  | 5 transcript rows | the sibling rules on `[data-chat-flow-key]` in [ChatView.module.css](../../packages/client/ui-chat/src/client/chat/ChatView.module.css) and [ChatGroupSeat.module.css](../../packages/client/ui-chat/src/client/chat/ChatGroupSeat.module.css) |
-  | 4 `[data-slot-item]` elements | [GeneralSection.module.css](../../packages/client/ui-settings-general/src/client/GeneralSection.module.css) and [TurnTailNodeView.module.css](../../packages/client/ui-chat/src/client/chat/TurnTailNodeView.module.css) |
-  | 1 list | `:where(h4, h5, h6) + :where(ul, ol)` in [MarkdownText.module.css](../../packages/client/ui-primitives/src/client/markdown/MarkdownText.module.css) |
-
-- **Every table cell**, once for each window width.
-- **The whole page**, once for the first key after the mouse: `data-input-modality` changes on `<html>`, for which [focus.css](../../packages/client/ui-theme/src/styles/focus.css) invalidates everything.
+- `StyleResolver::ResolveStyle` trace events name each styled element. `UpdateLayoutTree.elementCount` is not used: when the layout of a size container itself changed, Chromium styles its content during the layout and leaves it out of that count.
+- `SelectorStats` trace events give the evaluations of each selector; `match_attempts` minus `fast_reject_count` above zero means evaluated. Chromium reports the evaluations of a layout only with the next style update, so each trace ends with a small one. The stylesheet comes from the attributes that the build writes on its `<style>`, and the build hash of class names is removed.
+- Chromium styles the parts of a custom scrollbar after every layout. They do not count as elements, but the rules that this evaluates do.
+- Milliseconds are not used: they vary with the machine, and recording these events multiplies them.
+- When Chromium drops trace events, the case starts over, at most three times in all. A violation found before that is final.
 
 ## What it cannot catch
 
 - Script time, paint, and compositing, and slow work outside style and layout. The [long Session benchmark](../long-session-browser/README.md) budgets those as time.
-- A slower layout of the same elements: the limit counts layouts, not their cost.
-- Inherited properties that Chromium copies without computing a style, which produce no `ResolveStyle` event. They cost far less per element.
-- Costly selectors other than `:has()` that restyle nothing; [verify-css-selectors.ts](../../scripts/verify-css-selectors.ts) checks those in the sources.
+- A slower layout of the same elements, and `:has()` rules that serve an operation but search too much for it.
+- Properties that Chromium copies to descendants without computing their style. They cost far less per element.
+- A new `:has()` rule during the first key after the mouse. The whole page restyles there, so its rules are not checked until that is fixed.
 - Operations, content kinds, and plugins that the workload does not contain, such as a review with thousands of changed lines.
-- The number of animation frames that restyle the transcript. The right Sidebar opens and closes with reduced motion, because the frame count depends on machine speed.
-- The Chromium defect with certainty. Without the declarations that work around it, one run finds the composer height in about 11 of 12 cases, and the content width in 1 of 4. The [unit test of those declarations](../../packages/client/ui-conversation/tests/end-reserve-styles.client.spec.ts) catches a missing one every time.
+- The Chromium defect with certainty. Without the declarations that work around it, one run finds the composer height in about 11 of 12 cases and the content width in 1 of 4. The suite repeats a failed phase once and passes if the second attempt does, so CI reports them in about 5 of 6 and 1 of 14 cases. The [unit test of those declarations](../../packages/client/ui-conversation/tests/end-reserve-styles.client.spec.ts) catches a missing one every time.
 
 The [decision record](../../.agents/notes/implemented/testing/2026-12-26-transcript-restyle-counts.md) holds the calibration, the runs against older commits, and the alternatives.

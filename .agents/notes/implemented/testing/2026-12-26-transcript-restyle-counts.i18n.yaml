@@ -2,21 +2,21 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-12-26-transcript-restyle-counts.md
-/agent-note-limit-the-elements-that-everyday-operations-restyle:
-  en: 36f3dc85a16d740f
-  zh: 551f3efb3e98be2e
-/agent-note-limit-the-elements-that-everyday-operations-restyle/problem:
-  en: 3de04d4cd59f444b
-  zh: d3358b3d505caf35
-/agent-note-limit-the-elements-that-everyday-operations-restyle/decision:
-  en: 41c14c860064241c
-  zh: c78a1475c3ecd493
-/agent-note-limit-the-elements-that-everyday-operations-restyle/calibration:
-  en: 63cc6b2666c436c3
-  zh: 4388f7c941141053
-/agent-note-limit-the-elements-that-everyday-operations-restyle/alternatives-considered:
-  en: 8849e961fdd8190a
-  zh: 3cc7617608ede1a1
-/agent-note-limit-the-elements-that-everyday-operations-restyle/consequences:
-  en: d7921b5451d8db8e
-  zh: 68ccb5fbb0316f9f
+/agent-note-check-what-everyday-operations-restyle-against-what-they-are-meant-to-change:
+  en: 3243a6dca035a7ce
+  zh: 11569786efb8f6e3
+/agent-note-check-what-everyday-operations-restyle-against-what-they-are-meant-to-change/problem:
+  en: b43a6a5b994d25d5
+  zh: a8a8884dbfb2180f
+/agent-note-check-what-everyday-operations-restyle-against-what-they-are-meant-to-change/decision:
+  en: f6d44ede077c4e3c
+  zh: 15cefc68440a3ad6
+/agent-note-check-what-everyday-operations-restyle-against-what-they-are-meant-to-change/calibration:
+  en: 4ab203b55863dc46
+  zh: cf18491343f88347
+/agent-note-check-what-everyday-operations-restyle-against-what-they-are-meant-to-change/alternatives-considered:
+  en: e323961a5715c974
+  zh: 3d89ddda0ffe7e66
+/agent-note-check-what-everyday-operations-restyle-against-what-they-are-meant-to-change/consequences:
+  en: 8864a6e2c328f83b
+  zh: 85832ce7b5b4e058
