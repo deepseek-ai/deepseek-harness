@@ -618,14 +618,13 @@
   scrollbar-gutter: stable;
 }
 
-/* While the Session panel plays its entrance or exit, the probe in the aside
-   inside this scrollport carries the moving mark, and the scrollport pads
-   its end over the same time and curve as the panel. The mark is read here,
-   on the one element whose padding moves. It publishes no duration or curve
-   on the Conversation body: the reserve request that the same press sets or
-   clears once, as the motion starts, is what changes the padding this rule
-   then animates. */
-.scrollBody:has([data-session-panel-moving]) {
+/* While the Session panel plays its entrance or exit, it marks this
+   scrollport, the one element whose padding moves, and the scrollport pads
+   its end over the same time and curve as the panel. The mark publishes no
+   duration or curve on the Conversation body: the reserve request that the
+   same press sets or clears once, as the motion starts, is what changes the
+   padding this rule then animates. */
+.scrollBody[data-session-panel-moving] {
   transition: padding-inline-end 160ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 

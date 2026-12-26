@@ -55,9 +55,9 @@ describe('docked composer seat styles', () => {
     }
   })
 
-  it('follows the Session panel entrance and exit on the scrollport alone, while the probe inside it carries the mark', () => {
+  it('follows the Session panel entrance and exit on the scrollport alone, while it carries the mark', () => {
     expect(rule(conversationCss, '.scrollBody')).not.toMatch(/transition:/)
-    expect(rule(conversationCss, '.scrollBody:has([data-session-panel-moving])'))
+    expect(rule(conversationCss, '.scrollBody[data-session-panel-moving]'))
       .toMatch(/transition:\s*padding-inline-end 160ms cubic-bezier\(0\.4, 0, 0\.2, 1\);/)
   })
 })

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
-import { useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Tooltip, useModalLayer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SlotTestRuntime, bindSnapshotSelector, contextMenuHook, makeTranslate, responsiveHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { FactoryComponentPropsOf } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -548,16 +548,36 @@ describe('SessionPanel', () => {
     }
   })
 
-  it('marks its dock probe to ask the transcript for room while the docking preference is on, whether or not it shows', () => {
-    const marked = (container: HTMLElement): boolean => container.querySelector('[data-session-panel-probe]')!.hasAttribute('data-session-panel-reserve')
-    const docked = render(<SessionPanel {...panelProps(true, DOCKED).props} />)
-    expect(marked(docked.container)).toBe(true)
+  /** A Conversation body and its scrollport around the panel, and the marks they carry. */
+  function conversation() {
+    const body = document.createElement('div')
+    body.setAttribute('data-conversation-content', '')
+    const scrollport = document.createElement('div')
+    scrollport.setAttribute('data-conversation-scroll', '')
+    body.append(scrollport)
+    document.body.append(body)
+    onTestFinished(() => { body.remove() })
+    return {
+      scrollport,
+      marks: () => ({
+        reserve: body.hasAttribute('data-session-panel-reserve'), moving: scrollport.hasAttribute('data-session-panel-moving'),
+      }),
+    }
+  }
+
+  it('marks the Conversation body to ask for room while the docking preference is on, whether or not it shows', () => {
+    const { scrollport, marks } = conversation()
+    const docked = render(<SessionPanel {...panelProps(true, DOCKED).props} />, { container: scrollport })
+    expect(marks()).toEqual({ reserve: true, moving: false })
     // Without room the panel is hidden or an overlay, and the mark stays: the transcript makes room once it can.
     docked.rerender(<SessionPanel {...panelProps(false, DOCKED).props} />)
-    expect(marked(docked.container)).toBe(true)
+    expect(marks().reserve).toBe(true)
     // The toggle turned docking off: the transcript keeps its place.
     docked.rerender(<SessionPanel {...panelProps(true, { pinned: false, overlay: null }).props} />)
-    expect(marked(docked.container)).toBe(false)
+    expect(marks().reserve).toBe(false)
+    docked.rerender(<SessionPanel {...panelProps(true, DOCKED).props} />)
+    docked.unmount()
+    expect(marks()).toEqual({ reserve: false, moving: false })
   })
 
   describe('motion', () => {
@@ -608,8 +628,6 @@ describe('SessionPanel', () => {
         expect([panel.getAttribute('data-session-panel'), panel.getAttribute('data-session-panel-motion')]).toEqual(['docked', 'exit'])
         expect(hidden.owners.every(owner => owner.presentation === 'docked')).toBe(true)
         expect(probeOf(view.container).hasAttribute('data-session-panel-moving')).toBe(true)
-        // The docking preference is off, so the transcript takes its room back while the panel leaves.
-        expect(probeOf(view.container).hasAttribute('data-session-panel-reserve')).toBe(false)
         expect(document.activeElement).toBe(toggle)
         endAnimation(panel)
         expect(panelOf()).toBeNull()
@@ -617,6 +635,31 @@ describe('SessionPanel', () => {
       } finally {
         toggle.remove()
       }
+    })
+
+    it('marks the scrollport while the transcript moves, and never shows a layout effect the room changed without that mark', () => {
+      allowMotion()
+      const { scrollport, marks } = conversation()
+      const seen: ReturnType<typeof marks>[] = []
+      // Rendered before the panel, so its layout effect runs first in the same commit, as another component's measurement does.
+      const Measure = (): null => {
+        useLayoutEffect(() => { seen.push(marks()) })
+        return null
+      }
+      const show = (visibility: SessionPanelVisibility): ReactNode => (
+        <><Measure /><SessionPanel {...panelProps(true, visibility).props} /></>
+      )
+      const view = render(show(HIDDEN), { container: scrollport })
+      view.rerender(show(DOCKED))
+      expect(marks()).toEqual({ reserve: true, moving: true })
+      endAnimation(panelOf()!)
+      expect(marks()).toEqual({ reserve: true, moving: false })
+      seen.length = 0
+      view.rerender(show(HIDDEN))
+      expect(seen).toEqual([{ reserve: true, moving: false }])
+      expect(marks()).toEqual({ reserve: false, moving: true })
+      view.unmount()
+      expect(marks()).toEqual({ reserve: false, moving: false })
     })
 
     it('plays the exit of a closed overlay without keeping its dismissal, and the entrance again when a press shows it meanwhile', () => {
