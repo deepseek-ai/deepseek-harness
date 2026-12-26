@@ -1,7 +1,7 @@
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 // Shared durable data and legacy Session record readers.
 import { z } from 'zod'
-import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions } from '@deepseek-ai/dsh-llm/types'
 import type { PluginRecordMap, SessionId } from '@deepseek-ai/dsh-session/types'
 
 const id = z.string().trim().min(1).max(80)

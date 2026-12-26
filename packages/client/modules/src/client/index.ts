@@ -8,7 +8,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Loader } from '@deepseek-ai/cordis-plugin-loader'
 import { ClientModuleSystem } from './system.ts'
 import { parseBootManifest } from './manifest.ts'
-import type { SyncedConfig, SyncedConfigService } from '@deepseek-ai/dsh-client-config/types'
+import type { SyncedConfig, SyncedConfigService } from '@deepseek-ai/dsh-client-config/client'
 import type {
   ClientBootstrapModule, ClientModuleCreateOptions, ClientModuleLoader, ClientModuleLoaderTarget,
 } from './manifest.ts'

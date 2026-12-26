@@ -5,7 +5,7 @@ import { IconChevronRightOutlineRegular, Switch } from '@deepseek-ai/dsh-client-
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-agent-team/client'
-import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-agent/types'
 import type { NS } from './locales.ts'
 import css from './TeamModeToggle.module.css'
 

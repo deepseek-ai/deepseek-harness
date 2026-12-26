@@ -222,23 +222,4 @@ onGraphChanged(listener: () => void): () => void
 Types: [Principal](typert.zh.md)
 
 Source: [`packages/client/modules/src/index.ts`](../../packages/client/modules/src/index.ts)
-
-<a id="ctxconfig--syncedconfigservice"></a>
-
-### `ctx.config` — `SyncedConfigService`
-
-Read-only access to other packages' synced Config; a plugin receives its own through `apply`.
-
-```ts cordis-catalog
-/**
- * The synced Config object of a package's current plugin activation, as that activation's `apply` received it. Each
- * activation receives a new object, so the result changes when the plugin is replaced. The caller states the
- * package's shared Config type.
- * @param packageName - package name of the graph row.
- * @returns the object, or undefined while no activation of the package is running.
- */
-resolveConfigByPackage<C>(packageName: string): SyncedConfig<C> | undefined
-```
-
-Source: [`packages/client/config/src/types.ts`](../../packages/client/config/src/types.ts)
 <!-- END GENERATED cordis-surface -->

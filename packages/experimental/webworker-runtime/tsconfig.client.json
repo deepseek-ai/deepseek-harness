@@ -1,0 +1,34 @@
+{
+  "extends": "../../../tsconfig.base.client.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.client.tsbuildinfo"
+  },
+  "files": [
+    "src/client/apply-injections.ts",
+    "src/client/client.ts",
+    "src/client/index.ts",
+    "src/client/source-chooser.ts",
+    "src/client/text-viewer.ts",
+    "src/fixture-manifest.ts",
+    "src/image-layout.ts",
+    "src/module-system/posix-path.ts",
+    "src/package-assets.ts",
+    "src/storage/memory.ts",
+    "src/storage/tar.ts",
+    "src/storage/types.ts",
+    "src/transport/frames.ts"
+  ],
+  "references": [
+    {
+      "path": "../../client/file-upload/tsconfig.client.json"
+    },
+    {
+      "path": "../../client/web/tsconfig.client.json"
+    },
+    {
+      "path": "../../host/webserver/tsconfig.client.json"
+    }
+  ]
+}

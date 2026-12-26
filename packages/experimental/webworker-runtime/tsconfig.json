@@ -1,48 +1,11 @@
 {
-  "extends": "../../../tsconfig.base.json",
-  "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "lib/types",
-    "lib": [
-      "ES2024",
-      "DOM",
-      "DOM.Iterable",
-      "WebWorker"
-    ],
-    "types": [
-      "node"
-    ]
-  },
-  "include": [
-    "src"
-  ],
+  "files": [],
   "references": [
     {
-      "path": "../../../vendor/cordis"
+      "path": "./tsconfig.host.json"
     },
     {
-      "path": "../../api/gateway/tsconfig.host.json"
-    },
-    {
-      "path": "../../client/modules/tsconfig.host.json"
-    },
-    {
-      "path": "../../client/connection/tsconfig.host.json"
-    },
-    {
-      "path": "../../client/file-upload/tsconfig.host.json"
-    },
-    {
-      "path": "../../host/webserver/tsconfig.host.json"
-    },
-    {
-      "path": "../../util/crypto"
-    },
-    {
-      "path": "../../client/web"
-    },
-    {
-      "path": "../../boot/app-boot"
+      "path": "./tsconfig.client.json"
     }
   ]
 }
