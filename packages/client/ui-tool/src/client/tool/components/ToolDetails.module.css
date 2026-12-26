@@ -202,7 +202,7 @@
   overflow-wrap: anywhere;
 }
 
-.lines li + li { margin-top: 4px; }
+.lines li:not(:first-child) { margin-top: 4px; }
 
 .group {
   margin-top: 8px;

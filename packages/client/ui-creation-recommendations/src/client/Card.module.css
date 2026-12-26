@@ -3,7 +3,7 @@
 .infoButton { width: 28px; padding: 0; color: var(--dsw-alias-label-secondary); }
 .info { margin: 12px 20px 0; padding: 12px; border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-module-platform); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .info p { margin: 0; }
-.info p + p { margin-top: 4px; }
+.info p:not(:first-child) { margin-top: 4px; }
 .info strong { font-weight: 500; }
 .phase { color: var(--dsw-alias-label-primary); }
 .body { padding: 12px 20px 20px; }
@@ -21,7 +21,7 @@
 .locationButton { gap: 8px; font-size: 13px; }
 .locationMenu { width: 264px; max-width: calc(100vw - 24px); }
 .locationOption { display: flex; flex-direction: column; gap: 2px; white-space: normal; line-height: 1.5; }
-.locationOption > span + span { color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.locationOption > span:not(:first-child) { color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .customLocation { display: flex; flex-direction: column; gap: 6px; flex: 1 0 100%; min-width: 0; }
 .customLocation textarea { box-sizing: border-box; width: 100%; min-height: 72px; resize: vertical; padding: 8px 10px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; line-height: 1.7; }
 .customLocation textarea:focus-visible { outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 1px; }

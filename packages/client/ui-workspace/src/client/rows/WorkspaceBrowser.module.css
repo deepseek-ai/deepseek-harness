@@ -420,10 +420,16 @@
   padding-bottom: 16px;
 }
 
-.flatList > * + *,
+.flatList > *,
 .searchTree > [role='treeitem'] + [role='treeitem'],
-.groupSection > * + * {
+.groupSection > * {
   margin-top: 2px;
+}
+
+/* `:where()` leaves the first child its own margin, such as `.emptyState`'s. */
+.flatList > :where(:first-child),
+.groupSection > :where(:first-child) {
+  margin-top: 0;
 }
 
 /* The trailing skeleton never anchors scrolling. Otherwise a page inserted above it keeps the list at its bottom,

@@ -21,7 +21,7 @@
   margin: 0;
 }
 
-.copy p + p {
+.copy p:not(:first-child) {
   margin-top: 12px;
 }
 
