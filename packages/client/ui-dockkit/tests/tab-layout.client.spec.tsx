@@ -127,6 +127,29 @@ it('retains visited bodies and hands keyboard focus to the newly selected strip'
   expect(h.body(second)).toBe(body)
 })
 
+it('mounts a requested retained body while its tab and the Sidebar are hidden', () => {
+  const controller = seededController()
+  controller.setExpanded(true)
+  const original = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
+  let requested: TabId | undefined
+  const openMode = 'background-eager'
+  const h = mounted(controller, {
+    keepMounted: () => true,
+    useTabNavigation: tabId => tabId === requested ? { openMode, revision: 1 } : undefined,
+  })
+  act(() => { controller.setExpanded(false); h.redraw() })
+  const background = controller.openContent({ kind: 'file', contentId: 'file:background', title: 'Background', openMode })
+  requested = background
+  h.redraw()
+  const body = h.body(background)
+  expect(body.closest('[data-dockkit-host]')).toHaveProperty('hidden', true)
+  expect(body.closest('[data-dockkit-content]')).toHaveProperty('inert', true)
+  expect(h.node(`[data-dockkit-tab="${original}"]`).getAttribute('aria-selected')).toBe('true')
+  requested = undefined
+  h.redraw()
+  expect(h.body(background)).toBe(body)
+})
+
 it('keeps body ancestors through pane moves, floating, raising and docking', () => {
   const controller = seededController()
   controller.setExpanded(true)

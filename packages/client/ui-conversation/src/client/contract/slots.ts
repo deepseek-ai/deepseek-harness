@@ -346,6 +346,18 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      */
     'conversation.input.overlay': { kind: 'list'; scope: 'session' }
     /**
+     * Decorative draft reference icon keyed by source name. The entry receives the source's
+     * `reference` ID, the icon `size` in CSS pixels and the placement `className`.
+     * Invalid references skip the slot. For invalid references or unmatched sources, the chip
+     * shows the standard icon for its appearance or `@` when it has no appearance.
+     */
+    'conversation.input.reference.icon': {
+      kind: 'keyed'
+      scope: 'session'
+      inline: true
+      owner: ConversationInputReferenceIconOwnerProps
+    }
+    /**
      * Ambient entries below the composer card; fixed overlays must portal to the document body
      * because the docked composer contains them.
      */
@@ -703,6 +715,16 @@ export interface ComposerBarInjected {
   }
 }
 
+/** Inputs from the draft reference chip to its source's icon renderer. */
+export interface ConversationInputReferenceIconOwnerProps {
+  /** Reference ID scoped to the source. */
+  readonly reference: string
+  /** Icon width and height in CSS pixels. */
+  readonly size: number
+  /** Class for positioning the icon within the chip. */
+  readonly className: string | undefined
+}
+
 /** Owner share of the named plan, permission, and model controls. */
 export interface InputControlOwnerProps {
   /** Whether the composer currently refuses interaction. */
@@ -731,6 +753,7 @@ const baseComposerChildren = {
 /** Child slots owned by the built-in input bar. */
 export const inputBarChildren = {
   ...baseComposerChildren,
+  'conversation.input.reference.icon': { kind: 'keyed', scope: 'session', inline: true },
   'conversation.input.placeholder': { kind: 'chain', scope: 'session', inline: true },
 } as const satisfies ChildrenDecl
 

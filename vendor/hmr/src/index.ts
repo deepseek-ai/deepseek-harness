@@ -46,7 +46,7 @@ interface Reload {
 }
 
 @Inject('loader')
-@Inject('timer')
+@Inject('std:timer')
 class Hmr extends Service {
   public baseDir: string
 

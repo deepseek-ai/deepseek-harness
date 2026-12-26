@@ -257,6 +257,7 @@ Factory: conversation.content [ConversationContent]
 ├─ conversation.composer.bar [InputBar]
 │  ├─ conversation.input.attachments
 │  ├─ conversation.input.placeholder
+│  ├─ conversation.input.reference.icon
 │  ├─ conversation.input.permission
 │  ├─ conversation.input.plan
 │  ├─ conversation.input.model

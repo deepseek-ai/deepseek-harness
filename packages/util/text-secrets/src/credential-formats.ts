@@ -1,5 +1,5 @@
 /**
- * The credential formats the matcher recognizes, as data: the literal each
+ * The credential formats the scanner recognizes, as data: the literal each
  * format begins with, how its candidate is validated, and the ASCII character
  * classes those checks use. [format-tables.ts](./format-tables.ts) derives
  * lookup tables from this list on first use.

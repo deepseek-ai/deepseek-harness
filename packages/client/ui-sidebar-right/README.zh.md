@@ -60,7 +60,7 @@ kind: "package-reference"
 
 面板取会话区的底色与正文字号，而不是自成一层浮起的表面：它是页面的一列，不是压在页面上的卡片。
 
-root 作用域的 `rightbar` 入口通过独立的 `rightbar.session` 子树渲染选中的 Session，以及拥有已初始化 `keepMounted` 正文的后台 Session。每个 View 拥有自身的 Session reference。只有前台子树上报框架列宽；其他子树保持隐藏，不删除 tab 状态。
+root 作用域的 `rightbar` 入口通过独立的 `rightbar.session` 子树渲染选中的 Session，以及拥有已初始化 `keepMounted` 正文的后台 Session。每个 View 拥有自身的 Session reference。只有前台子树上报框架列宽；其他子树保持隐藏，不删除 tab 状态。控制器上的 `retain(sessionId, signal)` 不属于 `ISidebarRight`，供 Desktop Browser 命令路径使用，它也会渲染后台 Session 的子树，没有 View 时创建它，并在该 Session 的 store 可接受 tab 操作后完成；调用返回的释放函数后，未选中的 View 在没有待挂载或已保留的正文时退役。
 
 <a id="state"></a>
 ## 状态
@@ -72,6 +72,8 @@ root 作用域的 `rightbar` 入口通过独立的 `rightbar.session` 子树渲�
 每个动作之后，套件的 settle planner 保证展开的停靠面有内容：最后一个 tab 被搬走或浮出的停靠格会被并掉；根格被清空时填入默认页。折叠的停靠面没有这种回填——会话以折叠且为空的停靠面开始，收起整列的关闭也让它保持为空——首次会展示空布局的那次展开才播种默认页。显式关闭遵循[默认页与关闭规则](#the-guide)。展开期间永远至少有一个 tab，永远没有空格——因此没有单独的「关闭格」手势。
 
 停靠面的最后一个 tab 还多带一条规则，由 store 的 `closeTab` 决定并经 `canCloseTab` 镜像给套件：作为唯一停靠 tab 的引导页不画关闭控件或菜单里的关闭项，也忽略中键点击——它的 chip 呈安静样式，在没有扩展条目时次键按下也不弹出菜单——对它的编程式关闭什么都不记录；任何其它 tab 独自留下时，点击关闭会连同整列一起收起，记为一条历史，布局保持为空，直到下次展开时创建当时的默认页。浮动面板不参与这条规则：前台 Session 的浮窗无论列是否展开都会渲染，其 tab 照常关闭。
+
+用户把停靠的标签页拖出侧栏并松开时，客户端会触发 `sidebar-right/drop-outside(sessionId, tabId, x, y)`，坐标相对于视口。目标区域返回 `true` 表示接受拖放，原标签页留在原位。没有区域接受时，标签页转为浮窗。
 
 store 将每个 Session 的布局、标签身份、选中项、分栏比例、浮窗矩形、呈现方式和身份计数以 JSON 保存到 localStorage 的 `dsh.sidebar-right.v1.<sessionId>`。刷新时在渲染标签正文前恢复布局；不同 Session 的布局独立。provider 根据保留的标签身份和资源地址恢复自身内容，包括[终端重连](../ui-sidebar-terminal/README.zh.md#use-this-package)。导航参数、资源内容和活动连接不属于布局状态。撤销历史只保留在内存中，刷新后清空。采用布局或启动探测前会校验保存字段类型、节点成员关系、选中项、身份计数，以及单格或左右两格的停靠布局；无效数据只清除对应 Session 的 key。存储失败时，当前布局仍可在内存中使用。同源窗口共享每个 Session 最后保存的布局；活动窗口在刷新前保留各自的当前布局。
 
@@ -92,17 +94,26 @@ tab 类型分两阶段注册，随包发布的引导类型走的正是别的包�
 <a id="ctxsidebarright"></a>
 ## `ctx.sidebarRight`
 
-`openResource(address, options?)` 与 `openTab(kind, options?)` 分别打开资源和页面：会话区的文件链接与工具行的行号引用（`openResource(fileAddress, { params: { line } })`），tab 条的添加控件与引导入口框（`openTab`），文件树的行（`tab.actions.openResource`）。资源地址是 `dsh-resource://<type>/…` URI；不带 `options.kind` 时由注册表认领（glob 与 `canOpen`，最高档胜出），带它时由该 kind 生效的类型打开。页按 kind 命名；tab 记录在本包拼出、别处无人书写的地址下（`contract/seed.ts`）。两者以同一组步骤作为一条历史运行：已展示同一 (kind, contentId) 的资源 tab 被聚焦，不限所在分栏，除非 `revealIfOpened: false`；页 tab 始终只在目标分栏内去重，不受该选项影响；否则新 tab 取代 `options.replaceTab` 的位置（并关掉那个 tab，见下文），再退而落到 `options.paneId`，再退而落到活跃停靠格；活动格是浮窗时为第一个停靠格。面板展开，因为用户看不到的内容不算打开；新 tab 替换浮动 tab、或这次打开揭示的是浮窗中的 tab 时除外。揭示一个原本就在屏幕上的 tab（浮窗的活动 tab，或该列展开时停靠格的活动 tab）时，存放它的格发光提示一次，约 600ms，与由谁打开、tab 是什么类型无关，提供方无需做任何事。揭示需要切到后台 tab 或展开该列时不发光，因为这一变化本身已经可见。停靠格向内发光，位于其内容的吸顶栏（如代码块标题栏）之上；浮窗在自身阴影之上向外发光。浅色模式用强调色，深色模式用白色。再次揭示会重新开始发光，发光期间该格带有 `data-sidebar-right-flash`；减少动态效果时发光在同样时长内保持不变而不淡出。每次揭示只在其会话位于屏幕上时播放一次：隐藏该会话会结束进行中的发光，会话隐藏期间的揭示直接丢弃、不在切回时补播，之后挂载的侧栏也不会重放先前的揭示。随后 Tab 域记录这次导航——`params` 以 `navigation.params` 抵达正文，`revision` 递增——不进布局历史。`params` 按所开之物定型：某资源类型的查看器把自己那项并入 `SidebarRightResourceParamsMap`（文本预览声明 `{ line?: number }`）；接受参数的页类型按其 kind 并入 `SidebarRightTabParamsMap`；值约定为 JSON 形状，运行时不校验。`dsh-resource://` 之外的地址、无人认领的地址、或未注册的 kind 都会 throw：那是接线错误，不是用户错误。
+`openResource(address, options?)` 与 `openTab(kind, options?)` 分别打开资源和页面：会话区的文件链接与工具行的行号引用（`openResource(fileAddress, { params: { line } })`），tab 条的添加控件与引导入口框（`openTab`），文件树的行（`tab.actions.openResource`）。资源地址是 `dsh-resource://<type>/…` URI；不带 `options.kind` 时由注册表认领（glob 与 `canOpen`，最高档胜出），带它时由该 kind 生效的类型打开。页按 kind 命名；tab 记录在本包拼出、别处无人书写的地址下（`contract/seed.ts`）。默认情况下，每次打开记录一条历史。已展示同一 (kind, contentId) 的资源 tab 被聚焦，不限所在分栏，除非 `revealIfOpened: false`；页 tab 始终只在目标分栏内去重，不受该选项影响；否则新 tab 取代 `options.replaceTab` 的位置（并关掉那个 tab，见下文），再退而落到 `options.paneId`，再退而落到活跃停靠格；活动格是浮窗时为第一个停靠格。默认情况下，打开停靠标签页会展开侧栏，打开浮窗标签页则保留侧栏展开状态。揭示一个原本就在屏幕上的 tab（浮窗的活动 tab，或该列展开时停靠格的活动 tab）时，存放它的格发光提示一次，约 600ms，与由谁打开、tab 是什么类型无关，提供方无需做任何事。揭示需要切到后台 tab 或展开该列时不发光，因为这一变化本身已经可见。停靠格向内发光，位于其内容的吸顶栏（如代码块标题栏）之上；浮窗在自身阴影之上向外发光。浅色模式用强调色，深色模式用白色。再次揭示会重新开始发光，发光期间该格带有 `data-sidebar-right-flash`；减少动态效果时发光在同样时长内保持不变而不淡出。每次揭示只在其会话位于屏幕上时播放一次：隐藏该会话会结束进行中的发光，会话隐藏期间的揭示直接丢弃、不在切回时补播，之后挂载的侧栏也不会重放先前的揭示。随后 Tab 域记录这次导航——`params` 以 `navigation.params` 抵达正文，`revision` 递增——不进布局历史。`params` 按所开之物定型：某资源类型的查看器把自己那项并入 `SidebarRightResourceParamsMap`（文本预览声明 `{ line?: number }`）；接受参数的页类型按其 kind 并入 `SidebarRightTabParamsMap`；值约定为 JSON 形状，运行时不校验。`dsh-resource://` 之外的地址、无人认领的地址、或未注册的 kind 都会 throw：那是接线错误，不是用户错误。
 
 `openContent(kind, content, { key?, destination? })` 将正文作为临时导航参数传给已注册的标签。标签提供方在 `SidebarRightTabParamsMap` 中按 kind 声明正文类型。默认在侧栏打开，使用 `float` 可直接打开浮窗。同一会话及 kind 下复用 key 会更新已有标签，并将它移到指定位置。省略 key 则新开标签。切换会话时，已查看的正文标签保持挂载。刷新后关闭这类标签及其浮窗，恢复其他标签。
+
+`openResource` 和 `openTab` 通过 `openMode` 指定打开方式，侧栏与 Dockkit 共用 `TabOpenMode` 类型。默认的 `foreground` 会选中标签页。`background-lazy` 等到首次显示时才挂载正文，`background-eager` 在新建或复用标签页时立即挂载正文。两种后台模式都保留当前焦点和侧栏展开状态，新标签页放在停靠格中。显式指定的宿主或仍然打开的 `replaceTab` 目标优先于 `openMode`。
+
+控制器也可以按 Session ID 操作已接管的视图，包括在后台保留的视图。
+
+- `openTabIn(sessionId, kind, options?)` 返回新建或复用的标签页 ID，视图不可用时返回 `undefined`。
+- `selectIn(sessionId, tabId)` 在标签页所在分栏中选中它，保持侧栏展开状态和键盘焦点，不记录布局历史。
+- `dockIn(sessionId, tabId, expanded)` 将浮动标签页停靠回侧栏，选中目标标签页并按 `expanded` 设置侧栏展开状态。这些操作合记一条布局历史，键盘焦点保持不变。
+- `isShowingIn(sessionId, tabId)` 只检查布局。标签页位于浮窗中，或在已展开侧栏的停靠格内被选中时，即使会话在后台也返回 `true`。判断正文是否显示在屏幕上时，还需检查 `mounted.getSnapshot()` 是否等于 `sessionId`。标签页不存在或视图不可用时返回 `false`。
 
 `preferNewPane: true` 会先按普通的两格上限与空间规则尝试分割目标停靠格，无法分栏时回退到该格。`replaceTab` 优先并会禁用这项偏好。
 
 `replaceTab` 指定新内容所取代的 tab（`tab.actions` 对自己的 tab 传 `replaceTab: true`）。停靠 tab 把所在格与条上位置让给新 tab 并关闭。浮动 tab 在浮窗内被原位替换：新 tab 沿用浮窗的 pane id、矩形与叠放顺序并获得焦点（与任何聚焦一样会把该浮窗提到最上层），且不展开这一列。内容已打开时按上文规则揭示，被指定的 tab 保持打开；页只在被指定 tab 所在的格里查找，因此打开某个停靠格已展示的页的浮动引导页，会在其浮窗内变成那个页。被替换 tab 的关闭处理器在其移除之前运行。决定新内容落在哪里时，`replaceTab` 优先于 `paneId` 与 `preferNewPane`；已关闭的指定 tab 被忽略。
 
-`openResource`、`openResourceIn` 与 `tab.actions.openResource` 还接受 `destination: 'sidebar' | 'float'`：它指定宿主位置而非分栏，优先于 `paneId`、`preferNewPane`、`replaceTab` 与 `revealIfOpened`；此时 `tab.actions` 既不传自己所在的格，也不把自己作为被替换的 tab，不会关闭任何 tab。匹配依据会话、认领的 kind 与 content id。请求的宿主里已有副本时揭示它，该副本原本就在屏幕上时发光提示。否则把另一宿主中的一份副本移过去，保留其 tab id、occurrence、signal 及滚动位置等正文状态，不运行其关闭处理器。否则在该宿主新开 tab。`'sidebar'` 使用活跃停靠格（活动格是浮窗时为第一个停靠格），从不分栏，并展开该列；空的收起根格直接接收该 tab，旁边不补默认页。`'float'` 在下一个级联位置新建浮窗，新开和移动都不改变该列的展开状态；停靠 tab 离开所在格后按通常的空格规则处理。其他副本保持打开。每次打开仍交付 `params` 并递增 `revision`，整次打开（含移动）是一条历史。不传 `destination` 时，落位规则与上文相同。
+`openResource`、`openResourceIn` 与 `tab.actions.openResource` 还接受 `destination: 'sidebar' | 'float'`：它指定宿主位置而非分栏，优先于 `paneId`、`preferNewPane`、`replaceTab`、`revealIfOpened` 与 `openMode`；此时 `tab.actions` 既不传自己所在的格，也不把自己作为被替换的 tab，不会关闭任何 tab。匹配依据会话、认领的 kind 与 content id。请求的宿主里已有副本时揭示它，该副本原本就在屏幕上时发光提示。否则把另一宿主中的一份副本移过去，保留其 tab id、occurrence、signal 及滚动位置等正文状态，不运行其关闭处理器。否则在该宿主新开 tab。`'sidebar'` 使用活跃停靠格（活动格是浮窗时为第一个停靠格），从不分栏，并展开该列；空的收起根格直接接收该 tab，旁边不补默认页。`'float'` 在下一个级联位置新建浮窗，新开和移动都不改变该列的展开状态；停靠 tab 离开所在格后按通常的空格规则处理。其他副本保持打开。每次打开仍交付 `params` 并递增 `revision`，整次打开（含移动）是一条历史。不传 `destination` 时，落位规则与上文相同。
 
-`close(tabId)` 关闭一个 tab；`hide(tabId)` 关闭浮动 tab 或收起其停靠列；`active()` 读取活动 tab。`isExpanded()` 与 `toggleExpanded()` 读取并驱动该列的展开；`isFullscreen()`、`enterFullscreen()` 与 `exitFullscreen()` 读取已展开面板当前是否处于全屏（显式全屏或窄视口自动全屏）、进入全屏（收起时一并展开）以及退出全屏展示；`toggleFullscreen(target)` 对捕获的停靠分栏执行面板控件的显示模式操作。布局操作供以编程方式安排该列的调用方使用，每个都像它替代的手势一样被记录：`focus(tabId)` 聚焦一个 tab 及其格；`split(paneId?)` 在与 tab 条控件相同的格预算与空间规则下分栏一个停靠格（默认活跃格），返回新格的 id，做不到时返回 `undefined`——且不记录任何东西；`float(tabId, rect?)` 把停靠 tab 浮出为浮窗；`dock(paneId)` 把浮窗放回活跃停靠格并展开该列，与浮窗的收回控件一致。不存在的 tab 或格、或已处于调用目标状态的，都原样不动。该接口只暴露操作：没有布局快照、没有操作日志、没有按地址查找。`_undo()` / `_redo()` 步进屏幕上停靠面的历史；它们是 `@internal`——序列没有面向用户的控件，这两个只为测试存在。命令通过屏幕上会话已采用的 store 作用于该会话；没有会话在屏幕上、或运行时尚未创建它的 store 时，命令 throw，而不是写进一个没人绘制的面里。`mounted` 是「屏幕上的会话」的可观察值：Conversation 占据主栏时为选中的会话，全局面板替代它或没有选中会话时为 `undefined`。插件从会话选择与 `ctx.layout.panelInfo` 推导它，它在 React 渲染引起变化的那次更新之前就已改变，因此同一次提交里渲染的组件读到的是到来的会话，并可以在自己的 effect 里对它行动：框架在同一轮渲染里渲染该会话的席位，席位随之创建它的 store。席位从不发布它；每个席位只上报它渲染时依据的事实：停靠套件测得的空间，`split` 与 `preferNewPane` 把它用于该会话的分栏（未测量的分栏视为有空间）；以及框架宽度是否让面板自动全屏，全屏命令据此执行。计划审阅的自动打开通过绑定的 hook 读取 `mounted`。
+`close(tabId)` 关闭一个 tab；`hide(tabId)` 关闭浮动 tab 或收起其停靠列；`active()` 读取活动 tab。`isExpanded()` 与 `toggleExpanded()` 读取并驱动该列的展开；`isFullscreen()`、`enterFullscreen()` 与 `exitFullscreen()` 读取已展开面板当前是否处于全屏（显式全屏或窄视口自动全屏）、进入全屏（收起时一并展开）以及退出全屏展示；`toggleFullscreen(target)` 对捕获的停靠分栏执行面板控件的显示模式操作。布局操作供以编程方式安排该列的调用方使用，每个都像它替代的手势一样被记录：`focus(tabId, { reveal? })` 聚焦一个 tab 及其格，`reveal: true` 会展开停靠标签页所在的侧栏；`split(paneId?)` 在与 tab 条控件相同的格预算与空间规则下分栏一个停靠格（默认活跃格），返回新格的 id，做不到时返回 `undefined`——且不记录任何东西；`float(tabId, rect?)` 把停靠 tab 浮出为浮窗；`dock(paneId)` 把浮窗放回活跃停靠格并展开该列，与浮窗的收回控件一致。不存在的 tab 或格、或已处于调用目标状态的，都原样不动。该接口只暴露操作：没有布局快照、没有操作日志、没有按地址查找。`_undo()` / `_redo()` 步进屏幕上停靠面的历史；它们是 `@internal`——序列没有面向用户的控件，这两个只为测试存在。命令通过屏幕上会话已采用的 store 作用于该会话；没有会话在屏幕上、或运行时尚未创建它的 store 时，命令 throw，而不是写进一个没人绘制的面里。`mounted` 是「屏幕上的会话」的可观察值：Conversation 占据主栏时为选中的会话，全局面板替代它或没有选中会话时为 `undefined`。插件从会话选择与 `ctx.layout.panelInfo` 推导它，它在 React 渲染引起变化的那次更新之前就已改变，因此同一次提交里渲染的组件读到的是到来的会话，并可以在自己的 effect 里对它行动：框架在同一轮渲染里渲染该会话的席位，席位随之创建它的 store。席位从不发布它；每个席位只上报它渲染时依据的事实：停靠套件测得的空间，`split` 与 `preferNewPane` 把它用于该会话的分栏（未测量的分栏视为有空间）；以及框架宽度是否让面板自动全屏，全屏命令据此执行。计划审阅的自动打开通过绑定的 hook 读取 `mounted`。
 
 `focusedTarget(element?)` 解析当前 DOM 分栏和标签页，也接受嵌入 iframe；焦点位于外部时不返回页面。`commandTarget(element?)` 另外允许外部打开动作使用屏幕上会话的活动停靠分栏。捕获值包含 occurrence 和导航版本；`isTargetCurrent(target)` 拒绝会话变更、已移动或重新打开的标签页，以及期间发生的导航。焦点和指针激活独立于持久化的布局选择。
 
@@ -111,7 +122,7 @@ tab 类型分两阶段注册，随包发布的引导类型走的正是别的包�
 
 Tab 域按（Session，Tab id）保留品牌化 occurrence id、导航、中止信号与绑定动作。私有装配回调采用各 Session 的 store，立即对齐恢复的记录，再跟随其提交。同一 Session 的 store 重建会替换其 `adopt` 注册，同时释放旧订阅与清理引用。记录消失或插件卸载才中止 signal，收起和切会话不销毁记录；undo 恢复的是新 occurrence。`useTabInfo()` 组合框架绑定的 store 与导航 hook，不在组件中手写订阅或在渲染时创建记录。`tab.actions` 始终作用于自己的会话；`tab.visible` 区分正文与标题，并排除后台 Session；前台浮窗不受整栏收起影响。`adopt` 不在公开控制器上。
 
-类型声明 `keepMounted: true` 后，已访问正文会在切 tab、切 Session、收起和停靠切换期间保留。每个 View 通过 owner props 提供自身稳定的持有回调，因此 Session injection binding 重建不会释放正文。未访问的正文不会提前挂载。
+`tab.navigation.openMode` 记录实际生效的打开方式。切换到其他 Session 时，不保留正文的标签页从 `background-eager` 转为 `background-lazy`，导航版本号不变。正文显示后，切换标签页或 Session 会卸载正文，除非该类型声明了 `keepMounted: true`。每个 View 通过 owner props 提供自身稳定的持有回调，因此 Session injection binding 重建不会释放正文。
 
 标签页所有者通过 effect 注册 `registerCloseHandler(kind, handler)`。handler 在允许显式关闭或替换前同步保存后台清理任务。资源所有者跟踪完成和重试，侧栏不等待清理。handler 抛错时保留标签页。折叠、展示方式改变和插件卸载不调用关闭 handler；tab abort signal 标识 occurrence 卸载，不代表显式关闭。
 

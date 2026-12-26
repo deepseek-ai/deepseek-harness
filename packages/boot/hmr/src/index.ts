@@ -209,7 +209,7 @@ class ReloadModules {
 
 /** Hot reload service with Cordis-compatible module configuration and events. */
 @Inject('loader')
-@Inject('timer')
+@Inject('std:timer')
 class Hmr extends Service {
   /** Cordis-compatible watcher defaults. */
   static Config: z<HmrConfig> = z.object({

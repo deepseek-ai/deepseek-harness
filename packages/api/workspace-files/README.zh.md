@@ -25,22 +25,22 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-把本包与 `dsh-fs`、`dsh-sandbox-policy`、Session store 和 Typert Gateway 一起挂载；bundle 把它紧随 Session Controller 之后挂载。workspaceFiles 的每个方法都在线路上携带 Session 身份，Client 调用 `remote.workspaceFiles.read(sessionId, path, range, signal)`、`stat(sessionId, path, signal)`、`readBytes(sessionId, path, options, signal)`、`list(sessionId, path, signal)`、`search(sessionId, request, signal)` 或 `changes(sessionId, path, signal)`，从不自己指定根。Host 对 live Session 使用沙箱策略解析出的工作区根，cold Session 则读取持久化 header 旁投影缓存中记录的目录，再回退到 header 目录；它不会激活 Agent、读取事件正文或借用父 Session 的根。`workspaceFiles.scopeOf(sessionId, signal)` 把这一解析提供给打开同一种 `session/<id>/<path>` 地址的其他 Host 服务。live 读取不要求挂载 Session persistence；未挂载时 cold Session 无法解析，Gateway 返回 `gateway/lookup-not-found`。
+把本包与 `dsh-fs`、`dsh-sandbox-policy`、Session store 和 Typert Gateway 一起挂载；bundle 把它紧随 Session Controller 之后挂载。全部六个 RPC 方法（`read`、`stat`、`readBytes`、`changes`、`list`、`search`）均接收经 `workspaceFileScope` 解析的 `SessionId` 与 `WorkspaceLocation`（`{ path, hostId? }`）。查找解析与位置授权集中在 [`src/scope-auth.ts`](src/scope-auth.ts)，负责校验 live 或 cold Session 并导出其已授权的 `(host, rootDir)` 绑定，不激活 Agent，也不借用父 Session 的根。`workspaceFiles.scopeOf(sessionId, signal)` 为其他 Host 服务解析同一份授权范围；它不读取 `typert.lookups.configure` 覆写，该覆写只作用于 Remote 调用。范围校验还要求为 `seq > 0` 的 live Session 挂载 `workingDirectory`，为存在已存事件（或省略 `eventCount`）的 cold Session 挂载 `sessionQuery` 或经校验的 `sessionProjections` 缓存；无法校验的 Session 默认拒绝并返回 `workspace-file/host-unavailable`。live 读取不要求挂载 Session persistence；未挂载时 cold Session 无法解析，Gateway 返回 `gateway/lookup-not-found`。
 
 | 方法 | 返回 | 用途 |
 |---|---|---|
-| `stat(path)` | `WorkspaceFileStat { absolutePath, version, bytes? }` | 一个普通文件的身份、版本与大小，不含内容 |
-| `read(path, { offset?, limit? })` | `WorkspaceFileText` = stat + `{ offset, text, lines, eof }` | UTF-8 文本文件的一个行窗口；`lines` 计行数，使单个空行与越过文件末尾的页可区分 |
-| `readBytes(path, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | 以 `Uint8Array` 返回完整文件或有界字节范围；可从另一个文件所在目录解析目标 |
-| `list(path)` | `WorkspaceDirectoryListing { path, entries, truncated }` | 一个目录的直接子项 |
-| `search({ query, excludedPaths, includeHidden, respectGitignore })` | `WorkspaceFileSearchResult { matches, truncated, incomplete }` | 工作区任意位置中名称或相对路径包含查询的条目 |
-| `changes(path)` | `WorkspaceFileWatchFrame` 流 | 订阅就绪确认，随后为单个文件或目录直接子项的失效通知 |
+| `stat(sessionId, location)` | `WorkspaceFileStat { absolutePath, version, bytes? }` | 已授权主机上绝对路径普通文件的身份、版本与大小，不含内容 |
+| `read(sessionId, location, { offset?, limit? })` | `WorkspaceFileText` = stat + `{ offset, text, lines, eof }` | 绝对路径上 UTF-8 文本文件的一个行窗口；`lines` 计行数，使单个空行与越过文件末尾的页可区分 |
+| `readBytes(sessionId, location, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | 以 `Uint8Array` 返回完整文件或有界字节范围；相对 `location.path` 需传入绝对 `baseFile` |
+| `list(sessionId, location)` | `WorkspaceDirectoryListing { path, entries, truncated }` | 限定在 Session 于 `location.hostId` 已授权根内的单个目录直接子项 |
+| `search(sessionId, location, { query, excludedPaths, includeHidden, respectGitignore })` | `WorkspaceFileSearchResult { matches, truncated, incomplete }` | `location.path`（须位于 `location.hostId` 的已授权根内）中名称或相对路径包含查询的条目 |
+| `changes(sessionId, location)` | `WorkspaceFileWatchFrame` 流 | 订阅就绪确认，随后为单个文件或限定在工作区授权根内目录直接子项的失效通知 |
 
 Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器和可用性。客户端通过 `desktopFiles.canOpen()` 查询可用性，通过 `desktopFiles.applications({ path })` 查询关联应用。 `desktopFiles.open({ path, action: "reveal" })` 将文件管理器导航委托给原生适配器；省略 `action` 时按文件类型关联打开，包括 HTML 和 SVG。两种操作都要求当前文件系统将请求的 Host 路径映射到同一个规范进程路径；无法映射的远端路径会在执行原生命令之前被拒绝。
 
 ### 寻址与路径
 
-`read`、`readBytes` 与 `stat` 接受绝对路径或相对于所选 Session 工作区根的路径。组合文件系统决定路径是否可读；本服务不额外要求文件读取限定于工作区。`readBytes` 携带 `options.baseFile` 时，从基准文件所在目录解析相对目标 `path`，基准文件或目标文件位于工作区外时同样适用。基准文件本身接受绝对路径或工作区相对路径。两个文件执行相同的普通文件检查；目标为空、绝对路径、URL 或含 NUL 时拒绝。文件结果报告文件系统执行环境中的绝对路径。`list` 接受通过“文件读取与目录检查”一节所述工作区检查的目录，并以相对于该根的路径报告它。`changes` 使用相同的路径解析：文件监听沿用文件读取权限，目录监听通过同一工作区检查。
+全部六个 RPC 均接收 `WorkspaceLocation`（`{ path, hostId? }`），并按 `scope.roots` 授权 `location.hostId`（省略 `hostId` 选择 `{ kind: 'local' }`，字符串选择 `{ kind: 'exec-host', id }`）。`read`、未提供 `options.baseFile` 的 `readBytes`、`stat`、`changes`、`list` 与 `search` 均要求绝对 `location.path`，相对路径以 `gateway/bad-request` 拒绝。对于单文件操作，由已授权主机文件系统（本机走 `ctx.fs`，远程执行主机走 `ctx.execHosts`）决定路径是否可读，不额外施加工作区包含限制。`readBytes` 携带绝对 `options.baseFile` 时，从基准文件所在目录解析相对 `location.path`；两个文件均执行普通文件检查，空路径、相对 `baseFile`、绝对目标、URL 或含 NUL 的目标均被拒绝。文件结果报告目标主机执行环境中的绝对路径。`list`、`search` 以及目录 `changes` 强制检查 `location.path` 位于 Session 在 `location.hostId` 上已授权的 `rootDir` 绑定之内。
 
 ### 分页
 
@@ -48,18 +48,18 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 二进制读取
 
-`read` 按行分页，绝不按字节；字节窗口走 `readBytes(path, { range: { offset?, length? } })`。`options.range.offset` 是 0 起算的首字节，缺省为 0；`options.range.length` 是窗口最多的字节数，缺省为 `maxBytes` 且不得超过它——更长的窗口以 `too-large` 失败而不是被截短，不是整数或越界的 offset / length 则是 `gateway/bad-request`。窗口以 `Uint8Array` 类型的 `data` 返回，到文件末尾时短于 `length`，位于或越过末尾时为空；窗口含文件最后一个字节时 `eof` 为 true。不做任何解码，也不按二进制拒绝，因此图片或含 NUL 的文件在 `read` 以 `not-text` 失败之处仍可读出。与页一样附带同一 `version` 与 `bytes`。
+`read` 按行分页，绝不按字节；字节窗口走 `readBytes(sessionId, { path, hostId? }, { range: { offset?, length? } })`。`options.range.offset` 是 0 起算的首字节，缺省为 0；`options.range.length` 是窗口最多的字节数，缺省为 `maxBytes` 且不得超过它——更长的窗口以 `too-large` 失败而不是被截短，不是整数或越界的 offset / length 则是 `gateway/bad-request`。窗口以 `Uint8Array` 类型的 `data` 返回，到文件末尾时短于 `length`，位于或越过末尾时为空；窗口含文件最后一个字节时 `eof` 为 true。不做任何解码，也不按二进制拒绝，因此图片或含 NUL 的文件在 `read` 以 `not-text` 失败之处仍可读出。与页一样附带同一 `version` 与 `bytes`。
 
 必填的选项对象传 `{}` 时，在 `maxFileBytes` 上限内读取完整文件；传 `{ range: {} }` 时，在 `maxBytes` 上限内读取默认字节窗口。超大完整文件失败，不截断。`baseFile` 与 `range` 可以组合，窗口始终不受完整文件上限约束。二进制 Remote 使用 Connection 的 multipart 响应传递 JSON 元数据与原始字节；生成的 Client 直接返回 `Uint8Array<ArrayBuffer>`，无需 base64 解码。调用方取消会传到文件系统。端点返回数据，不提供可导航的文档。
 
 ### 文件读取与目录检查
 
-每个带路径的操作都先通过 `lstat` 拒绝不存在的路径或错误的文件类型；读取文件的操作还拒绝末端符号链接，包括指回工作区内的链接。`list` 改为跟随末端链接——任何平台上的目录符号链接，包括 Windows 目录联接——要求它解析为目录，因此被链接的目录与其目标一样可列举。该目录随后以两种方式之一通过工作区检查：它解析到工作区根内，或文件系统后端所解析的路径由工作区根逐级经子项名称向下写出。第二种方式接受工作区内解析到工作区外的链接及其下的目录。它比较后端对根的写法与对目录的写法，两者都是绝对路径，已展开主目录前缀且未跟随链接，因此从不解析请求字符串本身。含 `..` 段的写法不符合，因为链接之后的 `..` 段指向链接目标的父目录。工作区根外的绝对路径、`~`，以及解析到工作区根外的 `..` 路径是 `workspace-file/outside-workspace`。列举结果以解析后的位置命名工作区根内的目录，以其在根下的子项名称命名工作区根外的目录。`changes` 对被监听的目录执行同一检查。文件操作随后通过组合文件系统解析和读取，不做额外的工作区包含检查。配置的分页、窗口、完整文件和目录列举上限仍然适用。文本页还拒绝无效 UTF-8 与 NUL 字节；字节读取不解码内容。读取或列举的空路径是 `gateway/bad-request`。
+每个带路径的操作都先通过 `lstat` 拒绝不存在的路径或错误的文件类型；读取文件的操作还拒绝末端符号链接，包括指回工作区内的链接。`list` 改为跟随末端链接——任何平台上的目录符号链接，包括 Windows 目录联接——要求它解析为目录，因此被链接的目录与其目标一样可列举。该目录随后以两种方式之一通过工作区检查：它解析到工作区根内，或文件系统后端所解析的路径由工作区根逐级经子项名称向下写出。第二种方式接受工作区内解析到工作区外的链接及其下的目录。它比较后端对根的写法与对目录的写法，两者都是绝对路径，已展开主目录前缀且未跟随链接，因此从不解析请求字符串本身。含 `..` 段的写法不符合，因为链接之后的 `..` 段指向链接目标的父目录。工作区根外的绝对路径，以及解析到工作区根外的 `..` 路径是 `workspace-file/outside-workspace`。列举结果的路径相对于匹配的最具体的授权根目录。列举结果以解析后的位置命名工作区根内的目录，以其在根下的子项名称命名工作区根外的目录。`changes` 在监听目标为目录时执行同一检查。文件操作随后通过已授权的主机文件系统解析和读取，不做额外的工作区包含检查。配置的分页、窗口、完整文件和目录列举上限仍然适用。文本页还拒绝无效 UTF-8 与 NUL 字节；字节读取不解码内容。空路径、相对路径或以 `~` 开头的路径是 `gateway/bad-request`，但 `readBytes` 传入 `baseFile` 时的相对目标除外。
 
 <a id="search"></a>
 ### 搜索
 
-`search` 对 `query` 做 trim，结果为空时以 `gateway/bad-request` 拒绝。不含 `/` 的查询按名称匹配，含 `/` 的查询按以 `/` 连接的工作区相对路径匹配；两者都为不区分大小写的子串匹配。匹配包含文件与从文件推导并去重的祖先目录；空目录不出现。`excludedPaths` 不含 `/` 的值按任意深度的名称排除，含 `/` 的值只排除根下的精确相对路径；所有 glob 元字符均按字面处理。`includeHidden` 为 false 时跳过隐藏文件与目录；VCS 元数据始终排除。
+`search` 对 `query` 做 trim，结果为空时以 `gateway/bad-request` 拒绝。不含 `/` 的查询按名称匹配，含 `/` 的查询匹配相对于搜索目录（`location.path`）、以 `/` 连接的路径；两者都为不区分大小写的子串匹配。匹配结果的路径也相对于该目录。匹配包含文件与从文件推导并去重的祖先目录；空目录不出现。`excludedPaths` 不含 `/` 的值按任意深度的名称排除，含 `/` 的值只排除相对于 `location.path` 的指定路径；所有 glob 元字符均按字面处理。`includeHidden` 为 false 时跳过隐藏文件与目录；VCS 元数据始终排除。
 
 `respectGitignore` 使用 ripgrep 原生忽略规则，包括其仓库检测、嵌套与祖先 `.gitignore`、`.git/info/exclude`、全局 Git 排除文件及 `.ignore`。关闭时传入 `--no-ignore`。本服务不解析 Git 配置，也不把 `core.ignorecase` 用于忽略匹配。`maxFileBytes` 不限制忽略文件；读取错误沿用 rg 的退出语义。
 
@@ -67,7 +67,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 变更流
 
-`changes` 是 `stream` 模式的 Remote，只接受目标路径。Host 从 `stat` 取得实际目标类型；只要当前类型是目录，就要求位于工作区内，目标类型变化后也执行该检查。一代流先注册观察队列、解析目标并建立 `fs.watch`，然后产出 `{ kind: 'ready' }`。随后产出 `{ kind: 'change', change }`，其中 `change` 为当前 stat 元数据 `{ absolutePath, version }` 或 `{ absolutePath, absent: true }`。本地提供方使用 Chokidar，目录仅监听直接子项。匹配目标的 `fs/observed` 也触发失效。流在初始化期间排队变化。取消会独立于消费方拉取帧的进度关闭 watcher，流或插件拆除等待关闭完成。父目录保持存在时，缺失文件仍可监听同一路径的重建。
+`changes` 是针对绝对 `location.path` 上单个文件或工作区授权根内目录的 `stream` Remote。本机一代流先注册观察队列、解析已授权根与目标、在 `stat` 发现目录时校验工作区包含关系，并建立 `fs.watch`，然后产出 `{ kind: 'ready' }`，随后产出携带最新 stat 元数据 `{ absolutePath, version }` 或 `{ absolutePath, absent: true }` 的 `{ kind: 'change', change }`。本机提供方使用 Chokidar，目录仅监听直接子项，匹配目标的 `fs/observed` 也触发失效。远程执行主机监听先授权主机与绝对路径，再返回 `workspace-file/watch-unsupported`。取消会独立于消费方拉取帧的进度关闭 watcher，流或插件拆除等待关闭完成。父目录保持存在时，缺失文件仍可监听同一路径的重建。
 
 ### 配置
 
@@ -88,17 +88,17 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 失败
 
-每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举或监听）、`workspace-file/watch-unsupported`（监听初始化失败）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口或完整文件上限）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）以及 `workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）。调用方按代码分支，绝不按消息文本。
+每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举、搜索或监听）、`workspace-file/watch-unsupported`（监听初始化失败或远程主机不支持监听）、`workspace-file/host-not-authorized`（请求的 `hostId` 未向该 Session 授权）、`workspace-file/host-unavailable`（执行主机不可用或 cold Session 主机未能校验）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口或完整文件上限）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）以及 `workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）。调用方按代码分支，绝不按消息文本。
 
 ### Client 文件资源
 
 浏览器导出向 `ctx.resources` 注册 `file` 提供方，要求 `resources`、`remote` 和 `remote:workspaceFiles` 在场。bundle 中单个 `workspace-files` 条目供应两面；Client 没有单独配置。组件通过 `useResource<'file'>(address)` 读取 `WorkspaceFileStat { absolutePath, version, bytes? }` 元数据，文本与字节内容另经对应 Remote 读取。任何 UI（包括 Global）访问同一完整地址都共享观察。
 
-`session/<sessionId>/<path>` 地址携带授权 Session，以及相对或绝对路径；前导斜杠保留，例如 `dsh-resource://file/session/s//etc/hosts`。Host 原样接收路径，负责解析与权限检查；Client 不需要 Session `cwd`。`absolute/<path>` 仍可解析，但没有授权 Session，以 `workspace-file/unknown-workspace` 失败，不借用当前或 Tab Session。不支持的地址以 `workspace-file/unsupported-address` 失败。语法由 [workspace-path](../../util/workspace-path/README.zh.md) 定义；Resource 泛型层只认地址和 `signal`。
+`session/<sessionId>/<path>[?host=<hostId>]` 地址携带授权 Session、可选的执行主机 id 以及绝对路径；前导斜杠保留，例如 `dsh-resource://file/session/s//etc/hosts` 或 `dsh-resource://file/session/s//srv/app/README.md?host=dev-01`。单文件 RPC 严格要求绝对路径并以 `gateway/bad-request` 拒绝相对路径，因此 Client 在寻址前先解析相对路径。`absolute/<path>` 仍可解析，但没有授权 Session，以 `workspace-file/unknown-workspace` 失败，不借用当前或 Tab Session。不支持的地址以 `workspace-file/unsupported-address` 失败。语法由 [workspace-path](../../util/workspace-path/README.zh.md) 定义；Resource 泛型层只认地址和 `signal`。
 
 提供方等到 Host 的 `ready` 帧后才发首次 `stat`，读取期间将变更排队，随后将跟随者绑定到 `stat.absolutePath`。排队与实时变更都按该 Host 返回路径匹配。新版本或消失通知会重新 stat，同时更新路径、版本和字节大小；重复版本被忽略。stat 失败后仍跟随地址，后续目标变化可使其恢复。如果监听在 ready 前结束，包括 `watch-unsupported`，未取消的提供方仍执行一次 stat 并产出结果。帧是 `RemoteResult` 值，编程异常不被捕获。
 
-每个 Session 加请求路径对应一条受监督的 `changes` 流，同一目标的消费方共享该流。跟随者按反斜杠归一为斜杠的绝对路径匹配。载体掉线由 Gateway 监督器重连，新 ready 帧触发重新 stat；Host 结束或终态失败的流会结束其跟随者，最后的元数据仍可读取，直到重新打开。最后一个跟随者离开时释放流，后继流等待该释放完成，插件拆除等待所有在途关闭。提供者声明 `ResourceProtocolMap.file`；文本预览声明其 Sidebar 行号导航参数。
+每个 `(sessionId, hostId, path)` 目标对应一条受监督的 `changes` 流（省略的本机主机与任何执行主机句柄区分建键），同一目标的消费方共享该流。跟随者按反斜杠归一为斜杠的绝对路径匹配。载体掉线由 Gateway 监督器重连，新 ready 帧触发重新 stat；Host 结束或终态失败的流会结束其跟随者，最后的元数据仍可读取，直到重新打开。最后一个跟随者离开时释放流，后继流等待该释放完成，插件拆除等待所有在途关闭。提供者声明 `ResourceProtocolMap.file`；文本预览声明其 Sidebar 行号导航参数。
 
 -----
 
@@ -110,7 +110,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 设计概念
 
-经 `ctx.fs` 的读取使用后端的读取权限；沙箱后端限制写与编辑，而不限制读取。Typert lookup 从 live Session 的沙箱工作区根，或 stored Session 在持久层 header-only `stat` 旁缓存的目录导出 `WorkspaceFileScope`，所以 cold subagent Session 不需要激活 Agent 或读取事件正文。本服务增加普通文件检查与有界传输，工作区检查只属于目录列举与目录监听。页从 `streamText` 切出，后者逐块解码并拒绝非 UTF-8：切页器对窗口之前的行只计数不保留，对窗口内的每个片段先按字节上限验收再缓冲，并在窗口之后的第一个字符处返回。流之前的一次 `stat` 给出页所报告的版本与大小。
+经 `ctx.fs`（本机）或 `ctx.execHosts`（远程）的读取使用已授权主机的读取权限；沙箱后端限制写与编辑，而不限制读取。`src/scope-auth.ts` 中的 `workspaceFileScope` Typert lookup 从 live Session 的沙箱工作区根和活动执行主机，或 stored Session 经校验的投影缓存或经持久化版本校验的 `sessionQuery.observeSession()` 观察结果导出 `WorkspaceFileScope`（`{ sessionId, roots }`），无法校验授权时默认拒绝。本服务增加普通文件检查与有界传输，根目录包含检查只属于目录列举、搜索与目录监听。页从 `streamText` 切出，后者逐块解码并拒绝非 UTF-8：切页器对窗口之前的行只计数不保留，对窗口内的每个片段先按字节上限验收再缓冲，并在窗口之后的第一个字符处返回。流之前的一次 `stat` 给出页所报告的版本与大小。
 
 完整文件读取将大小上限检查交给 `fs.readBytes`，并通过二进制 Remote 返回原始字节。
 
@@ -118,10 +118,11 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`：`workspaceFiles` 服务与 Remote 命名空间、`Config`、四道关、切页器、`read`、`readBytes`、`stat`、`list`、`search` |
-| [`src/search.ts`](src/search.ts) | rg 参数、文件祖先推导、排序与有界搜索 |
-| [`src/changes.ts`](src/changes.ts) | `WorkspaceChangeFeed`：目标监听、匹配的 `fs/observed` 通知与每代流各自的队列 |
-| [`src/descent.ts`](src/descent.ts) | `workspaceDescent`：后端对目录的写法是否等于根的写法后接子项名称 |
+| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`：`workspaceFiles` 服务与 Remote 命名空间、`Config`、本机与远程路由、`read`、`readBytes`、`stat`、`list`、`search`、`changes` |
+| [`src/scope-auth.ts`](src/scope-auth.ts) | `workspaceFileScope` 查找解析与主机及目录授权 |
+| [`src/search.ts`](src/search.ts) | 本机与执行主机 rg 搜索参数、文件祖先推导、排序与有界搜索 |
+| [`src/changes.ts`](src/changes.ts) | `WorkspaceChangeFeed`：文件与目录监听、匹配的 `fs/observed` 通知与每代流各自的队列 |
+| [`src/descent.ts`](src/descent.ts) | `workspaceDescent` 包含校验辅助函数 |
 | [`src/types.ts`](src/types.ts) | 线路类型与 `RemoteErrorDetailsMap` 错误码，以 `./types` 发布给 Client 包 |
 | [`src/client/index.ts`](src/client/index.ts)、[`provider.ts`](src/client/provider.ts)、[`change-feed.ts`](src/client/change-feed.ts) | 浏览器插件、文件元数据与按目标建立的变更流 |
 | [`src/client/types.ts`](src/client/types.ts)、[`remote.ts`](src/client/remote.ts) | 资源值、参数、Client 错误码与生成的 Remote 类型 |

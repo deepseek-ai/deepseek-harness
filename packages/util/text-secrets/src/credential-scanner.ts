@@ -1,18 +1,28 @@
 /**
- * Prefix-pruned, linear credential scanning that allocates nothing until it
- * returns a node. A literal-only alternation finds each place a format can
- * begin and resumes inside a literal that can overlap the next one. Format
- * checks are bounded character comparisons and sticky `[class]*` runs, which
- * end at the first character outside the class and leave nothing to backtrack
- * into. Run ends, the next digit, and the next key-block `END` line are
- * memoized per text across queries, so each is measured once per text.
+ * Prefix-pruned, linear credential scanning that allocates nothing. A
+ * literal-only alternation finds each place a format can begin and resumes
+ * inside a literal that can overlap the next one. Format checks are bounded
+ * character comparisons and sticky `[class]*` runs, which end at the first
+ * character outside the class and leave nothing to backtrack into. Run ends,
+ * the next digit, and the next key-block `END` line are memoized per text
+ * across queries, so each is measured once per text.
  */
-import type { UserTextNode } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
   ADDRESS, ALNUM, ALNUM_DASH, BOUNDED, GOOGLE, KEY_BLOCK, LABEL, LOWER, PREFIXED, RUN, SCHEME, SK, UPPER_ALNUM, USER, WORD,
 } from './credential-formats.ts'
-import { CredentialMasks } from './credential-masks.ts'
-import type { FormatTables } from './format-tables.ts'
+import { formatTables } from './format-tables.ts'
+
+/**
+ * The format that names a recognized range: a private key block, the password of an address that
+ * carries credentials, or a provider key or token after its fixed prefix, JSON Web Tokens included.
+ */
+export type CredentialKind = 'private-key' | 'address-password' | 'prefixed-key'
+
+/** The name of a literal kind. */
+function kindName(kind: number): CredentialKind {
+  if (kind === KEY_BLOCK) return 'private-key'
+  return kind === ADDRESS ? 'address-password' : 'prefixed-key'
+}
 
 // Memo layout: [start, end] pairs. A lookup at `offset` hits when start <= offset <= end; -1 pairs hold nothing.
 const KEY_SLOTS = 0 // four pairs: a JSON Web Token measures three runs
@@ -46,11 +56,20 @@ function runEnd(pattern: RegExp, text: string, start: number): number {
 }
 
 /**
- * One matcher's scanning state: the tables, its own patterns, and a memo of the
- * last queried text, which it keeps until a query for another text. Queries are
- * synchronous and never re-enter, so the patterns' cursors are never shared.
+ * One caller's scanning state: the format tables, its own patterns, a memo of the last queried
+ * text, which it keeps until a query for another text, and the range of the last successful
+ * {@link CredentialScanner.find}. Queries are synchronous and never re-enter, so the patterns'
+ * cursors are never shared; one instance serves one caller at a time.
  */
 export class CredentialScanner {
+  /** First offset of the range the last successful `find` reported. */
+  start = -1
+  /** Offset after that range. */
+  end = -1
+  /** Format of that range's earliest candidate. */
+  kind: CredentialKind = 'prefixed-key'
+  /** Whether that range includes a private key block: every `private-key` range, and any other range a block joined. */
+  privateKey = false
   private readonly classes: Uint16Array
   private readonly literals: readonly string[]
   private readonly literalLength: Uint8Array
@@ -70,11 +89,11 @@ export class CredentialScanner {
   private readonly userRun = /[^\s/:@?#]*/y
   private readonly passwordRun = /[^\s/@?#]*/y
   private readonly nonDigits = /\D*/y
-  private readonly masks = new CredentialMasks()
   private readonly memo = new Int32Array(MEMO_SIZE).fill(-1)
   private text = ''
 
-  constructor(tables: FormatTables) {
+  constructor() {
+    const tables = formatTables()
     this.classes = tables.classes
     this.literals = tables.literals
     this.literalLength = tables.literalLength
@@ -97,17 +116,18 @@ export class CredentialScanner {
   }
 
   /**
-   * The nearest credential at or after `from`. Overlapping candidates of any format join the earliest
-   * one and take its mask, so no credential is drawn half masked. Candidates arrive in start order;
-   * an address password waits until the scan passes its start, and no other `://` can occur before
-   * then, because a user name and a password exclude `/`. A password that starts inside a range also
-   * ends inside it: the range holds the `:` before the password, so it is a key block, whose `END`
-   * line has spaces, or one that runs to the end of the text.
+   * Find the nearest credential at or after `from` and record it in `start`, `end`, `kind`, and
+   * `privateKey`. Overlapping candidates of any format join the earliest one, so no credential is
+   * reported in part. Candidates arrive in start order; an address password waits until the scan
+   * passes its start, and no other `://` can occur before then, because a user name and a password
+   * exclude `/`. A password that starts inside a range also ends inside it: the range holds the `:`
+   * before the password, so it is a key block, whose `END` line has spaces, or one that runs to the
+   * end of the text.
    * @param text - the complete original text.
    * @param from - the query offset.
-   * @returns the `secret` node, or undefined when no credential starts at or after `from`.
+   * @returns whether a credential starts at or after `from`; false leaves the recorded range as it was.
    */
-  match(text: string, from: number): UserTextNode<'secret'> | undefined {
+  find(text: string, from: number): boolean {
     if (text !== this.text) {
       this.memo.fill(-1)
       this.text = text
@@ -161,8 +181,13 @@ export class CredentialScanner {
       end = deferredEnd
       kind = ADDRESS
     }
-    if (start < 0) return undefined
-    return { id: 'secret', start, end, data: { masked: this.masks.masked(text, kind, plain, start, end) } }
+    if (start < 0) return false
+    this.start = start
+    this.end = end
+    this.kind = kindName(kind)
+    // A key block is the only candidate that clears `plain`: first in the range, or extending it.
+    this.privateKey = !plain
+    return true
   }
 
   /** Memo entry at `index`; the layout keeps every index inside the array. */

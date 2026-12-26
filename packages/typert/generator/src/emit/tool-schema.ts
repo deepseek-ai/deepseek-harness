@@ -1,7 +1,7 @@
 /** Lossless projection into the harness tool-schema subset. */
 
-import type { MemberModel, TypeNodeId } from './model.ts'
-import { TypeGraphRenderer } from './renderer.ts'
+import type { MemberModel, TypeNodeId } from '../model/model.ts'
+import { TypeGraphRenderer } from '../model/renderer.ts'
 
 /** A resolved codec whose type the tool-schema subset cannot represent without weakening constraints. */
 export class ToolSchemaError extends Error {

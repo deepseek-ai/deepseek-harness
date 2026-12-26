@@ -281,6 +281,120 @@ it('runs cua_run_code programs for an Agent in a composition without presets', a
   expect(agent.session.snapshotEvents().some(event => event.type === 'agent-preset/selected')).toBe(false)
 })
 
+it('merges cuaPrograms extensions into cua_run_code and reloads on extension changes', async () => {
+  const { ctx, agent, model, run } = await setup([
+    'inspect(JSON.stringify({ apps: await cua.listApps(), tabs: await cua.listTabs({ browser: "edge" }), outside: typeof tools.outside_cua }))',
+  ])
+  const tab = { id: '1', browserId: 'fixture-edge' }
+  const initialTool = ctx.tools.get('cua_run_code', agent)
+  const extensionPlugin = await ctx.plugin({
+    inject: ['cuaPrograms'],
+    apply(owner: Context) {
+      owner.effect(() => owner.cuaPrograms.registerExtension({
+        tool: {
+          name: 'browser_operation', description: 'Fixture browser transport', parameters: { type: 'object' },
+          output: { schema: { type: 'array' }, render: () => [] },
+          async execute(options) {
+            expect(options).toEqual({ browser: 'edge' })
+            return [tab]
+          },
+        },
+        initializer: 'globalThis.cua = { ...globalThis.cua, listTabs: options => tools.browser_operation(options) };',
+      }))
+    },
+  })
+  await expect.poll(() => ctx.tools.get('cua_run_code', agent)).not.toBe(initialTool)
+  await expect.poll(() => ctx.tools.get('cua_run_code', agent)).toBeDefined()
+  await run()
+  expect(model.requests[0]?.tools?.map(tool => tool.name).sort()).toEqual(['cua_run_code', 'outside_cua'])
+  const result = agent.session.deriveMessages().find(message => message.role === 'tool')
+  expect(result?.content).toHaveLength(1)
+  const block = result?.content[0]
+  expect(block?.type === 'text' && block.text).toContain('"browserId":"fixture-edge"')
+  expect(result?.isError).toBe(false)
+  const dispatches = agent.session.snapshotEvents().flatMap(event => event.type === 'tool/ptc-dispatch' ? [event.data.name] : [])
+  expect(dispatches).toEqual(['cua', 'browser_operation'])
+
+  const afterExtensionTool = ctx.tools.get('cua_run_code', agent)
+  await extensionPlugin.dispose()
+  await expect.poll(() => ctx.tools.get('cua_run_code', agent)).not.toBe(afterExtensionTool)
+  await expect.poll(() => ctx.tools.get('cua_run_code', agent)).toBeDefined()
+  model.restart(['inspect(typeof cua.listTabs)'])
+  await run()
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('undefined')
+})
+
+it.each(['before', 'after'])('keeps an extension when the first owner unregisters %s the second registration', async (when) => {
+  const { ctx, agent, model, run } = await setup(['inspect(await cua.reloaded())'])
+  const extension: Parameters<typeof ctx.cuaPrograms.registerExtension>[0] = {
+    tool: {
+      name: 'reloaded', description: 'Reloaded tool', parameters: { type: 'object' },
+      output: { schema: { type: 'string' }, render: () => [] },
+      async execute() { return 'still registered' },
+    },
+    initializer: 'globalThis.cua = { ...globalThis.cua, reloaded: () => tools.reloaded({}) };',
+  }
+  const off = ctx.cuaPrograms.registerExtension(extension)
+  if (when === 'before') off()
+  const unregister = ctx.cuaPrograms.registerExtension(extension)
+  try {
+    off()
+    await ctx.cuaPrograms.release(agent)
+    await expect.poll(() => ctx.tools.get('cua_run_code', agent)).toBeDefined()
+    await run()
+    expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('still registered')
+  } finally { unregister() }
+  await ctx.cuaPrograms.release(agent)
+  model.restart(['inspect(typeof cua.reloaded)'])
+  await run()
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('undefined')
+})
+
+it('applies pre-registered extensions on first mount and skips reload after disposal', async () => {
+  const { ctx } = await setup([])
+  let disposeExt: (() => void) | undefined
+  await ctx.plugin({
+    inject: ['cuaPrograms'],
+    apply(owner: Context) {
+      disposeExt = owner.cuaPrograms.registerExtension({
+        tool: {
+          name: 'late_ext', description: 'Late extension', parameters: { type: 'object' },
+          output: { schema: { type: 'string' }, render: () => [] },
+          async execute() { return 'ok' },
+        },
+        initializer: 'globalThis.cua = { ...globalThis.cua };',
+      })
+      owner.effect(() => () => { disposeExt?.() })
+    },
+  })
+  const cuaEntry = [...ctx.loader.entries()].find(entry => entry.options.id === 'cua')!
+  await cuaEntry.update({ disabled: true })
+  await cuaEntry.update({ disabled: false })
+  await ctx.loader.await()
+  await cuaEntry.fiber?.await()
+  // Second manual disposal is a no-op; disposal during teardown skips mounting a new stack.
+  const extraDispose = ctx.cuaPrograms.registerExtension({
+    tool: {
+      name: 'extra_ext', description: 'Extra extension', parameters: { type: 'object' },
+      output: { schema: { type: 'string' }, render: () => [] },
+      async execute() { return 'ok' },
+    },
+    initializer: 'globalThis.cua = { ...globalThis.cua };',
+  })
+  extraDispose()
+  extraDispose()
+  const lateDispose = ctx.cuaPrograms.registerExtension({
+    tool: {
+      name: 'teardown_ext', description: 'Teardown extension', parameters: { type: 'object' },
+      output: { schema: { type: 'string' }, render: () => [] },
+      async execute() { return 'ok' },
+    },
+    initializer: 'globalThis.cua = { ...globalThis.cua };',
+  })
+  await ctx.fiber.dispose()
+  lateDispose()
+})
+
 it('warns the first model request after a sandbox change clears a standalone CUA environment', async () => {
   const { agent, model, run } = await setup(['var app = await cua.getApp("test.fixture"); inspect(typeof app)'])
   await run()
@@ -320,6 +434,59 @@ it.each([
   expect(notices().map(messages => messages.length)).toEqual(lost ? [1, 1] : [0, 0])
   if (lost) expect(notices()[0]![0]!.content[0]).toHaveProperty('text', expect.stringContaining('fresh persistent PTC environment for `cua_run_code`'))
   expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain(used && !lost ? '37' : 'absent')
+})
+
+it.each(['sandbox', 'cua'])('releases the idle program process during %s unload', async (plugin) => {
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+  const resume: PromiseWithResolvers<void> = Promise.withResolvers()
+  let unloading: Promise<void> | undefined
+  const initializer = vi.spyOn(NodeRuntime.prototype, 'registerEnvironmentInitializer')
+  try {
+    initializer.mockImplementationOnce(function (this: NodeRuntime, source) {
+      initializer.mockRestore()
+      const remove = this.registerEnvironmentInitializer(source)
+      return async () => {
+        entered.resolve()
+        await resume.promise
+        await remove()
+      }
+    })
+    const { ctx, agent, run } = await setup(['inspect(process.pid)'])
+    await run()
+    const result = agent.session.deriveMessages().find(message => message.role === 'tool')
+    const pid = z.coerce.number().int().positive().parse(result?.content.find(block => block.type === 'text')?.text)
+    const programs = ctx.cuaPrograms
+    const entry = [...ctx.loader.entries()].find(entry => entry.options.id === plugin)!
+    unloading = entry.update({ disabled: true })
+    await Promise.race([
+      entered.promise,
+      unloading.then(() => { throw new Error('Unload completed without removing the CUA initializer') }),
+    ])
+    if (plugin === 'sandbox') expect(ctx.get('cuaPrograms')).toBeDefined()
+    expect(() => process.kill(pid, 0)).not.toThrow()
+    await programs.release(agent)
+    expect(() => process.kill(pid, 0)).toThrow()
+  } finally {
+    resume.resolve()
+    initializer.mockRestore()
+    await unloading
+  }
+})
+
+it('resets a retained process while workingDirectory is disabled', async () => {
+  const { ctx, agent, model, run } = await setup(['var saved = 37; inspect(saved)'])
+  await run()
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('37')
+  const entry = [...ctx.loader.entries()].find(entry => entry.options.id === 'workingDirectory')!
+  await entry.update({ disabled: true })
+  expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
+  await ctx.cuaPrograms.release(agent)
+  await entry.update({ disabled: false })
+  await ctx.loader.await()
+  await entry.fiber?.await()
+  model.restart(['inspect(typeof saved === "undefined" ? "absent" : saved)'])
+  await run()
+  expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('absent')
 })
 
 it('releases one Agent program environment through ctx.cuaPrograms while keeping its application access', async () => {

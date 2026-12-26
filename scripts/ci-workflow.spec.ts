@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import * as yaml from 'js-yaml'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 function evaluateRunsOn(selector: unknown, context: Record<string, unknown>): unknown {
   if (typeof selector !== 'string') throw new TypeError('Runner selector must be a string')
@@ -3057,5 +3057,127 @@ describe('Policy workflows', () => {
     expect(workflow.permissions).toEqual({ contents: 'read', 'pull-requests': 'read' })
     expect(serialized).not.toContain('CHECK_TOKEN')
     expect(serialized).not.toMatch(/"(?:permission-)?checks":/u)
+  })
+})
+
+describe('CI master retry workflow', () => {
+  const workflow = loadWorkflow('.github/workflows/ci-master-retry.yml')
+  const job = workflowJob(workflow, 'retry-failed-jobs')
+  const steps = workflowStepsForTest(workflow, 'retry-failed-jobs')
+  const run = { owner: 'example', repo: 'project', run_id: 1234 }
+  const failure = { run_attempt: 1, status: 'completed', conclusion: 'failure' }
+
+  it('isolates each completed master run and needs only the Actions permission', () => {
+    expect(workflow.on).toEqual({
+      workflow_run: {
+        workflows: [loadWorkflow('.github/workflows/ci-master.yml').name],
+        branches: ['master'],
+        types: ['completed'],
+      },
+    })
+    expect(workflow.permissions).toEqual({ actions: 'write' })
+    expect(workflow.concurrency).toEqual({
+      group: 'ci-master-retry-${{ github.event.workflow_run.id }}',
+      'cancel-in-progress': false,
+    })
+    expect(job['timeout-minutes']).toBe(5)
+    expect(steps).toHaveLength(1)
+    expect(steps[0]?.uses).toMatch(/^actions\/github-script@[a-f0-9]{40}$/)
+  })
+
+  it.each([
+    ['push', 'failure', 1, true],
+    ['push', 'failure', 2, true],
+    ['push', 'failure', 3, false],
+    ['push', 'failure', 4, false],
+    ['push', 'timed_out', 1, true],
+    ['push', 'timed_out', 3, false],
+    ['workflow_dispatch', 'failure', 1, false],
+    ['pull_request', 'failure', 1, false],
+    ['push', 'success', 1, false],
+    ['push', 'cancelled', 1, false],
+  ] as const)('checks %s %s on attempt %i', (event, conclusion, attempt, eligible) => {
+    if (typeof job.if !== 'string') throw new TypeError('Missing retry condition')
+    const github = { event: { workflow_run: { event, conclusion, run_attempt: attempt } } }
+    expect(runInNewContext(job.if, { github }, { timeout: 1000 })).toBe(eligible)
+  })
+
+  function fixture(attempt = 1) {
+    const { owner, repo, run_id: id } = run
+    const context = { repo: { owner, repo }, payload: { workflow_run: { id, run_attempt: attempt } } }
+    const actions = {
+      listJobsForWorkflowRunAttempt: vi.fn(),
+      getWorkflowRun: vi.fn().mockResolvedValue({ data: { ...failure, run_attempt: attempt } }),
+      reRunWorkflowFailedJobs: vi.fn(),
+    }
+    const paginate = vi.fn().mockResolvedValue([
+      { name: 'coverage 1/2', conclusion: 'success' },
+      { name: 'coverage 2/2', conclusion: 'failure' },
+    ])
+    const info = vi.fn()
+    const addRaw = vi.fn().mockReturnValue({ write: vi.fn() })
+    const github = { rest: { actions }, paginate }
+    const core = { info, summary: { addRaw } }
+    const inputs = steps[0]?.with
+    if (!isRecord(inputs) || typeof inputs.script !== 'string') throw new TypeError('Missing retry script')
+    const execute = async () => {
+      await runInNewContext(`(async () => {\n${inputs.script}\n})()`, { context, github, core }, { timeout: 1000 })
+    }
+    return { execute, ...actions, paginate, info, addRaw }
+  }
+
+  it.each([1, 2])('retries only the failed jobs of the same run after attempt %i', async (attempt) => {
+    const api = fixture(attempt)
+    await api.execute()
+    expect(api.paginate).toHaveBeenCalledWith(api.listJobsForWorkflowRunAttempt, { ...run, attempt_number: attempt, per_page: 100 })
+    expect(api.info).toHaveBeenCalledWith('Failed jobs: ["coverage 2/2"]')
+    expect(api.getWorkflowRun).toHaveBeenCalledWith(run)
+    expect(api.paginate).toHaveBeenCalledBefore(api.getWorkflowRun)
+    expect(api.getWorkflowRun).toHaveBeenCalledBefore(api.reRunWorkflowFailedJobs)
+    expect(api.reRunWorkflowFailedJobs).toHaveBeenCalledExactlyOnceWith(run)
+    expect(api.addRaw).toHaveBeenCalledWith(expect.stringContaining(`Requested attempt ${attempt + 1}`))
+  })
+
+  it.each(['failure', 'timed_out'])('retries a timed-out job when the run reports %s', async (conclusion) => {
+    const api = fixture()
+    api.paginate.mockResolvedValue([{ name: 'wine', conclusion: 'timed_out' }])
+    api.getWorkflowRun.mockResolvedValue({ data: { ...failure, conclusion } })
+    await api.execute()
+    expect(api.reRunWorkflowFailedJobs).toHaveBeenCalledExactlyOnceWith(run)
+    expect(api.info).toHaveBeenCalledWith('Failed jobs: ["wine"]')
+  })
+
+  it('skips runs with no failed jobs', async () => {
+    const api = fixture()
+    api.paginate.mockResolvedValue([{ name: 'coverage', conclusion: 'cancelled' }])
+    await api.execute()
+    expect(api.reRunWorkflowFailedJobs).not.toHaveBeenCalled()
+  })
+
+  it.each([{ run_attempt: 2 }, { status: 'in_progress' }, { conclusion: 'success' }])('skips a changed run %o', async (change) => {
+    const api = fixture()
+    api.getWorkflowRun.mockResolvedValue({ data: { ...failure, ...change } })
+    await api.execute()
+    expect(api.reRunWorkflowFailedJobs).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [409, { ...failure, run_attempt: 2 }],
+    [422, { run_attempt: 1, status: 'waiting', conclusion: null }],
+  ] as const)('recognizes HTTP %i when a concurrent rerun has started', async (status, current) => {
+    const api = fixture()
+    api.reRunWorkflowFailedJobs.mockRejectedValue({ status })
+    api.getWorkflowRun.mockResolvedValueOnce({ data: failure }).mockResolvedValueOnce({ data: current })
+    await api.execute()
+    expect(api.reRunWorkflowFailedJobs).toHaveBeenCalledOnce()
+    expect(api.addRaw).toHaveBeenCalledWith(expect.stringContaining('Another rerun'))
+  })
+
+  it.each([403, 409, 422, 503])('surfaces HTTP %i when no other rerun has started', async (status) => {
+    const api = fixture()
+    const error = Object.assign(new Error('Rerun rejected'), { status })
+    api.reRunWorkflowFailedJobs.mockRejectedValue(error)
+    await expect(api.execute()).rejects.toBe(error)
+    expect(api.reRunWorkflowFailedJobs).toHaveBeenCalledOnce()
   })
 })

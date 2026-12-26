@@ -18,6 +18,15 @@ describe('basenameOf', () => {
     expect(basenameOf('dsh-resource://file/session/s-1/work/notes/a%20b%23c.md')).toBe('a b#c.md')
   })
 
+  it('decodes remote names once without including query parameters or fragments', () => {
+    expect(basenameOf('dsh-resource://file/session/s1/srv/a%20b%3F%23%2520.md?host=build#part')).toBe('a b?#%20.md')
+  })
+
+  it('decodes the final segment of a non-file address', () => {
+    expect(basenameOf('sidebar://guide/a%20b.md')).toBe('a b.md')
+    expect(basenameOf('sidebar://guide/')).toBe('sidebar://guide/')
+  })
+
   it('falls back to the whole address when there is no last segment', () => {
     expect(basenameOf('dsh-resource://file/session/s-1/')).toBe('dsh-resource://file/session/s-1/')
   })

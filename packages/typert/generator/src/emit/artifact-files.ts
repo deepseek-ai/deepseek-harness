@@ -7,7 +7,7 @@
 
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { WorkspaceEmitResult } from './workspace.ts'
+import type { WorkspaceEmitResult } from '../workspace.ts'
 
 const REMOTE_CLIENT_FILES = [
   'typert.remote-client.js',

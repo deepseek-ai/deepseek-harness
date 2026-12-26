@@ -1,15 +1,18 @@
 /**
- * TypeScript project analyzer for the compiler-independent Typert model.
- * Programs, symbols, and syntax nodes remain extraction-only implementation
- * details; callers receive only the model declared in {@link ./model.ts}.
- * @module @deepseek-ai/dsh-typert-generator/analyzer
+ * TypeScript project analysis for Typert models and source snapshots.
+ * Source projections inspect borrowed checkers, symbols, and syntax nodes
+ * synchronously and must return compiler-independent data. Models and
+ * snapshots are compiler-independent.
+ * @module @deepseek-ai/dsh-typert-generator/src/compiler/analyzer.ts
  */
 
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { dirname, extname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
 import { findBuildOutputLoads, findUnresolvedWorkspaceImports } from './build-output-guard.ts'
 import type { BuildOutputLoad, UnresolvedWorkspaceImport } from './build-output-guard.ts'
+import { analyzeSourceFace, type SourceProjection, type SourceSnapshot } from '../source/analysis.ts'
+import { createSourcePrinter } from '../source/printer.ts'
 import type {
   CrossFaceLink,
   DocumentationModel,
@@ -43,7 +46,7 @@ import type {
   TypeTargetModel,
   TypertFace,
   WorkspaceModel,
-} from './model.ts'
+} from '../model/model.ts'
 
 type WithoutId<T> = T extends { readonly id: TypeNodeId } ? Omit<T, 'id'> : never
 
@@ -75,21 +78,47 @@ export interface WorkspaceAnalyzerOptions {
   readonly packages?: readonly string[]
   /** Independently compiled faces to materialize; both are analyzed by default. */
   readonly faces?: readonly TypertFace[]
-  /** Whether to repeat TypeScript project diagnostics before model extraction. */
+  /**
+   * Check TypeScript syntax and semantics before extraction (default true).
+   * Models use each package's project. Source snapshots and projections check the selected files in
+   * their face program, including the current Client declarations.
+   */
   readonly checkDiagnostics?: boolean
   /** Whether missing annotations fail or are written before a clean re-analysis. */
   readonly mode?: AnalysisMode
   /** Shared workspace memo; supply one instance to reuse parses across analyzers. */
   readonly caches?: WorkspaceCaches
   /**
-   * Fail analysis when a face program loads a file from a workspace
+   * Fail analysis when a face program loads a disk file from a workspace
    * package's `lib/` directory, or cannot resolve an import of a workspace
    * package (default false). Enable it for faces that import no generated
    * output, so that the result depends only on workspace source and never on
    * whether package compilation ran; the failure names each importing
-   * specifier and the source a `paths` alias should map it to.
+   * specifier and the source a `paths` alias should map it to. Virtual Client
+   * declarations supplied to this analysis are not disk outputs.
    */
   readonly rejectBuildOutputs?: boolean
+}
+
+/** A borrowed compiler face. Readers finish synchronously and return data, not compiler objects. */
+export interface SourceFactsInput {
+  readonly face: TypertFace
+  readonly checker: ts.TypeChecker
+  readonly files: readonly ts.SourceFile[]
+  /** Authored workspace sources in this Program, including imports outside the selected project roots. */
+  readonly workspaceSources: readonly ts.SourceFile[]
+  /** Print strings and authored nodes together, locating selected identifiers in the printed text. */
+  readonly printSource: ReturnType<typeof createSourcePrinter>
+  /** Root-relative source position of a node. */
+  location(node: ts.Node): SourceLocation
+  /** Owner of an authored or virtual source file. */
+  packageOf(file: string): string | undefined
+  /** Canonical checker identity within this compiler face, including aliases and declaration merges. */
+  resolveSymbol(symbol: ts.Symbol): ts.Symbol
+  /** Declaring file and name, not a unique key for shadowed locals. */
+  symbolId(symbol: ts.Symbol): SymbolId
+  /** Named exports of a workspace-relative file selected by this face, empty if it is not in the face's Program. */
+  exportsAt(file: string): ReadonlyMap<string, ts.Symbol>
 }
 
 /** One package face whose public export graph contains Typert business declarations. */
@@ -202,6 +231,10 @@ interface FaceProgramHost {
   readonly files: Map<string, ts.SourceFile | undefined>
 }
 
+function resolutionCacheFor(host: ts.CompilerHost, options: ts.CompilerOptions): ts.ModuleResolutionCache {
+  return ts.createModuleResolutionCache(host.getCurrentDirectory(), file => host.getCanonicalFileName(file), options)
+}
+
 /**
  * Process-wide parse cache for the bundled TypeScript default libraries.
  * `typescript/lib/lib.*.d.ts` content is immutable for the process lifetime,
@@ -284,11 +317,7 @@ export class WorkspaceCaches {
     if (entry === undefined) {
       const host = ts.createCompilerHost(options)
       const files = new Map<string, ts.SourceFile | undefined>()
-      const resolutionCache = ts.createModuleResolutionCache(
-        host.getCurrentDirectory(),
-        fileName => host.getCanonicalFileName(fileName),
-        options,
-      )
+      const resolutionCache = resolutionCacheFor(host, options)
       const base = host.getSourceFile.bind(host)
       // The snapshot contract makes shouldCreateNewSourceFile irrelevant: it
       // only fires under oldProgram reuse, which these fresh programs never
@@ -309,6 +338,14 @@ export class WorkspaceCaches {
       this.hosts.set(face, entry)
     }
     return entry.host
+  }
+
+  /**
+   * Release bound source files after a one-shot read. Subsequent programs can recreate their compiler host.
+   * @param face - completed compiler face; parsed configs and the other face remain available.
+   */
+  releaseHost(face: TypertFace): void {
+    this.hosts.delete(face)
   }
 
   /**
@@ -371,26 +408,7 @@ export class WorkspaceAnalyzer {
         if (this.options.checkDiagnostics) {
           for (const registration of registrations) this.checkProject(registration)
         }
-        const aggregatePath = resolve(this.options.root, face === 'host' ? this.options.hostConfig : this.options.clientConfig)
-        const aggregate = this.caches.aggregate(aggregatePath)
-        const rootNames = [...new Set(registrations.flatMap(registration => registration.config.parsed.fileNames))]
-        const options: ts.CompilerOptions = {
-          ...aggregate.options,
-          composite: false,
-          incremental: false,
-          noEmit: true,
-        }
-        const host = this.caches.programHost(face, options)
-        const program = ts.createProgram({ rootNames, options, host })
-        if (this.options.rejectBuildOutputs) {
-          rejectBuildOutputLoads(
-            face,
-            this.options.root,
-            aggregatePath,
-            findBuildOutputLoads(program, this.options.root, host),
-            findUnresolvedWorkspaceImports(program, this.options.root, host),
-          )
-        }
+        const { host, program } = this.openProgram(face, registrations.flatMap(registration => registration.config.parsed.fileNames))
         faces.push(new FaceAnalyzer({
           root: this.options.root,
           face,
@@ -420,6 +438,101 @@ export class WorkspaceAnalyzer {
       faces,
       crossFaceLinks: [...this.crossFaceLinks.values()].sort(compareCrossFaceLinks),
     }
+  }
+
+  /**
+   * Analyze sources without running the checkout or applying the runtime emitter's member filters.
+   * @param project - omit for plain snapshots without retaining syntax sites.
+   * @param clientDeclarations - virtual Client Remote declarations keyed by workspace-relative build path.
+   * @returns declarations, explicit references and calls of each selected face.
+   * @throws TypertAnalysisError for syntax or type errors in the selected sources when diagnostics are enabled (default).
+   */
+  analyzeSources(project?: undefined, clientDeclarations?: ReadonlyMap<string, string>): SourceSnapshot[]
+  /**
+   * Select and project each face while its own checker is available. The host is released even if projection fails.
+   * @param project - synchronous reader of a completed face; return data, not compiler objects.
+   * @param clientDeclarations - virtual Client Remote declarations keyed by workspace-relative build path.
+   * @returns one projection per selected face.
+   * @throws TypertAnalysisError before projecting a face with syntax or type errors when diagnostics are enabled (default).
+   */
+  analyzeSources<T>(project: SourceProjection<T>, clientDeclarations?: ReadonlyMap<string, string>): T[]
+  analyzeSources<T>(project?: SourceProjection<T>, clientDeclarations: ReadonlyMap<string, string> = new Map()): (T | SourceSnapshot)[] {
+    const inventory = this.loadRegistrations(true, true)
+    const result: (T | SourceSnapshot)[] = []
+    for (const face of this.options.faces) {
+      const selected = this.options.packages
+      const registrations = inventory.filter(registration =>
+        registration.face === face && (selected === undefined || selected.includes(registration.name)))
+      if (registrations.length === 0) continue
+      const overlay = face === 'client' ? clientDeclarations : undefined
+      try {
+        // A shared project includes both faces. Only the selected exports seed this face's import graph.
+        const roots = registrations.flatMap(registration => usesFaceExports(registration)
+          ? this.entrySourcePaths(registration)
+          : registration.config.parsed.fileNames)
+        const { host, program, declarations } = this.openProgram(face, roots, overlay)
+        const input = new FaceAnalyzer({
+          root: this.options.root, face, program, host, registrations, allRegistrations: inventory,
+          mode: 'check', queueEdit: () => { throw new TypertAnalysisError('typert: a source read cannot enqueue an edit') }, crossFaceLinks: new Map(),
+        }).sourceInput(declarations)
+        if (this.options.checkDiagnostics) {
+          const files = new Set(input.files)
+          this.checkProgram(program, face, file => files.has(file))
+        }
+        result.push(analyzeSourceFace(input, project))
+      } finally {
+        // The reader returns data only. Retaining Host bindings while opening Client doubles the live compiler state.
+        this.caches.releaseHost(face)
+      }
+    }
+    return result
+  }
+
+  private openProgram(face: TypertFace, roots: readonly string[], overlay?: ReadonlyMap<string, string>) {
+    const aggregate = this.caches.aggregate(resolve(this.options.root, face === 'host' ? this.options.hostConfig : this.options.clientConfig))
+    const rootNames = [...new Set(roots)]
+    const options = { ...aggregate.options, composite: false, incremental: false, noEmit: true }
+    const base = this.caches.programHost(face, options)
+    const virtual = new Map<string, ts.SourceFile>()
+    let host = base
+    if (overlay?.size) {
+      for (const [file, text] of overlay) {
+        const path = resolve(this.options.root, file)
+        virtual.set(path, ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true))
+      }
+      rootNames.push(...virtual.keys())
+      const names = new Set([...virtual.keys()].map(file => basename(file)))
+      const directories = new Set([...virtual.keys()].map(file => dirname(file)))
+      // A workspace package may be reached through its pnpm link while its virtual lib/ does not exist on disk.
+      const directory = (path: string): string => join(realPath(dirname(path)), relative(dirname(path), path))
+      const key = (file: string): string => join(directory(dirname(file)), relative(dirname(file), file))
+      const generated = (file: string): ts.SourceFile | undefined => virtual.get(resolve(file))
+        ?? (names.has(basename(file)) ? virtual.get(key(file)) : undefined)
+      // The source traversal resolves imports against this overlay, not the disk-only host's earlier hits or misses.
+      const resolutionCache = resolutionCacheFor(base, options)
+      host = {
+        ...base,
+        getModuleResolutionCache: () => resolutionCache,
+        fileExists: file => generated(file) !== undefined || base.fileExists(file),
+        directoryExists: file => directories.has(resolve(file)) || base.directoryExists?.(file) === true
+          || (file.endsWith(`${sep}lib`) || file.endsWith('/lib')) && directories.has(directory(file)),
+        readFile: file => generated(file)?.text ?? base.readFile(file),
+        getSourceFile: (file, ...args) => generated(file) ?? base.getSourceFile(file, ...args),
+        realpath: file => generated(file)?.fileName ?? base.realpath?.(file) ?? file,
+      }
+    }
+    const program = ts.createProgram({ rootNames, options, host })
+    const declarations = new Set(virtual.values())
+    if (this.options.rejectBuildOutputs) {
+      rejectBuildOutputLoads(
+        face,
+        this.options.root,
+        aggregate.path,
+        findBuildOutputLoads(program, this.options.root, host, declarations),
+        findUnresolvedWorkspaceImports(program, this.options.root, host, declarations),
+      )
+    }
+    return { host, program, declarations }
   }
 
   /**
@@ -528,8 +641,8 @@ export class WorkspaceAnalyzer {
         || left.location.line - right.location.line)
   }
 
-  private loadRegistrations(includeVendor = false): PackageRegistration[] {
-    const inventoryKey = `${this.options.root}\0${this.options.hostConfig}\0${this.options.clientConfig}\0${String(includeVendor)}`
+  private loadRegistrations(includeVendor = false, includeApps = false): PackageRegistration[] {
+    const inventoryKey = `${this.options.root}\0${this.options.hostConfig}\0${this.options.clientConfig}\0${String(includeVendor)}\0${String(includeApps)}`
     const cached = this.caches.registrations.get(inventoryKey)
     if (cached !== undefined) return cached
     const registrations: PackageRegistration[] = []
@@ -541,7 +654,8 @@ export class WorkspaceAnalyzer {
         const configPath = projectConfigPath(reference.path)
         const packageRoot = dirname(configPath)
         if (!isWithin(realPath(packageRoot), join(this.options.root, 'packages'))
-          && !(includeVendor && isWithin(realPath(packageRoot), join(this.options.root, 'vendor')))) continue
+          && !(includeVendor && isWithin(realPath(packageRoot), join(this.options.root, 'vendor')))
+          && !(includeApps && isWithin(realPath(packageRoot), join(this.options.root, 'apps')))) continue
         const manifestPath = join(packageRoot, 'package.json')
         if (!existsSync(manifestPath)) continue
         const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>
@@ -635,16 +749,20 @@ export class WorkspaceAnalyzer {
         rootDir: this.options.root,
       },
     })
+    this.checkProgram(program, registration.face, file => isWithin(file.fileName, registration.root))
+  }
+
+  private checkProgram(program: ts.Program, face: TypertFace, includes: (file: ts.SourceFile) => boolean): void {
     const diagnostics = [
       ...program.getSyntacticDiagnostics(),
       ...program.getSemanticDiagnostics(),
     ].filter((diagnostic): diagnostic is ts.DiagnosticWithLocation => diagnostic.file !== undefined
       && diagnostic.start !== undefined
-      && isWithin(diagnostic.file.fileName, registration.root))
+      && includes(diagnostic.file))
     if (diagnostics.length === 0) return
     throw new TypertAnalysisError(
       diagnostics
-        .map(diagnostic => formatProgramDiagnostic(this.options.root, registration.face, diagnostic))
+        .map(diagnostic => formatProgramDiagnostic(this.options.root, face, diagnostic))
         .join('\n'),
     )
   }
@@ -709,6 +827,64 @@ class FaceAnalyzer {
     this.crossFaceLinks = options.crossFaceLinks
     for (const sourceFile of this.program.getSourceFiles()) {
       this.sourceFiles.set(realPath(sourceFile.fileName), sourceFile)
+    }
+  }
+
+  /** Read project files and fresh Remote declaration identities, but not built application code. */
+  sourceInput(generated: ReadonlySet<ts.SourceFile>): SourceFactsInput {
+    const selected = new Set<string>()
+    for (const registration of this.registrations) {
+      if (!usesFaceExports(registration)) {
+        for (const file of registration.config.parsed.fileNames) selected.add(realPath(file))
+        continue
+      }
+      const entries = packageExportTargets(registration.manifest).flatMap(([subpath, path]) => {
+        if (!registration.exportSubpaths?.includes(subpath) || path.includes('*')) return []
+        const file = this.sourceFiles.get(realPath(sourcePathForExport(registration.root, path)))
+        return file === undefined ? [] : [file]
+      })
+      for (const file of this.reachableFiles(registration, entries)) selected.add(realPath(file.fileName))
+    }
+    const workspaceSources: ts.SourceFile[] = []
+    const files = this.program.getSourceFiles().filter((file) => {
+      if (generated.has(file)) return true
+      const name = slash(relative(this.root, file.fileName))
+      if (/(?:^|\/)(?:lib|tests?|__tests__|node_modules)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(name)) return false
+      if (!file.isDeclarationFile && this.packageNameForFile(file.fileName) !== '<external>') workspaceSources.push(file)
+      return selected.has(realPath(file.fileName))
+    })
+    return {
+      face: this.face, checker: this.checker, files, workspaceSources,
+      printSource: createSourcePrinter(),
+      location: node => this.location(node),
+      packageOf: (file) => {
+        const name = this.packageNameForFile(file)
+        const path = slash(relative(this.root, file))
+        if (path.includes('/lib/')) {
+          const source = this.program.getSourceFile(file)
+          if (!source || !generated.has(source)) return undefined
+        }
+        return name === '<external>' ? undefined : name
+      },
+      resolveSymbol: symbol => this.resolveSymbol(symbol),
+      symbolId: (symbol) => {
+        const resolved = this.resolveSymbol(symbol)
+        const source = preferredDeclaration(resolved)?.getSourceFile()
+        if (!source) return this.symbolId(resolved)
+        const dependency = externalDeclarationPath(source.fileName)
+        if (!dependency && this.packageNameForFile(source.fileName) !== '<external>') return this.symbolId(resolved)
+        // Globally merged library declarations can move between TypeScript and ambient type packages.
+        const owner = ts.isExternalModule(source) ? dependency ?? 'module' : 'global'
+        const name = resolved.declarations?.some(ts.isSourceFile) ? 'module' : resolved.name
+        return `external:${owner}#${name}`
+      },
+      exportsAt: (file) => {
+        const path = realPath(resolve(this.root, file))
+        const entry = selected.has(path) ? this.sourceFiles.get(path) : undefined
+        const module = entry === undefined ? undefined : this.checker.getSymbolAtLocation(entry)
+        if (module === undefined) return new Map()
+        return new Map(this.checker.getExportsOfModule(module).map(symbol => [symbol.name, this.resolveSymbol(symbol)]))
+      },
     }
   }
 
@@ -922,7 +1098,8 @@ class FaceAnalyzer {
           || !ts.isStringLiteral(statement.moduleSpecifier)) continue
         const resolvedPath = this.resolveImport(statement.moduleSpecifier.text, sourceFile.fileName)
         if (resolvedPath === undefined || !isWithin(resolvedPath, registration.root)) continue
-        queue.push(this.sourceFiles.get(resolvedPath) as ts.SourceFile)
+        const imported = this.sourceFiles.get(resolvedPath)
+        if (imported !== undefined) queue.push(imported)
       }
     }
     return [...reachable.values()].sort((left, right) => left.fileName.localeCompare(right.fileName))
@@ -3361,15 +3538,20 @@ function moduleIdentity(specifier: string): ModuleIdentity | undefined {
   }
 }
 
-function externalModuleIdentityForFile(file: string): ModuleIdentity | undefined {
+/** Keep the package name and declaring file, never the install location of a nested dependency. */
+function externalDeclarationPath(file: string): string | undefined {
   const normalized = slash(file)
   const marker = '/node_modules/'
   const index = normalized.lastIndexOf(marker)
   if (index < 0) return undefined
-  const parts = normalized.slice(index + marker.length).split('/')
-  const packageLength = (parts[0] as string).startsWith('@') ? 2 : 1
-  const packageName = parts.slice(0, packageLength).join('/')
-  return { package: packageName, subpath: '.' }
+  return normalized.slice(index + marker.length)
+}
+
+/** A declaration file identifies a source symbol but need not be a public import subpath. */
+function externalModuleIdentityForFile(file: string): ModuleIdentity | undefined {
+  const path = externalDeclarationPath(file)
+  const module = path === undefined ? undefined : moduleIdentity(path)
+  if (module) return { package: module.package, subpath: '.' }
 }
 
 function isStandardLibraryFile(file: string): boolean {
@@ -3413,6 +3595,10 @@ function isWithin(path: string, root: string): boolean {
   const absolute = realPath(path)
   const parent = realPath(root)
   return absolute === parent || absolute.startsWith(parent + sep)
+}
+
+function usesFaceExports(registration: PackageRegistration): boolean {
+  return registration.exportSubpaths !== undefined && !hasSplitFaceConfigs(registration.root)
 }
 
 function hasSplitFaceConfigs(root: string): boolean {

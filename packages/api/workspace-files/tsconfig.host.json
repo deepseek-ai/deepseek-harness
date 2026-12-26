@@ -11,9 +11,11 @@
     "src/types.ts",
     "src/changes.ts",
     "src/descent.ts",
-    "src/search.ts"
+    "src/search.ts",
+    "src/scope-auth.ts"
   ],
   "references": [
+    { "path": "../../session-query/session-query" },
     { "path": "../../util/native-command" },
     {
       "path": "../../../vendor/cordis"
@@ -53,6 +55,12 @@
     },
     {
       "path": "../../subprocess/subprocess"
+    },
+    {
+      "path": "../../fs/fs-exec-host"
+    },
+    {
+      "path": "../../experimental/exec-host"
     }
   ]
 }

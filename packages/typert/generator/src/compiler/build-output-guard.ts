@@ -9,7 +9,7 @@
  */
 
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import ts from 'typescript'
 
 /** One program file that a workspace package's `lib/` holds, with the imports that load it. */
@@ -39,22 +39,24 @@ export interface BuildOutputImporter {
  * @param program - the analyzed face program.
  * @param root - workspace root.
  * @param host - module resolution host of the program.
+ * @param virtual - declarations supplied by this program's in-memory overlay, not read from disk; defaults to empty.
  * @returns loads in file-path order; empty when every workspace file comes from source.
  */
 export function findBuildOutputLoads(
   program: ts.Program,
   root: string,
   host: ts.ModuleResolutionHost,
+  virtual: ReadonlySet<ts.SourceFile> = new Set(),
 ): BuildOutputLoad[] {
-  const classifier = new BuildOutputClassifier(root)
+  const classifier = new BuildOutputClassifier(root, virtual)
   const outputs = new Map<string, BuildOutputImporter[]>()
   for (const sourceFile of program.getSourceFiles()) {
-    if (classifier.isBuildOutput(sourceFile.fileName)) outputs.set(classifier.canonical(sourceFile.fileName), [])
+    if (classifier.isBuildOutput(sourceFile)) outputs.set(classifier.canonical(sourceFile.fileName), [])
   }
   if (outputs.size === 0) return []
   const options = program.getCompilerOptions()
   for (const sourceFile of program.getSourceFiles()) {
-    if (!classifier.isWorkspaceFile(sourceFile.fileName) || classifier.isBuildOutput(sourceFile.fileName)) continue
+    if (!classifier.isWorkspaceFile(sourceFile.fileName) || classifier.isBuildOutput(sourceFile)) continue
     for (const { fileName: specifier } of ts.preProcessFile(sourceFile.text, true, true).importedFiles) {
       const resolved = ts.resolveModuleName(specifier, sourceFile.fileName, options, host).resolvedModule
       const importers = resolved === undefined ? undefined : outputs.get(classifier.canonical(resolved.resolvedFileName))
@@ -86,24 +88,27 @@ export interface UnresolvedWorkspaceImport {
  * @param program - the analyzed face program.
  * @param root - workspace root.
  * @param host - module resolution host of the program.
+ * @param virtual - declarations whose imports must be checked even though their paths are under `lib/`; defaults to empty.
  * @returns unresolved imports in file and specifier order.
  */
 export function findUnresolvedWorkspaceImports(
   program: ts.Program,
   root: string,
   host: ts.ModuleResolutionHost,
+  virtual: ReadonlySet<ts.SourceFile> = new Set(),
 ): UnresolvedWorkspaceImport[] {
-  const classifier = new BuildOutputClassifier(root)
+  const classifier = new BuildOutputClassifier(root, virtual)
   const options = program.getCompilerOptions()
   const cache = ts.createModuleResolutionCache(root, file => file, options)
   const found: UnresolvedWorkspaceImport[] = []
   for (const sourceFile of program.getSourceFiles()) {
-    if (!classifier.isWorkspaceFile(sourceFile.fileName) || classifier.isBuildOutput(sourceFile.fileName)) continue
-    for (const { fileName: specifier } of ts.preProcessFile(sourceFile.text, true, true).importedFiles) {
+    if (!classifier.isWorkspaceFile(sourceFile.fileName) || classifier.isBuildOutput(sourceFile)) continue
+    for (const reference of ts.preProcessFile(sourceFile.text, true, true).importedFiles) {
+      const specifier = reference.fileName
       if (specifier.startsWith('.') || isAbsolute(specifier) || specifier.includes(':')) continue
       if (ts.resolveModuleName(specifier, sourceFile.fileName, options, host, cache).resolvedModule !== undefined) continue
       const packageRoot = classifier.linkedWorkspacePackage(sourceFile.fileName, packageNameOf(specifier))
-      if (packageRoot === undefined) continue
+      if (packageRoot === undefined || resolvesAmbientModule(program, sourceFile, reference)) continue
       const source = exportSource(packageRoot, specifier)
       found.push({
         file: classifier.display(sourceFile.fileName),
@@ -113,6 +118,18 @@ export function findUnresolvedWorkspaceImports(
     }
   }
   return found.sort((left, right) => left.file.localeCompare(right.file) || left.specifier.localeCompare(right.specifier))
+}
+
+// File resolution does not see ambient module declarations. Ask the checker about this exact import site.
+function resolvesAmbientModule(program: ts.Program, file: ts.SourceFile, reference: ts.FileReference): boolean {
+  function visit(node: ts.Node): boolean | undefined {
+    if (reference.pos < node.pos || reference.pos >= node.end) return undefined
+    if (ts.isStringLiteralLike(node) && node.text === reference.fileName) {
+      return program.getTypeChecker().getSymbolAtLocation(node)?.declarations?.some(ts.isModuleDeclaration)
+    }
+    return ts.forEachChild(node, visit)
+  }
+  return visit(file) === true
 }
 
 function packageNameOf(specifier: string): string {
@@ -152,7 +169,7 @@ class BuildOutputClassifier {
   private readonly realPaths = new Map<string, string>()
   private readonly realRoot: string
 
-  constructor(private readonly root: string) {
+  constructor(private readonly root: string, private readonly virtual: ReadonlySet<ts.SourceFile>) {
     this.realRoot = this.canonical(root)
   }
 
@@ -160,11 +177,14 @@ class BuildOutputClassifier {
     const absolute = resolve(file)
     const cached = this.realPaths.get(absolute)
     if (cached !== undefined) return cached
-    let real = absolute
+    let real: string
     try {
       real = realpathSync.native(absolute)
-    } catch (_missingPath) {
-      // A path that does not exist, such as an unresolved candidate, keeps its resolved spelling.
+    } catch (error) {
+      // A virtual declaration and its output directory may both be absent. Resolve links and short names on the nearest existing ancestor.
+      const parent = dirname(absolute)
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || parent === absolute) throw error
+      real = join(this.canonical(parent), basename(absolute))
     }
     this.realPaths.set(absolute, real)
     return real
@@ -180,9 +200,9 @@ class BuildOutputClassifier {
     return path !== '' && !path.startsWith('..') && !isAbsolute(path) && !path.split(sep).includes('node_modules')
   }
 
-  isBuildOutput(file: string): boolean {
-    if (!this.isWorkspaceFile(file)) return false
-    const real = this.canonical(file)
+  isBuildOutput(file: ts.SourceFile): boolean {
+    if (this.virtual.has(file) || !this.isWorkspaceFile(file.fileName)) return false
+    const real = this.canonical(file.fileName)
     const packageRoot = this.packageRoot(dirname(real))
     return packageRoot !== undefined && relative(packageRoot, real).split(sep)[0] === 'lib'
   }

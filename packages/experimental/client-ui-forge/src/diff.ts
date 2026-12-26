@@ -2,6 +2,7 @@
 
 import { createHash } from 'node:crypto'
 import { parsePatch } from 'diff'
+import { decodeText } from '@deepseek-ai/dsh-util-text-detection'
 import type { ForgeChangedFile, ForgeDiffFile, ForgeDiffHunk, ForgeDiffStatus } from './types.ts'
 
 /** A changed file before its path is classified into a review layer. */
@@ -9,9 +10,6 @@ export type ParsedDiffFile = Omit<ForgeDiffFile, 'layer'>
 
 /** Git's name for the missing side of an added or deleted file. */
 const NULL_PATH = '/dev/null'
-
-/** Bytes Git inspects for a NUL byte before it calls content binary. */
-const BINARY_PROBE_BYTES = 8000
 
 /** Blob names of both sides on a Git `index` header line, which identify a binary change that carries no hunks. */
 const INDEX_LINE = /^index ([0-9a-f]+\.\.[0-9a-f]+)/m
@@ -109,22 +107,6 @@ function addedFile(path: string, hunks: readonly ForgeDiffHunk[], { binary, over
   return {
     path, previousPath: null, status: 'added', binary, oversized, untracked: true, submodule: false,
     additions: hunks[0]?.newLines ?? 0, deletions: 0, hunks, digest: changeDigest(path, null, 'added', hunks, content, ''),
-  }
-}
-
-/**
- * Decode file content as text the way Git decides it is not binary: no NUL
- * byte among the first 8000 bytes, and, here, valid UTF-8 throughout.
- * @param content - the bytes.
- * @returns the text, or undefined for binary content.
- */
-export function decodeText(content: Uint8Array): string | undefined {
-  if (content.subarray(0, BINARY_PROBE_BYTES).includes(0)) return undefined
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(content)
-  } catch (error) {
-    void error // Bytes that are not UTF-8 render as binary, as a NUL byte does.
-    return undefined
   }
 }
 

@@ -91,8 +91,8 @@ function ask(ctx: Context, sessionId: SessionId): Promise<readonly SessionActivi
   return ctx.waterfall('workspace/session-activity', { sessionId }, () => Promise.resolve([]))
 }
 
-function stop(ctx: Context, sessionId: SessionId): Promise<void> {
-  return ctx.parallel('workspace/session-stop', { sessionId })
+function stop(ctx: Context, ...sessionIds: SessionId[]): Promise<void> {
+  return ctx.parallel('workspace/session-stop', { sessionIds })
 }
 
 const owner = brandString<SessionId>('owner')
@@ -116,7 +116,7 @@ describe('Job archive admission', () => {
     expect(await ask(ctx, brandString<SessionId>('nobody'))).toEqual([{ kind: 'turn' }])
   })
 
-  it('kills each owned live job with the archive reason and keeps going when one producer refuses', async () => {
+  it('kills each owned live job with the stop reason and keeps going when one producer refuses', async () => {
     const { ctx, jobs } = await harness()
     jobs.rows.push(
       { id: 'bash-1', label: 'stubborn', owner, status: 'running' },
@@ -126,12 +126,17 @@ describe('Job archive admission', () => {
     jobs.refusing = 'bash-1'
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     await stop(ctx, owner)
-    expect(jobs.kills).toEqual([[brandString<JobId>('bash-2'), owner, 'session archived']])
+    expect(jobs.kills).toEqual([[brandString<JobId>('bash-2'), owner, 'session stopped']])
     expect(warn.mock.calls.map(([message]) => String(message))).toEqual([expect.stringContaining('killing "bash-1"')])
     expect(jobs.get(brandString<JobId>('bash-3')).status).toBe('running')
     // A second stop finds the survivor already stopping and asks it again; the refusal is logged again.
     await stop(ctx, owner)
     expect(jobs.kills).toHaveLength(2)
+    // One stop covers every listed Session.
+    jobs.refusing = undefined
+    await stop(ctx, owner, other)
+    expect(jobs.kills.slice(2).map(([id, session]) => [String(id), String(session)]))
+      .toEqual([['bash-1', String(owner)], ['bash-2', String(owner)], ['bash-3', String(other)]])
   })
 
   it('stops answering once the registry fiber is disposed', async () => {

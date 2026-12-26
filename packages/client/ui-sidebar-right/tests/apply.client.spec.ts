@@ -21,7 +21,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Shortcuts, ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { TabMenuContent } from '../src/client/shell/TabMenuContent.tsx'
 import { apply, inject } from '../src/client/index.ts'
-import type { GuideInjected, SidebarRightInjected } from '../src/client/index.ts'
+import type { GuideInjected, SidebarRightInjected, TabId } from '../src/client/index.ts'
 import { apply as hostApply } from '../src/index.ts'
 import { SidebarRightController } from '../src/client/service.ts'
 import { SidebarRightTabRegistry } from '../src/client/tab-registry.ts'
@@ -87,7 +87,8 @@ async function boot(shortcuts: Partial<Shortcuts> = {}, frame?: ILayout) {
     catalog: { getSnapshot: () => SHORTCUT_CATALOG, subscribe: () => () => {} }, ...shortcuts } as never)
   ctx.provide('layout', (frame ?? layout) as never)
   ctx.provide('resources', resources as never)
-  ctx.provide('sessions', { retain: vi.fn(() => ({ ready: Promise.resolve(), release: vi.fn() })) } as never)
+  const sessions = { retain: vi.fn(() => ({ ready: Promise.resolve(), release: vi.fn() })) }
+  ctx.provide('sessions', sessions as never)
   ctx.provide('uiSession', { adapter: { current } } as never)
   ctx.provide('uiResponsive', {} as never)
   const fiber = ctx.plugin({ inject: [...inject], apply })
@@ -101,7 +102,7 @@ async function boot(shortcuts: Partial<Shortcuts> = {}, frame?: ILayout) {
     if (entry.inject === undefined) throw new Error(`expected ${entry.name} to inject`)
     return entry.inject(SESSION)
   }
-  return { ctx, menus, slots, registered, dictionaries, layout, current, resources, fiber, seat, injectedOf }
+  return { ctx, menus, slots, registered, dictionaries, layout, current, resources, sessions, fiber, seat, injectedOf }
 }
 
 describe('ui-sidebar-right apply', () => {
@@ -171,6 +172,44 @@ describe('ui-sidebar-right apply', () => {
     expect(ctx.sidebarRight.mounted.getSnapshot()).toBe(SESSION)
     current.set({ key: undefined })
     expect(ctx.sidebarRight.mounted.getSnapshot()).toBeUndefined()
+  })
+
+  it('retains a background Session view through ctx.sessions until released', async () => {
+    const { ctx, sessions, seat } = await boot()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    const handle = seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
+    const pending = ctx.sidebarRight.retain(SESSION, new AbortController().signal)
+    expect(sessions.retain).toHaveBeenCalledExactlyOnceWith(SESSION, { source: 'sidebarView', facets: { conversation: true } })
+    handle.create(SESSION)
+    const release = await pending
+    const reference = sessions.retain.mock.results[0]!.value as { release: ReturnType<typeof vi.fn> }
+    expect(reference.release).not.toHaveBeenCalled()
+    release()
+    expect(reference.release).toHaveBeenCalledOnce()
+  })
+
+  it.each(['close', 'navigate', 'unregister'])('releases a pending hidden body on %s before mount', async (action) => {
+    const { ctx, sessions, seat } = await boot()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    const unregister = ctx.sidebarRightTabs.register({ id: 'test/page', kind: 'page', keepMounted: true, title: () => 'Page' })
+    const handle = seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
+    const pending = ctx.sidebarRight.retain(SESSION, new AbortController().signal)
+    handle.create(SESSION)
+    const release = await pending
+    const reference = sessions.retain.mock.results[0]!.value as { release: ReturnType<typeof vi.fn> }
+    const options = { openMode: 'background-eager' } as const
+    const id = ctx.sidebarRight.openTabIn(SESSION, 'page', options)!
+    release()
+    expect(ctx.sidebarRight.openTabIn(SESSION, 'page', options)).toBe(id)
+    const removeOther = ctx.sidebarRightTabs.register({ id: 'test/other', kind: 'other', title: () => 'Other' })
+    removeOther()
+    expect(reference.release).not.toHaveBeenCalled()
+
+    if (action === 'close') ctx.sidebarRight.closeIn(SESSION, id)
+    if (action === 'navigate') ctx.sidebarRight.openTabIn(SESSION, 'page', { openMode: 'background-lazy' })
+    if (action === 'unregister') unregister()
+    expect(reference.release).toHaveBeenCalledOnce()
+    if (action !== 'unregister') unregister()
   })
 
   it('reports the recorded panel of the Session that comes on screen, instantly and with no seat mounted', async () => {
@@ -314,6 +353,20 @@ describe('ui-sidebar-right apply', () => {
     // A global panel takes the Conversation's place: no Session is on screen.
     layout.panelInfo.set({ activePanelId: 'plugins' })
     expect(() => { ctx.sidebarRight.toggleExpanded() }).toThrow('no session surface is mounted')
+  })
+
+  it('keeps a tab dropped outside the Sidebar in place only when a drop-outside listener accepts it', async () => {
+    const { ctx, seat, injectedOf } = await boot()
+    const { dropOutside } = injectedOf(seat('rightbar.session')) as SidebarRightInjected
+    if (dropOutside === undefined) throw new Error('expected the Session seat to handle drops outside the Sidebar')
+    const tab = 'tab-dropped' as TabId
+    expect(dropOutside(tab, 10, 20)).toBe(false)
+    const listener = vi.fn((): true | undefined => true)
+    const dispose = ctx.on('sidebar-right/drop-outside', listener)
+    expect(dropOutside(tab, 10, 20)).toBe(true)
+    expect(listener).toHaveBeenCalledWith(SESSION, tab, 10, 20)
+    dispose()
+    expect(dropOutside(tab, 10, 20)).toBe(false)
   })
 
   it('adopts each session\'s store instance as the runtime mints it, so a tab\'s own actions land with no seat bound', async () => {

@@ -20,9 +20,9 @@ import type {
   TypeDeclarationModel,
   TypeNodeId,
   TypeNodeModel,
-} from './model.ts'
-import { TypeGraphRenderer } from './renderer.ts'
-import { childTypeNodeIds } from './model.ts'
+} from '../model/model.ts'
+import { TypeGraphRenderer } from '../model/renderer.ts'
+import { childTypeNodeIds } from '../model/model.ts'
 import { projectToolSchema, ToolSchemaError } from './tool-schema.ts'
 
 /** Failure to project a modeled construct into an emitted artifact. */
@@ -45,6 +45,20 @@ export interface RemoteModelEmitResult {
   readonly js: string
   readonly dts: string
   readonly dtsMap: string
+}
+
+/** A generated Remote member's position and the Host invocation it declares. */
+interface RemoteDeclarationLink {
+  readonly line: number
+  readonly column: number
+  readonly invocation: InvocationModel
+}
+
+/** An in-memory Client declaration file with the origins recorded during its own emission. */
+export interface RemoteDeclarationFile {
+  readonly file: string
+  readonly text: string
+  readonly links: readonly RemoteDeclarationLink[]
 }
 
 interface RuntimeMemberModel {
@@ -125,6 +139,19 @@ export class FaceModelEmitter {
       ...(this.face.face === 'host' && packageModel.invocations.length > 0
         ? { remote: this.emitRemote(packageModel) }
         : {}),
+    }
+  }
+
+  /**
+   * Project this Host face's Remote declarations using the same renderer as the runtime artifacts.
+   * @returns each virtual Client file together with its generated member positions and Host invocations.
+   */
+  *remoteDeclarations(): Iterable<RemoteDeclarationFile> {
+    for (const pkg of this.face.packages) {
+      if (!pkg.invocations.length) continue
+      const links: RemoteDeclarationLink[] = []
+      const { dts } = this.renderRemoteDts(pkg, links)
+      yield { file: `${pkg.root}/lib/typert.remote-client.d.ts`, text: dts, links }
     }
   }
 
@@ -369,7 +396,7 @@ export class FaceModelEmitter {
     return lines.join('\n')
   }
 
-  private renderRemoteDts(packageModel: PackageModel): Pick<RemoteModelEmitResult, 'dts' | 'dtsMap'> {
+  private renderRemoteDts(packageModel: PackageModel, links?: RemoteDeclarationLink[]): Pick<RemoteModelEmitResult, 'dts' | 'dtsMap'> {
     const imports = remoteImports(packageModel.invocations)
     const referenceNames = allocateRemoteImportNames(imports)
     const grouped = new Map<string, { readonly name: string; readonly local: string }[]>()
@@ -408,13 +435,13 @@ export class FaceModelEmitter {
       for (const namespace of uniqueNamespaces(direct)) {
         lines.push(`  interface ${remoteNamespaceInterface(namespace)} {`)
         for (const invocation of direct.filter(candidate => candidate.namespace === namespace)) {
-          this.pushRemoteNamespaceSignature(lines, sourceMap, packageModel, invocation, referenceNames)
+          this.pushRemoteNamespaceSignature(lines, sourceMap, packageModel, invocation, referenceNames, links)
         }
         lines.push('  }')
       }
       lines.push('  interface TypertRemoteMap {')
       for (const invocation of direct) {
-        this.pushRemoteSignature(lines, sourceMap, packageModel, invocation, referenceNames, false)
+        this.pushRemoteSignature(lines, sourceMap, packageModel, invocation, referenceNames, false, links)
       }
       lines.push('  }')
       lines.push('  interface TypertRemoteNamespaceMap {')
@@ -426,7 +453,7 @@ export class FaceModelEmitter {
     if (scoped.length > 0) {
       lines.push('  interface TypertRemoteScopeMap {')
       for (const invocation of scoped) {
-        this.pushRemoteSignature(lines, sourceMap, packageModel, invocation, referenceNames, true)
+        this.pushRemoteSignature(lines, sourceMap, packageModel, invocation, referenceNames, true, links)
       }
       lines.push('  }')
     }
@@ -448,11 +475,12 @@ export class FaceModelEmitter {
     invocation: InvocationModel,
     referenceNames: ReadonlyMap<SymbolId, string>,
     scoped: boolean,
+    links?: RemoteDeclarationLink[],
   ): void {
     const signature = this.remoteSignature(invocation, referenceNames, scoped)
     const keyLength = signature.indexOf(': (')
     if (keyLength < 0) throw new TypertEmitError(`Remote signature ${invocation.id} has no property delimiter`)
-    this.pushMappedRemoteSignature(lines, sourceMap, packageModel, invocation, signature, keyLength)
+    this.pushMappedRemoteSignature(lines, sourceMap, packageModel, invocation, signature, keyLength, links)
   }
 
   private pushRemoteNamespaceSignature(
@@ -461,10 +489,11 @@ export class FaceModelEmitter {
     packageModel: PackageModel,
     invocation: InvocationModel,
     referenceNames: ReadonlyMap<SymbolId, string>,
+    links?: RemoteDeclarationLink[],
   ): void {
     const key = renderRemotePropertyName(invocation.method)
     const signature = `${key}: ${this.remoteFunctionType(invocation, referenceNames, false)}`
-    this.pushMappedRemoteSignature(lines, sourceMap, packageModel, invocation, signature, key.length)
+    this.pushMappedRemoteSignature(lines, sourceMap, packageModel, invocation, signature, key.length, links)
   }
 
   private pushMappedRemoteSignature(
@@ -474,9 +503,11 @@ export class FaceModelEmitter {
     invocation: InvocationModel,
     signature: string,
     keyLength: number,
+    links?: RemoteDeclarationLink[],
   ): void {
     lines.push(`    ${signature}`)
     const generatedLine = lines.length
+    links?.push({ line: generatedLine, column: 5, invocation })
     const source = remoteDeclarationSource(packageModel, invocation)
     addMapping(sourceMap, {
       generated: { line: generatedLine, column: 4 },

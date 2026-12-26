@@ -892,6 +892,11 @@ type ForkPlanner = (source: SessionObservation) => ForkPlan | Promise<ForkPlan>
 
 Both hooks run inside the child's setup, before its Agent is published, and receive the child Agent, whose Session already holds the inherited prefix. `beforePresetMount` runs before model selection is installed and the Agent preset mounts; `afterPresetMount` runs after the preset has mounted its projection units. A hook that throws fails the fork: the child stays a complete stored Session and is not published.
 
+<a id="session-deletion-set"></a>
+## Session deletion set
+
+Permanently deleting a Session ([Workspace subsystem](workspace.md#session-deletion)) also deletes the Sessions that exist only as parts of it. Starting at the requested Session, the deletion set follows `SessionHeader.parentSession` from each member to its children whose `origin` is `subagent` or `side`, transitively. Ordinary forks, including historical ones that still name a source in `parentSession`, and `rewind` children are not members: they are Sessions of their own, and a fork keeps its own copy of the inherited history. A `subagent` Session cannot be the requested Session; it is deleted only with its creator.
+
 <a id="session-data"></a>
 
 ## Session data
