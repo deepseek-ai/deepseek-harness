@@ -34,8 +34,6 @@ interface ViewportElements {
   readonly list: HTMLElement
   readonly column: HTMLElement
   readonly scroller: HTMLElement
-  /** The Conversation body around the scroller; null outside a Conversation. */
-  readonly body: HTMLElement | null
   readonly composer: HTMLElement | null
   /** Room below closing rows, retained until scrolling or content growth makes it unnecessary. */
   readonly spacer: HTMLElement | null
@@ -86,7 +84,6 @@ export class ChatViewport {
   private historyPrepend: PagingPosition | null = null
   private reader: FoldReader | null = null
   private historyEdge: HTMLElement | null = null
-  private readonly marks = { body: new Set<string>(), scroller: new Set<string>() }
   private historyHeight = 0
   private historyScrolling = new Set<EventTarget>()
   private historyPointer = false
@@ -122,10 +119,8 @@ export class ChatViewport {
     const scroller = list.closest<HTMLElement>('[data-conversation-scroll]') ?? list
     const composer = scroller.querySelector<HTMLElement>('[data-composer-seat]')
     const spacer = list.querySelector<HTMLElement>('[data-chat-turn-spacer]')
-    const body = scroller.closest<HTMLElement>('[data-conversation-content]')
-    const elements = { list, column, scroller, body, composer, spacer }
+    const elements = { list, column, scroller, composer, spacer }
     this.elements = elements
-    this.eachMark((element, name) => { element.setAttribute(name, '') })
     if (spacer !== null) spacer.style.height = ''
     scroller.addEventListener('scroll', this.onHistoryScroll, { passive: true, capture: true })
     scroller.addEventListener('pointerdown', this.onHistoryPointerDown, { passive: true, capture: true })
@@ -158,23 +153,8 @@ export class ChatViewport {
   /** The attached scroll container: the enclosing Conversation scrollport, or Chat's own list without one. */
   get scroller(): HTMLElement | null { return this.elements?.scroller ?? null }
 
-  /** See `ChatAsideOwnerProps.markConversation`. A mark set before the elements attach is applied first when they do. */
-  readonly markConversation = (target: 'body' | 'scroller', name: string, on: boolean): void => {
-    if (on) this.marks[target].add(name)
-    else this.marks[target].delete(name)
-    this.elements?.[target]?.toggleAttribute(name, on)
-  }
-
-  private eachMark(apply: (element: HTMLElement, name: string) => void): void {
-    for (const target of ['body', 'scroller'] as const) {
-      const element = this.elements?.[target]
-      if (element != null) for (const name of this.marks[target]) apply(element, name)
-    }
-  }
-
   /** Disconnect DOM resources and clear observations for the detached view. */
   detach(): void {
-    this.eachMark((element, name) => { element.removeAttribute(name) })
     this.historyPrepend = null
     this.stopPreserving()
     this.motion.clear()

@@ -9,10 +9,10 @@ import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { GlobalStandardProps, PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { StrictMode, useEffect, useLayoutEffect, useMemo } from 'react'
+import { StrictMode, useEffect, useMemo } from 'react'
 import { useMarkdownDelegate, type MarkdownDelegateFenceInfo, type MarkdownMenuTarget } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
-  AssistantMessageNode, ChatAsideOwnerProps, ChatFlowHookContext, ChatFlowOwnerProps, ChatFlowSlotProps,
+  AssistantMessageNode, ChatFlowHookContext, ChatFlowOwnerProps, ChatFlowSlotProps,
   ChatNode, ChatNodeHookContext, ChatNodeOwnerProps, ChatSnapshot, UserActionOwnerProps, UserBeforeOwnerProps,
   ChatViewSlotProps, CommandNode, CompactionSummaryNode, ContextMessageNode, ConversationNode,
   ModelRetryNode, StartedToolCall, SteeringMessageNode,
@@ -4883,45 +4883,6 @@ describe('ChatView', () => {
       expect(marks(host)).toEqual([null, null])
     } finally {
       outer.remove()
-    }
-  })
-
-  it('sets the marks of its aside occupant on the Conversation around it, before it measures, until either one unmounts', () => {
-    const body = document.createElement('div')
-    body.setAttribute('data-conversation-content', '')
-    const host = document.createElement('div')
-    host.setAttribute('data-conversation-scroll', '')
-    body.append(host)
-    document.body.append(body)
-    installScrollMetrics(host, 2000, 500)
-    const marks = (): boolean[] => [body.hasAttribute('data-x-room'), host.hasAttribute('data-x-moving')]
-    const measured: boolean[][] = []
-    Object.defineProperty(host, 'scrollHeight', { configurable: true, get: () => { measured.push(marks()); return 2000 } })
-    let owner: ChatAsideOwnerProps | undefined
-    const Occupant = ({ markConversation }: ChatAsideOwnerProps): null => {
-      useLayoutEffect(() => {
-        markConversation('body', 'data-x-room', true)
-        markConversation('scroller', 'data-x-moving', true)
-      }, [markConversation])
-      return null
-    }
-    try {
-      const h = makeHarness({ nodes: [user(1, 'q'), assistant(2, 'a')] })
-      const renderSlot = ((key: string, props: object, opts: object) => {
-        if (key !== 'conversation.chat.aside') return (h.props.renderSlot as (...args: unknown[]) => React.ReactNode)(key, props, opts)
-        owner = props as ChatAsideOwnerProps
-        return <Occupant {...owner} />
-      }) as typeof h.props.renderSlot
-      const view = render(<StrictMode><h.ChatView {...h.props} renderSlot={renderSlot} /></StrictMode>, { container: host })
-      expect(marks()).toEqual([true, true])
-      expect(measured.length).toBeGreaterThan(0)
-      expect(measured[0]).toEqual([true, true])
-      owner!.markConversation('scroller', 'data-x-moving', false)
-      expect(marks()).toEqual([true, false])
-      view.unmount()
-      expect(marks()).toEqual([false, false])
-    } finally {
-      body.remove()
     }
   })
 

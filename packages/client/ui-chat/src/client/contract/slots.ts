@@ -197,19 +197,6 @@ export type UseGroupAction = (hidden: boolean, reveal: () => void) => RefObject<
  */
 export type UseGroupHeaderAction = (ref: RefObject<HTMLElement | null>, hidden: boolean) => void
 
-/** What Chat gives the occupant of its aside layer. */
-export interface ChatAsideOwnerProps {
-  /**
-   * Set or remove an attribute on an element around the Chat View, so that a stylesheet can match that element
-   * without searching the transcript for the occupant. Call it from layout effects. Chat removes the marks when it
-   * unmounts; an occupant removes its own when it unmounts before Chat. The function is stable while Chat is mounted.
-   * @param target - the Conversation body, or the scroll container around the transcript.
-   * @param name - attribute name, prefixed with `data-` and the occupant's own name.
-   * @param on - whether the element carries the attribute.
-   */
-  readonly markConversation: (target: 'body' | 'scroller', name: string, on: boolean) => void
-}
-
 /** Viewport capability supplied once for each rendered Chat flow. */
 export interface ChatFlowHookContext {
   readonly motion: FlowMotionRows
@@ -466,7 +453,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * custom property; its percentage resolves in the inline sizes of an
      * element whose containing block is the layer.
      */
-    'conversation.chat.aside': { kind: 'single'; scope: 'session'; owner: ChatAsideOwnerProps }
+    'conversation.chat.aside': { kind: 'single'; scope: 'session' }
 
     /** Ordered Chat rows and local echoes with viewport-bound visibility hooks. */
     'conversation.chat.flow': {
