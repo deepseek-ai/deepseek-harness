@@ -1,120 +1,79 @@
 /** What each everyday operation is meant to change. Everything else that it restyles or evaluates is work to optimize. */
 import type { MeantElements } from './page-areas.ts'
 
-const rulesOf = (stylesheet: string, selectors: string[]): string[] => selectors.map(selector => `${stylesheet} ${selector}`)
+/** The stylesheets of the panel that opens or closes, and of the slot it docks in. */
+const SESSION_PANEL = [
+  'ui-session-panel/src/client/SessionPanel.module.css',
+  'ui-chat/src/client/chat/ChatView.module.css',
+]
+/** Message actions also appear in the sibling-search regression check. */
+export const MESSAGE_ACTIONS = 'ui-chat/src/client/chat/MessageIconActions.module.css'
+/** The stylesheets of a Turn that an operation inserts. */
+const INSERTED_TURN = [
+  'ui-primitives/src/client/markdown/MarkdownText.module.css',
+  MESSAGE_ACTIONS,
+  'ui-chat/src/client/chat/TurnTailNodeView.module.css',
+]
+/** The stylesheet that styles a Tool row under the pointer, and new ones. */
+const TOOL_ROW = 'ui-tool/src/client/tool/components/ToolRow.module.css'
 
-/** They lay out the sections and rows of the panel that opens or closes. */
-const SESSION_PANEL = rulesOf('ui-session-panel/src/client/SessionPanel.module.css', [
-  '.actions:has(> [data-slot]:empty)',
-  '.head:has(> .titleHeading > .headToggle:focus-visible)',
-  '.head:hover:has(> .grip) > .actions',
-  '.head:hover:not(:has(> .grip:hover)):not(:has(> .actions :where(button, a, [role="button"]):hover))',
-  '.panel :where([data-session-panel-row] > [data-row-part="body"]:has([data-row-part="detail"]) > [data-row-part="icon"])',
-  '.panel :where([data-session-panel-row] > [data-row-part="body"]:has([data-row-part="detail"]))',
-  '.panel :where([data-session-panel-row] > [data-row-part="menu"]:has([aria-expanded="true"]))',
-  '.panel :where([data-session-panel-row] > [data-row-part="menu"]:is(:empty, :has(> [data-slot-factory]:only-child:empty)))',
-  '.panel :where([data-session-panel-row]:has(> [data-row-part="menu"] [aria-expanded="true"]))',
-  '.panel :where([data-session-panel-row]:has(> button[data-row-part="body"]:active))',
-  '.panel :where([data-session-panel-row]:has(> button[data-row-part="body"]:focus-visible))',
-  '.panel :where([data-session-panel-row]:hover:is(:has(> button[data-row-part="body"]), :has(> [data-row-part="menu"]:not(:empty)):not(:has(> [data-row-part="menu"] > [data-slot-factory]:only-child:empty))))',
-  '.section:has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty)))',
-  '.section:has(> .body > [data-slot] > * > [data-slot]:only-child:empty)',
-  '.section:not(:has(> .body > [data-session-panel-activities])):not(:has(> .body > [data-slot] > :not([data-slot-item]:empty)))',
-  '.section:nth-child(n+2 of .section:has(> .head > .grip):is(:has(> .body > [data-session-panel-activities]), :has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(:has(> .body > [data-slot] > * > [data-slot]:only-child:empty), :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty))))))',
-  '.section:nth-child(n+2 of .section:is(:has(> .body > [data-session-panel-activities]), :has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(:has(> .body > [data-slot] > * > [data-slot]:only-child:empty), :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty))))))',
-  '.section:nth-last-child(n+2 of .section:has(> .head > .grip):is(:has(> .body > [data-session-panel-activities]), :has(> .body > [data-slot] > :not([data-slot-item]:empty)):not(:has(> .body > [data-slot] > * > [data-slot]:only-child:empty), :has(> .body > [data-slot] > * > [data-slot]:only-child > [data-slot-item]:empty):not(:has(> .body > [data-slot] > * > [data-slot] > :not([data-slot-item]:empty))))))',
-])
-/** It moves the slot that the panel docks in. */
-const PANEL_DOCK = rulesOf('ui-chat/src/client/chat/ChatView.module.css', [
-  '.asideSlot:has([data-session-panel-moving])',
-])
-/** They lay out the menu that opens. */
-const MENU = rulesOf('ui-primitives/src/client/Menu.module.css', [
-  '.list:has(> .search)',
-  '.list[data-context-menu]:not([data-menu-popup]):not(:has([role="menuitem"]))',
-])
-/** They hide empty groups on the Settings page that opens. */
-const GENERAL_SETTINGS = rulesOf('ui-settings-general/src/client/GeneralSection.module.css', [
-  '.group:has(.card > [data-slot="settings.general.group"] > [data-slot-item] > [data-slot]:only-child:empty)',
-  '.group:has(.card > [data-slot="settings.general.group"] > [data-slot-item]:empty)',
-])
-/** It styles the Tool row under the pointer, and new ones. */
-const TOOL_ROW = rulesOf('ui-tool/src/client/tool/components/ToolRow.module.css', [
-  '.row:has(.fileTargetLink:hover)',
-])
-/** They lay out images and code blocks in inserted Markdown. */
-const MARKDOWN = rulesOf('ui-primitives/src/client/markdown/MarkdownText.module.css', [
-  '.compact .md-code-block > div:has(> [data-code-block-banner])',
-  '.markdown :is(blockquote, li) > p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton))):first-child',
-  '.markdown :is(blockquote, li) > p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton))):last-child',
-  '.markdown li > p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton))):has(+ :is(ul, ol))',
-  '.markdown li:not(:where(ul, ol) ol li):has(> p:first-child > .imageButton ~ .imageButton):not(:has(> p:first-child > :not(.imageButton)))',
-  '.markdown li:not(:where(ul, ol) ol li):has(> p:last-child > .imageButton ~ .imageButton):not(:has(> p:last-child > :not(.imageButton)))',
-  '.markdown p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton)))',
-  '.markdown p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton)))::after',
-  '.markdown p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton)))::before',
-  '.markdown p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton))):first-child',
-  '.markdown p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton))):has(+ p > .imageButton ~ .imageButton):not(:has(+ p > :not(.imageButton)))',
-  '.markdown p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton))):last-child',
-  '.markdown:not(.compact) .tableScroll + p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton)))',
-  '.markdown:not(.compact) :is(.fenceSeat, .md-code-block) + p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton)))',
-  '.markdown:not(.compact) p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton))):has(+ .tableScroll)',
-])
-/** It shows the actions of an inserted message. */
-const TURN_ACTIONS = rulesOf('ui-chat/src/client/chat/MessageIconActions.module.css', [
-  '[data-actions-reveal="hover"] .actions:has([data-action-ongoing])',
-])
-/** It spaces the cards at the end of an inserted Turn. */
-const TURN_TAIL = rulesOf('ui-chat/src/client/chat/TurnTailNodeView.module.css', [
-  '.root:has(> [data-slot] > [data-slot-item] [data-turn-card]):not(:has(> [data-slot] > [data-slot-item] > :not([data-turn-card], [data-action-card]), > [data-slot] > [data-slot-item] > [data-action-card] > :not([data-turn-card])))',
-])
-const INSERTED_TURN = [...MARKDOWN, ...TURN_ACTIONS, ...TURN_TAIL]
-
-/** Controls at the edges of the conversation column, which follow its width and the height of the composer. */
-const MOVING_CONTROLS = '[data-conversation-content] nav, [class*="_toBottomSlot"], [class*="_asideSlot"], [class*="_widthHandle"]'
-/** Parts of the composer and the header that a container query compacts below a width. */
-const COMPACTED_PARTS = '[data-composer-seat] :is([class*="_tools"], [class*="_modes"], [class*="_trailing"], [class*="_seatLabel"], [class*="_triggerLabel"]), [class*="_headerActions"]'
+/** Controls at the edges of the conversation column, which follow its width and the height of the composer. The slot
+ * around the Back to bottom button renders only while the tail is out of view and has no attribute of its own. */
+const MOVING_CONTROLS = [
+  '[data-conversation-content] nav',
+  '[data-chat-aside]',
+  '[data-width-handle]',
+  '[class*="_toBottomSlot"]',
+].join(', ')
+/** Parts of the composer and the header that a container query compacts below a width: the two control rows, and the
+ * seat and mode labels whose text the queries hide. No attribute names them, and an icon span shares each trigger. */
+const COMPACTED_PARTS = [
+  '[data-composer-seat] :is([class*="_tools"], [class*="_modes"], [class*="_trailing"], [class*="_seatLabel"], [class*="_triggerLabel"])',
+  // The header actions wrapper has no attribute of its own; the slot it holds does.
+  '[data-slot="conversation.header"] :has(> [data-slot="conversation.session.header.actions"])',
+].join(', ')
 const FOLLOWING_WIDTH = `${MOVING_CONTROLS}, ${COMPACTED_PARTS}`
 
-/** The elements and `:has()` rules that an operation is meant to change or evaluate. The controls that it presses are always included. */
+/** The elements and `:has()` stylesheets that an operation is meant to change or evaluate. The controls that it presses are always included. */
 export interface MeantWork extends MeantElements {
   /** Invalidation reasons that Chromium gives for elements whose own style depends on what changed. */
   reasons?: readonly string[]
-  /** `every` leaves the rules unchecked. */
-  rules?: readonly string[] | 'every'
+  /** The stylesheets that may take part in the operation. A `:has()` rule that Chromium evaluates from any other one is work to optimize. `every` leaves the rules unchecked. */
+  stylesheets?: readonly string[] | 'every'
 }
 
 /** The measured operations, in an order that returns the page to its starting state, apart from the streamed Turn. */
 export const MEANT_WORK = {
   // The Turn beside the inserted page draws the seam to it.
-  'load the last older page': { turn: 'first', within: '[data-chat-history]', rules: [...INSERTED_TURN, ...TOOL_ROW] },
+  'load the last older page': { turn: 'first', within: '[data-chat-history]', stylesheets: [...INSERTED_TURN, TOOL_ROW] },
   'type': {},
-  // The send button turns on and off with the draft.
+  // The send button turns on and off with the draft. `data-sending` marks it only while a reply runs, and its label
+  // changes with the state, so its class names it.
   'grow and clear the draft': { within: '[data-composer-seat] [class*="_primary"]', only: MOVING_CONTROLS },
   // The navigator marks the Turn in view.
   'scroll': { within: '[data-conversation-content] nav' },
   'expand a Turn': { turn: 'pressed' },
-  'expand a Tool group': { turn: 'pressed', rules: TOOL_ROW },
-  'expand a Tool card': { turn: 'pressed', rules: TOOL_ROW },
-  'collapse a Tool card': { turn: 'pressed', rules: TOOL_ROW },
+  'expand a Tool group': { turn: 'pressed', stylesheets: [TOOL_ROW] },
+  'expand a Tool card': { turn: 'pressed', stylesheets: [TOOL_ROW] },
+  'collapse a Tool card': { turn: 'pressed', stylesheets: [TOOL_ROW] },
   'collapse a Turn': { turn: 'pressed' },
   // The conversation makes room for the docked panel.
-  'open the Session panel': { only: `[data-conversation-scroll], ${MOVING_CONTROLS}`, rules: [...SESSION_PANEL, ...PANEL_DOCK] },
-  'close the Session panel': { within: '[data-session-panel]', only: `[data-conversation-scroll], ${MOVING_CONTROLS}`, rules: [...SESSION_PANEL, ...PANEL_DOCK] },
+  'open the Session panel': { only: `[data-conversation-scroll], ${MOVING_CONTROLS}`, stylesheets: SESSION_PANEL },
+  'close the Session panel': { within: '[data-session-panel]', only: `[data-conversation-scroll], ${MOVING_CONTROLS}`, stylesheets: SESSION_PANEL },
   'hover the Session list': {},
-  'open the account menu': { rules: MENU },
+  'open the account menu': { stylesheets: ['ui-primitives/src/client/Menu.module.css'] },
   // Opening it closes the menu and releases its trigger.
-  'open Settings': { within: '[role="menu"], [aria-label="Account menu"]', rules: GENERAL_SETTINGS },
+  'open Settings': { within: '[role="menu"], [aria-label="Account menu"]', stylesheets: ['ui-settings-general/src/client/GeneralSection.module.css'] },
   // While the whole page restyles, every rule is evaluated wherever it applies, so a new one would say nothing about this
   // operation. Check them once the baseline no longer records the page.
-  'press the first key after the mouse, closing Settings': { within: '[role="dialog"]', only: '[aria-label="Account menu"]', rules: 'every' },
+  'press the first key after the mouse, closing Settings': { within: '[role="dialog"]', only: '[aria-label="Account menu"]', stylesheets: 'every' },
   'open the right Sidebar': { within: '[data-rightbar-col]', only: `${FOLLOWING_WIDTH}, [data-slot="root"] > *, [data-side="rightbar"]` },
   'drag the right Sidebar': { within: '[data-rightbar-col]', only: `${FOLLOWING_WIDTH}, [data-slot="root"] > *` },
   'close the right Sidebar': { within: '[data-rightbar-col], [data-conversation-content] nav', only: `${FOLLOWING_WIDTH}, [data-slot="root"] > *, [data-side="rightbar"]` },
   // Table cells are at most 30vw wide.
   'resize the window': { reasons: ['ViewportUnits'], only: FOLLOWING_WIDTH },
   // The last Turn gives up its actions, and the navigator gains a mark.
-  'send a message and stream the reply': { turn: 'last', within: '[data-composer-seat] form, [data-composer-input], [data-composer-seat] [class*="_primary"], [data-conversation-content] nav', rules: INSERTED_TURN },
+  'send a message and stream the reply': { turn: 'last', within: '[data-composer-input], [data-composer-seat] [class*="_primary"], [data-conversation-content] nav', stylesheets: [...INSERTED_TURN, TOOL_ROW] },
 } as const satisfies Record<string, MeantWork>
 
 /** The name of a measured operation. */

@@ -70,6 +70,14 @@ describe('a page with known elements', () => {
     expect(await rules(reportLayoutSelectors)).toEqual({ '(unnamed stylesheet) #outer:has(i)': 1, '(unnamed stylesheet) p:has(i)': ROWS })
   })
 
+  it('distinguishes identical selectors in different component stylesheets', async () => {
+    const { browser, page } = await open('')
+    await page.setContent(`<style data-plugin="ui-test" data-path="row.css">p:has(i) { color: red } .on p { color: blue }</style>
+      <style data-plugin="ui-test" data-path="row.css.extra">p:has(i) { color: green }</style><div id="outer"><p>x</p></div>`)
+    const work = await observe(browser, page, { stylesheets: ['ui-test/row.css'] }, [], () => page.evaluate(turnOn))
+    expect([...work.rules.keys()]).toEqual(['ui-test/row.css.extra p:has(i)'])
+  })
+
   it('sets elements apart by area, and leaves out those that the operation is meant to change', async () => {
     const browser = await chromium.launch({ headless: true })
     onTestFinished(() => browser.close())
@@ -163,7 +171,10 @@ describe('the record of work to optimize', () => {
     expect(text).toBe(`${JSON.stringify(pruneBaseline(baseline, new Map()), null, 2)}\n`)
     for (const operation of OPERATIONS) {
       const meant: MeantWork = MEANT_WORK[operation]
-      for (const rule of Object.keys(baseline[operation]?.rules ?? {})) expect(meant.rules ?? [], operation).not.toContain(rule)
+      for (const rule of Object.keys(baseline[operation]?.rules ?? {})) {
+        expect(meant.stylesheets, operation).not.toBe('every')
+        for (const sheet of meant.stylesheets ?? []) expect(rule.startsWith(`${sheet} `), `${operation}: ${rule}`).toBe(false)
+      }
     }
   })
 })

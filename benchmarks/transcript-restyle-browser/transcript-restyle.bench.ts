@@ -10,7 +10,7 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from '../../apps/web/tests/scaffold.ts'
 import { newEnglishPage, sessionPanelToggle } from '../../apps/web/tests/support.ts'
 import { BASELINE_MODE, compareWork, parseBaseline, pruneBaseline } from './baseline.ts'
-import { MEANT_WORK, OPERATIONS, type OperationName } from './meant-work.ts'
+import { MEANT_WORK, MESSAGE_ACTIONS, OPERATIONS, type OperationName } from './meant-work.ts'
 import { observe, type Observation } from './observe.ts'
 import { readPasses, RESTYLE_CATEGORIES, traceEvents, untilTraced, WorkNotRecorded } from './restyle-trace.ts'
 import { DONE, HISTORY_TURNS, LIST_SESSION_IDS, PACE_MS, SESSION_ID, syntheticHistory, syntheticReply } from './synthetic-history.ts'
@@ -252,14 +252,18 @@ const DESCENDANT_SEARCH = '[data-conversation-scroll]:has([data-benchmark-mark])
 const SIBLING_SEARCH = ':is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]):has(~ :is([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]))'
 const IN_TRANSCRIPT = 'elements in the transcript'
 /** Rules this repository removed. When one returns, an operation must report what `names` states. */
-const REINTRODUCED: { operation: OperationName, css: string, names: string }[] = [
+const REINTRODUCED: { operation: OperationName, css: string, names: string, stylesheet?: string }[] = [
   // The Session list spaced its rows with it. Chromium merges sibling rules without a class, id or attribute on either side
   // into one set. Transcript rows have sibling rules of their own, so a row inserted before another one restyles every
   // transcript element that the set matches.
   { operation: SEND, css: '.benchmark-list > * + * { margin-top: 2px }', names: '.benchmark-list > * + *' },
   // The same for every <p> in the transcript; dialogs spaced their paragraphs with it.
   { operation: SEND, css: '.benchmark-copy p + p { margin-top: 12px }', names: '.benchmark-copy p + p' },
-  { operation: SEND, css: `${SIBLING_SEARCH} { outline-style: none }`, names: SIBLING_SEARCH },
+  // Sending a message needs the action styles. Editing the draft must not evaluate them.
+  {
+    operation: 'grow and clear the draft', stylesheet: MESSAGE_ACTIONS,
+    css: `${SIBLING_SEARCH} { outline-style: none }`, names: `evaluated ${MESSAGE_ACTIONS} ${SIBLING_SEARCH}`,
+  },
   { operation: 'type', css: `${DESCENDANT_SEARCH} { overflow-anchor: none }`, names: DESCENDANT_SEARCH },
   // Rows inherited both widths before the message column reset them.
   {
@@ -275,6 +279,18 @@ const REINTRODUCED: { operation: OperationName, css: string, names: string }[] =
     css: `[data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) > :last-child { border-bottom-style: none } ${DESCENDANT_SEARCH} { overflow-anchor: none }`,
   },
 ]
+
+/** A rule in its component's own sheet must appear under that component in Chromium's trace. */
+async function insertControl(page: Page, css: string, stylesheet?: string): Promise<() => Promise<void>> {
+  if (stylesheet === undefined) {
+    const style = await page.addStyleTag({ content: css })
+    return () => style.evaluate((element) => { (element as Element).remove() })
+  }
+  const path = stylesheet.slice(stylesheet.indexOf('/') + 1)
+  const style = page.locator(`style[data-path="${path}"]`)
+  const index = await style.evaluate((element, rule) => (element as HTMLStyleElement).sheet!.insertRule(rule), css)
+  return () => style.evaluate((element, index) => { (element as HTMLStyleElement).sheet!.deleteRule(index) }, index)
+}
 
 /** Leave free slots of the size of custom property names in a random order, so that later names get other addresses. */
 function shuffleNameAddresses(seed: number): void {
@@ -379,12 +395,15 @@ describe('everyday operations beside a long transcript', () => {
       if (mode === 'prune') await writeFile(BASELINE_FILE, `${JSON.stringify(pruneBaseline(baseline, observed), null, 2)}\n`)
       else if (retired.length > 0) console.log([`Less work than recorded. Shorten the record with ${BASELINE_MODE}=prune:`, ...retired].join('\n  '))
 
-      for (const { operation, css, names } of REINTRODUCED) {
-        const style = await page.addStyleTag({ content: css })
-        const { added } = compareWork(operation, await observeOperation(browser, page, all.get(operation)!), baseline[operation])
-        await style.evaluate((element) => { (element as Element).remove() })
-        console.log(JSON.stringify({ benchmark: 'transcript-restyle-browser/reintroduced', css, operation, added }))
-        expect(added, `with ${css}`).toContainEqual(expect.stringContaining(names))
+      for (const { operation, css, names, stylesheet } of REINTRODUCED) {
+        const undo = await insertControl(page, css, stylesheet)
+        try {
+          const { added } = compareWork(operation, await observeOperation(browser, page, all.get(operation)!), baseline[operation])
+          console.log(JSON.stringify({ benchmark: 'transcript-restyle-browser/reintroduced', css, operation, added }))
+          expect(added, `with ${css}`).toContainEqual(expect.stringContaining(names))
+        } finally {
+          await undo()
+        }
       }
       expect(consoleWatch.pageErrors).toEqual([])
     } finally {

@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-The required Chromium cases in [transcript-restyle.bench.ts](transcript-restyle.bench.ts) run everyday operations beside a long transcript. For each operation they ask which elements and `:has()` rules it is meant to touch, as the reader sees it, and fail when Chromium's own trace shows that it touched another one. Typing a letter, for example, may restyle no element of the transcript. The shipped Web scaffold owns the isolated home, persistence, and loopback listener; Chromium loads the built Web artifacts.
+The required Chromium cases in [transcript-restyle.bench.ts](transcript-restyle.bench.ts) check which elements and component stylesheets everyday operations affect beside a long transcript. Typing a letter, for example, must not restyle any transcript element. The benchmark compares Chromium's trace with these expectations and fails on new violations. The shipped Web scaffold owns the isolated home, persistence, and loopback listener; Chromium loads the built Web artifacts.
 
 ## Run
 
@@ -13,7 +13,7 @@ The required Chromium cases in [transcript-restyle.bench.ts](transcript-restyle.
 The benchmark opens a synthetic Session of 80 Turns, loads all older pages, and performs the twenty operations of [meant-work.ts](meant-work.ts) once, beside about 15,000 transcript elements. Before each operation it puts the pointer on a blank place, waits for the page to rest, and notes the area of every element: transcript, composer, Session list, and nine others.
 
 - **Elements:** An element that existed before and is restyled must be one that the operation is meant to change: the pressed control, the block that opens, a table cell whose width follows the window. Every other element counts as work to optimize, whatever its area.
-- **`:has()` rules:** A rule that Chromium evaluates must serve the operation. A wide search restyles nothing, so only this check sees it. Chromium reports that a rule was evaluated, not how many elements it searched.
+- **`:has()` rules:** Each operation lists the component stylesheets it needs. Sending a message needs the message actions; growing a draft does not. If Chromium evaluates a rule from another stylesheet, the benchmark checks the exact stylesheet and selector against the record below, even if no transcript element was restyled.
 - **Repeated work:** Each operation has a limit on style computations and on layouts, because the first check counts an element once, however often it is restyled. Inserted elements are printed and only bounded by this limit.
 - **A Chromium defect on many page loads:** It lets a changed custom property pass a descendant that resets it, depending on the addresses of two property names, so a page load restyles the transcript or not by chance. Thirty-two fresh pages first shuffle the free memory slots of such names, then grow the draft and narrow the window. No pass may restyle more than 500 elements.
 
@@ -41,7 +41,7 @@ The largest entries: the first key after the mouse restyles the whole page; send
 ## What it cannot catch
 
 - Script time, paint, and compositing, and slow work outside style and layout. The [long Session benchmark](../long-session-browser/README.md) budgets those as time.
-- A slower layout of the same elements, and `:has()` rules that serve an operation but search too much for it.
+- A slower layout of the same elements. The rule check cannot distinguish necessary and unrelated rules within a listed stylesheet. Chromium does not report how many elements a `:has()` searched.
 - Properties that Chromium copies to descendants without computing their style. They cost far less per element.
 - A new `:has()` rule during the first key after the mouse. The whole page restyles there, so its rules are not checked until that is fixed.
 - Operations, content kinds, and plugins that the workload does not contain, such as a review with thousands of changed lines.

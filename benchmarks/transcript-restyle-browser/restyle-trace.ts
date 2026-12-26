@@ -122,17 +122,20 @@ export function readRestyles(events: readonly TraceEvent[]): Map<number, Restyle
  * Find the `:has()` rules that Chromium evaluated for at least one element, whether or not they matched.
  * @param page - the traced page, to name the stylesheets.
  * @param events - its trace events, recorded through {@link reportLayoutSelectors}.
- * @returns evaluations by rule: the stylesheet, as package and path, and the selector without build hashes.
+ * @param stylesheets - components the operation is meant to update.
+ * @returns evaluations outside those stylesheets, by package, path and selector without build hashes.
  * @throws If the trace holds no selector statistics at all.
  */
-export async function readHasRules(page: Page, events: readonly TraceEvent[]): Promise<Map<string, number>> {
+export async function readHasRules(page: Page, events: readonly TraceEvent[], stylesheets: readonly string[] = []): Promise<Map<string, number>> {
   const statistics = events.filter(event => event.name === 'SelectorStats').flatMap(event => event.args?.selector_stats?.selector_timings ?? [])
   if (statistics.length === 0) throw new Error('Chromium reported no selector statistics')
   const evaluated = statistics.filter(({ selector, match_attempts, fast_reject_count }) => selector.includes(':has(') && match_attempts > fast_reject_count)
   const sheets = await stylesheetNames(page, new Set(evaluated.map(({ style_sheet_id }) => style_sheet_id)))
   const rules = new Map<string, number>()
   for (const { selector, match_attempts, fast_reject_count, style_sheet_id } of evaluated) {
-    const rule = `${sheets.get(style_sheet_id)!} ${withoutHashes(selector)}`
+    const sheet = sheets.get(style_sheet_id)!
+    if (stylesheets.includes(sheet)) continue
+    const rule = `${sheet} ${withoutHashes(selector)}`
     rules.set(rule, (rules.get(rule) ?? 0) + match_attempts - fast_reject_count)
   }
   return rules

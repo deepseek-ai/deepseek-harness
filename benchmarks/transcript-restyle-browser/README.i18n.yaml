@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write benchmarks/transcript-restyle-browser/README.md
 /transcript-restyle-browser-benchmark:
-  en: ba09b907301c5446
-  zh: 5dbbd997135bb526
+  en: 4ba6ceb6ebc2396c
+  zh: 93cd22b5a399f0fc
 /transcript-restyle-browser-benchmark/run:
   en: b405008ee21c8ba8
   zh: b9aabf96ad0a3615
 /transcript-restyle-browser-benchmark/what-is-checked:
-  en: 8671fc0c83d28b60
-  zh: 784202aea2f3e61d
+  en: 6ed0a26bcacd37f3
+  zh: 5565b57db2724f87
 /transcript-restyle-browser-benchmark/work-to-optimize:
   en: 21787789594b5083
   zh: 99f41dd3f2860bd4
@@ -18,5 +18,5 @@
   en: 54be98e7694b2d48
   zh: 9a60524b190298e5
 /transcript-restyle-browser-benchmark/what-it-cannot-catch:
-  en: 329c601d96d9f149
-  zh: 8619ebc65bbb1747
+  en: c9e9ac8d121bd28e
+  zh: 0639a1ab2a11dc3d
