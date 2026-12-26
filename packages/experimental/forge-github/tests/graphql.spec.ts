@@ -6,7 +6,7 @@ import {
   snapshotQuery,
 } from '../src/graphql.ts'
 import type { SnapshotPages, ThreadPageResult } from '../src/graphql.ts'
-import { checkRun, demo, pull, pullRequestNode, repositorySettings, statusContext, threadPage } from './fixtures.ts'
+import { checkRun, demo, invalidArgument, pull, pullRequestNode, repositorySettings, statusContext, threadPage } from './fixtures.ts'
 
 const MAX_THREADS = 1_000
 
@@ -39,9 +39,9 @@ describe('snapshot query', () => {
   })
 
   it('refuses owners, names, and numbers that cannot be inlined', () => {
-    expect(() => snapshotQuery([pull(1, { ...demo, owner: 'oc"to' })], MAX_THREADS)).toThrow('forge-github: invalid repository "oc\\"to/demo"')
-    expect(() => snapshotQuery([pull(1.5)], MAX_THREADS)).toThrow('forge-github: invalid pull request number 1.5')
-    expect(() => snapshotQuery([pull(0)], MAX_THREADS)).toThrow('forge-github: invalid pull request number 0')
+    expect(() => snapshotQuery([pull(1, { ...demo, owner: 'oc"to' })], MAX_THREADS)).toThrow(expect.objectContaining(invalidArgument('forge-github: invalid repository "oc\\"to/demo"')))
+    expect(() => snapshotQuery([pull(1.5)], MAX_THREADS)).toThrow(expect.objectContaining(invalidArgument('forge-github: invalid pull request number 1.5')))
+    expect(() => snapshotQuery([pull(0)], MAX_THREADS)).toThrow(expect.objectContaining(invalidArgument('forge-github: invalid pull request number 0')))
   })
 })
 
@@ -484,9 +484,11 @@ describe('head branch lookup mapping', () => {
     expect(mapHeadResponse(body('master', [{ number: 9, isCrossRepository: false }]), demo, 'master')).toEqual([])
   })
 
-  it('throws for an invisible repository or a malformed response', () => {
-    expect(() => mapHeadResponse({ data: { repository: null } }, demo, 'topic')).toThrow('forge-github: repository octo/demo is not visible')
-    expect(() => mapHeadResponse({ data: {} }, demo, 'topic')).toThrow('forge-github: unexpected GitHub response to the head branch lookup')
+  it('reports an invisible repository as not-found and answers nothing for a response without the lookup fields', () => {
+    expect(mapHeadResponse({ data: { repository: null } }, demo, 'topic'))
+      .toEqual({ code: 'not-found', message: 'forge-github: repository octo/demo is not visible' })
+    expect(mapHeadResponse({ data: {} }, demo, 'topic')).toBeUndefined()
+    expect(mapHeadResponse({ errors: [{ message: 'Something went wrong' }] }, demo, 'topic')).toBeUndefined()
   })
 })
 

@@ -63,12 +63,12 @@ The operations are the same function the local provider runs. This package hands
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `ExecHostFiles`: one runner per operation, `files(handle)`, the per-mutation sandbox policy, target keys and `processPath`, result-size bound |
+| [`src/index.ts`](src/index.ts) | `ExecHostFiles`: one runner per operation, `files(handle)`, `unavailableMessage(error)`, the per-mutation sandbox policy, target keys and `processPath`, result-size bound |
 | [`../../util/file-operations/src/index.ts`](../../util/file-operations/src/index.ts) | The portable rules this package runs: `fileOperation`, its request and result types |
 
 ### How one operation runs
 
-Each operation is one run against the exec host, except that a patch or move loads its source, applies the hunks in the caller's process, and stores under the loaded version. No lock spans two runs, so another writer on the exec host between a version check and publication is not detected. A result larger than half the connection's message limit fails `FS_TOO_LARGE`, because a string costs at most two bytes per UTF-16 code unit; `streamText` yields the whole text as one chunk.
+A patch or move loads its source, applies the hunks in the caller's process, and stores under the loaded version. No lock spans two runs, so another writer on the exec host between a version check and publication is not detected. `streamText` reads one byte range of at most 64 KiB per pull and decodes UTF-8 across ranges. Stopping iteration stops further requests.
 
 </details>
 
@@ -101,7 +101,7 @@ No direct invalidation; the named consumer owns any request-prefix changes.
 These limits define when this provider is a poor fit or needs special operational care. They are current package constraints, not a general filesystem comparison or a task backlog.
 
 - **No lock spans two runs** — a patch or move loads, applies, and stores across separate runs, so a concurrent writer on the exec host between the version check and publication is not detected. Version tokens still catch a change that happened before the load.
-- **Large results fail instead of streaming** — a single result above half the connection's message limit fails `FS_TOO_LARGE`, and `streamText` yields the whole text as one chunk; a caller reading a very large file must window its own reads.
+- **Whole text reads** — `readText` rejects results over the connection’s text limit with `FS_TOO_LARGE`. Use `streamText` for large files.
 - **Both providers change together** — the rules live in `dsh-util-file-operations`, so a change made for the local filesystem changes what runs on every exec host, including the daemon shipped to another machine.
 - **`~` is not expanded** — relative paths resolve against `cwd` and then the daemon's working directory; the local provider's home-directory handling does not apply here.
 

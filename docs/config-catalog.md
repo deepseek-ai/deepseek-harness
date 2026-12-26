@@ -178,10 +178,13 @@ export interface Config {
 ## `@deepseek-ai/dsh-agent-team`
 
 - `inject`: `agents` · `sessions` · `sessionPersistence` · `sessionProjections` · `subagents`
-- `source`: [`packages/team/agent-team/src/types.ts`](../packages/team/agent-team/src/types.ts)
+- `source`: [`packages/team/agent-team/src/index.ts`](../packages/team/agent-team/src/index.ts)
 
 ```ts config-catalog
-/** Team-service defaults and deployment limits. */
+/** Plain options for direct construction or live settings supplied by Cordis. */
+export type TeamServiceConfig = Config | ReturnType<typeof TeamService.Config>
+
+/** Plain Team service options for plugin registration and direct construction. */
 export interface Config {
   /** Enable new roots without a saved selection before their first step; defaults to false. Resumes retain saved mode. */
   readonly defaultEnabled?: boolean
@@ -251,6 +254,8 @@ export interface Config {
   readonly nativeOpen?: never
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
+  /** Maximum hits requested per expanded continuation window in `session/searchStream`. Defaults to 100. */
+  readonly searchExpandedLimit?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-api-session-controller -->
@@ -1806,7 +1811,7 @@ export interface CotTranslationPreferences {
 
 ## `@deepseek-ai/dsh-experimental-client-ui-forge`
 
-- `inject`: `forge` · `forgeSession` · `sessionProjections` · `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `agents`
+- `inject`: `forge` · `forge:status` · `forge:actions` · `forge:code` · `forge:review` · `forge:discussion` · `forge:viewer` · `forgeSession` · `sessionProjections` · `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `agents`
 - `source`: [`packages/experimental/client-ui-forge/src/types.ts`](../packages/experimental/client-ui-forge/src/types.ts)
 
 ```ts config-catalog
@@ -1977,7 +1982,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-experimental-forge-session`
 
-- `inject`: `forge` · `sessions` · `sessionProjections`
+- `inject`: `forge` · `forge:status` · `sessions` · `sessionProjections`
 - `source`: [`packages/experimental/forge-session/src/types.ts`](../packages/experimental/forge-session/src/types.ts)
 
 ```ts config-catalog
@@ -4095,22 +4100,12 @@ export interface Config {
 export interface Config {
   /** Worker invocation in the subprocess world; omitted selects the local carrier. */
   launch?: LaunchConfig
-  /** persistent-in-memory, the default, retains a REPL per owner; per-call uses fresh async function bodies; vm-script uses VM contexts. */
-  executionMode?: 'per-call' | 'persistent-in-memory' | 'vm-script'
-  /** Retain a Script process and context per stateOwner; only supported with executionMode: vm-script. */
-  scriptPersistence?: boolean
   /**
-   * Run persistent-in-memory programs as scoped REPL statements whose later calls receive copies of earlier top-level bindings;
-   * omitted, it is `SCOPED_REPL_BY_DEFAULT` from configuration.ts, currently true, with persistent-in-memory and false otherwise.
-   */
-  replScoped?: boolean
-  /**
-   * Restrict the program-visible API surface in VM-backed modes (`scoped-repl`, `repl`, `vm-script`) by
+   * Restrict the program-visible API surface in scoped REPL execution by
    * exposing only ECMAScript built-ins, standard timers, `console`, `inspect`, `Image`, and host bindings,
    * rejecting `import`/`import()` (unless satisfied by a runner `ProgramImportHandler`), and disabling
-   * string/Wasm code generation in `scoped-repl` and `vm-script`. This is not a security isolation boundary
+   * string/Wasm code generation. This is not a security isolation boundary
    * (host functions share the process, and OS file/process access is enforced by `sandbox`).
-   * Unsupported with `executionMode: per-call` (rejects at load).
    */
   disableNodeApi?: boolean
   /** Default elapsed deadline, including nested tool and approval waits. */
@@ -4129,6 +4124,12 @@ export interface Config {
   stopGraceMs?: number
   /** Managed process termination and output-drain grace in milliseconds. */
   graceMs?: number
+  /** Removed; only the former default `'persistent-in-memory'` is accepted as a no-op. */
+  executionMode?: 'persistent-in-memory'
+  /** Removed; only the former default `false` is accepted as a no-op. */
+  scriptPersistence?: false
+  /** Removed; only the former default `true` is accepted as a no-op. */
+  replScoped?: true
 }
 
 /** Deployment-owned worker invocation in the subprocess execution world. */
@@ -4675,6 +4676,118 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-reference -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-search-sqlite -->
+<a id="deepseek-aidsh-session-search-sqlite"></a>
+
+## `@deepseek-ai/dsh-session-search-sqlite`
+
+- `refs`: [`SessionSearchField`](subsystems/session-search.md)
+- `source`: [`packages/session-search/session-search-sqlite/src/index.ts`](../packages/session-search/session-search-sqlite/src/index.ts)
+
+```ts config-catalog
+/** Index location, field selection, ranking weights, result bounds, and indexing pace of the search provider. */
+export interface Config {
+  /**
+   * Disposable index file or `:memory:`.
+   * Omission shares a cache by store and extraction settings, or uses memory for an unidentified store.
+   */
+  indexPath?: string
+  /** Journal mode of the index. Defaults to `wal`. */
+  journalMode?: SearchJournalMode
+  /** Index assistant reasoning so `thinking` can be searched. Defaults to `true`. */
+  indexThinking?: boolean
+  /** Index tool result text so `tool-result` can be searched. Defaults to `false`. */
+  indexToolResults?: boolean
+  /** UTF-8 bytes of tool-call arguments kept per call; `0` keeps all. Defaults to 1048576. */
+  maxToolCallBytes?: number
+  /** UTF-8 bytes of tool-result text kept per result; `0` keeps all. Defaults to 4096. */
+  maxToolResultBytes?: number
+  /** UTF-8 bytes of each prompt, response, or reasoning text kept; `0` keeps all. Defaults to 1048576. */
+  maxMessageBytes?: number
+  /**
+   * Fields searched when a query omits `fields`; unindexed entries are dropped.
+   * Defaults to title, prompt, response, thinking, and tool calls.
+   */
+  defaultFields?: SessionSearchField[]
+  /** Relative ranking weight of each field. */
+  weights?: Partial<SearchWeights>
+  /** Hits returned when a query omits `limit`. Defaults to 20. */
+  defaultLimit?: number
+  /** Largest accepted `limit`. Defaults to 100. */
+  maxLimit?: number
+  /** Excerpt length in Unicode code points. Defaults to 160. */
+  snippetChars?: number
+  /** Texts one window of a scan for short non-CJK terms verifies. Defaults to 1024. */
+  candidateWindow?: number
+  /** Newest candidate texts one cross-Session search ranks together. Defaults to 4096. */
+  candidateLimit?: number
+  /**
+   * Candidate texts one cross-Session search verifies at most while no more Sessions than its limit matched;
+   * at least `candidateLimit`. Defaults to 65536.
+   */
+  candidateDepth?: number
+  /** Minimum milliseconds between fallback full-store reconciliations triggered by queries after startup. Defaults to 86400000. */
+  refreshIntervalMs?: number
+  /**
+   * Shorter minimum milliseconds between stoppable background reconciliations triggered while search is actively used
+   * (`0` disables opportunistic active-search scans and keeps `refreshIntervalMs` only). Defaults to 5000.
+   */
+  activeSearchRefreshMs?: number
+  /** Sessions one build slice reads before yielding to queries and the background cooldown. Defaults to 2. */
+  buildSessions?: number
+  /**
+   * Milliseconds of indexing after which one build slice stops, after at least one event; a longer Session continues
+   * in the next slices, and a read that must finish one Session commits it in transactions of about this duration.
+   * `0` indexes one event per slice. Defaults to 50.
+   */
+  buildSliceMs?: number
+  /**
+   * Milliseconds a query waits for outstanding indexing before it answers from the
+   * part already indexed and reports `complete: false`. Defaults to 250.
+   */
+  queryWaitMs?: number
+  /** Minimum pause in milliseconds between background indexing slices. Defaults to 5. */
+  backgroundPauseMs?: number
+  /**
+   * Rest-to-work multiplier applied to warmup slice duration to reduce average background CPU use
+   * (`0` uses `backgroundPauseMs` only). Defaults to 3.
+   */
+  warmupCooldownMultiplier?: number
+  /** Maximum adaptive pause in milliseconds between two warmup slices. Defaults to 2000. */
+  maxWarmupPauseMs?: number
+  /** Milliseconds after startup before warmup indexing begins. Defaults to 5000. */
+  warmupDelayMs?: number
+  /** Start indexing in the background after startup instead of waiting for the first query. Defaults to `true`. */
+  warmup?: boolean
+  /** Searchable live events one Session buffers in memory before falling back to persistence reads. Defaults to 10000. */
+  maxLiveBufferEvents?: number
+  /** Minimum UTF-8 byte length of stored doc text compressed as Zstandard (`0` stores plain text). Defaults to 2048. */
+  compressDocBytes?: number
+  /** Milliseconds SQLite waits on a concurrent index lock before failing. Defaults to 5000. */
+  busyTimeoutMs?: number
+}
+
+/** Supported SQLite journal modes for the derived search database. */
+export type SearchJournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
+
+/** Relative weight of each field; a match's score is multiplied by its field's weight. */
+export interface SearchWeights {
+  /** Weight of title matches. Defaults to 4. */
+  readonly title: number
+  /** Weight of text the user sent. Defaults to 3. */
+  readonly prompt: number
+  /** Weight of assistant response text. Defaults to 2. */
+  readonly response: number
+  /** Weight of assistant reasoning. Defaults to 1. */
+  readonly thinking: number
+  /** Weight of tool names and arguments. Defaults to 1.5. */
+  readonly toolCall: number
+  /** Weight of tool result text. Defaults to 0.5. */
+  readonly toolResult: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-search-sqlite -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-session-telemetry-otel -->
 <a id="deepseek-aidsh-session-telemetry-otel"></a>
@@ -6632,6 +6745,11 @@ export interface Config {
    * one-time history bootstrap groups stored Sessions by directory. Defaults to 4.
    */
   readonly indexConcurrency?: number
+  /**
+   * Milliseconds a Session deletion waits for the `workspace/session-stop`
+   * listeners before it fails. Defaults to 3000.
+   */
+  readonly deleteReleaseTimeoutMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-workspace -->
@@ -6677,6 +6795,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-api-remotes` | `typertGateway` | [`packages/api/remotes/src/index.ts`](../packages/api/remotes/src/index.ts) |
 | `@deepseek-ai/dsh-authorization` | `credentials` | [`packages/credentials/authorization/src/index.ts`](../packages/credentials/authorization/src/index.ts) |
 | `@deepseek-ai/dsh-browser-use` | — | [`packages/browser-use/browser-use/src/index.ts`](../packages/browser-use/browser-use/src/index.ts) |
+| `@deepseek-ai/dsh-client-commands` | — | [`packages/client/commands/src/index.ts`](../packages/client/commands/src/index.ts) |
 | `@deepseek-ai/dsh-client-config` | — | [`packages/client/config/src/index.ts`](../packages/client/config/src/index.ts) |
 | `@deepseek-ai/dsh-client-file-upload` | `agents` · `attachments` · `commands` · `connection` | [`packages/client/file-upload/src/index.ts`](../packages/client/file-upload/src/index.ts) |
 | `@deepseek-ai/dsh-client-input-trigger` | — | [`packages/client/input-trigger/src/index.ts`](../packages/client/input-trigger/src/index.ts) |
@@ -6699,7 +6818,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-conversation` | — | [`packages/client/ui-conversation/src/index.ts`](../packages/client/ui-conversation/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-cordis` | — | [`packages/extensions/ui-cordis/src/index.ts`](../packages/extensions/ui-cordis/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-creation-recommendations` | — | [`packages/client/ui-creation-recommendations/src/index.ts`](../packages/client/ui-creation-recommendations/src/index.ts) |
-| `@deepseek-ai/dsh-client-ui-deliverables` | `connection` · `sessionQuery` · `desktopFiles` · `workspaceFiles` · `fs` · `sandboxPolicy` · `workspaceChanges` | [`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-deliverables` | `connection` · `sessionQuery` · `desktopFiles` · `workspaceFiles` · `fs` · `workspaceChanges` | [`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-device-info` | — | [`packages/client/ui-device-info/src/index.ts`](../packages/client/ui-device-info/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-directory-picker-browse` | — | [`packages/client/ui-directory-picker-browse/src/index.ts`](../packages/client/ui-directory-picker-browse/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-directory-picker-native` | — | [`packages/client/ui-directory-picker-native/src/index.ts`](../packages/client/ui-directory-picker-native/src/index.ts) |
@@ -6833,6 +6952,7 @@ Abstract service classes — a deployment loads a concrete implementation packag
 | `@deepseek-ai/dsh-sandbox` | `SandboxProvider` | — | [`packages/sandbox/sandbox/src/index.ts`](../packages/sandbox/sandbox/src/index.ts) |
 | `@deepseek-ai/dsh-session-persistence` | `SessionPersistence` | — | [`packages/session/session-persistence/src/index.ts`](../packages/session/session-persistence/src/index.ts) |
 | `@deepseek-ai/dsh-session-query` | `SessionQueryEngine` | — | [`packages/session-query/session-query/src/index.ts`](../packages/session-query/session-query/src/index.ts) |
+| `@deepseek-ai/dsh-session-search` | `SessionSearchService` | — | [`packages/session-search/session-search/src/index.ts`](../packages/session-search/session-search/src/index.ts) |
 | `@deepseek-ai/dsh-shell` | `ShellExecutor` | — | [`packages/shell/shell/src/index.ts`](../packages/shell/shell/src/index.ts) |
 | `@deepseek-ai/dsh-spill` | `SpillStore` | — | [`packages/spill/spill/src/index.ts`](../packages/spill/spill/src/index.ts) |
 | `@deepseek-ai/dsh-subprocess` | `SubprocessRuntime` | — | [`packages/subprocess/subprocess/src/index.ts`](../packages/subprocess/subprocess/src/index.ts) |
@@ -6913,6 +7033,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-ssh-helper-runtime` | — | [`packages/ssh/ssh-helper-runtime/src/index.ts`](../packages/ssh/ssh-helper-runtime/src/index.ts) |
 | `@deepseek-ai/dsh-timeout` | — | [`packages/util/timeout/src/index.ts`](../packages/util/timeout/src/index.ts) |
 | `@deepseek-ai/dsh-tool-testkit` | — | [`packages/test-support/tool-testkit/src/index.ts`](../packages/test-support/tool-testkit/src/index.ts) |
+| `@deepseek-ai/dsh-typert-api-extractor` | — | [`packages/typert/api-extractor/src/index.ts`](../packages/typert/api-extractor/src/index.ts) |
 | `@deepseek-ai/dsh-typert-generator` | — | [`packages/typert/generator/src/index.ts`](../packages/typert/generator/src/index.ts) |
 | `@deepseek-ai/dsh-typert-protocol` | — | [`packages/typert/protocol/src/index.ts`](../packages/typert/protocol/src/index.ts) |
 | `@deepseek-ai/dsh-typert-registry` | — | [`packages/typert/registry/src/index.ts`](../packages/typert/registry/src/index.ts) |
@@ -6922,7 +7043,9 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-util-file-drag` | — | [`packages/util/file-drag/src/index.ts`](../packages/util/file-drag/src/index.ts) |
 | `@deepseek-ai/dsh-util-file-operations` | — | [`packages/util/file-operations/src/index.ts`](../packages/util/file-operations/src/index.ts) |
 | `@deepseek-ai/dsh-util-ripgrep` | — | [`packages/util/ripgrep/src/index.ts`](../packages/util/ripgrep/src/index.ts) |
+| `@deepseek-ai/dsh-util-text-detection` | — | [`packages/util/text-detection/src/index.ts`](../packages/util/text-detection/src/index.ts) |
 | `@deepseek-ai/dsh-util-text-search` | — | [`packages/util/text-search/src/index.ts`](../packages/util/text-search/src/index.ts) |
+| `@deepseek-ai/dsh-util-text-secrets` | — | [`packages/util/text-secrets/src/index.ts`](../packages/util/text-secrets/src/index.ts) |
 | `@deepseek-ai/dsh-util-time` | — | [`packages/util/time/src/index.ts`](../packages/util/time/src/index.ts) |
 | `@deepseek-ai/dsh-util-values` | — | [`packages/util/values/src/index.ts`](../packages/util/values/src/index.ts) |
 | `@deepseek-ai/dsh-util-workspace-path` | — | [`packages/util/workspace-path/src/index.ts`](../packages/util/workspace-path/src/index.ts) |

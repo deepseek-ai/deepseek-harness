@@ -17,9 +17,17 @@
  *   `.page > *` and `.list > :first-child` are accepted.
  * - `has-outside-subject`: a `:has()` outside the subject compound, such as `.row:has(.x) .child`,
  *   which makes changes inside the anchor's subtree invalidate the anchor's descendants.
+ * - `unkeyed-sibling`: a sibling combinator whose left compound and whose subject both lack a
+ *   class, id or attribute, such as `.list > * + *` or `.copy p + p`. Blink merges every rule
+ *   with such a left compound into one set. The set applies when an element is inserted or removed
+ *   before another child of a parent, and some child of that parent has matched the right side of
+ *   any `+` or `~` rule. Blink then restyles every element in the parent's subtree that matches a
+ *   subject in the set, every element for `*`, even where `.list` or `.copy` is absent. A keyed
+ *   left compound (`.row + *`) or subject (`input:checked + .mark`) is accepted. `:has()`
+ *   arguments are invalidated another way and are not read.
  *
- * {@link FRAMEWORK_STYLESHEETS} hold document-wide base styles; only `has-outside-subject` applies
- * to them. The corpus is every tracked or non-ignored `.css` file outside `vendor/`; CSS Modules
+ * {@link FRAMEWORK_STYLESHEETS} hold document-wide base styles; only `has-outside-subject` and
+ * `unkeyed-sibling` apply to them. The corpus is every tracked or non-ignored `.css` file outside `vendor/`; CSS Modules
  * `:global()`/`:local()` wrappers are transparent. Styles embedded in TypeScript strings are out of
  * scope. A rule that must keep a rejected selector states why in a comment that ends on the line
  * directly above the rule and starts with `css-selector-gate:`; an exception comment that no
@@ -44,7 +52,8 @@ const root = resolve(import.meta.dirname, '..')
 export const EXCEPTION_PREFIX = 'css-selector-gate:'
 
 /** Why a selector is rejected. */
-export type CssSelectorDefect = 'unkeyed-costly-subject' | 'global-universal' | 'has-outside-subject' | 'nesting' | 'stale-exception'
+export type CssSelectorDefect =
+  'unkeyed-costly-subject' | 'global-universal' | 'has-outside-subject' | 'unkeyed-sibling' | 'nesting' | 'stale-exception'
 
 /** One rejected selector or stale exception comment. */
 export interface CssSelectorFinding {
@@ -221,6 +230,37 @@ function hasOutsideSubject(selector: Selector): boolean {
     && nestedSelectors(component).some(hasOutsideSubject))
 }
 
+/**
+ * Whether a compound names a class, id or attribute, directly or through every selector of an
+ * `:is()`/`:where()`. Blink reads no key from a `:not()` argument.
+ * @param compound - simple selectors of one compound.
+ * @returns `true` when Blink can file the compound's invalidation under such a key.
+ */
+function hasInvalidationKey(compound: readonly SelectorComponent[]): boolean {
+  return compound.some((component) => {
+    if (component.type === 'class' || component.type === 'id' || component.type === 'attribute') return true
+    return component.type === 'pseudo-class' && (component.kind === 'is' || component.kind === 'where')
+      && component.selectors.every(argument => hasInvalidationKey(subject(argument)))
+  })
+}
+
+/**
+ * Whether a selector, or an `:is()`, `:where()` or `:not()` argument in it, has a sibling
+ * combinator with an unkeyed left compound while its subject is unkeyed too.
+ * @param selector - one complex selector.
+ * @returns `true` when inserting or removing an unrelated element can restyle elements through this selector.
+ */
+function hasUnkeyedSibling(selector: Selector): boolean {
+  const components = unwrapModules(selector)
+  const all = compounds(selector)
+  if (hasInvalidationKey(all.at(-1) ?? [])) return false
+  const combinators = components.filter(component => component.type === 'combinator')
+  return combinators.some((combinator, index) => (combinator.value === 'next-sibling' || combinator.value === 'later-sibling')
+    && !hasInvalidationKey(all[index] ?? []))
+    || components.some(component => component.type === 'pseudo-class' && (component.kind === 'is' || component.kind === 'where' || component.kind === 'not')
+      && component.selectors.some(hasUnkeyedSibling))
+}
+
 const ATTRIBUTE_OPERATORS: Record<string, string> = {
   'equal': '=', 'includes': '~=', 'dash-match': '|=', 'prefix': '^=', 'substring': '*=', 'suffix': '$=',
 }
@@ -301,6 +341,7 @@ export function checkStylesheet(file: string, source: string): CssSelectorFindin
                   else if (!hasScopingKey(unwrapModules(selector))) rejected.push({ file, line, defect: 'global-universal', selector: text })
                 }
                 if (hasOutsideSubject(selector)) rejected.push({ file, line, defect: 'has-outside-subject', selector: text })
+                if (hasUnkeyedSibling(selector)) rejected.push({ file, line, defect: 'unkeyed-sibling', selector: text })
               }
             }
           },
@@ -355,12 +396,13 @@ const MESSAGES: Record<CssSelectorDefect, string> = {
   'unkeyed-costly-subject': 'subject compound has no id, class, attribute or type selector and uses :not(), :empty or :has(), which Chromium evaluates on every restyled element',
   'global-universal': 'selector names no class, id or attribute, so Chromium tests it on every restyled element',
   'has-outside-subject': ':has() outside the subject compound invalidates the anchor subtree on every change inside it',
+  'unkeyed-sibling': 'neither the element before a sibling combinator nor the subject names a class, id or attribute, so inserting or removing an element can restyle every matching element in the subtree of its parent, outside this component too',
   'nesting': 'nested CSS is unsupported by this gate; write the rule unnested',
   'stale-exception': `${EXCEPTION_PREFIX} comment does not directly precede a rejected rule`,
 }
 
 /** Defects an existing selector may be recorded for. */
-const BASELINE_DEFECTS = ['unkeyed-costly-subject', 'global-universal', 'has-outside-subject'] as const
+const BASELINE_DEFECTS = ['unkeyed-costly-subject', 'global-universal', 'has-outside-subject', 'unkeyed-sibling'] as const
 type BaselineDefect = typeof BASELINE_DEFECTS[number]
 
 /** Recorded occurrences: file, then defect, then serialized selector, then count. */

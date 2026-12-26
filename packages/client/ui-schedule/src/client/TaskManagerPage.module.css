@@ -819,7 +819,7 @@
   margin: 0;
 }
 
-.retentionRule p + p {
+.retentionRule p:not(:first-child) {
   margin-top: 6px;
 }
 

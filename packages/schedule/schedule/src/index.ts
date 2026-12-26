@@ -372,8 +372,8 @@ export class ScheduleService extends TypertRemoteService {
         }
         return [own, ...rest]
       })
-      const stop = ctx.on('workspace/session-stop', async ({ sessionId }) => {
-        await this.stopSessionTasks(sessionId)
+      const stop = ctx.on('workspace/session-stop', async ({ sessionIds }) => {
+        await this.stopSessionTasks(sessionIds)
       })
       return () => {
         stop()
@@ -840,23 +840,21 @@ export class ScheduleService extends TypertRemoteService {
   }
 
   /**
-   * Remove every active task that delivers to one Session, inside the queue the tools
-   * use.
+   * Remove every active task that delivers to a stopped Session, inside the queue
+   * the tools use, without a change notice to the involved Sessions.
    *
    * Enumerating and deleting in one queue slot is what makes an archive stop
    * ordered behind a create whose write is still in flight: a stop that read the
    * table outside the queue could miss a row the create was about to commit and
    * leave an armed reminder behind. Re-entering the public `edit()` from here
    * would deadlock on this queue, so the rows are removed directly.
-   * @param sessionId - Session whose active Host tasks must stop.
+   * @param sessionIds - Sessions whose active Host tasks must stop.
    */
-  private async stopSessionTasks(sessionId: SessionId): Promise<void> {
+  private async stopSessionTasks(sessionIds: readonly SessionId[]): Promise<void> {
     await this.serialize(async () => {
       const domain = await this.getDomain()
-      const active = activeSessionTasks(domain, sessionId)
-      if (active.length === 0) return
+      const active = sessionIds.flatMap(sessionId => activeSessionTasks(domain, sessionId))
       await this.removeRows(active.map(task => task.record.id), 'schedule stop failed', true)
-      for (const task of active) this.queueNotification(task, sessionId, 'deleted')
     })
   }
 

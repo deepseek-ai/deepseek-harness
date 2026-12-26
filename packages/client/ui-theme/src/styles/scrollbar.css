@@ -35,7 +35,7 @@ body {
   --dsh-scrollbar-track-margin: 0px;
   /* The WebKit bar's layout width, mirrored by the ::-webkit-scrollbar rule
      below. A surface that must align itself beside a space-consuming bar
-     (ConversationRoot's overlay composer seat) reads this instead of
+     (ui-plugin-manager's MyPluginsWorkspace list) reads this instead of
      hardcoding the number. */
   --dsh-scrollbar-width: 5px;
 }

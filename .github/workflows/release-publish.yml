@@ -185,6 +185,9 @@ jobs:
           mkdir -p "$dest"
           unzip -q dist/cua-helper-windows/cua-helper-win-x64.zip -d "$dest"
           test -f "$dest/dsh-cua-windows.exe"
+          test -f "$dest/dsh-app-cast-helper.exe"
+          test -f "$dest/dsh-app-cast-helper.LICENSE"
+          test -f "$dest/dsh-app-cast-helper.json"
           jq -e '.signing == "authenticode" and .commit == env.GITHUB_SHA and .buildKey == env.CUA_BUILD_KEY' "$dest/cua-helper.json" > /dev/null
 
       - name: Record CUA helper builds and publication retry instructions

@@ -51,3 +51,12 @@ export interface CuaApplicationState {
   blockedApps: readonly CuaApplicationGrant[]
   persistentAvailable: boolean
 }
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface RemoteErrorDetailsMap {
+    /** No shared PTC runtime is mounted for this profile. */
+    'cua/ptc-runtime-unavailable': {}
+    /** The mounted shared PTC runtime does not retain state and cannot enable persistence dynamically. */
+    'cua/ptc-persistence-unsupported': {}
+  }
+}

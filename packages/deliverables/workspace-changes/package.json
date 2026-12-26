@@ -38,7 +38,8 @@
   ],
   "dependencies": {
     "@deepseek-ai/schemastery": "workspace:~",
-    "diff": "^9.0.0"
+    "diff": "^9.0.0",
+    "@deepseek-ai/dsh-util-text-detection": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",

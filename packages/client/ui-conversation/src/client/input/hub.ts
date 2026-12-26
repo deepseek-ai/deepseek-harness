@@ -23,15 +23,10 @@ import type {
 import type { ComposerKeyboard } from '../contract/draft-editor.ts'
 import type { ComposerBlocks } from '../contract/composer-blocks.ts'
 import type { InputSubmitMode } from '../contract/composer-submission.ts'
-import type { PopupDismissFace } from './facade.ts'
+import type { CommandPopup } from '@deepseek-ai/dsh-client-commands/client'
 import { SessionInputShell } from './facade.ts'
 import { reportMessageSubmission } from './submission-analytics.ts'
 import { readConversationDraft } from '../stores.ts'
-
-/** Structural command face for per-session popup resolution. */
-interface CommandFace {
-  popupFor(actx: Context): PopupDismissFace
-}
 
 /** Attachment-send face resolved lazily to keep hub/service construction acyclic. */
 interface ConversationAttachmentFace {
@@ -392,10 +387,9 @@ export class InputHub implements SessionInputResolver {
     return inputTriggers?.sessionOf(actx)
   }
 
-  private popup(actx: Context): PopupDismissFace | undefined {
+  private popup(actx: Context): CommandPopup | undefined {
     if (this.sessions().sessionOf(actx) === undefined) return undefined
-    const command = this.rootCtx.get('commandUi') as CommandFace | undefined
-    return command?.popupFor(actx)
+    return this.rootCtx.get('commandUi')?.popupFor(actx)
   }
 
   private sessions(): ISessions {

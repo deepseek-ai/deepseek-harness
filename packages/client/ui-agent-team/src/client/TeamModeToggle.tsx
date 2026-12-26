@@ -11,7 +11,7 @@ import css from './TeamModeToggle.module.css'
 
 /** Session selection callbacks supplied to the Team settings pane. */
 export interface TeamModePaneInjected {
-  /** Save the selection; null means success, otherwise the string describes the failure. */
+  /** Reject a failed Session change. A saved selection can return a localized warning about the default. */
   selectTeamMode: (enabled: boolean) => Promise<string | null>
   /** Open a Session-targeted confirmation outside this menu. */
   requestDisableConfirmation: () => void
@@ -82,8 +82,8 @@ function RootTeamModePane({
       return
     }
     setPending(true)
-    void selectTeamMode(enabled).then((failure) => {
-      if (failure !== null) reportFailure(t('mode.failed', { message: failure }))
+    void selectTeamMode(enabled).then((warning) => {
+      if (warning !== null) reportFailure(warning)
     }, (error: unknown) => {
       reportFailure(t('mode.failed', { message: error instanceof Error ? error.message : String(error) }))
     }).finally(() => { setPending(false) })

@@ -14,10 +14,19 @@ import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { CuaConfig, installCua } from '../src/index.ts'
+import { CuaConfig, installCua, type CuaProgramExtension } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const programPrompt = 'Fixture CUA program guidance\n\nAccessibility tree defaults: maxElements=2000, maxDepth=25.\n\nMaximum click holdMs: 5000 ms.'
+
+const extension: CuaProgramExtension = {
+  tool: {
+    name: 'fixture_ext', description: 'Fixture extension', parameters: { type: 'object' },
+    output: { schema: { type: 'string' }, render: () => [] },
+    async execute() { return 'ok' },
+  },
+  initializer: 'globalThis.cua.fixture = tools.fixture_ext;',
+}
 
 const provider = {
   name: 'test-cua-scopes',
@@ -89,12 +98,24 @@ async function mountPtcRegistry(ctx: Context) {
 
 it.each([
   { executionMode: 'per-call' },
-  { executionMode: 'persistent-in-memory' },
   { scriptPersistence: true },
-  { scriptPersistence: false },
+  { replScoped: false },
+  { disableNodeApi: true },
+  { disableNodeApi: false },
 ])('rejects explicit program evaluation settings %j', (unsupported) => {
-  expect(() => CuaConfig({ standaloneRunCode: { runtime: { timeoutMs: 1000, ...unsupported } } })).toThrow()
+  expect(() => {
+    (CuaConfig as (value: object) => void)({ standaloneRunCode: { runtime: { timeoutMs: 1000, ...unsupported } } })
+  }).toThrow()
   expect(CuaConfig({ standaloneRunCode: { runtime: { timeoutMs: 1000 } } }).standaloneRunCode.runtime.timeoutMs).toBe(1000)
+})
+
+it.each([
+  { executionMode: 'persistent-in-memory' as const },
+  { scriptPersistence: false as const },
+  { replScoped: true as const },
+])('accepts former default program evaluation setting %j as a no-op', (legacyDefault) => {
+  const runtime = { timeoutMs: 1000, ...legacyDefault }
+  expect(CuaConfig({ standaloneRunCode: { runtime } }).standaloneRunCode.runtime.timeoutMs).toBe(1000)
 })
 
 it.each([false, true])('warns at provider startup only when user simulation is enabled (%s)', async (simulateUserInput) => {
@@ -335,7 +356,7 @@ it('keeps raw CUA and the shared runtime while the private runtime is absent', a
   expect(ctx.get('ptcRuntime')).toBe(shared)
   const fresh = await create('private-loss-new-ptc', 'ptc')
   expect(ctx.tools.get('cua', fresh.agent)).toBe(raw)
-  await privateRuntime.parent.plugin(NodeRuntime, { executionMode: 'persistent-in-memory' })
+  await privateRuntime.parent.plugin(NodeRuntime, {})
   await expect.poll(() => ctx.tools.get('cua_run_code', standard.agent)).toBeDefined()
   expect(ctx.tools.get('cua_run_code', standard.agent) === previous).toBe(false)
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)
@@ -349,6 +370,7 @@ it('creates raw Agents while private runtime startup is pending', async () => {
   const raw = ctx.tools.get('cua', ptc.agent)
   expect(raw).toBeDefined()
   expect((await cuaPrompts(ctx, ptc.agent)).join('')).toContain('Fixture CUA guidance')
+  await expect(ctx.cuaPrograms.release(ptc.agent)).resolves.toBeUndefined()
   await expect(create('private-pending-standard', 'standard')).rejects.toThrow('CUA program tool is unavailable')
   await expect(ctx.agents.create({ sessionId: brandString<SessionId>('private-pending-uncomposed') }))
     .rejects.toThrow('CUA program tool is unavailable')
@@ -393,7 +415,7 @@ it('uses a corrected private runtime after the failed instance is replaced', asy
   if (failed === undefined) throw new Error('missing failed private runtime')
   await expect(create('failed-node-standard', 'standard')).rejects.toThrow('maxOutputBytes')
   await failed.dispose()
-  await failed.parent.plugin(NodeRuntime, { executionMode: 'persistent-in-memory' })
+  await failed.parent.plugin(NodeRuntime, {})
   const standard = await create('replacement-node-standard', 'standard')
   expect(ctx.tools.get('cua_run_code', standard.agent)).toBeDefined()
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)
@@ -597,3 +619,130 @@ it.each([
 function admittedMessages(assembly: import('@deepseek-ai/dsh-system-prompt').PromptAssembly) {
   return assembly.systemUpdates(false).map(update => update.message)
 }
+
+it('skips extension reloads while provider unload waits for an injected consumer', async () => {
+  const { ctx, create } = await setup()
+  const mounted = await ctx.plugin(provider, {})
+  const { agent } = await create('cua-consumer-cleanup', 'standard')
+  const programs = ctx.cuaPrograms
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+  const resume: PromiseWithResolvers<void> = Promise.withResolvers()
+  await ctx.plugin({
+    inject: ['cuaPrograms'],
+    apply(owner: Context) {
+      const unregister = owner.cuaPrograms.registerExtension(extension)
+      owner.effect(() => async () => {
+        unregister()
+        entered.resolve()
+        await resume.promise
+      })
+    },
+  })
+  await programs.release(agent)
+  const disposing = mounted.dispose()
+  try {
+    await entered.promise
+    await programs.release(agent)
+  } finally {
+    resume.resolve()
+    await disposing
+  }
+  expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
+  await ctx.plugin(provider, {})
+  await expect.poll(() => ctx.tools.get('cua_run_code', agent)).toBeDefined()
+})
+
+it('skips readiness for a runtime superseded before the Agent creation listener resumes', async () => {
+  const { ctx, create } = await setup()
+  await ctx.plugin(provider, {})
+  const { agent } = await create('cua-before-readiness', 'standard')
+  const runtime = [...ctx.registry.get(NodeRuntime)?.fibers ?? []][0]
+  if (runtime === undefined) throw new Error('missing private runtime fixture')
+  const previous = ctx.tools.get('cua_run_code', agent)
+  expect(previous).toBeDefined()
+  const waiting = vi.spyOn(runtime, 'await')
+  onTestFinished(() => { waiting.mockRestore() })
+  const creating = ctx.serial(scopeTarget(agent, agent), 'agent/created', { agent, source: 'startup' })
+  ctx.cuaPrograms.registerExtension(extension)
+  await creating
+  expect(waiting).not.toHaveBeenCalled()
+  const current = ctx.tools.get('cua_run_code', agent)
+  expect(current).toBeDefined()
+  expect(current === previous).toBe(false)
+})
+
+it.each(['resolves', 'rejects'])('waits for the replacement when superseded runtime readiness %s', async (outcome) => {
+  const { ctx, create } = await setup()
+  await ctx.plugin(provider, {})
+  const runtime = [...ctx.registry.get(NodeRuntime)?.fibers ?? []][0]
+  if (runtime === undefined) throw new Error('missing private runtime fixture')
+  const unloading: PromiseWithResolvers<void> = Promise.withResolvers()
+  runtime.ctx.effect(() => () => { unloading.resolve() })
+  const waiting = vi.spyOn(runtime, 'await').mockImplementationOnce(async () => {
+    ctx.cuaPrograms.registerExtension(extension)
+    await unloading.promise
+    if (outcome === 'rejects') throw new Error('superseded runtime stopped')
+    return runtime
+  })
+  onTestFinished(() => { waiting.mockRestore() })
+  const { agent } = await create('cua-extension-race', 'standard')
+  expect(waiting).toHaveBeenCalled()
+  expect(ctx.tools.get('cua_run_code', agent)).toBeDefined()
+  expect(await cuaPrompts(ctx, agent)).toEqual([programPrompt])
+})
+
+function failFirstInitializerRemoval(ctx: Context) {
+  const failure = new Error('initializer cleanup failed')
+  const dispose = vi.fn<() => Promise<void>>().mockRejectedValueOnce(failure)
+  const registration = vi.spyOn(NodeRuntime.prototype, 'registerEnvironmentInitializer')
+    .mockImplementationOnce(function (this: NodeRuntime, source) {
+      registration.mockRestore()
+      dispose.mockImplementation(this.registerEnvironmentInitializer(source))
+      return dispose
+    })
+  const report = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
+  onTestFinished(() => { registration.mockRestore(); report.mockRestore() })
+  return { dispose, failure, report }
+}
+
+it.each(['extension change', 'provider unload'])('retries failed initializer removal on %s', async (action) => {
+  const { ctx, create } = await setup()
+  const { dispose, failure, report } = failFirstInitializerRemoval(ctx)
+  const mounted = await ctx.plugin(provider, {})
+  const { agent } = await create('cua-retry', 'standard')
+  const unregister = ctx.cuaPrograms.registerExtension(extension)
+  await vi.waitFor(() => { expect(report).toHaveBeenCalledWith(expect.stringContaining('CUA'), failure) })
+  await expect(ctx.cuaPrograms.release(agent)).rejects.toBe(failure)
+  await expect(create('cua-failed-reload', 'standard')).rejects.toBe(failure)
+  if (action === 'extension change') {
+    unregister()
+    await ctx.cuaPrograms.release(agent)
+    await expect.poll(() => ctx.tools.get('cua_run_code', agent)).toBeDefined()
+  } else {
+    await mounted.dispose()
+    expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
+  }
+  expect(dispose).toHaveBeenCalledTimes(2)
+})
+
+it('keeps a failed initializer removal visible across sandbox reload and replaces the runtime once', async () => {
+  const { ctx, create } = await setup()
+  const { dispose, failure } = failFirstInitializerRemoval(ctx)
+  await ctx.plugin(provider, {})
+  const { agent } = await create('cua-sandbox-retry', 'standard')
+  const [sandbox] = ctx.registry.get(Sandbox)?.fibers ?? []
+  if (!sandbox) throw new Error('missing sandbox fixture')
+  await sandbox.dispose()
+  await expect(ctx.cuaPrograms.release(agent)).rejects.toBe(failure)
+  await ctx.plugin(Sandbox)
+  await expect(create('cua-failed-sandbox', 'standard')).rejects.toBe(failure)
+  expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
+  const unregister = ctx.cuaPrograms.registerExtension(extension)
+  try {
+    await ctx.cuaPrograms.release(agent)
+    expect(dispose).toHaveBeenCalledTimes(2)
+    expect(ctx.registry.get(NodeRuntime)?.fibers.length).toBe(1)
+    const fresh = await create('cua-restored-sandbox', 'standard')
+    expect(ctx.tools.get('cua_run_code', fresh.agent)).toBeDefined()
+  } finally { unregister() }
+})

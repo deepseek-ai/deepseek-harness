@@ -19,6 +19,10 @@
   align-self: center;
 }
 
+span.icon {
+  display: inline-flex;
+}
+
 .label {
   overflow: hidden;
   text-overflow: ellipsis;

@@ -1,11 +1,12 @@
 /** Windows C# provider for the shared Computer Use application and window API. */
+import { existsSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { CuaConfig, installCua, type CuaStartupCapabilities } from '@deepseek-ai/dsh-cua'
 import { CuaConfigFields } from '@deepseek-ai/dsh-cua/config'
-import { resolveNativeExecutable, nativeHostArchitecture, type NativeArchitecture } from './native-build.ts'
+import { appCastExecutablePath, resolveNativeExecutable, nativeHostArchitecture, type NativeArchitecture } from './native-build.ts'
 import { WindowsNativeRuntime } from './native-runtime.ts'
 import { windowsGuidance } from './guidance.ts'
 import { InputGapConfig } from './input-gap.ts'
@@ -68,6 +69,7 @@ export const Config = Schema.object({
 
 /**
  * Resolve the Windows helper and install the shared authorized operation pipeline.
+ * On native Windows, expose the bundled capture helper when present, independently of the CUA helper override.
  * @param ctx - Owning provider context.
  * @param config - Validated helper override, operation bounds, and application grants.
  * @returns Completion after registration, or without a provider if the build skipped the helper.
@@ -75,8 +77,9 @@ export const Config = Schema.object({
 export async function apply(ctx: Context, config: Config): Promise<void> {
   const host = windowsHost()
   if (config.helperPath !== undefined && !isAbsolute(config.helperPath)) throw new Error('Windows CUA helperPath must be absolute')
+  const packageRoot = resolve(fileURLToPath(new URL('..', import.meta.url)))
   const locate = (architecture: NativeArchitecture) => resolveNativeExecutable({
-    packageRoot: resolve(fileURLToPath(new URL('..', import.meta.url))), architecture, logger: ctx.logger,
+    packageRoot, architecture, logger: ctx.logger,
   })
   let helperPath = config.helperPath
   if (host === 'wsl') {
@@ -101,6 +104,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     ctx.fiber.assertActive()
   }
   if (helperPath === undefined) return
+  if (host === 'windows' && (process.arch === 'x64' || process.arch === 'arm64')) {
+    const candidate = appCastExecutablePath(packageRoot, process.arch)
+    if (existsSync(candidate)) ctx.provide('cuaAppCastHelperPath', candidate)
+  }
   const runtime = new WindowsNativeRuntime(ctx, config.pollIntervalMs, host === 'wsl' ? 'stdio' : 'pipe')
   installCua(ctx, config, {
     helperPath,

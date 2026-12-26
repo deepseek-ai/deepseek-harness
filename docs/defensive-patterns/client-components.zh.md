@@ -422,12 +422,12 @@ const HUGE = '...several KB of text...'   // large text inline in the module
 <a id="keyed-selectors"></a>
 ## 选择器经 class 或属性匹配，不靠 `:not`、`:empty`、`:has`
 
-选择器最右侧的复合选择器通过 class、id、属性或标签名指明它所设置样式的元素；设计需要的状态由组件设置成对应的 class 或属性。Chromium 按该复合选择器的键把每条规则归类，只拿带有该键的元素来测试它。没有键的规则会对每个需要重算样式的元素都测试一遍，其中的 `:not()`、`:empty`、`:has()` 也会在每个元素上完整求值；写在祖先上的 `:has()` 则使祖先内部任何变化都重算其整棵子树。在长会话里，一条这样的规则就能把每段流式内容或每一帧滚动变成整文档的工作，而单看任何一处 diff 都发现不了。诸如"非空行之后的间距""行获得焦点时的标签"这类视觉需求都有结构化的写法：组件知道这个状态，就把它命名出来。
+选择器最右侧的复合选择器通过 class、id、属性或标签名指明它所设置样式的元素；设计需要的状态由组件设置成对应的 class 或属性。Chromium 按该复合选择器的键把每条规则归类，只拿带有该键的元素来测试它。没有键的规则会对每个需要重算样式的元素都测试一遍，其中的 `:not()`、`:empty`、`:has()` 也会在每个元素上完整求值；写在祖先上的 `:has()` 则使祖先内部任何变化都重算其整棵子树。两侧都没有键的兄弟规则（如 `.list > * + *`、`.copy p + p`）会影响到组件之外：Chromium 把这类规则合并成一个集合。如果父元素的子元素已经是某条兄弟规则的目标，在其中某个子元素之前插入或移除元素时，Chromium 会重算父元素子树内所有匹配该集合的元素。transcript 就是这样的父元素，因此为侧边栏列表声明的 2px 间距，会让每条新消息都重算 transcript。在长会话里，一条这样的规则就能把每段流式内容或每一帧滚动变成整文档的工作，而单看任何一处 diff 都发现不了。诸如"非空行之后的间距""行获得焦点时的标签"这类视觉需求都有结构化的写法：组件知道这个状态，就把它命名出来。
 
-- 判定方式：hygiene 检查组中的 [`verify-css-selectors`](../../scripts/verify-css-selectors.ts) 拒绝三类写法：最右侧复合选择器没有键、却通过 `:not()`、`:empty` 或 `:has()` 匹配（`:empty:not([class])`、`.row > :not(.nav)`）；整个选择器没有任何 class、id 或属性（`*`、`body *`、`:hover`）；`:has()` 不在最右侧复合选择器上（`.row:has(.x) .label`）。评审同样拒绝换一种写法绕过检查、表达同一条件的规则。
-- 不在范围内：带键的复合选择器可以使用 `:not()` 或 `:empty`（`.reasoning:empty`、`.row:not([hidden])`），因为键已限定候选元素；以 class 限定的通配和位置选择器（`.card *`、`.list > :first-child`、`.list > * + *`）以及写在被设置样式元素自身上的 `:has()`（`.row:has(> .icon)`）都允许使用。检查列出的基础样式表不受前两类限制。其余选择器写法由[组件规则](../web-styling.zh.md#component-rules)负责。
+- 判定方式：hygiene 检查组中的 [`verify-css-selectors`](../../scripts/verify-css-selectors.ts) 拒绝四类写法：最右侧复合选择器没有键、却通过 `:not()`、`:empty` 或 `:has()` 匹配（`:empty:not([class])`、`.row > :not(.nav)`）；整个选择器没有任何 class、id 或属性（`*`、`body *`、`:hover`）；`:has()` 不在最右侧复合选择器上（`.row:has(.x) .label`）；兄弟组合符前面的元素和最右侧复合选择器都没有 class、id 或属性（`.list > * + *`、`.copy p + p`、`li:not(.last) + li`）。评审同样拒绝换一种写法绕过检查、表达同一条件的规则。
+- 不在范围内：带键的复合选择器可以使用 `:not()` 或 `:empty`（`.reasoning:empty`、`.row:not([hidden])`），因为键已限定候选元素；以 class 限定的通配和位置选择器（`.card *`、`.list > :first-child`）、有一侧带键的兄弟规则（`.row + *`、`input:checked + .mark`）以及写在被设置样式元素自身上的 `:has()`（`.row:has(> .icon)`）都允许使用。检查列出的基础样式表不受其中前两类限制。其余选择器写法由[组件规则](../web-styling.zh.md#component-rules)负责。
 - 例外：无法加键的规则在紧邻其上一行写 `/* css-selector-gate: <理由> */` 说明原因，并由评审认可该理由。现有选择器记录在[检查的基线](../../scripts/css-selectors.baseline.json)中；常规检查容忍已失效的基线条目，按需运行 `pnpm run verify-css-selectors --prune` 将其移除，基线只减不增。
-- 修法：写 `:not`、`:empty` 或 `:has` 之前，先问设计指的是哪个元素、哪种状态，再把两者都命名出来。给规则所设置样式的元素加 class 或 `data-*` 属性；"有状态""已展开""为空"之类的状态在组件中算出，渲染成 class、`aria-*` 或 `data-*` 属性；"位于可见行之后"用带键复合选择器之间的兄弟组合符表达；父元素需要改变子元素样式时，在父元素上设置 CSS 自定义属性，由子元素带键的规则读取。
+- 修法：写 `:not`、`:empty` 或 `:has` 之前，先问设计指的是哪个元素、哪种状态，再把两者都命名出来。给规则所设置样式的元素加 class 或 `data-*` 属性；"有状态""已展开""为空"之类的状态在组件中算出，渲染成 class、`aria-*` 或 `data-*` 属性；"位于可见行之后"用带键复合选择器之间的兄弟组合符表达；所有子元素之间的间距用子元素规则加 `:first-child` 表达（`.copy p:not(:first-child)`，或 `.list > *` 之后跟 `.list > :where(:first-child)`）；父元素需要改变子元素样式时，在父元素上设置 CSS 自定义属性，由子元素带键的规则读取。
 
 组件命名状态，每条规则最右侧的复合选择器都带键：
 

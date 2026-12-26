@@ -43,7 +43,6 @@
     }
   },
   "dependencies": {
-    "@deepseek-ai/dsh-session-query-sqlite": "workspace:*",
     "@deepseek-ai/dsh-tool-session-query": "workspace:*"
   },
   "peerDependencies": {

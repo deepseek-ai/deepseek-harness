@@ -28,7 +28,7 @@ vi.mock('../scripts/native-package-builds.mjs', () => ({
 }))
 
 const buildHelper = (arch: string) => `--dir packages/computer-use/cua-windows run build:native:${arch}`
-const buildCaptureHelper = (arch: string) => `--dir packages/computer-use/app-cast run build:native --arch ${arch}`
+const buildCaptureHelper = (arch: string) => `--dir packages/computer-use/app-cast run build:native --arch ${arch} --output-directory ../cua-windows/native/bin/win-${arch}`
 
 // Keep the real orchestration and manifest reads; this suite owns no release directories or subprocesses.
 vi.mock('node:fs', async importOriginal => ({

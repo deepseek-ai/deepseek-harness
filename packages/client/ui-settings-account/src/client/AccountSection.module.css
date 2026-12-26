@@ -209,7 +209,7 @@
   font-weight: 510;
 }
 
-.amount > span + span::before {
+.amount > span:not(:first-child)::before {
   content: ' + ';
   white-space: pre;
 }

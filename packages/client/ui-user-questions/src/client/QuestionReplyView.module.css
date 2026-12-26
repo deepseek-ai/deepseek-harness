@@ -20,7 +20,7 @@
   margin: 0;
 }
 
-.details > div + div {
+.details > div:not(:first-child) {
   margin-top: 12px;
 }
 

@@ -31,7 +31,7 @@ import type {
 import type { ChatSnapshot } from './contract/snapshot.ts'
 import { EMPTY_CHAT_SNAPSHOT } from './contract/snapshot.ts'
 import { ApprovalCommand } from './chat/ApprovalCommand.tsx'
-import { sessionFilePath } from './file-path.ts'
+import { sessionExecutionHost, sessionFilePath } from './file-path.ts'
 import { ChatView } from './chat/ChatView.tsx'
 import { ChatFlow } from './chat/ChatFlow.tsx'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
@@ -280,8 +280,9 @@ export function apply(ctx: Context): void {
           // keeps the tab stable after directory changes. Pass line numbers separately so navigation
           // reuses the tab.
           openFile: async (path, options) => {
-            const directory = session.workingDirectory()
-            const url = fileAddressFor(sessionId, directory, path)
+            const host = sessionExecutionHost(ctx, sessionId)
+            const directory = host?.cwd ?? session.workingDirectory()
+            const url = fileAddressFor(sessionId, directory, path, host?.id)
             if (options?.line === undefined) ctx.sidebarRight.openResource(url)
             else ctx.sidebarRight.openResource(url, { params: { line: options.line } })
             await Promise.resolve()

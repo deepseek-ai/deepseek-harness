@@ -22,6 +22,9 @@
     },
     {
       "path": "../ui-slots"
+    },
+    {
+      "path": "../../util/text-secrets"
     }
   ]
 }

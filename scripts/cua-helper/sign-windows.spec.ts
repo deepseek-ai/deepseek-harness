@@ -40,7 +40,10 @@ vi.mock('../../apps/desktop/scripts/windows-runtime-signature.mjs', () => ({
   signWindowsCode: fixture.signCode, inspectWindowsRuntimeSignature: fixture.inspect,
 }))
 
-it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'wrong certificate', 'no timestamp', 'no certificate'])(
+it.each([
+  'valid', 'preflight', 'signing', 'signing and journal', 'untrusted',
+  'wrong certificate', 'wrong app-cast certificate', 'no timestamp', 'no certificate',
+])(
   'finishes the Windows helper signing run according to the signing outcome (%s)', async (outcome) => {
     vi.resetModules()
     vi.clearAllMocks()
@@ -65,10 +68,14 @@ it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'w
       if (signingFailed) throw new Error('signing failed fixture-pin fixture-container')
     })
     if (outcome === 'signing and journal') fixture.finish.mockImplementationOnce(() => { throw new Error('result.json write failed') })
-    fixture.inspect.mockResolvedValue({
-      status: outcome === 'untrusted' ? 'NotTrusted' : 'Valid',
-      thumbprint: outcome === 'wrong certificate' ? '0'.repeat(40) : thumbprint.toLowerCase(),
-      timestamped: outcome !== 'no timestamp',
+    fixture.inspect.mockImplementation(async (path: string) => {
+      const mismatch = outcome === 'wrong certificate'
+        || (outcome === 'wrong app-cast certificate' && path === join(directory, 'dsh-app-cast-helper.exe'))
+      return {
+        status: outcome === 'untrusted' ? 'NotTrusted' : 'Valid',
+        thumbprint: mismatch ? '0'.repeat(40) : thumbprint.toLowerCase(),
+        timestamped: outcome !== 'no timestamp',
+      }
     })
     const signing = import('./sign-windows.ts')
     if (outcome === 'no certificate') {
@@ -105,9 +112,15 @@ it.each(['valid', 'preflight', 'signing', 'signing and journal', 'untrusted', 'w
       expect(stderr.mock.calls.flat().join('')).toContain('signing failed [REDACTED] [REDACTED]')
     }
     if (outcome === 'valid') {
-      expect(fixture.inspect).toHaveBeenCalledExactlyOnceWith(join(directory, 'dsh-cua-windows.exe'))
+      expect(fixture.inspect.mock.calls).toEqual([
+        [join(directory, 'dsh-cua-windows.exe')],
+        [join(directory, 'dsh-app-cast-helper.exe')],
+      ])
       expect(fixture.signCode).toHaveBeenCalledBefore(fixture.inspect)
-      expect(fixture.record).toHaveBeenCalledOnce()
+      expect(fixture.record).toHaveBeenCalledTimes(2)
+    } else if (outcome === 'wrong app-cast certificate') {
+      expect(fixture.record).toHaveBeenCalledExactlyOnceWith('fixture-run', expect.objectContaining({ executable: 'dsh-cua-windows.exe' }))
+      expect(stderr.mock.calls.flat().join('')).toContain('dsh-app-cast-helper.exe requires the release certificate')
     } else expect(fixture.record).not.toHaveBeenCalled()
   },
 )

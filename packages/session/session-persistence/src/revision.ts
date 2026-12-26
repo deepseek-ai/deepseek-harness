@@ -4,7 +4,9 @@ import type { Branded } from '@deepseek-ai/dsh-brand'
 
 /**
  * Backend-owned token that identifies both one storage source and one revision
- * of a persisted session log.
+ * of a persisted session log. Revisions compare across service instances of the
+ * store one {@link SessionPersistenceId} names, and only within one service
+ * instance for a backend without that identity.
  */
 export type SessionPersistenceRevision = Branded<'SessionPersistenceRevision'>
 

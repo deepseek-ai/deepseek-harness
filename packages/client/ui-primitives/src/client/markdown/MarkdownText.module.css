@@ -78,6 +78,9 @@
   border-bottom: 2px solid rgb(255 255 255 / 0);
   margin-left: -3px;
   margin-right: -3px;
+  -webkit-user-drag: none;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .markdown a:focus {
@@ -332,6 +335,8 @@
   color: var(--dsw-alias-link);
   text-decoration: none;
   cursor: pointer;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .fileLink {
@@ -341,6 +346,9 @@
 
 .fileMention:focus {
   outline: none;
+}
+
+.fileMention:focus:not([data-ref-chip="browser-tab"]) {
   text-decoration: underline dotted var(--dsw-alias-link);
   text-underline-offset: 3px;
 }

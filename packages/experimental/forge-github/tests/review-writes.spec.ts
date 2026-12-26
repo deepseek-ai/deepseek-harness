@@ -7,7 +7,7 @@ import {
   ADD_REVIEW_MUTATION, ADD_THREAD_MUTATION, DELETE_COMMENT_MUTATION, DELETE_REVIEW_MUTATION, EDIT_COMMENT_MUTATION, REPLY_MUTATION,
   RESOLVE_MUTATION, SUBMIT_REVIEW_MUTATION, UNRESOLVE_MUTATION, WRITE_CHECK_QUERY, WRITE_TARGET_CHECK_QUERY,
 } from '../src/review-writes.ts'
-import { demo, pull } from './fixtures.ts'
+import { demo, invalidArgument, pull } from './fixtures.ts'
 
 const head = 'c'.repeat(40)
 const pushed = 'd'.repeat(40)
@@ -70,7 +70,7 @@ describe('GitHub review writes', () => {
   it('checks the head with the pull request as variables and replies at once without a pending review', async () => {
     const gh = fakeGh(checked(), payload('addPullRequestReviewThreadReply', { comment: { id: 'reply-1' } }))
 
-    await expect(provider(gh.run).writeReview(pull(7), { kind: 'reply', headSha: head, thread, body: 'Fixed in `$(x)`', pending: false }, signal))
+    await expect(provider(gh.run).review.write(pull(7), { kind: 'reply', headSha: head, thread, body: 'Fixed in `$(x)`', pending: false }, signal))
       .resolves.toEqual({ ok: true })
     expect(gh.calls).toEqual([
       { args: GRAPHQL_ARGS, input: {
@@ -83,7 +83,7 @@ describe('GitHub review writes', () => {
   it('refuses a reply at once without a mutation while the viewer has a pending review, which GitHub would add it to', async () => {
     const gh = fakeGh(checked('review-9'))
 
-    await expect(provider(gh.run).writeReview(pull(7), { kind: 'reply', headSha: head, thread, body: 'Now', pending: false }, signal))
+    await expect(provider(gh.run).review.write(pull(7), { kind: 'reply', headSha: head, thread, body: 'Now', pending: false }, signal))
       .resolves.toEqual({ ok: false, code: 'failed',
         message: 'GitHub adds a reply to the pending review while one exists; submit or discard it first' })
     expect(gh.calls).toHaveLength(1)
@@ -92,7 +92,7 @@ describe('GitHub review writes', () => {
   it('replies inside the existing pending review', async () => {
     const gh = fakeGh(checked('review-9'), payload('addPullRequestReviewThreadReply'))
 
-    await provider(gh.run).writeReview(pull(7), { kind: 'reply', headSha: head, thread, body: 'Later', pending: true }, signal)
+    await provider(gh.run).review.write(pull(7), { kind: 'reply', headSha: head, thread, body: 'Later', pending: true }, signal)
 
     expect(gh.calls[1]?.input).toEqual({ query: REPLY_MUTATION, variables: { thread, body: 'Later', review: 'review-9' } })
   })
@@ -101,7 +101,7 @@ describe('GitHub review writes', () => {
     const gh = fakeGh(checked('review-of-other', head, false),
       payload('addPullRequestReview', { pullRequestReview: { id: 'review-new' } }), payload('addPullRequestReviewThreadReply'))
 
-    await expect(provider(gh.run).writeReview(pull(7), { kind: 'reply', headSha: head, thread, body: 'Later', pending: true }, signal))
+    await expect(provider(gh.run).review.write(pull(7), { kind: 'reply', headSha: head, thread, body: 'Later', pending: true }, signal))
       .resolves.toEqual({ ok: true })
     expect(gh.calls.slice(1).map(call => call.input)).toEqual([
       { query: ADD_REVIEW_MUTATION, variables: { pull: 'pull-7', commit: head, threads: null } },
@@ -112,12 +112,12 @@ describe('GitHub review writes', () => {
   it('returns the failure of starting a pending review and an unexpected start without replying', async () => {
     const write: ForgeReviewWrite = { kind: 'reply', headSha: head, thread, body: 'Later', pending: true }
     const refused = fakeGh(checked(), output({ data: { addPullRequestReview: null }, errors: [{ type: 'UNPROCESSABLE', message: 'Pull request is locked' }] }, 1))
-    await expect(provider(refused.run).writeReview(pull(7), write, signal))
+    await expect(provider(refused.run).review.write(pull(7), write, signal))
       .resolves.toEqual({ ok: false, code: 'failed', message: 'Pull request is locked' })
     expect(refused.calls).toHaveLength(2)
 
     const odd = fakeGh(checked(), payload('addPullRequestReview', { pullRequestReview: null }))
-    await expect(provider(odd.run).writeReview(pull(7), write, signal))
+    await expect(provider(odd.run).review.write(pull(7), write, signal))
       .resolves.toEqual({ ok: false, code: 'unknown', message: 'unexpected GitHub response to starting a pending review' })
     expect(odd.calls).toHaveLength(2)
   })
@@ -128,24 +128,24 @@ describe('GitHub review writes', () => {
   ] as const)('marks a thread resolved %s through its mutation', async (resolved, query, field) => {
     const gh = fakeGh(checked(), payload(field, { thread: { id: thread } }))
 
-    await expect(provider(gh.run).writeReview(pull(7), { kind: 'resolve', headSha: head, thread, resolved }, signal)).resolves.toEqual({ ok: true })
+    await expect(provider(gh.run).review.write(pull(7), { kind: 'resolve', headSha: head, thread, resolved }, signal)).resolves.toEqual({ ok: true })
     expect(gh.calls[1]?.input).toEqual({ query, variables: { thread } })
   })
 
   it('edits and deletes a comment', async () => {
     const edit = fakeGh(checked(), payload('updatePullRequestReviewComment'))
-    await provider(edit.run).writeReview(pull(7), { kind: 'edit-comment', headSha: head, comment, body: 'Reworded' }, signal)
+    await provider(edit.run).review.write(pull(7), { kind: 'edit-comment', headSha: head, comment, body: 'Reworded' }, signal)
     expect(edit.calls[1]?.input).toEqual({ query: EDIT_COMMENT_MUTATION, variables: { comment, body: 'Reworded' } })
 
     const remove = fakeGh(checked(), payload('deletePullRequestReviewComment', { clientMutationId: null }))
-    await expect(provider(remove.run).writeReview(pull(7), { kind: 'delete-comment', headSha: head, comment }, signal)).resolves.toEqual({ ok: true })
+    await expect(provider(remove.run).review.write(pull(7), { kind: 'delete-comment', headSha: head, comment }, signal)).resolves.toEqual({ ok: true })
     expect(remove.calls[1]?.input).toEqual({ query: DELETE_COMMENT_MUTATION, variables: { comment } })
   })
 
   it('starts a pending review at the head holding a new comment when the viewer has none', async () => {
     const gh = fakeGh(checked(), payload('addPullRequestReview', { pullRequestReview: { id: 'review-new' } }))
 
-    await provider(gh.run).writeReview(pull(7), { kind: 'add-pending', headSha: head,
+    await provider(gh.run).review.write(pull(7), { kind: 'add-pending', headSha: head,
       comment: { path: 'src/a.ts', side: 'L', startLine: 3, endLine: 5, body: 'Range' } }, signal)
 
     expect(gh.calls[1]?.input).toEqual({ query: ADD_REVIEW_MUTATION, variables: { pull: 'pull-7', commit: head, threads: [
@@ -156,7 +156,7 @@ describe('GitHub review writes', () => {
   it('adds a new single-line comment to the existing pending review', async () => {
     const gh = fakeGh(checked('review-9'), payload('addPullRequestReviewThread', { thread: { id: 'thread-new' } }))
 
-    await provider(gh.run).writeReview(pull(7), { kind: 'add-pending', headSha: head,
+    await provider(gh.run).review.write(pull(7), { kind: 'add-pending', headSha: head,
       comment: { path: 'src/a.ts', side: 'R', startLine: 8, endLine: 8, body: 'Line' } }, signal)
 
     expect(gh.calls[1]?.input).toEqual({ query: ADD_THREAD_MUTATION, variables: {
@@ -169,7 +169,7 @@ describe('GitHub review writes', () => {
   ] as const)('submits the pending review as a %s review', async (event, graphqlEvent) => {
     const gh = fakeGh(checked(review), payload('submitPullRequestReview', { pullRequestReview: { id: review } }))
 
-    await expect(provider(gh.run).writeReview(pull(7), { kind: 'submit-pending', headSha: head, review, event, body: 'Summary' }, signal))
+    await expect(provider(gh.run).review.write(pull(7), { kind: 'submit-pending', headSha: head, review, event, body: 'Summary' }, signal))
       .resolves.toEqual({ ok: true })
     expect(gh.calls[1]?.input).toEqual({ query: SUBMIT_REVIEW_MUTATION, variables: { review, event: graphqlEvent, body: 'Summary' } })
   })
@@ -177,7 +177,7 @@ describe('GitHub review writes', () => {
   it('discards the pending review', async () => {
     const gh = fakeGh(checked(review), payload('deletePullRequestReview', { pullRequestReview: { id: review } }))
 
-    await expect(provider(gh.run).writeReview(pull(7), { kind: 'discard-pending', headSha: head, review }, signal)).resolves.toEqual({ ok: true })
+    await expect(provider(gh.run).review.write(pull(7), { kind: 'discard-pending', headSha: head, review }, signal)).resolves.toEqual({ ok: true })
     expect(gh.calls[1]?.input).toEqual({ query: DELETE_REVIEW_MUTATION, variables: { review } })
   })
 
@@ -187,7 +187,7 @@ describe('GitHub review writes', () => {
   ] as const)('refuses to %s a pending review that is no longer the viewer\'s without a mutation', async (_label, write) => {
     for (const pending of [null, 'review-other']) {
       const gh = fakeGh(checked(pending))
-      await expect(provider(gh.run).writeReview(pull(7), write, signal))
+      await expect(provider(gh.run).review.write(pull(7), write, signal))
         .resolves.toEqual({ ok: false, code: 'failed', message: 'the pending review review-1 is no longer the signed-in user\'s pending review' })
       expect(gh.calls).toHaveLength(1)
     }
@@ -196,18 +196,18 @@ describe('GitHub review writes', () => {
   it('refuses a moved head without a mutation and accepts a head in another case', async () => {
     const write: ForgeReviewWrite = { kind: 'resolve', headSha: head, thread, resolved: true }
     const moved = fakeGh(checked(null, pushed))
-    await expect(provider(moved.run).writeReview(pull(7), write, signal))
+    await expect(provider(moved.run).review.write(pull(7), write, signal))
       .resolves.toEqual({ ok: false, code: 'stale', message: `the pull request head moved from ${head} to ${pushed}` })
     expect(moved.calls).toHaveLength(1)
 
     const upper = fakeGh(checked(null, head.toUpperCase()), payload('resolveReviewThread'))
-    await expect(provider(upper.run).writeReview(pull(7), write, signal)).resolves.toEqual({ ok: true })
+    await expect(provider(upper.run).review.write(pull(7), write, signal)).resolves.toEqual({ ok: true })
   })
 
   it('checks without a target for a write to the pending review', async () => {
     const gh = fakeGh(checked(review), payload('deletePullRequestReview', { pullRequestReview: { id: review } }))
 
-    await provider(gh.run).writeReview(pull(7), { kind: 'discard-pending', headSha: head, review }, signal)
+    await provider(gh.run).review.write(pull(7), { kind: 'discard-pending', headSha: head, review }, signal)
 
     expect(gh.calls[0]).toEqual({
       args: GRAPHQL_ARGS, input: { query: WRITE_CHECK_QUERY, variables: { owner: demo.owner, name: demo.name, number: 7 } },
@@ -227,7 +227,7 @@ describe('GitHub review writes', () => {
     ]
     for (const [write, named] of writes) {
       const gh = fakeGh(checked(null, head, true, target))
-      await expect(provider(gh.run).writeReview(pull(7), write, signal))
+      await expect(provider(gh.run).review.write(pull(7), write, signal))
         .resolves.toEqual({ ok: false, code: 'failed', message: `${named} is not a review thread or comment of pull request 7` })
       expect(gh.calls).toHaveLength(1)
     }
@@ -236,11 +236,11 @@ describe('GitHub review writes', () => {
   it('reports a failed or unexpected check as failed without a mutation', async () => {
     const write: ForgeReviewWrite = { kind: 'resolve', headSha: head, thread, resolved: true }
     const down = fakeGh(output('', 1, 'gh: Server Error (HTTP 502)'))
-    await expect(provider(down.run).writeReview(pull(7), write, signal))
+    await expect(provider(down.run).review.write(pull(7), write, signal))
       .resolves.toEqual({ ok: false, code: 'failed', message: 'gh: Server Error (HTTP 502)' })
 
     const odd = fakeGh(output({ data: { repository: { pullRequest: null } } }))
-    await expect(provider(odd.run).writeReview(pull(7), write, signal))
+    await expect(provider(odd.run).review.write(pull(7), write, signal))
       .resolves.toEqual({ ok: false, code: 'failed', message: 'unexpected GitHub response to the pull request check' })
     expect([down.calls, odd.calls].map(calls => calls.length)).toEqual([1, 1])
   })
@@ -264,14 +264,14 @@ describe('GitHub review writes', () => {
   ] as const)('reports a mutation ending in %s as %s', async (_label, answer, code, message) => {
     const gh = fakeGh(checked(), answer)
 
-    await expect(provider(gh.run).writeReview(pull(7), { kind: 'resolve', headSha: head, thread, resolved: true }, signal))
+    await expect(provider(gh.run).review.write(pull(7), { kind: 'resolve', headSha: head, thread, resolved: true }, signal))
       .resolves.toEqual({ ok: false, code, message })
   })
 
   it('treats a payload beside errors about its fields as applied', async () => {
     const gh = fakeGh(checked(), output({ data: { resolveReviewThread: { thread: null } }, errors: [{ message: 'thread is not visible' }] }))
 
-    await expect(provider(gh.run).writeReview(pull(7), { kind: 'resolve', headSha: head, thread, resolved: true }, signal))
+    await expect(provider(gh.run).review.write(pull(7), { kind: 'resolve', headSha: head, thread, resolved: true }, signal))
       .resolves.toEqual({ ok: true })
   })
 
@@ -280,16 +280,16 @@ describe('GitHub review writes', () => {
     const reason = new Error('closed')
     const run: GhRunner = async () => { controller.abort(reason); return checked() }
 
-    await expect(provider(run).writeReview(pull(7), { kind: 'resolve', headSha: head, thread, resolved: true }, controller.signal)).rejects.toBe(reason)
+    await expect(provider(run).review.write(pull(7), { kind: 'resolve', headSha: head, thread, resolved: true }, controller.signal)).rejects.toBe(reason)
   })
 
   it('refuses an unconfigured host without starting gh and a head that is not a commit object name', async () => {
     const gh = fakeGh(checked())
     const write: ForgeReviewWrite = { kind: 'resolve', headSha: head, thread, resolved: true }
 
-    await expect(provider(gh.run).writeReview(pull(7, { ...demo, host: 'ghe.other.example' }), write, signal))
+    await expect(provider(gh.run).review.write(pull(7, { ...demo, host: 'ghe.other.example' }), write, signal))
       .resolves.toEqual({ ok: false, code: 'failed', message: 'forge-github: host "ghe.other.example" is not configured' })
-    await expect(provider(gh.run).writeReview(pull(7), { ...write, headSha: 'main' }, signal)).rejects.toThrow('forge-github: invalid head commit "main"')
+    await expect(provider(gh.run).review.write(pull(7), { ...write, headSha: 'main' }, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid head commit "main"')))
     expect(gh.calls).toEqual([])
   })
 })

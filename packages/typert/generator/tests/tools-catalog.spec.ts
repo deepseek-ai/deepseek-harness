@@ -6,8 +6,8 @@ import { Context } from '@deepseek-ai/cordis'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import type { TypertContribution } from '@deepseek-ai/dsh-typert-registry/types'
 import { EVENT_API, SERVICE_API, TYPE_API } from '@deepseek-ai/dsh-cordis-host-runner/src/api-catalog.ts'
-import { WorkspaceAnalyzer } from '../src/analyzer.ts'
-import { FaceModelEmitter } from '../src/emitter.ts'
+import { WorkspaceAnalyzer } from '../src/compiler/analyzer.ts'
+import { FaceModelEmitter } from '../src/emit/emitter.ts'
 
 const workspaceRoot = resolve(import.meta.dirname, '../../../..')
 const temporaryRoots: string[] = []

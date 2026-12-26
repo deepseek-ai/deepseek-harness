@@ -22,7 +22,7 @@ import type {} from '@deepseek-ai/dsh-session-title-llm'
 import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-tools'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { textResponse, toolCallResponse } from '../../../packages/core/agent-loop/tests/mock-adapter.ts'
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
@@ -246,6 +246,12 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     await turn(foreign.agent, 'Keep OPTIONAL_SEARCH_MARKER in the other workspace.', [textResponse('Other marker recorded.')])
     await select(bundles.search, true)
     expect(await names(live.agent)).toContain('session_search')
+    // A search answers after `queryWaitMs` with what the index already holds; wait until it holds every stored Session.
+    const index = ctx.get('sessionSearch')
+    if (index === undefined) throw new Error('the base bundle mounts no session search index')
+    await vi.waitFor(async () => {
+      expect((await index.search({ query: 'OPTIONAL_SEARCH_MARKER' })).complete).toBe(true)
+    }, { timeout: 30_000, interval: 100 })
     const searcher = await agent()
     await turn(searcher.agent, 'Find the previous marker in session history.', [
       toolCallResponse('search-history', 'session_search', { query: 'OPTIONAL_SEARCH_MARKER' }), textResponse('SEARCH_DONE'),

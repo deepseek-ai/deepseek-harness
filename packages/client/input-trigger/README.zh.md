@@ -27,6 +27,8 @@ kind: "package-reference"
 
 注入 `inputTriggers`，通过 `ctx.effect(() => ctx.inputTriggers.registerSource(source))` 注册[输入来源](src/types.ts)。触发字符和来源名称的组合必须唯一。注销来源会从已打开的菜单中移除它的候选项。
 
+需要实时更新时，来源可以在查询候选项时调用 `request.refreshAfter(delayMs)`。本次请求完成后，控制器按指定延迟再次查询该来源。注销来源时，只取消该来源的查询和定时刷新。修改查询或关闭菜单时，所有来源的查询和定时刷新都会取消，包括因所有分组都没有候选项而自动关闭菜单的情况。候选项使用稳定的 `value`，排序变化时就能保持同一项高亮。高亮项位置不变时，刷新列表会保留用户的滚动位置。
+
 -----
 
 <a id="understand-the-implementation"></a>

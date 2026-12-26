@@ -80,8 +80,13 @@ function strip(value: string): string {
   return value.normalize('NFKD').replace(DIACRITIC, '').normalize('NFKC').replace(STROKED_CHAR, char => STROKED[char] as string)
 }
 
-/** Case-, width-, and diacritic-insensitive form used for substring tests. */
-function fold(value: string): string {
+/**
+ * The case-, width-, and diacritic-insensitive form every key and query term is compared in, so a caller that
+ * classifies the index's matches, such as by whole words, sees the same characters the index matched.
+ * @param value - key or query text.
+ * @returns the folded text; NFKC can change its length.
+ */
+export function foldText(value: string): string {
   return strip(value).toLowerCase()
 }
 
@@ -132,7 +137,7 @@ function prepareKeys(keys: SearchKeys, reuse: Preparations | undefined, into: Pr
   })
   const substring = (keys.substring ?? []).flatMap((value) => {
     if (value === undefined || value === '') return []
-    const folded = into.substring.get(value) ?? reuse?.substring.get(value) ?? fold(value)
+    const folded = into.substring.get(value) ?? reuse?.substring.get(value) ?? foldText(value)
     into.substring.set(value, folded)
     return [folded]
   })
@@ -266,7 +271,7 @@ export class TextSearchIndex<T> {
   search(query: string): readonly T[] {
     // A term made only of combining marks folds to nothing and constrains nothing.
     const terms = query.trim().split(/\s+/u)
-      .map((term): Term => ({ stripped: strip(term), folded: fold(term) }))
+      .map((term): Term => ({ stripped: strip(term), folded: foldText(term) }))
       .filter(term => term.folded !== '')
     if (terms.length === 0) return this.#items
     const ranked: { readonly index: number; readonly score: number }[] = []

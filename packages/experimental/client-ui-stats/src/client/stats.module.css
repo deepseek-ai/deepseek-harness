@@ -2,18 +2,23 @@
 
 /* Full-height host: the table owns the viewport scroll and the composer
    overlays its bottom edge, so the content reserves the published height.
-   Isolation keeps the sticky header's z-index inside this view, so the
-   conversation tab row stacked above the view still paints its active bar
-   over the view's top edge. */
+   The host is an ordinary flex item of the Conversation's View area; its
+   negative end margin is that height, so it reaches under the composer and
+   leaves the scrollport nothing to scroll. The start margin keeps clear of the
+   active tab bar, which hangs up to 1px below the header. The rank puts the
+   view above the width handles (0), which would take its clicks, and holds the
+   sticky header's z-index inside. */
 .root {
   isolation: isolate;
+  z-index: 1;
   /* The card layout below is selected by the width this view actually gets. */
   container: stats / inline-size;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  height: 100%;
+  flex: 1 1 0;
   min-height: 0;
+  margin-block: 1px calc(-1 * var(--dsh-composer-height, 152px));
   padding-bottom: calc(var(--dsh-composer-height, 152px) + 8px);
   overflow: hidden;
   color: var(--dsw-alias-label-primary);

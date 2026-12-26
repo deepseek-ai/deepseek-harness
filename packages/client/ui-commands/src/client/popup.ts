@@ -7,7 +7,7 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { TokenSpan } from '@deepseek-ai/dsh-client-input-trigger/client'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
-import type { PopupSearchLabels, PopupSelectSpec, SelectOption } from './contract.ts'
+import type { PopupSearchLabels, PopupSelectSpec, SelectOption } from '@deepseek-ai/dsh-client-commands/client'
 import { groupOptions } from './option-groups.ts'
 
 /**

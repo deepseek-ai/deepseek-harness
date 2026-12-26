@@ -57,6 +57,7 @@ interface MockedTabActions {
 
 /** What the tab and its pane look like to the components; a spec may change it and rerender. */
 export interface Placement {
+  host?: { id: string; cwd: string }
   contentId: string
   isFloating?: boolean
   /** The tab drawing; a spec changes it, with `signal`, to replace the tab in the same pane. */
@@ -168,7 +169,7 @@ function harness(placement: Placement, controller: AbortController, book: Worksp
     useSession: <S,>(select: (s: SessionSnapshot) => S) => select({
       ...sessionSnapshot(SESSION), ...(placement.cwd === null ? {} : { cwd: placement.cwd }),
     }),
-    useProjection: () => undefined,
+    useProjection: (key: string) => key === 'workingDirectoryHost' ? placement.host : undefined,
     useStore: hookOf(instance),
     actions: instance.actions,
     ...members,

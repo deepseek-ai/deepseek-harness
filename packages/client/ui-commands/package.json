@@ -34,6 +34,7 @@
         "@deepseek-ai/dsh-client-input-trigger",
         "@deepseek-ai/dsh-client-ui-conversation"
       ],
+      "external": ["@deepseek-ai/dsh-client-commands/client"],
       "platform": "web"
     }
   },
@@ -48,6 +49,7 @@
   "devDependencies": {
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-api-remotes": "workspace:*",
+    "@deepseek-ai/dsh-client-commands": "workspace:*",
     "@deepseek-ai/dsh-client-connection": "workspace:*",
     "@deepseek-ai/dsh-client-locale": "workspace:*",
     "@deepseek-ai/dsh-client-test-runtime": "workspace:*",

@@ -211,6 +211,25 @@ describe.each([
       expect(chunks).toEqual(['héllo\r\n'])
     })
 
+    it('decodes split UTF-8 lazily beyond the message limit and refuses binary and unfinished text', async () => {
+      const runs: { op: string; sandbox: SandboxExecutionPolicy | undefined }[] = []
+      const host = inProcess({ runs })
+      const remote = new ExecHostFiles(host.execHosts).files(host.handle)
+      const target = await remote.resolve(file('long'))
+      const prefix = 'a'.repeat(maxMessageBytes - 4097)
+      await writeFile(file('long'), prefix + '𐐷tail')
+      const chunks = (await remote.streamText(target))[Symbol.asyncIterator]()
+      expect(await chunks.next()).toEqual({ value: prefix, done: false })
+      expect(runs.map(run => run.op)).toEqual(['resolve', 'byteRange'])
+      expect(await chunks.next()).toEqual({ value: '𐐷tail', done: false })
+      expect((await chunks.next()).done).toBe(true)
+      expect(runs.map(run => run.op)).toEqual(['resolve', 'byteRange', 'byteRange'])
+      for (const bytes of [Buffer.from([0]), Buffer.from([0xe2, 0x82])]) {
+        await writeFile(file('long'), bytes)
+        await expect((await remote.streamText(target))[Symbol.asyncIterator]().next()).rejects.toEqual(rejectsWith('FS_NOT_TEXT'))
+      }
+    })
+
     it('reads regular files in one compound operation across absent, non-file, stream, and size-limit cases', async () => {
       await mkdir(file('sub'))
       await writeFile(file('sub/a.txt'), 'hello')
@@ -263,6 +282,16 @@ describe.each([
       await expect(files.readBytes(await at('big'), undefined, 10 * maxMessageBytes)).rejects.toEqual(rejectsWith('FS_TOO_LARGE'))
       await expect(files.readBytes(await at('.'), undefined, 4)).rejects.toEqual(rejectsWith('FS_NOT_REGULAR_FILE'))
       await expect(files.readBytes(await at('missing'), undefined, 4)).rejects.toEqual(rejectsWith('FS_NOT_FOUND'))
+    })
+
+    it('reads bounded byte ranges', async () => {
+      await writeFile(file('ramp'), Buffer.from([0, 1, 2, 3, 4, 5]))
+      await writeFile(file('big'), Buffer.alloc(maxMessageBytes))
+      expect(await files.readByteRange(await at('ramp'), { offset: 2, length: 3 })).toEqual(new Uint8Array([2, 3, 4]))
+      expect(await files.readByteRange(await at('big'), { offset: 0, length: 4 })).toEqual(new Uint8Array([0, 0, 0, 0]))
+      await expect(files.readByteRange(await at('big'), { offset: 0, length: maxMessageBytes })).rejects.toEqual(rejectsWith('FS_TOO_LARGE'))
+      await expect(files.readByteRange(await at('.'), { offset: 0, length: 2 })).rejects.toEqual(rejectsWith('FS_NOT_REGULAR_FILE'))
+      await expect(files.readByteRange(await at('missing'), { offset: 0, length: 2 })).rejects.toEqual(rejectsWith('FS_NOT_FOUND'))
     })
 
     it.skipIf(cannotDenyByMode)('maps a stat permission failure', async () => {
@@ -464,10 +493,11 @@ describe('exec-host file operations take the sandbox policy per mutation', () =>
     await files.stat(a)
     await files.lstat('a.txt', { cwd: dir })
     await files.readText(a)
-    await files.streamText(a)
+    await (await files.streamText(a))[Symbol.asyncIterator]().next()
     await files.readBytes(a, undefined, 16)
+    await files.readByteRange(a, { offset: 0, length: 2 })
     await files.listDir(await files.resolve(dir))
-    expect(runs).toEqual(['resolve', 'resolve', 'stat', 'lstat', 'read', 'read', 'bytes', 'resolve', 'list'].map(op => ({ op, sandbox: undefined })))
+    expect(runs).toEqual(['resolve', 'resolve', 'stat', 'lstat', 'read', 'byteRange', 'bytes', 'byteRange', 'resolve', 'list'].map(op => ({ op, sandbox: undefined })))
 
     runs.length = 0
     const policy: SandboxExecutionPolicy = { mode: 'workspace-write', workspaceRoot: dir }
@@ -706,8 +736,32 @@ describe('exec-host file operations around concurrent changes and failures', () 
       .rejects.toEqual(rejectsWith('FS_IO_ERROR'))
     await expect(failing(new ExecHostError('busy', 'EXEC_HOST_RUN_FAILED', { remote: { name: 'Error', message: 'busy', code: 'EBUSY' } })).resolve('/x'))
       .rejects.toEqual(expect.objectContaining({ code: 'FS_IO_ERROR', message: 'cannot resolve "/x": busy' }))
+    const unavailable = Object.assign(new Error('unavailable'), { code: 'SANDBOX_UNAVAILABLE' })
+    await expect(failing(unavailable).resolve('/x')).rejects.toBe(unavailable)
     const defect = new TypeError('defect')
     await expect(failing(defect).resolve('/x')).rejects.toBe(defect)
     expect(await failing(defect).resolve('/x').catch((error: unknown) => error instanceof FsError)).toBe(false)
+  })
+
+  it('classifies direct and FsError-wrapped execution-host availability failures', async () => {
+    const handle = 'build-host' as ExecHostHandle
+    const unavailableCodes = [
+      'EXEC_HOST_UNREACHABLE', 'EXEC_HOST_DISPOSED', 'EXEC_HOST_OUTCOME_UNKNOWN',
+      'EXEC_HOST_REQUEST_REFUSED', 'EXEC_HOST_PROTOCOL_UNSUPPORTED', 'EXEC_HOST_DAEMON_UPGRADE_REQUIRED',
+    ] as const
+    for (const code of unavailableCodes) {
+      expect(ExecHostFiles.unavailableMessage(new ExecHostError(`${code} detail`, code))).toBe(`${code} detail`)
+    }
+    const failing = new ExecHostFiles({
+      define: () => () => Promise.reject(new ExecHostError('gone', 'EXEC_HOST_UNREACHABLE')),
+      limits,
+    }).files(handle)
+    const wrapped = await failing.resolve('/x').catch((error: unknown) => error)
+    expect(ExecHostFiles.unavailableMessage(wrapped)).toBe('cannot resolve "/x": gone')
+
+    expect(ExecHostFiles.unavailableMessage(new ExecHostError('crash', 'EXEC_HOST_RUN_FAILED'))).toBeUndefined()
+    expect(ExecHostFiles.unavailableMessage(new FsError('missing', 'FS_NOT_FOUND'))).toBeUndefined()
+    expect(ExecHostFiles.unavailableMessage(new Error('plain'))).toBeUndefined()
+    expect(ExecHostFiles.unavailableMessage(undefined)).toBeUndefined()
   })
 })

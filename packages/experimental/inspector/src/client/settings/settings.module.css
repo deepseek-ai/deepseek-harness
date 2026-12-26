@@ -11,8 +11,12 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.rows > * + * {
+.rows > * {
   border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.rows > :where(:first-child) {
+  border-top: 0;
 }
 
 .rows input {

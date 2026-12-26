@@ -947,7 +947,8 @@ def smoke_cua_skill(base_url: str, executable: Path | None) -> None:
         assert not reply.get("is_error"), reply
         expected = asset.read_text(encoding="utf-8").rstrip()
         content = message_text(reply["content"]).replace("\r\n", "\n")
-        assert f"<skill_instructions>\n{expected}\n</skill_instructions>" in content
+        assert "<skill_instructions>\n# CUA API reference and platform rules\n\n" in content
+        assert f"\n\n{expected}\n</skill_instructions>" in content
 
 
 def smoke_sdk_authoring(base_url: str, executable: Path, update_snapshots: bool) -> None:
@@ -1951,7 +1952,9 @@ def smoke_sdk_restart_snapshot(base_url: str, executable: Path, update_snapshots
     """Check isolated sessions and explicit history restoration across runtime restarts."""
     from deepseek_harness import DeepSeekHarness
 
-    with tempfile.TemporaryDirectory(prefix="dsh-sdk-restart-") as temporary:
+    # Hosted Windows runners provide a workspace drive in RUNNER_TEMP while Python's temp dir can be on C:.
+    parent = os.environ.get("RUNNER_TEMP") if IS_WINDOWS else None
+    with tempfile.TemporaryDirectory(prefix="dsh-sdk-restart-", dir=parent) as temporary:
         root = Path(temporary).resolve()
         dsh_home = root / "home"
         sessions = dsh_home / "sessions"

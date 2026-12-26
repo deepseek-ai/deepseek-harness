@@ -4,7 +4,7 @@
  * @see [The change feed](../../README.md#the-change-feed)
  */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkspaceFileChange, WorkspaceFileWatchFrame } from '../types.ts'
+import type { WorkspaceFileChange, WorkspaceFileWatchFrame, WorkspaceLocation } from '../types.ts'
 import type { SupervisedStream, WorkspaceFilesRemote } from './remote.ts'
 import type { WorkspaceFileEdit, WorkspaceFileNotice } from './types.ts'
 
@@ -101,27 +101,30 @@ class SessionFeed {
   /**
    * @param remote - the Remote face carrying `workspaceFiles.changes`.
    * @param sessionId - the Session whose filesystem this feed observes.
-   * @param path - target path submitted to the Host.
+   * @param location - target host and path submitted to the Host.
    * @param after - the previous feed of this target still closing, if any; the stream opens once it has settled.
    * @param onClose - called once when the stream is gone, whatever the cause, with the dispose that is closing it.
    */
   constructor(
     remote: WorkspaceFilesRemote,
     sessionId: SessionId,
-    path: string,
+    location: WorkspaceLocation,
     after: Promise<void> | undefined,
     private readonly onClose: (closed: Promise<void>) => void,
   ) {
+    const label = location.hostId === undefined ? sessionId : `${sessionId}@${location.hostId}`
     this.stream = remote.$stream<WorkspaceFileWatchFrame>({
-      name: `workspace file changes of ${sessionId}`,
+      name: `workspace file changes of ${label}`,
       // A predecessor still closing finishes first, so one target never has
       // two Host streams open at once.
       open: (signal) => {
         this.started = false
-        return openAfter(after, () => remote.workspaceFiles.changes(sessionId, path, signal))
+        return openAfter(after, () => remote.workspaceFiles.changes(sessionId, location, signal))
       },
       // A normal end means the Host closed the target's feed.
-      ended: () => new Error(`workspace file changes of ${sessionId} ended`),
+      ended: () => /* plain-error: local stream-end sentinel classified as terminal by the Gateway supervisor */ new Error(
+        `workspace file changes of ${label} ended`,
+      ),
     })
     void this.pump()
   }
@@ -227,24 +230,24 @@ export class ChangeFeed {
   constructor(private readonly remote: WorkspaceFilesRemote) {}
 
   /**
-   * Follow one resource in one session before its Host path is known.
+   * Follow one resource in one session and host before its Host path is known.
    *
    * The follower is registered on call, not on first pull. Changes delivered
    * to this Client are queued while stat is pending. The first follower starts
-   * target's local `changes` call. The iterable ends
+   * the target's `changes` call. The iterable ends
    * when `signal` aborts or when the target stream is gone; ending it early
    * (`break`, `return`) unregisters the follower as well, and the last follower
    * of a target disposes its stream. Await a true `ready` result before stat
    * so the Host subscription is active, then bind each stat's absolute path. Until binding,
    * any target invalidation can trigger a retry; after binding, only matching queued
    * and live changes pass.
-   * @param sessionId - the Session providing the file's read authority.
-   * @param path - requested file path; followers share a stream only for the same Session and path.
+   * @param sessionId - the Session providing read authority.
+   * @param location - target host and requested file path; followers share a stream only for the same Session, host, and path.
    * @param signal - ends the follow.
    * @returns a single-consumer subscription with Host-path binding and explicit disposal.
    */
-  follow(sessionId: SessionId, path: string, signal: AbortSignal): Follower {
-    const feed = signal.aborted ? undefined : this.feedOf(sessionId, path)
+  follow(sessionId: SessionId, location: WorkspaceLocation, signal: AbortSignal): Follower {
+    const feed = signal.aborted ? undefined : this.feedOf(sessionId, location)
     const leave = (): void => {
       signal.removeEventListener('abort', leave)
       follower.end()
@@ -269,11 +272,11 @@ export class ChangeFeed {
     await Promise.all(this.closing.values())
   }
 
-  private feedOf(sessionId: SessionId, path: string): SessionFeed {
-    const key = JSON.stringify([sessionId, path])
+  private feedOf(sessionId: SessionId, location: WorkspaceLocation): SessionFeed {
+    const key = JSON.stringify([sessionId, location.hostId ?? null, location.path])
     const existing = this.sessions.get(key)
     if (existing !== undefined) return existing
-    const feed = new SessionFeed(this.remote, sessionId, path, this.closing.get(key), (closed) => {
+    const feed = new SessionFeed(this.remote, sessionId, location, this.closing.get(key), (closed) => {
       this.sessions.delete(key)
       // A dispose that rejects is still a settled close: nothing remains to wait for.
       const tracked: Promise<void> = closed.then(() => undefined, () => undefined).then(() => {

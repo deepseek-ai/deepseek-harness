@@ -5,6 +5,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { SidebarSessionView } from '../src/client/session-view.ts'
 import { SidebarSessionViews } from '../src/client/session-views.ts'
+import { controllerHarness, SESSION } from './controller-harness.client.ts'
 
 const A = 'a' as SessionId
 const B = 'b' as SessionId
@@ -56,6 +57,8 @@ it('keeps one reference per View until the final committed root of a retired Vie
   view.retainTab(TAB, first.signal)()
   view.dispose()
   expect(disposed).toHaveBeenCalledExactlyOnceWith(view)
+  view.hold()()
+  expect(view.hasRetainedTabs).toBe(false)
 })
 
 it('retires only unselected Views without retained bodies and rejects released reference identities', async () => {
@@ -111,4 +114,53 @@ it('reports opening failure and releases Views even when committed roots are sti
   expect(release).toHaveBeenCalledOnce()
   unmount()
   expect(release).toHaveBeenCalledOnce()
+})
+
+it('keeps a new mount request independent of an earlier cancellation and clears it on disposal', async () => {
+  const r = await runtime()
+  await r.sessions.add({ id: SESSION })
+  const { controller, tabs } = controllerHarness()
+  tabs.register({ id: 'test/page', kind: 'page', keepMounted: true, title: () => 'Page' })
+  const id = controller.openTabIn(SESSION, 'page', { openMode: 'background-eager' })!
+  const occurrence = controller.tabDomain.occurrence(SESSION, { id })
+  const request = { occurrence, kind: 'page', types: tabs }
+  const changed = vi.fn()
+  const view = new SidebarSessionView(SESSION, r.sessions, vi.fn(), changed)
+  owners.push(view)
+  await view.reference.ready
+  const cancel = view.holdUntilMount(request)
+  view.holdUntilMount(request)()
+  expect(view.hasRetainedTabs).toBe(true)
+  cancel()
+  view.holdUntilMount(request)
+  cancel()
+  expect(view.hasRetainedTabs).toBe(true)
+  view.dispose()
+  expect(view.hasRetainedTabs).toBe(false)
+  controller.tabDomain.dispose()
+  expect(changed).toHaveBeenCalledTimes(2)
+})
+
+it('renders a held background View until its release and then retires it like an unheld one', async () => {
+  const r = await runtime()
+  const views = new SidebarSessionViews(r.sessions)
+  owners.push(views)
+  views.select(A)
+  const release = views.retain(B)
+  expect(views.source.getSnapshot().map(view => [view.sessionId, view.selected])).toEqual([[A, true], [B, false]])
+  const again = views.retain(B)
+  release()
+  release()
+  expect(views.source.getSnapshot().map(view => view.sessionId)).toEqual([A, B])
+  again()
+  expect(views.source.getSnapshot().map(view => view.sessionId)).toEqual([A])
+  views.select(B)
+  const held = views.retain(B)
+  views.select(A)
+  expect(views.source.getSnapshot().map(view => view.sessionId)).toEqual([A, B])
+  held()
+  expect(views.source.getSnapshot().map(view => view.sessionId)).toEqual([A])
+  views.dispose()
+  views.retain(B)()
+  expect(views.source.getSnapshot()).toEqual([])
 })

@@ -19,6 +19,8 @@
   corner-shape: inherit;
   color: var(--dsw-alias-label-secondary);
   font: 11px/18px var(--dsw-font-family);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .heading {

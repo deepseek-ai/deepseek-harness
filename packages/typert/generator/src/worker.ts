@@ -8,7 +8,7 @@
 import { parentPort, workerData } from 'node:worker_threads'
 import { WorkspaceTypertGenerator } from './workspace.ts'
 import type { WorkspaceEmitResult, WorkspaceTypertGeneratorOptions } from './workspace.ts'
-import type { TypertFace } from './model.ts'
+import type { TypertFace } from './model/model.ts'
 
 /** Generation inputs passed as `workerData`. */
 export interface WorkspaceWorkerRequest {

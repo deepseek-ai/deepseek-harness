@@ -17,6 +17,8 @@
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
   text-align: left;
   cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
   transition: color 100ms ease;
 }
 

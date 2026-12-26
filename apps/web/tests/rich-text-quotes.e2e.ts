@@ -183,6 +183,76 @@ function otherSessionFixture(raw: string): string {
   return renderSeedFixture(headerLine, events)
 }
 
+const MARKDOWN_QUOTE_ID = 'rich-text-quotes-markdown'
+const MARKDOWN_QUOTE_PARAGRAPH = 'Check [Guide](https://example.com/guide) and [SKILL.md](.agents/skills/quoted-demo/SKILL.md#L2) using `demo_option` where $x + 1 = 2$.'
+const MARKDOWN_QUOTE_REPLY = `${MARKDOWN_QUOTE_PARAGRAPH}\n\nCompiled [hello.cpp](src/hello.cpp) output:\n\n\`\`\`\nHello, World!\n\`\`\``
+
+function markdownQuoteSessionFixture(raw: string): string {
+  const { headerLine } = parseSeedFixture(raw)
+  let seq = 0
+  const events: Array<Record<string, unknown> & { seq: number; time: number }> = []
+  const at = (event: Record<string, unknown>): void => {
+    events.push({ ...event, seq, time: seq })
+    seq += 1
+  }
+  at({ type: 'turn/start', data: { turn: 1 } })
+  at({
+    type: 'user/message', surfaceOp: 'append',
+    data: {
+      id: '{{message:1}}', role: 'user',
+      content: [{ type: 'text', text: 'Show rich Markdown links.' }],
+      source: { kind: 'user', rpcId: '{{rpc:1}}' },
+    },
+  })
+  at({ type: 'session/title', data: { title: 'Markdown quote check', messageSeqs: [1], source: { kind: 'fallback' } } })
+  at({ type: 'step/start', data: { turn: 1, step: 1 } })
+  at({
+    type: 'assistant/message', surfaceOp: 'append',
+    data: {
+      turn: 1, step: 1,
+      message: {
+        id: '{{message:2}}', role: 'assistant',
+        content: [{ type: 'text', text: 'First step intro.' }],
+        source: { kind: 'model', provider: 'fixture', model: 'fixture' },
+      },
+      stream: [
+        { type: 'chunk', time: 0, chunk: { type: 'block-start', index: 0, blockType: 'text' } },
+        { type: 'text-chunks', time0: 0, index: 0, dt: [], texts: ['First step intro.'] },
+        { type: 'chunk', time: 0, chunk: { type: 'block-end', index: 0, block: { type: 'text', text: 'First step intro.' } } },
+        { type: 'chunk', time: 0, chunk: { type: 'finish', reason: { kind: 'stop' } } },
+      ],
+    },
+  })
+  at({ type: 'step/end', data: { turn: 1, step: 1 } })
+  at({ type: 'step/start', data: { turn: 1, step: 2 } })
+  at({
+    type: 'assistant/message', surfaceOp: 'append',
+    data: {
+      turn: 1, step: 2,
+      message: {
+        id: '{{message:3}}', role: 'assistant',
+        content: [
+          { type: 'reasoning', text: 'Folded step work.' },
+          { type: 'text', text: MARKDOWN_QUOTE_REPLY },
+        ],
+        source: { kind: 'model', provider: 'fixture', model: 'fixture' },
+      },
+      stream: [
+        { type: 'chunk', time: 0, chunk: { type: 'block-start', index: 0, blockType: 'reasoning' } },
+        { type: 'reasoning-chunks', time0: 0, index: 0, dt: [], texts: ['Folded step work.'] },
+        { type: 'chunk', time: 0, chunk: { type: 'block-end', index: 0, block: { type: 'reasoning', text: 'Folded step work.' } } },
+        { type: 'chunk', time: 0, chunk: { type: 'block-start', index: 1, blockType: 'text' } },
+        { type: 'text-chunks', time0: 0, index: 1, dt: [], texts: [MARKDOWN_QUOTE_REPLY] },
+        { type: 'chunk', time: 0, chunk: { type: 'block-end', index: 1, block: { type: 'text', text: MARKDOWN_QUOTE_REPLY } } },
+        { type: 'chunk', time: 0, chunk: { type: 'finish', reason: { kind: 'stop' } } },
+      ],
+    },
+  })
+  at({ type: 'step/end', data: { turn: 1, step: 2 } })
+  at({ type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+  return renderSeedFixture(headerLine, events)
+}
+
 async function selectAllText(locator: Locator): Promise<void> {
   await locator.evaluate((element) => {
     const range = document.createRange()
@@ -621,13 +691,30 @@ describe.skipIf(MODE === 'record')('web e2e: rich-text quotes', () => {
     try {
       await selectAllText(inlineCodeSource)
       await quoteAction.waitFor()
-      const { left, right, top, center, bottom } = await quoteAction.evaluate((element) => {
-        const { left, right, top } = window.getSelection()!.getRangeAt(0).getBoundingClientRect()
+      const forward = await quoteAction.evaluate((element) => {
+        const { right, bottom } = window.getSelection()!.getRangeAt(0).getBoundingClientRect()
         const action = element.getBoundingClientRect()
-        return { left, right, top, center: action.left + action.width / 2, bottom: action.bottom }
+        return { right, bottom, center: action.left + action.width / 2, actionTop: action.top }
       })
-      expect(Math.abs(center - (left + right) / 2)).toBeLessThan(1)
-      expect(bottom).toBeLessThan(top)
+      expect(Math.abs(forward.center - forward.right)).toBeLessThan(1)
+      expect(forward.actionTop).toBeGreaterThan(forward.bottom)
+
+      await inlineCodeSource.evaluate((element) => {
+        const codeText = element.querySelector('code')!.firstChild!
+        const tailText = element.lastChild!
+        const selection = window.getSelection()!
+        selection.setBaseAndExtent(tailText, tailText.textContent!.length, codeText, 0)
+        document.dispatchEvent(new Event('selectionchange'))
+      })
+      await expect.poll(async () => {
+        return quoteAction.evaluate((element) => {
+          const { left, top } = window.getSelection()!.getRangeAt(0).getBoundingClientRect()
+          const action = element.getBoundingClientRect()
+          const column = element.closest('[data-chat-flow]')!.getBoundingClientRect()
+          const expectedLeft = Math.max(column.left, left - action.width / 2)
+          return Math.abs(action.left - expectedLeft) < 1 && action.bottom < top
+        })
+      }).toBe(true)
     } finally {
       await page.keyboard.press('Escape')
       await page.evaluate(() => window.getSelection()?.removeAllRanges())
@@ -688,6 +775,179 @@ describe.skipIf(MODE === 'record')('web e2e: rich-text quotes', () => {
     } finally {
       await page.keyboard.press('Escape')
       await page.setViewportSize(viewport)
+    }
+  })
+
+  it('restores Markdown links, code, and formulas in chat quotes', async () => {
+    const quotePage = await newEnglishPage(browser)
+    onTestFailed(() => saveFailureShot(quotePage, 'web-e2e-quote-markdown-links'))
+    try {
+      const borrowed = await readFile(await selectedSessionFixture(BORROWED), 'utf8')
+      await seedSession(scaffold, markdownQuoteSessionFixture(borrowed), MARKDOWN_QUOTE_ID, undefined, { createdAt: Date.now() })
+      const localTripwire = watchConsole(quotePage)
+      await quotePage.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      await quotePage.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+      const group = quotePage.getByRole('treeitem', { name: /Ungrouped/ })
+      await group.waitFor({ timeout: 15_000 })
+      if (await group.getAttribute('aria-expanded') !== 'true') await group.click()
+      await quotePage.locator(`[data-row-key="session:${MARKDOWN_QUOTE_ID}"]`).click()
+
+      const replyParagraph = quotePage.locator('[data-text-interaction-source] p').filter({ hasText: 'Check' }).first()
+      await replyParagraph.locator('a').waitFor({ timeout: 15_000 })
+      await replyParagraph.locator('button').waitFor({ timeout: 15_000 })
+
+      // Real pointer drag starting inside external anchor text selects text cleanly without opening the link
+      await replyParagraph.scrollIntoViewIfNeeded()
+      await quotePage.evaluate(() => document.fonts.ready)
+      expect(await replyParagraph.locator('a').getAttribute('draggable')).toBe('false')
+      const anchorTextBox = await replyParagraph.locator('a').evaluate((anchor) => {
+        const textNode = [...anchor.childNodes].find(node => node.nodeType === Node.TEXT_NODE)!
+        const range = document.createRange()
+        range.selectNodeContents(textNode)
+        const r = range.getBoundingClientRect()
+        return { x: r.x, y: r.y, width: r.width, height: r.height }
+      })
+      const pagesBeforeDrag = quotePage.context().pages().length
+      const dragStartX = Math.round(anchorTextBox.x + anchorTextBox.width * 0.5)
+      const dragEndX = Math.round(anchorTextBox.x + anchorTextBox.width + 24)
+      const dragY = Math.round(anchorTextBox.y + anchorTextBox.height / 2)
+      await quotePage.mouse.move(dragStartX, dragY)
+      await quotePage.mouse.down()
+      await quotePage.mouse.move(dragEndX, dragY, { steps: 6 })
+      await quotePage.mouse.up()
+      expect(quotePage.context().pages().length).toBe(pagesBeforeDrag)
+      expect(await quotePage.evaluate(() => window.getSelection()?.isCollapsed)).toBe(false)
+      const quoteAction = quotePage.getByRole('button', { name: 'Quote text', exact: true })
+      await quoteAction.waitFor({ timeout: 10_000 })
+      const draftQuote = quotePage.locator('[data-composer-quote]')
+      const draftPreviewText = draftQuote.locator('[data-quote-preview-text]')
+      const removeQuote = draftQuote.getByRole('button', { name: 'Remove quote' })
+      const checkQuote = async (text: string): Promise<void> => {
+        await quoteAction.click()
+        await expect.poll(() => draftPreviewText.textContent()).toBe(text)
+        await removeQuote.click()
+      }
+
+      // Real triple-click on a paragraph immediately above a CodeBlock (`endContainer = <pre>, endOffset = 0`)
+      // trims past the unselectable code banner, keeps Quote text visible below the paragraph, and omits the code block
+      const codeIntroParagraph = quotePage.locator('[data-text-interaction-source] p').filter({ hasText: 'Compiled' }).first()
+      await codeIntroParagraph.scrollIntoViewIfNeeded()
+      await codeIntroParagraph.click({ clickCount: 3, position: { x: 8, y: 8 } })
+      await quoteAction.waitFor({ timeout: 10_000 })
+      const tripleClickPlacement = await quotePage.evaluate(() => {
+        const pRect = [...document.querySelectorAll('[data-text-interaction-source] p')]
+          .find(el => el.textContent?.includes('Compiled'))!.getBoundingClientRect()
+        const preRect = document.querySelector('[data-text-interaction-source] pre')!.getBoundingClientRect()
+        const pillRect = [...document.querySelectorAll('button')]
+          .find(el => el.textContent?.trim() === 'Quote text')!.getBoundingClientRect()
+        return { pBottom: pRect.bottom, pillTop: pillRect.top, preTop: preRect.top }
+      })
+      expect(tripleClickPlacement.pillTop).toBeGreaterThanOrEqual(tripleClickPlacement.pBottom)
+      expect(tripleClickPlacement.pillTop).toBeLessThan(tripleClickPlacement.preTop)
+      await checkQuote('Compiled [hello.cpp](src/hello.cpp) output:')
+
+      // Real triple-click on a user bubble with a visible timestamp row clamps past the unselectable clock
+      const userBubble = quotePage.locator('[data-message-bubble][data-text-interaction-source]').first()
+      await userBubble.click({ clickCount: 3 })
+      await quoteAction.waitFor({ timeout: 10_000 })
+      await checkQuote('Show rich Markdown links.')
+
+      // Select from mid-anchor ("ide" of Guide) through the rest of the paragraph to verify atomic link expansion
+      await replyParagraph.evaluate((paragraph) => {
+        const anchor = paragraph.querySelector('a')!
+        const anchorText = [...anchor.childNodes].find(node => node.nodeType === Node.TEXT_NODE)!
+        const range = document.createRange()
+        range.setStart(anchorText, 2)
+        range.setEnd(paragraph, paragraph.childNodes.length)
+        const selection = window.getSelection()!
+        selection.removeAllRanges()
+        selection.addRange(range)
+        document.dispatchEvent(new Event('selectionchange'))
+      })
+
+      await quoteAction.waitFor({ timeout: 10_000 })
+
+      await checkQuote(MARKDOWN_QUOTE_PARAGRAPH.slice('Check '.length))
+
+      // Selecting across user bubble + assistant prose does not open Quote text
+      const outerFlow = quotePage.locator('[data-chat-flow]').first()
+      await outerFlow.evaluate((flow) => {
+        const bubble = flow.querySelector<HTMLElement>('[data-message-bubble][data-text-interaction-source]')!
+        const replyAnchor = flow.querySelector<HTMLElement>('[data-text-interaction-source]:not([data-message-bubble]) p')!
+        const range = document.createRange()
+        range.setStart(bubble, 0)
+        range.setEnd(replyAnchor, replyAnchor.childNodes.length)
+        const selection = window.getSelection()!
+        selection.removeAllRanges()
+        selection.addRange(range)
+        document.dispatchEvent(new Event('selectionchange'))
+      })
+      expect(await quoteAction.count()).toBe(0)
+
+      // Selecting across contiguous assistant steps in the same folded Turn joins both steps cleanly
+      await outerFlow.evaluate((flow) => {
+        const stepSources = flow.querySelectorAll<HTMLElement>('[data-text-interaction-source]:not([data-message-bubble])')
+        const replyAnchor = stepSources[1]!.querySelector<HTMLElement>('a')!
+        const range = document.createRange()
+        range.setStart(stepSources[0]!, 0)
+        range.setEndAfter(replyAnchor)
+        const selection = window.getSelection()!
+        selection.removeAllRanges()
+        selection.addRange(range)
+        document.dispatchEvent(new Event('selectionchange'))
+      })
+      await quoteAction.waitFor({ timeout: 10_000 })
+      await checkQuote('First step intro.\n\nCheck [Guide](https://example.com/guide)')
+
+      // Turn and step headings stay out of the selection. Dragging over a detail label keeps its row closed.
+      const turnProcess = quotePage.locator('[data-turn-process]').first()
+      expect(await turnProcess.evaluate(el => getComputedStyle(el).userSelect)).toBe('none')
+      if (await turnProcess.getAttribute('aria-expanded') === 'false') await turnProcess.click()
+      const stepButton = quotePage.locator('[data-chat-group-key] button').first()
+      await stepButton.waitFor({ timeout: 10_000 })
+      expect(await stepButton.evaluate((el) => {
+        const title = el.querySelector('[class*="title"]') ?? el
+        return getComputedStyle(title).userSelect
+      })).toBe('none')
+      await stepButton.click()
+      const thinkHeader = quotePage.locator('[data-variant="think"] [data-disclosure-row]').first()
+      const label = thinkHeader.getByText('Think', { exact: true })
+      await label.hover()
+      const box = (await label.boundingBox())!
+      const middle = box.y + box.height / 2
+      await quotePage.mouse.move(box.x + 1, middle)
+      await quotePage.mouse.down()
+      await quotePage.mouse.move(box.x + box.width - 1, middle, { steps: 5 })
+      await quotePage.mouse.up()
+      expect(await quotePage.evaluate(() => window.getSelection()?.toString())).toBe('Think')
+      expect(await thinkHeader.getAttribute('aria-expanded')).toBe('false')
+      await thinkHeader.click()
+      const thinkBody = quotePage.locator('[data-variant="think"] [data-text-interaction-source]').first()
+      await thinkBody.waitFor({ timeout: 10_000 })
+
+      await outerFlow.evaluate((flow) => {
+        const proseSources = [...flow.querySelectorAll<HTMLElement>('[data-text-interaction-source]:not([data-message-bubble])')]
+          .filter(el => el.closest('[data-variant="think"]') === null)
+        const replyAnchor = proseSources[1]!.querySelector<HTMLElement>('a')!
+        const range = document.createRange()
+        range.setStart(proseSources[0]!, 0)
+        range.setEndAfter(replyAnchor)
+        const selection = window.getSelection()!
+        selection.removeAllRanges()
+        selection.addRange(range)
+        document.dispatchEvent(new Event('selectionchange'))
+      })
+      await quoteAction.waitFor({ timeout: 10_000 })
+      await checkQuote('First step intro.\n\nCheck [Guide](https://example.com/guide)')
+
+      // Pure detail selection quotes plain text via `selection.toString()`
+      await selectAllText(thinkBody)
+      await quoteAction.waitFor({ timeout: 10_000 })
+      await checkQuote('Folded step work.')
+
+      expect(localTripwire.pageErrors).toEqual([])
+    } finally {
+      await quotePage.close()
     }
   })
 
