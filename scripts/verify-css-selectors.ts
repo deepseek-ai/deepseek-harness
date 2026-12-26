@@ -19,11 +19,12 @@
  *   which makes changes inside the anchor's subtree invalidate the anchor's descendants.
  * - `unkeyed-sibling`: a sibling combinator whose left compound and whose subject both lack a
  *   class, id or attribute, such as `.list > * + *` or `.copy p + p`. Blink merges every rule
- *   with such a left compound into one set and applies it whenever any element is inserted or
- *   removed: all following siblings and their descendants that match a subject in the set, every
- *   element for `*`, are restyled, wherever the rule was meant to apply. A keyed left compound
- *   (`.row + *`) or subject (`input:checked + .mark`) is accepted. `:has()` arguments are
- *   invalidated another way and are not read.
+ *   with such a left compound into one set. The set applies when an element is inserted or removed
+ *   before another child of a parent, and some child of that parent has matched the right side of
+ *   any `+` or `~` rule. Blink then restyles every element in the parent's subtree that matches a
+ *   subject in the set, every element for `*`, even where `.list` or `.copy` is absent. A keyed
+ *   left compound (`.row + *`) or subject (`input:checked + .mark`) is accepted. `:has()`
+ *   arguments are invalidated another way and are not read.
  *
  * {@link FRAMEWORK_STYLESHEETS} hold document-wide base styles; only `has-outside-subject` and
  * `unkeyed-sibling` apply to them. The corpus is every tracked or non-ignored `.css` file outside `vendor/`; CSS Modules
@@ -247,7 +248,7 @@ function hasInvalidationKey(compound: readonly SelectorComponent[]): boolean {
  * Whether a selector, or an `:is()`, `:where()` or `:not()` argument in it, has a sibling
  * combinator with an unkeyed left compound while its subject is unkeyed too.
  * @param selector - one complex selector.
- * @returns `true` when inserting an unrelated element restyles elements through this selector.
+ * @returns `true` when inserting or removing an unrelated element can restyle elements through this selector.
  */
 function hasUnkeyedSibling(selector: Selector): boolean {
   const components = unwrapModules(selector)
@@ -395,7 +396,7 @@ const MESSAGES: Record<CssSelectorDefect, string> = {
   'unkeyed-costly-subject': 'subject compound has no id, class, attribute or type selector and uses :not(), :empty or :has(), which Chromium evaluates on every restyled element',
   'global-universal': 'selector names no class, id or attribute, so Chromium tests it on every restyled element',
   'has-outside-subject': ':has() outside the subject compound invalidates the anchor subtree on every change inside it',
-  'unkeyed-sibling': 'neither the element before a sibling combinator nor the subject names a class, id or attribute, so inserting any element restyles matching elements in all of its following siblings',
+  'unkeyed-sibling': 'neither the element before a sibling combinator nor the subject names a class, id or attribute, so inserting or removing an element can restyle every matching element in the subtree of its parent, outside this component too',
   'nesting': 'nested CSS is unsupported by this gate; write the rule unnested',
   'stale-exception': `${EXCEPTION_PREFIX} comment does not directly precede a rejected rule`,
 }
