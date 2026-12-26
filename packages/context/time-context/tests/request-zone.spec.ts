@@ -8,7 +8,7 @@ import {
   reportedBrowserTimeZone,
 } from '../src/request-zone.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
   }

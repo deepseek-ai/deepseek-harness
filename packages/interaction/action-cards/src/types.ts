@@ -55,7 +55,7 @@ export type ActionCardResult =
   | { readonly status: 'refused'; readonly reason: string }
   | { readonly status: 'unconfirmed'; readonly reason: string }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** Card status notice; other readers preserve the recorded text without this plugin.
      * The producer uses through only to acknowledge delivered decisions.

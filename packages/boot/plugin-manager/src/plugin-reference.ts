@@ -29,7 +29,7 @@ export interface PluginReferenceSource {
   readonly packages: readonly { readonly packageName: string; readonly label: string }[]
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'plugin-reference': PluginReferenceSource
   }

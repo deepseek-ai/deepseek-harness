@@ -330,7 +330,7 @@
     "e19d423d382674b8b4611741351c82f91680ea99c1b5423045df49d8be15855c": 1,
     "fdc5fcade0ba1abbc426ccccb07a1ad4998253799b8561815047d95178441cdf": 1
   },
-  "packages/client/connection/tests/browser-credentials.ts": {
+  "packages/client/connection/tests/browser-credentials.host.ts": {
     "df59c4c68576e18a532f9a917fb70176726a28c8600e8909501e42b990e12857": 1
   },
   "packages/client/connection/tests/http-bridge.host.spec.ts": {

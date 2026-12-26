@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { type LlmAttemptId, createAssistantMessage } from '@deepseek-ai/dsh-llm'
-import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { createAssistantMessage } from '@deepseek-ai/dsh-llm/src/message.ts'
+import type { LlmAttemptId } from '@deepseek-ai/dsh-llm/types'
+import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session/types'
 import type {
   SessionAssistantStreamBaseline,
   SessionAssistantStreamFrame,
