@@ -14,7 +14,7 @@ import { relativeDirectoryUnder, sessionFileAddress } from '@deepseek-ai/dsh-uti
 import {
   childPath, locateFile, relativeFileOf, type DirLevel, type FilesSearchResult, type FilesStoreInstance,
 } from './store.ts'
-import type { WorkspaceFileWatchFrame } from '@deepseek-ai/dsh-api-workspace-files/types'
+import type { WorkspaceFileWatchFrame, WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { DirectoryNode } from './directory-node.ts'
 import { FILL_BELOW, FULLSCREEN_QUERY } from './navigator-layout.ts'
@@ -37,12 +37,16 @@ function layoutParent(element: HTMLElement): HTMLElement | null {
 
 /**
  * Observe one directory without recursively watching its descendants.
- * @param sessionId - Session owning the directory tree.
- * @param path - absolute directory path.
+ * @param sessionId - Session authorizing the directory watch.
+ * @param location - target host and absolute directory path.
  * @param signal - node lifetime.
  * @returns readiness and invalidation notifications.
  */
-export type WatchWorkspaceDirectory = (sessionId: SessionId, path: string, signal: AbortSignal) => AsyncIterable<'ready' | 'change'>
+export type WatchWorkspaceDirectory = (
+  sessionId: SessionId,
+  location: WorkspaceLocation,
+  signal: AbortSignal,
+) => AsyncIterable<'ready' | 'change'>
 
 /**
  * Bind directory observation to the Remote stream supervisor.
@@ -50,13 +54,15 @@ export type WatchWorkspaceDirectory = (sessionId: SessionId, path: string, signa
  * @returns a watcher that awaits stream disposal when its node ends.
  */
 export function createWatch(remote: ClientRemote): WatchWorkspaceDirectory {
-  return async function* (sessionId, path, signal) {
+  return async function* (sessionId, location, signal) {
     const aborted = (): boolean => signal.aborted
     if (aborted()) return
     const stream = remote.$stream<WorkspaceFileWatchFrame>({
-      name: `directory ${path}`,
-      open: lifetime => remote.workspaceFiles.changes(sessionId, path, lifetime),
-      ended: () => new Error(`Directory watch ended: ${path}`),
+      name: `directory ${location.path}`,
+      open: lifetime => remote.workspaceFiles.changes(sessionId, location, lifetime),
+      ended: () => /* plain-error: local stream-end sentinel classified as terminal by the Gateway supervisor */ new Error(
+        `Directory watch ended: ${location.path}`,
+      ),
     })
     const abort = (): void => { void stream.dispose() }
     signal.addEventListener('abort', abort, { once: true })
@@ -75,14 +81,11 @@ export function createWatch(remote: ClientRemote): WatchWorkspaceDirectory {
 
 /**
  * One directory listing, bound to a Remote face.
- *
- * The session travels with the call because the endpoint resolves the workspace
- * root from it: the same path means different directories in different sessions.
  * A Remote call does not reject — the result carries the failure.
  */
 export type ListWorkspaceDirectory = (
   sessionId: SessionId,
-  path: string,
+  location: WorkspaceLocation,
   signal: AbortSignal,
 ) => Promise<RemoteResult<DirLevel>>
 
@@ -100,8 +103,8 @@ export type WorkspaceFilesListRemote = {
  * @returns the listing the tree's face performs.
  */
 export function createList(remote: WorkspaceFilesListRemote): ListWorkspaceDirectory {
-  return async (sessionId, path, signal) => {
-    const result = await remote.workspaceFiles.list(sessionId, path, signal)
+  return async (sessionId, location, signal) => {
+    const result = await remote.workspaceFiles.list(sessionId, location, signal)
     if (!result.ok) return result
     return { ok: true, value: { entries: result.value.entries, truncated: result.value.truncated } }
   }
@@ -141,9 +144,10 @@ export interface FilesInjected {
    * keeps the listing open and lists nothing.
    * @param paneId - the pane being drawn.
    * @param root - absolute path of the workspace root.
+   * @param hostId - non-local execution host of `root`; omitted for the local filesystem.
    * @returns the release; the listing closes once no hold remains when the current task ends.
    */
-  readonly hold: (paneId: PaneId, root: string) => () => void
+  readonly hold: (paneId: PaneId, root: string, hostId?: string) => () => void
   /**
    * Refresh the open directory tree, and run the pane's search again when it
    * has a query, since its results are a snapshot of one search.
@@ -191,8 +195,9 @@ export interface FilesInjected {
    * @param cwd - the Session's working directory, which the search and its result tree are rooted at; a
    *   `hold` with another directory searches the held text again there.
    * @param query - the text as typed.
+   * @param hostId - non-local execution host of `cwd`; omitted for the local filesystem.
    */
-  readonly setQuery: (paneId: PaneId, cwd: string, query: string) => void
+  readonly setQuery: (paneId: PaneId, cwd: string, query: string, hostId?: string) => void
   /**
    * Open or collapse one directory of a pane's search results, leaving the tree's own expansion alone.
    * @param paneId - the pane being drawn.
@@ -319,6 +324,8 @@ interface PaneRecord {
   holds: number
   /** The listing and its watches, while the tree is held. */
   root: DirectoryNode | undefined
+  /** Non-local execution host identifier for the current tree; absent for local. */
+  hostId: string | undefined
   /** Where the tree was last scrolled to, in px. */
   scrollTop: number
   /** Where the search results were last scrolled to, in px. */
@@ -326,7 +333,7 @@ interface PaneRecord {
   /** The trimmed query the pane's search asks for; empty while no search is shown. */
   searchQuery: string
   /** The preferences the pane's search follows, while its query is not blank. */
-  following: { readonly cwd: string; readonly stop: () => void } | undefined
+  following: { readonly cwd: string; readonly hostId: string | undefined; readonly stop: () => void } | undefined
   /** The running search, whose answer the pane draws only while it is still this one. */
   searching: AbortController | undefined
   /** The drawn search field. */
@@ -415,7 +422,7 @@ export function filesFace(
       let pane = panes.get(paneId)
       if (pane === undefined) {
         pane = {
-          lifetime: undefined, mounts: 0, tabs: new Set(), holds: 0, root: undefined, scrollTop: 0,
+          lifetime: undefined, mounts: 0, tabs: new Set(), holds: 0, root: undefined, hostId: undefined, scrollTop: 0,
           searchScrollTop: 0, searchQuery: '', following: undefined, searching: undefined, input: undefined,
           revealed: undefined, revealing: undefined, revealingDirectory: undefined, revealedDirectory: undefined,
           revealReplacesDrawing: false,
@@ -450,12 +457,20 @@ export function filesFace(
       home.pane.tabs.delete(tabId)
       settle(home.paneId, home.pane)
     }
-    const load = async (paneId: PaneId, path: string, signal: AbortSignal): Promise<DirLevel | undefined> => {
+    const locationOf = (path: string, hostId: string | undefined): WorkspaceLocation => (
+      hostId === undefined ? { path } : { hostId, path }
+    )
+    const load = async (
+      paneId: PaneId,
+      hostId: string | undefined,
+      path: string,
+      signal: AbortSignal,
+    ): Promise<DirLevel | undefined> => {
       const aborted = (): boolean => signal.aborted
       // A closed node has nothing left to write, and its pane's tree may be gone.
       if (aborted()) return undefined
       actions.loading(paneId, path)
-      const result = await list(sessionId, path, signal)
+      const result = await list(sessionId, locationOf(path, hostId), signal)
       if (aborted()) return undefined
       if (result.ok) actions.loaded(paneId, path, result.value)
       else actions.failed(paneId, path, result.error)
@@ -526,14 +541,14 @@ export function filesFace(
       pane.searching?.abort()
       pane.searching = undefined
     }
-    const runSearch = (paneId: PaneId, pane: PaneRecord, cwd: string): void => {
+    const runSearch = (paneId: PaneId, pane: PaneRecord, cwd: string, hostId: string | undefined, clear = false): void => {
       pane.searching?.abort()
       const controller = new AbortController()
       pane.searching = controller
       const query = pane.searchQuery
       const { rules, showHidden, respectGitignore } = preferences.source(cwd).getSnapshot()
       const excludedPaths = enabledPaths(rules)
-      actions.searching(paneId)
+      actions.searching(paneId, clear)
       const settle = (result: FilesSearchResult): void => {
         // A newer search, the end of the search, or the pane's end replaced this one.
         if (pane.searching !== controller) return
@@ -543,7 +558,12 @@ export function filesFace(
         if (pane.drawn !== undefined) pane.drawn.body.scrollTop = 0
         actions.searched(paneId, result)
       }
-      search(sessionId, { query, excludedPaths, includeHidden: showHidden, respectGitignore }, controller.signal).then((answer) => {
+      search(
+        sessionId,
+        locationOf(cwd, hostId),
+        { query, excludedPaths, includeHidden: showHidden, respectGitignore },
+        controller.signal,
+      ).then((answer) => {
         settle(answer.ok
           ? {
             kind: 'found', query, tree: buildSearchTree(cwd, answer.value.matches), count: answer.value.matches.length,
@@ -561,10 +581,10 @@ export function filesFace(
     const searchAgain = (paneId: PaneId): void => {
       const pane = panes.get(paneId)
       if (pane?.following === undefined) return
-      runSearch(paneId, pane, pane.following.cwd)
+      runSearch(paneId, pane, pane.following.cwd, pane.following.hostId)
     }
-    const follow = (paneId: PaneId, pane: PaneRecord, cwd: string): void => {
-      if (pane.following?.cwd === cwd) return
+    const follow = (paneId: PaneId, pane: PaneRecord, cwd: string, hostId: string | undefined): void => {
+      if (pane.following?.cwd === cwd && pane.following.hostId === hostId) return
       pane.following?.stop()
       const source = preferences.source(cwd)
       let seen = source.getSnapshot()
@@ -572,9 +592,9 @@ export function filesFace(
         const now = source.getSnapshot()
         if (now === seen) return
         seen = now
-        runSearch(paneId, pane, cwd)
+        runSearch(paneId, pane, cwd, hostId)
       })
-      pane.following = { cwd, stop }
+      pane.following = { cwd, hostId, stop }
     }
     const focusInput = (pane: PaneRecord): void => {
       pane.focus = undefined
@@ -605,7 +625,7 @@ export function filesFace(
       // A directory walk resolves the path the mark resolves, so both read a
       // trailing separator, a relative spelling, and containment the same way.
       const path = pane.revealingDirectory === undefined
-        ? relativeFileOf(address, sessionId, tree.root)
+        ? relativeFileOf(address, sessionId, tree.root, tree.hostId)
         : relativeDirectoryUnder(tree.root, pane.revealingDirectory)
       // Only a directory walk lets its last segment name a directory; a tab's own
       // file marks the file it shows, exactly as the baseline did.
@@ -636,7 +656,7 @@ export function filesFace(
     // A page asked for a directory: walk the tree to it, and let the drawing of
     // its row scroll it into view rather than whatever row is marked now.
     const walkToDirectory = (pane: PaneRecord, path: string, replacesDrawing = false): void => {
-      pane.revealing = sessionFileAddress(sessionId, path)
+      pane.revealing = sessionFileAddress(sessionId, path, pane.hostId)
       pane.revealingDirectory = path
       pane.revealReplacesDrawing = replacesDrawing
       pane.scrollToCurrent = true
@@ -659,16 +679,27 @@ export function filesFace(
       for (const [paneId, pane] of panes) if (pane.revealing !== undefined) step(paneId, pane)
     }
     store.subscribe(() => { if (!batching) reveal() })
-    const open = (paneId: PaneId, pane: PaneRecord, signal: AbortSignal, root: string): void => {
-      if (pane.root?.path === root) return
-      void pane.root?.close()
+    const open = (paneId: PaneId, pane: PaneRecord, signal: AbortSignal, root: string, hostId: string | undefined): void => {
+      if (pane.root?.path === root && pane.hostId === hostId) return
       const tree = store.getSnapshot().byPane[paneId]?.tree
-      const kept = tree?.root === root ? tree : undefined
+      const hostChanged = (pane.root !== undefined && pane.hostId !== hostId)
+        || (tree !== undefined && tree.hostId !== hostId)
+        || (pane.following !== undefined && pane.following.hostId !== hostId)
+      void pane.root?.close()
+      pane.hostId = hostId
+      const kept = tree?.root === root && tree.hostId === hostId ? tree : undefined
+      if (hostChanged) {
+        actions.queried(paneId, '')
+        endSearch(pane)
+      }
       if (kept === undefined) {
-        actions.start(paneId, root)
+        actions.start(paneId, root, hostId)
         pane.scrollTop = 0
         pane.revealed = undefined
         pane.revealedDirectory = undefined
+        pane.revealing = undefined
+        pane.revealingDirectory = undefined
+        pane.scrollToCurrent = false
         // The tab drawing this tree reveals what it asked for: the page's
         // directory when it named one, otherwise its own file.
         const requested = pane.drawn === undefined ? undefined : requestFor(pane, pane.drawn.address)
@@ -679,8 +710,8 @@ export function filesFace(
       }
       // The node's own lifetime ends with the pane, the last hold, or a later root replacing it.
       const node = new DirectoryNode(root,
-        (path, lifetime) => load(paneId, path, lifetime),
-        (path, lifetime) => watch(sessionId, path, lifetime),
+        (path, lifetime) => load(paneId, hostId, path, lifetime),
+        (path, lifetime) => watch(sessionId, locationOf(path, hostId), lifetime),
         (path, error) => {
           if (pane.root !== node) return
           // A Host refusal keeps its code, which selects the line the tree draws for it. The Remote
@@ -695,8 +726,8 @@ export function filesFace(
       if (kept !== undefined) batch(() => { relisting(paneId, kept.expanded) })
       // Text held while the Session entered another checkout searches that checkout with its preferences.
       if (pane.searchQuery !== '' && pane.following?.cwd !== root) {
-        follow(paneId, pane, root)
-        runSearch(paneId, pane, root)
+        follow(paneId, pane, root, hostId)
+        runSearch(paneId, pane, root, hostId)
       }
       step(paneId, pane)
     }
@@ -765,11 +796,11 @@ export function filesFace(
         }
       },
       placeBeside: tabId => place(tabId, face),
-      hold(paneId, root) {
+      hold(paneId, root, hostId) {
         const pane = panes.get(paneId)
         if (pane?.lifetime === undefined) return () => {}
         pane.holds += 1
-        open(paneId, pane, pane.lifetime.signal, root)
+        open(paneId, pane, pane.lifetime.signal, root, hostId)
         let held = true
         return () => {
           if (!held) return
@@ -825,7 +856,7 @@ export function filesFace(
         if (pane.input === undefined) pane.focus = REQUESTED
         else focusInput(pane)
       },
-      setQuery(paneId, cwd, query) {
+      setQuery(paneId, cwd, query, hostId) {
         const pane = panes.get(paneId)
         if (pane?.lifetime === undefined) return
         actions.queried(paneId, query)
@@ -835,10 +866,11 @@ export function filesFace(
           return
         }
         // Whitespace around the text does not change what the search matches.
-        if (pane.searchQuery === trimmed && pane.following?.cwd === cwd) return
+        if (pane.searchQuery === trimmed && pane.following?.cwd === cwd && pane.following.hostId === hostId) return
+        const targetChanged = pane.following !== undefined && (pane.following.cwd !== cwd || pane.following.hostId !== hostId)
         pane.searchQuery = trimmed
-        follow(paneId, pane, cwd)
-        runSearch(paneId, pane, cwd)
+        follow(paneId, pane, cwd, hostId)
+        runSearch(paneId, pane, cwd, hostId, targetChanged)
       },
       toggleSearch: (paneId, path) => { actions.searchToggled(paneId, path) },
       reveal(paneId, path) {

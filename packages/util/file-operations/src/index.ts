@@ -107,6 +107,13 @@ export type FileOperationRequest =
   }
   | { readonly op: 'bytes'; readonly path: string; readonly display: string; readonly maxBytes: number }
   | {
+    readonly op: 'byteRange'
+    readonly path: string
+    readonly display: string
+    readonly offset: number
+    readonly length: number
+  }
+  | {
     readonly op: 'write'
     readonly path: string
     readonly display: string
@@ -174,6 +181,8 @@ export interface FileOperationResults {
   /** One decoded step of a streamed read: its text and the split character it carries. */
   text: { text: string; tail: Uint8Array }
   bytes: Uint8Array
+  /** A bounded byte window read from `offset`; shorter than requested at end of file. */
+  byteRange: Uint8Array
   /** `before` is the LF-normalized previous text, or null without a text basis below `basisMaxBytes`. */
   write: { operation: 'create' | 'update'; version: string; before: string | null }
   /** LF-normalized text before and after the edit. */
@@ -730,6 +739,40 @@ export async function fileOperation(
       }
       return result('bytes', content)
     }
+    case 'byteRange': {
+      const { path, display, offset, length } = request
+      await statRegular(path, display)
+      checkAborted('read')
+      if (length === 0) return result('byteRange', new Uint8Array(0))
+      if (env.limits !== undefined && length + 4096 > env.limits.maxMessageBytes) throw tooLarge('read', display)
+      const chunks: Uint8Array[] = []
+      let total = 0
+      try {
+        const handle = await fs.open(path, 'r')
+        try {
+          while (total < length) {
+            checkAborted('read')
+            const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, length - total))
+            const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset + total)
+            if (bytesRead === 0) break
+            chunks.push(chunk.subarray(0, bytesRead))
+            total += bytesRead
+          }
+        } finally {
+          await handle.close()
+        }
+      } catch (error) {
+        throw classify('read', display, error)
+      }
+      checkAborted('read')
+      const content = new Uint8Array(total)
+      let at = 0
+      for (const chunk of chunks) {
+        content.set(chunk, at)
+        at += chunk.length
+      }
+      return result('byteRange', content)
+    }
     case 'write': {
       const { path, display, content, expected, basisMaxBytes } = request
       const existing = await writeTarget(path, display, expected)
@@ -824,7 +867,7 @@ export type RegularReadResult =
 
 /** The `FileSystem` operations built on a {@link FileOperationRunner}, plus compound `readRegular`. */
 export interface SharedFileOperations extends Pick<FileSystem,
-  | 'resolve' | 'processPath' | 'stat' | 'lstat' | 'readText' | 'readBytes' | 'listDir'
+  | 'resolve' | 'processPath' | 'stat' | 'lstat' | 'readText' | 'readBytes' | 'readByteRange' | 'listDir'
   | 'writeText' | 'writeBytes' | 'editText' | 'patchText' | 'deleteFile' | 'moveFile'> {
   /**
    * Resolve, stat, and read a regular UTF-8 file in one operation.
@@ -914,6 +957,8 @@ export function fileOperations(run: FileOperationRunner, options: {
       return outcome.status === 'file' ? { status: 'file', target, info, content: outcome.content } : { status: outcome.status, target, info }
     },
     readBytes: (target, signal, maxBytes) => run({ op: 'bytes', path: pathOf(target), display: target.displayPath, maxBytes }, signal),
+    readByteRange: (target, range, signal) =>
+      run({ op: 'byteRange', path: pathOf(target), display: target.displayPath, offset: range.offset, length: range.length }, signal),
     async listDir(target, signal): Promise<FsDirEntry[]> {
       const entries = await run({ op: 'list', path: pathOf(target), display: target.displayPath }, signal)
       return entries.map(({ name, display, real, info }) => ({

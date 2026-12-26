@@ -210,11 +210,11 @@ describe('ui-sidebar-documentpreview apply', () => {
     onTestFinished(() => { controller.abort() })
     face.loadPage(TAB_ID, FILE, 1, controller.signal, 'v1')
     await read.mock.results[0]?.value
-    expect(read).toHaveBeenCalledExactlyOnceWith(FILE.sessionId, FILE.path, { offset: 1 }, controller.signal)
+    expect(read).toHaveBeenCalledExactlyOnceWith(FILE.sessionId, { path: FILE.path }, { offset: 1 }, controller.signal)
     expect(instance.getSnapshot().byTab[TAB_ID]?.pages[1]?.text).toBe('first')
     face.loadAll(TAB_ID, FILE, controller.signal, 'v1')
     await vi.waitFor(() => { expect(instance.getSnapshot().byTab[TAB_ID]?.complete).toBeDefined() })
-    expect(readBytes).toHaveBeenCalledExactlyOnceWith(FILE.sessionId, FILE.path, {}, expect.any(AbortSignal))
+    expect(readBytes).toHaveBeenCalledExactlyOnceWith(FILE.sessionId, { path: FILE.path }, {}, expect.any(AbortSignal))
     expect(instance.getSnapshot().byTab[TAB_ID]?.complete?.data).toEqual(new Uint8Array([0, 1, 255]))
     readBytes.mockResolvedValueOnce({ ok: false, error: new RemoteError('workspace-file/not-found', 'File missing', { path: FILE.path }) })
     face.reloadAll(TAB_ID, FILE, controller.signal, 'v2')

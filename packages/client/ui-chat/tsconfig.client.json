@@ -58,6 +58,9 @@
       "path": "../../util/workspace-path"
     },
     {
+      "path": "../../session/working-directory"
+    },
+    {
       "path": "../../session/session-stats"
     },
     {

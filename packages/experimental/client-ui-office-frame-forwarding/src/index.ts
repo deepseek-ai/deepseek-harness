@@ -554,14 +554,22 @@ export default class OfficePreview extends TypertRemoteService {
     scope: WorkspaceFileScope, request: OfficeOpenRequest, key: string, onProgress: (stage: OfficeLoadingStage) => void,
   ): Promise<OfficeOpenedDocument> {
     const { address, owner, path: sourcePath } = request
-    const kit = this.stopped ? undefined : await this.nativeEngine()
-    if (kit === undefined) throw new Error('Native Office preview is unavailable.')
     if (sourcePath.length === 0 || address.length === 0 || owner.length === 0)
       throw new Error('Office requires an explicit session file and view identity.')
+    if (sourcePath.includes('\0') || !(sourcePath.startsWith('/') || sourcePath.startsWith('\\\\') || /^[A-Za-z]:[/\\]/u.test(sourcePath)))
+      throw new RemoteError('gateway/bad-request', 'Office path must be absolute.', {})
+    const notLocal = (details: { readonly host?: string }): RemoteError =>
+      new RemoteError('workspace-file/host-not-authorized', 'Native Office requires a local filesystem.', details)
+    if (!scope.roots.some(root => root.host.kind === 'local')) {
+      const host = scope.roots[0]?.host
+      throw notLocal(host?.kind === 'exec-host' ? { host: host.id } : {})
+    }
+    const kit = this.stopped ? undefined : await this.nativeEngine()
+    if (kit === undefined) throw new Error('Native Office preview is unavailable.')
     const revision = integer(request.revision, 0, Number.MAX_SAFE_INTEGER)
-    const target = await this.ctx.fs.resolve(sourcePath, { cwd: scope.workspaceRoot })
+    const target = await this.ctx.fs.resolve(sourcePath)
     const path = this.ctx.fs.processPath(target)
-    if (this.ctx.fs.processPathFromHostPath(path) !== path) throw new Error('Native Office requires a local filesystem.')
+    if (this.ctx.fs.processPathFromHostPath(path) !== path) throw notLocal({})
     const owned = [...this.documents.values()].find(record => record.viewKey === key)
     if (owned !== undefined) {
       if (owned.sessionId !== scope.sessionId || owned.target.targetKey !== target.targetKey)

@@ -1,5 +1,6 @@
-/** Target-scoped watch streams with explicit delivery and asynchronous release barriers. */
+/** Session-scoped watch streams with explicit delivery and asynchronous release barriers. */
 import { vi } from 'vitest'
+import type { WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WatchWorkspaceDirectory } from '../src/client/face.ts'
 
@@ -16,7 +17,10 @@ export class DirectoryWatch implements AsyncIterable<Event> {
   private wake: (() => void) | undefined
   private releaseGate: PromiseWithResolvers<undefined> | undefined
 
-  constructor(readonly sessionId: SessionId, readonly path: string, readonly signal: AbortSignal) {
+  readonly path: string
+
+  constructor(readonly sessionId: SessionId, readonly location: WorkspaceLocation, readonly signal: AbortSignal) {
+    this.path = location.path
     this.lifetime = AbortSignal.any([signal, this.controller.signal])
   }
 
@@ -73,8 +77,8 @@ export class DirectoryWatches {
   readonly opened: DirectoryWatch[] = []
   private readonly waiters = new Set<() => void>()
 
-  readonly watch = vi.fn<WatchWorkspaceDirectory>((sessionId, path, signal) => {
-    const stream = new DirectoryWatch(sessionId, path, signal)
+  readonly watch = vi.fn<WatchWorkspaceDirectory>((sessionId, location, signal) => {
+    const stream = new DirectoryWatch(sessionId, location, signal)
     this.opened.push(stream)
     for (const waiter of this.waiters) waiter()
     return stream

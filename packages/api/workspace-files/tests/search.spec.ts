@@ -40,8 +40,9 @@ const search = (
   options: Partial<Omit<WorkspaceFileSearchRequest, 'query'>> = {},
   caps?: Caps,
   abort: AbortSignal = signal(),
+  path = workspace,
 ): Promise<WorkspaceFileSearchResult> =>
-  harness.endpoint(caps).search(harness.scope, {
+  harness.endpoint(caps).search(harness.scope, { path }, {
     query,
     excludedPaths: options.excludedPaths ?? [],
     includeHidden: options.includeHidden ?? false,
@@ -78,13 +79,21 @@ describe('workspaceFiles.search — matching', () => {
     expect(failure.code).toBe('gateway/bad-request')
   })
 
-  it('reports a missing workspace root as not found and a file root as not a directory', async () => {
+  it('searches an authorized subdirectory and rejects directories outside authorized roots', async () => {
+    await files('packages/api/index.ts', 'packages/web/index.ts')
+    const result = await search('index', {}, undefined, signal(), join(workspace, 'packages', 'api'))
+    expect(pathsOf(result)).toEqual(['index.ts'])
+    const outsideFailure = await failureOf(search('index', {}, undefined, signal(), harness.outside))
+    expect(outsideFailure.code).toBe('workspace-file/outside-workspace')
+  })
+
+  it('reports a missing directory as not found and a file path as not a directory', async () => {
     await files('root-file')
     const service = harness.endpoint()
     const request = { query: 'a', excludedPaths: [], includeHidden: false, respectGitignore: false }
-    const missing = await failureOf(service.search({ ...harness.scope, workspaceRoot: join(workspace, 'gone') }, request, signal()))
+    const missing = await failureOf(service.search(harness.scope, { path: join(workspace, 'gone') }, request, signal()))
     expect(missing.code).toBe('workspace-file/not-found')
-    const file = await failureOf(service.search({ ...harness.scope, workspaceRoot: join(workspace, 'root-file') }, request, signal()))
+    const file = await failureOf(service.search(harness.scope, { path: join(workspace, 'root-file') }, request, signal()))
     expect(file).toMatchObject({ code: 'workspace-file/not-directory', details: { kind: 'file' } })
   })
 })

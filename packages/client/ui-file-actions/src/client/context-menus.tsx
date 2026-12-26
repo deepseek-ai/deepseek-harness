@@ -17,8 +17,17 @@ import type { FileActionKey } from './locales.ts'
 export function registerFileMenus(ctx: Context, actions: FileActions, t: (key: FileActionKey) => string): void {
   const lifetime = new AbortController()
   ctx.effect(() => () => { lifetime.abort() }, 'file actions: feedback lifetime')
-  const read = (sessionId: SessionId, path: string, mediaType: string, error: string) => async (signal: AbortSignal): Promise<Blob> => {
-    const result = await ctx.remote.workspaceFiles.readBytes(sessionId, path, {}, signal)
+  const locationOf = (path: string, hostId: string | undefined) => (
+    hostId === undefined ? { path } : { hostId, path }
+  )
+  const read = (
+    sessionId: SessionId,
+    hostId: string | undefined,
+    path: string,
+    mediaType: string,
+    error: string,
+  ) => async (signal: AbortSignal): Promise<Blob> => {
+    const result = await ctx.remote.workspaceFiles.readBytes(sessionId, locationOf(path, hostId), {}, signal)
     if (!result.ok) throw new Error(error)
     return new Blob([new Uint8Array(result.value.data)], { type: mediaType })
   }
@@ -46,10 +55,10 @@ export function registerFileMenus(ctx: Context, actions: FileActions, t: (key: F
   }
   ctx.effect(() => ctx.contextMenus.register({
     id: 'file-actions.file', target: 'file', order: 200,
-    resolve: async ({ sessionId, path }, signal) => {
+    resolve: async ({ sessionId, path, hostId }, signal) => {
       let absolutePath: string | undefined
       try {
-        const result = await ctx.remote.workspaceFiles.stat(sessionId, path, signal)
+        const result = await ctx.remote.workspaceFiles.stat(sessionId, locationOf(path, hostId), signal)
         absolutePath = result.ok ? result.value.absolutePath : undefined
       } catch (_error) {
         // Failed metadata disables operations that require the source file.
@@ -62,7 +71,7 @@ export function registerFileMenus(ctx: Context, actions: FileActions, t: (key: F
         url: fileMediaUrl(document.baseURI, absolutePath ?? path) ?? path,
         name: path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1),
         mediaType,
-        read: read(sessionId, path, mediaType, 'Original file unavailable'),
+        read: read(sessionId, hostId, path, mediaType, 'Original file unavailable'),
       }
       return [
         ...mediaType.startsWith('image/') ? [
@@ -83,7 +92,7 @@ export function registerFileMenus(ctx: Context, actions: FileActions, t: (key: F
   ctx.effect(() => ctx.contextMenus.register({
     id: 'file-actions.image', target: 'image', order: 100,
     resolve: (target) => {
-      const { sessionId, path } = target
+      const { sessionId, path, hostId } = target
       const name = target.name ?? path?.split(/[\\/]/u).pop()
       const mediaType = target.mediaType || mime.getType(name ?? target.url) || undefined
       const source: FileActionSource = {
@@ -91,7 +100,7 @@ export function registerFileMenus(ctx: Context, actions: FileActions, t: (key: F
         ...(name === undefined ? {} : { name }),
         ...(mediaType === undefined ? {} : { mediaType }),
         ...(path === undefined || sessionId === undefined ? {} : {
-          read: read(sessionId, path, mediaType ?? '', 'Original image unavailable'),
+          read: read(sessionId, hostId, path, mediaType ?? '', 'Original image unavailable'),
         }),
       }
       return [

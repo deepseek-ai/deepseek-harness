@@ -7,6 +7,8 @@ import { AssistantMarkdown } from './AssistantMarkdown.tsx'
 export interface AssistantNodeInjected {
   /** Resolve against the live Session directory. @param path - Recorded path. @returns Host path. */
   resolveFilePath: (path: string) => string
+  /** Read the active non-local execution host id at gesture time. */
+  resolveFileHost?: () => string | undefined
   /** Resolve closing-Turn mentions with the supplied ordinary file gesture callback. */
   fileMentions: (owner: TurnTailOwnerProps, getFileTriggerProps: NonNullable<Parameters<ChatFileMentions['forClosing']>[2]>) => ReturnType<ChatFileMentions['forClosing']>
 }
@@ -17,12 +19,16 @@ type AssistantNodeViewProps = ChatNodeViewProps<'assistant-step'> & InjectFace<A
 /** Streaming, settled, and interrupted Assistant states share one keyed renderer instance. */
 export const AssistantNodeView = memo(function AssistantNodeView({
   node, groupPart, useDisclosure, useGroupAction, useTurnData, turnProcess, openFile, loadImage, fileMentions,
-  usePresentation, renderSlot, t, sessionId, useContextMenu, resolveFilePath,
+  usePresentation, renderSlot, t, sessionId, useContextMenu, resolveFilePath, resolveFileHost,
 }: AssistantNodeViewProps) {
   const { getTriggerProps } = useContextMenu()
-  const getFileTriggerProps = useCallback((path: string) => getTriggerProps(() => ({
-    kind: 'file', value: { sessionId, path: resolveFilePath(path) },
-  })), [getTriggerProps, sessionId, resolveFilePath])
+  const getFileTriggerProps = useCallback((path: string) => getTriggerProps(() => {
+    const hostId = resolveFileHost?.()
+    return {
+      kind: 'file',
+      value: { sessionId, path: resolveFilePath(path), ...(hostId === undefined ? {} : { hostId }) },
+    }
+  }), [getTriggerProps, sessionId, resolveFilePath, resolveFileHost])
   const data = node.data
   const turn = node.location.kind === 'turn' || node.location.kind === 'step'
     ? node.location.turn

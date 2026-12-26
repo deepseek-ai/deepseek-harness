@@ -89,7 +89,8 @@ async function harness(config: Partial<OfficeLimits> = {}, missing?: 'remote' | 
   const [read, describeFailure] = vi.mocked(officeFace).mock.calls.at(-1)!
   return { ctx, registry, instance, injected, describeFailure, recorded, locale, removeLocale, render, rendererGeneration,
     stat, readBytes, register, removeNotice,
-    read: (signal = new AbortController().signal, path = file.path) => read({ ...file, path }, signal),
+    read: (signal = new AbortController().signal, path = file.path, hostId?: string) =>
+      read({ ...file, path, ...(hostId === undefined ? {} : { hostId }) }, signal),
     close: () => fiber.dispose(),
   }
 }
@@ -125,7 +126,12 @@ it('requests a Host PDF with source identity and borrows the same binary cache r
     expect(await h.read()).toBe(result)
     expect(h.stat).toHaveBeenCalledTimes(2)
     expect(h.readBytes).toHaveBeenCalledTimes(2)
-    expect(h.readBytes).toHaveBeenCalledWith(file.sessionId, file.path, { range: { offset: 0, length: 1 } }, expect.any(AbortSignal))
+    expect(h.readBytes).toHaveBeenCalledWith(
+      file.sessionId,
+      { path: file.path },
+      { range: { offset: 0, length: 1 } },
+      expect.any(AbortSignal),
+    )
     expect(h.render).toHaveBeenCalledOnce()
   } finally { await h.close() }
 })
@@ -297,7 +303,7 @@ it.each([undefined, 'render'] as const)('routes workbooks through Office without
     expect(h.readBytes).not.toHaveBeenCalled()
     h.readBytes.mockResolvedValueOnce({ ok: true, value: source })
     expect(await h.read(undefined, 'book.xlsx')).toEqual({ ok: true, value: source })
-    expect(h.readBytes).toHaveBeenCalledExactlyOnceWith(file.sessionId, 'book.xlsx', {}, expect.any(AbortSignal))
+    expect(h.readBytes).toHaveBeenCalledExactlyOnceWith(file.sessionId, { path: 'book.xlsx' }, {}, expect.any(AbortSignal))
     expect(h.render).not.toHaveBeenCalled()
     expect(h.rendererGeneration).not.toHaveBeenCalled()
     h.readBytes.mockResolvedValueOnce({ ok: true, value: source })
@@ -307,4 +313,27 @@ it.each([undefined, 'render'] as const)('routes workbooks through Office without
     h.readBytes.mockResolvedValueOnce(tooLarge)
     expect(await h.read(undefined, 'book.xlsx')).toEqual(tooLarge)
   } finally { await excel.dispose(); await h.close() }
+})
+
+it('refuses a remote Office target while the same local path and version is converting and once it is cached', async () => {
+  const h = await harness()
+  const completed = Promise.withResolvers<typeof converted>()
+  const started = Promise.withResolvers<undefined>()
+  h.render.mockImplementationOnce(() => { started.resolve(undefined); return completed.promise })
+  const local = h.read()
+  try {
+    await started.promise
+    await expect(h.read(undefined, file.path, 'build')).rejects.toThrow(en.unavailable)
+    completed.resolve(converted)
+    const cached = await local
+    expect(cached).toMatchObject({ ok: true, value: { data: pdf } })
+    await expect(h.read(undefined, file.path, 'build')).rejects.toThrow(en.unavailable)
+    expect(await h.read()).toBe(cached)
+    expect(h.render).toHaveBeenCalledOnce()
+    expect(h.readBytes.mock.calls.every(([, location]) => location.hostId === undefined)).toBe(true)
+  } finally {
+    completed.resolve(converted)
+    await local
+    await h.close()
+  }
 })

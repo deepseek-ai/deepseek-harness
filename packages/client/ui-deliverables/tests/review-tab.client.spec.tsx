@@ -146,6 +146,7 @@ describe('ReviewTab', () => {
     revision?: number
     address?: string
     cwd?: string | undefined
+    hostId?: string
   } = {}) {
     const summaries = options.summaries ?? new ChangesSummaryStore()
     const diffs = options.diffs ?? new ChangesDiffStore()
@@ -165,15 +166,19 @@ describe('ReviewTab', () => {
     }
     const session = { ...sessionSnapshot(SESSION), cwd: options.cwd ?? '/work/app' }
     const navigation = { address: options.address ?? ADDRESS, params: options.params, revision: options.revision ?? 1 }
+    const renderSlot = vi.fn(renderFileActions)
     const runtime = {
-      renderSlot: renderFileActions,
+      renderSlot,
       useTabInfo: () => ({
         sidebar: { expanded: true, fullscreen: false }, panel: { id: 'pane-1', isFloating: false },
         tab: { id: TAB, kind: 'changes-review', contentId: options.address ?? ADDRESS, title: 'Review', visible: true, navigation, signal: aborter.signal, actions: tabActions },
       }),
       sessionId: SESSION,
       useSession: <T,>(select: (state: SessionSnapshot) => T): T => select(session),
-      useProjection: () => undefined,
+      useProjection: (key: string) => {
+        if (key === 'workingDirectoryHost' && options.hostId !== undefined) return { id: options.hostId, cwd: '/srv' }
+        return undefined
+      },
       useStore: hookOf(store),
       actions: store.actions,
       useChangesSummary: hookOf(summaries.state),
@@ -185,7 +190,7 @@ describe('ReviewTab', () => {
     } as ReviewTabProps
     const view = render(<ReviewTab {...runtime} />)
     return {
-      view, injected, tabActions, store, aborter, summaries, diffs, controller,
+      view, injected, tabActions, renderSlot, store, aborter, summaries, diffs, controller,
       rerender: () => { view.rerender(<ReviewTab {...runtime} />) },
     }
   }
@@ -344,7 +349,19 @@ describe('ReviewTab', () => {
     expect(inside.tabActions.openResource).toHaveBeenCalledWith(fileAddressFor(SESSION, moved, 'src/a.ts'))
   })
 
-  it('opens the whole file in the sidebar and the native open only with a desktop', () => {
+  it('keeps the comparison but disables local file actions for a remote Session even with a desktop', () => {
+    const { view, summaries, controller, renderSlot } = mount({ hostId: 'build' })
+    act(() => {
+      summaries.state.set({ [SUMMARY_URL]: summary })
+      controller.host.set({ name: 'desktop', available: true, fileManager: 'finder' })
+    })
+    expect(view.getByRole('button', { name: en['review.selectFile'] })).toBeTruthy()
+    expect(view.container.querySelector('[data-review-tool="open-file"]')).toBeNull()
+    expect(renderSlot).toHaveBeenLastCalledWith('deliverables.review.file.actions', expect.objectContaining({ available: false }))
+    expect(view.queryByRole('button', { name: 'Native file action' })).toBeNull()
+  })
+
+  it('opens local files in the sidebar and offers native open only with a desktop', () => {
     const summaries = new ChangesSummaryStore()
     summaries.state.set({ [SUMMARY_URL]: summary })
     const controller = new PresentedOpenController()

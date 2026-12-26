@@ -41,11 +41,11 @@ export function createReadHtmlRelative(
     combined.throwIfAborted()
     if (!result.ok) {
       if ('path' in result.error.details && typeof result.error.details.path === 'string') {
-        addResource(sessionFileAddress(file.sessionId, result.error.details.path))
+        addResource(sessionFileAddress(file.sessionId, result.error.details.path, file.hostId))
       }
       throw new Error(result.error.message)
     }
-    addResource(sessionFileAddress(file.sessionId, result.value.absolutePath))
+    addResource(sessionFileAddress(file.sessionId, result.value.absolutePath, file.hostId))
     return result.value
   }
 }

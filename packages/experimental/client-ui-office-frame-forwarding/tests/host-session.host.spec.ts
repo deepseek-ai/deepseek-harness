@@ -14,12 +14,12 @@ afterEach(() => { vi.restoreAllMocks() })
 
 const nativeRuntime: RuntimeInfo = { backend: 'native', version: '0.2.4', nativePreview: true, cliPath: '/kit/cli.js', nodeApiPath: '/kit' }
 
-const scope = { sessionId: brandString<SessionId>('fixture'), workspaceRoot: '/workspace' }
-const source: OfficeOpenRequest = { address: 'dsh-resource://file/session/fixture/file.docx', owner: brandString<OfficeOpenRequest['owner']>('tab'), revision: 1, path: 'file.docx' }
+const scope = { sessionId: brandString<SessionId>('fixture'), roots: [{ host: { kind: 'local' as const }, rootDir: '/workspace' }] }
+const source: OfficeOpenRequest = { address: 'dsh-resource://file/session/fixture/workspace/file.docx', owner: brandString<OfficeOpenRequest['owner']>('tab'), revision: 1, path: '/workspace/file.docx' }
 const info = { documentType: 'text', renderBackend: 'ganesh', width: 100, height: 100, part: 0,
   rectangles: '0,0,100,100', parts: [{ index: 0, name: 'Page' }] } as const
 const slideInfo = { ...info, documentType: 'presentation', parts: [{ index: 0, name: 'First' }, { index: 1, name: 'Second' }] } as const
-const slides = { ...source, address: 'dsh-resource://file/session/fixture/slides.pptx', path: 'slides.pptx' }
+const slides = { ...source, address: 'dsh-resource://file/session/fixture/workspace/slides.pptx', path: '/workspace/slides.pptx' }
 
 function documentMock(close: () => Promise<void>, initialInfo: EditorDocument['initialInfo'] = info) {
   const listeners = new Set<(event: EditorEvent) => void>()
@@ -60,7 +60,7 @@ async function fixture(options: {
 } = {}) {
   const ctx = new Context()
   const fs = {
-    resolve: vi.fn(async (path: string, resolution: { cwd: string }) => ({ targetKey: `${resolution.cwd}/${path}`, displayPath: `${resolution.cwd}/${path}` })),
+    resolve: vi.fn(async (path: string) => ({ targetKey: path, displayPath: path })),
     processPath: (target: { targetKey: string }) => target.targetKey,
     processPathFromHostPath: vi.fn((path: string): string | undefined => path),
     stat: vi.fn(async (): Promise<{ type: string; version: string } | undefined> => ({ type: 'file', version: 'v1' })),
@@ -260,7 +260,7 @@ test('opening reports loading stages, resolves the path in the Session workspace
     rendering: { operationTimeoutMs: 30000, overscanViewports: 0.5, reanchorHysteresis: 0.25, zoomSettleMs: 120, creditRetryLimit: 3,
       maxPagePreviewBytes: 32 * 1024 * 1024 },
   } satisfies OfficeOpenedDocument)
-  expect(f.fs.resolve).toHaveBeenCalledWith('file.docx', { cwd: '/workspace' })
+  expect(f.fs.resolve).toHaveBeenCalledWith('/workspace/file.docx')
   expect(f.officeKit.openDocument.mock.calls[0]![0]).toMatchObject({ bytes: Uint8Array.of(1), format: 'docx',
     renderBackend: 'ganesh' })
   expect(f.frameForwarding.channel).toHaveBeenCalledExactlyOnceWith()
@@ -271,13 +271,40 @@ test('opening reports loading stages, resolves the path in the Session workspace
   const reattached = await f.open()
   expect(reattached.document?.documentId).toBe(opened.document!.documentId)
   expect(f.documents).toHaveLength(1)
-  await expect(f.open({ ...source, path: 'other.docx' })).rejects.toThrow('Office view is already bound to another file.')
+  await expect(f.open({ ...source, path: '/workspace/other.docx' })).rejects.toThrow('Office view is already bound to another file.')
   await expect(f.service.open({ ...scope, sessionId: brandString<SessionId>('other') }, source,
     new AbortController().signal)[Symbol.asyncIterator]().next()).rejects.toThrow('already bound to another file')
   await f.service.release(opened.document!.documentId)
   await f.service.release(opened.document!.documentId)
   expect(f.closed).toHaveBeenCalledOnce()
-  expect((await f.open({ ...source, path: 'other.docx' })).document?.documentId).not.toBe(opened.document!.documentId)
+  expect((await f.open({ ...source, path: '/workspace/other.docx' })).document?.documentId).not.toBe(opened.document!.documentId)
+})
+
+test('exposes open through workspaceFileScope and rejects a remote-only scope before engine setup', async () => {
+  await using f = await fixture()
+  const marker = remoteMethods(f.service).find(entry => entry.method === 'open')
+  expect(marker?.resources).toBeUndefined()
+  const result = f.service.open({
+    sessionId: scope.sessionId,
+    roots: [{ host: { kind: 'exec-host', id: 'build' }, rootDir: '/remote' }],
+  }, source, new AbortController().signal)
+  await expect(result[Symbol.asyncIterator]().next()).rejects.toMatchObject({
+    code: 'workspace-file/host-not-authorized', details: { host: 'build' },
+  })
+  expect(f.officeKit.discoverRuntime).not.toHaveBeenCalled()
+  expect(f.frameForwarding.capabilities).not.toHaveBeenCalled()
+  expect(f.documents).toHaveLength(0)
+})
+
+test('rejects an empty authorization scope without naming a host or probing the native engine', async () => {
+  await using f = await fixture()
+  const result = f.service.open({ ...scope, roots: [] }, source, new AbortController().signal)
+  const opening = result[Symbol.asyncIterator]().next()
+  await expect(opening).rejects.toMatchObject({ code: 'workspace-file/host-not-authorized' })
+  await expect(opening).rejects.toHaveProperty('details', {})
+  expect(f.officeKit.discoverRuntime).not.toHaveBeenCalled()
+  expect(f.frameForwarding.capabilities).not.toHaveBeenCalled()
+  expect(f.documents).toHaveLength(0)
 })
 
 test('a restored tab replaces its previous revision and a late release leaves both live views of the file usable', async () => {
@@ -367,11 +394,19 @@ test.each([
   ['an empty path', { ...source, path: '' }, 'explicit session file and view identity'],
   ['an empty address', { ...source, address: '' }, 'explicit session file and view identity'],
   ['an empty owner', { ...source, owner: brandString<OfficeOpenRequest['owner']>('') }, 'explicit session file and view identity'],
-  ['an unsupported format', { ...source, path: 'file.txt' }, 'Unsupported native Office format.'],
+  ['a relative path', { ...source, path: 'other.docx' }, 'Office path must be absolute.'],
+  ['an unsupported format', { ...source, path: '/workspace/file.txt' }, 'Unsupported native Office format.'],
 ] as const)('opening rejects %s before reading the file', async (_name, request, message) => {
   await using f = await fixture()
   await expect(f.open(request)).rejects.toThrow(message)
   expect(f.fs.readBytes).not.toHaveBeenCalled()
+})
+
+test('opening rejects a relative path with gateway/bad-request before engine setup', async () => {
+  await using f = await fixture()
+  await expect(f.open({ ...source, path: 'other.docx' })).rejects.toMatchObject({ code: 'gateway/bad-request' })
+  expect(f.officeKit.discoverRuntime).not.toHaveBeenCalled()
+  expect(f.officeKit.openDocument).not.toHaveBeenCalled()
 })
 
 test('file admission rejects remote paths, missing files and changing versions', async () => {

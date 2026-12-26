@@ -113,8 +113,33 @@ describe('file addresses', () => {
     ['not a URL', 'notes.txt'],
     ['a malformed escape', 'dsh-resource://file/session/s/%E0%A4%A'],
     ['a malformed id escape', 'dsh-resource://file/session/%/a.txt'],
+    ['a malformed host query escape', 'dsh-resource://file/session/s/a.txt?host=%E0%A4%A'],
     ['a malformed absolute escape', 'dsh-resource://file/absolute/a%ZZ.txt'],
   ])('rejects %s', (_, address) => {
     expect(parseFileAddress(address)).toBeUndefined()
+  })
+
+  it('round-trips a non-local hostId in ?host= and omits it for local addresses', () => {
+    const remote = sessionFileAddress('s 1', '/srv/app/README.md', 'dev 01+box#1')
+    expect(remote).toBe('dsh-resource://file/session/s%201//srv/app/README.md?host=dev%2001%2Bbox%231')
+    expect(parseFileAddress(remote)).toEqual({
+      scope: 'session',
+      sessionId: 's 1',
+      path: '/srv/app/README.md',
+      hostId: 'dev 01+box#1',
+    })
+    expect(sessionFileAddress('s 1', '/srv/app/README.md')).toBe('dsh-resource://file/session/s%201//srv/app/README.md')
+    expect(sessionFileAddress('s 1', '/srv/app/README.md', '')).toBe('dsh-resource://file/session/s%201//srv/app/README.md')
+    expect(parseFileAddress('dsh-resource://file/session/s/a.txt?foo=1&host=dev-01#line=10')).toEqual({
+      scope: 'session',
+      sessionId: 's',
+      path: 'a.txt',
+      hostId: 'dev-01',
+    })
+    expect(parseFileAddress('dsh-resource://file/session/s/a.txt?host=')).toEqual({
+      scope: 'session',
+      sessionId: 's',
+      path: 'a.txt',
+    })
   })
 })

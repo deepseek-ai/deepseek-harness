@@ -10,14 +10,21 @@
 // augments its error map rather than defining an unrelated ambient module.
 import type {} from '@deepseek-ai/dsh-typert-protocol'
 
+/** File or directory coordinates on the local filesystem or an execution host. */
+export interface WorkspaceLocation {
+  /** Non-local execution host identifier; omit for the local filesystem. */
+  readonly hostId?: string
+  /** Absolute path on `hostId` (or relative to `options.baseFile` for `readBytes`). */
+  readonly path: string
+}
+
 /** Identity and freshness of one workspace file, without its content. */
 export interface WorkspaceFileStat {
   /**
    * Absolute path of the file in the filesystem's execution world, symlinks
    * resolved: `/`-separated on POSIX, drive-rooted with the platform separator
-   * on Windows. What a `dsh-resource://file/absolute/…` address carries, and
-   * what a `dsh-resource://file/session/<sessionId>/…` address's
-   * workspace-relative path resolves to against that Session's root.
+   * on Windows. What a `dsh-resource://file/absolute/…` or
+   * `dsh-resource://file/session/<sessionId>/…` address carries.
    */
   readonly absolutePath: string
   /** Opaque freshness token at the time of the stat; never parsed. */
@@ -65,7 +72,7 @@ export interface WorkspaceByteRange {
 export interface WorkspaceByteReadOptions {
   /** Byte window; omit to read the complete file under the configured `maxFileBytes` cap. */
   readonly range?: WorkspaceByteRange
-  /** Base file, absolute or workspace-relative; resolve the relative target from its directory. */
+  /** Absolute base file; the relative target resolves from its directory. */
   readonly baseFile?: string
 }
 
@@ -100,10 +107,10 @@ export interface WorkspaceDirectoryEntry {
 /** Direct children of one workspace directory. */
 export interface WorkspaceDirectoryListing {
   /**
-   * The listed directory as a workspace path, relative to the workspace root
-   * and empty for the root itself: the resolved directory when it is inside the
-   * root, and its child names below the root when a link on its path resolves outside. A child's
-   * path is this value joined with {@link WorkspaceDirectoryEntry.name} by `/`.
+   * The listed directory relative to the most specific matching authorized root
+   * on the selected host, empty for the root itself. If a link resolves outside
+   * that root, the path retains the child names below it. Join this path with
+   * {@link WorkspaceDirectoryEntry.name} using `/` for a child's path.
    */
   readonly path: string
   /**
@@ -115,18 +122,18 @@ export interface WorkspaceDirectoryListing {
   readonly truncated: boolean
 }
 
-/** One workspace-wide search by entry name or workspace-relative path. */
+/** Search a directory by entry name or relative path. */
 export interface WorkspaceFileSearchRequest {
   /**
    * Case-insensitive substring to find. Surrounding whitespace is trimmed, and
    * an empty result is refused. Without `/` it matches entry names; with `/` it
-   * matches `/`-joined workspace-relative paths.
+   * matches `/`-joined paths relative to the searched directory (`location.path`).
    */
   readonly query: string
   /**
    * Literal exclusions passed as escaped rg globs. A value without `/` excludes
-   * that name at any depth; a value with `/` excludes the exact path rooted at
-   * the workspace. Glob metacharacters in names are not interpreted as patterns.
+   * that name at any depth. A value with `/` excludes the exact path relative to
+   * the searched directory (`location.path`). Glob metacharacters are literal.
    */
   readonly excludedPaths: readonly string[]
   /** Whether rg includes hidden files and directories; VCS metadata remains excluded. */
@@ -142,7 +149,7 @@ export interface WorkspaceFileSearchRequest {
 
 /** One entry a workspace search found. */
 export interface WorkspaceFileSearchMatch {
-  /** `/`-joined path relative to the workspace root, never empty. */
+  /** Nonempty `/`-joined path relative to the searched directory (`location.path`). */
   readonly path: string
   /** What the entry resolves to, as {@link WorkspaceDirectoryEntry.type} reports it. */
   readonly type: WorkspaceDirectoryEntry['type']
@@ -152,7 +159,7 @@ export interface WorkspaceFileSearchMatch {
 export interface WorkspaceFileSearchResult {
   /**
    * Matching files and inferred ancestor directories from the bounded set of
-   * listed files, sorted by depth then workspace-relative path and cut to the
+   * listed files, sorted by depth then relative path and cut to the
    * configured result cap.
    */
   readonly matches: readonly WorkspaceFileSearchMatch[]
@@ -199,6 +206,10 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'workspace-file/search-failed': Record<string, never>
     /** The filesystem provider cannot initialize a watch for this target. */
     'workspace-file/watch-unsupported': { readonly path: string }
+    /** The Session's selected execution host cannot be reached, or no execution-host registry is loaded. */
+    'workspace-file/host-unavailable': { readonly host?: string }
+    /** The requested execution host is not authorized for the addressed Session. */
+    'workspace-file/host-not-authorized': { readonly host?: string }
     /** No entry exists at that path inside the workspace. */
     'workspace-file/not-found': { readonly path: string }
     /**

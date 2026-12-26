@@ -7,9 +7,9 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { Deque } from '@deepseek-ai/dsh-deque'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import type { FsObservation, FsTarget } from '@deepseek-ai/dsh-fs'
-import { workspaceDescent } from './descent.ts'
-import type { WorkspaceFileWatchFrame } from './types.ts'
+import type { FsInfo, FsObservation, FsTarget } from '@deepseek-ai/dsh-fs'
+import { authorizeLocation, type WorkspaceFileScope } from './scope-auth.ts'
+import type { WorkspaceFileWatchFrame, WorkspaceLocation } from './types.ts'
 
 /** One target invalidation, optionally carrying its instrumented observation. */
 type Observed = readonly [target: FsTarget, observation?: FsObservation]
@@ -31,15 +31,21 @@ export class WorkspaceChangeFeed {
   }
 
   /**
-   * Open one target watch. A directory target resolves inside `workspaceRoot`,
-   * or the backend's unresolved spelling of its path descends from that root by child names.
-   * @param workspaceRoot - the session's workspace root path.
-   * @param path - target path, resolved relative to the workspace root; Host metadata determines its type.
+   * Open one target watch. When the target is a directory (initially or after a later change),
+   * {@link authorizeLocation} confines it to `scope`'s authorized roots once before watching starts
+   * or a change frame is emitted.
+   * @param scope - authorized Session filesystem context resolved at the lookup gate.
+   * @param location - target host and absolute path; Host metadata determines whether it is a file or directory.
    * @param signal - generation cancellation.
    * @returns `ready` after watching starts, then current metadata for target invalidations.
    */
-  async *follow(workspaceRoot: string, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame> {
+  async *follow(
+    scope: WorkspaceFileScope,
+    location: WorkspaceLocation,
+    signal: AbortSignal,
+  ): AsyncIterable<WorkspaceFileWatchFrame> {
     signal.throwIfAborted()
+    const { path } = location
     // Instrumented observations remain queued while the target resolves.
     const follower = new ChangeFollower(() => {
       signal.removeEventListener('abort', cancel)
@@ -55,23 +61,25 @@ export class WorkspaceChangeFeed {
     let unwatch: (() => Promise<void>) | undefined
     try {
       // Setup shares cancellation, so a late resolution cannot acquire a watcher.
-      const root = await this.ctx.fs.resolve(workspaceRoot, { signal }).catch((error: unknown) => {
-        if (aborted()) return undefined
-        throw error
-      })
-      if (root === undefined || aborted() || follower.isClosed) return
-      const target = await this.ctx.fs.resolve(path, { cwd: workspaceRoot, signal }).catch((error: unknown) => {
+      const target = await this.ctx.fs.resolve(path, { signal }).catch((error: unknown) => {
         if (aborted()) return undefined
         throw error
       })
       if (target === undefined || aborted()) return
-      const stat = async () => {
+      let directoryAuthorized = false
+      const stat = async (): Promise<FsInfo | undefined> => {
         const info = await this.ctx.fs.stat(target, signal).catch((error: unknown) => {
           if (aborted()) return undefined
           throw error
         })
-        if (info?.type === 'directory' && !this.ctx.fs.contains(root, target) && workspaceDescent(root.displayPath, target.displayPath) === undefined) {
-          throw new RemoteError('workspace-file/outside-workspace', 'Directory is outside the workspace', { path })
+        if (aborted()) return undefined
+        if (info?.type === 'directory' && !directoryAuthorized) {
+          await authorizeLocation(scope, location, { fs: this.ctx.fs, signal, target }).catch((error: unknown) => {
+            if (aborted()) return
+            throw error
+          })
+          if (aborted()) return undefined
+          directoryAuthorized = true
         }
         return info
       }

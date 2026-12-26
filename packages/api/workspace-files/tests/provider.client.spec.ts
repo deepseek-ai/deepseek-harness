@@ -140,6 +140,31 @@ describe('file provider — the address', () => {
     expect(remote.opened.map(watch => [watch.sessionId, watch.path])).toEqual([[S1, 'a.txt'], [S2, 'a.txt']])
     expect(remote.stats.map(pending => [pending.sessionId, pending.path])).toEqual([[S1, 'a.txt'], [S2, 'a.txt']])
   })
+
+  it('forwards hostId from the address and isolates streams for local vs remote hosts under the same Session', async () => {
+    const { remote, open } = harness()
+    const local = open(sessionFileAddress(S1, '/srv/README.md'))
+    const first = local.it.next()
+    await remote.ready(0)
+    const localStat = await remote.waitForStat(0)
+    expect(localStat.sessionId).toBe(S1)
+    expect(localStat.location).toEqual({ path: '/srv/README.md' })
+    localStat.resolve({ ok: true, value: { absolutePath: '/srv/README.md', version: 'local-v0' } })
+    await expect(first).resolves.toEqual({ done: false, value: { ok: true, value: { absolutePath: '/srv/README.md', version: 'local-v0' } } })
+
+    const remoteFile = open(sessionFileAddress(S1, '/srv/README.md', 'dev-01'))
+    const second = remoteFile.it.next()
+    await remote.ready(1)
+    const remoteStat = await remote.waitForStat(1)
+    expect(remoteStat.sessionId).toBe(S1)
+    expect(remoteStat.location).toEqual({ hostId: 'dev-01', path: '/srv/README.md' })
+    remoteStat.resolve({ ok: true, value: { absolutePath: '/srv/README.md', version: 'remote-v0' } })
+    await expect(second).resolves.toEqual({ done: false, value: { ok: true, value: { absolutePath: '/srv/README.md', version: 'remote-v0' } } })
+    expect(remote.opened.map(watch => [watch.sessionId, watch.location])).toEqual([
+      [S1, { path: '/srv/README.md' }],
+      [S1, { hostId: 'dev-01', path: '/srv/README.md' }],
+    ])
+  })
 })
 
 describe('file provider — the opening stat', () => {
@@ -157,7 +182,7 @@ describe('file provider — the opening stat', () => {
 
   it('does not stat or emit metadata when a ready observer cancels before the provider resumes', async () => {
     const { remote, changes, it, controller } = opened()
-    const observer = changes.follow(S1, REL_PATH, controller.signal)
+    const observer = changes.follow(S1, { path: REL_PATH }, controller.signal)
     // Register this readiness reaction before the provider awaits the shared acknowledgement.
     const cancelled = observer.ready.then((acknowledged) => {
       if (acknowledged) controller.abort()

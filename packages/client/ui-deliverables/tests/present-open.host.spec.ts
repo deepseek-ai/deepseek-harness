@@ -53,10 +53,16 @@ async function fixture() {
     if (request.seq !== 7) throw new SessionQueryError('missing', 'SESSION_QUERY_EVENT_NOT_FOUND')
     return { session, target: { type: 'deliverables/presented', data: { turn: 1, callId: 'present-call', files: [file] } } as SessionEvent }
   })
-  ctx.provide('sessionQuery', { readEvent } as never)
+  const dispose = vi.fn()
+  const observeSession = vi.fn(async (_id: SessionId, _options: { signal: AbortSignal }) => ({
+    header: session, cursor: 7, [Symbol.dispose]: dispose,
+    projections: { asOfSeq: 7, values: { workingDirectory: null, workingDirectoryHost: null }, meta: {} },
+  }))
+  ctx.provide('sessionQuery', { readEvent, observeSession } as never)
   // Every viewed Session is live with that header, so the workspace scope reads its original project without an Agent.
-  const live = vi.fn((id: SessionId) => ({ id, header: session }))
+  const live = vi.fn((id: SessionId): { id: SessionId; header: typeof session } | undefined => ({ id, header: session }))
   ctx.provide('sessions', { get: live } as never)
+  ctx.provide('workingDirectory', { host: () => undefined } as never)
   const opener = vi.spyOn(ctx.desktopFiles, 'open').mockResolvedValue({ opened: true })
   const applications = vi.spyOn(ctx.desktopFiles, 'applications')
     .mockResolvedValue([{ id: 'player', name: 'Player', default: true, icon: null }])
@@ -71,7 +77,7 @@ async function fixture() {
   ), connection.browserPeer)
   return {
     browserPeer: connection.browserPeer, applications, root, cwd, ctx, fiber, file, session, readEvent, open, opener, handler,
-    live,
+    live, observeSession, dispose,
   }
 }
 
@@ -247,18 +253,17 @@ it('opens a viewed child Session without activating an Agent', async () => {
 it('refuses a presented file whose Session is neither live nor stored once its event was read', async () => {
   const { session, readEvent, live, open, opener } = await fixture()
   readEvent.mockResolvedValueOnce({ session, target: { type: 'deliverables/presented', data: { turn: 1, callId: 'gone', files: [{ path: '日记模板.docx' }] } } as SessionEvent })
-  live.mockReturnValueOnce(undefined as never)
+  live.mockReturnValueOnce(undefined)
   expect((await open('?sessionId=gone&seq=7&index=0')).status).toBe(404)
   expect(opener).not.toHaveBeenCalled()
 })
 
-it('uses the deployment workspace root when the viewed Session has no cwd', async () => {
-  const { session, open, cwd, file, opener } = await fixture()
+it('resolves a relative declaration from the deployment root when the Session recorded no directory', async () => {
+  const { session, cwd, file, open, opener } = await fixture()
   delete session.cwd
   expect((await open()).status).toBe(204)
   expect(opener.mock.lastCall?.[0].path).toBe(await realpath(join(cwd, file.path)))
 })
-
 
 it('queries handlers only after file authorization and forwards explicit application choices', async () => {
   const { browserPeer, handler, applications, opener, open, ctx } = await fixture()
@@ -273,4 +278,77 @@ it('queries handlers only after file authorization and forwards explicit applica
   vi.spyOn(ctx.fs, 'processPathFromHostPath').mockReturnValue(undefined)
   expect((await handler.fetch(new Request(url), browserPeer)).status).toBe(422)
   expect(applications).toHaveBeenCalledOnce()
+})
+
+it.each(['live', 'cold'])('uses the moved directory for a %s Session and releases each observation', async (source) => {
+  const { root, ctx, readEvent, live, open, opener, file, dispose } = await fixture()
+  const oldCheckout = join(root, 'old-checkout')
+  const newCheckout = join(root, 'new-checkout')
+  await mkdir(oldCheckout)
+  await mkdir(newCheckout)
+  await writeFile(join(oldCheckout, file.path), 'stale checkout file')
+  await writeFile(join(newCheckout, file.path), 'current checkout file')
+
+  const id = brandString<SessionId>('moved')
+  const header = { id, cwd: oldCheckout }
+  live.mockReturnValue(source === 'cold' ? undefined : { id, header })
+  Object.assign(ctx.sandboxPolicy, { resolve: () => ({ mode: 'read-only', workspaceRoot: newCheckout }) })
+  readEvent.mockResolvedValue({
+    session: header,
+    target: { type: 'deliverables/presented', data: { turn: 1, callId: 'moved', files: [file] } } as SessionEvent,
+  })
+  ctx.provide('sessionPersistence', { stat: async () => ({ header }) } as never)
+  const observeSession = vi.fn(async (_id: SessionId, _options: { signal: AbortSignal }) => ({
+    header, cursor: 7, [Symbol.dispose]: dispose,
+    projections: { asOfSeq: 7, values: { workingDirectory: newCheckout, workingDirectoryHost: null }, meta: {} },
+  }))
+  Object.assign(ctx.sessionQuery, { observeSession })
+  expect((await open(`?sessionId=${id}&seq=7&index=0`)).status).toBe(204)
+  expect(opener.mock.lastCall?.[0].path).toBe(await realpath(join(newCheckout, file.path)))
+  expect(observeSession).toHaveBeenCalledTimes(source === 'cold' ? 1 : 0)
+  expect(dispose).toHaveBeenCalledTimes(source === 'cold' ? 1 : 0)
+})
+
+it('refuses a cold Session when the scope lookup cannot verify the host', async () => {
+  const { ctx, live, open, opener, observeSession, session } = await fixture()
+  live.mockReturnValue(undefined)
+  ctx.provide('sessionPersistence', { stat: async () => ({ header: session }) } as never)
+  observeSession.mockRejectedValueOnce(new Error('projection unavailable'))
+  expect((await open()).status).toBe(409)
+  expect(opener).not.toHaveBeenCalled()
+})
+
+it('refuses a remote lookup override before launching a local application', async () => {
+  const { ctx, open, opener } = await fixture()
+  const scope = vi.spyOn(ctx.workspaceFiles, 'scopeOf')
+  scope.mockResolvedValueOnce({
+    sessionId: 'owner' as SessionId,
+    roots: [{ host: { kind: 'exec-host', id: 'build' }, rootDir: '/remote' }],
+  })
+  expect((await open()).status).toBe(409)
+  scope.mockResolvedValueOnce(undefined)
+  expect((await open()).status).toBe(404)
+  expect(opener).not.toHaveBeenCalled()
+})
+
+it('resolves relative declarations only when the Session has a single local root', async () => {
+  const { ctx, root, cwd, file, open, opener } = await fixture()
+  const second = join(root, 'second')
+  await mkdir(second)
+  await writeFile(join(second, file.path), 'same name in another root')
+  const local = (rootDir: string) => ({ host: { kind: 'local' as const }, rootDir })
+  const remote = { host: { kind: 'exec-host' as const, id: 'build' }, rootDir: '/remote' }
+  const scope = vi.spyOn(ctx.workspaceFiles, 'scopeOf')
+  const source = await realpath(join(cwd, file.path))
+
+  scope.mockResolvedValue({ sessionId: brandString<SessionId>('owner'), roots: [remote, local(cwd)] })
+  expect((await open()).status).toBe(204)
+  expect(opener.mock.lastCall?.[0].path).toBe(source)
+
+  scope.mockResolvedValue({ sessionId: brandString<SessionId>('owner'), roots: [local(second), local(cwd)] })
+  expect((await open()).status).toBe(409)
+  expect(opener).toHaveBeenCalledOnce()
+  file.path = join(cwd, file.path)
+  expect((await open()).status).toBe(204)
+  expect(opener.mock.lastCall?.[0].path).toBe(source)
 })
