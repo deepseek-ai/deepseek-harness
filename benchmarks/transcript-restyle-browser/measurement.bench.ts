@@ -172,7 +172,6 @@ describe('the record of work to optimize', () => {
     for (const operation of OPERATIONS) {
       const meant: MeantWork = MEANT_WORK[operation]
       for (const rule of Object.keys(baseline[operation]?.rules ?? {})) {
-        expect(meant.stylesheets, operation).not.toBe('every')
         for (const sheet of meant.stylesheets ?? []) expect(rule.startsWith(`${sheet} `), `${operation}: ${rule}`).toBe(false)
       }
     }

@@ -29,7 +29,6 @@ const SEND = 'send a message and stream the reply'
 const REPEATED = { restyles: 2_000, layouts: 150 }
 const REPEATED_MORE: Partial<Record<OperationName, Partial<typeof REPEATED>>> = {
   'load the last older page': { restyles: 8_000 },
-  'press the first key after the mouse, closing Settings': { restyles: 30_000 },
   'resize the window': { restyles: 5_000 },
   // The reply lays the page out up to once per frame.
   [SEND]: { restyles: 8_000, layouts: 500 },

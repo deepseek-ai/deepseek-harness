@@ -187,7 +187,8 @@ export interface SectionScroller {
   /**
    * Ref callback for the occupant's own vertical scroller. While bound, wheel scrolling over
    * the sidebar viewport moves the navigation away first and then continues into this element;
-   * scrolling up returns this element to its top before the navigation reappears.
+   * scrolling up returns this element to its top before the navigation reappears. The sidebar
+   * sets `data-sidebar-scrollbar-quiet` on this element while the pointer is outside the column.
    */
   readonly bindScrollerRef: RefCallback<HTMLElement>
 }

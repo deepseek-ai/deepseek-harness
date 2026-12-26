@@ -20,7 +20,7 @@
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
   /* The sidebar is elevated above the conversation surface, so a revealed
-     scrollbar uses the l2 pair. .quietBars hides it without changing layout. */
+     scrollbar uses the l2 pair. The scroller owns its own fade. */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
@@ -117,28 +117,6 @@
 
 :global([data-windows-titlebar]) .collapsed .toggle .panelIcon {
   display: inline;
-}
-
-/* Scrollbars in the column are a pointer affordance: the shell adds this
-   class whenever the pointer is not inside (SidebarRoot.tsx tracks it),
-   and rebinding ui-theme's indirection pair to `transparent` takes the thumb
-   out of every scroll region nested under it — the workspace browser's
-   session list. `transparent` rather than `display: none` on the bar:
-   the reservation (`scrollbar-gutter: stable` on the list) stays in force, so
-   revealing the thumb never reflows a row. Rebinding contract and the two
-   rendering paths it reaches: ui-theme's README.
-   The thumb stays drawn for 500ms after the pointer leaves, then fades out
-   linearly over 200ms; an eased or shorter fade of this pale thumb completes
-   most of its change in a few frames and reads as a cut. Only the quiet state
-   carries the transition, so a reveal is immediate and a pointer that returns
-   during the delay sees no change. The collapse rule's `transition: width`
-   below replaces this one, so a leave during collapse or expand hides at once. */
-.root.quietBars {
-  --dsh-scrollbar-thumb: transparent;
-  --dsh-scrollbar-thumb-hover: transparent;
-  transition:
-    --dsh-scrollbar-thumb 200ms linear 500ms,
-    --dsh-scrollbar-thumb-hover 200ms linear 500ms;
 }
 
 /* The width follows the frame's track easing, which its owner props report. */
@@ -909,10 +887,5 @@
   .railIn .regionArea {
     transition: none;
     animation: none;
-  }
-
-  /* The delay is not motion: keep it and drop only the fade. */
-  .root.quietBars {
-    transition-duration: 0s;
   }
 }
