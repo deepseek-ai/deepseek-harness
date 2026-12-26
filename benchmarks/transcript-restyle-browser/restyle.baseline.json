@@ -32,9 +32,9 @@
         "cause": "ui-layout/src/client/AppFrame.module.css: `.frame[data-animating] .handle` and `.frame[data-dragging] .handle` match the handles of both Sidebars"
       },
       "composer": {
-        "count": 112,
+        "count": 31,
         "of": 130,
-        "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
+        "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css passes `--dsh-composer-card-max-width` to the card; InputBar.module.css also changes the model slot display variables when the control row expands"
       },
       "conversation header": {
         "count": 2,
@@ -91,9 +91,9 @@
         "cause": "ui-layout/src/client/AppFrame.module.css: `.frame[data-animating] .handle` and `.frame[data-dragging] .handle` match the handles of both Sidebars"
       },
       "composer": {
-        "count": 2,
+        "count": 1,
         "of": 130,
-        "cause": "children of parts that a container query compacts: ui-conversation/src/client/skeleton/InputBar.module.css and ConversationRoot.module.css"
+        "cause": "ui-model-selection/src/client/ModelSelect.module.css: the model trigger icon follows the compact state of the composer controls"
       },
       "conversation shell": {
         "count": 2,
@@ -224,7 +224,7 @@
         "cause": "ui-layout/src/client/AppFrame.module.css: `.frame[data-animating] .handle` and `.frame[data-dragging] .handle` match the handles of both Sidebars"
       },
       "composer": {
-        "count": 106,
+        "count": 17,
         "of": 130,
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       },
@@ -271,7 +271,7 @@
   "resize the window": {
     "elements": {
       "composer": {
-        "count": 106,
+        "count": 16,
         "of": 130,
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       },

@@ -28,7 +28,7 @@ The benchmark then puts six rules back that this repository removed. Each must m
 
 If an operation is truly meant to change more, state that in [meant-work.ts](meant-work.ts) with the reason.
 
-The largest entries: sending a message or loading a page restyles ten elements in every other Turn; the pointer entering the left Sidebar restyles all of it; opening, closing, and resizing beside the composer restyles all of the composer. Two rules are evaluated by most operations because the only key of their subject is a tag.
+Sending a message or loading a page restyles ten elements in every other Turn. Width changes still reach the conversation shell and parts of the composer. Two rules are evaluated by most operations because the only key of their subject is a tag.
 
 ## How it is measured
 
