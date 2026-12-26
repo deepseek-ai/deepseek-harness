@@ -16,23 +16,25 @@ import {
 } from '@deepseek-ai/dsh-llm/message'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { RemoteAccessFrame, RemoteAccessGrant } from '@deepseek-ai/dsh-api-remote-access/client'
-import type { MessageId, ReasoningEffortId, ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type {
   AssistantMessage,
   ContentBlock,
+  MessageId,
   MessageSource,
+  ReasoningEffortId,
   StreamChunk,
   TokenUsage,
+  ToolCallId,
   ToolResultMessage,
   UserMessage,
-} from '@deepseek-ai/dsh-llm'
+} from '@deepseek-ai/dsh-llm/types'
 import type { LlmAttemptId } from '@deepseek-ai/dsh-llm/types'
 import {
   AssistantStreamAccumulator,
   expandAssistantStream,
   type AssistantStreamRecord,
 } from '@deepseek-ai/dsh-llm/assistant-stream'
-import type { AttachmentIdType, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import type { RetryId } from '@deepseek-ai/dsh-llm-retry/types'
 import type { SessionTitleEventData, SessionTitleProviderId } from '@deepseek-ai/dsh-session-title/types'
 import type {} from '@deepseek-ai/dsh-agent'
@@ -830,7 +832,7 @@ function sid(id: string): SessionId {
 
 const FIXTURE_IMAGE_DATA = 'iVBORw0KGgoAAAANSUhEUgAAAKAAAABaCAYAAAA/xl1SAAAAvklEQVR42u3SMQ0AAAjAMIyhELM4AAe8PD1qYFlk9cCXEAEDYkAwIAYEA2JAMCAGBANiQDAgBgQDYkAwIAYEA2JAMCAGBANiQDAgBgQDYkAwIAYEA2JAMCAGxIBCYEAMCAbEgGBADAgGxIBgQAwIBsSAYEAMCAbEgGBADAgGxIBgQAwIBsSAYEAMCAbEgGBADAgGxIAYEAyIAcGAGBAMiAHBgBgQDIgBwYAYEAyIAcGAGBAMiAHBgBgQDIgB4bYWLb6pnOb1xAAAAABJRU5ErkJggg=='
 const FIXTURE_IMAGE_REF: ImageAttachmentRef = {
-  attachmentId: 'fixture:image' as AttachmentIdType,
+  attachmentId: 'fixture:image' as AttachmentId,
   mediaType: 'image/png',
   bytes: 247,
   width: 160,
@@ -3496,7 +3498,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
       const durable: ContentBlock[] = content.map((block) => {
         if (block.type === 'text') return block
         const attachment: ImageAttachmentRef = {
-          attachmentId: `fixture:${randomUuid()}` as AttachmentIdType,
+          attachmentId: `fixture:${randomUuid()}` as AttachmentId,
           mediaType: block.mediaType,
           bytes: Math.max(
             1,
