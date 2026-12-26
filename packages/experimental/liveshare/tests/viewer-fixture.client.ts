@@ -37,7 +37,7 @@ import {
 import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import type { RetryId } from '@deepseek-ai/dsh-llm-retry/types'
 import type { SessionTitleEventData, SessionTitleProviderId } from '@deepseek-ai/dsh-session-title/types'
-import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-agent/types'
 import type {} from '@deepseek-ai/dsh-tool-present/types'
 import type {
   SessionEvent,
@@ -55,8 +55,7 @@ import type { CommandDefinitionId, CommandId, CommandDescriptor, CommandExecutio
 import type { CredentialInfo } from '@deepseek-ai/dsh-credentials/types'
 import type { DirectoryListing as FixtureDirectoryListing } from '@deepseek-ai/dsh-host-directory-picker/types'
 import type { SettingsDescribeValue, SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
-import { deriveEventMessage } from '@deepseek-ai/dsh-session/types'
-import { foldSurface } from '@deepseek-ai/dsh-session-store'
+import { deriveEventMessage, isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/types'
 import type {
   ClientConnectionRpc, ConnectionRpcFailure, ConnectionRpcResult, RpcResult,
 } from '@deepseek-ai/dsh-client-connection/client'
@@ -1468,6 +1467,7 @@ function estimateFixtureContent(blocks: readonly ContentBlock[]): number {
  * Fixture parallel of token-meter's heuristic context-composition projection.
  * The system prompt is the system-role surface node; it prices as text plus
  * role framing with no block overhead and stays out of the message figure.
+ * Every fixture message enters by append, so append events are the whole surface.
  */
 function contextBreakdownOf(log: readonly SessionEvent[]): FixtureContextBreakdownProjection {
   const headerEvent = log.findLast(event => event.type === 'request/header')
@@ -1476,9 +1476,8 @@ function contextBreakdownOf(log: readonly SessionEvent[]): FixtureContextBreakdo
     : headerEvent.data.header
   let systemTokens = 0
   let messageTokens = 0
-  for (const seq of foldSurface(log).nodes) {
-    const event = log[seq]
-    if (event === undefined) continue
+  for (const event of log) {
+    if (!isAppendSurfaceEvent(event)) continue
     const message = deriveEventMessage(event)
     if (message === null) continue
     if (message.role === 'system') {
@@ -3251,9 +3250,8 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
       const query = searchTokenSpans(request.query).tokens.map(token => token.value)
       const matches = sessions.flatMap((summary) => {
         const log = logs.get(summary.sessionId) ?? []
-        const current = new Set(foldSurface(log).nodes)
         const best = log.flatMap((event): FixtureSearchCandidate[] => {
-          if (!current.has(event.seq)) return []
+          if (!isAppendSurfaceEvent(event)) return []
           const eventText = searchEventText(event)
           const document = searchTokenSpans(eventText)
           const match = phraseMatch(document.tokens, query)
