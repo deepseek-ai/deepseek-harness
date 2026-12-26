@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-code-viewer",
   "description": "Read-only CodeMirror code viewer: provider of the `code.viewer` Component Factory with syntax highlighting, search, and copy",
-  "version": "0.4.0-alpha.2",
+  "version": "0.4.0-alpha.3",
   "publishConfig": {
     "access": "public"
   },

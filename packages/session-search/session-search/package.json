@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-session-search",
   "description": "Standalone session full-text search service definition with streamed session hits, single-session event hits, and highlighted match spans",
-  "version": "0.4.0-alpha.2",
+  "version": "0.4.0-alpha.3",
   "publishConfig": {
     "access": "public"
   },
