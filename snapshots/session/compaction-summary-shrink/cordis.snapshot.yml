@@ -1,4 +1,4 @@
-# The trigger is 7,098 tokens: the 10,098-token window less 3,000 tokens of
+# The trigger is 7,264 tokens: the 10,264-token window less 3,000 tokens of
 # headroom, which give a summary request at the trigger the 2,250 tokens it is
 # sent with at least. The second tool result takes the history past the
 # trigger, so the summary request leaves less than that and is resent with its
@@ -36,7 +36,7 @@
             name: DeepSeek
             models:
               - id: deepseek-v4-flash
-                contextWindow: 10098
+                contextWindow: 10264
                 defaultMaxTokens: 1000
     - id: compaction-working-directory
       name: '../../../packages/test-support/session-snapshot/tests/fixtures/compaction-working-directory.ts'

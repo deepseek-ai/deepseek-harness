@@ -9,17 +9,17 @@
   en: d2c50aae9d869902
   zh: ee9f3f0ff575cbf9
 /deepseek-ai-dsh-web-search-deepseek/summary:
-  en: 6b1267e732370877
-  zh: 64460aba0564cb44
+  en: f70a7ff023c35ce7
+  zh: 2c2c91f9684a6cc9
 /deepseek-ai-dsh-web-search-deepseek/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-web-search-deepseek/use-this-package:
-  en: 9755de68c78e5c18
-  zh: 2b5a6300e981e270
+  en: b53d051abd663cbe
+  zh: be5c3ac1e97ff610
 /deepseek-ai-dsh-web-search-deepseek/use-this-package/when-to-choose-it:
-  en: 60c58e847abc01ab
-  zh: 730e65a38783002a
+  en: fd990438b9386329
+  zh: 66429497c1629b9a
 /deepseek-ai-dsh-web-search-deepseek/use-this-package/minimal-configuration:
   en: b336edf5f1a6f43f
   zh: 215cd616bcd91874
@@ -33,8 +33,8 @@
   en: 467b8238cf7e140c
   zh: 85a519c8811557aa
 /deepseek-ai-dsh-web-search-deepseek/use-this-package/failures-and-recovery:
-  en: 64814d2b8679eb05
-  zh: 0234a8494663fc4e
+  en: 72559856f86c9b80
+  zh: 1cde9c7cb64f2ae0
 /deepseek-ai-dsh-web-search-deepseek/understand-the-implementation:
   en: 9842c69ad3636bb3
   zh: 3cdc3f816cbdd0cb
@@ -69,8 +69,8 @@
   en: 666f5753c99783ab
   zh: b44328e99bcc45c9
 /deepseek-ai-dsh-web-search-deepseek/model-experience/conversation-tool-result-indirectly/what-the-model-sees:
-  en: 9d61e4bbaed1e98e
-  zh: a393ba967f16da55
+  en: 953b7f9efa930160
+  zh: 7fe5574f778098d5
 /deepseek-ai-dsh-web-search-deepseek/model-experience/conversation-tool-result-indirectly/token-effect:
   en: 01ec43a9b616139d
   zh: 0a5b7c28fde34bcf
@@ -90,11 +90,11 @@
   en: 1d836a33dfa97fcf
   zh: 2593ccf2a5716b02
 /deepseek-ai-dsh-web-search-deepseek/known-limitations-and-deferred-work:
-  en: 3eb9f8b55ffc5305
-  zh: 4f4bf14e3d695335
+  en: 03699b6c7859d8b5
+  zh: 72a20d2348192c00
 /deepseek-ai-dsh-web-search-deepseek/known-limitations-and-deferred-work/dev-note:
   en: 64ee46559b704be8
   zh: 29e47b77c4e476e1
 /deepseek-ai-dsh-web-search-deepseek/known-limitations-and-deferred-work/dev-note/dedicated-retrieval-endpoint:
-  en: 33df5365305ef1d7
-  zh: 3dff758d01d9bcd8
+  en: 8582abc9443eaf4d
+  zh: fec5a272389a9be5

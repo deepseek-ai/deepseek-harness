@@ -72,8 +72,19 @@ describe('web-search-deepseek settings section', () => {
     expect(listed).toMatchObject({ id: 'deepseek-official' })
     expect(listed).not.toHaveProperty('title')
     expect(listed?.description).toMatchObject({
-      en: 'No per-search charge, but every search uses extra model tokens. Requires a DeepSeek account or API key.',
-      zh: '搜索不按次收费，每次搜索都会额外消耗模型 token。需要 DeepSeek 账号或 API Key。',
+      en: 'No per-search charge, but every search uses extra model tokens. Does not support image search. Requires a DeepSeek account or API key.',
+      zh: '搜索不按次收费，每次搜索都会额外消耗模型 token。不支持图片搜索。需要 DeepSeek 账号或 API Key。',
+    })
+    await bench.ctx.fiber.dispose()
+  })
+
+  it('refuses an image search through the seam and names the provider the user can select', async () => {
+    const bench = await boot()
+    await expect(bench.ctx.web.searchImages({ query: 'poster' })).rejects.toMatchObject({
+      code: 'WEB_IMAGE_SEARCH_UNSUPPORTED',
+      message: 'Image search is not available with the selected search provider, DeepSeek server-side search. Guide the user to'
+        + ' Plugins > Built-in plugin settings > Web search and fetch, and select DeepSeek Search API under Search. Only the'
+        + ' user should change the provider.',
     })
     await bench.ctx.fiber.dispose()
   })

@@ -1,9 +1,13 @@
 /**
- * DeepSeek Search API provider: one direct request per search, without an
- * auxiliary model request.
+ * DeepSeek Search API provider: one direct request per search or image search,
+ * without an auxiliary model request.
  * @module @deepseek-ai/dsh-web-deepseek-api/search
  */
-import type { WebSearchProvider, WebSearchRequest, WebSearchResult } from '@deepseek-ai/dsh-web'
+import { WebError } from '@deepseek-ai/dsh-web'
+import type {
+  WebImageSearchRequest, WebImageSearchResult, WebSearchProvider, WebSearchQueryImage, WebSearchRequest, WebSearchResult,
+  WebSearchSource, WebSearchSourceImage,
+} from '@deepseek-ai/dsh-web'
 import {
   dispatchDeepSeekWeb, hasDeepSeekWebCredential, invalidResponse, isRecord, searchAborted,
   type DeepSeekWebAuth, type DeepSeekWebGuidance,
@@ -23,6 +27,9 @@ export const DEEPSEEK_SEARCH_REQUESTS_PER_SECOND = 5
 
 /** Longest `ori_question` the Search API accepts, in characters. */
 const ORIGINAL_QUESTION_MAX_CHARS = 128
+
+/** Text of the Search API's HTTP 400 for a query image URL it could not download. */
+const IMAGE_UNREACHABLE_PATTERN = /unable to fetch image/iu
 
 /** Authentication, endpoint, and result settings snapshotted for one search. */
 export interface DeepSeekSearchApiOptions {
@@ -47,25 +54,88 @@ export interface DeepSeekSearchApiOptions {
  */
 export function mapSearchResponse(response: unknown): WebSearchResult {
   if (!isRecord(response) || !Array.isArray(response.results)) throw invalidResponse()
-  const sources = response.results.map((item: unknown) => {
-    if (!isRecord(item) || typeof item.url !== 'string' || item.url.length === 0
-      || typeof item.title !== 'string' || typeof item.snippet !== 'string'
-      || (item.summary !== undefined && typeof item.summary !== 'string')
-      || (item.date !== null && typeof item.date !== 'string')) throw invalidResponse()
-    return {
-      url: item.url,
-      ...item.title.length > 0 ? { title: item.title } : {},
-      ...item.snippet.length > 0 ? { snippet: item.snippet } : {},
-      ...typeof item.summary === 'string' && item.summary.length > 0 ? { summary: item.summary } : {},
-      ...item.date !== null && item.date.length > 0 ? { publishedAt: item.date } : {},
-    }
+  return { sources: response.results.map(item => pageSource(item)), truncated: false }
+}
+
+/**
+ * Validate an image Search API response and project its sources into the web service.
+ * @param response - untrusted JSON from the Search endpoint for a `text_to_image` or `image_to_image` request.
+ * @returns sources in provider order, each with its page fields as {@link mapSearchResponse} projects them and its
+ *   matched image. A result that names no image address is dropped.
+ * @throws {@link WebError} when the response does not contain valid image search results.
+ */
+export function mapImageSearchResponse(response: unknown): WebImageSearchResult {
+  if (!isRecord(response) || !Array.isArray(response.results)) throw invalidResponse()
+  const sources = response.results.flatMap((item: unknown) => {
+    const page = pageSource(item)
+    const image = isRecord(item) ? sourceImage(item.image) : undefined
+    return image === undefined ? [] : [{ ...page, image }]
   })
   return { sources, truncated: false }
+}
+
+/** Validate the page fields of one Search API result, shared by text and image results. */
+function pageSource(item: unknown): WebSearchSource {
+  if (!isRecord(item) || typeof item.url !== 'string' || item.url.length === 0
+    || typeof item.title !== 'string' || typeof item.snippet !== 'string'
+    || (item.summary !== undefined && typeof item.summary !== 'string')
+    || (item.date !== null && typeof item.date !== 'string')) throw invalidResponse()
+  return {
+    url: item.url,
+    ...item.title.length > 0 ? { title: item.title } : {},
+    ...item.snippet.length > 0 ? { snippet: item.snippet } : {},
+    ...typeof item.summary === 'string' && item.summary.length > 0 ? { summary: item.summary } : {},
+    ...item.date !== null && item.date.length > 0 ? { publishedAt: item.date } : {},
+  }
+}
+
+/**
+ * Validate the `image` object of one image result. The hosted copy is the address the image loads from; the origin
+ * address replaces it when the service returned no hosted copy.
+ * @returns the image, or undefined when the result names neither address.
+ */
+function sourceImage(image: unknown): WebSearchSourceImage | undefined {
+  if (!isRecord(image)) throw invalidResponse()
+  const hosted = optionalText(image.url), origin = optionalText(image.originurl)
+  const thumbnailUrl = optionalText(image.thumbnail_url), alt = optionalText(image.image_alt)
+  const url = hosted ?? origin
+  if (url === undefined) return undefined
+  return {
+    url,
+    ...thumbnailUrl === undefined ? {} : { thumbnailUrl },
+    ...origin === undefined || origin === url ? {} : { originUrl: origin },
+    ...alt === undefined ? {} : { alt },
+  }
+}
+
+/** A string field the Search API may omit, null, or leave empty; any other type is an invalid response. */
+function optionalText(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  if (typeof value !== 'string') throw invalidResponse()
+  return value
+}
+
+/** The request fields that select text-to-image or image-to-image search and carry its input. */
+function imageSearchInput(request: WebImageSearchRequest): object {
+  const query = request.query === undefined ? {} : { query: request.query }
+  if (request.image === undefined) return { type: 'text_to_image', ...query }
+  return { type: 'image_to_image', image: queryImage(request.image), ...query }
+}
+
+/** The Search API `image` object of one query image; bytes travel as standard Base64 without a `data:` prefix. */
+function queryImage(image: WebSearchQueryImage): object {
+  const { region } = image
+  const source = image.kind === 'url'
+    ? { url: image.url }
+    : { base64: Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength).toString('base64') }
+  if (region === undefined) return source
+  return { ...source, region: { x_min: region.xMin, y_min: region.yMin, x_max: region.xMax, y_max: region.yMax } }
 }
 
 /**
  * Search through the DeepSeek Search API. HTTP redirects fail as `WEB_PROVIDER_ERROR`;
  * failures after dispatch name the endpoint and tell the model how the user can configure it.
+ * Text and image searches share one request-rate window.
  */
 export class DeepSeekSearchApiProvider implements WebSearchProvider {
   readonly id = DEEPSEEK_SEARCH_API_PROVIDER_ID
@@ -112,6 +182,30 @@ export class DeepSeekSearchApiProvider implements WebSearchProvider {
   }
 
   /**
+   * Search for images by text (`text_to_image`) or by a query image (`image_to_image`). A query image URL the
+   * Search service cannot download fails as `WEB_SEARCH_IMAGE_UNREACHABLE`.
+   */
+  async searchImages(request: WebImageSearchRequest, signal?: AbortSignal): Promise<WebImageSearchResult> {
+    const options = this.resolveOptions()
+    const question = boundedQuestion(options.originalQuestion?.())
+    try {
+      return await dispatchDeepSeekWeb(options.auth, {
+        body: {
+          ...imageSearchInput(request),
+          count: Math.min(options.count, request.maxResults ?? options.count),
+          need_content: false,
+          ...question === undefined ? {} : { ori_question: question },
+        },
+        decode: mapImageSearchResponse,
+        waitToSend: waitSignal => this.waitForRequestSlot(options.requestsPerSecond, waitSignal),
+        guidance: options.guidance,
+      }, signal)
+    } catch (error: unknown) {
+      throw request.image?.kind === 'url' ? unreachableImage(error) : error
+    }
+  }
+
+  /**
    * Wait until fewer than `limit` requests started within the last second,
    * inclusive of its first millisecond, then record this start.
    * @throws {@link WebError} `WEB_ABORTED` when `signal` aborts while waiting.
@@ -132,6 +226,22 @@ export class DeepSeekSearchApiProvider implements WebSearchProvider {
       await abortableDelay(oldest + 1001 - now, signal)
     }
   }
+}
+
+/**
+ * Reclassify the Search API's rejection of a query image URL it could not download. The endpoint answered, so the
+ * endpoint guidance of the dispatch failure does not apply and only the service's own message is kept.
+ * @param error - what the dispatch rejected with.
+ * @returns the reclassified failure, or `error` itself for every other failure.
+ */
+function unreachableImage(error: unknown): unknown {
+  if (!(error instanceof WebError) || error.code !== 'WEB_PROVIDER_ERROR' || !IMAGE_UNREACHABLE_PATTERN.test(error.message)) return error
+  const [detail = error.message] = error.message.split('\n\n')
+  return new WebError(
+    `${detail}\n\nThe search service could not download the query image from its URL.`,
+    'WEB_SEARCH_IMAGE_UNREACHABLE',
+    { cause: error },
+  )
 }
 
 /** Resolve after `ms`, or early when `signal` aborts; the caller rechecks the signal. */

@@ -11,11 +11,7 @@ export type WebCardModelProps = DistributiveOmit<WebBlockProps, 'labels' | 'clas
 function validWebCall(block: ToolCallBlock): 'web_search' | 'web_fetch' | null {
   const call = parsedToolCall(block)
   if (call === null) return null
-  if (call.name === 'web_search') {
-    const { queries } = call.args
-    if (!Array.isArray(queries) || queries.length === 0) return null
-    return queries.every(query => typeof query === 'string' && query.trim() !== '') ? call.name : null
-  }
+  if (call.name === 'web_search') return validSearchArgs(call.args) ? call.name : null
   if (call.name === 'web_fetch') {
     const { url } = call.args
     return typeof url === 'string' && url.trim() !== '' ? call.name : null
@@ -23,28 +19,90 @@ function validWebCall(block: ToolCallBlock): 'web_search' | 'web_fetch' | null {
   return null
 }
 
+/** Narrow parsed JSON to an object with readable fields. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** Whether a value is absent or a string. */
+function optionalString(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === 'string'
+}
+
+/** Whether a value is a string with content besides whitespace. */
+function nonBlank(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== ''
+}
+
+/**
+ * Whether `web_search` arguments are one of the forms the tool accepts: queries
+ * alone, queries with a result `type`, or a query `image` with optional queries
+ * and `region`.
+ * @param args - the parsed call arguments.
+ * @returns false for a missing or malformed declared argument.
+ */
+function validSearchArgs(args: Record<string, unknown>): boolean {
+  const { queries, type, image } = args
+  if (type !== undefined && type !== 'web' && type !== 'image') return false
+  if (queries !== undefined && !(Array.isArray(queries) && queries.every(nonBlank))) return false
+  const queried = Array.isArray(queries) && queries.length > 0
+  if (image === undefined) return queried
+  if (!isRecord(image) || !nonBlank(image.source)) return false
+  const { region } = image
+  if (region === undefined) return true
+  return isRecord(region)
+    && [region.x_min, region.y_min, region.x_max, region.y_max].every(bound => bound === undefined || typeof bound === 'number')
+}
+
+interface WebSourceImage {
+  url: string
+  thumbnailUrl?: string
+  alt?: string
+}
+
 interface WebSource {
   url: string
   title?: string
   snippet?: string
   publishedAt?: string
+  image?: WebSourceImage
+}
+
+/**
+ * Read the image of one persisted source. The origin address is validated and
+ * left out: the card loads only the address the result names for display.
+ * @param value - the source's `image` field.
+ * @returns the image, undefined when the source has none, or null when it is malformed.
+ */
+function webSourceImage(value: unknown): WebSourceImage | undefined | null {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) return null
+  const { url, thumbnailUrl, originUrl, alt } = value
+  if (typeof url !== 'string') return null
+  if (!optionalString(thumbnailUrl) || !optionalString(originUrl) || !optionalString(alt)) return null
+  return {
+    url,
+    ...thumbnailUrl === undefined ? {} : { thumbnailUrl },
+    ...alt === undefined ? {} : { alt },
+  }
 }
 
 function webSources(value: unknown): WebSource[] | null {
   if (!Array.isArray(value)) return null
   const sources: WebSource[] = []
   for (const source of value) {
-    if (typeof source !== 'object' || source === null || Array.isArray(source)) return null
-    const { url, title, snippet, publishedAt } = source as Record<string, unknown>
+    if (!isRecord(source)) return null
+    const { url, title, snippet, publishedAt } = source
     if (typeof url !== 'string') return null
-    if (title !== undefined && typeof title !== 'string') return null
-    if (snippet !== undefined && typeof snippet !== 'string') return null
-    if (publishedAt !== undefined && typeof publishedAt !== 'string') return null
+    if (!optionalString(title) || !optionalString(snippet) || !optionalString(publishedAt)) return null
+    const image = webSourceImage(source.image)
+    if (image === null) return null
     sources.push({
       url,
       ...title === undefined ? {} : { title },
       ...snippet === undefined ? {} : { snippet },
       ...publishedAt === undefined ? {} : { publishedAt },
+      ...image === undefined ? {} : { image },
     })
   }
   return sources

@@ -274,6 +274,27 @@ const SUMMARY_KEYS: Record<ToolRowVariant, readonly string[]> = {
 }
 
 
+/**
+ * Name the query image of a search call that searches by image: the host of an
+ * http(s) source, otherwise the file name of a path source.
+ * @param image - the call's `image` argument.
+ * @returns the name, or undefined when the call names no image source.
+ */
+function searchImageName(image: unknown): string | undefined {
+  if (typeof image !== 'object' || image === null) return undefined
+  const { source } = image as Record<string, unknown>
+  if (typeof source !== 'string' || source.trim() === '') return undefined
+  if (/^https?:\/\//iu.test(source)) {
+    try {
+      return new URL(source).hostname
+    } catch {
+      // An address that does not parse names itself.
+      return source
+    }
+  }
+  return source.split(/[\\/]/u).filter(segment => segment !== '').at(-1) ?? source
+}
+
 function deriveSummary(variant: ToolRowVariant, argsRaw: string): string {
   const parsed = parseArgs(argsRaw)
   if (typeof parsed !== 'object' || parsed === null) return firstLine(argsRaw)
@@ -282,6 +303,9 @@ function deriveSummary(variant: ToolRowVariant, argsRaw: string): string {
     const queries = args.queries.filter((query: unknown): query is string => typeof query === 'string' && query !== '')
     if (queries.length > 0) return queries.map(firstLine).join(', ')
   }
+  // A search by image may carry no query text; its image names the call instead.
+  const imageName = variant === 'search' ? searchImageName(args.image) : undefined
+  if (imageName !== undefined) return firstLine(imageName)
   const picked = pickString(args, SUMMARY_KEYS[variant])
   if (picked !== undefined) return firstLine(picked)
   for (const v of Object.values(args)) {

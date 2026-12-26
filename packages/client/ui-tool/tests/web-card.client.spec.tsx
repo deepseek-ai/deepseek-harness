@@ -23,7 +23,7 @@ const SEARCH_ARGS = '{"queries":["deepseek harness"]}'
 const FETCH_ARGS = '{"url":"https://example.com/page"}'
 
 interface SearchMeta {
-  sources: { url: string; title?: string; snippet?: string; publishedAt?: string }[]
+  sources: { url: string; title?: string; snippet?: string; publishedAt?: string; image?: unknown }[]
   truncated: boolean
   answer?: string
 }
@@ -43,6 +43,21 @@ const searchMeta = (over?: Partial<SearchMeta>): SearchMeta => ({
     { url: 'https://plain.example.org/b' },
   ],
   ...over,
+})
+
+/** Persisted metadata of an image search: every source carries the image found on its page. */
+const imageSearchMeta = (): SearchMeta => ({
+  truncated: false,
+  sources: [{
+    url: 'https://photos.example.com/bridge',
+    title: 'Bridge at sunset',
+    image: {
+      url: 'https://images.example.com/full.jpg',
+      thumbnailUrl: 'https://images.example.com/thumb.webp',
+      originUrl: 'https://origin.example.net/bridge.jpg',
+      alt: 'A bridge',
+    },
+  }],
 })
 
 /** Persisted web_fetch result metadata. */
@@ -93,6 +108,62 @@ describe('webCardModel', () => {
         { url: 'https://plain.example.org/b' },
       ],
     })
+  })
+
+  it('projects the image of an image-search source, leaving out its origin address', () => {
+    expect(webCardModel(settledSearch({ meta: imageSearchMeta() }))).toEqual({
+      kind: 'search',
+      answer: undefined,
+      truncated: false,
+      sources: [{
+        url: 'https://photos.example.com/bridge',
+        title: 'Bridge at sunset',
+        image: { url: 'https://images.example.com/full.jpg', thumbnailUrl: 'https://images.example.com/thumb.webp', alt: 'A bridge' },
+      }],
+    })
+    // Only the address is required of an image.
+    const bare = webCardModel(settledSearch({
+      meta: { truncated: false, sources: [{ url: 'https://a.example.com', image: { url: 'https://images.example.com/a.jpg' } }] },
+    }))
+    expect(bare).toMatchObject({ sources: [{ url: 'https://a.example.com', image: { url: 'https://images.example.com/a.jpg' } }] })
+  })
+
+  it.each([
+    ['a string', 'https://images.example.com/a.jpg'],
+    ['an array', [{ url: 'https://images.example.com/a.jpg' }]],
+    ['null', null],
+    ['an object without a url', { thumbnailUrl: 'https://images.example.com/t.webp' }],
+    ['a non-string url', { url: 7 }],
+    ['a non-string thumbnail', { url: 'https://images.example.com/a.jpg', thumbnailUrl: 7 }],
+    ['a non-string origin address', { url: 'https://images.example.com/a.jpg', originUrl: false }],
+    ['a non-string alt', { url: 'https://images.example.com/a.jpg', alt: ['a'] }],
+  ])('returns null when a source image is %s', (_label, image) => {
+    expect(webCardModel(settledSearch({
+      meta: { truncated: false, sources: [{ url: 'https://a.example.com', image }] },
+    }))).toBeNull()
+  })
+
+  it.each([
+    ['queries with a web result type', '{"queries":["deepseek"],"type":"web"}'],
+    ['queries with an image result type', '{"queries":["bridge at sunset"],"type":"image"}'],
+    ['a query image given by path', '{"image":{"source":"/work/photos/bridge.png"}}'],
+    ['a query image with a region, empty queries, and a result type', '{"image":{"source":"https://images.example.com/a.jpg","region":{"x_min":0.2,"y_max":0.8}},"queries":[],"type":"image"}'],
+    ['a query image narrowed by queries', '{"image":{"source":"bridge.png"},"queries":["at night"]}'],
+  ])('accepts a search called with %s', (_label, argsRaw) => {
+    expect(webCardModel(settledSearch({ call: { name: 'web_search', argsRaw } }))).not.toBeNull()
+  })
+
+  it.each([
+    ['no queries and no image', '{"type":"image"}'],
+    ['empty queries and no image', '{"queries":[]}'],
+    ['an unknown result type', '{"queries":["deepseek"],"type":"video"}'],
+    ['a blank image source', '{"image":{"source":" "}}'],
+    ['an image that is not an object', '{"image":"bridge.png"}'],
+    ['a blank query beside an image', '{"image":{"source":"bridge.png"},"queries":[" "]}'],
+    ['a region that is not an object', '{"image":{"source":"bridge.png","region":[0,0,1,1]}}'],
+    ['a region bound that is not a number', '{"image":{"source":"bridge.png","region":{"x_min":"0.2"}}}'],
+  ])('returns null for a search called with %s', (_label, argsRaw) => {
+    expect(webCardModel(settledSearch({ call: { name: 'web_search', argsRaw } }))).toBeNull()
   })
 
   it('carries the search truncation flag and an absent answer', () => {
@@ -178,6 +249,37 @@ describe('chat row web body', () => {
     expect(view.getByText('excerpt')).toBeTruthy()
     // hostname fallback for the source with no title
     expect(view.getByText('plain.example.org')).toBeTruthy()
+  })
+
+  it('the WebRow of an image search expands to thumbnails that link to their source pages', () => {
+    const view = render(<WebRow {...rowProps(settledSearch({
+      call: { name: 'web_search', argsRaw: '{"queries":["bridge at sunset"],"type":"image"}' },
+      meta: imageSearchMeta(),
+    }), 'web_search')} useContextMenu={contextMenuHook()} />)
+    // Collapsed: the queries summarize the call as they do for a page search.
+    expect(view.getByText('bridge at sunset')).toBeTruthy()
+    expect(view.queryByRole('img')).toBeNull()
+    toggleRow(view)
+    const thumbnail = view.getByRole('img', { name: 'A bridge' })
+    expect(thumbnail.getAttribute('src')).toBe('https://images.example.com/thumb.webp')
+    const link = view.getByRole('link', { name: /Bridge at sunset/u })
+    expect(link.getAttribute('href')).toBe('https://photos.example.com/bridge')
+    // The origin address is never loaded or linked.
+    expect(view.container.innerHTML).not.toContain('origin.example.net')
+  })
+
+  it.each([
+    ['the file name of a path image', '{"image":{"source":"/work/photos/bridge.png"}}', 'bridge.png'],
+    ['the file name of a Windows path image', '{"image":{"source":"C:\\\\photos\\\\bridge.png"},"type":"image"}', 'bridge.png'],
+    ['the host of a URL image', '{"image":{"source":"https://images.example.com/full.jpg?size=3000"}}', 'images.example.com'],
+    ['its queries when it has both', '{"image":{"source":"/work/photos/bridge.png"},"queries":["at night"]}', 'at night'],
+  ])('a search by image is summarized by %s', (_label, argsRaw, summary) => {
+    const view = render(<WebRow {...rowProps(settledSearch({
+      call: { name: 'web_search', argsRaw }, meta: imageSearchMeta(),
+    }), 'web_search')} useContextMenu={contextMenuHook()} />)
+    expect(view.getByText(summary)).toBeTruthy()
+    toggleRow(view)
+    expect(view.getByRole('img', { name: 'A bridge' })).toBeTruthy()
   })
 
   it('the WebRow expands to the fetch card, titled Fetch', () => {

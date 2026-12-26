@@ -177,13 +177,14 @@ describe('web e2e: plugin configuration pages', () => {
     // Host's registration order is not the YAML row order and only its membership is checked here.
     const hostWeb = scaffold.ctx.get('web') as { listProviders(): Record<'search' | 'fetch', { id: string }[]> } | undefined
     expect(hostWeb?.listProviders().search.map(provider => provider.id).sort()).toEqual(['deepseek-official', 'deepseek-search-api'])
-    // Automatic selection states which provider the Host runs for each model and shows no provider panel.
+    // Automatic selection states which provider the Host runs and shows that provider's panel.
     expect(await searchSection.getByText(
-      '跟随当前会话的模型：DeepSeek 模型使用 DeepSeek 服务端搜索，搜索不按次收费；其他模型使用 DeepSeek Search API。', { exact: true },
+      '使用 DeepSeek Search API。会产生费用，由「计费方式」选定的账号或 API Key 支付。', { exact: true },
     ).count()).toBe(1)
     expect(await searchSection.getByRole('link', { name: '网页搜索与获取指南', exact: true }).getAttribute('href'))
       .toBe('https://api-docs.deepseek.com/zh-cn/guides/search')
-    expect(await searchSection.getByRole('textbox').count()).toBe(0)
+    expect(await searchSection.getByRole('textbox').count()).toBe(1)
+    expect(await panel.locator('#plugin-config-web-search-billing').textContent()).toBe('自动')
     expect(await save.isDisabled()).toBe(true)
 
     // The composition names no search provider, so a selected one is stored.

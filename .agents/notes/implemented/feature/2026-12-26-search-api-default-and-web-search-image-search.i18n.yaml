@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-26-search-api-default-and-web-search-image-search.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-26-search-api-default-and-web-search-image-search.md
+/agent-note-deepseek-search-api-as-the-default-search-provider-and-image-search-through-web-search:
+  en: 30a190811e797ad4
+  zh: ab237994d2a3d2bd
+/agent-note-deepseek-search-api-as-the-default-search-provider-and-image-search-through-web-search/problem:
+  en: 0a5b505720aa4b74
+  zh: 457dd0ed38c1d5ba
+/agent-note-deepseek-search-api-as-the-default-search-provider-and-image-search-through-web-search/decision:
+  en: a15c7c13f167e5ac
+  zh: 63bcc2ef60c2f344
+/agent-note-deepseek-search-api-as-the-default-search-provider-and-image-search-through-web-search/decision/an-unconfigured-search-runs-the-search-api:
+  en: 97e61bc70b28c0cb
+  zh: b0e4c33969ff93d9
+/agent-note-deepseek-search-api-as-the-default-search-provider-and-image-search-through-web-search/decision/image-search-is-an-optional-operation-of-a-search-provider:
+  en: 4fdbc79b58172a77
+  zh: 7ab6e74e16f6ad3e
+/agent-note-deepseek-search-api-as-the-default-search-provider-and-image-search-through-web-search/decision/web-search-takes-type-and-image:
+  en: 8cda3f3dbd77e650
+  zh: 3836f797d1ca7840
+/agent-note-deepseek-search-api-as-the-default-search-provider-and-image-search-through-web-search/alternatives-considered:
+  en: 6814a7e6d08b0e2c
+  zh: 27b4815fbd4688ce
+/agent-note-deepseek-search-api-as-the-default-search-provider-and-image-search-through-web-search/consequences:
+  en: da2350888ae4e70e
+  zh: bdd1e8d829c0c1ea

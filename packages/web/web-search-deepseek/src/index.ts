@@ -5,7 +5,8 @@
  * sign-in when the search endpoint has the origin of that route's base URL and the account service
  * allows the endpoint; every other search reuses `DEEPSEEK_API_KEY`. The provider
  * does not reuse `DEEPSEEK_BASE_URL`; auxiliary search has its own endpoint configuration. The
- * provider reports itself not ready for a model request whose search would have no credential.
+ * provider reports itself not ready for a model request whose search would have no credential, and
+ * refuses image searches.
  * @module @deepseek-ai/dsh-web-search-deepseek
  */
 import type { Volatile } from '@deepseek-ai/cordis'
@@ -197,5 +198,6 @@ export function apply(ctx: Context, config: Config): void {
     available: () => provider.available(),
     ready: llmProvider => searchConfigured(ctx, options(), llmProvider),
     search: (request, signal) => provider.search(request, signal),
+    searchImages: () => provider.searchImages(),
   })
 }
