@@ -3,9 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { countInventory, verifyInventory } from './baseline-inventory.ts'
 import {
-  clientContextGate, findContextInTypes, listTypesModules, scanClientContext, type ContextInTypesFinding,
+  findContextInTypes, listTypesModules, scanClientContext, type ContextInTypesFinding,
 } from './verify-cordis-context-isolation.ts'
 
 const CONTEXT_MERGE = `declare module '@deepseek-ai/cordis' {
@@ -230,23 +229,23 @@ describe('Client imports', () => {
     ]))
   })
 
-  it('rejects extra references and members independently and retires old allowances', () => {
-    const root = clientRepo({ [TEST]: ROOT_IMPORT })
-    const gate = { ...clientContextGate, baselinePath: 'baseline.json' }
-    writeFileSync(join(root, gate.baselinePath), JSON.stringify(countInventory(scanClientContext(root))))
-    expect(verifyInventory(gate, root)).toBe(2)
-    writeFileSync(join(root, CLIENT), ROOT_IMPORT)
-    expect(() => verifyInventory(gate, root)).toThrow(`${CLIENT}:1`)
-    writeFileSync(join(root, CLIENT), 'export {}')
-    writeFileSync(join(root, TEST), `${ROOT_IMPORT}\nimport '@deepseek-ai/dsh-demo'`)
-    expect(() => verifyInventory(gate, root)).toThrow(`${TEST}:2`)
-    writeFileSync(join(root, TEST), ROOT_IMPORT)
-    writeFileSync(join(root, HOST), CONTEXT_MERGE.replace('demo:', 'extra: string; demo:'))
-    expect(() => verifyInventory(gate, root)).toThrow(`${HOST}:3`)
-    writeFileSync(join(root, TEST), 'export {}')
-    expect(verifyInventory(gate, root, true)).toBe(0)
-    writeFileSync(join(root, TEST), ROOT_IMPORT)
-    expect(() => verifyInventory(gate, root)).toThrow(`${TEST}:1`)
+  it('allows only typert and invocation at the protocol root regardless of importer count', () => {
+    const protocol = 'packages/typert/protocol/src/index.ts'
+    const shared = CONTEXT_MERGE.replace('demo: DemoService', 'typert: Registry; readonly invocation: Invocation | undefined')
+    const root = clientRepo({
+      [TEST]: "import '../packages/typert/protocol/src/index.ts'",
+      [CLIENT]: "import '../../../../typert/protocol/src/index.ts'",
+      [protocol]: shared,
+    })
+    expect(scanClientContext(root)).toEqual([])
+    writeFileSync(join(root, protocol), shared.replace('typert:', 'extra: string; typert:'))
+    expect(scanClientContext(root)).toEqual(expect.arrayContaining([
+      { file: protocol, line: 3, target: protocol },
+      { file: TEST, line: 1, target: protocol },
+      { file: CLIENT, line: 1, target: protocol },
+    ]))
+    expect(scanClientContext(clientRepo({ [HOST]: shared, [TEST]: ROOT_IMPORT })))
+      .toContainEqual({ file: TEST, line: 1, target: HOST })
   })
 
   it('rejects missing Client project references', () => {

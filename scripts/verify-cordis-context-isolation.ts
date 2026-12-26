@@ -6,19 +6,22 @@
  *
  * Client sources, tests and benchmarks can load a Host declaration even through type-only imports
  * and module augmentations. Follow literal source references across packages, not build outputs.
- * The inventory pins existing Typert imports and declarations separately so neither can grow.
  */
 
 import { existsSync, globSync, readFileSync } from 'node:fs'
 import { basename, posix, relative, resolve } from 'node:path'
 import ts from 'typescript'
-import { runInventoryGate, syntaxFingerprint, type InventoryGate } from './baseline-inventory.ts'
 import { contextKeyMap, cordisModuleBodies } from './cordis-walk.ts'
 import { faceConfigs } from './ts-project.ts'
 import { sourceEntry } from './verify-export-jsdoc.ts'
 
 const GATE = 'verify-cordis-context-isolation'
 const PACKAGE_MANIFESTS = ['packages/*/*/package.json', 'apps/*/package.json']
+
+// Both faces import the protocol runtime. Remove these exceptions when its entries split.
+const SHARED_CONTEXT: Readonly<Record<string, readonly string[]>> = {
+  'packages/typert/protocol/src/index.ts': ['typert', 'invocation'],
+}
 
 /** One Cordis `Context` merge declared in a shared type module. */
 export interface ContextInTypesFinding {
@@ -141,7 +144,6 @@ function contextMerges(sf: ts.SourceFile) {
 interface ClientFinding {
   file: string
   line: number
-  fingerprint: string
   target: string
 }
 
@@ -182,7 +184,7 @@ function moduleReferences(sf: ts.SourceFile): ts.StringLiteralLike[] {
 /**
  * Locate Host Context declarations reachable from Client code and the references loading them.
  * @param root - Checkout with source path mappings and the Client aggregate.
- * @returns Syntax sites for comparison with the existing Typert inventory.
+ * @returns Disallowed declarations and the references that load their files.
  */
 export function scanClientContext(root: string): ClientFinding[] {
   const options = compilerOptions(root)
@@ -195,14 +197,17 @@ export function scanClientContext(root: string): ClientFinding[] {
     const sf = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true)
     const site = (node: ts.Node, target: string): ClientFinding => ({
       file, target, line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
-      fingerprint: syntaxFingerprint(node, sf),
     })
     // Client services declare their members under src/client. A Host entry may delegate its
     // declaration to a sibling file, so check the loaded declaration, not just the index text.
     if (/^(?:packages\/[^/]+\/[^/]+|apps\/[^/]+)\/src\/(?!client\/)/u.test(file)) {
       const merges = contextMerges(sf).flatMap(merge => merge.declarations.flatMap((node) => {
         if (!node.members.length || node.heritageClauses) return [site(node, file)]
-        return node.members.map(member => site(member, file))
+        return node.members.flatMap((member) => {
+          if (ts.isPropertySignature(member) && (ts.isIdentifier(member.name) || ts.isStringLiteral(member.name))
+            && SHARED_CONTEXT[file]?.includes(member.name.text)) return []
+          return [site(member, file)]
+        })
       }))
       if (merges.length) declarations.set(file, merges)
     }
@@ -217,18 +222,6 @@ export function scanClientContext(root: string): ClientFinding[] {
     }
   }
   return [...declarations.values()].flat().concat(references.filter(ref => declarations.has(ref.target)))
-}
-
-/** Pin references by file, literal and occurrence count, and declared members by their syntax. */
-export const clientContextGate: InventoryGate<ClientFinding> = {
-  name: GATE,
-  baselinePath: 'scripts/cordis-context-isolation.baseline.json',
-  scan: scanClientContext,
-  rejection: 'Client code must not load Host Cordis Context declarations. Use /types or /client instead of a Host entry.',
-  describe: ({ file, line, target }) => file === target
-    ? `${file}:${String(line)} declares a Host Context member visible to Client code`
-    : `${file}:${String(line)} loads Host Context from ${target}`,
-  success: count => `${GATE}: no new Host Context declarations or Client references (${String(count)} recorded sites).`,
 }
 
 function describe({ file, line, keys, chain }: ContextInTypesFinding): string {
@@ -251,7 +244,17 @@ function main(): void {
     )
     process.exitCode = 1
   }
-  runInventoryGate(clientContextGate, root)
+  const client = scanClientContext(root)
+  if (!client.length) {
+    console.log(`${GATE}: no forbidden Host Context declarations in Client imports.`)
+    return
+  }
+  console.error(`${GATE}: Client code must not load Host Cordis Context declarations. Use /types or /client instead of a Host entry.`)
+  for (const { file, line, target } of client) {
+    const message = file === target ? 'declares a Host Context member visible to Client code' : `loads Host Context from ${target}`
+    console.error(`  ${file}:${String(line)} ${message}`)
+  }
+  process.exitCode = 1
 }
 
 if (process.argv[1] !== undefined && import.meta.filename === resolve(process.argv[1])) main()
