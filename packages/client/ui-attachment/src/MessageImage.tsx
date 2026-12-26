@@ -1,8 +1,10 @@
 import type { ContextMenuBindings } from '@deepseek-ai/dsh-client-ui-context-menu/client'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import { IconLoadingOutlineRegular, IconRefreshOutlineRegular, DraggableImage, ImageLightbox, type FileDragActions } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MessageImageLabels } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { InlineImages } from './InlineImages.tsx'
+import { useImageUrl } from './use-image-url.ts'
 import css from './MessageImage.module.css'
 
 export type { MessageImageLabels } from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -78,14 +80,8 @@ export function MessageImage({ image, load, variant, labels, fileDrag, getTrigge
 }) {
   const preview = 'preview' in image ? image.preview : undefined
   const attachment = 'attachment' in image ? image.attachment : undefined
-  const [loaded, setLoaded] = useState<string | null>(() =>
-    attachment === undefined ? null : (load.peek?.(attachment) ?? null))
-  const [error, setError] = useState(false)
+  const { url: loaded, failed: error, retry: request } = useImageUrl(attachment, load)
   const [open, setOpen] = useState(false)
-  // Retry re-arms the one load effect below, so every attempt — first load or
-  // retry — runs under the same liveness guard and the same reset.
-  const [attempt, setAttempt] = useState(0)
-  const request = useCallback(() => { setAttempt(a => a + 1) }, [])
   const close = useCallback(() => { setOpen(false) }, [])
   const dimensions = useMemo(() => dimensionsOf(image), [image])
   const fit = useMemo(
@@ -99,15 +95,6 @@ export function MessageImage({ image, load, variant, labels, fileDrag, getTrigge
     },
     [dimensions, variant],
   )
-
-  useEffect(() => {
-    if (attachment === undefined) return
-    let live = true
-    setError(false)
-    setLoaded(load.peek?.(attachment) ?? null)
-    void load(attachment).then((url) => { if (live) setLoaded(url) }).catch(() => { if (live) setError(true) })
-    return () => { live = false }
-  }, [attachment, load, attempt])
 
   const src = preview?.url ?? loaded
   const label = ('attachment' in image ? image.label : undefined)
@@ -159,18 +146,22 @@ export function MessageImage({ image, load, variant, labels, fileDrag, getTrigge
 }
 
 /** Wrapping image group shared by user and assistant history: a lone image
- * renders large unless its owner requests compact tiles or contained list thumbnails. */
-export function ImageGallery({ images, load, align, compact = false, thumbnail = false, labels, fileDrag, getTriggerProps }: {
+ * renders large unless its owner requests compact tiles, contained list thumbnails, or inline ones. */
+export function ImageGallery({
+  images, load, align, compact = false, thumbnail = false, inline = false, labels, fileDrag, getTriggerProps,
+}: {
   images: readonly MessageImageSpec[]
   load: ImageLoader
   align: 'start' | 'end'
   compact?: boolean
   thumbnail?: boolean
+  inline?: boolean
   fileDrag: FileDragActions
   labels: MessageImageLabels
   getTriggerProps: ContextMenuBindings['getTriggerProps']
 }) {
   if (images.length === 0) return null
+  if (inline) return <InlineImages images={images} load={load} labels={labels} fileDrag={fileDrag} getTriggerProps={getTriggerProps} />
   const variant = thumbnail ? 'thumbnail' : compact || images.length > 1 ? 'tile' : 'single'
   return (
     <div className={css.gallery} data-align={align}>

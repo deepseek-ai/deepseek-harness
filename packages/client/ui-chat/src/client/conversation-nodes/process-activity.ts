@@ -1,4 +1,5 @@
 /** Tool-category and live-detail interpretation owned by Chat grouping. */
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import { reasoningText } from '../reasoning-text.ts'
 import type { ToolArgs } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ProcessActivity, ProcessActivitySummary, RunningProcessActivity } from '../contract/process-groups.ts'
@@ -131,10 +132,11 @@ function liveToolDetail(name: string, args: ToolArgs): string {
  * Rank categories by distinct call count, breaking ties by first appearance.
  * A group whose members are all Context reports one `context` category counting those members; Context beside other members adds no count.
  * @param nodes - process members, including recursive tools.
- * @returns all ranked categories and the latest running tool category and bounded task detail.
+ * @returns all ranked categories, the latest running tool category and bounded task detail, and the images read.
  */
 export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySummary {
   const counts = new Map<ProcessActivity, number>()
+  const images: ImageAttachmentRef[] = []
   const seen = new Set<string>()
   let running: RunningProcessActivity | undefined
   let runningDetail = ''
@@ -153,6 +155,9 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
         runningTime = tool.time
       }
       counts.set(kind, (counts.get(kind) ?? 0) + 1)
+      if (kind === 'readImage' && !isRunningTool(tool) && !tool.isError) {
+        for (const part of tool.content) if (part.type === 'image') images.push(part.attachment)
+      }
     }
     for (const child of tool.subCalls) visit(child)
   }
@@ -166,5 +171,6 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
     running,
     runningDetail,
     ...preparing ? { preparing: true } : {},
+    ...images.length > 0 ? { images } : {},
   }
 }
