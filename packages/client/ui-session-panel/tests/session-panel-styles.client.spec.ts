@@ -81,7 +81,7 @@ const px = (value: string | undefined): number => {
 }
 
 describe('SessionPanel.module.css docking geometry', () => {
-  const metrics = declarationsOf(':global([data-conversation-content]), .panel, .dockProbe')
+  const metrics = declarationsOf(':global(:root)')
   const clear = px(metrics['--panel-clear'])
   const edge = px(metrics['--panel-edge'])
   const minWidth = px(metrics['--panel-min-width'])

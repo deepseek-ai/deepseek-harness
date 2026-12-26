@@ -5,6 +5,22 @@
   height: 100%;
   min-width: 0;
   background: var(--dsw-alias-bg-base);
+
+  /* Works around a Chromium defect: an inherited custom property added to an
+     element can leave the old value of another one behind in Blink's copy of
+     the set, which then compares as changed below every reset. In some page
+     loads a changed content width restyled the whole transcript although the
+     message column resets it. These are all the inherited names .body sets,
+     so .body only overwrites them; a name added there belongs here too.
+     Remove once the supported Chromium versions clear that value. */
+  --dsh-chat-content-width: initial;
+  --dsh-composer-card-max-width: initial;
+  --dsh-composer-side-clearance: initial;
+  --dsh-composer-dock-inset: initial;
+  --dsh-chat-bubble-max-width: initial;
+  --dsh-chat-end-inset: initial;
+  --dsh-composer-height: initial;
+  --dsh-conversation-viewport-height: initial;
 }
 
 /* `conversation.hero.frame` contract on the home: layer decorations at negative z-index paint above this
@@ -475,6 +491,14 @@
   initial-value: 0px;
 }
 
+/* The smallest content width the current mode allows; the body derives the
+   bubble cap from it. */
+@property --dsh-chat-content-width-min {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
 @property --dsh-chat-end-reserve-max {
   syntax: '<length>';
   inherits: false;
@@ -550,6 +574,14 @@
   --dsh-composer-side-clearance: 16px;
   --dsh-composer-dock-inset: 8px;
 
+  /* A user bubble is at most 70.2% of the content width. The message column
+     stops the content width from inheriting further, so the bubbles take that
+     share of the column. The column is narrower than the content width only
+     while that has its minimum, which the second term covers: 680px, or 640px
+     once the reader has set a width. */
+  --dsh-chat-content-width-min: clamp(640px, calc(680px - var(--dsh-chat-user-width, 0px)), 680px);
+  --dsh-chat-bubble-max-width: max(70.2%, calc(var(--dsh-chat-content-width-min) * 0.702));
+
   /* End reserve: room the body keeps free at its inline end for a surface
      that stays beside the transcript. A stylesheet asks for it by setting
      --dsh-chat-end-reserve on this element. The scrollport then pads its end
@@ -593,6 +625,7 @@
 .embeddedBody {
   overflow: hidden;
   --dsh-chat-content-width: min(calc(100% - 32px), 880px);
+  --dsh-chat-bubble-max-width: calc(min(calc(100% - 32px), 880px) * 0.702);
   --dsh-composer-card-max-width: min(calc(100% - 16px), 912px);
   --dsh-composer-side-clearance: 8px;
   --dsh-composer-dock-inset: 8px;

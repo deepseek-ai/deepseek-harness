@@ -86,6 +86,14 @@
   flex-direction: column;
 }
 
+/* The column applies the width; nothing inside it reads the two lengths. They
+   change with the window, the sidebars and the width handles, and each change
+   would restyle every element that inherits them. */
+.column > * {
+  --dsh-chat-content-width: initial;
+  --dsh-composer-card-max-width: initial;
+}
+
 /* The spacing a flow row takes above itself. Every rule that sets it and the
    margin-top that reads it apply to the same row, so it is registered without
    inheritance: when a neighbour's state changes the gap, only that row is

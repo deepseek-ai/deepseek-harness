@@ -437,6 +437,47 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     expect(tripwire.pageErrors).toEqual([])
   })
 
+  it('caps a user message at 70.2% of the content width, and at 82% of a column narrower than that', async () => {
+    const own = await newPanelPage(browser)
+    onTestFinished(() => own.close())
+    onTestFailed(() => saveFailureShot(own, 'web-e2e-user-message-width'))
+    await own.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await openSeed(own)
+    // Content wider than any cap, so the message always has the largest width it may take. The cap is on the
+    // stack of a message's parts, which holds the bubble.
+    await own.locator('[data-message-bubble]').last().evaluate((bubble) => {
+      const wide = bubble.ownerDocument.createElement('div')
+      wide.style.cssText = 'width: 4000px; height: 1px'
+      bubble.append(wide)
+    })
+    /**
+     * Resize the window with a stored width, or none, and compare the message with the cap of a content width.
+     * @returns whether the message column is narrower than the content width.
+     */
+    const check = async (window: number, stored: string | null, content: number): Promise<boolean> => {
+      await own.evaluate((value) => {
+        if (value === null) localStorage.removeItem('dsh.conversation.contentWidth')
+        else localStorage.setItem('dsh.conversation.contentWidth', value)
+      }, stored)
+      await own.setViewportSize({ width: window, height: 1000 })
+      const sizes = () => own.evaluate(() => ({
+        column: document.querySelector('[data-chat-flow]')!.getBoundingClientRect().width,
+        message: [...document.querySelectorAll('[data-message-bubble]')].at(-1)!.parentElement!.getBoundingClientRect().width,
+      }))
+      await expect.poll(async () => {
+        const { column, message } = await sizes()
+        return column <= content + 0.1 && Math.abs(message - Math.min(content * 0.702, column * 0.82)) < 0.1
+      }, { message: `window ${window}, stored width ${stored}` }).toBe(true)
+      return (await sizes()).column < content - 1
+    }
+
+    expect(await check(2200, null, 880)).toBe(false)
+    expect(await check(740, null, 680)).toBe(true)
+    expect(await check(620, null, 680)).toBe(true)
+    expect(await check(2200, '1000', 1000)).toBe(false)
+    expect(await check(690, '1000', 640)).toBe(true)
+  })
+
   it('moves the transcript with the panel when a press shows or hides it, and shows it at once on a reload', async () => {
     await openSession()
     // A page that does not ask for reduced motion, as the page of the other cases does.
