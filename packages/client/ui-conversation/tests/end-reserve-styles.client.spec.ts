@@ -51,6 +51,7 @@ describe('Conversation body end reserve', () => {
       '--dsh-conversation-viewport-width': "syntax: '<length>'; inherits: false; initial-value: 0px;",
       '--dsh-chat-user-width': "syntax: '*'; inherits: false;",
       '--dsh-chat-content-width-resolved': "syntax: '<length>'; inherits: false; initial-value: 0px;",
+      '--dsh-chat-content-width-min': "syntax: '<length>'; inherits: false; initial-value: 0px;",
       '--dsh-chat-end-reserve-max': "syntax: '<length>'; inherits: false; initial-value: 0px;",
       '--dsh-chat-end-reserve': "syntax: '<length>'; inherits: false; initial-value: 0px;",
       '--dsh-chat-end-inset-resolved': "syntax: '<length>'; inherits: false; initial-value: 0px;",
