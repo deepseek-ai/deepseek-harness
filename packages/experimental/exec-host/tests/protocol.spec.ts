@@ -28,6 +28,13 @@ function frameSizes(bytes: Buffer): number[] {
   return result
 }
 
+/** Write an already encoded frame payload with its 4-byte length prefix. */
+function writePayload(input: PassThrough, payload: Buffer): void {
+  const header = Buffer.alloc(4)
+  header.writeUInt32BE(payload.length)
+  input.write(Buffer.concat([header, payload]))
+}
+
 /** A pipe whose written bytes reach `sink` at once but whose writes complete only when the test releases them. */
 function gate(): { stream: Writable; sink: PassThrough; release: () => void; frames: () => WireFrame[] } {
   const sink = new PassThrough()
@@ -490,6 +497,24 @@ describe('RpcPeer', () => {
     }
   })
 
+  it('closes with both V8 serialization format versions when a frame is newer than this runtime, and reads older ones', async () => {
+    const local = serialize(undefined)[1]!
+    const newer = raw()
+    const future = serialize({ type: 'request', id: 1, method: 'echo', params: null })
+    future[1] = local + 1
+    writePayload(newer.input, future)
+    expect((await newer.peer.closed).message).toBe(
+      `Execution host peer sent a frame in V8 serialization format version ${local + 1}, but this peer supports up to version ${local}; both ends must run Node.js or Electron versions whose V8 serialization format versions match.`,
+    )
+
+    const older = raw()
+    const previous = serialize({ type: 'request', id: 1, method: 'echo', params: 7 })
+    previous[1] = local - 1
+    writePayload(older.input, previous)
+    await vi.waitFor(() => { expect(older.frames()).toContainEqual({ type: 'result', id: 1, value: 7 }) })
+    expect(older.peer.failed).toBe(false)
+  })
+
   it('bounds a message in one frame by maxMessageBytes too', async () => {
     const { peer, input } = raw({ ...limits, maxFrameBytes: 4096, maxMessageBytes: 2048 })
     const message = { type: 'request', id: 1, method: 'echo', params: 'x'.repeat(3000) }
@@ -502,6 +527,10 @@ describe('RpcPeer', () => {
     const undecodable = raw()
     undecodable.input.write(Buffer.from([0, 0, 0, 3, 1, 2, 3]))
     expect((await undecodable.peer.closed).message).toMatch(/^Execution host peer sent an undecodable frame: /)
+
+    const truncatedVersion = raw()
+    truncatedVersion.input.write(Buffer.from([0, 0, 0, 2, 0xff, 0x80]))
+    expect((await truncatedVersion.peer.closed).message).toMatch(/^Execution host peer sent an undecodable frame: /)
 
     const invalid = raw()
     invalid.input.write(frame({ type: 'nope' }))
