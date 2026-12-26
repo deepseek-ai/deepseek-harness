@@ -137,7 +137,7 @@
 
 .warningPopover p { margin: 16px 0 0; }
 
-.warningPopover p + p:last-child {
+.warningPopover p:last-child:not(:first-of-type) {
   border-top: 0.5px solid var(--dsw-alias-border-l2);
   padding-top: 16px;
   color: var(--dsw-alias-label-primary);
