@@ -1,4 +1,5 @@
 /** Business data for Chat process groups; source Nodes remain in the Chat store. */
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 
 /** Process-group category ranked by distinct calls; `context` names a group whose members are all Context. */
 export type ProcessActivity = 'read' | 'readImage' | 'search' | 'write' | 'edit' | 'commands' | 'code'
@@ -14,6 +15,8 @@ export interface ProcessActivitySummary {
   readonly runningDetail: string
   /** Present only while the selected live activity has not reached tool/call. */
   readonly preparing?: true
+  /** Images that settled `read_image` calls returned, in call order; absent when there are none. */
+  readonly images?: readonly ImageAttachmentRef[]
 }
 
 /** Presentation facts for one group between independent replies or input. */

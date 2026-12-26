@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // The image render intent on the web side: the pure imageCardModel derivation over
 // a settled call's persisted metadata and raw envelope, and the chat tool row that
-// consumes it — the keyed ReadImageRow composing ToolRow with the image card as its
-// collapsed-by-default expanded body. Also pins the keyed 'read_image' toolview
+// consumes it — the keyed ReadImageRow composing ToolRow with the image as a
+// thumbnail at the end of the collapsed row and as the card body once expanded. Also pins the keyed 'read_image' toolview
 // registration (including its `tool.call.images` child-slot declaration) and the
 // text that stays readable when the attachment slot renders nothing.
 //
@@ -303,18 +303,34 @@ describe('ReadImageRow keyed toolview', () => {
     expect(openFile).toHaveBeenCalledWith('shots/card.png')
   })
 
-  it('expands to the image, dispatched through the tool-owned image slot', () => {
+  it('previews the image at the end of the collapsed row and expands to the full gallery', () => {
     const renderSlot = stubRenderSlot()
     const view = render(<ReadImageRow {...rowProps(settled(), renderSlot)} />)
-    expect(view.container.querySelector('[data-images]')).toBeNull()
+    const inline = {
+      images: [{ attachment: sampleImage }],
+      loadImage,
+      align: 'start',
+      inline: true,
+    }
+    expect(renderSlot).toHaveBeenLastCalledWith('tool.call.images', inline)
+    expect(view.container.querySelectorAll('[data-images]')).toHaveLength(1)
+    expect(view.container.querySelector(`[data-image-id="${sampleImage.attachmentId}"]`)).not.toBeNull()
+    expect(view.container.textContent).not.toContain('1496x260px')
     toggleRow(view)
-    expect(view.container.querySelector('[data-images]')).not.toBeNull()
+    expect(view.container.querySelectorAll('[data-images]')).toHaveLength(1)
     expect(renderSlot).toHaveBeenLastCalledWith('tool.call.images', {
       images: [{ attachment: sampleImage }],
       loadImage,
       align: 'start',
     })
-    expect(view.container.querySelector(`[data-image-id="${sampleImage.attachmentId}"]`)).not.toBeNull()
+    toggleRow(view)
+    expect(renderSlot).toHaveBeenLastCalledWith('tool.call.images', inline)
+  })
+
+  it('keeps the preview outside the disclosure header, so opening the image does not toggle the row', () => {
+    const view = render(<ReadImageRow {...rowProps(settled(), stubRenderSlot())} />)
+    fireEvent.click(view.container.querySelector('[data-image-id]')!)
+    expect(view.container.querySelector('[data-expandable]')?.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('never prints the raw attachment object under the picture', () => {
