@@ -1,9 +1,12 @@
-/** Unit tests for `scripts/verify-no-cordis-context-in-types.ts`. */
+/** Unit tests for `scripts/verify-cordis-context-isolation.ts`. */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import { findContextInTypes, listTypesModules, type ContextInTypesFinding } from './verify-no-cordis-context-in-types.ts'
+import { countInventory, verifyInventory } from './baseline-inventory.ts'
+import {
+  clientContextGate, findContextInTypes, listTypesModules, scanClientContext, type ContextInTypesFinding,
+} from './verify-cordis-context-isolation.ts'
 
 const CONTEXT_MERGE = `declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -16,7 +19,7 @@ const DEMO = 'packages/demo/demo'
 
 /** Write a temporary repository whose `clean` package satisfies the discovery guard; `files` adds to or replaces its content. */
 function repository(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), 'dsh-verify-no-cordis-context-in-types-'))
+  const root = mkdtempSync(join(tmpdir(), 'dsh-verify-cordis-context-isolation-'))
   onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
   const content: Record<string, string> = {
     'tsconfig.base.json': JSON.stringify({
@@ -117,6 +120,7 @@ declare module '@deepseek-ai/cordis' {
 
   it.each([
     ['double quotes', 'declare module "@deepseek-ai/cordis" { interface Context { demo: DemoService } }', ['demo']],
+    ['intervening comments', "declare /* shared */ module '@deepseek-ai/cordis' { interface Context { demo: DemoService } }", ['demo']],
     ['a method member', "declare module '@deepseek-ai/cordis' { interface Context { demo(): void } }", []],
     ['an inherited member', "declare module '@deepseek-ai/cordis' { interface Context extends DemoServices {} }", []],
     ['an Events merge in the same block', "declare module '@deepseek-ai/cordis' { interface Events { 'demo/changed'(): void } interface Context { demo: DemoService } }", ['demo']],
@@ -152,6 +156,102 @@ describe('allowed declarations', () => {
       'packages/demo/other/package.json': manifest('other'),
       'packages/demo/other/src/index.ts': CONTEXT_MERGE,
     })).toEqual([])
+  })
+})
+
+const HOST = `${DEMO}/src/index.ts`
+const CLIENT = 'packages/demo/ui/src/client/index.tsx'
+const TEST = 'checks/demo.client.spec.ts'
+const ROOT_IMPORT = "import type { DemoService } from '@deepseek-ai/dsh-demo'"
+
+function clientRepo(files: Record<string, string>): string {
+  return repository({
+    'tsconfig.client.json': JSON.stringify({
+      extends: './tsconfig.base.json', files: [TEST], references: [{ path: 'packages/demo/ui' }],
+    }),
+    'packages/demo/ui/tsconfig.json': JSON.stringify({ files: ['src/client/index.tsx'], references: [{ path: '../demo' }] }),
+    [`${DEMO}/tsconfig.json`]: JSON.stringify({ include: ['src'] }),
+    [`${DEMO}/package.json`]: manifest('demo', TYPES_EXPORT),
+    [`${DEMO}/src/types.ts`]: 'export interface DemoService {}',
+    [HOST]: `export * from './types.ts'\n${CONTEXT_MERGE}`,
+    [CLIENT]: 'export {}',
+    [TEST]: 'export {}',
+    ...files,
+  })
+}
+
+describe('Client imports', () => {
+  it.each([
+    ROOT_IMPORT,
+    "import '@deepseek-ai/dsh-demo'",
+    "export type { DemoService } from '@deepseek-ai/dsh-demo'",
+    "type T = import('@deepseek-ai/dsh-demo').DemoService",
+    "void import('@deepseek-ai/dsh-demo')",
+    "require('@deepseek-ai/dsh-demo')",
+    "import demo = require('@deepseek-ai/dsh-demo')",
+    "declare module '@deepseek-ai/dsh-demo' { interface MessageSourceMap {} }",
+    "import '../../../demo/src/index.ts'",
+  ])('rejects a Host Context loaded by %s', (text) => {
+    const findings = scanClientContext(clientRepo({ [CLIENT]: `export {}\n${text}` }))
+    expect(findings).toContainEqual(expect.objectContaining({ file: CLIENT, target: HOST, line: 2 }))
+  })
+
+  it('follows shared imports from a Client test into a Host barrel and through cycles', () => {
+    const root = clientRepo({
+      [TEST]: "import '../packages/demo/demo/src/types.ts'",
+      [`${DEMO}/src/types.ts`]: "declare module '@deepseek-ai/dsh-other' { interface MessageSourceMap {} }",
+      'packages/demo/other/src/index.ts': "export * from './service.ts'",
+      'packages/demo/other/src/service.ts': `import './index.ts'\n${CONTEXT_MERGE}`,
+    })
+    expect(scanClientContext(root)).toContainEqual(expect.objectContaining({
+      file: 'packages/demo/other/src/index.ts', target: 'packages/demo/other/src/service.ts',
+    }))
+  })
+
+  it('does not load a referenced Host project when Client code imports only its shared types', () => {
+    const root = clientRepo({
+      [CLIENT]: `import '../../../demo/src/types.ts'\n${CONTEXT_MERGE}`,
+      [TEST]: `// ${ROOT_IMPORT}\nconst text = "@deepseek-ai/dsh-demo"`,
+      [`${DEMO}/src/types.ts`]: "declare module '@deepseek-ai/cordis' { interface Events {} }",
+      'checks/demo.host.spec.ts': ROOT_IMPORT,
+    })
+    expect(scanClientContext(root)).toEqual([])
+  })
+
+  it('checks plain Client projects and nested Client leaves without seeding every build dependency', () => {
+    const root = clientRepo({
+      'packages/demo/ui/tsconfig.json': JSON.stringify({ files: ['src/main.ts'], references: [{ path: '../nested/tsconfig.client.json' }] }),
+      'packages/demo/ui/src/main.ts': ROOT_IMPORT,
+      'packages/demo/nested/tsconfig.client.json': JSON.stringify({ files: ['src/browser.ts'] }),
+      'packages/demo/nested/src/browser.ts': ROOT_IMPORT,
+    })
+    expect(scanClientContext(root).map(site => site.file)).toEqual(expect.arrayContaining([
+      'packages/demo/ui/src/main.ts', 'packages/demo/nested/src/browser.ts',
+    ]))
+  })
+
+  it('rejects extra references and members independently and retires old allowances', () => {
+    const root = clientRepo({ [TEST]: ROOT_IMPORT })
+    const gate = { ...clientContextGate, baselinePath: 'baseline.json' }
+    writeFileSync(join(root, gate.baselinePath), JSON.stringify(countInventory(scanClientContext(root))))
+    expect(verifyInventory(gate, root)).toBe(2)
+    writeFileSync(join(root, CLIENT), ROOT_IMPORT)
+    expect(() => verifyInventory(gate, root)).toThrow(`${CLIENT}:1`)
+    writeFileSync(join(root, CLIENT), 'export {}')
+    writeFileSync(join(root, TEST), `${ROOT_IMPORT}\nimport '@deepseek-ai/dsh-demo'`)
+    expect(() => verifyInventory(gate, root)).toThrow(`${TEST}:2`)
+    writeFileSync(join(root, TEST), ROOT_IMPORT)
+    writeFileSync(join(root, HOST), CONTEXT_MERGE.replace('demo:', 'extra: string; demo:'))
+    expect(() => verifyInventory(gate, root)).toThrow(`${HOST}:3`)
+    writeFileSync(join(root, TEST), 'export {}')
+    expect(verifyInventory(gate, root, true)).toBe(0)
+    writeFileSync(join(root, TEST), ROOT_IMPORT)
+    expect(() => verifyInventory(gate, root)).toThrow(`${TEST}:1`)
+  })
+
+  it('rejects missing Client project references', () => {
+    const root = clientRepo({ 'tsconfig.client.json': JSON.stringify({ files: [TEST] }) })
+    expect(() => scanClientContext(root)).toThrow('expected both Client aggregate inputs and Client package sources')
   })
 })
 

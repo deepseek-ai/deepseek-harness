@@ -138,7 +138,7 @@
     "verify-theme-attributes": "tsx scripts/verify-theme-attributes.ts",
     "verify-cordis-root": "tsx scripts/verify-cordis-root.ts",
     "verify-cordis-service-keys": "tsx scripts/verify-cordis-service-keys.ts",
-    "verify-no-cordis-context-in-types": "tsx scripts/verify-no-cordis-context-in-types.ts",
+    "verify-cordis-context-isolation": "tsx scripts/verify-cordis-context-isolation.ts",
     "verify-doc-refs": "tsx scripts/verify-doc-refs.ts",
     "verify-subsystem-pages": "tsx scripts/verify-subsystem-pages.ts",
     "verify-package-paths": "tsx scripts/verify-package-paths.ts",

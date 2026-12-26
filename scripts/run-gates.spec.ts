@@ -418,7 +418,7 @@ describe('gate graph validation', () => {
       'optional-dependency-imports', 'client-packages', 'installer-locales', 'locale-metadata', 'client-ui-i18n', 'client-route-resolution', 'no-bare-dispatcher',
       'typescript-compiler', 'plugin-record-callers', 'exec-host-functions', 'no-unknown-casts',
       'no-new-deprecated-api-uses', 'no-nested-ternary', 'empty-catch', 'typed-errors',
-      'css-selectors', 'theme-attributes', 'cordis-root', 'cordis-service-keys', 'no-cordis-context-in-types', 'no-top-level-await', 'plugin-entry-exports',
+      'css-selectors', 'theme-attributes', 'cordis-root', 'cordis-service-keys', 'cordis-context-isolation', 'no-top-level-await', 'plugin-entry-exports',
       'cordis-config', 'runtime-closure',
     ])
   })
@@ -561,11 +561,11 @@ describe('gate graph validation', () => {
   )
 
   it.each(['ci-primary', 'ci-static', 'check-all', 'hygiene'] as const)(
-    'rejects Cordis Context merges in shared types in %s',
+    'rejects Cordis Context merges on the wrong face in %s',
     (mode) => {
-      const gate = withPnpmEntrypoint(() => gatesForMode(mode).find(subject => subject.id === 'no-cordis-context-in-types'))
+      const gate = withPnpmEntrypoint(() => gatesForMode(mode).find(subject => subject.id === 'cordis-context-isolation'))
 
-      expect(gate?.args).toContain('verify-no-cordis-context-in-types')
+      expect(gate?.args).toContain('verify-cordis-context-isolation')
       expect(gate?.allowFailure).not.toBe(true)
     },
   )
