@@ -14,7 +14,7 @@ import { toPiContext } from '../src/context.ts'
 import type { PiImageRequestContext } from '../src/context.ts'
 import { toPiAssistant } from '../src/replay.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
   }

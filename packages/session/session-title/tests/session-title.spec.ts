@@ -25,7 +25,7 @@ import SessionTitleService, {
   truncateTitleUtf8,
 } from '@deepseek-ai/dsh-session-title'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'seed': { kind: 'seed' } & ContextFormed
   }

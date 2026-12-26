@@ -38,6 +38,29 @@ function bound() {
 afterEach(() => { document.body.replaceChildren() })
 
 describe('createScrollHandoff', () => {
+  it('does not write the thumb state again while the pointer stays inside', () => {
+    const { handoff, scroller } = bound()
+    const toggle = vi.spyOn(scroller, 'toggleAttribute')
+    handoff.setPointerInside(true)
+    handoff.setPointerInside(true)
+    expect(toggle).toHaveBeenCalledTimes(1)
+    expect(scroller.hasAttribute('data-sidebar-scrollbar-quiet')).toBe(false)
+  })
+
+  it('releases the old scroller and applies the current pointer state to its replacement', () => {
+    const { handoff, scroller } = bound()
+    const { bindScrollerRef } = handoff.useSectionScroller()
+    expect(scroller.hasAttribute('data-sidebar-scrollbar-quiet')).toBe(true)
+    bindScrollerRef(null)
+    expect(scroller.hasAttribute('data-sidebar-scrollbar-quiet')).toBe(false)
+    handoff.setPointerInside(true)
+    const replacement = scrollable(100)
+    bindScrollerRef(replacement)
+    expect(replacement.hasAttribute('data-sidebar-scrollbar-quiet')).toBe(false)
+    handoff.setPointerInside(false)
+    expect(replacement.hasAttribute('data-sidebar-scrollbar-quiet')).toBe(true)
+  })
+
   it('moves the navigation away before the section scroller in one downward event', () => {
     const { viewport, scroller } = bound()
     expect(wheel(scroller, { deltaY: 200 }).defaultPrevented).toBe(true)

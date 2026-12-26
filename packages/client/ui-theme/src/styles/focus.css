@@ -12,10 +12,10 @@
   outline-width: var(--dsw-focus-ring-width);
 }
 
-/* ui-primitives/input-modality publishes the attribute. Editable controls keep
- * their focus feedback on click; other controls reveal rings on keyboard
- * navigation. Only ring paint is suppressed, not elevation or selected borders. */
-html[data-input-modality='pointer'] body :focus-visible:not(:read-write) {
+/* Key the rule on the focused control: changing a root attribute above an unkeyed
+ * :focus-visible invalidates the whole document. Keep editable feedback and the
+ * specificity needed to override component outlines without clearing shadows. */
+html body [data-dsh-pointer-focus]:focus-visible:not(:read-write) {
   --dsw-focus-ring-color: transparent;
   outline-color: transparent;
 }

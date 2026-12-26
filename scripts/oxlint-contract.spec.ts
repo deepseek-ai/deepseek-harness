@@ -153,7 +153,7 @@ probePromise()
         paths.push([label, relative(repositoryRoot, path), tsconfig])
         expect(existsSync(join(sourceRepositoryRoot, relative(repositoryRoot, path)))).toBe(false)
       }
-      const clientScript = 'scripts/client-bundle-purity.spec.ts'
+      const clientScript = 'scripts/client-bundle-chunk-deps.client.spec.ts'
 
       const result = runOxlint([
         '--config',

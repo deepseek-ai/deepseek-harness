@@ -163,11 +163,13 @@ export type SummaryResult = {
 /**
  * Run the default cache-reusing `ctx.llm.stream()` summarization call: replay
  * the conversation prefix, then append the compaction instruction as the final
- * user message so the provider's warm prefix cache is reused.
+ * user message so the provider's warm prefix cache is reused. When the summary
+ * targets the latest routed request's route, it carries that request's
+ * reasoning effort so the request parameters match the cached request.
  * @param ctx - context providing the LLM service.
  * @param config - resolved backend configuration.
  * @param input - replayed conversation prefix (system, tools, and leading messages) to condense.
- * @param agent - supplies tool history and session id.
+ * @param agent - supplies tool history, session id, and the latest routed request header.
  * @param conversation - route used when `config` names no summary target; `undefined` when the conversation has none.
  * @param signal - optional cancellation forwarded to the adapter.
  * @returns safe text-only summary blocks and the exact call envelope and output.
@@ -212,6 +214,14 @@ export async function summarizeWithLlm(
       content: [{ type: 'text', text: COMPACTION_INSTRUCTION }],
     }),
   ]
+  const routed = agent.session.requestHeader()?.config
+  const routedEffort = routed !== undefined && routed.provider === target.provider && routed.model === target.model
+    ? routed.reasoningEffort
+    : undefined
+  const reasoningEffort = routedEffort !== undefined
+    && info.reasoning?.efforts.some(effort => effort.id === routedEffort) === true
+    ? routedEffort
+    : undefined
   const options: GenerateOptions = {
     provider: target.provider,
     model: target.model,
@@ -219,6 +229,7 @@ export async function summarizeWithLlm(
     toolHistory: agent.session.toolHistory(),
     ...input.tools === undefined ? {} : { tools: [...input.tools] },
     maxTokens,
+    ...reasoningEffort === undefined ? {} : { reasoningEffort },
     sessionId: agent.session.id,
     purpose: 'compaction',
     ...signal === undefined ? {} : { signal },

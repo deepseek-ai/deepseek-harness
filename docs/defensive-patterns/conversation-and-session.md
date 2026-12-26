@@ -310,7 +310,7 @@ Every business special case lands in one shared pipeline, and Markdown rendering
 A producer that declares its own source kind keeps the business difference in the payload:
 
 ```ts ignore-check
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     handoff: { kind: 'handoff'; sessionId: SessionId }
   }

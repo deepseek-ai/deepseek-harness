@@ -60,6 +60,13 @@
   --dsh-sidebar-width: var(--dsh-sidebar-right-panel-width);
 }
 
+/* DockLayout renders the pane shells in this panel's scope. Stop the slide
+   distance there, before the tab provider's own plugin root. */
+.panel [data-dockkit-content],
+.panel [data-dockkit-empty] > [data-dockkit-pane] {
+  --dsh-sidebar-width: initial;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .panel[data-sidebar-right-opening] {
     --dsh-sidebar-width: var(--dsh-sidebar-right-panel-width);

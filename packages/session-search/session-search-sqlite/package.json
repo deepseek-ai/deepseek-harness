@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-session-search-sqlite",
   "description": "SQLite FTS5 trigram session search over Sessions read through ctx.sessionPersistence, with folded substring matching and highlighted excerpts",
-  "version": "0.4.0-alpha.2",
+  "version": "0.4.0-alpha.3",
   "publishConfig": {
     "access": "public"
   },

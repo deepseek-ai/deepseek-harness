@@ -7,7 +7,7 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
   style="display: contents;"
 >
   <div
-    class="root collapsed railIn quietBars"
+    class="root collapsed railIn"
     style=""
   >
     <div
@@ -120,7 +120,7 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
   style="display: contents;"
 >
   <div
-    class="root quietBars"
+    class="root"
     style="width: 300px;"
   >
     <div
@@ -293,7 +293,7 @@ exports[`sidebar shell snapshots > renders the collapsed rail after the crossfad
   style="display: contents;"
 >
   <div
-    class="root collapsed railIn quietBars"
+    class="root collapsed railIn"
     style=""
   >
     <div
@@ -425,7 +425,7 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
   style="display: contents;"
 >
   <div
-    class="root quietBars"
+    class="root"
     style="width: 300px;"
   >
     <div
@@ -598,7 +598,7 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
   style="display: contents;"
 >
   <div
-    class="root quietBars"
+    class="root"
     style="width: 300px;"
   >
     <div

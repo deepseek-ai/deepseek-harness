@@ -14,6 +14,11 @@
     "types": ["node"]
   },
   "include": [
+    // Load Client tests importing `@deepseek-ai/cordis` before Cordis-free Desktop tests that pull
+    // `.d.ts` event augmentations (`deepseek-account/types`), so TypeScript binds `vendor/cordis`'s
+    // own `./context.ts` augmentations before merging external `declare module '@deepseek-ai/cordis'`.
+    "packages/client/*/tests/**/*.ts",
+    "packages/client/*/tests/**/*.tsx",
     // The native/renderer keyboard fixture imports only these Cordis-free Desktop modules.
     "apps/desktop/tests/keyboard.spec.ts",
     "apps/desktop/src/keyboard.ts",
@@ -28,8 +33,6 @@
     "packages/client/*/src/css-modules.d.ts",
     "packages/computer-use/*/src/css-modules.d.ts",
     "packages/experimental/*/src/css-modules.d.ts",
-    "packages/client/*/tests/**/*.ts",
-    "packages/client/*/tests/**/*.tsx",
     "benchmarks/**/*.client.ts",
     "benchmarks/**/*.client.tsx",
     "benchmarks/support/**/*.ts",
@@ -38,15 +41,9 @@
     "packages/*/*/tests/**/*.client.tsx",
     "packages/*/*/tests/**/*.client.ts",
     "packages/extensions/ui-cordis/src/css-modules.d.ts",
-    "packages/client/tsdown.client.ts",
-    "scripts/client-build-environment.ts",
+    "scripts/client-bundle-chunk-deps-meta.ts",
     "scripts/shipped-locales.ts",
-    "scripts/bundle-input-isolation.ts",
-    "scripts/experimental-package-policy.ts",
-    "scripts/test-css-identifier.ts",
-    "scripts/*.client.spec.ts",
-    "scripts/client-bundle-css.spec.ts",
-    "scripts/client-bundle-purity.spec.ts"
+    "scripts/*.client.spec.ts"
   ],
   // Host unit tests (`*.host.spec.ts`), e2e tests (`*.host.e2e.ts`), and fixtures
   // (`*.host.ts`) belong to the host aggregate, which excludes `*.client.*`
@@ -122,7 +119,6 @@
     { "path": "./packages/extensions/ui-cordis" },
     { "path": "./packages/test-support/client-runtime" },
     { "path": "./packages/test-support/remote-mock" },
-    { "path": "./packages/test-support/tool-testkit" },
     { "path": "./packages/client/shortcuts/tsconfig.client.json" },
     { "path": "./packages/client/ui-shortcuts" },
     { "path": "./packages/client/ui-context-menu" },
@@ -193,7 +189,7 @@
     { "path": "./packages/client/ui-session-status/tsconfig.client.json" },
     { "path": "./packages/client/resources" },
     { "path": "./packages/api/workspace-files/tsconfig.client.json" },
-    { "path": "./packages/client/web" },
+    { "path": "./packages/client/web/tsconfig.client.json" },
     // Shared grammar/types only; the Host file-reference service stays in its Host leaf.
     { "path": "./packages/context/file-reference/tsconfig.client.json" },
     { "path": "./apps/web" }

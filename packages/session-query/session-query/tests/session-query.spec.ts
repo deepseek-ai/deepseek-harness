@@ -32,7 +32,7 @@ import { SessionTitleService } from '@deepseek-ai/dsh-session-title'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { TestSessionQueryEngine } from './test-service.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
   }

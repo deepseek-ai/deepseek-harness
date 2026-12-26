@@ -310,7 +310,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({ blocks, ...pr
 声明自己的 source kind 的生产者，把业务差异留在 payload 里：
 
 ```ts ignore-check
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     handoff: { kind: 'handoff'; sessionId: SessionId }
   }

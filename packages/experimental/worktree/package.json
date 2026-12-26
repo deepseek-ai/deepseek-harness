@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-experimental-worktree",
   "description": "Creates Git worktrees for Sessions, starts a new Session in a requested worktree, and restores a removed one",
-  "version": "0.4.0-alpha.2",
+  "version": "0.4.0-alpha.3",
   "publishConfig": {
     "access": "public"
   },

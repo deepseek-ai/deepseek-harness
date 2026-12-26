@@ -8,10 +8,10 @@
    past its width handle, 8px from the end edge, and at least 300px wide. The
    panel's width, the dock probe, and the reserve it asks the Conversation
    body for all derive from them, so the gutter that docks the panel is
-   exactly the one that holds its minimum width. */
-:global([data-conversation-content]),
-.panel,
-.dockProbe {
+   exactly the one that holds its minimum width. They are constants of the
+   document: .body of ui-conversation's ConversationRoot.module.css explains
+   why that element must not add inherited names. */
+:global(:root) {
   --panel-clear: 40px;
   --panel-edge: 8px;
   --panel-min-width: 300px;

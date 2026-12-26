@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-26-transcript-restyle-counts.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-12-26-transcript-restyle-counts.md
+/agent-note-check-what-everyday-operations-restyle-against-what-they-are-meant-to-change:
+  en: 3243a6dca035a7ce
+  zh: 11569786efb8f6e3
+/agent-note-check-what-everyday-operations-restyle-against-what-they-are-meant-to-change/problem:
+  en: b43a6a5b994d25d5
+  zh: a8a8884dbfb2180f
+/agent-note-check-what-everyday-operations-restyle-against-what-they-are-meant-to-change/decision:
+  en: 533294ab84f7d31c
+  zh: 7601d4073037b34d
+/agent-note-check-what-everyday-operations-restyle-against-what-they-are-meant-to-change/calibration:
+  en: 83683d0d2e9463c3
+  zh: e13ed530b9ffc9e7
+/agent-note-check-what-everyday-operations-restyle-against-what-they-are-meant-to-change/alternatives-considered:
+  en: e323961a5715c974
+  zh: 3d89ddda0ffe7e66
+/agent-note-check-what-everyday-operations-restyle-against-what-they-are-meant-to-change/consequences:
+  en: a1ede7974934e44d
+  zh: ed9fc75a49e990d5

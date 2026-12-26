@@ -83,7 +83,6 @@ export const SERVICE_PAGE: Record<string, string> = {
   shellEnv: 'shell.md',
   sharedTexture: 'shared-texture.md',
   clientModules: 'client-modules.md',
-  config: 'client-modules.md',
   ptcRuntime: 'ptc-runtime.md',
   browserUse: 'browser-use.md',
   computerUse: 'computer-use.md',
@@ -275,6 +274,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   sessionPanelActivities: 'client-side Session panel activity registry — packages/client/ui-session-panel/README.md owns the API',
   forgeChanges: 'client-side changes view face for other plugins — docs/subsystems/forge.md#extension-api owns the API',
   documentPreviews: 'client-side document renderer registry — docs/subsystems/sidebar-right.md owns the API',
+  config: 'client-side synced Config read-only lookup — packages/client/config/README.md owns the API',
   frameForwarding: 'Desktop frame channel service — packages/shared-texture/frame-forwarding/README.md owns the API',
 }
 

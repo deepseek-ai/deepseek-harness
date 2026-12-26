@@ -32,7 +32,7 @@ kind: "package-reference"
 | `SyncedConfig<C>` | 共享 Config 类型为 `C` 的 Client 面的 `apply` 配置：每个顶层 `Volatile` 字段对应一个 `SyncedConfigRef`。每个字段都可能读到 `undefined`（密钥、无法投影的值，或尚未与浏览器代码对应的 Host 构建），插件在每次读取时处理缺值 |
 | `SyncedConfigRef<T>` | 单个字段：`get()` 读取当前冻结值，写法与 Host 读取 volatile 引用一致；`getSnapshot` 与 `subscribe` 使它可以直接作为可观察数据源注入 slot 的 `hooks`。它没有写操作 |
 | `SyncedConfigValues` | 图行携带的单个插件同步字段的 JSON 值 |
-| `SyncedConfigService` | `ctx.config.resolveConfigByPackage<C>(packageName)`，只读地查询另一个包当前激活的对象；导入这些类型也同时声明了 `ctx.config` |
+| `SyncedConfigService` | `ctx.config.resolveConfigByPackage<C>(packageName)`，只读地查询另一个包当前激活的对象；读取 `ctx.config` 的代码需添加 `import type {} from '@deepseek-ai/dsh-client-config/client'`，由该入口声明此属性 |
 
 -----
 
