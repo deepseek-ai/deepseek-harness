@@ -44,6 +44,7 @@ const CAPTIONED_ALTS = ['Captioned page 1', 'Captioned page 2']
 const HARD_BREAK_ALT = 'Hard break page'
 const LINKED_ALT = 'Linked source page'
 const ITEM_CAPTION_ALT = 'Item caption page'
+const LEAD_ALT = 'Lead line page'
 const SENTENCE_ALT = 'Sentence icon'
 const ITEM_GROUPS = [['Item page 1', 'Item page 2'], ['Item page 3', 'Item page 4']]
 
@@ -198,6 +199,9 @@ async function markdownImageFixture(remoteUrl: string, outsidePath: string): Pro
           '- Item title',
           `  ![${ITEM_CAPTION_ALT}]({{cwd}}/photo.png)`,
           '  Source 5',
+          '',
+          'Lead line',
+          `![${LEAD_ALT}]({{cwd}}/photo.png)`,
           '',
           `Press ![${SENTENCE_ALT}]({{cwd}}/icon.png) to continue.`,
           '',
@@ -454,18 +458,34 @@ describe('web e2e: Markdown image rendering', () => {
         range.setEnd(node, start + text.length)
         const { left, top, bottom, height } = range.getBoundingClientRect()
         const box = element.getBoundingClientRect()
-        return { indent: left - box.left, gap: top - box.bottom, bottom: bottom - box.top, height }
+        const leading = (Number.parseFloat(getComputedStyle(element.closest('p, li')!).lineHeight) - height) / 2
+        return { indent: left - box.left, gap: top - leading - box.bottom, bottom: bottom + leading - box.top }
       }
       throw new Error(`${text} is not in the image's block`)
     }, `Source ${index + 1}`)))
     for (const [index, caption] of captions.entries()) {
       // A linked caption starts with its link glyph.
       if (index !== 3) expect(caption.indent).toBeCloseTo(0, 0)
-      expect(caption.gap).toBeGreaterThanOrEqual(0)
-      expect(caption.gap).toBeLessThan(caption.height)
+      // The caption's line starts half the gap of image rows below the image; a text box may round by 1px.
+      expect(Math.abs(caption.gap - 8)).toBeLessThanOrEqual(1)
     }
     const [captionedFirst, captionedSecond] = await Promise.all(captioned.slice(0, 2).map(image => image.boundingBox()))
-    expect(captionedSecond!.y - (captionedFirst!.y + captions[0]!.bottom)).toBeGreaterThan(2 * captions[0]!.gap)
+    expect(Math.abs(captionedSecond!.y - (captionedFirst!.y + captions[0]!.bottom) - 16)).toBeLessThanOrEqual(1)
+    // A lead line keeps the same distance above the image, which ends its paragraph without extra space.
+    const [lead] = await loadedPages([LEAD_ALT], 200)
+    const leadBox = await lead!.evaluate((element) => {
+      const paragraph = element.closest('p')!
+      const { top, bottom } = paragraph.getBoundingClientRect()
+      const image = element.getBoundingClientRect()
+      return {
+        above: image.top - top - Number.parseFloat(getComputedStyle(paragraph).lineHeight),
+        below: bottom - image.bottom,
+        next: paragraph.nextElementSibling!.getBoundingClientRect().top - image.bottom,
+      }
+    })
+    expect(leadBox.above).toBeCloseTo(8, 0)
+    expect(leadBox.below).toBeCloseTo(0, 0)
+    expect(leadBox.next).toBeCloseTo(12, 0)
     // An image inside a sentence stays on the sentence's line.
     const [icon] = await loadedPages([SENTENCE_ALT], 16)
     expect((await icon!.evaluate(element => element.closest('p')!.getBoundingClientRect().height))).toBeLessThan(40)
