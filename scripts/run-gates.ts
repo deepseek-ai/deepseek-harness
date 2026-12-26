@@ -462,6 +462,7 @@ function sharedHygieneGates(): Gate[] {
     pnpmScript('theme-attributes', 'verify-theme-attributes', { label: 'no theme attributes in feature plugins' }),
     pnpmScript('cordis-root', 'verify-cordis-root', { label: 'no new Cordis root reads' }),
     pnpmScript('cordis-service-keys', 'verify-cordis-service-keys', { label: 'valid colon-joined Cordis service keys' }),
+    pnpmScript('no-cordis-context-in-types', 'verify-no-cordis-context-in-types', { label: 'no Cordis Context merges in shared types' }),
     pnpmScript('no-top-level-await', 'verify-no-top-level-await', { label: 'no module-scope await' }),
     pnpmScript('plugin-entry-exports', 'verify-plugin-entry-exports', { label: 'plugin entry exports' }),
   ]

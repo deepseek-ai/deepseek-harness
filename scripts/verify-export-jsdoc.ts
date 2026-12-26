@@ -479,7 +479,12 @@ function exportedTargets(value: unknown): string[] {
   return Object.values(value).flatMap(exportedTargets)
 }
 
-function sourceEntry(target: string): string | undefined {
+/**
+ * Map a package export target to the source file it is built from.
+ * @param target - `./lib/types/*.d.ts` or `./lib/*.js` path from a manifest's `exports`.
+ * @returns the package-relative `src/` path, or `undefined` for a target in neither form; the file may not exist.
+ */
+export function sourceEntry(target: string): string | undefined {
   if (target.startsWith('./lib/types/') && target.endsWith('.d.ts')) {
     return `src/${target.slice('./lib/types/'.length, -'.d.ts'.length)}.ts`
   }
