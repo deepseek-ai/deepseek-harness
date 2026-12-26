@@ -442,7 +442,7 @@ export abstract class SessionDataService extends Service {
     }
     const { entry, dispose } = this.states.retain(this.ctx, registration)
     /* jscpd:ignore-start -- the callable-registration result mirrors `sessionProjections.register`
-       line for line, so the nested registration reads as one form during review. */
+       line for line; both packages keep the same registration form. */
     const owner = this.ctx
     const ready = this.handoff<S>(entry, dispose)
     let observed = false
