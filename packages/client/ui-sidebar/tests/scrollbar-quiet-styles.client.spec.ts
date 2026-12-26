@@ -14,10 +14,11 @@ const declarationText = css.replace(/\/\*[\s\S]*?\*\//g, ' ')
 
 /**
  * The quiet rule's declarations, trimmed.
- * @returns each declaration of `.root.quietBars` as written.
+ * @returns each declaration on the scrolling list while the pointer is away.
  */
 function quietDeclarations(): string[] {
-  const rule = /\.root\.quietBars\s*\{([^{}]*)\}/.exec(declarationText)
+  expect(declarationText).not.toMatch(/\.root\.quietBars\s*\{/)
+  const rule = /\.root\.quietBars :global\(\[data-sidebar-list-area\]\)\s*\{([^{}]*)\}/.exec(declarationText)
   expect(rule).not.toBeNull()
   return (rule![1] ?? '').split(';').map(part => part.trim()).filter(Boolean)
 }
@@ -46,7 +47,7 @@ describe('SidebarRoot.module.css quiet column', () => {
 
   it('keeps the delay and drops the fade under reduced motion', () => {
     const reduced = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*)\}\s*$/.exec(declarationText)
-    expect(reduced?.[1]).toMatch(/\.root\.quietBars\s*\{\s*transition-duration:\s*0s;\s*\}/)
+    expect(reduced?.[1]).toMatch(/\.root\.quietBars :global\(\[data-sidebar-list-area\]\)\s*\{\s*transition-duration:\s*0s;\s*\}/)
   })
 
   it('leaves the gutter reservation to the scrolling region', () => {

@@ -119,26 +119,21 @@
   display: inline;
 }
 
-/* Scrollbars in the column are a pointer affordance: the shell adds this
-   class whenever the pointer is not inside (SidebarRoot.tsx tracks it),
-   and rebinding ui-theme's indirection pair to `transparent` takes the thumb
-   out of every scroll region nested under it — the workspace browser's
-   session list. `transparent` rather than `display: none` on the bar:
-   the reservation (`scrollbar-gutter: stable` on the list) stays in force, so
-   revealing the thumb never reflows a row. Rebinding contract and the two
-   rendering paths it reaches: ui-theme's README.
-   The thumb stays drawn for 500ms after the pointer leaves, then fades out
-   linearly over 200ms; an eased or shorter fade of this pale thumb completes
-   most of its change in a few frames and reads as a cut. Only the quiet state
-   carries the transition, so a reveal is immediate and a pointer that returns
-   during the delay sees no change. The collapse rule's `transition: width`
-   below replaces this one, so a leave during collapse or expand hides at once. */
-.root.quietBars {
+/* Only the list paints a scrollbar. Keep its gutter and transition the two
+   thumb colours on the scroller, not on every descendant of the column.
+   A returning pointer reveals the thumb immediately, even during the fade. */
+.root.quietBars :global([data-sidebar-list-area]) {
   --dsh-scrollbar-thumb: transparent;
   --dsh-scrollbar-thumb-hover: transparent;
   transition:
     --dsh-scrollbar-thumb 200ms linear 500ms,
     --dsh-scrollbar-thumb-hover 200ms linear 500ms;
+}
+
+/* Skip the delay while this column fades out. The frame's animation flag
+   also changes when only the opposite sidebar moves. */
+.root.quietBars.fading :global([data-sidebar-list-area]) {
+  transition: none;
 }
 
 /* The width follows the frame's track easing, which its owner props report. */
@@ -912,7 +907,7 @@
   }
 
   /* The delay is not motion: keep it and drop only the fade. */
-  .root.quietBars {
+  .root.quietBars :global([data-sidebar-list-area]) {
     transition-duration: 0s;
   }
 }

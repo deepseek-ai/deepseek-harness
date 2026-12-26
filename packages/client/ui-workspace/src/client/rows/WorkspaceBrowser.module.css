@@ -395,6 +395,9 @@
 
 /* Positions the top insertion marker and the exit overlay of animated rows. */
 .treeBody {
+  /* Keep the scroller's thumb fade out of the rows, including search results. */
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   flex: 1;
   min-height: 0;
   display: flex;

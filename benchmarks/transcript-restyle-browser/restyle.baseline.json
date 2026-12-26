@@ -152,30 +152,14 @@
   "hover the Session list": {
     "elements": {
       "Session list": {
-        "count": 31,
+        "count": 2,
         "of": 179,
-        "cause": "ui-sidebar/src/client/SidebarRoot.module.css: `.root.quietBars` changes the inherited `--dsh-scrollbar-thumb` and `--dsh-scrollbar-thumb-hover` when the pointer enters the Sidebar"
-      },
-      "left Sidebar": {
-        "count": 145,
-        "of": 159,
-        "cause": "ui-sidebar/src/client/SidebarRoot.module.css: `.root.quietBars` changes the inherited `--dsh-scrollbar-thumb` and `--dsh-scrollbar-thumb-hover` when the pointer enters the Sidebar"
+        "cause": "ui-sidebar/src/client/SidebarRoot.module.css: `.root.quietBars` changes the thumb colours on `[data-sidebar-list-area]`; `.treeBody` in ui-workspace/src/client/rows/WorkspaceBrowser.module.css resets both for the rows"
       }
     },
     "rules": {
       "ui-primitives/src/client/markdown/MarkdownText.module.css .compact .md-code-block > div:has(> [data-code-block-banner])": "the only key of its subject is the tag `div`: after each layout Chromium styles the custom scrollbar of a scrolling `div` and evaluates it there; it searches children only",
-      "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one",
-      "ui-sidebar/src/client/SidebarRoot.module.css .newSession:focus-visible .newSessionLabelMask:has(+ .newSessionShortcut)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .newSession:hover .newSessionLabelMask:has(+ .newSessionShortcut)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(.panelUnpin):has(:focus-visible) .panelTrailing": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(.panelUnpin):hover .panelTrailing": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(:focus-visible)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(:focus-visible) .panelUnpin": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .root:not(.rail) .sectionHeader:has(.searchExpanded)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .root:not(.rail) .sectionHeader:not(:has(.searchExpanded))": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .root:not(.rail):has(.searchExpanded)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .searchSlot:has(~ .headerActionList [data-slot-item]:not(:empty))": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .sectionLabel:has(~ .headerActionList [data-slot-item]:not(:empty))": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it"
+      "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one"
     }
   },
   "load the last older page": {
@@ -223,29 +207,13 @@
   "open the account menu": {
     "elements": {
       "Session list": {
-        "count": 61,
+        "count": 2,
         "of": 179,
-        "cause": "ui-sidebar/src/client/SidebarRoot.module.css: `.root.quietBars` changes the inherited `--dsh-scrollbar-thumb` and `--dsh-scrollbar-thumb-hover` when the pointer enters the Sidebar"
-      },
-      "left Sidebar": {
-        "count": 137,
-        "of": 159,
-        "cause": "ui-sidebar/src/client/SidebarRoot.module.css: `.root.quietBars` changes the inherited `--dsh-scrollbar-thumb` and `--dsh-scrollbar-thumb-hover` when the pointer enters the Sidebar"
+        "cause": "ui-sidebar/src/client/SidebarRoot.module.css: `.root.quietBars` changes the thumb colours on `[data-sidebar-list-area]`; `.treeBody` in ui-workspace/src/client/rows/WorkspaceBrowser.module.css resets both for the rows"
       }
     },
     "rules": {
-      "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one",
-      "ui-sidebar/src/client/SidebarRoot.module.css .newSession:focus-visible .newSessionLabelMask:has(+ .newSessionShortcut)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .newSession:hover .newSessionLabelMask:has(+ .newSessionShortcut)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(.panelUnpin):has(:focus-visible) .panelTrailing": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(.panelUnpin):hover .panelTrailing": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(:focus-visible)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(:focus-visible) .panelUnpin": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .root:not(.rail) .sectionHeader:has(.searchExpanded)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .root:not(.rail) .sectionHeader:not(:has(.searchExpanded))": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .root:not(.rail):has(.searchExpanded)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .searchSlot:has(~ .headerActionList [data-slot-item]:not(:empty))": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .sectionLabel:has(~ .headerActionList [data-slot-item]:not(:empty))": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it"
+      "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one"
     }
   },
   "open the right Sidebar": {
