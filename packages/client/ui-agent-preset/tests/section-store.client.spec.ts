@@ -6,8 +6,8 @@ import type { AgentPresetRoster } from '@deepseek-ai/dsh-agent-preset-registry/t
 import { en } from '../src/client/locales.ts'
 
 function fixture() {
-  const form = createSnapshotStore<ConfigFormSnapshot<{ selectedDefault?: string; default?: string }>>({
-    status: 'ready', writable: true, revision: 7, value: { selectedDefault: 'minimal' }, base: {}, user: {},
+  const form = createSnapshotStore<ConfigFormSnapshot<{ selectedDefault?: string; legacyEnabled: boolean }>>({
+    status: 'ready', writable: true, revision: 7, value: { selectedDefault: 'standard', legacyEnabled: true }, base: {}, user: {},
   })
   const remote = { agentPresets: {
     list: vi.fn(async (): Promise<{ ok: true; value: AgentPresetRoster }> => ({
@@ -123,38 +123,54 @@ describe('Legacy availability', () => {
     legacyEnabled: false, presets: [{ id: 'ptc', isDefault: true }],
   } }
 
-  it('disables Legacy and moves its default to Code in a single revision-fenced write', async () => {
+  it.each(['ptc', 'chat', 'team'])('uses the Host fallback %s after disabling Legacy', async (fallback) => {
     const { controller, remote, state } = fixture()
     const sync = vi.fn(async () => undefined)
-    remote.agentPresets.list.mockResolvedValueOnce(enabled).mockResolvedValueOnce(disabled)
+    remote.agentPresets.list.mockResolvedValueOnce({ ok: true, value: {
+      legacyEnabled: true, presets: [{ id: fallback, isDefault: false }, { id: 'standard', isDefault: true }],
+    } }).mockResolvedValueOnce({ ok: true, value: {
+      legacyEnabled: false, presets: [{ id: fallback, isDefault: true }],
+    } })
     await controller.load()
     await controller.setLegacy(false, sync)
-    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', {
-      legacyEnabled: false, selectedDefault: 'ptc',
-    }, 7)
+    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { legacyEnabled: false }, 7)
     expect(state().legacyEnabled).toBe(false)
-    expect(sync).toHaveBeenCalledExactlyOnceWith('ptc')
+    expect(sync).toHaveBeenCalledExactlyOnceWith(fallback)
   })
 
-  it.each(['standard', 'ptc'])('enables Legacy without changing the effective default (saved %s)', async (selectedDefault) => {
+  it.each([
+    { current: 'ptc', value: { legacyEnabled: false } },
+    { current: 'chat', value: { legacyEnabled: false, selectedDefault: 'standard' } },
+    { current: 'team', value: { legacyEnabled: false, selectedDefault: 'team' } },
+  ])('preserves the effective default $current when enabling Legacy', async ({ current, value }) => {
     const { controller, remote, form } = fixture()
-    form.set({ ...form.getSnapshot(), value: { selectedDefault } })
-    remote.agentPresets.list.mockResolvedValueOnce(disabled)
-    await controller.load()
-    await controller.setLegacy(true)
-    const patch = selectedDefault === 'standard' ? { legacyEnabled: true, selectedDefault: 'ptc' } : { legacyEnabled: true }
-    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', patch, 7)
-  })
-
-  it('preserves Code when enabling Legacy over a profile that pins the former Standard default', async () => {
-    const { controller, remote, form } = fixture()
-    form.set({ ...form.getSnapshot(), value: { default: 'standard' } })
-    remote.agentPresets.list.mockResolvedValueOnce(disabled)
+    form.set({ ...form.getSnapshot(), value })
+    remote.agentPresets.list.mockResolvedValueOnce({ ok: true, value: {
+      legacyEnabled: false, presets: [{ id: current, isDefault: true }],
+    } })
     await controller.load()
     await controller.setLegacy(true)
     expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', {
-      legacyEnabled: true, selectedDefault: 'ptc',
+      legacyEnabled: true, selectedDefault: current,
     }, 7)
+  })
+
+  it('never invents a default or switches a blank task when a profile has no fallback', async () => {
+    const { controller, remote, form, state } = fixture()
+    const sync = vi.fn(async () => undefined)
+    remote.agentPresets.list.mockResolvedValueOnce({ ok: true, value: {
+      legacyEnabled: true, presets: [{ id: 'standard', isDefault: true }],
+    } }).mockResolvedValue({ ok: true, value: { legacyEnabled: false, presets: [] } })
+    await controller.load()
+    await controller.setLegacy(false, sync)
+    expect(state()).toMatchObject({ status: 'ready', rows: [], legacyEnabled: false })
+    expect(sync).not.toHaveBeenCalled()
+    form.set({ ...form.getSnapshot(), revision: 8, value: { legacyEnabled: false, selectedDefault: 'standard' } })
+    await controller.setLegacy(true)
+    expect(remote.settings.update.mock.calls).toEqual([
+      ['agent-preset-registry', { legacyEnabled: false }, 7],
+      ['agent-preset-registry', { legacyEnabled: true }, 8],
+    ])
   })
 
   it('reports refusal without switching the blank Session', async () => {

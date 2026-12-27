@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在从侧边栏入口打开的机器人页面中添加、编辑、检查和移除 [IM connector](../im-connector/README.zh.md) 的运行时机器人。机器人在添加机器人对话框中通过在平台上扫码创建，也可用用户已有的应用 ID 和密钥创建。页面可编辑谁能与每个机器人对话，以及由哪个 会话模式、模型和工作目录回复其消息。密钥写入 Host 的凭据存储，永远不会回到浏览器。
+在从侧边栏入口打开的机器人页面中添加、编辑、检查和移除 [IM connector](../im-connector/README.zh.md) 的运行时机器人。机器人在添加机器人对话框中通过在平台上扫码创建，也可用用户已有的应用 ID 和密钥创建。页面可编辑谁能与每个机器人对话，以及由哪个会话模式、模型和工作目录回复其消息。密钥写入 Host 的凭据存储，永远不会回到浏览器。
 
 ## 目录
 
@@ -107,7 +107,7 @@ Host 控制器 `ImConnectorController`（服务键 `imConnectorController`）注
 <a id="model-experience"></a>
 ## 模型体验
 
-间接影响，经由 [IM host](../im/README.zh.md#model-experience)：页面保存的调度组合决定回复机器人消息的会话所用的 会话模式、模型和工作目录。
+间接影响，经由 [IM host](../im/README.zh.md#model-experience)：页面保存的调度组合决定回复机器人消息的会话所用的会话模式、模型和工作目录。
 
 #### KV Cache 效果
 

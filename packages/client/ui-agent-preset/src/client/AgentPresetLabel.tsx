@@ -48,32 +48,36 @@ export function AgentPresetLabel({
     // The composer chip names a started Session's preset while it can still change.
     return values.sessionListMetadata?.blank === false && values.agentPresetSelectable === true ? undefined : values.agentPreset
   })
-  const options = useAgentPresets(state => state.options)
-  const rosterFailed = useAgentPresets(state => state.status === 'error')
-  const [sessionLabel, setSessionLabel] = useState<{ preset: string; source: PresetDisplaySource | null }>()
+  const roster = useAgentPresets(state => state)
+  const [sessionLabel, setSessionLabel] = useState<{
+    sessionId: SessionId
+    preset: string
+    roster: AgentPresetSettingsState
+    source: PresetDisplaySource
+  }>()
 
   useEffect(() => {
-    // Deployments that compose no presets never label anything, so the roster
-    // is only worth a request once a session reports one.
-    if (preset !== undefined) void load()
-  }, [preset, load])
+    if (preset !== undefined && roster.status === 'idle') void load()
+  }, [preset, load, roster.status])
 
   useEffect(() => {
-    if (preset === undefined || !rosterFailed) return
+    if (preset === undefined || roster.status === 'idle' || roster.status === 'loading') return
+    // Hidden presets can still have a custom name and description on the Host.
+    if (roster.status === 'ready' && roster.options.some(option => option.id === preset)) return
     let active = true
     void readLabel(sessionId).then((source) => {
-      if (active) setSessionLabel({ preset, source })
+      if (active && source !== null) setSessionLabel({ sessionId, preset, roster, source })
     }, () => {
-      // A failed label read keeps the recorded id.
+      // Leave the roster or localized historical name in place.
     })
     return () => { active = false }
-  }, [preset, readLabel, rosterFailed, sessionId])
+  }, [preset, readLabel, roster, sessionId])
 
   if (preset === undefined) return null
 
-  const option = currentPreset(options, preset)
-  const source = rosterFailed && sessionLabel?.preset === preset ? sessionLabel.source : undefined
-  const text = presetDisplayText(source ?? option, t)
+  const sameRead = sessionLabel?.sessionId === sessionId && sessionLabel.preset === preset && sessionLabel.roster === roster
+  const source = sameRead ? sessionLabel.source : currentPreset(roster.options, preset)
+  const text = presetDisplayText(source, t)
   return (
     // The label is no control, so a tap pins the bubble: touch has no hover to read it by.
     <Tooltip label={`${text.name}\n${text.description ?? t('headerHint')}`} side="bottom" delayMs={500} maxWidth={300} portal openOnClick>

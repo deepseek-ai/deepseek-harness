@@ -114,8 +114,8 @@ async function bench(options: {
           revision: 0,
         }, {
           ns: 'agent-preset-registry',
-          schema: { type: 'object', dict: { selectedDefault: { type: 'string', meta: {} } } },
-          value: { selectedDefault: savedDefault },
+          schema: { type: 'object', dict: { selectedDefault: { type: 'string', meta: {} }, legacyEnabled: { type: 'boolean' } } },
+          value: { selectedDefault: savedDefault, legacyEnabled: legacyEnabled ?? false },
           autoGenerate: false,
           applies: 'live',
           secrets: [],
@@ -157,7 +157,9 @@ async function bench(options: {
         if (options.settingsRosterGate !== undefined) return options.settingsRosterGate.then(() => ROSTER)
       }
       if (legacyEnabled === undefined) return Promise.resolve(ROSTER)
+      const effective = !legacyEnabled && savedDefault === 'standard' ? 'ptc' : savedDefault
       const presets = ROSTER.value.presets.filter(row => legacyEnabled || row.id !== 'standard')
+        .map(row => ({ ...row, isDefault: row.id === effective }))
       return Promise.resolve({ ok: true as const, value: { presets, legacyEnabled } })
     },
     read: (id: string) => Promise.resolve({
@@ -756,6 +758,7 @@ describe('ui-agent-preset apply', () => {
       expect(state.rows.some(row => row.id === 'standard')).toBe(false)
       await section.setLegacy(true)
       expect(section.hooks.agentPresetSection.getSnapshot().legacyEnabled).toBe(true)
+      expect(section.hooks.agentPresetSection.getSnapshot().rows.find(row => row.isDefault)?.id).toBe('ptc')
       expect(b.calls.filter(call => call.startsWith('select:'))).toEqual(expected)
       expect(b.track).not.toHaveBeenCalled()
     } finally { await b.ctx.fiber.dispose() }

@@ -223,7 +223,7 @@ export const zh = {
   cwdPlaceholder: 'Host 上的绝对路径',
   cwdWorkspaces: '选择工作区',
   choose: '请选择…',
-  dispatchIncomplete: '请选择 会话模式、模型和工作目录',
+  dispatchIncomplete: '请选择会话模式、模型和工作目录',
   cwdRelative: '工作目录必须是绝对路径',
   method: '连接方式',
   methodScan: '扫码创建（推荐）',

@@ -638,7 +638,7 @@ Registry of YAML-declared presets and the revisions live Agents retain.
 /**
  * Resolve the Session's recorded preset for continuation, including presets hidden from the picker.
  * @param session - Session whose committed preset selection is read.
- * @returns the recorded preset, or null when none was selected.
+ * @returns the effective preset id, or null when none was selected.
  */
 presetForSession(session: Session): string | null
 
@@ -733,7 +733,14 @@ async recompose(ctx: Context, id: string): Promise<AgentPreset>
  * @returns Committed preset identity.
  * @throws RemoteError `agent-preset/locked` once the Session's preset is fixed.
  */
-@Remote('select') async select(agent: Agent, agentPreset: string): Promise<string>
+@Remote('select') select(agent: Agent, agentPreset: string): Promise<string>
+
+/** Apply a resolved creation request to a live blank Session under the same lock as picker changes.
+ * @param agent Agent of the Session being reused.
+ * @param agentPreset Resolved preset id, including presets available only by explicit id.
+ * @returns Committed preset identity.
+ */
+selectForReuse(agent: Agent, agentPreset: string): Promise<string>
 
 /** Read current registrations for cold transcript presentation.
  * @param id Preset identity or the default.

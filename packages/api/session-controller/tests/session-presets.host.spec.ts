@@ -101,7 +101,7 @@ async function harness(options: HarnessOptions = {}) {
       resolve: (id?: string) => Promise.resolve(id === undefined ? undefined : options.resolving?.get(id))
         .then(() => ({ id: known(id) })),
       mount: (_ctx: Context, id?: string) => Promise.resolve().then(() => ({ id: usable(id) })),
-      select: async (agent: Agent, agentPreset: string) => {
+      selectForReuse: async (agent: Agent, agentPreset: string) => {
         usable(agentPreset)
         if (options.locked?.has(agent.id) === true) {
           throw new RemoteError('agent-preset/locked', 'This session has already started', {

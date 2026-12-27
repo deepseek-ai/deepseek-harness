@@ -86,14 +86,12 @@ export class AgentPresetSectionController {
    */
   async setLegacy(enabled: boolean, sync?: (id: string) => Promise<string | undefined>): Promise<void> {
     const state = this.store.getSnapshot()
-    const settings = this.ctx.configForms.get<{ selectedDefault?: string; default?: string }>(AGENT_PRESET_SETTINGS_NS).getSnapshot()
+    const settings = this.ctx.configForms.get(AGENT_PRESET_SETTINGS_NS).getSnapshot()
     if (state.legacyEnabled === undefined || state.legacyEnabled === enabled || settings.status !== 'ready'
       || !settings.writable || settings.revision === undefined) return
     const current = state.rows.find(row => row.isDefault)?.id
-    const saved = settings.value?.selectedDefault ?? settings.value?.default
     const patch: { legacyEnabled: boolean; selectedDefault?: string } = { legacyEnabled: enabled }
-    if (!enabled && current === 'standard') patch.selectedDefault = 'ptc'
-    if (enabled && saved === 'standard' && current !== undefined) patch.selectedDefault = current
+    if (enabled && current !== undefined) patch.selectedDefault = current
     await this.save(async () => {
       const response = await this.ctx.remote.settings.update(AGENT_PRESET_SETTINGS_NS, patch, settings.revision)
       if (!response.ok) return this.ctx.locale.bind('settings.agentPreset')('legacySaveError')

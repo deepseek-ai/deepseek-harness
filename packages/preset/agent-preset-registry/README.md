@@ -47,7 +47,7 @@ Choose an Agent’s tools, prompt sections and skills through declarative preset
 
 The Web definitions come from the `dsh-web-app` bundle, and the [`sdk-preset` profile](../../bundle/sdk-preset/README.md) mounts generated copies of them. Definitions are ordinary plugin rows; the registry neither scans directories nor accepts preset paths. A profile patch may still carry the retired `modeSelectionEnabled` field; the registry declares no such field and neither reads nor rewrites it.
 
-Web and Desktop offer Chat and Code by default. The `list` Remote omits hidden presets and includes Legacy only when enabled. Both settings fields are live. A default naming a hidden or disabled built-in, or the retired Creator preset, resolves to Code (`ptc`). An explicit id can still mount a hidden preset for recovery or automation. The `select` Remote rejects unavailable choices.
+Web and Desktop offer Chat and Code by default. The `list` Remote omits hidden presets and includes Legacy only when enabled. Both settings fields are live. If a saved choice is hidden, disabled or retired, new sessions use the deployment default. If that choice is also unavailable, the registry uses Code (`ptc`) when offered, or reports that there is no default. An explicit id can still mount a hidden preset for recovery or automation. The `select` Remote rejects unavailable choices.
 
 Sessions and scheduled tasks recorded as `cordis` use `standard` (Legacy) unless the profile declares its own `cordis`. The log and projection retain the recorded id. `presetForSession` and `resolve` return the effective id. Missing definitions for other ids still fail.
 

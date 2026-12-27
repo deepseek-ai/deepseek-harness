@@ -160,16 +160,18 @@ function renderLabel(
   const store = createSnapshotStore<AgentPresetSettingsState>({
     ...ROSTER_READY, options: SEAT_READY.options, ...roster,
   })
-  const sessions = createSnapshotStore({ byId: summary === undefined ? {} : { s1: summary } })
+  const sessions = createSnapshotStore<{ byId: Record<string, SummaryView> }>({
+    byId: summary === undefined ? {} : { s1: summary, s2: summary },
+  })
   const load = vi.fn(() => Promise.resolve())
-  const view = render(<AgentPresetLabel {...({
-    load,
-    sessionId: 's1',
+  const label = (id: string) => <AgentPresetLabel {...({
+    sessionId: brandString<SessionId>(id), readLabel, load,
     useSessions: bindSnapshotSelector(sessions),
     useAgentPresets: bindSnapshotSelector(store),
-    t: (key: keyof typeof en) => en[key],
-  } as unknown as AgentPresetLabelProps)} readLabel={readLabel} />)
-  return { load, readLabel, view }
+    t: translate,
+  } as AgentPresetLabelProps)} />
+  const view = render(label('s1'))
+  return { load, readLabel, view, store, showSession: (id: string) => { view.rerender(label(id)) } }
 }
 
 describe('the new-session chip', () => {
@@ -626,13 +628,17 @@ describe('the session-header label', () => {
   })
 
 
-  it('names the preset the session runs, and never offers a switch', async () => {
-    const { load } = renderLabel({
+  it('waits for the roster before looking up the session label and never offers a switch', async () => {
+    const readLabel = vi.fn(async () => null)
+    const { load, store } = renderLabel({
       blank: false,
       projectionValues: { agentPreset: 'standard' },
-    })
+    }, { status: 'idle', options: [] }, readLabel)
 
     await waitFor(() => { expect(load).toHaveBeenCalledTimes(1) })
+    act(() => { store.set({ status: 'loading', error: null, options: [] }) })
+    act(() => { store.set(ROSTER_READY) })
+    expect(readLabel).not.toHaveBeenCalled()
     // A control here would promise a switch the host refuses outright.
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.getByText(en.presetStandardName)).toBeTruthy()
@@ -651,6 +657,44 @@ describe('the session-header label', () => {
 
     fireEvent.click(screen.getByText('mine'))
     expect(screen.getByRole('tooltip').textContent).toBe(`mine\n${en.headerHint}`)
+  })
+
+  it.each(['ready', 'unavailable'] as const)('reads custom labels omitted from a %s roster', async (status) => {
+    const readLabel = vi.fn(async () => ({ id: 'standard', name: 'My workflow', description: 'My description' }))
+    const { load } = renderLabel({ blank: false, projectionValues: { agentPreset: 'standard' } }, {
+      status, options: status === 'ready' ? [{ id: 'chat' }] : [],
+    }, readLabel)
+    expect((await screen.findByTitle('My description')).textContent).toBe('My workflow')
+    expect(readLabel).toHaveBeenCalledExactlyOnceWith('s1')
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('rejects a late label after the roster starts offering the recorded mode', async () => {
+    const pending = Promise.withResolvers<PresetDisplaySource | null>()
+    const readLabel = vi.fn(() => pending.promise)
+    const { store } = renderLabel({ blank: false, projectionValues: { agentPreset: 'standard' } }, { options: [] }, readLabel)
+    act(() => { store.set({ ...ROSTER_READY, options: [{ id: 'standard', name: 'Visible' }] }) })
+    await act(async () => { pending.resolve({ id: 'standard', name: 'Previous' }) })
+    expect(screen.getByText('Visible')).toBeTruthy()
+    expect(screen.queryByText('Previous')).toBeNull()
+    expect(readLabel).toHaveBeenCalledOnce()
+  })
+
+  it('keeps labels scoped to the session and its current roster', async () => {
+    const pending = Promise.withResolvers<PresetDisplaySource | null>()
+    const readLabel = vi.fn(async (id: string): Promise<PresetDisplaySource | null> => ({ id: 'standard', name: 'Hidden ' + id }))
+    const { showSession, store } = renderLabel({
+      blank: false, projectionValues: { agentPreset: 'standard' },
+    }, { options: [] }, readLabel)
+    expect(await screen.findByText('Hidden s1')).toBeTruthy()
+    showSession('s2')
+    expect(screen.queryByText('Hidden s1')).toBeNull()
+    expect(await screen.findByText('Hidden s2')).toBeTruthy()
+    readLabel.mockImplementationOnce(() => pending.promise)
+    act(() => { store.set({ ...ROSTER_READY, options: [{ id: 'chat' }] }) })
+    expect(screen.queryByText('Hidden s2')).toBeNull()
+    await act(async () => { pending.resolve({ id: 'standard', name: 'Current' }) })
+    expect(screen.getByText('Current')).toBeTruthy()
   })
 
   it.each([

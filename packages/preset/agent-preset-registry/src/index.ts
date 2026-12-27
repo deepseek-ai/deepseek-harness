@@ -100,9 +100,12 @@ export class AgentPresetRegistry extends TypertRemoteService {
   get defaultId(): string | undefined {
     const id = this.config.selectedDefault.get() ?? this.config.default
     if (id === undefined) return undefined
-    // Older profile patches also pin the former deployment default alongside selectedDefault.
-    if (this.retiredCreator(id) || !this.offered(id)) return 'ptc'
-    return id
+    if (!this.retiredCreator(id) && this.offered(id)) return id
+    const deployment = this.config.default
+    if (deployment !== undefined && !this.retiredCreator(deployment) && this.offered(deployment)) return deployment
+    // Older profiles can pin a hidden deployment default alongside the saved choice.
+    if (this.definitions.has('ptc') && this.offered('ptc')) return 'ptc'
+    return undefined
   }
 
   private offered(id: string): boolean {
@@ -133,7 +136,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
   /**
    * Resolve the Session's recorded preset for continuation, including presets hidden from the picker.
    * @param session - Session whose committed preset selection is read.
-   * @returns the recorded preset, or null when none was selected.
+   * @returns the effective preset id, or null when none was selected.
    */
   presetForSession(session: Session): string | null {
     const id = this.agentPresetProjectionHandle.stateOf(session)
@@ -449,13 +452,26 @@ export class AgentPresetRegistry extends TypertRemoteService {
    * @throws RemoteError `agent-preset/locked` once the Session's preset is fixed.
    */
   @Remote('select')
-  async select(agent: Agent, agentPreset: string): Promise<string> {
+  select(agent: Agent, agentPreset: string): Promise<string> {
+    return this.switchPreset(agent, agentPreset, 'picker')
+  }
+
+  /** Apply a resolved creation request to a live blank Session under the same lock as picker changes.
+   * @param agent Agent of the Session being reused.
+   * @param agentPreset Resolved preset id, including presets available only by explicit id.
+   * @returns Committed preset identity.
+   */
+  selectForReuse(agent: Agent, agentPreset: string): Promise<string> {
+    return this.switchPreset(agent, agentPreset, 'reuse')
+  }
+
+  private async switchPreset(agent: Agent, agentPreset: string, source: 'picker' | 'reuse'): Promise<string> {
     const turn = (this.switches.get(agent.id) ?? Promise.resolve()).then(async () => {
       const boundary = this.owner.agents.turnBoundaryOf(agent.session)
       if (boundary.openTurnStartSeq !== null || this.selectableProjectionHandle.stateOf(agent.session) === 'started') {
         throw new RemoteError('agent-preset/locked', 'This session has already started', { sessionId: agent.id, agentPreset })
       }
-      if (!this.offered(agentPreset) || this.retiredCreator(agentPreset)) {
+      if (source === 'picker' && (!this.offered(agentPreset) || this.retiredCreator(agentPreset))) {
         throw new RemoteError('agent-preset/not-found', `Unavailable agent preset: ${agentPreset}`, {
           agentPreset, available: [...this.definitions.keys()].filter(id => this.offered(id)),
         })

@@ -47,7 +47,7 @@ kind: "package-reference"
 
 Web 内置定义来自 `dsh-web-app` bundle，[`sdk-preset` profile](../../bundle/sdk-preset/README.zh.md) 挂载它们的生成拷贝。定义使用普通插件行；注册表不扫描目录，也不接受 preset 路径。profile patch 仍可能带有已废弃的 `modeSelectionEnabled` 字段；注册表未声明该字段，既不读取也不重写它。
 
-Web 和桌面端默认提供聊天模式和代码模式。`list` Remote 省略隐藏的预设，只有在启用后才列出传统模式。两个设置字段均实时生效。当默认值指向隐藏或停用的内置预设、或已移除的创造模式时，新会话使用代码模式（`ptc`）。恢复会话或执行自动化任务时仍可通过明确的 ID 挂载隐藏的预设。`select` Remote 拒绝当前不可选的预设。
+Web 和桌面端默认提供聊天模式和代码模式。`list` Remote 省略隐藏的预设，只有在启用后才列出传统模式。两个设置字段均实时生效。用户保存的模式被隐藏、停用或移除后，新会话使用部署默认值。若部署默认值也不可选，注册表会使用可选的代码模式（`ptc`）。如果没有可选的代码模式，则报告缺少默认值。恢复会话或执行自动化任务时仍可通过明确的 ID 挂载隐藏的预设。`select` Remote 拒绝当前不可选的预设。
 
 记录为 `cordis` 的会话与定时任务使用 `standard`（传统模式），除非用户配置声明了自己的 `cordis`。日志和投影保留原始 ID。`presetForSession` 与 `resolve` 返回生效的 ID。其他 ID 缺少对应定义时仍会报错。
 

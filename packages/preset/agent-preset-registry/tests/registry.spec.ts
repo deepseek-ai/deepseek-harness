@@ -558,6 +558,28 @@ it('offers Chat and Code while retaining the old compositions for recovery', asy
   expect(registry.defaultId).toBe('ptc')
   expect(registry.composedPreset(agent.ctx)).toBe('standard')
   expect(registry.remoteLabel(agent)).toEqual({ id: 'standard' })
+  expect(await registry.selectForReuse(agent, 'minimal')).toBe('minimal')
+  expect(registry.presetForSession(agent.session)).toBe('minimal')
+  agent.session.append('turn/start', { turn: 1 })
+  await expect(registry.selectForReuse(agent, 'standard')).rejects.toMatchObject({ code: 'agent-preset/locked' })
+  agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+})
+
+it('uses the profile default for hidden saved choices and does not assume Code is installed', async () => {
+  const ctx = await harness({ live: true })
+  contexts.push(ctx)
+  const live = liveRegistries.get(ctx)!
+  await declare(ctx, contribution('chat'))
+  await declare(ctx, { ...contribution('standard'), availability: 'legacy' })
+  await declare(ctx, { ...contribution('minimal'), availability: 'hidden' })
+  await expect(ctx.agentPresets.resolve()).rejects.toMatchObject({ code: 'agent-preset/no-default' })
+  await live.update({ default: 'chat', selectedDefault: 'minimal' })
+  expect(ctx.agentPresets.defaultId).toBe('chat')
+  await declare(ctx, { ...contribution('ptc'), availability: 'hidden' })
+  await live.replace({ selectedDefault: 'minimal' })
+  expect(ctx.agentPresets.defaultId).toBeUndefined()
+  await live.replace({ default: 'cordis' })
+  expect(ctx.agentPresets.defaultId).toBeUndefined()
 })
 
 it('resolves Creator from either recorded location without replacing a custom declaration', async () => {

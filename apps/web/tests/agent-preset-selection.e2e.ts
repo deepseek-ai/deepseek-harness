@@ -795,6 +795,13 @@ it('restores and forks a Creator session as Legacy without offering Legacy to ne
       sessionId: brandString<SessionId>('scheduled-creator'), cwd: scaffold.workspaceCwd, agentPreset: 'cordis',
     })
     expect(reserved.agentPreset).toBe('standard')
+    for (const [requested, effective] of [['ptc', 'ptc'], ['minimal', 'minimal'], ['cordis', 'standard']] as const) {
+      const reused = await sessionController.create({
+        sessionId: reserved.sessionId, cwd: scaffold.workspaceCwd, agentPreset: requested,
+      })
+      expect(reused).toEqual({ sessionId: reserved.sessionId, agentPreset: effective })
+      expect(agentPresets.composedPreset(agents.get(reused.sessionId)!.ctx)).toBe(effective)
+    }
     expect((await agentPresets.remoteExportList()).presets.map(row => row.id)).toEqual(['chat', 'ptc'])
     expect(agentPresets.defaultId).toBe('ptc')
   } finally {

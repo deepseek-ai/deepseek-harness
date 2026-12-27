@@ -159,7 +159,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'presetForSession(session: Session): string | null',
         description: 'Resolve the Session\'s recorded preset for continuation, including presets hidden from the picker.',
         parameters: [{ name: 'session', description: 'Session whose committed preset selection is read.' }],
-        returns: 'the recorded preset, or null when none was selected.',
+        returns: 'the effective preset id, or null when none was selected.',
       },
       {
         signature: 'async register(definition: PresetDefinition): Promise<() => Promise<void>>',
@@ -241,11 +241,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'The bound identity.',
       },
       {
-        signature: '@Remote(\'select\') async select(agent: Agent, agentPreset: string): Promise<string>',
+        signature: '@Remote(\'select\') select(agent: Agent, agentPreset: string): Promise<string>',
         description: 'Select a preset while no turn is running and none has started under the Session\'s recorded preset. A Session that records no preset stays selectable whatever turns its log holds. A Session whose log records the preset and whose Agent runs its current revision keeps its composition; nothing is logged or announced.',
         parameters: [{ name: 'agent', description: 'Target Agent.' }, { name: 'agentPreset', description: 'Requested identity.' }],
         returns: 'Committed preset identity.',
         throws: ['RemoteError `agent-preset/locked` once the Session\'s preset is fixed.'],
+      },
+      {
+        signature: 'selectForReuse(agent: Agent, agentPreset: string): Promise<string>',
+        description: 'Apply a resolved creation request to a live blank Session under the same lock as picker changes.',
+        parameters: [{ name: 'agent', description: 'Agent of the Session being reused.' }, { name: 'agentPreset', description: 'Resolved preset id, including presets available only by explicit id.' }],
+        returns: 'Committed preset identity.',
       },
       {
         signature: 'async acquireScope(id?: string): Promise<{ key: ScopeKey } & AsyncDisposable>',
