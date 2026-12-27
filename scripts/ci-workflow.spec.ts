@@ -2781,7 +2781,6 @@ describe('npm release workflows', () => {
     expect(publish.steps).toContainEqual({
       name: 'Publish tarballs',
       env: {
-        NODE_AUTH_TOKEN: '${{ secrets.NPM_TOKEN }}',
         RELEASE_DIST_TAG: '${{ inputs.dist-tag }}',
       },
       run: [

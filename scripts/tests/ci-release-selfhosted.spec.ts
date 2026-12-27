@@ -33,6 +33,7 @@ interface Workflow {
     if?: string
     with?: Record<string, unknown>
     needs?: string | string[]
+    environment?: string
     permissions?: Record<string, string>
     outputs?: Record<string, string>
     env?: Record<string, string>
@@ -190,14 +191,12 @@ it('keeps vendor publication manual and entirely hosted', () => {
 it('keeps DSH publication manual, selects the macOS and signed Windows helpers', () => {
   const publish = workflow('release-publish.yml')
   expect(Object.keys(publish.on)).toEqual(['workflow_dispatch'])
-  const helper = publish.jobs['cua-helper-macos']!
-  expect(helper).toEqual({
-    if: "startsWith(github.ref, 'refs/tags/dsh-v') || inputs.skip-tag-check",
+  expect(publish.jobs['cua-helper-macos']).toMatchObject({
     uses: './.github/workflows/cua-helper-package-macos.yml',
     with: { reuse: true, preset: 'production', cua_macos_run_id: '${{ inputs.cua_macos_run_id }}' },
   })
-  expect(publish.jobs['cua-helper-windows']).toEqual({
-    if: helper.if, uses: './.github/workflows/cua-helper-package-windows.yml',
+  expect(publish.jobs['cua-helper-windows']).toMatchObject({
+    uses: './.github/workflows/cua-helper-package-windows.yml',
     with: {
       sign: true,
       'skip-signing-ref-check': '${{ inputs.skip-windows-signing-ref-check }}',
@@ -214,8 +213,112 @@ it('keeps DSH publication manual, selects the macOS and signed Windows helpers',
   } } })
   expect(publish.on['workflow_dispatch']).toMatchObject({ inputs: { 'skip-windows-signing-ref-check': { type: 'boolean', default: false } } })
   expect(publish.jobs['pack']!.needs).toEqual(['cua-helper-macos', 'cua-helper-windows'])
-  expect(publish.jobs['pack']!.if).toBeUndefined()
-  expect(publish.jobs['publish']!.needs).toBe('pack')
+  expect(publish.jobs['publish']!.needs).toEqual(['pack', 'oidc-check', 'oidc-stage', 'oidc-activate'])
+})
+
+const releaseTag = 'refs/tags/dsh-v0.4.1-alpha.1'
+const initJobs = ['oidc-stage', 'oidc-activate']
+const buildJobs = ['cua-helper-macos', 'cua-helper-windows', 'pack']
+const releaseJobs = [...buildJobs, 'publish']
+
+/** Jobs of a publishing workflow that run after `oidc-check`, given its outputs and at most one failing job. */
+function publishJobs(options: {
+  file?: string
+  mode: string
+  ref: string
+  missing?: string
+  pending?: string
+  skipTagCheck?: boolean
+  failing?: string
+}): string[] {
+  const results: Record<string, string> = {}
+  for (const [id, job] of Object.entries(workflow(options.file ?? 'release-publish.yml').jobs)) {
+    const needs = [job.needs ?? []].flat()
+    const outputs: Record<string, string> = { missing: options.missing ?? '0', pending: options.pending ?? '0' }
+    const expression = (job.if ?? 'true')
+      .replaceAll('needs.*.result', JSON.stringify(needs.map(need => results[need])))
+      .replace(/needs\.([a-z-]+)\.result/g, (_match, need: string) => JSON.stringify(results[need]))
+      .replace(/needs\.oidc-check\.outputs\.([a-z]+)/g, (_match, output: string) => JSON.stringify(outputs[output]))
+      .replaceAll('!cancelled()', 'true')
+      .replaceAll('contains(', '((list, value) => list.includes(value))(')
+    // Without a status function, GitHub also requires every needed job to have succeeded.
+    const statusChecked = job.if?.includes('cancelled()') === true || needs.every(need => results[need] === 'success')
+    const runs = statusChecked && evaluate(expression, {
+      'inputs.mode': options.mode, 'inputs.skip-tag-check': options.skipTagCheck ?? false, 'github.ref': options.ref,
+    }) === true
+    const outcome = id === options.failing ? 'failure' : 'success'
+    results[id] = runs ? outcome : 'skipped'
+  }
+  return Object.keys(results).filter(id => id !== 'oidc-check' && results[id] !== 'skipped')
+}
+
+it.each([
+  ['release from a tag', { mode: 'release', ref: releaseTag }, releaseJobs],
+  ['release with an uninitialized package', { mode: 'release', ref: releaseTag, failing: 'oidc-check' }, buildJobs],
+  ['release from a branch', { mode: 'release', ref: 'refs/heads/master' }, []],
+  ['release from a branch without the tag check', { mode: 'release', ref: 'refs/heads/master', skipTagCheck: true }, buildJobs],
+  ['initialization with new packages', { mode: 'oidc-init', ref: 'refs/heads/master', missing: '1', pending: '2' }, initJobs],
+  ['initialization of existing packages', { mode: 'oidc-init', ref: 'refs/heads/release/dsh-0.4.0', pending: '2' }, ['oidc-activate']],
+  ['initialization with nothing to do', { mode: 'oidc-init', ref: releaseTag }, []],
+  ['initialization whose check fails after counting', { mode: 'oidc-init', ref: releaseTag, pending: '1', failing: 'oidc-check' }, []],
+  ['initialization whose placeholder upload fails', { mode: 'oidc-init', ref: releaseTag, missing: '1', pending: '1', failing: 'oidc-stage' }, ['oidc-stage']],
+  ['both with new packages', { mode: 'oidc-init-and-release', ref: releaseTag, missing: '1', pending: '1' }, [...initJobs, ...releaseJobs]],
+  ['both with nothing to initialize', { mode: 'oidc-init-and-release', ref: releaseTag }, releaseJobs],
+  ['both when activation fails', { mode: 'oidc-init-and-release', ref: releaseTag, pending: '1', failing: 'oidc-activate' }, ['oidc-activate', ...buildJobs]],
+  ['both when the placeholder upload fails', { mode: 'oidc-init-and-release', ref: releaseTag, missing: '1', pending: '1', failing: 'oidc-stage' }, ['oidc-stage', ...buildJobs]],
+  ['release whose pack fails', { mode: 'release', ref: releaseTag, failing: 'pack' }, buildJobs],
+])('runs only the jobs of the selected publishing mode: %s', (_name, options, expected) => {
+  expect(publishJobs(options)).toEqual(expected)
+})
+
+const vendorTag = 'refs/tags/vendor-cordis-v4.3.1'
+
+it.each([
+  ['release from a tag', { mode: 'release', ref: vendorTag }, ['pack', 'publish']],
+  ['release with an uninitialized package', { mode: 'release', ref: vendorTag, failing: 'oidc-check' }, ['pack']],
+  ['release from a branch', { mode: 'release', ref: 'refs/heads/master' }, ['pack']],
+  ['initialization with new packages', { mode: 'oidc-init', ref: 'refs/heads/master', missing: '1', pending: '2' }, initJobs],
+  ['both with new packages', { mode: 'oidc-init-and-release', ref: vendorTag, missing: '1', pending: '1' }, [...initJobs, 'pack', 'publish']],
+  ['both when activation fails', { mode: 'oidc-init-and-release', ref: vendorTag, pending: '1', failing: 'oidc-activate' }, ['oidc-activate', 'pack']],
+])('runs only the jobs of the selected vendor publishing mode: %s', (_name, options, expected) => {
+  expect(publishJobs({ ...options, file: 'release-vendor-publish.yml' })).toEqual(expected)
+})
+
+it('initializes both families with the same jobs, each for its own packages', () => {
+  const [dsh, vendor] = ['release-publish.yml', 'release-vendor-publish.yml'].map((file) => {
+    const { on, jobs } = workflow(file)
+    const { inputs } = on['workflow_dispatch'] as { inputs: Record<string, unknown> }
+    expect(inputs['mode']).toMatchObject({ default: 'oidc-init-and-release' })
+    return { inputs: [inputs['mode'], inputs['oidc-packages']], jobs: ['oidc-check', ...initJobs].map(id => jobs[id]) }
+  })
+  expect(JSON.stringify(vendor)).toBe(JSON.stringify(dsh).replaceAll('--family dsh', '--family vendor'))
+})
+
+it.each(['release-publish.yml', 'release-vendor-publish.yml'])('names the job that `release:oidc trust` looks for: %s', (file) => {
+  expect(workflow(file).jobs['oidc-activate']!.name).toBe('Activate npm OIDC')
+})
+
+it('starts building without waiting for OIDC setup', () => {
+  expect(workflow('release-publish.yml').jobs['cua-helper-macos']!.needs).toBeUndefined()
+  expect(workflow('release-publish.yml').jobs['cua-helper-windows']!.needs).toBeUndefined()
+  expect(workflow('release-vendor-publish.yml').jobs['pack']!.needs).toBeUndefined()
+})
+
+it.each([
+  ['release-publish.yml', 'pnpm run release:oidc verify --family dsh', 'pnpm run release:publish --family dsh'],
+  ['release-vendor-publish.yml', 'pnpm run release:oidc verify --family vendor', 'pnpm run release:publish --family vendor'],
+])('publishes %s only through OIDC and keeps the stage-only token out of the publishing jobs', (file, verify, publish) => {
+  const { jobs } = workflow(file)
+  const tokenJobs = Object.keys(jobs).filter(id => JSON.stringify(jobs[id]).includes('secrets.'))
+  expect(tokenJobs).toEqual(['oidc-stage'])
+  for (const id of tokenJobs) expect(jobs[id]).toMatchObject({ environment: 'npm-stage' })
+  for (const id of ['oidc-activate', 'publish']) {
+    expect(jobs[id]).toMatchObject({ environment: 'npm-publish', permissions: { contents: 'read', 'id-token': 'write' } })
+  }
+  const steps = jobs['publish']!.steps.map(step => step.run ?? '')
+  const verifyIndex = steps.indexOf(verify)
+  expect(verifyIndex).toBeGreaterThan(-1)
+  expect(steps.findIndex(run => run.includes(publish))).toBeGreaterThan(verifyIndex)
 })
 
 const companions = [
@@ -279,15 +382,6 @@ it.skipIf(process.platform === 'win32').each(companions)(
     expect(readFileSync(summary, 'utf8')).toBe(recorded)
   },
 )
-
-it.each([
-  ['refs/tags/dsh-v0.2.1-rc.4', false, true],
-  ['refs/heads/master', false, false],
-  ['refs/heads/master', true, true],
-] as const)('gates helper selection for ref %s, skip=%s', (ref, skip, expected) => {
-  const expression = workflow('release-publish.yml').jobs['cua-helper-macos']!.if!
-  expect(evaluate(expression, { 'github.ref': ref, 'inputs.skip-tag-check': skip })).toBe(expected)
-})
 
 it('skips installation and signing on a helper match and exports the original producer identifiers', () => {
   const helper = workflow('cua-helper-package-macos.yml')
