@@ -684,6 +684,25 @@ describe('web e2e: macOS window drag coverage', () => {
     }
   }, 180_000)
 
+  it('keeps the Windows reopen control in the caption with a scoped sidebar stylesheet', async () => {
+    const host = await launchWebScaffold({
+      extraOverlayPath: fileURLToPath(new URL('./sidebar-caption-scope.overlay.yml', import.meta.url)),
+    })
+    try {
+      const { page, tripwire } = await desktopPage('win32', host)
+      try {
+        const sheet = page.locator('style[data-plugin="@deepseek-ai/dsh-client-ui-sidebar"][data-path="src/client/SidebarRoot.module.css"]')
+        expect(await sheet.evaluate(el => (el as HTMLStyleElement).sheet?.cssRules[0] instanceof CSSScopeRule)).toBe(true)
+        await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+        const open = page.getByRole('button', { name: 'Open sidebar', exact: true })
+        await expect.poll(() => open.evaluate(el => getComputedStyle(el).position)).toBe('fixed')
+        await open.click()
+        await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).waitFor()
+        expect(tripwire.pageErrors).toEqual([])
+      } finally { await page.close() }
+    } finally { await host.close() }
+  })
+
   it('moves a late-mounted Windows menu without publishing its inset to the transcript', async () => {
     const { page, tripwire } = await desktopPage('win32')
     try {
