@@ -126,7 +126,7 @@ export interface TeamMessageSource {
   readonly senderName: string
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'team-message': TeamMessageSource
   }

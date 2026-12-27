@@ -44,7 +44,7 @@ kind: "package-library"
 <a id="the-shared-module-table"></a>
 ### 共享模块表
 
-`PLATFORM_MODULES`（位于 `src/platform.ts`）列出每个动态 bundle 默认留给模块表的说明符——外壳预置的 Cordis、Zod（`zod`）和静态客户端库 `client/store`，`immediately` row `ui-react` 提供的 React、React DOM 和 TanStack Virtual（`@tanstack/react-virtual`），以及由各自 `immediately` row 应答其名字的 `ui-slots`、`ui-primitives`、`ui-dockkit`——并与 `PRELOADED_CLIENT_EXTERNALS`（parser 预载的运行时行）一起定义每个动态 bundle 解析所依据的隐式 external 基座。`dsh.client.external` 只添加基座之外的精确请求；参见[共享模块与模块图](../AGENTS.md#shared-modules-and-the-module-graph)。
+`PLATFORM_MODULES`（位于 `src/platform.ts`）列出每个动态 bundle 默认留给模块表的说明符——外壳以 `@deepseek-ai/cordis` 和上游名称 `cordis` 预置、两者应答同一个模块实例的 Cordis、Zod（`zod`）和静态客户端库 `client/store`，`immediately` row `ui-react` 提供的 React、React DOM 和 TanStack Virtual（`@tanstack/react-virtual`），以及由各自 `immediately` row 应答其名字的 `ui-slots`、`ui-primitives`、`ui-dockkit`——并与 `PRELOADED_CLIENT_EXTERNALS`（parser 预载的运行时行）一起定义每个动态 bundle 解析所依据的隐式 external 基座。`dsh.client.external` 只添加基座之外的精确请求；参见[共享模块与模块图](../AGENTS.md#shared-modules-and-the-module-graph)。
 
 同一页面中的内置浏览器插件和已安装的浏览器插件获得相同的模块实例。每个提供方提供其自身 `package.json` 声明的版本：本包提供 Cordis 和 Zod，`ui-react` 提供其余由它提供的模块；模块表不会为每个插件协商版本。使用这些模块的外部插件必须以提供所需模块标识符和 API 的宿主为目标，并在构建客户端 bundle 时将相应导入保留为 external。内联依赖仍归各自 bundle 私有；Host 代码与 Worker 单独解析其依赖。
 
@@ -92,7 +92,7 @@ kind: "package-library"
 | [`src/mount.ts`](src/mount.ts) | `mountClient`：经 `uiRenderer` 依赖 fiber 完成渲染器交接 |
 | [`src/boot-page.ts`](src/boot-page.ts) | 无框架启动页：spinner、逐 entry 状态、失败渲染 |
 | [`src/platform.ts`](src/platform.ts) | `PLATFORM_MODULES` / `PRELOADED_CLIENT_EXTERNALS`：隐式 external 基座 |
-| [`src/seed.ts`](src/seed.ts) | 启动时交给 loader 的静态模块表：Cordis、Zod 和 `client-store` |
+| [`src/seed.ts`](src/seed.ts) | 启动时交给 loader 的静态模块表：两个名称下的 Cordis、Zod 和 `client-store` |
 | [`src/window-drag/regions.ts`](src/window-drag/regions.ts) | darwin app-region 组合模型，以及 `base.css` 减除的交互元素选择器 |
 | [`src/base.css`](src/base.css) | 页面基础样式与原生窗口拖拽区域；inert 子树不参与拖拽区域计算 |
 | [`src/window-drag/recall.ts`](src/window-drag/recall.ts) | 外壳唯一的窗口拖拽矩形 watcher（electron/electron#32341）：逐帧测量被打标行，并在它们移动期间脉冲 recall 标记 |

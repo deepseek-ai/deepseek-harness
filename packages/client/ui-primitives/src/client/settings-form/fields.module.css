@@ -81,7 +81,7 @@
   margin: 0;
 }
 
-.help > p + p {
+.help > p:not(:first-child) {
   margin-top: 8px;
 }
 

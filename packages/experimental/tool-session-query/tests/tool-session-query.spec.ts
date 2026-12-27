@@ -46,7 +46,7 @@ import type { Config as ToolSessionQueryConfig } from '@deepseek-ai/dsh-tool-ses
 import * as ToolSessionQuery from '@deepseek-ai/dsh-tool-session-query'
 import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
   }

@@ -17,6 +17,9 @@
   "packages/client/ui-primitives/src/client/markdown/MarkdownText.module.css": {
     "unkeyed-costly-subject": {
       ".markdown li > *:last-child:not(:global(.md-code-block), .fenceSeat)": 1
+    },
+    "unkeyed-sibling": {
+      ".markdown :where(h4, h5, h6) + :where(ul, ol)": 1
     }
   },
   "packages/client/ui-session-panel/src/client/SessionPanel.module.css": {
@@ -58,6 +61,16 @@
       "body:has(.dsh-timeline[data-timeline-dock-open=\"true\"]) .timeline-dock[data-current-tree=\"true\"] .timeline-dock-action svg": 1,
       "body:has(.dsh-timeline[data-timeline-dock-open=\"true\"]) .timeline-dock[data-current-tree=\"true\"] .timeline-dock-close": 1,
       "body:has(.dsh-timeline[data-timeline-dock-open=\"true\"]) .timeline-dock[data-current-tree=\"true\"] .timeline-dock-open": 1
+    }
+  },
+  "scripts/review-workbench/web/style.css": {
+    "unkeyed-sibling": {
+      ".grid td .rule code + code": 1
+    }
+  },
+  "website/.vitepress/theme/code-group.css": {
+    "unkeyed-sibling": {
+      ".vp-code-group input:focus-visible + label": 1
     }
   }
 }

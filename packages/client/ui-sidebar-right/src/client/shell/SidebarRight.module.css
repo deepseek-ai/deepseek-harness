@@ -36,6 +36,9 @@
 
 .panel {
   width: var(--dsh-sidebar-right-panel-width);
+  /* A single pane fills the panel. Keeping its transform at 100% prevents
+     resizes from starting a new slide while it is already offscreen. */
+  --dsh-sidebar-width: 100%;
   --dsh-dockkit-dock-layer: 10;
   --dsh-dockkit-float-layer: 60;
   position: absolute;
@@ -56,12 +59,19 @@
 
 /* A split pane slides the full panel width, not its own width. An open panel
    needs this inherited distance only for items mounting during an animated opening. */
-.panel:not([data-sidebar-right-open]) {
+.panel[data-sidebar-right-split]:not([data-sidebar-right-open]) {
   --dsh-sidebar-width: var(--dsh-sidebar-right-panel-width);
 }
 
+/* DockLayout renders the pane shells in this panel's scope. Stop the slide
+   distance there, before the tab provider's own plugin root. */
+.panel [data-dockkit-content],
+.panel [data-dockkit-empty] > [data-dockkit-pane] {
+  --dsh-sidebar-width: initial;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .panel[data-sidebar-right-opening] {
+  .panel[data-sidebar-right-split][data-sidebar-right-opening] {
     --dsh-sidebar-width: var(--dsh-sidebar-right-panel-width);
   }
 }
@@ -183,6 +193,8 @@
 }
 
 .panelBody {
+  /* Only the outer fullscreen panel clears the Windows sidebar. */
+  --dsh-windows-sidebar-width: initial;
   display: flex;
   flex: 1 1 auto;
   min-height: 0;

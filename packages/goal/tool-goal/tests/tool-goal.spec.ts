@@ -38,7 +38,7 @@ import {
 import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { z } from 'zod'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
   }

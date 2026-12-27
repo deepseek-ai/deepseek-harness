@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-deepseek-account-notifications",
   "description": "Read the notifications of the signed-in DeepSeek account and report how the user handled them",
-  "version": "0.4.0-alpha.2",
+  "version": "0.4.0-rc.2",
   "publishConfig": {
     "access": "public"
   },

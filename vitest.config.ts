@@ -6,15 +6,21 @@ import { resolvePwshPath } from './packages/shell/pwsh-local/src/resolve.ts'
 import { defineConfig } from 'vitest/config'
 import { standardDecoratorPlugin, vitestExecArgv } from './vitest.shared.ts'
 import { sourceRemotePlugin } from './scripts/vitest-source-remote.ts'
+import { ciResultsReporters } from './scripts/ci-results/vitest-reporter.ts'
 import { COVERAGE_EXEMPT_ENV, coverageExemptHeavySuites } from './scripts/coverage-exempt.ts'
 import { COVERAGE_PARTITION_MODE_ENV, COVERAGE_TEST_TIMEOUT_ENV, coverageTestTimeoutOptions } from './scripts/coverage-partitions.ts'
 import { LOCAL_TEST_PARALLELISM_CAP, defaultParallelism } from './scripts/parallelism.ts'
+
+const coverageThresholds = { perFile: true, statements: 100, branches: 100, functions: 100, lines: 100 }
 
 // Prints exact `path:line:col` records for every uncovered statement, branch
 // path, and function when a file misses the per-file 100% gate — the built-in
 // threshold ERRORs name only the file. Absolute path because istanbul-reports
 // require()s custom reporters (which is also why the reporter is CJS).
-const uncoveredLocationsReporter = fileURLToPath(new URL('./scripts/coverage-uncovered-locations.cjs', import.meta.url))
+const uncoveredLocationsReporter: [string, object] = [
+  fileURLToPath(new URL('./scripts/coverage-uncovered-locations.cjs', import.meta.url)),
+  { thresholds: coverageThresholds },
+]
 
 // Resolution facade shared by every plugin instance below: tsconfig.base.json
 // has no include, which vite-tsconfig-paths treats as match-all, so its paths
@@ -192,6 +198,10 @@ if (coveragePartitionRaw !== undefined && coveragePartitionRaw !== '' && coverag
 }
 const coveragePartitionMode = coveragePartitionRaw === '1'
 
+// Merging coverage replays recorded runs, whose cases the shards already reported.
+const mergesReports = process.argv.some(arg => arg.startsWith('--merge-reports'))
+const resultsScope = process.argv.some(arg => arg.startsWith('--coverage')) ? 'coverage' : 'unit'
+
 // Lanes on shared hosts raise the per-test, hook, and expect.poll defaults
 // together through DSH_COVERAGE_TEST_TIMEOUT_MS; it lands in each inline
 // project below because CLI flags do not reach them (coverageTestTimeoutOptions
@@ -282,6 +292,7 @@ export default defineConfig({
   resolve: { alias: testingAliases },
   test: {
     ...localWorkerBudget,
+    ...mergesReports ? {} : ciResultsReporters(resultsScope),
     setupFiles: [
       './scripts/test-proxy-environment.ts', './scripts/test-dom-environment.ts', './scripts/test-official-listing-guard.ts',
     ],
@@ -515,15 +526,7 @@ export default defineConfig({
       // Per-file so a well-covered big file can't subsidize a bare one.
       // Every v8 ignore comment must carry a reason — see the testing policy
       // (docs/testing.md).
-      thresholds: coveragePartitionMode
-        ? undefined
-        : {
-            perFile: true,
-            statements: 100,
-            branches: 100,
-            functions: 100,
-            lines: 100,
-          },
+      thresholds: coveragePartitionMode ? undefined : coverageThresholds,
       reporter: coveragePartitionMode
         ? []
         : process.env.CI

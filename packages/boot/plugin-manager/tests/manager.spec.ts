@@ -398,6 +398,17 @@ it.each(['missing files', 'missing declaration'])('keeps a running management bu
   })
 })
 
+it.each(['@deepseek-ai/cordis-plugin-timer', '@cordisjs/timer'])('protects a bundle whose row names %s', async (name) => {
+  const { manager } = await fixture('live', false, undefined, {}, undefined, (dir) => {
+    writeFileSync(join(dir, 'node_modules', 'extra', 'cordis.patch.yml'), JSON.stringify([{ insert: [
+      { id: 'managed', name: './plugin.mjs' }, { id: 'timer', name, disabled: true },
+    ] }]))
+  })
+  expect(await manager.setBundleEnabled('extra', false)).toMatchObject({
+    changed: false, application: 'failed', error: { code: 'management-required' },
+  })
+})
+
 it.each(['live', 'startup'] as const)('removes a bundle skipped at startup in a %s profile', async (mode) => {
   const { manager, dir } = await fixture(mode, false, undefined, {}, undefined, (dir) => {
     rmSync(join(dir, 'node_modules', 'extra'), { recursive: true })

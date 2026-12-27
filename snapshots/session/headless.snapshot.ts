@@ -1,7 +1,7 @@
 /** Recorded-session replay through the shipped headless `dsh` profile. */
 
 import { startHttpMcpFixture } from '../../packages/mcp/mcp-client/tests/http-fixture.ts'
-import { chmod, cp, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, cp, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
@@ -1729,6 +1729,12 @@ describe('headless recorded-session snapshots', () => {
               await verifyWorktree(actualLogs[0]!.content, await realpath(cwd))
             }
             if (scenario.name === 'worktree-commit') verifyWorktreeCommit(await realpath(cwd))
+            if (process.platform !== 'win32' && (scenario.name === 'fs-write' || scenario.name === 'apply-patch-update')) {
+              const created = scenario.name === 'fs-write' ? 'notes.txt' : 'src/c.ts'
+              const reference = join(spillRoot, 'mode-reference')
+              await writeFile(reference, '', { flag: 'wx', mode: 0o644 })
+              expect((await stat(join(cwd, created))).mode & 0o777).toBe((await stat(reference)).mode & 0o777)
+            }
             finalWorkspace = await captureWorkspaceSnapshot(cwd, {
               ignoredRootEntries: ignoredWorkspaceEntries,
             })

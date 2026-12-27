@@ -91,9 +91,11 @@ describe('WorkspaceBrowser.module.css list', () => {
   })
 
   it('keeps 2px between rows and 4px between workspace groups', () => {
-    expect(declarations('.flatList > * + *')?.get('margin-top')).toBe('2px')
+    expect(declarations('.flatList > *')?.get('margin-top')).toBe('2px')
+    expect(declarations('.flatList > :where(:first-child)')?.get('margin-top')).toBe('0')
     expect(declarations(".searchTree > [role='treeitem'] + [role='treeitem']")?.get('margin-top')).toBe('2px')
-    expect(declarations('.groupSection > * + *')?.get('margin-top')).toBe('2px')
+    expect(declarations('.groupSection > *')?.get('margin-top')).toBe('2px')
+    expect(declarations('.groupSection > :where(:first-child)')?.get('margin-top')).toBe('0')
     expect(declarations('.groupSection + .groupSection')?.get('margin-top')).toBe('4px')
   })
 
@@ -162,7 +164,10 @@ describe('WorkspaceBrowser.module.css list', () => {
   it('enables header spacing transitions only for search gestures in wide layout', () => {
     expect(declarations('.root:not(.rail) .sectionHeader')?.get('transition')).toBeUndefined()
     const selector = '.root:not(.rail) .sectionHeader.searchSpacingMotion'
-    const [ordinary = '', reduced = ''] = css.split('@media (prefers-reduced-motion: reduce)')
+    // The scrollbar and the header have separate reduced-motion blocks.
+    const reducedBlocks = /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)^\}/gm
+    const ordinary = css.replace(reducedBlocks, '')
+    const reduced = [...css.matchAll(reducedBlocks)].map(match => match[1]).join('\n')
     expect(declarationsFrom(ordinary, selector)?.get('transition'))
       .toBe('margin-right 180ms var(--ds-ease-in-out), padding-inline 180ms var(--ds-ease-in-out), gap 180ms var(--ds-ease-in-out)')
     expect(declarationsFrom(reduced, selector)?.get('transition')).toBe('none')

@@ -177,7 +177,7 @@ dsh 的验证会一并安装 vendored 族的 pack 产物。harness 的包把 ven
 代价：
 
 - **tag 可能与 registry 漂移。** 即使发布失败，tag 仍预留版本；发布负责人另行核实 registry 中的完成状态。
-- **版本基线依赖 tag 可见。** shallow clone 或未拉取 tag 的 checkout 可能复用已预留的 vendor 版本。`fetch-depth: 0` 是前提，不是优化。
+- **版本基线依赖 tag 可见。** shallow clone 或未拉取 tag 的 checkout 在运行读取 tag 的本地 bump 命令时可能复用已预留的 vendor 版本；pull request 与 master 的 pack workflow 只读取工作树，因此它们的 checkout 只取一个提交。
 - **协议改写触及 1504 处依赖声明。** 它不改变本机解析（pnpm 本来就从 workspace 解析），但改变了发布出去的范围写法。
 - **私有包需要凭据才能安装。** 任何消费方——CI、沙箱 e2e、外部使用者——都要持有 scope 凭据，Landlock 三包也在其中；它们从未发布过，所以没有切断既有的匿名安装路径。
 - **`repository` 指向的组织与运行 workflow 的组织不同。** 用 token 发布不受影响；npm 的 OIDC attestation 要求二者一致，届时要么把 `repository` 改指过去，要么从它指向的组织发布。

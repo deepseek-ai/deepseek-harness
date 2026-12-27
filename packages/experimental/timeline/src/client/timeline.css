@@ -20,7 +20,7 @@
 .timeline-card-meta>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .timeline-card-meta>span:last-child{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}
 .timeline-card-tasks{list-style:none;margin:0;padding:4px 8px 6px;border-top:0.5px solid var(--dsw-alias-border-l1)}
-.timeline-card-tasks>li+li{border-top:0.5px solid var(--dsw-alias-border-l1)}
+.timeline-card-tasks>li:not(:first-child){border-top:0.5px solid var(--dsw-alias-border-l1)}
 .timeline-card-task{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:5px 6px;border:0;border-radius:6px;background:none;color:var(--dsw-alias-label-primary);font:inherit;text-align:start;cursor:pointer;transition:background-color 120ms ease}
 .timeline-tool-update :is(button,[role=button]):focus-visible{outline:2px solid var(--dsw-alias-link);outline-offset:2px}
 .timeline-card-status{display:flex;align-items:center;justify-content:center;flex:none;width:14px;color:var(--dsw-alias-label-secondary)}

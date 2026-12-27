@@ -4,7 +4,7 @@ import type {
   ConversationLocation, ConversationNodeDefinition,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-compaction/types'
-import type {} from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-tools/types'
 
 import type {} from '@deepseek-ai/dsh-user-approval/types'
 import type { SessionEventMap } from '@deepseek-ai/dsh-session/types'
