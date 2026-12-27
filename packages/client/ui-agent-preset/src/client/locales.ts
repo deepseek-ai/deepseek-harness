@@ -30,6 +30,8 @@ export type AgentPresetSettingsKey =
   | 'brokenBadge'
   | 'switchRefused'
   | 'legacyEnabled'
+  | 'legacyHint'
+  | 'chooseMode'
   | 'legacySaveError'
   | 'modePrompt'
   | 'pluginPrompt'
@@ -76,6 +78,8 @@ export const en: Record<AgentPresetSettingsKey, string> = {
 
   switchRefused: 'Could not switch to {name}: {reason}',
   legacyEnabled: 'Enable legacy mode',
+  legacyHint: 'Offer direct tool calls in Legacy mode for new tasks.',
+  chooseMode: 'Choose a mode',
   legacySaveError: 'Could not save the legacy mode setting. Try again.',
   modePrompt: 'Help me create a custom session mode.',
   pluginPrompt: 'Help me create a DSH plugin.',
@@ -124,6 +128,8 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
 
   switchRefused: '无法切换到「{name}」：{reason}',
   legacyEnabled: '启用传统模式',
+  legacyHint: '启用后，新任务可选择直接调用工具的传统模式。',
+  chooseMode: '选择模式',
   legacySaveError: '无法保存传统模式设置，请重试',
   modePrompt: '帮我创建一个自定义会话模式。',
   pluginPrompt: '帮我创建一个 DSH 插件。',
@@ -173,6 +179,8 @@ export const ja = {
   'brokenBadge': '読み込みに失敗',
   'switchRefused': '{name} に切り替えられませんでした: {reason}',
   legacyEnabled: 'レガシーモードを有効にする',
+  legacyHint: '新しいタスクでツールを直接呼び出すレガシーモードを選べます。',
+  chooseMode: 'モードを選択',
   legacySaveError: 'レガシーモードの設定を保存できませんでした。再試行してください。',
   modePrompt: 'カスタムセッションモードの作成を手伝ってください。',
   pluginPrompt: 'DSH プラグインの作成を手伝ってください。',
@@ -220,6 +228,8 @@ export const es = {
 
   switchRefused: 'No se pudo cambiar a {name}: {reason}',
   legacyEnabled: 'Activar el modo clásico',
+  legacyHint: 'Permite elegir el modo clásico para llamar directamente a las herramientas en tareas nuevas.',
+  chooseMode: 'Elegir modo',
   legacySaveError: 'No se pudo guardar la configuración del modo clásico. Inténtelo de nuevo.',
   modePrompt: 'Ayúdame a crear un modo de sesión personalizado.',
   pluginPrompt: 'Ayúdame a crear un complemento de DSH.',
@@ -269,6 +279,8 @@ export const fr = {
 
   switchRefused: 'Impossible de passer à {name} : {reason}',
   legacyEnabled: 'Activer le mode classique',
+  legacyHint: 'Proposer le mode classique pour appeler directement les outils dans les nouvelles tâches.',
+  chooseMode: 'Choisir un mode',
   legacySaveError: 'Impossible d’enregistrer le réglage du mode classique. Réessayez.',
   modePrompt: 'Aide-moi à créer un mode de session personnalisé.',
   pluginPrompt: 'Aide-moi à créer un plugin DSH.',
@@ -318,6 +330,8 @@ export const de = {
 
   switchRefused: 'Konnte nicht zu {name} wechseln: {reason}',
   legacyEnabled: 'Klassischen Modus aktivieren',
+  legacyHint: 'Mit dem klassischen Modus können neue Aufgaben Werkzeuge direkt aufrufen.',
+  chooseMode: 'Modus wählen',
   legacySaveError: 'Der klassische Modus konnte nicht gespeichert werden. Versuchen Sie es erneut.',
   modePrompt: 'Hilf mir, einen eigenen Sitzungsmodus zu erstellen.',
   pluginPrompt: 'Hilf mir, ein DSH-Plugin zu erstellen.',
@@ -367,6 +381,8 @@ export const ru = {
 
   switchRefused: 'Не удалось переключиться на {name}: {reason}',
   legacyEnabled: 'Включить классический режим',
+  legacyHint: 'Для новых задач можно выбрать классический режим с прямым вызовом инструментов.',
+  chooseMode: 'Выберите режим',
   legacySaveError: 'Не удалось сохранить настройку классического режима. Повторите попытку.',
   modePrompt: 'Помоги мне создать собственный режим сеанса.',
   pluginPrompt: 'Помоги мне создать плагин DSH.',
@@ -416,6 +432,8 @@ export const pt = {
 
   switchRefused: 'Não foi possível mudar para {name}: {reason}',
   legacyEnabled: 'Ativar modo clássico',
+  legacyHint: 'Permite escolher o modo clássico para chamar ferramentas diretamente em novas tarefas.',
+  chooseMode: 'Escolher modo',
   legacySaveError: 'Não foi possível salvar a configuração do modo clássico. Tente novamente.',
   modePrompt: 'Ajude-me a criar um modo de sessão personalizado.',
   pluginPrompt: 'Ajude-me a criar um plugin do DSH.',

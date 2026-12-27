@@ -15,6 +15,13 @@
   line-height: 20px;
 }
 
+.legacyHint {
+  margin-top: 4px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .title {
   margin: 0;
   font-size: 16px;

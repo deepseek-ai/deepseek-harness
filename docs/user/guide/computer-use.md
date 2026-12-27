@@ -46,7 +46,7 @@ Tell the agent what you want to do in plain language (configure an image-capable
 
 Before granting access, check that the app supports automated control and that its terms of use allow you to automate the task.
 
-We recommend **Code mode** so the agent can operate apps and call other tools in the same program. Legacy mode provides the `cua_run_code` tool with a persistent `cua` object.
+We recommend **Code mode** so the agent can operate apps and call other tools in the same program. Legacy and Minimal modes provide the `cua_run_code` tool with a persistent `cua` object.
 
 On the **Computer use** plugin page, **Preferences** lets you adjust three switches:
 

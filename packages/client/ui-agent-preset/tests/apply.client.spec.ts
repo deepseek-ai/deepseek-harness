@@ -74,6 +74,7 @@ async function bench(options: {
   describeGate?: Promise<undefined>
   presets?: AgentPresetRow[]
   legacyEnabled?: boolean
+  legacyIds?: string[]
   developerToolsEnabled?: boolean
   labelRefused?: boolean
 } = {}) {
@@ -157,10 +158,11 @@ async function bench(options: {
         if (options.settingsRosterGate !== undefined) return options.settingsRosterGate.then(() => ROSTER)
       }
       if (legacyEnabled === undefined) return Promise.resolve(ROSTER)
-      const effective = !legacyEnabled && savedDefault === 'standard' ? 'ptc' : savedDefault
-      const presets = ROSTER.value.presets.filter(row => legacyEnabled || row.id !== 'standard')
+      const legacyIds = options.legacyIds ?? ['standard', 'cordis']
+      const effective = !legacyEnabled && legacyIds.includes(savedDefault) ? 'ptc' : savedDefault
+      const presets = ROSTER.value.presets.filter(row => legacyEnabled || !legacyIds.includes(row.id))
         .map(row => ({ ...row, isDefault: row.id === effective }))
-      return Promise.resolve({ ok: true as const, value: { presets, legacyEnabled } })
+      return Promise.resolve({ ok: true as const, value: { presets, legacyEnabled, legacyIds } })
     },
     read: (id: string) => Promise.resolve({
       ok: true as const,
@@ -418,7 +420,7 @@ describe('ui-agent-preset apply', () => {
     await vi.waitFor(() => { expect(slots.entries('settings.section')).toHaveLength(1) })
   })
 
-  it('binds the Add plugin menu item to the roster and Code mode and removes it with the feature', async () => {
+  it.each([false, true])('passes the plugin prompt to workspace navigation (current task: %s)', async (current) => {
     const { ctx, slots, setDeveloperTools } = await bench({ presets: [{ id: 'ptc', isDefault: true }] })
     try {
       slots.register({
@@ -431,7 +433,8 @@ describe('ui-agent-preset apply', () => {
       } as never, () => null)
       declareConversation(slots)
       ctx.provide('conversation', {} as never)
-      ctx.provide('sessions', sessionsDouble(ctx, { current: 'blank', byId: { blank: { id: 'blank', blank: true } } }) as never)
+      const state = current ? { current: 'blank', byId: { blank: { id: 'blank', blank: true } } } : { byId: {} }
+      ctx.provide('sessions', sessionsDouble(ctx, state) as never)
       const uiWorkspace = uiWorkspaceDouble()
       ctx.provide('uiWorkspace', uiWorkspace as never)
       const feature = ctx.use({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply })
@@ -520,6 +523,21 @@ describe('ui-agent-preset apply', () => {
     // A reconnect can land on a host whose roster changed under the browser.
     await vi.waitFor(() => { expect(calls.length).toBe(before + 3) })
     conversation()
+  })
+
+  it('reads the roster again when the initial settings revision arrives after the section opened', async () => {
+    const describeGate = Promise.withResolvers<undefined>()
+    const b = await analyticsBench({ describeGate: describeGate.promise, legacyEnabled: false })
+    try {
+      const section = (b.slots.entries('settings.section')[0]!.inject as
+        () => AgentPresetSectionInjected & Record<string, unknown>)()
+      await section.load()
+      expect(section.hooks.agentPresetSection.getSnapshot().settingsRevision).toBeUndefined()
+      describeGate.resolve(undefined)
+      await vi.waitFor(() => { expect(section.hooks.agentPresetSection.getSnapshot().settingsRevision).toBe(0) })
+      await section.setLegacy(true)
+      expect(section.hooks.agentPresetSection.getSnapshot().legacyEnabled).toBe(true)
+    } finally { describeGate.resolve(undefined); await b.ctx.fiber.dispose() }
   })
 
   it('leaves the section alone until it has been opened once', async () => {
@@ -743,6 +761,7 @@ describe('ui-agent-preset apply', () => {
 
   it.each([
     { preset: 'standard', blank: true, expected: ['select:ptc'] },
+    { preset: 'cordis', blank: true, expected: ['select:ptc'] },
     { preset: 'chat', blank: true, expected: [] },
     { preset: 'standard', blank: false, expected: [] },
   ])('disabling Legacy only switches a blank Legacy task ($preset, blank: $blank)', async ({ preset, blank, expected }) => {
@@ -761,6 +780,26 @@ describe('ui-agent-preset apply', () => {
       expect(section.hooks.agentPresetSection.getSnapshot().rows.find(row => row.isDefault)?.id).toBe('ptc')
       expect(b.calls.filter(call => call.startsWith('select:'))).toEqual(expected)
       expect(b.track).not.toHaveBeenCalled()
+    } finally { await b.ctx.fiber.dispose() }
+  })
+
+  it.each([
+    { preset: 'classic', expected: ['select:ptc'] },
+    { preset: 'standard', expected: [] },
+    { preset: 'cordis', expected: [] },
+  ])('respects a custom Legacy id without replacing a normal $preset override', async ({ preset, expected }) => {
+    const b = await analyticsBench({
+      legacyEnabled: true, legacyIds: ['classic'], presets: [
+        { id: 'classic', name: 'Classic', isDefault: true }, { id: 'standard', name: 'My mode', isDefault: false },
+        { id: 'cordis', name: 'Own mode', isDefault: false }, { id: 'ptc', isDefault: false },
+      ],
+    }, { preset, blank: true })
+    try {
+      const section = (b.slots.entries('settings.section')[0]!.inject as
+        () => AgentPresetSectionInjected & Record<string, unknown>)()
+      await section.load()
+      await section.setLegacy(false)
+      expect(b.calls.filter(call => call.startsWith('select:'))).toEqual(expected)
     } finally { await b.ctx.fiber.dispose() }
   })
 
@@ -983,7 +1022,7 @@ describe('ui-agent-preset apply', () => {
     expect(calls).toContain('label:s1')
   })
 
-  it('stages Code mode and starts a session from the section', async () => {
+  it('passes a mode prompt without staging a choice when navigation needs a recent workspace', async () => {
     const { ctx, slots } = await bench()
     declareRoot(slots)
     const conversation = declareConversation(slots)
@@ -1000,21 +1039,11 @@ describe('ui-agent-preset apply', () => {
     await section.load()
     section.startModeDraft?.()
 
-    // The pick is staged on the chip's own controller — the session the
-    // workspace start produces is what the stage lands on — and exactly one
-    // new-session flow began.
     expect(section.startModeDraft).toBeDefined()
-    expect(seat.hooks.agentPresetSeat.getSnapshot().current).toBe('ptc')
-    expect(uiWorkspace.starts).toEqual([{ workspaceId: undefined, options: { clearPreviousDraft: false, agentPreset: 'ptc' } }])
-
-    // A cross-screen stage carries the introduce cue; the chip acknowledges
-    // it once, and a repeat acknowledgement leaves the snapshot untouched.
-    expect(seat.hooks.agentPresetSeat.getSnapshot().introduce).toBe(true)
-    seat.introduced()
-    const acknowledged = seat.hooks.agentPresetSeat.getSnapshot()
-    expect(acknowledged.introduce).toBe(false)
-    seat.introduced()
-    expect(seat.hooks.agentPresetSeat.getSnapshot()).toBe(acknowledged)
+    expect(seat.hooks.agentPresetSeat.getSnapshot().current).toBe('')
+    expect(uiWorkspace.starts).toEqual([{ workspaceId: undefined, options: {
+      agentPreset: 'ptc', prompt: '帮我创建一个自定义会话模式。', whenDraftExists: 'append',
+    } }])
     conversation()
   })
 
@@ -1055,6 +1084,11 @@ describe('ui-agent-preset apply', () => {
     section.startModeDraft?.()
     await vi.waitFor(() => { expect(seat.hooks.agentPresetSeat.getSnapshot().current).toBe('ptc') })
     expect(seat.hooks.agentPresetSeat.getSnapshot().introduce).toBe(true)
+    seat.introduced()
+    expect(seat.hooks.agentPresetSeat.getSnapshot().introduce).toBe(false)
+    const acknowledged = seat.hooks.agentPresetSeat.getSnapshot()
+    seat.introduced()
+    expect(seat.hooks.agentPresetSeat.getSnapshot()).toBe(acknowledged)
     expect(calls).not.toContain('select:ptc')
     conversation()
   })
@@ -1083,11 +1117,10 @@ describe('ui-agent-preset apply', () => {
     const unboundSeat = injectSeat()
 
     await section.load()
-    section.startModeDraft?.()
     state.current = 's1'
     state.byId['s1'] = { id: 's1', blank: true }
-    sessions.notify()
     const boundSeat = injectSeat(brandString<SessionId>('s1'))
+    section.startModeDraft?.()
     const loading = boundSeat.load()
     await vi.waitFor(() => { expect(calls).toContain('select:ptc') })
     if (refused) selection.reject(new Error('Code mode failed to mount'))

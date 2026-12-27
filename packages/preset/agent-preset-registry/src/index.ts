@@ -20,7 +20,7 @@ import { auditRows, leakedServices, mountPreset, serviceForMount, type PresetMou
 import { activeCompositionModules, definitionComposition, mountedCompositionRows, type AgentPresetComposition, type AgentPresetInspection } from './composition-inventory.ts'
 
 export { agentPresetProjectionDefinition } from './session.ts'
-export { entryListProblem, type PresetDefinition } from './definition.ts'
+export { entryListProblem, PRESET_AVAILABILITIES, type PresetDefinition } from './definition.ts'
 export { auditRows, leakedServices, type PresetMount, type RowAudit } from './mount.ts'
 export type { AgentPresetInspection } from './composition-inventory.ts'
 export type { AgentPreset, Config } from './preset.ts'
@@ -99,13 +99,10 @@ export class AgentPresetRegistry extends TypertRemoteService {
   /** Default preset for a subsequently created session; undefined when the deployment configures none. */
   get defaultId(): string | undefined {
     const id = this.config.selectedDefault.get() ?? this.config.default
-    if (id === undefined) return undefined
-    if (!this.retiredCreator(id) && this.offered(id)) return id
-    const deployment = this.config.default
-    if (deployment !== undefined && !this.retiredCreator(deployment) && this.offered(deployment)) return deployment
+    if (id === undefined || (id === this.recordedId(id) && this.offered(id))) return id
     // Older profiles can pin a hidden deployment default alongside the saved choice.
-    if (this.definitions.has('ptc') && this.offered('ptc')) return 'ptc'
-    return undefined
+    return [this.config.default, 'ptc'].find(candidate =>
+      candidate !== undefined && this.definitions.has(candidate) && this.offered(candidate))
   }
 
   private offered(id: string): boolean {
@@ -113,13 +110,9 @@ export class AgentPresetRegistry extends TypertRemoteService {
     return availability === undefined || (availability === 'legacy' && this.config.legacyEnabled.get())
   }
 
-  private retiredCreator(id: string): boolean {
-    return id === 'cordis' && !this.definitions.has(id) && this.definitions.has('standard')
-  }
-
   /** Old Sessions and scheduled deliveries keep their stored ids. A user declaration takes precedence. */
   private recordedId(id: string): string {
-    return this.retiredCreator(id) ? 'standard' : id
+    return id === 'cordis' && !this.definitions.has(id) ? 'standard' : id
   }
 
   /** The requested preset, or the default for a caller that names none. */
@@ -257,19 +250,32 @@ export class AgentPresetRegistry extends TypertRemoteService {
     return rows.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.id.localeCompare(b.id))
   }
 
-  /** Read the selection roster.
-   * @returns Current presets, each marked when it is the default.
+  /** Read the selection roster, with built-ins first and each group in configured order.
+   * @returns Picker choices, metadata for hidden selections and the installed Legacy switch policy.
    */
   @Remote('list')
   async remoteExportList(): Promise<AgentPresetRoster> {
-    const rows = (await this.list()).filter(row => this.offered(row.id))
+    const rows = await this.list()
     const defaultId = this.defaultId
-    const hasLegacy = [...this.definitions.values()].some(record => record.config.availability === 'legacy')
-    // Preserve declaration order within each group, including custom overrides with an explicit name.
-    rows.sort((a, b) => Number(isBuiltInPreset(b)) - Number(isBuiltInPreset(a)))
+    const legacyIds: string[] = []
+    const unavailable = new Map<string, PresetDisplaySource>()
+    const presets = []
+    for (const row of rows) {
+      if (this.definitions.get(row.id)?.config.availability === 'legacy') legacyIds.push(row.id)
+      if (this.offered(row.id)) presets.push({ ...row, isDefault: row.id === defaultId })
+      else unavailable.set(row.id, row)
+    }
+    const creatorTarget = this.recordedId('cordis')
+    const replacement = rows.find(row => row.id === creatorTarget)
+    if (replacement && creatorTarget !== 'cordis') {
+      unavailable.set('cordis', replacement)
+      if (legacyIds.includes(creatorTarget)) legacyIds.push('cordis')
+    }
+    presets.sort((a, b) => Number(isBuiltInPreset(b)) - Number(isBuiltInPreset(a)))
     return {
-      presets: rows.map(row => ({ ...row, isDefault: row.id === defaultId })),
-      ...hasLegacy ? { legacyEnabled: this.config.legacyEnabled.get() } : {},
+      presets,
+      ...legacyIds.length ? { legacyIds, legacyEnabled: this.config.legacyEnabled.get() } : {},
+      ...unavailable.size ? { unavailable: Object.fromEntries(unavailable) } : {},
     }
   }
 
@@ -402,9 +408,9 @@ export class AgentPresetRegistry extends TypertRemoteService {
     return Promise.resolve(this.composedPreset(agent.ctx) ?? null)
   }
 
-  /** Read the display metadata for the preset a Session records.
+  /** Read the display metadata for the Session's effective preset.
    * @param agent Target Agent.
-   * @returns The recorded preset's display source, or null when none is recorded or its definition is unavailable.
+   * @returns The resolved display source, or null without a recorded selection or a matching definition.
    */
   @Remote('label')
   remoteLabel(agent: Agent): PresetDisplaySource | null {
@@ -450,6 +456,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
    * @param agentPreset Requested identity.
    * @returns Committed preset identity.
    * @throws RemoteError `agent-preset/locked` once the Session's preset is fixed.
+   * @throws RemoteError `agent-preset/not-found` for a hidden, disabled, retired or undeclared choice.
    */
   @Remote('select')
   select(agent: Agent, agentPreset: string): Promise<string> {
@@ -471,7 +478,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
       if (boundary.openTurnStartSeq !== null || this.selectableProjectionHandle.stateOf(agent.session) === 'started') {
         throw new RemoteError('agent-preset/locked', 'This session has already started', { sessionId: agent.id, agentPreset })
       }
-      if (source === 'picker' && (!this.offered(agentPreset) || this.retiredCreator(agentPreset))) {
+      if (source === 'picker' && (!this.definitions.has(agentPreset) || !this.offered(agentPreset))) {
         throw new RemoteError('agent-preset/not-found', `Unavailable agent preset: ${agentPreset}`, {
           agentPreset, available: [...this.definitions.keys()].filter(id => this.offered(id)),
         })

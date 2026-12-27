@@ -72,7 +72,7 @@ export function AgentPresetComposerSeat({
 
   if (!offered) return null
 
-  const name = presetDisplayText(currentPreset(state.options, state.current), t).name
+  const name = presetDisplayText(currentPreset(state, state.current), t).name
   // The notice names Code mode and Chat mode, so it shows only where the menu offers both.
   const namesOfferedPresets = state.options.some(option => option.id === 'ptc' && isBuiltInPreset(option))
     && state.options.some(option => option.id === 'chat' && isBuiltInPreset(option))

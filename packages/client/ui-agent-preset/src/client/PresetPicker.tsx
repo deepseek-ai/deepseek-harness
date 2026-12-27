@@ -36,6 +36,8 @@ export interface PresetPickerClasses {
 export interface PresetPickerProps extends PropsLocale<'settings.agentPreset'> {
   /** Chip snapshot: options, the shown preset, pending work, and the last refusal. */
   readonly state: AgentPresetSeatState
+  /** The unbound picker has choices but the Host marks no default. */
+  readonly chooseMode?: boolean
   /** Select one preset; resolves to a refusal, or undefined. */
   readonly select: (id: string) => Promise<string | undefined>
   /** Acknowledge the refusal whose Toast finished. */
@@ -63,7 +65,7 @@ export interface PresetPickerProps extends PropsLocale<'settings.agentPreset'> {
  * @returns the trigger with its menu once the roster and the shown preset are known, and any pending refusal Toast.
  */
 export function PresetPicker({
-  state, select, dismissRefusal, hint, triggerLabel, side, classes, label, notice, t,
+  state, chooseMode, select, dismissRefusal, hint, triggerLabel, side, classes, label, notice, t,
 }: PresetPickerProps) {
   const [open, setOpen] = useState(false)
   // The seq keys the banner, so picking the same broken preset twice replays
@@ -89,7 +91,9 @@ export function PresetPicker({
     void select(id)
   }, [select])
 
-  const ready = state.options.length > 0 && state.current !== ''
+  const ready = options.length > 0
+    ? state.current !== '' || chooseMode
+    : state.current !== '' && (state.unavailable !== undefined || state.error !== null)
   const menuOpen = open && options.length > 0
 
   return (
@@ -126,7 +130,7 @@ export function PresetPicker({
               aria-expanded={menuOpen}
               {...triggerLabel === undefined ? {} : { 'aria-label': triggerLabel }}
               title={(typeof state.error === 'object' ? state.error?.reason : state.error) ?? hint}
-              disabled={state.busy}
+              disabled={state.busy || options.length === 0}
               onClick={() => { setOpen(value => !value) }}
             >
               <IconAgentPresetOutlineRegular className={classes.icon} />

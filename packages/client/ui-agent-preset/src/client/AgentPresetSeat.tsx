@@ -77,7 +77,8 @@ export function AgentPresetSeat({
     void load()
   }, [load])
 
-  const label = presetDisplayText(currentPreset(state.options, state.current), t).name
+  const chooseMode = sessionId === undefined && state.current === '' && state.error === null
+  const label = chooseMode ? t('chooseMode') : presetDisplayText(currentPreset(state, state.current), t).name
   const ready = state.options.length > 0 && state.current !== ''
 
   // The introduce cue: the pick was staged from another screen (the settings
@@ -126,6 +127,7 @@ export function AgentPresetSeat({
   return (
     <PresetPicker
       state={state}
+      chooseMode={chooseMode}
       select={select}
       dismissRefusal={dismissRefusal}
       hint={t('seatHint')}

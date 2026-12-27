@@ -67,7 +67,7 @@ WebApp 拥有 `printUrl` 与 `openBrowser`。本组合启用 URL 打印，并把
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-web-app)列出了本运行时插件接受的字段及其 JSDoc。随发行版交付的组合插入 `schedule` 服务行与 `ui-schedule` 任务页面行，时钟读数与四个提醒工具则属于 `ptc` 和 `standard` 两个预设。这四个工具拒绝来自 subagent 的调用。组合还插入个性化推荐的六行，从 [`action-cards`](../../interaction/action-cards/README.zh.md) 到 `client-ui-plugin-recommendations`，其 `enabled` 开关位于“设置 → 通用设置”。[`deepseek-chat-import`](../../account/deepseek-chat-import/README.zh.md) 行在同一页面加入 DeepSeek 会话导入一行，并把 `stagingDirectory` 设为 `$DSH_HOME/cache/deepseek-chat-import`，导入期间压缩包暂存在那里。
 
-`ptc` 和 `standard` 两个预设 在各自的 `tool-subagent-control` 行中设置 `config.interrupt: false`。如需提供 `interrupt_agent`（也适用于 Team 模式），按[迁移步骤](../../../docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.zh.md)覆盖相应 preset 声明；修改已禁用的 Host 行不会改变 preset 的工具。
+`ptc` 和 `standard` 两个预设在各自的 `tool-subagent-control` 行中设置 `config.interrupt: false`。如需提供 `interrupt_agent`（也适用于 Team 模式），按[迁移步骤](../../../docs/upgrade-guide/v0.2.2-rc.1/subagent-interrupt-default/guide.zh.md)覆盖相应 preset 声明；修改已禁用的 Host 行不会改变 preset 的工具。
 
 <a id="public-deployments"></a>
 ### 监听、信任与公开部署

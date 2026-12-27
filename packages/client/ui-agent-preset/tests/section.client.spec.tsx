@@ -18,7 +18,7 @@ function view(partial: Partial<AgentPresetSectionState> = {}, startModeDraft?: (
     status: 'ready' as const, revision: 1, writable, value: {}, base: {}, user: {},
   })
   const store = createSnapshotStore<AgentPresetSectionState>({ status: 'ready', error: null,
-    saving: false, rows: [{ id: 'standard', isDefault: true }, { id: 'mine', name: 'Mine', isDefault: false }],
+    saving: false, settingsRevision: 1, rows: [{ id: 'standard', isDefault: true }, { id: 'mine', name: 'Mine', isDefault: false }],
     view: null, ...partial })
   const actions = { load: vi.fn(async () => {}), view: vi.fn(async () => {}), closeView: vi.fn(), makeDefault: vi.fn(async () => {}),
     close: vi.fn(), setLegacy: vi.fn(async () => {}) }
@@ -45,7 +45,7 @@ it('offers the optional Legacy switch and waits for the Host before updating the
   const actions = view({ rows: [
     { id: 'chat', isDefault: false }, { id: 'ptc', isDefault: true }, { id: 'mine', name: 'Mine', isDefault: false },
   ], legacyEnabled: false }, vi.fn())
-  const toggle = screen.getByRole('switch', { name: en.legacyEnabled })
+  const toggle = screen.getByRole('switch', { name: en.legacyEnabled, description: en.legacyHint })
   fireEvent.click(toggle)
   expect(actions.setLegacy).toHaveBeenCalledWith(true)
   expect(toggle.getAttribute('aria-checked')).toBe('false')
@@ -68,6 +68,13 @@ it.each([[true, true], [false, false]])('prevents Legacy updates while saving (%
   expect(toggle.disabled).toBe(true)
   fireEvent.click(toggle)
   expect(actions.setLegacy).not.toHaveBeenCalled()
+})
+it('keeps the toggle disabled until the roster and settings share a revision', () => {
+  const actions = view({ legacyEnabled: false, settingsRevision: 0 })
+  const toggle = screen.getByRole<HTMLButtonElement>('switch', { name: en.legacyEnabled })
+  expect(toggle.disabled).toBe(true)
+  act(() => { actions.store.set({ ...actions.store.getSnapshot(), settingsRevision: 1 }) })
+  expect(toggle.disabled).toBe(false)
 })
 it.each(['ptc', 'minimal'])('keeps a named custom %s override selectable', (id) => {
   const actions = view({ rows: [{ id, name: 'My mode', isDefault: false }] })
@@ -170,12 +177,13 @@ it('clears an open viewer when the settings section unmounts', () => {
   cleanup()
   expect(actions.closeView).toHaveBeenCalledOnce()
 })
-it('shows roster errors without hiding the roster', () => {
-  const actions = view({ error: 'Roster stale', rows: [
+it('shows the shared error with the section introduction and keeps card diagnostics local', () => {
+  const actions = view({ legacyEnabled: false, error: 'Roster stale', rows: [
     { id: 'broken', isDefault: false, broken: 'Missing plugin' },
     { id: 'mine', name: 'Mine', isDefault: false },
   ] })
   expect(screen.getAllByRole('alert').map(node => node.textContent)).toEqual(['Roster stale', 'Missing plugin'])
+  expect(screen.getByText('Roster stale').parentElement).toBe(screen.getByText(en.sectionIntro).parentElement)
   fireEvent.click(screen.getByRole('button', { name: `${en.setDefault}: Mine` }))
   expect(actions.makeDefault).toHaveBeenCalledWith('mine')
 })

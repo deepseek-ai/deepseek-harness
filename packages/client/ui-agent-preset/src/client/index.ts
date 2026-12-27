@@ -99,12 +99,8 @@ export function apply(ctx: ClientContext): void {
   const section = new AgentPresetSectionController(ctx)
   const composerNoticeDismissed = createComposerNoticeStore()
   const composerNoticeYielded = createComposerNoticeYieldStore()
-  const mainSession = () => Object.values(ctx.sessions.list.getSnapshot().byId)
-    .find(session => (session.retainedBy.mainView ?? 0) > 0)
-  const mainBlank = () => {
-    const summary = mainSession()
-    return summary?.blank ? summary : undefined
-  }
+  const mainBlank = () => Object.values(ctx.sessions.list.getSnapshot().byId)
+    .find(session => session.blank && (session.retainedBy.mainView ?? 0) > 0)
   const mainBlankSeat = (): AgentPresetSeatController | undefined => {
     const summary = mainBlank()
     const binding = summary === undefined ? undefined : ctx.sessions.binding(summary.id)
@@ -120,7 +116,7 @@ export function apply(ctx: ClientContext): void {
       void controller.load()
       // The section reads the same roster and marks the same default, so a
       // change made from either surface converges both.
-      if (section.store.getSnapshot().status !== 'idle') void section.load()
+      if (section.store.getSnapshot().status !== 'idle') void section.load(true)
       void unboundSeat.load()
       for (const seat of seats.values) void seat.load()
     }
@@ -128,6 +124,10 @@ export function apply(ctx: ClientContext): void {
       ctx.remote.$on('settings/document-updated', (ns) => {
         if (ns !== AGENT_PRESET_SETTINGS_NS) return
         refresh()
+      }),
+      presetSettings.subscribe(() => {
+        const state = section.store.getSnapshot()
+        if (state.status !== 'idle' && state.settingsRevision !== presetSettings.getSnapshot().revision) void section.load(true)
       }),
       ctx.on('connection/reset', refresh),
     ]
@@ -188,16 +188,9 @@ export function apply(ctx: ClientContext): void {
 
     const t = scope.locale.bind('settings.agentPreset')
     const startCodeDraft = (prompt: string) => {
-      const current = mainSession()
       const listed = mainBlank()?.projectionValues?.agentPreset
-      // A blank with a different preset keeps its draft. Navigation opens another blank for Code.
-      if (typeof listed !== 'string' || listed === 'ptc') (mainBlankSeat() ?? unboundSeat).stage('ptc', true)
-      // Without a workspace the pending choice applies when a Session binds. Draft text needs a workspace now.
-      if (current === undefined) {
-        scope.uiWorkspace.startSession(undefined, { clearPreviousDraft: false, agentPreset: 'ptc' })
-      } else {
-        scope.uiWorkspace.startSession(undefined, { agentPreset: 'ptc', prompt, whenDraftExists: 'append' })
-      }
+      if (typeof listed !== 'string' || listed === 'ptc') mainBlankSeat()?.stage('ptc', true)
+      scope.uiWorkspace.startSession(undefined, { agentPreset: 'ptc', prompt, whenDraftExists: 'append' })
     }
 
     scope.effect(() => {
@@ -261,7 +254,8 @@ export function apply(ctx: ClientContext): void {
     closeView: () => { section.closeView() },
     ...startModeDraft === undefined ? {} : { startModeDraft },
     setLegacy: (enabled) => {
-      const resetBlank = !enabled && mainBlank()?.projectionValues?.agentPreset === 'standard'
+      const current = mainBlank()?.projectionValues?.agentPreset
+      const resetBlank = !enabled && typeof current === 'string' && section.store.getSnapshot().legacyIds?.includes(current)
       return section.setLegacy(enabled, resetBlank ? captureBlankSessionSync() : undefined)
     },
     makeDefault: (id: string) => section.makeDefault(id, captureBlankSessionSync()),

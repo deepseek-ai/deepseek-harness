@@ -276,8 +276,42 @@ describe('the new-session chip', () => {
     expect(screen.queryByRole('button')).toBeNull()
     cleanup()
 
-    renderSeat({ current: '' })
+    renderSeat({ current: '', options: [] })
     expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('offers an unselected menu when no default is configured', () => {
+    const actions = renderSeat({ current: '', options: [{ id: 'chat' }, { id: 'ptc' }] })
+    fireEvent.click(screen.getByRole('button', { name: en.chooseMode }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Chat mode/ }))
+    expect(actions.select).toHaveBeenCalledWith('chat')
+  })
+
+  it.each([
+    { current: 'cordis', hidden: 'standard' },
+    { current: 'cordis', hidden: 'cordis' },
+    { current: 'minimal', hidden: 'minimal' },
+  ])('shows the hidden $hidden label without offering it in either picker', ({ current, hidden }) => {
+    const state = {
+      current, options: [{ id: 'ptc' }], unavailable: { [current]: { id: hidden, name: 'My mode', description: 'Private tools' } },
+    }
+    renderSeat(state)
+    fireEvent.click(screen.getByRole('button', { name: 'My mode' }))
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1)
+    expect(screen.getByRole('menuitem', { name: /^Code mode/ })).toBeTruthy()
+    cleanup()
+    renderComposerSeat(IMPORTED, state)
+    fireEvent.click(screen.getByRole('button', { name: 'Session mode: My mode' }))
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1)
+    expect(screen.getByRole('menuitem', { name: /^Code mode/ })).toBeTruthy()
+  })
+
+  it('keeps a hidden current label without opening an empty menu', () => {
+    renderSeat({ current: 'private', options: [], unavailable: { private: { id: 'private', name: 'Personal' } } })
+    expect(screen.getByRole('button', { name: 'Personal' })).toHaveProperty('disabled', true)
+    cleanup()
+    renderSeat({ current: 'cordis', options: [], error: 'offline' })
+    expect(screen.getByRole('button', { name: 'cordis' })).toHaveProperty('disabled', true)
   })
 
   it('closes on an outside dismissal', () => {
@@ -699,9 +733,32 @@ describe('the session-header label', () => {
 
   it.each([
     ['standard', en.presetStandardName], ['cordis', en.presetStandardName], ['minimal', en.presetMinimalName],
-  ])('localizes the hidden historical %s preset', (agentPreset, expected) => {
-    renderLabel({ blank: false, projectionValues: { agentPreset } }, { options: [{ id: 'chat' }, { id: 'ptc' }] })
+  ] as const)('localizes the hidden historical %s preset without a second read', (agentPreset, expected) => {
+    const readLabel = vi.fn(async () => null)
+    renderLabel({ blank: false, projectionValues: { agentPreset } }, {
+      options: [{ id: 'chat' }, { id: 'ptc' }],
+      unavailable: { standard: { id: 'standard' }, cordis: { id: 'standard' }, minimal: { id: 'minimal' } },
+    }, readLabel)
     expect(screen.getByText(expected)).toBeTruthy()
+    expect(readLabel).not.toHaveBeenCalled()
+  })
+
+  it('uses a named hidden preset from a roster without any selectable modes', () => {
+    const readLabel = vi.fn(async () => null)
+    renderLabel({ blank: false, projectionValues: { agentPreset: 'cordis' } }, {
+      status: 'unavailable', options: [], unavailable: { cordis: { id: 'team', name: 'Our workflow', description: 'Team tools' } },
+    }, readLabel)
+    expect(screen.getByTitle('Team tools').textContent).toBe('Our workflow')
+    expect(readLabel).not.toHaveBeenCalled()
+  })
+
+  it('retains the recorded id if neither the roster nor the label provides metadata', async () => {
+    const readLabel = vi.fn(async () => null)
+    renderLabel({ blank: false, projectionValues: { agentPreset: 'cordis' } }, {
+      status: 'error', options: [], error: 'offline',
+    }, readLabel)
+    await waitFor(() => { expect(readLabel).toHaveBeenCalledOnce() })
+    expect(screen.getByText('cordis')).toBeTruthy()
   })
 
   it('reads the session-scoped preset label when the roster cannot be read', async () => {

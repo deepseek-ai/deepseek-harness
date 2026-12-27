@@ -387,8 +387,9 @@ describe('web e2e: agent-preset selection', () => {
     await expect.poll(() => livePreset(scaffold), { timeout: 15_000 }).toBe('chat')
     await page.getByRole('button', { name: 'Chat mode', exact: true }).click()
     await page.getByRole('menu').waitFor()
-    expect(await page.getByRole('menuitem', { name: /^Legacy mode|^Minimal mode/ }).count()).toBe(0)
-    expect(await page.getByRole('menuitem', { name: /^Code mode|^Chat mode/ }).count()).toBe(2)
+    expect(await page.getByRole('menuitem').count()).toBe(2)
+    expect(await page.getByRole('menuitem', { name: /^Code mode/ }).count()).toBe(1)
+    expect(await page.getByRole('menuitem', { name: /^Chat mode/ }).count()).toBe(1)
     await page.keyboard.press('Escape')
     await expect.poll(async () => (await scaffold.ctx.agentPresets.remoteExportList()).presets.find(preset => preset.isDefault)?.id).toBe('chat')
 

@@ -28,7 +28,7 @@ const BUILT_IN_PRESET_KEYS: Readonly<Partial<Record<string, PresetLocaleKeys>>> 
  * @returns true for a shipped preset id without a published name.
  */
 export function isBuiltInPreset(preset: PresetDisplaySource): boolean {
-  return preset.name === undefined && BUILT_IN_PRESET_KEYS[preset.id] !== undefined
+  return preset.name === undefined && Object.hasOwn(BUILT_IN_PRESET_KEYS, preset.id)
 }
 
 /**

@@ -22,6 +22,12 @@ describe('preset display copy', () => {
       .toEqual({ name: ja[nameKey], description: ja[descriptionKey] })
   })
 
+  it('includes a complete expected result in every Japanese Code example', () => {
+    const examples = ja.guidePtcUsage.split(/^### /m).slice(1)
+    expect(examples).toHaveLength(3)
+    for (const example of examples) expect(example.trim()).toMatch(/期待される出力: .+。$/)
+  })
+
   it('keeps declared metadata untranslated for named and unknown presets', () => {
     const fileCopy = { name: '我的标准', description: '团队自己的 preset。' }
 

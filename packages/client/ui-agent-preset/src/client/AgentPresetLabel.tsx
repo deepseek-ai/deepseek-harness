@@ -12,7 +12,7 @@ import { IconAgentPresetOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PresetDisplaySource } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { currentPreset, type AgentPresetSettingsState } from './settings-store.ts'
+import { presetMetadata, type AgentPresetSettingsState } from './settings-store.ts'
 import { presetDisplayText } from './locales.ts'
 import css from './AgentPresetLabel.module.css'
 
@@ -49,6 +49,7 @@ export function AgentPresetLabel({
     return values.sessionListMetadata?.blank === false && values.agentPresetSelectable === true ? undefined : values.agentPreset
   })
   const roster = useAgentPresets(state => state)
+  const metadata = preset === undefined ? undefined : presetMetadata(roster, preset)
   const [sessionLabel, setSessionLabel] = useState<{
     sessionId: SessionId
     preset: string
@@ -62,8 +63,7 @@ export function AgentPresetLabel({
 
   useEffect(() => {
     if (preset === undefined || roster.status === 'idle' || roster.status === 'loading') return
-    // Hidden presets can still have a custom name and description on the Host.
-    if (roster.status === 'ready' && roster.options.some(option => option.id === preset)) return
+    if (roster.status !== 'error' && metadata !== undefined) return
     let active = true
     void readLabel(sessionId).then((source) => {
       if (active && source !== null) setSessionLabel({ sessionId, preset, roster, source })
@@ -71,13 +71,13 @@ export function AgentPresetLabel({
       // Leave the roster or localized historical name in place.
     })
     return () => { active = false }
-  }, [preset, readLabel, roster, sessionId])
+  }, [metadata, preset, readLabel, roster, sessionId])
 
   if (preset === undefined) return null
 
   const sameRead = sessionLabel?.sessionId === sessionId && sessionLabel.preset === preset && sessionLabel.roster === roster
-  const source = sameRead ? sessionLabel.source : currentPreset(roster.options, preset)
-  const text = presetDisplayText(source, t)
+  const source = sameRead ? sessionLabel.source : metadata
+  const text = presetDisplayText(source ?? { id: preset }, t)
   return (
     // The label is no control, so a tap pins the bubble: touch has no hover to read it by.
     <Tooltip label={`${text.name}\n${text.description ?? t('headerHint')}`} side="bottom" delayMs={500} maxWidth={300} portal openOnClick>

@@ -534,6 +534,8 @@ it('offers Chat and Code while retaining the old compositions for recovery', asy
   const registry = ctx.agentPresets
   expect(await registry.remoteExportList()).toMatchObject({
     legacyEnabled: false,
+    legacyIds: ['standard', 'cordis'],
+    unavailable: { standard: { id: 'standard' }, cordis: { id: 'standard' }, minimal: { id: 'minimal' } },
     presets: [{ id: 'chat', isDefault: false }, { id: 'ptc', isDefault: true }, { id: 'private', isDefault: false }],
   })
   const agent = await agentOn(ctx, 'empty')
@@ -596,4 +598,25 @@ it('resolves Creator from either recorded location without replacing a custom de
   await declare(ctx, { ...contribution('cordis'), name: 'Custom' })
   expect(registry.presetForSession(session)).toBe('cordis')
   expect(await registry.resolve('cordis')).toEqual({ id: 'cordis' })
+})
+
+it('keeps the metadata of a hidden Creator override separate from custom Legacy choices', async () => {
+  const ctx = await setup()
+  const registry = ctx.agentPresets
+  await declare(ctx, contribution('standard'))
+  await declare(ctx, { ...contribution('cordis'), name: 'Private mode', availability: 'hidden' })
+  await declare(ctx, { ...contribution('classic'), name: 'Classic', availability: 'legacy' })
+  const roster = await registry.remoteExportList()
+  expect(roster.legacyIds).toEqual(['classic'])
+  expect(roster.unavailable).toEqual({ classic: { id: 'classic', name: 'Classic' }, cordis: { id: 'cordis', name: 'Private mode' } })
+  expect(roster.presets).toEqual([{ id: 'standard', isDefault: true }])
+})
+
+it('recovers a retired default in a Code-only deployment but cannot restore Legacy sessions there', async () => {
+  const ctx = await harness({ live: true })
+  contexts.push(ctx)
+  await declare(ctx, contribution('ptc'))
+  await liveRegistries.get(ctx)!.update({ default: 'cordis' })
+  expect(ctx.agentPresets.defaultId).toBe('ptc')
+  await expect(ctx.agentPresets.resolve('cordis')).rejects.toMatchObject({ code: 'agent-preset/not-found' })
 })

@@ -47,7 +47,7 @@ kind: "package-reference"
 
 Web 内置定义来自 `dsh-web-app` bundle，[`sdk-preset` profile](../../bundle/sdk-preset/README.zh.md) 挂载它们的生成拷贝。定义使用普通插件行；注册表不扫描目录，也不接受 preset 路径。profile patch 仍可能带有已废弃的 `modeSelectionEnabled` 字段；注册表未声明该字段，既不读取也不重写它。
 
-Web 和桌面端默认提供聊天模式和代码模式。`list` Remote 省略隐藏的预设，只有在启用后才列出传统模式。两个设置字段均实时生效。用户保存的模式被隐藏、停用或移除后，新会话使用部署默认值。若部署默认值也不可选，注册表会使用可选的代码模式（`ptc`）。如果没有可选的代码模式，则报告缺少默认值。恢复会话或执行自动化任务时仍可通过明确的 ID 挂载隐藏的预设。`select` Remote 拒绝当前不可选的预设。
+Web 和桌面端默认提供聊天模式和代码模式。`list` Remote 将可选的内置模式排在自定义模式之前。组内先按 `order` 排序，再按 ID 排序。普通选项省略 `availability`。`legacyEnabled` 开关控制所有声明为 `availability: legacy` 的预设。选择器始终省略 `availability: hidden` 的预设。名单还提供 `legacyIds`、不可选模式的显示信息，以及创造模式是否解析为传统模式。两个设置字段均实时生效。用户保存的模式被隐藏、停用或移除后，新会话使用部署默认值。若部署默认值也不可选，注册表会使用可选的代码模式（`ptc`）。如果没有可选的代码模式，则报告缺少默认值。恢复会话或执行自动化任务时仍可通过明确的 ID 挂载隐藏的预设。ID 不在选择器中时，`select` Remote 返回 `agent-preset/not-found`，包括已隐藏和已移除的模式。
 
 记录为 `cordis` 的会话与定时任务使用 `standard`（传统模式），除非用户配置声明了自己的 `cordis`。日志和投影保留原始 ID。`presetForSession` 与 `resolve` 返回生效的 ID。其他 ID 缺少对应定义时仍会报错。
 
@@ -63,9 +63,9 @@ Web 和桌面端默认提供聊天模式和代码模式。`list` Remote 省略�
 
 preset 的服务提供方及其消费方必须共享同一个 `cordis:group` 隔离 realm。条目局部隔离不会沿 Agent 注册 scope 传播：组外的普通 Context 查找（包括 `agent.ctx`）仍选择 Host realm。`agentPresets.serviceFor()` 显式检查保留的组合，不改变普通服务查找。
 
-激活审计检查导入失败、缺失服务和向全局泄漏的服务。导入失败、激活失败和泄漏会拒绝挂载。等待 Host 服务的行保持挂载，每次读取和绑定都在 Host Loader 树结算后重新审计，因此启动顺序不决定结果。失败只禁用该定义的新绑定。`presetForSession(session)` 同步解析最新记录的预设 ID，未记录时返回 null。会话日志保存 preset ID 和之后的切换记录；重启恢复使用该 ID 的当前定义，缺失时拒绝恢复。若会话已记录所请求的 preset 且正运行其当前版本，`select` 不做任何改动，也不追加切换记录或触发 `tools/change`。
+激活审计检查导入失败、缺失服务和向全局泄漏的服务。导入失败、激活失败和泄漏会拒绝挂载。等待 Host 服务的行保持挂载，每次读取和绑定都在 Host Loader 树结算后重新审计，因此启动顺序不决定结果。失败只禁用该定义的新绑定。`presetForSession(session)` 同步解析最新记录的预设 ID，未记录时返回 null。会话日志保存 preset ID 和之后的切换记录；重启恢复使用生效 ID 的当前定义，缺失时拒绝恢复。若会话已记录所请求的 preset 且正运行其当前版本，`select` 不做任何改动，也不追加切换记录或触发 `tools/change`。
 
-会话在没有轮次运行、且没有轮次在已记录的 preset 之下开始过时可以换 preset：`select` 重新装配 Agent 并追加 `agent-preset/selected`，否则以 `agent-preset/locked` 拒绝。日志里没有 preset 记录的会话（例如由导入器或不带 preset 名单的 profile 写入的）不论已有多少轮次都可以选择。它的 Agent 在某个 preset 之下进入 `running` 时，注册表在该轮的 `turn/start` 之前追加选择记录，因此它在 preset 名单之下运行的第一轮就固定了 preset。`agentPresetSelectable` 投影把这一状态带给客户端；日志没有记录时，`composed` Remote 读取运行中的 Agent 当前装配的 preset。`label` Remote 读取会话记录的 preset 的显示元数据，未记录或定义不可用时返回 null。
+会话在没有轮次运行、且没有轮次在已记录的 preset 之下开始过时可以换 preset：`select` 重新装配 Agent 并追加 `agent-preset/selected`，否则以 `agent-preset/locked` 拒绝。日志里没有 preset 记录的会话（例如由导入器或不带 preset 名单的 profile 写入的）不论已有多少轮次都可以选择。它的 Agent 在某个 preset 之下进入 `running` 时，注册表在该轮的 `turn/start` 之前追加选择记录，因此它在 preset 名单之下运行的第一轮就固定了 preset。`agentPresetSelectable` 投影把这一状态带给客户端；日志没有记录时，`composed` Remote 读取运行中的 Agent 当前装配的 preset。`label` Remote 读取会话生效预设的显示元数据，未记录或定义不可用时返回 null。
 
 `inspectCompositions()` 读取本注册表仍保留的全部代际；传入 Agent 上下文时只选择它绑定的精确代际，在此没有绑定时返回空列表。每个 `AgentPresetInspection` 包含 preset ID、纯数据形式的活动模块引用及解析基址，以及泄漏的服务名。检查器查询运行中的服务，而不是模块级挂载表；结果不包含 Loader 树或 fiber。这些记录定义在 [composition-inventory.ts](src/composition-inventory.ts) 中。
 

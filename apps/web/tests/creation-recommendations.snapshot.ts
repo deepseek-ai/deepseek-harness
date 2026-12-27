@@ -48,6 +48,12 @@ it.skipIf(webSnapshotMode() === 'record')('declines installation when Creator fi
   const runId = name.slice('@dsh-local/view-'.length)
   const taskDirectory = ctx.workingDirectory.get(creator)
   expect(creator.header.agentPreset).toBe('ptc')
+  const creatorSkills = creator.snapshotEvents().flatMap(event =>
+    event.type === 'user/message' && event.data.source.kind === 'skill-catalog'
+      ? event.data.source.entries.map(entry => entry.name) : [])
+  expect(creatorSkills).toContain('dsh-doc')
+  expect(creatorSkills).toContain('official-plugins')
+  expect(creatorSkills).toContain('personalized-pages')
   expect(taskDirectory).toBe(join(workspaceCwd, '.dsh-created-plugins', runId))
   expect(creator.snapshotEvents().find(event => event.type === 'turn/end')).toMatchObject({ data: { reason: { kind: 'completed' } } })
   await assertFinalWorkspaceSnapshot(directory, taskDirectory)

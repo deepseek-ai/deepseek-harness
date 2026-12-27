@@ -67,9 +67,12 @@ it('keeps Code, Chat and custom modes available with Coding Tools off and persis
     await scaffold.ctx.settings.update('ui-settings', { enabled })
     await page.getByRole('button', { name: 'Code mode', exact: true }).click()
     await expect.poll(() => menu.getByRole('menuitem').count()).toBe(3)
-    expect(await menu.getByRole('menuitem', { name: /^Chat mode|^Code mode|^Custom mode/ }).count()).toBe(3)
+    for (const name of [/^Chat mode/, /^Code mode/, /^Custom mode/]) {
+      expect(await menu.getByRole('menuitem', { name }).count()).toBe(1)
+    }
     await page.keyboard.press('Escape')
     expect(current()).toBe('ptc')
+    await expect.poll(livePresets).toEqual(['ptc'])
   }
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])

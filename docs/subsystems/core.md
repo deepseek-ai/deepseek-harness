@@ -647,8 +647,8 @@ inspectCompositions(ctx?: Context): AgentPresetInspection[]
  */
 async list(): Promise<AgentPreset[]>
 
-/** Read the selection roster.
- * @returns Current presets, each marked when it is the default.
+/** Read the selection roster, with built-ins first and each group in configured order.
+ * @returns Picker choices, metadata for hidden selections and the installed Legacy switch policy.
  */
 @Remote('list') async remoteExportList(): Promise<AgentPresetRoster>
 
@@ -691,9 +691,9 @@ composedPreset(ctx: Context): string | undefined
  */
 @Remote('composed') remoteComposedPreset(agent: Agent): Promise<string | null>
 
-/** Read the display metadata for the preset a Session records.
+/** Read the display metadata for the Session's effective preset.
  * @param agent Target Agent.
- * @returns The recorded preset's display source, or null when none is recorded or its definition is unavailable.
+ * @returns The resolved display source, or null without a recorded selection or a matching definition.
  */
 @Remote('label') remoteLabel(agent: Agent): PresetDisplaySource | null
 
@@ -720,6 +720,7 @@ async recompose(ctx: Context, id: string): Promise<AgentPreset>
  * @param agentPreset Requested identity.
  * @returns Committed preset identity.
  * @throws RemoteError `agent-preset/locked` once the Session's preset is fixed.
+ * @throws RemoteError `agent-preset/not-found` for a hidden, disabled, retired or undeclared choice.
  */
 @Remote('select') select(agent: Agent, agentPreset: string): Promise<string>
 

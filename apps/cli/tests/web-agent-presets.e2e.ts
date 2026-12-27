@@ -259,9 +259,17 @@ beforeAll(async () => {
   ctx = await bootWeb(await mkdtemp(join(tmpdir(), 'dsh-web-presets-')))
 }, 120_000)
 
+/** Capture only user overrides so cleanup preserves inherited defaults. */
+function presetOverrides(owner: Context): object {
+  const user = owner.settings.describe().find(row => row.ns === SETTINGS_NAMESPACE)?.user
+  if (typeof user !== 'object' || user === null) throw new Error('Missing agent preset settings')
+  return user
+}
+
 async function enableLegacyMode(owner: Context): Promise<void> {
+  const previous = presetOverrides(owner)
   await owner.settings.update(SETTINGS_NAMESPACE, { legacyEnabled: true })
-  onTestFinished(async () => { await owner.settings.replace(SETTINGS_NAMESPACE, {}) })
+  onTestFinished(() => owner.settings.replace(SETTINGS_NAMESPACE, previous))
 }
 
 describe('the shipped Web composition', () => {
@@ -1411,6 +1419,7 @@ describe('the default preset as a user setting', () => {
   it('composes an unnamed session from the stored default, not the composed one', async () => {
     expect(ctx.agentPresets.defaultId).toBe('ptc')
 
+    const previous = presetOverrides(ctx)
     await ctx.settings.update(SETTINGS_NAMESPACE, { selectedDefault: 'chat' })
     try {
       expect(ctx.agentPresets.defaultId).toBe('chat')
@@ -1426,10 +1435,7 @@ describe('the default preset as a user setting', () => {
         await handle.dispose()
       }
     } finally {
-      // The context is shared with the rest of the file. `replace({})` drops
-      // the user section wholesale so the field re-inherits the composition
-      // base; `update` merges, and would leave the override standing.
-      await ctx.settings.replace(SETTINGS_NAMESPACE, {})
+      await ctx.settings.replace(SETTINGS_NAMESPACE, previous)
     }
 
     expect(ctx.agentPresets.defaultId).toBe('ptc')

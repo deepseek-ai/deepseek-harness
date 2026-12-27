@@ -166,11 +166,44 @@ describe('Legacy availability', () => {
     expect(state()).toMatchObject({ status: 'ready', rows: [], legacyEnabled: false })
     expect(sync).not.toHaveBeenCalled()
     form.set({ ...form.getSnapshot(), revision: 8, value: { legacyEnabled: false, selectedDefault: 'standard' } })
+    await controller.load()
     await controller.setLegacy(true)
     expect(remote.settings.update.mock.calls).toEqual([
       ['agent-preset-registry', { legacyEnabled: false }, 7],
       ['agent-preset-registry', { legacyEnabled: true }, 8],
     ])
+  })
+
+  it('never writes a previous roster default against a newer settings revision', async () => {
+    const { controller, remote, form } = fixture()
+    const next = { ok: true as const, value: { legacyEnabled: false, presets: [{ id: 'chat', isDefault: true }] } }
+    remote.agentPresets.list.mockResolvedValueOnce(disabled).mockResolvedValue(next)
+    await controller.load()
+    form.set({ ...form.getSnapshot(), revision: 8, value: { legacyEnabled: false, selectedDefault: 'chat' } })
+    await controller.setLegacy(true)
+    expect(remote.settings.update).not.toHaveBeenCalled()
+    await controller.load()
+    await controller.setLegacy(true)
+    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', {
+      legacyEnabled: true, selectedDefault: 'chat',
+    }, 8)
+  })
+
+  it.each([false, true])('repeats an invalidated roster read before publishing (first failed: %s)', async (failed) => {
+    const { controller, remote, form, state } = fixture()
+    const old = Promise.withResolvers<Awaited<ReturnType<typeof remote.agentPresets.list>>>()
+    remote.agentPresets.list.mockImplementationOnce(() => old.promise).mockResolvedValueOnce(disabled)
+    const first = controller.load()
+    await Promise.resolve()
+    form.set({ ...form.getSnapshot(), revision: 8, value: { legacyEnabled: false } })
+    const refreshed = controller.load(true)
+    await controller.setLegacy(true)
+    expect(remote.settings.update).not.toHaveBeenCalled()
+    if (failed) old.reject(new Error('superseded'))
+    else old.resolve(enabled)
+    await Promise.all([first, refreshed])
+    expect(state()).toMatchObject({ status: 'ready', legacyEnabled: false, settingsRevision: 8, error: null })
+    expect(remote.agentPresets.list).toHaveBeenCalledTimes(2)
   })
 
   it('reports refusal without switching the blank Session', async () => {

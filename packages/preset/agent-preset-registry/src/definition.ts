@@ -1,6 +1,9 @@
 /** Declarative preset configuration and YAML validation. */
 import type { EntryOptions, JsExpr } from '@deepseek-ai/cordis-plugin-loader'
 
+/** Picker restrictions accepted on preset declarations. Omit the field for ordinary choices. */
+export const PRESET_AVAILABILITIES = ['legacy', 'hidden'] as const
+
 /** Identity, display fields and child Cordis plugins of one preset. */
 export interface PresetDefinition {
   readonly id: string
@@ -8,7 +11,7 @@ export interface PresetDefinition {
   readonly description?: string
   readonly order?: number
   /** Hidden presets can still run by id. Legacy presets join the picker when enabled in Settings. */
-  readonly availability?: 'legacy' | 'hidden'
+  readonly availability?: typeof PRESET_AVAILABILITIES[number]
   readonly plugins: readonly (Omit<EntryOptions, 'id' | 'disabled'> & { id?: string; disabled?: EntryOptions['disabled'] | JsExpr })[]
 }
 

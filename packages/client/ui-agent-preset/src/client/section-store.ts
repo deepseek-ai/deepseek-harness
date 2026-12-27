@@ -22,6 +22,10 @@ export interface AgentPresetSectionState {
   rows: readonly AgentPresetRow[]
   /** Undefined when the deployment has no optional Legacy mode. */
   legacyEnabled?: boolean | undefined
+  /** Stored selections controlled by the deployment's switch. */
+  legacyIds?: readonly string[] | undefined
+  /** Revision seen before reading the offered modes and their effective default. */
+  settingsRevision?: number | undefined
   /** The open viewer, or null. */
   view: PresetView | null
 }
@@ -33,23 +37,44 @@ export class AgentPresetSectionController {
   /** Observable roster, selection and viewer state. */
   readonly store: SnapshotStore<AgentPresetSectionState> = createSnapshotStore(INITIAL)
   private loading: Promise<void> | undefined
+  private generation = 0
   private viewRequest = 0
   constructor(private readonly ctx: Context) {}
 
   private set(patch: Partial<AgentPresetSectionState>): void { this.store.set({ ...this.store.getSnapshot(), ...patch }) }
 
-  /** Refresh the roster; concurrent calls share one read.
-   * @returns Once the roster read settles.
+  /** Refresh the roster. Concurrent reads share one request unless new settings invalidate it.
+   * @param invalidate Require a read that starts after this settings change.
+   * @returns Once the newest roster read settles.
    */
-  load(): Promise<void> {
-    return this.loading ??= this.readRoster().finally(() => { this.loading = undefined })
+  load(invalidate = false): Promise<void> {
+    if (this.loading !== undefined) {
+      if (invalidate) this.generation++
+      return this.loading
+    }
+    this.loading = Promise.resolve().then(() => this.readRoster())
+    this.set({ status: 'loading' })
+    return this.loading
   }
+
   private async readRoster(): Promise<void> {
     try {
-      const result = await this.ctx.remote.agentPresets.list()
-      if (!result.ok) throw new Error(result.error.message)
-      this.set({ status: 'ready', error: null, rows: result.value.presets, legacyEnabled: result.value.legacyEnabled })
-    } catch (error) { this.set({ status: 'error', error: message(error) }) }
+      let generation: number
+      do {
+        generation = this.generation
+        const settingsRevision = this.ctx.configForms.get(AGENT_PRESET_SETTINGS_NS).getSnapshot().revision
+        let next: Partial<AgentPresetSectionState>
+        try {
+          const result = await this.ctx.remote.agentPresets.list()
+          if (!result.ok) throw new Error(result.error.message)
+          const { presets, legacyEnabled, legacyIds } = result.value
+          next = { status: 'ready', error: null, rows: presets, legacyEnabled, legacyIds, settingsRevision }
+        } catch (error) {
+          next = { status: 'error', error: message(error) }
+        }
+        if (generation === this.generation) this.set(next)
+      } while (generation !== this.generation)
+    } finally { this.loading = undefined }
   }
 
   /** Open one preset's declared composition in the viewer.
@@ -87,7 +112,8 @@ export class AgentPresetSectionController {
   async setLegacy(enabled: boolean, sync?: (id: string) => Promise<string | undefined>): Promise<void> {
     const state = this.store.getSnapshot()
     const settings = this.ctx.configForms.get(AGENT_PRESET_SETTINGS_NS).getSnapshot()
-    if (state.legacyEnabled === undefined || state.legacyEnabled === enabled || settings.status !== 'ready'
+    if (state.status !== 'ready' || state.settingsRevision !== settings.revision
+      || state.legacyEnabled === undefined || state.legacyEnabled === enabled || settings.status !== 'ready'
       || !settings.writable || settings.revision === undefined) return
     const current = state.rows.find(row => row.isDefault)?.id
     const patch: { legacyEnabled: boolean; selectedDefault?: string } = { legacyEnabled: enabled }
@@ -104,7 +130,7 @@ export class AgentPresetSectionController {
     this.set({ saving: true, error: null })
     try {
       const error = await write()
-      await this.load()
+      await this.load(true)
       if (error !== undefined) throw new Error(error)
       const refreshed = this.store.getSnapshot()
       if (refreshed.status !== 'ready') return

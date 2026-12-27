@@ -67,7 +67,7 @@ Host 入口是注入 `actionCards` 的普通函数插件；它不提供自己的
 
 卡片代码块承载提案，卡片定义点击后执行的语义；各种类提供自己的字段和 Skill 入口。`personalized-pages` 负责适用条件、查重、最小范围、选位和内容准备。它允许补齐实现已确认行为所需的细节，例如输入校验和空状态；新增独立操作、数据源、自动任务或访问范围，需要用户请求或已确认上下文的依据。
 
-Host 预留包名，启动 `ptc` subagent，传入已接受的方案和最终位置。每次尝试都在父会话原工作区下新建的 `.dsh-created-plugins/<id>/` 目录中运行，保留委派时的文件权限。创建任务在原根 Agent 仍在线时运行，其 Creator 及通过在线中间 Agent 相连的 subagent 后代只能通过 `plugin_manager` 列出插件、Bundle 和版本豁免。
+Host 预留包名，启动 `ptc` subagent，传入已接受的方案和最终位置。该 subagent 使用与普通代码模式相同的 skill 目录，启用推荐后也能看到 `official-plugins` 和 `personalized-pages`。每次尝试都在父会话原工作区下新建的 `.dsh-created-plugins/<id>/` 目录中运行，保留委派时的文件权限。创建任务在原根 Agent 仍在线时运行，其 Creator 及通过在线中间 Agent 相连的 subagent 后代只能通过 `plugin_manager` 列出插件、Bundle 和版本豁免。
 
 任务提示要求 Creator 独立完成开发、测试和 UI/UX 审阅，不委派任务，也不向主 Agent 发消息。标准工具 `send_message` 仍然可用。Creator 在本次任务目录内、`bundle/` 之外开发、构建并检查插件。最后一步才把可独立安装的完整插件包目录改名为 `bundle/`。无法完成任务时，Creator 不得创建 `bundle/`。Host 忽略最终回复和其他工作文件。只有任务正常完成、未取消且存在真实的 `bundle/` 目录时，Host 才接受交付。包根目录是符号链接时，校验会失败。
 

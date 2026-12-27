@@ -1,6 +1,6 @@
 /** Preset selection settings: the roster, its default, mode help, a read-only view of each composition, and the custom mode entry. */
 import type { ReactNode } from 'react'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   Button, IconBrowseOutlineRegular, IconPlusOutlineRegular, Modal, Switch, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -86,7 +86,9 @@ export function AgentPresetSection({
   close: closeSettings, usePresetSettings, setLegacy, t,
 }: AgentPresetSectionProps) {
   const state = useAgentPresetSection(value => value)
-  const writable = usePresetSettings(settings => settings.status === 'ready' && settings.writable && settings.revision !== undefined)
+  const writable = usePresetSettings(settings => settings.status === 'ready' && settings.writable
+    && settings.revision !== undefined && settings.revision === state.settingsRevision)
+  const legacyHint = useId()
   const toggleLegacy = useCallback((enabled: boolean) => { void setLegacy(enabled) }, [setLegacy])
   const [guide, setGuide] = useState<{
     content: NonNullable<ReturnType<typeof presetGuide>>
@@ -132,13 +134,16 @@ export function AgentPresetSection({
     <div className={css.sectionHeader}>
       <h2 className={css.title}>{t('nav')}</h2>
       <p className={css.intro}>{t('sectionIntro')}</p>
+      {state.error === null ? null : <p className={css.error} role="alert">{state.error}</p>}
     </div>
     {state.legacyEnabled !== undefined && <div className={css.legacyRow}>
-      <span>{t('legacyEnabled')}</span>
-      <Switch checked={state.legacyEnabled} label={t('legacyEnabled')} onChange={toggleLegacy}
+      <div>
+        <div>{t('legacyEnabled')}</div>
+        <div id={legacyHint} className={css.legacyHint}>{t('legacyHint')}</div>
+      </div>
+      <Switch checked={state.legacyEnabled} label={t('legacyEnabled')} describedBy={legacyHint} onChange={toggleLegacy}
         disabled={!writable || state.saving || state.status !== 'ready'} />
     </div>}
-    {state.error === null ? null : <p className={css.error} role="alert">{state.error}</p>}
     {([true, false] as const).map((builtIn) => {
       const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn)
       const entry = builtIn ? null : creatorButton

@@ -48,6 +48,10 @@ export interface AgentPresetRoster {
   readonly presets: readonly AgentPresetRow[]
   /** Current switch value, omitted when no legacy declaration is installed. */
   readonly legacyEnabled?: boolean
+  /** Recorded ids governed by the switch, including historical selections. */
+  readonly legacyIds?: readonly string[]
+  /** Effective display metadata keyed by recorded ids absent from the picker. */
+  readonly unavailable?: Readonly<Record<string, PresetDisplaySource>>
 }
 
 /** One preset's declared composition, rendered for reading. */
@@ -66,7 +70,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** The request omitted a preset and the deployment has no default. */
     'agent-preset/no-default': { readonly available: readonly string[] }
-    /** No declaration supplies the requested identity. */
+    /** The requested id is absent from the operation's available ids. The picker excludes hidden presets. */
     'agent-preset/not-found': { readonly agentPreset: string; readonly available: readonly string[] }
     /** The id is unusable, already taken, or its composition cannot be installed. */
     'agent-preset/invalid': { readonly agentPreset: string; readonly reason: string }

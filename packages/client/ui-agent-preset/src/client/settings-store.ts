@@ -45,13 +45,32 @@ export interface AgentPresetOption {
   description?: string
 }
 
-/** A hidden selection retains its localized name. A named declaration takes priority over the historical id.
- * @param options Healthy choices reported by the Host.
+/** Choice metadata for the menus and the labels of existing Sessions. */
+export interface PresetDisplayRoster {
+  /** The only presets offered in the picker. */
+  options: readonly AgentPresetOption[]
+  /** Label metadata for presets the Host does not offer to new Sessions. */
+  unavailable?: AgentPresetRoster['unavailable']
+}
+
+/** Look up the Host's display metadata for an offered or recorded selection.
+ * @param roster Available and historical display metadata from the Host.
  * @param id Recorded preset id.
- * @returns The declared metadata, or its built-in identity when omitted from the picker.
+ * @returns The declared metadata, or undefined when the roster does not know the id.
  */
-export function currentPreset(options: readonly AgentPresetOption[], id: string): AgentPresetOption {
-  return options.find(option => option.id === id) ?? { id: id === 'cordis' ? 'standard' : id }
+export function presetMetadata(roster: PresetDisplayRoster, id: string): AgentPresetOption | undefined {
+  const { options, unavailable } = roster
+  return options.find(option => option.id === id)
+    ?? (unavailable !== undefined && Object.hasOwn(unavailable, id) ? unavailable[id] : undefined)
+}
+
+/** Name the current selection without adding it to the menu.
+ * @param roster Host metadata for this picker.
+ * @param id Recorded or staged id.
+ * @returns Available metadata or the id itself.
+ */
+export function currentPreset(roster: PresetDisplayRoster, id: string): AgentPresetOption {
+  return presetMetadata(roster, id) ?? { id }
 }
 
 /** One roster entry exactly as the host reports it. */
@@ -127,10 +146,9 @@ export function presetOptions(
 }
 
 /** Agent-preset roster snapshot for the display surfaces. */
-export interface AgentPresetSettingsState {
+export interface AgentPresetSettingsState extends PresetDisplayRoster {
   status: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
   error: string | null
-  options: readonly AgentPresetOption[]
 }
 
 const INITIAL: AgentPresetSettingsState = {
@@ -164,13 +182,10 @@ export class AgentPresetSettingsController {
   async load(): Promise<void> {
     const roster = await beginRosterRead(this.ctx, this.store)
     if (roster === undefined) return
-    const { presets } = roster
-    if (presets.length === 0) {
-      this.set({ status: 'unavailable', options: [] })
-      return
-    }
+    const { presets, unavailable } = roster
     this.set({
-      status: 'ready',
+      status: presets.length === 0 ? 'unavailable' : 'ready',
+      unavailable,
       error: null,
       options: presetOptions(presets),
     })

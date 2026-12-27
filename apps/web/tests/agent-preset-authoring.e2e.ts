@@ -78,8 +78,6 @@ describe('web e2e: preset roster guidance', () => {
 
   it('starts a Code task from the section entry', async () => {
     onTestFailed(() => saveFailureShot(page, 'preset-roster-creator'))
-    // The entry stages the self-referential preset and lands a new task on it,
-    // so the flow needs a connected workspace to enter.
     await page.getByRole('dialog', { name: '设置' }).getByRole('button', { name: '关闭', exact: true }).last().click()
     await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
     await openSettings(page, 'zh')
@@ -87,23 +85,14 @@ describe('web e2e: preset roster guidance', () => {
     await settings.getByRole('button', { name: '会话模式' }).click()
     await settings.getByRole('button', { name: '让 Agent 创建会话模式', exact: true }).click()
     await settings.waitFor({ state: 'detached', timeout: 10_000 })
+    const draft = page.locator('[data-composer-input]').filter({ hasText: '帮我创建一个自定义会话模式。' })
+    await draft.waitFor()
+    const sessionId = await page.locator('[data-conversation-session]').filter({ has: draft }).getAttribute('data-conversation-session')
+    expect(sessionId).toBeTruthy()
     await expect.poll(async () => {
-      const response = await scaffold.hostFetch('/api/session/list', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          type: 'client-request', rpcId: 'creator-draft-stage', method: 'session/list',
-          payload: { args: { _request: {} } },
-        }),
-      })
-      const body = await response.json() as {
-        result: { value?: { items: { projections?: { values: { agentPreset?: string | null } } }[] } }
-      }
-      return body.result.value?.items
-        .map(item => item.projections?.values.agentPreset)
-        .filter(preset => typeof preset === 'string') ?? []
-    }, { timeout: 15_000 }).toContain('ptc')
-    await page.locator('[data-composer-input]').filter({ hasText: '帮我创建一个自定义会话模式。' }).waitFor()
+      const list = await scaffold.ctx.sessionController.list({}, new AbortController().signal)
+      return list.items.find(item => item.sessionId === sessionId)?.projections?.values.agentPreset
+    }, { timeout: 15_000 }).toBe('ptc')
   })
 
   it('runs without page errors or model calls', () => { expect(tripwire.pageErrors).toEqual([]) })
