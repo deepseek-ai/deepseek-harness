@@ -46,7 +46,9 @@ export function liveModel(env: NodeJS.ProcessEnv): LiveModel {
   const { DEEPSEEK_API_KEY: apiKey, DEEPSEEK_BASE_URL: baseURL } = env
   if (!apiKey) throw new Error('Set DEEPSEEK_API_KEY for live DeepSeek requests.')
   if (baseURL === undefined) return { apiKey }
-  if (!baseURL.trim()) throw new Error('Set DEEPSEEK_BASE_URL to a model endpoint or remove it.')
+  if (!URL.canParse(baseURL) || !['https:', 'http:'].includes(new URL(baseURL).protocol)) {
+    throw new Error('Set DEEPSEEK_BASE_URL to a model endpoint or remove it.')
+  }
   return { apiKey, baseURL }
 }
 
@@ -89,7 +91,7 @@ export async function turn(session: HarnessSession, prompt: string, signal: Abor
     const result = await Promise.race([session.run(prompt), promise])
     if (result.sessionId !== session.id) throw new Error(`SDK returned a different Session: ${result.sessionId}`)
     if (result.finishReason !== 'completed') {
-      throw new Error(`SDK ended with ${result.finishReason}: ${result.finalResponse.slice(0, 240)}`)
+      throw new Error(`SDK ended with ${result.finishReason}`)
     }
     return result.finalResponse
   } finally {

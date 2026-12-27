@@ -5,9 +5,17 @@ on:
     paths:
       - '.github/workflows/session-upgrades.yml'
       - 'apps/cli/tests/session-upgrades/**'
+      - 'apps/cli/src/**'
+      - 'packages/core/agent-loop/**'
       - 'packages/core/session/**'
+      - 'packages/core/session-*/**'
+      - 'packages/session/session-data-persisted/**'
       - 'packages/session/session-format*/**'
+      - 'packages/session/session-persistence/**'
       - 'packages/session/session-persistence-jsonl/**'
+      - 'packages/session/session-projection/**'
+      - 'packages/sdk/client/**'
+      - 'packages/sdk/server/**'
 
 permissions:
   contents: read
@@ -41,9 +49,18 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: '^24.22.3'
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Restore verified bubblewrap archive
+        if: vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.cache/dsh-ci/bubblewrap
+          key: bubblewrap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/prepare-ci-bubblewrap.sh') }}
       - run: bash scripts/prepare-ci-bubblewrap.sh
       - run: pnpm run build:artifacts
+        env:
+          DSH_BUILD_CLIENT_PROFILE: official
       - name: Resume the npm catalog twice with the built CLI
         id: replay
         env:
@@ -52,7 +69,7 @@ jobs:
         run: |
           output="$(mktemp -d "$RUNNER_TEMP/session-upgrades.XXXXXXXX")"
           echo "path=$output" >> "$GITHUB_OUTPUT"
-          if ! pnpm --silent run session:upgrades replay --html "$output/index.html" --json > "$output/results.json"; then
+          if ! pnpm --silent run session:upgrades replay --jobs 4 --html "$output/index.html" --json > "$output/results.json"; then
             node --input-type=module - "$output/results.json" <<'JS'
           import assert from 'node:assert/strict';
           import { readFileSync } from 'node:fs';

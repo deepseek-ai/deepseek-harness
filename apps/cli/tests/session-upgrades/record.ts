@@ -6,9 +6,9 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { BrowserModel } from './browser.ts'
-import { decoded, putFiles, readFiles, saveCase, type Files } from './catalog.ts'
-import { startModel, type Request } from './model.ts'
-import { caseId, createProjectCode, type Scenario } from './scenarios.ts'
+import { generation, putFiles, readFiles, saveCase, type Files } from './catalog.ts'
+import { startIfScripted, type Request } from './model.ts'
+import { caseId, createProjectCode, profileOf, projectFiles, validateScenario, type Scenario } from './scenarios.ts'
 import { disableSessionUpload, environment, type LiveModel, turn, workspace } from './workspace.ts'
 import { prepareWriter } from './writers.ts'
 import { prepareFixture } from './fixtures.ts'
@@ -16,7 +16,7 @@ import { prepareFixture } from './fixtures.ts'
 import { execute } from './process.ts'
 import { recordWeb } from './web.ts'
 import { recordAcp } from './acp.ts'
-import { delegatedProfile, WorkerModel, workerAnswer } from './providers.ts'
+import { delegatedProfile, hasWorkerStore, WorkerModel, workerAnswer } from './providers.ts'
 
 type Project = Awaited<ReturnType<typeof workspace>>
 
@@ -162,7 +162,7 @@ async function recordSdk(
     await using source = new DeepSeekHarness({ ...options, patches: [] })
     const original = source.session(scenario.peer)
     await turn(original, prompt, signal)
-    if (scenario.branch === 'rewind') await turn(original, 'Withdraw this mistaken report of a lunar reef.', signal)
+    if (scenario.retracted) await turn(original, scenario.retracted, signal)
   }
   let id: string | undefined
   if (scenario.branch) {
@@ -228,18 +228,18 @@ async function recordSdk(
 
 async function collect(paths: Project, scenario: Scenario): Promise<Files> {
   const parts = ['home/sessions']
-  if (scenario.delegate === 'acp' || scenario.delegate === 'dsh-sdk') parts.push('worker/sessions')
+  if (hasWorkerStore(scenario.delegate)) parts.push('worker/sessions')
   if (scenario.setup !== 'git') parts.push('project')
   if (existsSync(join(paths.home, 'attachments'))) parts.push('home/attachments')
   const files = await readFiles(paths.root, parts)
   if (scenario.setup === 'git') {
     // Git metadata contains installation paths. Retain the declared working files only.
-    for (const name of Object.keys({ ...scenario.files, ...scenario.expected })) {
+    for (const name of Object.keys(projectFiles(scenario))) {
       files.set('project/' + name, await readFile(join(paths.project, name)))
     }
   }
   for (const name of files.keys()) {
-    if (/^(?:home|worker)\/sessions\//.test(name) && !/\.jsonl(?:\.zstd)?$/.test(name)) files.delete(name)
+    if (/^(?:home|worker)\/sessions\//.test(name) && generation(name) === undefined) files.delete(name)
   }
   return files
 }
@@ -251,12 +251,9 @@ async function collect(paths: Project, scenario: Scenario): Promise<Files> {
  */
 export function overlays(scenario: Scenario): string[] {
   const { profile, preset, patch, live } = scenario
-  if ((profile || scenario.sdkFollowups) && (scenario.readOnly || scenario.toolMode)) {
-    throw new Error('readOnly and toolMode require the headless writer')
-  }
+  validateScenario(scenario)
   const result: string[] = []
   if (preset) {
-    assert(profile === 'web' || profile === 'sdk-preset', 'A preset needs the Web or SDK preset profile')
     const id = profile === 'web' ? 'agent-presets' : 'agent-preset-registry'
     result.push(JSON.stringify([{ id, config: { default: preset } }]))
   }
@@ -274,7 +271,7 @@ async function recordHeadless(
     }, AbortSignal.any([interrupt, stop]))
     assert(result.stdout.trim(), 'The writer returned no assistant text')
   } catch (error) {
-    if (!stop.aborted && interrupt.aborted && error instanceof Error && 'signal' in error && error.signal === 'SIGKILL') return
+    if (!stop.aborted && interrupt.aborted && error instanceof Error && error.cause === interrupt.reason) return
     throw error
   }
 }
@@ -305,16 +302,20 @@ export async function record(
     const duringTool = scenario.fault === 'in-tool' ? interrupt : undefined
     await using browser = scenario.name === 'browser-actions' ? new BrowserModel() : undefined
     const respond = responder(scenario, paths.project, code, interrupt)
-    await using local = live ? undefined : await startModel(async (request, index) => {
-      if (browser && index === 1) {
+    let browserStep = 0
+    await using local = await startIfScripted(!live, async (request) => {
+      if (!browser || !request.tools?.length) return respond(request)
+      if (browserStep === 1) {
         const tabs = lastResult(request)
         assert(tabs.includes('"tabs"'), tabs)
         await browser.connect(paths.root, signal)
       }
-      if (browser && index === scenario.calls.length) {
+      if (browserStep === scenario.calls.length) {
         const { tabs } = z.object({ tabs: z.array(z.object({ title: z.string() })) }).parse(JSON.parse(lastResult(request)))
         assert(tabs.some(tab => tab.title === 'Saved'), 'The browser did not save the survey')
+        browser.finish()
       }
+      browserStep++
       return respond(request)
     }, scenario.page, duringTool)
     const env = environment(paths, local ?? live!)
@@ -337,12 +338,13 @@ export async function record(
     if (scenario.name === 'terminal-screen') env.PS1 = 'survey> '
     if (scenario.toolMode) env.DSH_TOOLS_MODE = scenario.toolMode
     if (scenario.page && local) env.DEEPSEEK_SEARCH_BASE_URL = local.url
-    if (scenario.profile === 'acp') {
+    const profile = profileOf(scenario)
+    if (profile === 'acp') {
       await recordAcp([bin, '--profile', 'acp', ...patches.flatMap(path => ['--patch', path])], paths.project, env, prompt, signal)
-    } else if (scenario.profile === 'web') {
+    } else if (profile === 'web') {
       const args = [bin, '--profile', 'web', ...patches.flatMap(path => ['--patch', path])]
       await recordWeb(args, paths.project, env, prompt, signal, scenario.selectPreset)
-    } else if (scenario.profile || scenario.sdkFollowups) {
+    } else if (profile.startsWith('sdk')) {
       await recordSdk(bin, paths, env, scenario, patches, prompt, signal)
     } else {
       const args = [bin, '--profile', 'headless', ...patches.flatMap(path => ['--patch', path])]
@@ -359,10 +361,5 @@ export async function record(
   }
   signal.throwIfAborted()
   const files = await collect(paths, scenario)
-  if (live) {
-    for (const [file, raw] of files) {
-      assert(!file.includes(live.apiKey) && !decoded(file, raw).includes(live.apiKey), 'Recording contains a live credential')
-    }
-  }
-  await saveCase(directory, scenario, writer, files)
+  await saveCase(directory, scenario, writer, files, live)
 }

@@ -25,14 +25,15 @@ export type Reply = string | Call | Call[] | { status: number }
 export interface WebPage { url: string; title: string; snippet: string; content: string }
 
 function completion(model: string, reply: string | Call | Call[], id: string): string {
-  const delta = typeof reply === 'string'
-    ? { content: reply }
-    : { tool_calls: [reply].flat().map((call, index) => ({
+  function payload() {
+    if (typeof reply === 'string') return { content: reply }
+    return { tool_calls: [reply].flat().map((call, index) => ({
       index, id: index ? `${id}_${index}` : id, type: 'function',
       function: { name: call.name, arguments: JSON.stringify(call.input) },
     })) }
+  }
   const chunks = [
-    { delta: { role: 'assistant', ...delta }, finish_reason: null },
+    { delta: { role: 'assistant', ...payload() }, finish_reason: null },
     { delta: {}, finish_reason: typeof reply === 'string' ? 'stop' : 'tool_calls' },
   ]
   return chunks.map(chunk => 'data: ' + JSON.stringify({
@@ -63,14 +64,16 @@ function stream(path: string, model: string, reply: string | Call | Call[], id: 
 /**
  * Bind a private loopback listener before starting the CLI. Handler failures are
  * reported to the test even when the client retries or accepts the error body.
- * @param respond - one reply per accepted model request, indexed from zero.
+ * @param scripted - only bind a listener for scripted runs.
+ * @param respond - one reply per accepted model request.
  * @param page - optional Search and Fetch responses for the web scenario.
  * @param duringTool - stop the writer after dispatch but before a result is delivered when supplied.
  * @returns The endpoint, captured requests and a close operation that waits for teardown.
  */
-export async function startModel(
-  respond: (request: Request, index: number) => Reply | Promise<Reply>, page?: WebPage, duringTool?: AbortController,
+export async function startIfScripted(
+  scripted: boolean, respond: (request: Request) => Reply | Promise<Reply>, page?: WebPage, duringTool?: AbortController,
 ) {
+  if (!scripted) return
   const requests: Request[] = []
   const failures: unknown[] = []
   async function answer(incoming: IncomingMessage, response: ServerResponse) {
@@ -111,8 +114,8 @@ export async function startModel(
       ] }))
       return
     }
-    const index = requests.push(request) - 1
-    const reply = await respond(request, index)
+    requests.push(request)
+    const reply = await respond(request)
     if (typeof reply !== 'string' && 'status' in reply) {
       response.writeHead(reply.status, { 'content-type': 'application/json' })
       const error = reply.status === 400
@@ -125,10 +128,16 @@ export async function startModel(
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     response.end(body)
   }
+  const pending = new Set<Promise<void>>()
   const server = createServer((incoming, response) => {
-    void answer(incoming, response).catch((error: unknown) => {
+    const task = answer(incoming, response).catch((error: unknown) => {
       failures.push(error)
-      response.writeHead(400).end()
+      if (!response.destroyed && !response.headersSent) response.writeHead(400).end()
+    })
+    pending.add(task)
+    void task.then(() => { pending.delete(task) }, (error: unknown) => {
+      failures.push(error)
+      pending.delete(task)
     })
   })
   server.listen(0, '127.0.0.1')
@@ -143,6 +152,7 @@ export async function startModel(
       server.close()
       server.closeAllConnections()
       await closed
+      await Promise.allSettled(pending)
       if (failures.length) throw new AggregateError(failures, 'The scripted provider rejected a request')
     },
   }

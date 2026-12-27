@@ -35,7 +35,14 @@ h3 { font-size: 16px }
 code, .number, .id, .tools, .release { font-family: var(--mono) }
 button, select, input { font: inherit; color: inherit; background: var(--paper); border-radius: 7px; border: 1px solid var(--line); padding: 7px 11px }
 button, select, summary { cursor: pointer }
-button:hover { color: var(--brand); background: var(--tint) }
+@media (hover: hover) {
+  button:hover { color: var(--brand); background: var(--tint) }
+  .matrix button:hover { outline: 2px solid var(--brand) }
+  .matrix tr:hover .axis, .cases tr:hover td { background: var(--tint) }
+}
+@media (pointer: coarse) {
+  .filters input, .filters select { font-size: 16px; min-height: 44px }
+}
 :focus-visible { outline: 3px solid var(--brand); outline-offset: 1px }
 .status { padding: 7px 14px; background: var(--mint); color: var(--pass); border-radius: 30px; font-weight: 660; font-size: 14px }
 .status.bad { background: var(--rose); color: var(--fail) }
@@ -75,8 +82,6 @@ thead th + th { border-left: 1px solid var(--line) }
 .matrix .group th { text-align: left; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 650; height: 28px }
 .matrix .group span { position: sticky; left: 13px }
 .matrix button, .matrix td > i { display: grid; width: 100%; min-height: 24px; border: 0; padding: 0; border-radius: 4px; font: 600 12px/24px var(--mono); place-content: center }
-.matrix button:hover { outline: 2px solid var(--brand) }
-.matrix tr:hover .axis, .cases tr:hover td { background: var(--tint) }
 .matrix .yes, .legend .yes { color: var(--pass); background: var(--mint) }
 .matrix .no, .legend .no { color: var(--fail); background: var(--rose) }
 .matrix .control, .legend .control { color: var(--caution); background: var(--sand) }
@@ -85,6 +90,8 @@ thead th + th { border-left: 1px solid var(--line) }
 .matrix button.release { min-height: 22px; font-size: 11px; background: transparent }
 .cases td, .cases th { vertical-align: top; padding: 10px 14px }
 .cases button { text-align: left; background: transparent; border: 0; padding: 0; color: var(--brand); font-weight: 650 }
+.cases summary { color: var(--brand); white-space: nowrap }
+.cases details p { max-width: 22ch; overflow-wrap: anywhere; margin-top: 6px }
 .tools { font-size: 12px; line-height: 1.7; min-width: 220px; overflow-wrap: anywhere }
 .token { display: inline-block; margin-right: 8px }
 .ok { color: var(--pass) }
@@ -119,9 +126,11 @@ article p { font-size: 14px }
   .metric:nth-child(4) { border-left: 1px solid var(--line) }
   .metric:last-child { grid-column: span 2 }
   .metric:last-child strong { display: inline-block; margin-right: 8px }
-  nav button { padding: 7px 6px; font-size: 13px }
+  nav { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr) }
+  nav button { padding: 9px 5px; font-size: 13px }
   .bar { margin-top: 16px }
-  input { min-width: 135px }
+  input { flex-basis: 100%; min-width: 0 }
+  select { flex: 1 }
   .head { padding: 12px }
   .matrix tr > .axis { min-width: 144px; max-width: 45vw; white-space: normal; overflow-wrap: anywhere; font-size: 12px; padding: 4px 7px }
   .matrix :is(th, td) { min-width: 33px }
@@ -164,12 +173,12 @@ article p { font-size: 14px }
     <div class="scroll" tabindex="0" role="region" aria-label="Coverage table"></div>
   </section>
   <footer>
-    <p>Totals cover the selected run. Each cell counts cases with recorded evidence. Select a cell to see Session IDs and commands.</p>
+    <p>Totals cover the selected run. Each cell counts cases with recorded evidence. Select a cell to see Session IDs and commands. In a version heading, r means release candidate and α means alpha.</p>
     <details>
       <summary>Scope, evidence and limitations</summary>
       <p>Each writer is an installed npm release. The alpha supplies V2. No published release wrote V1. Tool names, event types, profiles and presets come from the matching release tags. Coverage measures their union. Gray cells show combinations without a recording. Hatching marks entries absent from that tag’s inventory.</p>
       <p>Tool coverage requires a successful result in a version that listed the tool. The early followup_task case uses two private Team plugins from the same Git tag alongside the npm CLI. Additional dynamic, generated and MCP tool names appear separately. Events include root, related and child logs, including physical chunk records.</p>
-      <p>Session content comes from isolated example projects. Scripted responses trigger real tool execution. External services use local fixtures. Four recordings use DeepSeek. Built-checkout replay runs on copies. A second process must recall the follow-up. Interactive chat uses a separate copy and requires a trusted model endpoint.</p>
+      <p>Session content comes from isolated example projects. Tool modes, operations and events come from the stored requests and logs. Profile names, external worker types, seeds and recording methods come from the recording plan. Scripted responses trigger real tool execution. External services use local fixtures. Built-checkout replay runs on copies. A second process must recall the follow-up. Interactive chat uses a separate copy and requires a trusted model endpoint.</p>
     </details>
   </footer>
 </main>
@@ -234,7 +243,10 @@ metric('Removed tools', observed(retired, 'tools') + ' / ' + retired.length, 'Ab
 metric('Event types', observed(events, 'events') + ' / ' + events.length, count('children') + ' children · ' + count('peers') + ' related roots')
 if (problem) {
   const row = node($('#alerts'), 'div', undefined, 'row')
-  node(row, 'strong', failures.length === 1 ? failures[0].name : failures.length + ' cases failed')
+  const summary = []
+  if (failures.length) summary.push(failures.length === 1 ? failures[0].name + ' failed' : failures.length + ' cases failed')
+  if (run.issues.length) summary.push(run.issues.length === 1 ? '1 catalog issue' : run.issues.length + ' catalog issues')
+  node(row, 'strong', summary.join(' · '))
   if (failures.length) button(row, 'View failures and retry commands', () => show('Failures', failures))
   for (const issue of run.issues) node($('#alerts'), 'p', issue)
 }
@@ -252,7 +264,7 @@ function show(title, rows) {
     node(article, 'h3', r.name + '  ·  ' + outcome(r), r.passed ? 'ok' : 'fail')
     if (r.reason) node(article, 'pre', r.stage + ' — ' + r.reason)
     if (r.sessionId) {
-      node(article, 'div', [version(r), r.profile, r.preset, r.sessions + (r.sessions === 1 ? ' log' : ' logs')].filter(Boolean).join('   ·   '), 'sub')
+      node(article, 'div', [version(r), r.profile, r.preset, r.model, r.sessions + (r.sessions === 1 ? ' log' : ' logs')].filter(Boolean).join('   ·   '), 'sub')
       node(article, 'div', r.sessionId, 'sub id')
       if (r.supplemental) node(article, 'p', 'The npm CLI loaded two Team plugins built from this release tag.', 'fault')
       toolList(article, r)
@@ -271,6 +283,7 @@ $('dialog').onclick = event => { if (event.target === $('dialog')) $('dialog').c
 const views = ['Mechanisms', 'Versions', 'Tools', 'Removed', 'Events', 'Cases']
 let view = views[0]
 for (const name of views) button($('nav'), name, () => {
+  if (view === name) return
   view = name
   $('#search').value = ''
   draw()
@@ -300,7 +313,10 @@ function versions(container, writers) {
     for (const [field, key] of [['profiles', 'profile'], ['presets', 'preset'], ['tools', 'tools'], ['events', 'events']]) {
       const present = all(cases, key)
       const seen = w[field].filter(item => present.includes(item))
-      node(tr, 'td', seen.length + ' / ' + w[field].length).title = seen.join(', ')
+      const info = node(node(tr, 'td'), 'details')
+      const count = seen.length + ' / ' + w[field].length
+      node(info, 'summary', count).setAttribute('aria-label', w.version + ' ' + field + ', ' + count)
+      node(info, 'p', seen.join(', ') || 'No sample')
     }
   }
   return rows.length
@@ -346,10 +362,10 @@ function matrix(container, writers) {
     if (view === 'Tools') group('Additional tools', 'tools', [...new Set(all(results, 'tools').map(normalized))].filter(n => !tools.includes(n)))
   }
   $('#count').textContent = sources.length + ' rows  ·  ' + writers.length + ' writers'
-  for (const [cls, glyph, text] of [['yes', '1', checks ? 'Passed' : 'Verified'], ['no', '×', 'Includes failure'],
-    ['control', '!', 'Only failed or pending calls'], ['unseen', '', 'No sample'], ['absent', '', 'Absent from tag']]) {
+  for (const [cls, glyph, text] of [['yes', '1', checks ? 'Passed' : 'Verified'], ['no', '×', 'Includes failed case'],
+    ['control', '!', 'Only failed or pending tool calls'], ['unseen', '', 'No sample'], ['absent', '', 'Absent from tag']]) {
     const item = node($('.legend'), 'span')
-    node(item, 'i', glyph, cls)
+    node(item, 'i', glyph, cls).setAttribute('aria-hidden', 'true')
     item.append(document.createTextNode(text))
   }
   const table = node(container, 'table', undefined, 'matrix')
@@ -362,7 +378,7 @@ function matrix(container, writers) {
     const group = columns.filter(w => w.base === base)
     node(grouped, 'th', base).colSpan = group.length
     for (const w of group) {
-      const tag = w.version.split('-')[1].replace('rc.', 'r').replace('alpha.', 'α')
+      const tag = w.version.split('-')[1]?.replace('rc.', 'r').replace('alpha.', 'α') ?? w.version
       const b = button(node(tags, 'th'), tag, () => show(w.version, w.rows), 'release')
       b.title = w.version + ' · ' + w.rows.length + ' cases'
       b.setAttribute('aria-label', b.title)
@@ -392,7 +408,8 @@ function matrix(container, writers) {
       })
       if (rows.length === 0) {
         const absent = w[field] && reference(field).includes(name) && !w[field].includes(name)
-        node(cell, 'i', '', absent ? 'absent' : 'unseen')
+        cell.setAttribute('aria-label', w.version + ' · ' + name + ' · ' + (absent ? 'Absent from tag' : 'No sample'))
+        node(cell, 'i', '', absent ? 'absent' : 'unseen').setAttribute('aria-hidden', 'true')
         continue
       }
       total += rows.length
@@ -410,6 +427,10 @@ function matrix(container, writers) {
 }
 function draw() {
   for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed', String(b.textContent === view))
+  const hints = { Versions: 'Search version numbers', Cases: 'Search cases and tools', Removed: 'Search removed tools' }
+  const hint = hints[view] ?? 'Search ' + view.toLowerCase()
+  $('#search').placeholder = hint
+  $('#search').setAttribute('aria-label', hint)
   const writers = releases.filter(r => !$('#release').value || r.version === $('#release').value)
   const target = $('.scroll')
   target.replaceChildren()

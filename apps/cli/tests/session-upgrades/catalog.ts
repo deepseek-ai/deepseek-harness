@@ -1,12 +1,16 @@
 /** Inventory and verify original JSONL generations without invoking the candidate's migration code. */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative } from 'node:path'
-import { zstdDecompressSync } from 'node:zlib'
 import { z } from 'zod'
-import { scanZstdFrames } from '@deepseek-ai/dsh-session-persistence-jsonl/src/zstd.ts'
-import { caseId, projectCodePattern, type Scenario } from './scenarios.ts'
+import { parseGenerationLogFilename } from '@deepseek-ai/dsh-session-persistence-jsonl/src/format.ts'
+import { createZstdFrameDecoder, scanZstdFrames } from '@deepseek-ai/dsh-session-persistence-jsonl/src/zstd.ts'
+import { CredentialScanner } from '@deepseek-ai/dsh-util-text-secrets/src/index.ts'
+import { caseId, projectCodePattern, projectFiles, validateScenario, type Scenario } from './scenarios.ts'
+import { hasWorkerStore } from './providers.ts'
+import type { LiveModel } from './workspace.ts'
 import { writerSchema } from './writers.ts'
 import { failAfter } from './process.ts'
 
@@ -20,7 +24,13 @@ const headerSchema = z.object({
   origin: z.enum(['subagent', 'side', 'rewind']).optional(), isSeeded: z.boolean().optional(),
 })
 const eventSchema = z.object({ type: z.string(), data: z.unknown(), seq: z.int().optional() })
-const callSchema = z.object({ name: z.string(), callId: z.string() })
+const callSchema = z.object({
+  name: z.string(), callId: z.string(), arguments: z.string(), turn: z.int(), step: z.int(),
+})
+const requestSchema = z.object({ header: z.object({
+  config: z.object({ model: z.string() }),
+  tools: z.array(z.object({ name: z.string() })).optional(),
+}) })
 const part = z.object({
   type: z.string(), text: z.string().optional(),
   attachment: z.object({ attachmentId: z.string() }).optional(),
@@ -40,7 +50,15 @@ const manifestSchema = z.object({
 /** Relative paths and original bytes belonging to one isolated home and project. */
 export type Files = Map<string, Buffer>
 
-const logName = /\/session(?:\.v([1-9]\d*))?\.jsonl(?:\.zstd)?$/
+/**
+ * Identify a canonical generation in either supported encoding.
+ * @param path - candidate log path.
+ * @returns Version, or undefined for other files.
+ */
+export function generation(path: string) {
+  const name = basename(path)
+  return parseGenerationLogFilename(name, 'zstd') ?? parseGenerationLogFilename(name, 'none')
+}
 
 /**
  * Decode all batches. Node versions differ on whether a one-shot decoder reads beyond the first frame.
@@ -52,7 +70,13 @@ export function decoded(path: string, bytes: Buffer): string {
   if (!path.endsWith('.zstd')) return bytes.toString('utf8')
   const { frames, tornStart } = scanZstdFrames(bytes)
   assert(tornStart === undefined, `Incomplete Zstandard frame at byte ${tornStart} in ${path}`)
-  return Buffer.concat(frames.map(({ start, end }) => zstdDecompressSync(bytes.subarray(start, end)))).toString('utf8')
+  const decoder = createZstdFrameDecoder()
+  try {
+    // The native decoder may reuse the yielded view on the following iteration.
+    return Buffer.concat(Array.from(decoder.decode(bytes, frames), chunk => Buffer.from(chunk))).toString('utf8')
+  } finally {
+    decoder.close()
+  }
 }
 
 /**
@@ -65,8 +89,7 @@ export function decoded(path: string, bytes: Buffer): string {
 export function inspectLog(path: string, bytes: Buffer) {
   const lines = decoded(path, bytes).trimEnd().split('\n')
   const header = headerSchema.parse(JSON.parse(lines[0]!))
-  const match = logName.exec(path)
-  assert(match && Number(match[1] ?? 0) === header.version, `Generation mismatch in ${path}`)
+  assert.equal(generation(path), header.version, `Generation mismatch in ${path}`)
   const events = lines.slice(1).map(line => eventSchema.parse(JSON.parse(line)))
   const calls = events.filter(row => row.type === 'tool/call').map(row => callSchema.parse(row.data))
   assert.equal(new Set(calls.map(call => call.callId)).size, calls.length, 'Duplicate historical call ID')
@@ -77,22 +100,34 @@ export function inspectLog(path: string, bytes: Buffer) {
   const results = new Map(events.filter(row => row.type === 'tool/result').map((row) => {
     const { message } = resultSchema.parse(row.data)
     const failed = message.isError === true || message.content.some(block => block.isError)
+    const status = failed ? 'failed' as const : 'ok' as const
     const excluded = new Set(omissions.filter(target => target.seq === row.seq).flatMap(target => target.imageIndexes))
     let image = 0
     const content = message.content.flatMap(block => block.content ?? [block])
       .map(item => ({ ...item, omitted: item.type === 'image' && excluded.has(image++) }))
-    return [message.source.callId, { failed, content, replaced: replaced.has(z.int().parse(row.seq)) }]
+    return [message.source.callId, { status, content, replaced: replaced.has(z.int().parse(row.seq)) }]
   }))
   const tools = calls.map((call) => {
     const result = results.get(call.callId)
-    if (!result) return { ...call, failed: undefined, content: [], replaced: false }
+    if (!result) return { ...call, status: 'pending' as const, replaced: false }
     return { ...call, ...result }
   })
   const endings = events.filter(row => row.type === 'turn/end').map(row =>
     z.object({ reason: z.object({ kind: z.string() }) }).parse(row.data).reason.kind)
   const selection = events.findLast(row => row.type === 'agent-preset/selected')
-  const preset = selection ? z.object({ agentPreset: z.string() }).parse(selection.data).agentPreset : header.agentPreset
-  return { path, header, events, tools, endings, summaries, preset }
+  let preset = header.agentPreset
+  if (selection) preset = z.object({ agentPreset: z.string() }).parse(selection.data).agentPreset
+  const request = events.findLast(event => event.type === 'request/header')
+  const options = request && requestSchema.parse(request.data).header
+  const exposed = options?.tools ?? []
+  let mode = 'native'
+  if (exposed.some(tool => tool.name === 'run_code')) {
+    mode = 'code'
+    if (events.some(event => event.type === 'tool/ptc-dispatch')) mode = 'ptc'
+    if (exposed.length > 1) mode = 'both'
+  }
+  const opening = calls.filter(call => call.turn === 1 && call.step === 1).length
+  return { path, header, events, tools, endings, summaries, preset, mode, opening, model: options?.config.model }
 }
 
 /** A physical generation inspected without converting any events. */
@@ -142,12 +177,16 @@ function hashes(files: Files) {
  * Verify recording evidence independently of the new reader's ability to open it.
  * @param scenario - expected release, format and actions.
  * @param files - original home and project contents, without the case manifest.
+ * @param provider - optional live settings to exclude from saved bytes.
  * @returns Root log, associated children and the project code visible to the model.
  */
-export function evidence(scenario: Scenario, files: Files) {
+export function evidence(scenario: Scenario, files: Files, provider?: LiveModel) {
+  validateScenario(scenario)
   const logs: Log[] = []
-  const project = { ...scenario.files, ...scenario.expected }
-  const separate = scenario.delegate === 'acp' || scenario.delegate === 'dsh-sdk'
+  const project = projectFiles(scenario)
+  const separate = hasWorkerStore(scenario.delegate)
+  const scanner = new CredentialScanner()
+  const endpoint = provider?.baseURL && new URL(provider.baseURL).hostname.toLowerCase()
   for (const [name, bytes] of files) {
     if (name.startsWith('home/attachments/')) {
       const digest = createHash('sha256').update(bytes).digest('hex')
@@ -158,13 +197,15 @@ export function evidence(scenario: Scenario, files: Files) {
       assert(Object.hasOwn(project, name.slice('project/'.length)), `Unplanned workspace file ${name}`)
     } else {
       const session = name.startsWith('home/sessions/') || (separate && name.startsWith('worker/sessions/'))
-      assert(session && logName.test(name), `Unexpected fixture file ${name}`)
+      assert(session && generation(name) !== undefined, `Unexpected fixture file ${name}`)
     }
     const content = decoded(name, bytes)
-    const privatePath = /(?<![\w.-])\/(?:Users|home|root|var\/folders)\//
-    const secret = /\b(?:sk-|ghp_|github_pat_|xoxb-)[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/
-    assert(![name, content].some(value => privatePath.test(value) || secret.test(value)),
-      `Refusing possible private data in ${name}`)
+    const privatePath = /(?<![\w.-])\/(?:(?:private\/)?(?:Users|home|root|var\/folders)|var\/home)\//
+    for (const value of [name, content]) {
+      const custom = endpoint && value.toLowerCase().includes(endpoint)
+      const credential = scanner.find(value, 0) || (provider && value.includes(provider.apiKey))
+      assert(!privatePath.test(value) && !custom && !credential, 'Refusing possible private data in recording')
+    }
     if (/^(?:home|worker)\/sessions\//.test(name)) logs.push(inspectLog(name, bytes))
   }
   const peer = logs.find(log => separate ? log.path.startsWith('worker/') : log.header.id === scenario.peer)
@@ -181,7 +222,7 @@ export function evidence(scenario: Scenario, files: Files) {
       const parent = logs.find(other => other.header.id === log.header.parentSession)
       assert(parent && parent.header.delegationDepth + 1 === log.header.delegationDepth, 'Orphaned child Session')
     }
-    for (const item of log.tools.flatMap(tool => tool.content)) {
+    for (const item of log.tools.flatMap(tool => tool.status === 'pending' ? [] : tool.content)) {
       if (item.type !== 'image') continue
       const digest = item.attachment?.attachmentId.split(':')[1]
       assert(digest && files.has(`home/attachments/v1/objects/${digest.slice(0, 2)}/${digest}`), 'Missing image bytes')
@@ -193,7 +234,8 @@ export function evidence(scenario: Scenario, files: Files) {
     assert.equal(root.header.origin, scenario.branch === 'fork' ? undefined : scenario.branch)
     assert.equal(root.header.parentSession, scenario.branch === 'fork' ? undefined : peer.header.id)
     if (scenario.branch === 'rewind') {
-      assert(JSON.stringify(peer.events).includes('lunar reef') && !JSON.stringify(root.events).includes('lunar reef'),
+      const prompt = scenario.retracted!
+      assert(JSON.stringify(peer.events).includes(prompt) && !JSON.stringify(root.events).includes(prompt),
         'Expected only the source to contain the retracted message')
     }
   }
@@ -206,9 +248,10 @@ export function evidence(scenario: Scenario, files: Files) {
     assert.equal(root.endings.at(-1), 'completed', 'The recorded task did not complete')
   }
   assert.deepEqual(root.tools.map(tool => tool.name), scenario.calls.map(call => call.name), 'Unexpected tool sequence')
-  const pending = logs.flatMap(log => log.tools.filter(tool => tool.failed === undefined).map(tool => tool.name))
-  assert.deepEqual(pending, scenario.fault === 'in-tool' ? ['web_search'] : [], 'Unexpected unresolved call')
-  assert.deepEqual(root.tools.filter(tool => tool.failed).map(tool => tool.name), scenario.errors ?? [],
+  const pending = logs.flatMap(log => log.tools.filter(tool => tool.status === 'pending').map(tool => tool.name))
+  const unresolved = scenario.fault === 'in-tool' ? [scenario.calls.at(-1)!.name] : []
+  assert.deepEqual(pending, unresolved, 'Unexpected unresolved call')
+  assert.deepEqual(root.tools.filter(tool => tool.status === 'failed').map(tool => tool.name), scenario.errors ?? [],
     'Unexpected tool failure')
   for (const type of scenario.events ?? []) assert(root.events.some(event => event.type === type), `Missing ${type}`)
   for (const [name, content] of Object.entries(project)) {
@@ -216,6 +259,11 @@ export function evidence(scenario: Scenario, files: Files) {
   }
   assert.equal(root.header.agentPreset, scenario.preset, 'Wrong recorded preset')
   assert.equal(root.preset, scenario.selectPreset ?? scenario.preset, 'Wrong active preset')
+  const mode = root.preset === 'code' || root.preset === 'ptc' ? root.preset : 'native'
+  assert.equal(root.mode, scenario.toolMode ?? mode, 'Wrong tool presentation')
+  if (scenario.model) assert.equal(root.model, scenario.model, 'Wrong recording model')
+  if (scenario.parallel || root.opening > 1) assert.equal(root.opening, scenario.parallel, 'Wrong opening batch')
+  if (scenario.fault === 'overflow') assert(root.summaries.length > 0, 'Expected overflow compaction')
   return { root, logs, code, peer }
 }
 
@@ -237,18 +285,24 @@ export function recordedCode(log: Log): string {
  * @param scenario - recording plan.
  * @param writer - npm identity verified before launch.
  * @param files - selected historical files, without credentials, locks or caches.
+ * @param provider - live key and any custom endpoint to exclude from the recording.
  */
-export async function saveCase(directory: string, scenario: Scenario, writer: z.infer<typeof writerSchema>, files: Files) {
-  evidence(scenario, files)
+export async function saveCase(
+  directory: string, scenario: Scenario, writer: z.infer<typeof writerSchema>, files: Files, provider?: LiveModel,
+) {
+  evidence(scenario, files, provider)
   const manifest = { writer, model: scenario.live ? 'deepseek' : 'scripted', sha256: hashes(files) }
   const target = join(directory, caseId(scenario))
   await mkdir(directory, { recursive: true })
-  await mkdir(target)
+  if (existsSync(target)) throw Object.assign(new Error('Case already exists'), { code: 'EEXIST' })
+  const staging = await mkdtemp(join(directory, '.recording-'))
   try {
-    await putFiles(target, files)
-    await writeFile(join(target, 'case.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' })
+    await putFiles(staging, files)
+    await writeFile(join(staging, 'case.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' })
+    // Every completed case is nonempty, so a concurrent publisher cannot replace it.
+    await rename(staging, target)
   } catch (error) {
-    return failAfter(error, () => rm(target, { recursive: true, force: true }))
+    return failAfter(error, () => rm(staging, { recursive: true, force: true }))
   }
 }
 

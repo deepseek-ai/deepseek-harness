@@ -9,6 +9,15 @@ import type { workspace } from './workspace.ts'
 /** External providers that create a delegated run in the released app. */
 export type Delegate = 'acp' | 'dsh-sdk' | 'codex' | 'claude-code'
 
+/**
+ * Identify delegates that publish an independent DSH Session store.
+ * @param delegate - provider selected by the plan.
+ * @returns Whether to capture and verify the worker's own log.
+ */
+export function hasWorkerStore(delegate?: Delegate) {
+  return delegate === 'acp' || delegate === 'dsh-sdk'
+}
+
 /** The independent worker's answer must reach the parent through the real provider. */
 export const workerAnswer = 'Survey worker confirmed the southern area.'
 

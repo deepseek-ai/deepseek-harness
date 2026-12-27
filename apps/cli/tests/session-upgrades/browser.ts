@@ -36,6 +36,7 @@ const event = z.object({ method: z.string().optional(), id: z.number().optional(
 export class BrowserModel {
   private socket?: WebSocket
   private readonly errors: unknown[] = []
+  private finished = false
 
   /**
    * Wait for the Stagehand extension's network fixture before issuing any model-assisted call.
@@ -54,7 +55,15 @@ export class BrowserModel {
     const ready = Promise.withResolvers<boolean>()
     const stop = () => { ready.reject(new Error('Stagehand model fixture did not start')) }
     deadline.addEventListener('abort', stop, { once: true })
-    socket.addEventListener('error', stop)
+    const disconnected = () => {
+      if (this.finished) return
+      const error = new Error('Stagehand disconnected before completing the browser scenario')
+      this.errors.push(error)
+      ready.reject(error)
+      this.finished = true
+    }
+    socket.addEventListener('error', disconnected)
+    socket.addEventListener('close', disconnected)
     let serial = 0
     let enabled: number | undefined
     const send = (method: string, params: object, sessionId?: string) => {
@@ -99,8 +108,14 @@ export class BrowserModel {
     }
   }
 
+  /** The last page observation was verified. Chromium may now exit normally. */
+  finish() {
+    this.finished = true
+  }
+
   /** Release the fixture after the historical application closes its browser. */
   async [Symbol.asyncDispose]() {
+    this.finished = true
     if (this.socket && this.socket.readyState !== WebSocket.CLOSED) {
       const closed = once(this.socket, 'close')
       this.socket.close()

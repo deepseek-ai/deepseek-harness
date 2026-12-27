@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { z } from 'zod'
+import { profileOf } from './scenarios.ts'
 import type { loadCase } from './catalog.ts'
 
 const delta = z.array(z.string().regex(/^[+-].+/)).optional()
@@ -44,7 +45,7 @@ type Fixture = Awaited<ReturnType<typeof loadCase>>
 /** Group related evidence so the report can distinguish a tool name from the behavior it exercised. */
 function mechanisms({ scenario, files, logs, root }: Fixture) {
   const rows = logs.flatMap(log => log.events)
-  const tools = new Set(logs.flatMap(log => log.tools.filter(t => t.failed === false).map(t => t.name)))
+  const tools = new Set(logs.flatMap(log => log.tools.filter(t => t.status === 'ok').map(t => t.name)))
   const signals = new Set<string>()
   const add = (label: string, seen: boolean) => { if (seen) signals.add(label) }
   for (const { type, data } of rows) {
@@ -113,14 +114,13 @@ function mechanisms({ scenario, files, logs, root }: Fixture) {
   add('Execution / Skill loading', tools.has('skill'))
   add('Execution / Switch host', tools.has('change_host'))
   add('Context / Attachments', [...files.keys()].some(key => key.startsWith('home/attachments/')))
-  add('Recovery / Tool error', logs.some(log => log.tools.some(tool => tool.failed)))
-  add('Recovery / Pending tool call', root.tools.some(tool => tool.failed === undefined))
+  add('Recovery / Tool error', logs.some(log => log.tools.some(tool => tool.status === 'failed')))
+  add('Recovery / Pending tool call', root.tools.some(tool => tool.status === 'pending'))
   add('Recovery / Interrupted after result', scenario.fault === 'interrupt')
   add('Recovery / Context overflow', scenario.fault === 'overflow')
   add('Fuzz / Seeded sequence', scenario.name.startsWith('mix-'))
-  add('Fuzz / Parallel tool calls', Boolean(scenario.parallel))
-  const mode = scenario.toolMode ?? (root.preset === 'ptc' || root.preset === 'code' ? root.preset : 'native')
-  if (root.preset !== 'chat') signals.add('Tool mode / ' + mode)
+  add('Fuzz / Parallel tool calls', root.opening > 1)
+  signals.add('Tool mode / ' + root.mode)
   const compressed = root.path.endsWith('.zstd')
   signals.add('Storage / ' + (compressed ? 'Zstandard' : 'Plain JSONL'))
   signals.add('Recording / ' + (scenario.live ? 'DeepSeek' : 'Scripted'))
@@ -137,11 +137,11 @@ export function observed(fixture: Fixture) {
   return {
     sessionId: root.header.id, format: root.header.version, sessions: logs.length,
     peers: Number(Boolean(peer)), children: logs.filter(log => log.header.delegationDepth > 0).length,
-    profile: scenario.profile ?? (scenario.sdkFollowups ? 'sdk' : 'headless'), preset: root.preset,
+    profile: profileOf(scenario), preset: root.preset, model: root.model,
     supplemental: scenario.setup === 'tagged-team',
     tools: logs.flatMap(log => log.tools.map((call) => {
-      if (call.failed === undefined) return call.name + '?'
-      return call.failed ? call.name + '!' : call.name
+      if (call.status === 'pending') return call.name + '?'
+      return call.status === 'failed' ? call.name + '!' : call.name
     })),
     events: [...new Set(logs.flatMap(log => log.events.map(event => event.type)))].sort(),
     mechanisms: mechanisms(fixture),

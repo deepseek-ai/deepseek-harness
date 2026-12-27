@@ -10,7 +10,7 @@ import { catalog, decoded, evidence, inspectLog, loadCase, putFiles, saveCase } 
 import { continuation, copyFixture, recall, verifyAppend } from './replay.ts'
 import { detail, execute } from './process.ts'
 import { overlays } from './record.ts'
-import { caseId, scenarios } from './scenarios.ts'
+import { caseId, scenarios, validateScenario } from './scenarios.ts'
 import { writerSchema } from './writers.ts'
 import { environment, liveModel, workspace } from './workspace.ts'
 
@@ -23,7 +23,8 @@ function scenario(id: string) {
 describe('historical DSH writers', () => {
   it('retains every npm RC from 0.1.0-rc.2 through 0.4.0-rc.1 and the V2 alpha', async () => {
     const ids = scenarios.map(caseId)
-    expect((await readdir(catalog)).sort()).toEqual(ids.sort())
+    const entries = await readdir(catalog, { withFileTypes: true })
+    expect(entries.filter(entry => entry.isDirectory()).map(entry => entry.name).sort()).toEqual(ids.sort())
     const releases = new Set(scenarios.map(entry => entry.version))
     const rcNumbers = {
       '0.1.0': [2, 3, 6, 7, 8], '0.1.1': [1, 2], '0.1.2': [1], '0.1.5': [1, 2, 3], '0.1.7': [1, 2],
@@ -92,11 +93,28 @@ describe('historical DSH writers', () => {
     expect(() => evidence(image, assets)).toThrow('Missing image bytes')
   })
 
-  it.each(['/home/example/tmp', '/root/tmp', '/Users/example/tmp'])('refuses a recorded home path such as %s', async (path) => {
+  it.each([
+    '/home/example/tmp', '/root/tmp', '/Users/example/tmp', '/private/home/user', '/var/home/example', '/private/var/folders/demo/T',
+  ])('refuses a recorded home path such as %s', async (path) => {
     const entry = scenario('0.1.0-rc.2-files')
     const { files } = await loadCase(catalog, entry)
     files.set('project/note.txt', Buffer.from(path))
     expect(() => evidence(entry, files)).toThrow('private data')
+  })
+
+  it('refuses credentials and custom inference hosts before publication', async () => {
+    const entry = scenario('0.1.0-rc.2-files')
+    const { files } = await loadCase(catalog, entry)
+    const live = { apiKey: 'test-credential', baseURL: 'https://inference.example.com/v1' }
+    const mixed = 'Ab1234'.repeat(6)
+    for (const sample of [
+      live.apiKey, live.baseURL, 'INFERENCE.example.com', 'https://user:pass@example.com', 'glpat-' + mixed.slice(0, 20),
+      'npm_' + mixed, 'hf_' + mixed.slice(0, 34), 'AK' + 'IA' + 'ABCDEFGHIJ234567', 'xoxp-' + mixed,
+      'sk_live_' + mixed.slice(0, 24), 'eyJ' + mixed + '.eyJ' + mixed + '.' + mixed,
+    ]) {
+      files.set('project/note.txt', Buffer.from(sample))
+      expect(() => evidence(entry, files, live)).toThrow('private data')
+    }
   })
 
   it('keeps the credential paired with the selected live endpoint', async () => {
@@ -148,6 +166,63 @@ describe('historical DSH writers', () => {
 })
 
 describe('continuation history', () => {
+  it('checks call arguments, order and unrelated injected calls', async () => {
+    const fixture = await loadCase(catalog, scenario('0.1.0-rc.2-files'))
+    const original = fixture.root.events.find(row => row.type === 'user/message')!
+    const user = original.data as { content: object[] }
+    const calls = fixture.root.tools.map(tool => ({
+      type: 'tool_use', id: tool.callId, name: tool.name, input: JSON.parse(tool.arguments) as object,
+    }))
+    const results = fixture.root.tools.map((tool) => {
+      assert(tool.status === 'ok')
+      return { type: 'tool_result', tool_use_id: tool.callId, is_error: false, content: tool.content }
+    })
+    const request = { model: 'fixture', messages: [
+      { role: 'user', content: user.content }, { role: 'assistant', content: calls }, { role: 'user', content: results },
+      { role: 'assistant', content: [{ type: 'text', text: 'The survey notes are ready.' }] },
+    ] }
+    expect(recall(request, fixture)).toBe(fixture.code)
+    calls.reverse()
+    expect(() => recall(request, fixture)).toThrow('reordered tool calls')
+    calls.reverse()
+    results.reverse()
+    expect(() => recall(request, fixture)).toThrow('reordered tool results')
+    results.reverse()
+    calls.push({ ...calls[0]!, id: 'other' })
+    expect(() => recall(request, fixture)).toThrow('Unknown or reordered')
+    calls.pop()
+    calls[0]!.input = { file_path: 'unexpected.txt' }
+    expect(() => recall(request, fixture)).toThrow('Changed arguments')
+  })
+
+  it('requires the handle for the image that belongs to the old result', async () => {
+    const fixture = await loadCase(catalog, scenario('0.3.0-rc.3-image'))
+    const tool = fixture.root.tools[0]!
+    assert(tool.status === 'ok')
+    const result = { type: 'tool_result', tool_use_id: tool.callId, is_error: false,
+      content: [...tool.content.filter(item => item.type === 'text'), { type: 'image' }, { type: 'text', text: 'different image' }] }
+    const request = { model: 'fixture', messages: [
+      { role: 'user', content: [{ type: 'text', text: fixture.code }, result] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: tool.callId, name: tool.name, input: JSON.parse(tool.arguments) as object },
+        { type: 'text', text: 'The survey notes are ready.' }] },
+    ] }
+    expect(() => recall(request, fixture)).toThrow('image identity')
+  })
+
+  it.each([
+    ['0.1.7-rc.2-jobs', 'tool-jobs'], ['0.4.0-rc.1-messages', 'subagent-settled'], ['0.4.0-rc.1-goal-round', 'goal'],
+  ])('rejects missing and duplicate notices in %s', async (id, kind) => {
+    const fixture = await loadCase(catalog, scenario(id))
+    const rows = fixture.root.events.filter(event => event.type === 'user/message')
+    const messages = rows.map(row => row.data as { source: { kind: string }; content: { text: string }[] })
+    const notice = messages.find(message => message.source.kind === kind)!
+    const content = messages.filter(message => message !== notice).flatMap(message => message.content)
+    const request = { model: 'fixture', messages: [{ role: 'user', content }] }
+    expect(() => recall(request, fixture)).toThrow('notification count')
+    content.push(...notice.content, ...notice.content)
+    expect(() => recall(request, fixture)).toThrow('notification count')
+  })
+
   it('rejects a new conversation or a missing historical tool result even with a plausible reply', async () => {
     const fixture = await loadCase(catalog, scenario('0.1.0-rc.2-files'))
     const assistant = { role: 'assistant', content: [{ type: 'text', text: 'The survey notes are ready.' }] }
@@ -187,11 +262,39 @@ describe('upgrade failure evidence', () => {
 
   it('composes launch patches before the privacy override and rejects headless flags on SDK writers', () => {
     const sdk = scenario('0.4.0-rc.1-plan')
-    expect(overlays({ ...sdk, live: true, patch: '- id: example' })).toEqual([
+    expect(overlays({ ...sdk, calls: [], live: true, patch: '- id: example' })).toEqual([
       '- id: example', expect.stringContaining('enabled: false'),
     ])
     expect(() => overlays({ ...sdk, readOnly: true })).toThrow('require the headless writer')
     expect(() => overlays({ ...sdk, toolMode: 'ptc' })).toThrow('require the headless writer')
+    expect(() => overlays({ ...sdk, auto: true })).toThrow('require the headless writer')
+    expect(() => overlays({ ...sdk, branch: 'fork' })).toThrow('source Session')
+    for (const fault of ['in-tool', 'interrupt'] as const) {
+      expect(() => overlays({ ...sdk, fault })).toThrow('headless writer')
+    }
+    expect(() => overlays({ ...scenario('0.1.0-rc.2-files'), fault: 'in-tool' })).toThrow('needs a page')
+    for (const name of ['browser-actions', 'feedback']) {
+      expect(() => { validateScenario({ ...scenario('0.4.0-rc.1-' + name), fault: 'overflow' }) }).toThrow('sequential')
+    }
+  })
+
+  it('checks tool mode and opening batch against the physical request and call coordinates', async () => {
+    const both = await loadCase(catalog, scenario('0.1.2-rc.1-mixed-ptc'))
+    expect(() => evidence({ ...both.scenario, toolMode: 'ptc' }, both.files)).toThrow('Wrong tool presentation')
+    const parallel = await loadCase(catalog, scenario('0.1.0-rc.2-mix-9d8778f2c16f'))
+    expect(() => evidence({ ...parallel.scenario, parallel: 2 }, parallel.files)).toThrow('Wrong opening batch')
+  })
+
+  it('rejects unavailable hosts and missing working trees before starting the reader', async () => {
+    const fixture = await loadCase(catalog, scenario('0.4.0-rc.1-hosts'))
+    const row = fixture.root.events.findLast(event => event.type === 'workspace-root/change')!
+    const cwd = fixture.root.header.cwd
+    await using first = await workspace()
+    row.data = { cwd, host: { id: 'dev', cwd } }
+    await expect(copyFixture(first, fixture)).rejects.toThrow('different execution host')
+    await using second = await workspace()
+    row.data = { cwd: cwd + '/removed-worktree' }
+    await expect(copyFixture(second, fixture)).rejects.toThrow('missing from the copy')
   })
 
   it.each(['../escape', '..\\escape', 'C:/outside'])('rejects a saved path that would leave the copy via %s', async (escape) => {
@@ -267,8 +370,13 @@ describe('upgrade failure evidence', () => {
     expect(message.length).toBeLessThanOrEqual(1200)
     expect(message).toMatch(/Error 23 .*\[redacted\] diagnostic/s)
     expect(message).not.toContain('token-example')
-    const overflow = await execute(process.execPath, ['-e', 'process.stdout.write("payload".repeat(4000))'],
+    const overflow = await execute(process.execPath, ['-e', 'process.stderr.write("diagnostic");process.stdout.write("payload".repeat(4000))'],
       { ...options, maxBuffer: 1024 }, signal).catch((cause: unknown) => cause)
-    expect(detail(overflow)).toMatch(/ERR_CHILD_PROCESS_STDIO_MAXBUFFER.*payload/s)
+    expect(detail(overflow)).toMatch(/ERR_CHILD_PROCESS_STDIO_MAXBUFFER.*diagnostic.*Captured stdout.*payload/s)
+    const unicode = detail('x'.repeat(399) + '🌊'.repeat(500) + 'y'.repeat(796))
+    expect(unicode.isWellFormed()).toBe(true)
+    expect(unicode.length).toBeLessThanOrEqual(1200)
+    expect(detail('https://private.example.com and private.example.com', undefined, 'https://private.example.com'))
+      .not.toContain('private.example.com')
   })
 })

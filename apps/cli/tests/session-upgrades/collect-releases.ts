@@ -1,6 +1,8 @@
 /** Rebuild the offline reference list from the matching local release tags. */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { parseArgs } from 'node:util'
 import { scenarios } from './scenarios.ts'
 
 function git(...args: string[]) {
@@ -42,4 +44,10 @@ const rows = versions.map((version) => {
     profiles: changes('profiles', profiles), presets: changes('presets', presets),
   })
 })
-process.stdout.write('[\n  ' + rows.join(',\n  ') + '\n]\n')
+const output = '[\n  ' + rows.join(',\n  ') + '\n]\n'
+const { values } = parseArgs({ options: { check: { type: 'boolean' } } })
+if (values.check) {
+  assert.equal(readFileSync(new URL('releases.json', import.meta.url), 'utf8'), output, 'Release inventory differs from its tags')
+} else {
+  process.stdout.write(output)
+}

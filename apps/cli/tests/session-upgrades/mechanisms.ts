@@ -31,6 +31,7 @@ function branchCase(branch: NonNullable<Scenario['branch']>): Scenario {
   const side = branch === 'side'
   return {
     version: recent, format: 4, name: 'branch-' + branch, branch, profile: 'sdk', files, peer: sessionId,
+    ...branch === 'rewind' ? { retracted: 'Withdraw this mistaken report of a lunar reef.' } : {},
     task: 'Remember the survey area before the next question.', calls: [read], events: ['session/end-seed'],
     plugins: side ? ['client-ui-sidechat'] : [],
     patch: JSON.stringify([{ insert: [

@@ -1,4 +1,5 @@
 /** Each scenario is recorded through the listed npm CLI. The reader consumes the original files. */
+import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import type { Call, WebPage } from './model.ts'
@@ -34,6 +35,7 @@ export interface Scenario {
   model?: string
   peer?: string
   branch?: 'fork' | 'side' | 'rewind'
+  retracted?: string
   delegate?: Delegate
   auto?: boolean
   approval?: 'rejected' | 'cancelled'
@@ -42,6 +44,56 @@ export interface Scenario {
   readOnly?: boolean
   children?: number
   sdkFollowups?: (string | { cd: string })[]
+}
+
+/**
+ * Resolve the selected writer profile before launching any process.
+ * @param scenario - one recording plan.
+ * @returns Explicit application name, including the default of the SDK follow-up driver.
+ */
+export function profileOf(scenario: Scenario) {
+  return scenario.profile ?? (scenario.sdkFollowups ? 'sdk' : 'headless')
+}
+
+/**
+ * Reject unsupported combinations before installation, verification or replay.
+ * @param scenario - selected recording plan.
+ */
+export function validateScenario(scenario: Scenario) {
+  const { approval, auto, branch, calls, delegate, fault, page, parallel, peer, preset, retracted, sdkFollowups } = scenario
+  const profile = profileOf(scenario)
+  const headless = profile === 'headless'
+  const sdk = profile.startsWith('sdk')
+  if (auto || scenario.readOnly || scenario.toolMode) assert(headless, 'Permission and tool mode flags require the headless writer')
+  if (fault === 'interrupt' || fault === 'in-tool') {
+    assert(headless && calls.length, 'Interruption requires a headless writer with a tool call')
+  }
+  if (fault === 'in-tool') {
+    const web = calls.filter(c => c.name === 'web_search' || c.name === 'web_fetch')
+    assert(page && web.length === 1 && web[0] === calls.at(-1), 'In-tool interruption needs a page and one final web call')
+  }
+  if (parallel !== undefined) {
+    assert(Number.isInteger(parallel) && parallel >= 2 && parallel <= calls.length, 'Invalid parallel call count')
+  }
+  if (sdkFollowups || approval || peer || delegate || branch) assert(sdk, 'This operation requires an SDK profile')
+  if (branch) assert(peer, 'Branch recording needs a source Session')
+  if (branch === 'rewind') assert(retracted, 'Rewind needs a prompt to withdraw')
+  if (preset) assert(profile === 'web' || profile === 'sdk-preset', 'A preset needs the Web or SDK preset profile')
+  if (scenario.selectPreset) assert(profile === 'web', 'Preset selection requires the Web driver')
+  if (scenario.live) assert(!delegate && !fault && !page && !calls.length, 'A live recording cannot use scripted calls or faults')
+  if (scenario.name === 'feedback' || scenario.name === 'browser-actions') {
+    assert(!fault && !parallel && !scenario.live, 'Feedback and browser steps require sequential scripted replies')
+  }
+  if (auto || scenario.fullAccess) assert(!scenario.readOnly && !(auto && scenario.fullAccess), 'Conflicting permission modes')
+}
+
+/**
+ * Resolve the files expected after the writer ran.
+ * @param scenario - initial workspace and expected replacements.
+ * @returns Contents keyed by paths relative to the workspace.
+ */
+export function projectFiles(scenario: Scenario) {
+  return { ...scenario.files, ...scenario.expected }
 }
 
 /** Identifies the original project code in history and compaction inputs. */

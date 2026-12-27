@@ -18,11 +18,16 @@ export async function recordAcp(args: string[], cwd: string, env: NodeJS.Process
   signal.throwIfAborted()
   const child = spawn(process.execPath, args, { cwd, env, stdio: 'pipe' })
   let diagnostic = ''
-  child.stderr.on('data', (part: Buffer) => { diagnostic = (diagnostic + part.toString()).slice(-2000) })
-  const closed = once(child, 'close')
-  const cancel = () => { child.kill('SIGKILL') }
+  child.stderr.setEncoding('utf8').on('data', (part: string) => {
+    diagnostic = (diagnostic + part).slice(-2000).replace(/^\p{Surrogate}/u, '')
+  })
+  const closed = new Promise<void>((resolve) => { child.once('close', () => { resolve() }) })
+  const cancel = () => {
+    if (child.pid && child.signalCode === null && child.exitCode === null) child.kill('SIGKILL')
+  }
   signal.addEventListener('abort', cancel, { once: true })
   try {
+    await once(child, 'spawn')
     const stream = ndJsonStream(
       Writable.toWeb(child.stdin) as WritableStream<Uint8Array>, Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
     )
@@ -32,18 +37,25 @@ export async function recordAcp(args: string[], cwd: string, env: NodeJS.Process
       .connect(stream)
     const agent = connection.agent
     const { session } = methods.agent
-    await agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
-    const { sessionId } = await agent.request(session.new, { cwd, mcpServers: [] })
-    const result = await agent.request(session.prompt, { sessionId, prompt: [{ type: 'text', text: prompt }] })
-    assert.equal(result.stopReason, 'end_turn')
-    await agent.request(session.close, { sessionId })
+    const exchange = async () => {
+      await agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+      const { sessionId } = await agent.request(session.new, { cwd, mcpServers: [] })
+      const result = await agent.request(session.prompt, { sessionId, prompt: [{ type: 'text', text: prompt }] })
+      assert.equal(result.stopReason, 'end_turn')
+      await agent.request(session.close, { sessionId })
+    }
+    await Promise.race([exchange(), closed.then(() => { throw new Error('ACP transport closed before the last reply') })])
     child.stdin.end()
     await closed
     await connection.closed
-    assert.equal(child.exitCode, 0, diagnostic)
-  } finally {
-    signal.removeEventListener('abort', cancel)
+    signal.throwIfAborted()
+    assert.equal(child.exitCode, 0)
+  } catch (error) {
     cancel()
     await closed
+    signal.throwIfAborted()
+    throw new Error(`ACP writer exited (${child.signalCode ?? child.exitCode}): ${diagnostic}`, { cause: error })
+  } finally {
+    signal.removeEventListener('abort', cancel)
   }
 }

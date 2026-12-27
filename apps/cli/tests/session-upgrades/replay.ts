@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { statSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, posix, win32 } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -9,9 +10,10 @@ import { fileURLToPath } from 'node:url'
 import { DeepSeekHarness } from '@deepseek-ai/dsh-sdk-client'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { generationLogFilename } from '@deepseek-ai/dsh-session-persistence-jsonl/src/format.ts'
 import { z } from 'zod'
 import { inspectLog, loadCase, putFiles, readFiles, recordedCode, type Log } from './catalog.ts'
-import { startModel, type Call, type Request } from './model.ts'
+import { startIfScripted, type Call, type Request } from './model.ts'
 import { failAfter } from './process.ts'
 import { projectCodePattern } from './scenarios.ts'
 import { disableSessionUpload, environment, type LiveModel, type Model, turn, workspace } from './workspace.ts'
@@ -46,31 +48,37 @@ function assistantText(log: Log) {
  * Reject empty, substituted or incomplete history before answering a continuation.
  * @param request - actual request from the candidate process.
  * @param original - human code and persisted root log from the old writer.
+ * @param followup - the only allowed new tool exchange after the first request.
  * @returns Project code recovered from the historical user input.
  */
-export function recall(request: Request, original: Pick<Fixture, 'root' | 'code'>): string {
+export function recall(request: Request, original: Pick<Fixture, 'root' | 'code'>, followup?: Call): string {
   const user = messages(request, 'user')
   const assistant = messages(request, 'assistant')
   const text = user.filter(item => item.type === 'text').map(item => item.text).join('\n')
   const code = text.match(projectCodePattern)?.[0]
   assert(code && code === original.code, 'The model did not receive the old user’s code')
   const notices = new Map<string, number>()
+  const removed = new Set(original.root.summaries.flatMap(summary => summary.shadowedSeqs))
   for (const event of original.root.events) {
     if (event.type !== 'user/message') continue
+    if (event.seq !== undefined && removed.has(event.seq)) continue
     const notice = z.object({
-      source: z.object({ kind: z.literal('tool-jobs') }), content: z.array(z.object({ text: z.string() })),
+      source: z.object({ kind: z.enum([
+        'tool-jobs', 'subagent-settled', 'tool-goal', 'goal', 'plan-mode', 'agent-message', 'subagent-report', 'action-cards',
+      ]) }), content: z.array(z.object({ text: z.string() })),
     }).safeParse(event.data)
     if (!notice.success) continue
     for (const item of notice.data.content) notices.set(item.text, (notices.get(item.text) ?? 0) + 1)
   }
   for (const [notice, count] of notices) {
-    assert.equal(text.split(notice).length - 1, count, 'Wrong job notification count')
+    assert.equal(text.split(notice).length - 1, count, 'Wrong notification count')
   }
   const last = assistantText(original.root)
   if (last) assert(assistant.some(item => item.type === 'text' && item.text === last), 'Missing old assistant answer')
   for (const part of original.root.summaries.at(-1)?.summary ?? []) {
     assert(text.includes(part.text), 'The model did not receive the compacted history')
   }
+  const ordered: string[] = []
   for (const tool of original.root.tools) {
     const calls = assistant.filter(part => part.type === 'tool_use' && part.id === tool.callId)
     const results = user.filter(part => part.type === 'tool_result' && part.tool_use_id === tool.callId)
@@ -83,31 +91,43 @@ export function recall(request: Request, original: Pick<Fixture, 'root' | 'code'
     }
     assert(call?.name === tool.name, `Missing historical call to ${tool.name} (${tool.callId})`)
     assert(result, `Missing historical result for ${tool.name} (${tool.callId})`)
-    if (tool.failed === undefined) {
+    ordered.push(tool.callId)
+    assert.deepEqual(call.input, JSON.parse(tool.arguments), `Changed arguments for ${tool.name}`)
+    if (tool.status === 'pending') {
       assert(result.is_error === true, 'Missing recovery result for interrupted call')
       continue
     }
-    assert.equal(result.is_error, tool.failed, `Lost outcome for ${tool.name}`)
+    assert.equal(result.is_error, tool.status === 'failed', `Lost outcome for ${tool.name}`)
     const content = block.array().parse(result.content)
     for (const item of tool.content) {
       if (item.type === 'text') assert(content.some(part => part.text === item.text), `Lost text for ${tool.name}`)
-      if (item.type === 'image' && item.omitted) {
+      if (item.type === 'image') {
         const id = item.attachment?.attachmentId
-        assert(id && content.some(part => typeof part.text === 'string' && part.text.includes(id) &&
-          part.text.includes('image omitted')), `Lost offload placeholder for ${tool.name}`)
+        assert(id && content.some(part => typeof part.text === 'string' && part.text.includes(id)
+          && part.text.includes('image omitted') === item.omitted), `Lost image identity for ${tool.name}`)
       }
     }
     const retained = tool.content.filter(item => item.type === 'image' && !item.omitted)
     assert.equal(content.filter(part => part.type === 'image').length, retained.length, `Wrong image count for ${tool.name}`)
   }
-  const removed = new Set(original.root.summaries.flatMap(summary => summary.shadowedSeqs))
+  const sent = assistant.filter(part => part.type === 'tool_use')
+  if (followup) {
+    const call = sent.at(-1)
+    assert(call && call.name === followup.name && typeof call.id === 'string', 'Missing continuation tool')
+    assert.deepEqual(call.input, followup.input, 'Changed continuation arguments')
+    ordered.push(call.id)
+  }
+  assert.deepEqual(sent.map(part => part.id), ordered, 'Unknown or reordered tool calls')
+  const received = user.filter(part => part.type === 'tool_result')
+  assert.deepEqual(received.map(part => part.tool_use_id), ordered, 'Unknown or reordered tool results')
   const replies = assistant.filter(item => item.type === 'text').map(item => item.text).join('\n')
   const offsets = { user: 0, assistant: 0 }
   for (const event of original.root.events) {
     if (event.seq !== undefined && removed.has(event.seq)) continue
     if (event.type !== 'user/message' && event.type !== 'assistant/message') continue
     const role = event.type === 'user/message' ? 'user' : 'assistant'
-    const data = role === 'user' ? event.data : z.object({ message: z.unknown() }).parse(event.data).message
+    let data = event.data
+    if (role === 'assistant') data = z.object({ message: z.unknown() }).parse(event.data).message
     const message = z.object({ source: z.object({ kind: z.string().optional() }), content: block.array() }).parse(data)
     if (role === 'user' && message.source.kind !== 'user') continue
     const transcript = role === 'user' ? text : replies
@@ -134,25 +154,33 @@ export async function copyFixture(paths: Project, fixture: Fixture) {
   await writeFile(patch, auto + disableSessionUpload)
   const change = fixture.root.events.findLast(row => row.type === 'workspace-root/change')
   if (!change) return { patch, cwd: paths.project }
-  const { cwd } = z.object({ cwd: z.string() }).parse(change.data)
+  const { cwd, host } = z.object({ cwd: z.string(), host: z.unknown().optional() }).parse(change.data)
+  assert(host === undefined, 'Cannot relocate a Session that still targets a different execution host')
   // The recordings use POSIX paths even when a Windows host verifies the copy.
   const folder = posix.relative(fixture.root.header.cwd, cwd)
   assert(posix.isAbsolute(cwd) && !cwd.includes('\\') && !win32.isAbsolute(folder) && !folder.split('/').includes('..'),
     'The saved working directory is outside the example project')
-  return { patch, cwd: join(paths.project, folder) }
+  const target = join(paths.project, folder)
+  assert(statSync(target, { throwIfNoEntry: false })?.isDirectory(), 'The final working directory is missing from the copy')
+  return { patch, cwd: target }
 }
 
-function candidate(paths: Project, model: Model, patch: string, fixture: Fixture) {
-  const withImages = [...fixture.files.keys()].some(name => name.startsWith('home/attachments/'))
+function readerSettings(fixture: Fixture) {
   const minimal = fixture.scenario.profile === 'sdk-minimal'
   let profile = 'sdk'
   if (minimal) profile = 'sdk-minimal'
-  if (fixture.root.header.agentPreset) profile = 'sdk-preset'
+  if (fixture.root.preset) profile = 'sdk-preset'
+  const { model } = fixture.root
+  assert(model, 'Missing historical request model')
+  return { profile, model, preset: minimal ? 'minimal' : fixture.root.preset }
+}
+
+function candidate(paths: Project, provider: Model, patch: string, fixture: Fixture) {
+  const { profile, model } = readerSettings(fixture)
   return new DeepSeekHarness({
-    dshBin: bin, profile,
+    dshBin: bin, profile, model,
     cwd: paths.project, processCwd: paths.project, dshHome: paths.home,
-    ...withImages ? { model: 'deepseek-flash' } : {},
-    env: environment(paths, model), patches: minimal ? [] : [patch], initializeTimeoutMs: 60_000, requestTimeoutMs: 120_000,
+    env: environment(paths, provider), patches: [patch], initializeTimeoutMs: 60_000, requestTimeoutMs: 120_000,
   })
 }
 
@@ -176,8 +204,8 @@ export async function verifyAppend(paths: Project, fixture: Fixture, response: s
     }
   }
   const compressed = fixture.root.path.endsWith('.zstd')
-  const extension = compressed ? '.jsonl.zstd' : '.jsonl'
-  const path = [...generations.keys()].find(name => name.endsWith(`/session.v${SESSION_FORMAT_VERSION}${extension}`))
+  const filename = generationLogFilename(SESSION_FORMAT_VERSION, compressed ? 'zstd' : 'none')
+  const path = [...generations.keys()].find(name => name.endsWith('/' + filename))
   assert(path, 'No current generation in the original Session directory')
   const bytes = generations.get(path)!
   if (previous) assert(bytes.length > previous.length && bytes.subarray(0, previous.length).equals(previous),
@@ -199,8 +227,8 @@ export async function verifyAppend(paths: Project, fixture: Fixture, response: s
   const repaired = original.length === 0 ? ['interrupted'] : original
   const added = previous ? ['completed', 'completed'] : ['completed']
   assert.deepEqual(log.endings, [...repaired, ...added], 'Unexpected durable turn outcomes')
-  assert(log.tools.every(tool => tool.failed !== undefined), 'The candidate did not close all pending calls')
-  assert.equal(assistantText(log), response, 'The SDK reply was not committed')
+  assert(log.tools.every(tool => tool.status !== 'pending'), 'The candidate did not close all pending calls')
+  assert(assistantText(log) === response, 'The SDK reply was not committed')
   return bytes
 }
 
@@ -261,6 +289,7 @@ function probe(preset: string | undefined): Call | undefined {
  * @param signal - stop before starting another process on interruption.
  */
 export async function replay(fixture: Fixture, live: LiveModel | undefined, signal: AbortSignal): Promise<void> {
+  const roots = [fixture]
   if (fixture.peer) {
     const path = fixture.peer.path.replace(/^worker\//, 'home/')
     const root = { ...fixture.peer, path }
@@ -270,23 +299,36 @@ export async function replay(fixture: Fixture, live: LiveModel | undefined, sign
       assert(!files.has(path), 'Worker and caller share a Session file')
       files.set(path, fixture.files.get(fixture.peer.path)!)
     }
-    await replay({ ...fixture, files, root, code: recordedCode(root), peer: undefined }, live, signal)
+    roots.push({ ...fixture, files, root, code: recordedCode(root), peer: undefined })
   }
+  for (const sample of roots) {
+    signal.throwIfAborted()
+    try {
+      await verifyRoot(sample, live, signal)
+    } catch (error) {
+      if (roots.length === 1) throw error
+      throw new Error(`Failed to resume ${sample.root.header.id}`, { cause: error })
+    }
+  }
+}
+
+async function verifyRoot(fixture: Fixture, live: LiveModel | undefined, signal: AbortSignal) {
   await using paths = await workspace()
   const { patch, cwd } = await copyFixture(paths, fixture)
   const checkpoint = 'TIDE-' + randomBytes(5).toString('hex').toUpperCase()
   const proof = randomBytes(16).toString('hex')
-  const preset = fixture.scenario.profile === 'sdk-minimal' ? 'minimal' : fixture.root.preset
-  const read = live ? undefined : probe(preset)
+  const { preset } = readerSettings(fixture)
+  let read: Call | undefined
+  if (!live) read = probe(preset)
   if (read) await writeFile(join(cwd, 'checkpoint.txt'), proof, { flag: 'wx' })
   const firstReply = read ? 1 : 0
   let requests = 0
-  await using local = live ? undefined : await startModel((request) => {
+  const respond = (request: Request) => {
     if (fixture.scenario.auto && !request.tools?.length && JSON.stringify(request.messages).includes('ENVIRONMENT')) {
       return JSON.stringify({ risk: 'low', decision: 'allow' })
     }
     const index = requests++
-    const code = recall(request, fixture)
+    const code = recall(request, fixture, index === 0 ? undefined : read)
     const user = messages(request, 'user')
     if (read && index === 0) return read
     if (read) {
@@ -303,7 +345,8 @@ export async function replay(fixture: Fixture, live: LiveModel | undefined, sign
     assert(user.some(part => part.type === 'text' && String(part.text).includes(checkpoint)),
       'The second process did not see the first user follow-up')
     return checkpoint
-  })
+  }
+  await using local = await startIfScripted(!live, respond)
   const first = `Remember the additional checkpoint ${checkpoint}. What was our original project code?`
   const action = read ? 'Read checkpoint.txt before answering.' : 'Do not use tools.'
   let written: Buffer | undefined
@@ -314,7 +357,7 @@ export async function replay(fixture: Fixture, live: LiveModel | undefined, sign
     signal.throwIfAborted()
     const client = candidate(paths, local ?? live!, patch, fixture)
     const answer = await continuation(client, paths, fixture, { first: !written, cwd, prompt }, signal)
-    assert.equal(answer.trim(), expected, 'Unexpected recall answer')
+    assert(answer.trim() === expected, 'Unexpected recall answer')
     written = await verifyAppend(paths, fixture, answer, written)
   }
   if (local) assert.equal(requests, firstReply + 2)
