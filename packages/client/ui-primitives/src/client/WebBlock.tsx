@@ -186,6 +186,32 @@ function tileSource(image: WebSourceImageView): string | undefined {
   return thumbnail ?? safeHref(image.url)
 }
 
+/** One image of a search card, as a preview outside the card draws it. */
+export interface WebImagePreview {
+  /** The http(s) address the image's tile loads. */
+  url: string
+  /** The tile's caption: the source title, or its hostname without one. */
+  name: string
+  /** The source page; absent when the source URL is not http(s). */
+  href?: string
+}
+
+/**
+ * List the images a search card loads in its tiles, for a preview outside the card.
+ * @param sources - the card's sources, in provider order.
+ * @returns one entry, in source order, per source whose image has an http(s) address.
+ */
+export function webImagePreviews(sources: readonly WebSourceView[]): WebImagePreview[] {
+  const previews: WebImagePreview[] = []
+  for (const source of sources) {
+    const url = source.image === undefined ? undefined : tileSource(source.image)
+    if (url === undefined) continue
+    const href = safeHref(source.url)
+    previews.push({ url, name: linkLabel(source.url, source.title), ...href === undefined ? {} : { href } })
+  }
+  return previews
+}
+
 /**
  * The thumbnail of one tile. Without a loadable address, or after a load
  * failure, the box holds the image's alt text when that says more than the

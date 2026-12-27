@@ -1,5 +1,5 @@
 /** Stable process container; display policy changes visibility, never member parents. */
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import {
   IconAgentsOutlineRegular, IconApiOutlineRegular, IconBrowseOutlineRegular, IconChevronDownOutlineRegular,
   IconChevronUpOutlineRegular, IconCodeOutlineRegular, IconContextInjectionOutlineRegular, IconEditOutlineRegular,
@@ -134,11 +134,10 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({ groupKey, useChatG
   )
 })
 
-/** The images a collapsed group read, beside its title and outside the title's toggle. */
+/** The images a collapsed group read or found, beside its title and outside the title's toggle. */
 const ProcessGroupImages = memo(function ProcessGroupImages({ groupKey, useChatGroup, loadImage, renderFactorySlot }: Pick<
   ChatGroupSeatProps, 'groupKey' | 'useChatGroup' | 'loadImage' | 'renderFactorySlot'>) {
-  const attachments = useChatGroup(groupKey, group => group?.data.summary.images)
-  const images = useMemo(() => attachments?.map(attachment => ({ attachment })), [attachments])
+  const images = useChatGroup(groupKey, group => group?.data.summary.images)
   if (images === undefined) return null
   return renderFactorySlot('conversation.images.content', { images, loadImage, align: 'start', inline: true })
 })

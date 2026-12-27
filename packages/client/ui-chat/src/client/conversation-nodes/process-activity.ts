@@ -1,8 +1,8 @@
 /** Tool-category and live-detail interpretation owned by Chat grouping. */
-import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
+import { webImagePreviews, type WebSourceView } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { reasoningText } from '../reasoning-text.ts'
 import type { ToolArgs } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { ProcessActivity, ProcessActivitySummary, RunningProcessActivity } from '../contract/process-groups.ts'
+import type { ProcessActivity, ProcessActivitySummary, ProcessImage, RunningProcessActivity } from '../contract/process-groups.ts'
 import type { ChatNode } from '../contract/chat-nodes.ts'
 import { isRunningTool } from '../contract/chat-nodes.ts'
 import type { ToolCallBlock } from '../contract/snapshot.ts'
@@ -128,15 +128,42 @@ function liveToolDetail(name: string, args: ToolArgs): string {
   return args.closed() ? normalizeLiveToolDetail(name) : ''
 }
 
+/** Narrow persisted JSON to an object with readable fields. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Read the sources of a `web_search` result that carry an image. A source whose URL or image address is not
+ * text is left out, and so is every source of metadata without a source list.
+ * @param meta - the result's persisted metadata.
+ * @returns the image sources in result order, with the fields an image preview reads.
+ */
+function searchImageSources(meta: unknown): WebSourceView[] {
+  const sources = isRecord(meta) && Array.isArray(meta.sources) ? meta.sources : []
+  const views: WebSourceView[] = []
+  for (const source of sources) {
+    if (!isRecord(source) || typeof source.url !== 'string' || !isRecord(source.image)) continue
+    const { url, thumbnailUrl } = source.image
+    if (typeof url !== 'string') continue
+    views.push({
+      url: source.url,
+      title: typeof source.title === 'string' ? source.title : undefined,
+      image: { url, thumbnailUrl: typeof thumbnailUrl === 'string' ? thumbnailUrl : undefined },
+    })
+  }
+  return views
+}
+
 /**
  * Rank categories by distinct call count, breaking ties by first appearance.
  * A group whose members are all Context reports one `context` category counting those members; Context beside other members adds no count.
  * @param nodes - process members, including recursive tools.
- * @returns all ranked categories, the latest running tool category and bounded task detail, and the images read.
+ * @returns all ranked categories, the latest running tool category and bounded task detail, and the images read or found.
  */
 export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySummary {
   const counts = new Map<ProcessActivity, number>()
-  const images: ImageAttachmentRef[] = []
+  const images: ProcessImage[] = []
   const seen = new Set<string>()
   let running: RunningProcessActivity | undefined
   let runningDetail = ''
@@ -155,8 +182,11 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
         runningTime = tool.time
       }
       counts.set(kind, (counts.get(kind) ?? 0) + 1)
-      if (kind === 'readImage' && !isRunningTool(tool) && !tool.isError) {
-        for (const part of tool.content) if (part.type === 'image') images.push(part.attachment)
+      if (!isRunningTool(tool) && !tool.isError) {
+        if (kind === 'readImage') {
+          for (const part of tool.content) if (part.type === 'image') images.push({ attachment: part.attachment })
+        }
+        if (kind === 'webSearch') for (const remote of webImagePreviews(searchImageSources(tool.meta))) images.push({ remote })
       }
     }
     for (const child of tool.subCalls) visit(child)

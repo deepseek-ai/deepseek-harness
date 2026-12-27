@@ -5,7 +5,7 @@ import type {
   GroupUpdate, NodeKey, NodeReference, RenderEntry,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ChatConversationViewNode, ChatNode } from '../contract/chat-nodes.ts'
-import type { ProcessActivitySummary, ProcessGroupData } from '../contract/process-groups.ts'
+import type { ProcessActivitySummary, ProcessGroupData, ProcessImage } from '../contract/process-groups.ts'
 import { hasAssistantReplyContent } from '../contract/assistant-content.ts'
 import { isVisibleChatNode } from '../contract/chat-visibility.ts'
 import { isAtOrOutside } from '../contract/group-tree.ts'
@@ -27,11 +27,25 @@ function reply(node: ChatNode): boolean {
   return node.kind === 'assistant-step' && hasAssistantReplyContent(node.data.blocks)
 }
 
+/** The attachment id of a stored image, or the address a web image displays. */
+function imageId(image: ProcessImage): string {
+  return 'attachment' in image ? image.attachment.attachmentId : image.remote.url
+}
+
+const NO_IMAGES: readonly ProcessImage[] = []
+
+/** Whether two summaries preview the same images in the same order. */
+function sameImages(left: readonly ProcessImage[], right: readonly ProcessImage[]): boolean {
+  return left.length === right.length && left.every((image, index) => {
+    const other = right[index]
+    return other !== undefined && imageId(image) === imageId(other)
+  })
+}
+
 function sameSummary(left: ProcessActivitySummary, right: ProcessActivitySummary): boolean {
   return left.running === right.running && left.runningDetail === right.runningDetail
     && left.preparing === right.preparing
-    && left.images?.length === right.images?.length
-    && (left.images ?? []).every((image, index) => image.attachmentId === right.images?.[index]?.attachmentId)
+    && sameImages(left.images ?? NO_IMAGES, right.images ?? NO_IMAGES)
     && left.counts.length === right.counts.length && left.counts.every((value, index) =>
     value.kind === right.counts[index]?.kind && value.count === right.counts[index].count)
 }

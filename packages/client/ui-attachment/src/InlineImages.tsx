@@ -1,10 +1,11 @@
 /** Text-height image thumbnails for the end of a one-line row, magnified on hover. @module */
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import type { ContextMenuBindings } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import {
   DraggableImage, HoverCard, IconRefreshOutlineRegular, ImageLightbox, type FileDragActions,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { ImageLoader, MessageImageLabels, MessageImageSpec } from './MessageImage.tsx'
+import type { ImageLoader, MessageImageLabels, MessageImageSpec, StoredImageSpec } from './MessageImage.tsx'
+import { RemoteImage, type RemoteImageSpec } from './RemoteImage.tsx'
 import { useImageUrl } from './use-image-url.ts'
 import css from './InlineImages.module.css'
 
@@ -12,6 +13,16 @@ import css from './InlineImages.module.css'
 const VISIBLE_IMAGES = 3
 /** Hover dwell before the magnified image opens: long enough to cross a thumbnail without one. */
 const MAGNIFY_DELAY_MS = 200
+
+/**
+ * Name one gallery entry among its siblings.
+ * @param image - the entry.
+ * @returns the attachment id, or the address the entry displays.
+ */
+export function imageKey(image: MessageImageSpec): string {
+  if ('attachment' in image) return image.attachment.attachmentId
+  return 'preview' in image ? image.preview.url : image.remote.url
+}
 
 /** Images and the shared gallery services an inline group draws with. */
 export interface InlineImagesProps {
@@ -40,10 +51,34 @@ function useSeen(target: RefObject<Element | null>): boolean {
   return seen
 }
 
-function InlineImage({ image, position, total, load, labels, fileDrag, getTriggerProps }: Omit<InlineImagesProps, 'images'> & {
-  readonly image: MessageImageSpec
+/** One image's place among the images of its group. */
+interface Place {
   readonly position: number
   readonly total: number
+}
+
+/**
+ * The hover card of one thumbnail: the image, its name, and its place in a group of several.
+ * @param src - the address the thumbnail displays.
+ * @param name - the image's display name.
+ * @param place - the image's place in its group.
+ * @param remote - whether the address is on the web, which then loads without a Referer.
+ * @returns the card content.
+ */
+function magnified(src: string, name: string, { position, total }: Place, remote: boolean): ReactNode {
+  return (
+    <span className={css.magnified}>
+      <img src={src} alt="" referrerPolicy={remote ? 'no-referrer' : undefined} />
+      <span className={css.caption}>
+        <span className={css.name}>{name}</span>
+        {total > 1 && <span className={css.position}>{`${position} / ${total}`}</span>}
+      </span>
+    </span>
+  )
+}
+
+function InlineImage({ image, position, total, load, labels, fileDrag, getTriggerProps }: Omit<InlineImagesProps, 'images'> & Place & {
+  readonly image: StoredImageSpec
 }) {
   const ref = useRef<HTMLSpanElement>(null)
   const attachment = 'attachment' in image ? image.attachment : undefined
@@ -76,35 +111,54 @@ function InlineImage({ image, position, total, load, labels, fileDrag, getTrigge
             <DraggableImage fileDrag={fileDrag} src={src} alt={name} name={preview?.name ?? attachment?.name ?? 'image'} />
           </button>
         )}
-        content={(
-          <span className={css.magnified}>
-            <img src={src} alt="" />
-            <span className={css.caption}>
-              <span className={css.name}>{name}</span>
-              {total > 1 && <span className={css.position}>{`${position} / ${total}`}</span>}
-            </span>
-          </span>
-        )} />
+        content={magnified(src, name, { position, total }, false)} />
       {open && <ImageLightbox src={src} alt={name} labels={labels.lightbox} onClose={close} contextMenuProps={contextMenuProps} />}
     </>
   )
 }
 
+/** A web image's thumbnail, which opens the page the image was found on. */
+function InlineRemoteImage({ remote, position, total, labels, onError }: Place & {
+  readonly remote: RemoteImageSpec
+  readonly labels: MessageImageLabels
+  readonly onError: (url: string) => void
+}) {
+  const name = remote.name ?? labels.image
+  return (
+    <HoverCard inline above openDelayMs={MAGNIFY_DELAY_MS}
+      anchor={<RemoteImage remote={remote} name={name} className={css.thumbnail} onError={onError} />}
+      content={magnified(remote.url, name, { position, total }, true)} />
+  )
+}
+
+/** No web image has failed to load. */
+const NONE_FAILED: ReadonlySet<string> = new Set()
+
 /**
  * Render inline thumbnails. Pointing at one shows it magnified with its name and place in the group;
- * activating it opens the original.
+ * activating it opens the original, or for a web image the page it was found on. A web image that fails to load
+ * leaves the group, which draws nothing once none of its thumbnails remain. A container of at most 460px
+ * keeps the first thumbnail only.
  * @param props - images in order and the gallery's loader, labels, drag, and menu services.
  * @returns the first thumbnails and a count of the others.
  */
 export function InlineImages({ images, ...services }: InlineImagesProps) {
-  const hidden = images.length - VISIBLE_IMAGES
+  const [failed, setFailed] = useState(NONE_FAILED)
+  const fail = useCallback((url: string) => { setFailed(previous => new Set(previous).add(url)) }, [])
+  const drawn = images.slice(0, VISIBLE_IMAGES).flatMap((image, index) =>
+    'remote' in image && failed.has(image.remote.url) ? [] : [{ image, index }])
+  if (drawn.length === 0) return null
   return (
-    <span className={css.group}>
-      {images.slice(0, VISIBLE_IMAGES).map((image, index) => (
-        <InlineImage key={`${'attachment' in image ? image.attachment.attachmentId : image.preview.url}:${index}`}
-          image={image} position={index + 1} total={images.length} {...services} />
+    <span className={css.group} data-first-missing={drawn[0]?.index === 0 ? undefined : ''}>
+      {drawn.map(({ image, index }) => (
+        <span key={`${imageKey(image)}:${index}`} className={css.item} data-rest={index === 0 ? undefined : ''}>
+          {'remote' in image
+            ? <InlineRemoteImage remote={image.remote} position={index + 1} total={images.length} labels={services.labels} onError={fail} />
+            : <InlineImage image={image} position={index + 1} total={images.length} {...services} />}
+        </span>
       ))}
-      {hidden > 0 && <span className={css.more}>{`+${hidden}`}</span>}
+      {images.length > VISIBLE_IMAGES && <span className={css.more} data-layout="wide">{`+${images.length - VISIBLE_IMAGES}`}</span>}
+      {images.length > 1 && <span className={css.more} data-layout="narrow">{`+${images.length - 1}`}</span>}
     </span>
   )
 }

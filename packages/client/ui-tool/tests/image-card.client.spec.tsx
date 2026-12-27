@@ -88,25 +88,32 @@ const settled = (over?: Partial<ToolResultNode>): ToolResultNode => {
   }
 }
 
+/** Whether a slot owner is the Tool image gallery's. */
+function isImagesOwner(owner: unknown): owner is ToolImagesOwnerProps {
+  return typeof owner === 'object' && owner !== null && 'images' in owner
+}
+
+/** One marker per image: the attachment id, or the address a preview or a web image displays. */
+function imageMarker(image: ToolImagesOwnerProps['images'][number], index: number) {
+  if ('attachment' in image) return <span key={image.attachment.attachmentId} data-image-id={image.attachment.attachmentId} />
+  return <span key={index} data-preview-url={'preview' in image ? image.preview.url : image.remote.url} />
+}
+
 /**
  * A renderSlot stub standing in for the attachment presentation plugin's
- * `tool.call.images` gallery. The owner is the real `ToolImagesOwnerProps` —
- * `MessageImageSource` is a union of a durable attachment arm and a
- * submission-echo preview arm, so the stub renders both.
+ * `tool.call.images` gallery. The owner is the real `ToolImagesOwnerProps`,
+ * and the stub marks every arm of `MessageImageSource`; `asked` records what
+ * a row asked it to draw.
  */
-const stubRenderSlot = (): PropsRenderSlots<'tool.call.images'>['renderSlot'] => (
-  vi.fn((_key: 'tool.call.images', owner: ToolImagesOwnerProps) => (
-    <div data-images>
-      {owner.images.map((image, index) => (
-        'attachment' in image ? (
-          <span key={image.attachment.attachmentId} data-image-id={image.attachment.attachmentId} />
-        ) : (
-          <span key={index} data-preview-url={image.preview.url} />
-        )
-      ))}
-    </div>
-  )) as unknown as PropsRenderSlots<'tool.call.images'>['renderSlot']
-)
+function stubRenderSlot() {
+  const asked = vi.fn<(key: string, owner: ToolImagesOwnerProps) => void>()
+  const renderSlot: PropsRenderSlots<'tool.call.images'>['renderSlot'] = (key, owner) => {
+    if (!isImagesOwner(owner)) throw new Error('The Tool image slot renders an owner with images')
+    asked(key, owner)
+    return <div data-images>{owner.images.map(imageMarker)}</div>
+  }
+  return Object.assign(renderSlot, { asked })
+}
 
 /** Authenticated loader stand-in; the stub gallery never resolves it. */
 const loadImage: MessageImageLoader = vi.fn(() => Promise.reject(new Error('not used')))
@@ -312,19 +319,19 @@ describe('ReadImageRow keyed toolview', () => {
       align: 'start',
       inline: true,
     }
-    expect(renderSlot).toHaveBeenLastCalledWith('tool.call.images', inline)
+    expect(renderSlot.asked).toHaveBeenLastCalledWith('tool.call.images', inline)
     expect(view.container.querySelectorAll('[data-images]')).toHaveLength(1)
     expect(view.container.querySelector(`[data-image-id="${sampleImage.attachmentId}"]`)).not.toBeNull()
     expect(view.container.textContent).not.toContain('1496x260px')
     toggleRow(view)
     expect(view.container.querySelectorAll('[data-images]')).toHaveLength(1)
-    expect(renderSlot).toHaveBeenLastCalledWith('tool.call.images', {
+    expect(renderSlot.asked).toHaveBeenLastCalledWith('tool.call.images', {
       images: [{ attachment: sampleImage }],
       loadImage,
       align: 'start',
     })
     toggleRow(view)
-    expect(renderSlot).toHaveBeenLastCalledWith('tool.call.images', inline)
+    expect(renderSlot.asked).toHaveBeenLastCalledWith('tool.call.images', inline)
   })
 
   it('keeps the preview outside the disclosure header, so opening the image does not toggle the row', () => {
@@ -388,7 +395,7 @@ describe('ReadImageRow keyed toolview', () => {
     const renderSlot = stubRenderSlot()
     const view = render(<ReadImageRow {...rowProps(running(), renderSlot)} />)
     expect(view.container.querySelector('[data-images]')).toBeNull()
-    expect(renderSlot).not.toHaveBeenCalled()
+    expect(renderSlot.asked).not.toHaveBeenCalled()
   })
 
   it('a refusal renders its error without an image card', () => {
@@ -401,7 +408,7 @@ describe('ReadImageRow keyed toolview', () => {
       content: [{ type: 'text', text: 'Error: model "x" does not declare image input' }],
     } as never), renderSlot)} />)
     expect(view.container.querySelector('[data-images]')).toBeNull()
-    expect(renderSlot).not.toHaveBeenCalled()
+    expect(renderSlot.asked).not.toHaveBeenCalled()
     expect(view.container.textContent).toContain('does not declare image input')
   })
 

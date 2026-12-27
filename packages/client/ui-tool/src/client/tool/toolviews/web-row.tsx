@@ -1,13 +1,14 @@
+import { useMemo } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import { IconBrowseOutlineRegular, IconGlobeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { PropsLocale, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '../../contract/slots.ts'
-import { webCardModel, webFetchHref } from '../models/web-card-model.ts'
+import { webCardModel, webFetchHref, webPreviewImages } from '../models/web-card-model.ts'
 import { toolRowModel } from '../models/tool-call-model.ts'
 import { ToolRow } from '../components/ToolRow.tsx'
 import { CONVERSATION_NS as NS } from '../../locale.ts'
 
-type WebRowProps = ToolCallViewProps & PropsLocale<'conversation'>
+type WebRowProps = ToolCallViewProps & PropsLocale<'conversation'> & PropsRenderFactories
 
 const WEB_TITLE_KEYS = {
   web_search: 'tool.title.webSearch',
@@ -30,12 +31,20 @@ function isFetchFailureCode(code: string): code is keyof typeof WEB_FETCH_FAILUR
   return Object.hasOwn(WEB_FETCH_FAILURE_KEYS, code)
 }
 
-/** Lets users expand a completed web search or fetch result. */
-export function WebRow({ toolName, block, useContextMenu, sessionId, inspect, useDisclosure, t }: WebRowProps) {
+/** Lets users expand a completed web search or fetch result; a collapsed image search previews its images. */
+export function WebRow({
+  toolName, block, useContextMenu, sessionId, inspect, useDisclosure, loadImage, renderFactorySlot, t,
+}: WebRowProps) {
   const { getTriggerProps } = useContextMenu()
   const href = webFetchHref(block)
   const model = toolRowModel(toolName, block)
-  const web = webCardModel(block)
+  const web = useMemo(() => webCardModel(block), [block])
+  const preview = useMemo(() => {
+    const images = webPreviewImages(web)
+    return images.length === 0
+      ? undefined
+      : renderFactorySlot('conversation.images.content', { images, loadImage, align: 'start', inline: true })
+  }, [web, loadImage, renderFactorySlot])
   // A classified transport failure leads with its localized summary; the expanded output keeps the code and detail.
   const code = 'kind' in block ? block.error?.code : undefined
   const failureKey = model.state === 'error' && toolName === 'web_fetch' && code !== undefined && isFetchFailureCode(code)
@@ -57,6 +66,7 @@ export function WebRow({ toolName, block, useContextMenu, sessionId, inspect, us
       output={model.output}
       errorSummary={failureKey === undefined ? model.errorSummary : t(failureKey)}
       web={web}
+      preview={preview}
       href={href}
       state={model.state}
       inspect={inspect}

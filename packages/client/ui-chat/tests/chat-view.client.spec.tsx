@@ -65,6 +65,12 @@ import { renderReasoningSlot } from './reasoning-component-fixture.tsx'
 import { createUserContentFixture } from './user-content-component-fixture.tsx'
 import { ConversationGroupStore } from '../../ui-conversation/src/client/conversation/group-store.ts'
 
+/** What the image gallery stand-in prints for one image: its name, or the address a web image displays. */
+function imageText(image: MessageImagesContentInput['images'][number]): string | undefined {
+  if ('attachment' in image) return image.attachment.name
+  return 'remote' in image ? image.remote.url : image.preview.name
+}
+
 function installGroupedSnapshot(
   builder: ChatSnapshotBuilder, state: ProcessState, groups: ConversationGroupStore<ProcessGroupData>, source: ChatSnapshot,
 ): ChatSnapshot {
@@ -514,7 +520,7 @@ function makeHarness(
     if (name === 'conversation.images.content') {
       const { images, inline } = owner as MessageImagesContentInput
       return <span data-images={inline === true ? 'inline' : 'full'}>
-        {images.map(image => 'attachment' in image ? image.attachment.name : image.preview.name).join(' ')}
+        {images.map(imageText).join(' ')}
       </span>
     }
     if (name !== 'conversation.chat.user.content') throw new Error(`Unexpected Chat Factory: ${name}`)
@@ -1443,20 +1449,22 @@ describe('ChatView', () => {
     }
   })
 
-  it('shows the images a collapsed group read beside its title, outside the toggle', () => {
+  it('shows the images a collapsed group read or found beside its title, outside the toggle', () => {
     const snapshot = chatSnapshotFixture({ nodes: [user(1, 'inside')] })
     const h = makeHarness({}, {}, snapshot)
     const key = 'read-images' as GroupKey
     const groups = new ConversationGroupStore<ProcessGroupData>()
-    const image = (name: string) => ({
+    const image = (name: string) => ({ attachment: {
       attachmentId: brandString<AttachmentId>(name), mediaType: 'image/png' as const, bytes: 1, width: 1, height: 1, name,
-    })
+    } })
+    const found = { remote: { url: 'https://cdn.example/found.webp', name: 'Found', href: 'https://site.example/found' } }
     groups.prepareAndInstall({
       entries: [{ kind: 'group', key }],
       groups: { kind: 'replace', snapshots: [{
         key, members: [{ kind: 'node', key: snapshot.order[0] as NodeKey }],
         data: { turn: 1, closed: true, summary: {
-          counts: [{ kind: 'readImage', count: 2 }], running: undefined, runningDetail: '', images: [image('a.png'), image('b.png')],
+          counts: [{ kind: 'readImage', count: 2 }, { kind: 'webSearch', count: 1 }], running: undefined, runningDetail: '',
+          images: [image('a.png'), found, image('b.png')],
         } },
       }] },
     }, id => snapshot.nodes.get(id))
@@ -1465,7 +1473,7 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     const title = view.container.querySelector<HTMLButtonElement>('[data-process-activity]')!
     const images = () => view.container.querySelector('[data-images="inline"]')
-    expect(images()?.textContent).toBe('a.png b.png')
+    expect(images()?.textContent).toBe('a.png https://cdn.example/found.webp b.png')
     expect(title.contains(images())).toBe(false)
     fireEvent.click(images()!)
     expect(title.getAttribute('aria-expanded')).toBe('false')

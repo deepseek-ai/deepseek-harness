@@ -2,7 +2,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
-import { LinkIconMedium, WebBlock as LocalizedWebBlock } from '../src/client/index.ts'
+import { LinkIconMedium, WebBlock as LocalizedWebBlock, webImagePreviews } from '../src/client/index.ts'
 import type {
   WebFetchBlockProps, WebSearchBlockProps, WebSourceView,
 } from '../src/client/index.ts'
@@ -280,6 +280,25 @@ describe('WebBlock search card image sources', () => {
     expect(view.queryByRole('link')).toBeNull()
     expect(view.getByRole('img', { name: 'Alt 0' })).toBeTruthy()
     expect(view.getByText('Picture 0')).toBeTruthy()
+  })
+})
+
+describe('webImagePreviews', () => {
+  it('lists the address each tile loads with its caption and source page, in source order', () => {
+    expect(webImagePreviews([
+      { url: 'https://photos.example.com/bridge', title: 'Bridge', image: { url: 'https://images.example.com/full.jpg', thumbnailUrl: 'https://images.example.com/thumb.webp' } },
+      { url: 'https://docs.example.com/page', title: 'A page result' },
+      // Without an http(s) thumbnail the image itself loads, and the hostname stands in for a missing title.
+      { url: 'https://photos.example.com/tower', image: { url: 'https://images.example.com/tower.jpg', thumbnailUrl: 'data:image/png;base64,AAAA' } },
+      // A source page that is not http(s) is named but not linked.
+      { url: 'file:///tmp/page.html', title: 'Local page', image: { url: 'https://images.example.com/local.jpg' } },
+      // An image with no http(s) address has no tile image, so no preview.
+      { url: 'https://photos.example.com/blocked', image: { url: 'javascript:alert(1)' } },
+    ])).toEqual([
+      { url: 'https://images.example.com/thumb.webp', name: 'Bridge', href: 'https://photos.example.com/bridge' },
+      { url: 'https://images.example.com/tower.jpg', name: 'photos.example.com', href: 'https://photos.example.com/tower' },
+      { url: 'https://images.example.com/local.jpg', name: 'Local page' },
+    ])
   })
 })
 

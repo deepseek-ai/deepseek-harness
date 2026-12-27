@@ -5,8 +5,10 @@ import { useDisclosure } from '@deepseek-ai/dsh-client-ui-chat/src/client/chat/u
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import type { StartedToolCall, ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ToolCallOwnerProps } from '@deepseek-ai/dsh-client-ui-tool/client'
+import type { MessageImagesContentInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { IconGlobeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { webCardModel, webFetchHref } from '../src/client/tool/models/web-card-model.ts'
+import { webCardModel, webFetchHref, webPreviewImages } from '../src/client/tool/models/web-card-model.ts'
 import { GenericToolCard } from '../src/client/tool/toolviews/GenericToolCard.tsx'
 import { WebRow, webToolview } from '../src/client/tool/toolviews/web-row.tsx'
 import { contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -206,6 +208,20 @@ describe('webCardModel', () => {
   })
 })
 
+describe('webPreviewImages', () => {
+  it('lists the images a search card loads, named by their source and linked to its page', () => {
+    expect(webPreviewImages(webCardModel(settledSearch({ meta: imageSearchMeta() })))).toEqual([{ remote: {
+      url: 'https://images.example.com/thumb.webp', name: 'Bridge at sunset', href: 'https://photos.example.com/bridge',
+    } }])
+  })
+
+  it('lists nothing for a page search, a fetch card, or a row without a card', () => {
+    expect(webPreviewImages(webCardModel(settledSearch()))).toEqual([])
+    expect(webPreviewImages(webCardModel(settledFetch()))).toEqual([])
+    expect(webPreviewImages(null)).toEqual([])
+  })
+})
+
 describe('webFetchHref', () => {
   it('returns only an http(s) web_fetch URL', () => {
     expect(webFetchHref(settledFetch())).toBe('https://example.com/page')
@@ -220,6 +236,11 @@ describe('webFetchHref', () => {
   })
 })
 
+/** The web addresses a gallery input displays. */
+function webPreviewAddresses({ images }: MessageImagesContentInput): string {
+  return images.flatMap(image => 'remote' in image ? [image.remote.url] : []).join(' ')
+}
+
 describe('chat row web body', () => {
   const ownerProps = (block: StartedToolCall | ToolResultNode, toolName: string): ToolCallOwnerProps => ({
     useDisclosure, callId: block.callId, toolName, ...('kind' in block ? { phase: 'result' as const, block: block } : { phase: block.phase, block: block }), openFile: vi.fn(), loadImage: vi.fn(() => Promise.reject(new Error('not used'))),
@@ -229,6 +250,15 @@ describe('chat row web body', () => {
   // `t` alone (as BashRow's tests do for the terminal card).
   const rowProps = (block: StartedToolCall | ToolResultNode, toolName: string): Parameters<typeof WebRow>[0] =>
     ({ ...ownerProps(block, toolName), t } as unknown as Parameters<typeof WebRow>[0])
+  /** Records what a row asks the image gallery Factory to draw. */
+  const previewed = vi.fn<(name: string, input: MessageImagesContentInput) => void>()
+  afterEach(() => { previewed.mockClear() })
+  /** Stands in for the image gallery Factory: one marked element naming the addresses it would load. */
+  const renderFactorySlot: PropsRenderFactories['renderFactorySlot'] = (name, props) => {
+    const input = props as MessageImagesContentInput
+    previewed(name, input)
+    return <span data-testid="preview">{webPreviewAddresses(input)}</span>
+  }
 
   /** The whole summary row is the expand toggle (ToolRow's unified interaction). */
   const toggleRow = (view: { container: HTMLElement }) => {
@@ -249,16 +279,38 @@ describe('chat row web body', () => {
     expect(view.getByText('excerpt')).toBeTruthy()
     // hostname fallback for the source with no title
     expect(view.getByText('plain.example.org')).toBeTruthy()
+    // A search without images has no preview to draw.
+    expect(previewed).not.toHaveBeenCalled()
+  })
+
+  it('a collapsed image search previews its images at the end of the row until the card opens', () => {
+    const props = rowProps(settledSearch({
+      call: { name: 'web_search', argsRaw: '{"queries":["bridge at sunset"],"type":"image"}' },
+      meta: imageSearchMeta(),
+    }), 'web_search')
+    const view = render(<WebRow {...props} renderFactorySlot={renderFactorySlot} useContextMenu={contextMenuHook()} />)
+    expect(previewed).toHaveBeenLastCalledWith('conversation.images.content', {
+      images: [{ remote: {
+        url: 'https://images.example.com/thumb.webp', name: 'Bridge at sunset', href: 'https://photos.example.com/bridge',
+      } }],
+      loadImage: props.loadImage, align: 'start', inline: true,
+    })
+    expect(view.getByTestId('preview').textContent).toBe('https://images.example.com/thumb.webp')
+    toggleRow(view)
+    expect(view.queryByTestId('preview')).toBeNull()
+    expect(view.getByRole('img', { name: 'A bridge' })).toBeTruthy()
+    toggleRow(view)
+    expect(view.getByTestId('preview')).toBeTruthy()
   })
 
   it('the WebRow of an image search expands to thumbnails that link to their source pages', () => {
     const view = render(<WebRow {...rowProps(settledSearch({
       call: { name: 'web_search', argsRaw: '{"queries":["bridge at sunset"],"type":"image"}' },
       meta: imageSearchMeta(),
-    }), 'web_search')} useContextMenu={contextMenuHook()} />)
+    }), 'web_search')} renderFactorySlot={renderFactorySlot} useContextMenu={contextMenuHook()} />)
     // Collapsed: the queries summarize the call as they do for a page search.
     expect(view.getByText('bridge at sunset')).toBeTruthy()
-    expect(view.queryByRole('img')).toBeNull()
+    expect(view.container.querySelector('[data-web]')).toBeNull()
     toggleRow(view)
     const thumbnail = view.getByRole('img', { name: 'A bridge' })
     expect(thumbnail.getAttribute('src')).toBe('https://images.example.com/thumb.webp')
@@ -276,7 +328,7 @@ describe('chat row web body', () => {
   ])('a search by image is summarized by %s', (_label, argsRaw, summary) => {
     const view = render(<WebRow {...rowProps(settledSearch({
       call: { name: 'web_search', argsRaw }, meta: imageSearchMeta(),
-    }), 'web_search')} useContextMenu={contextMenuHook()} />)
+    }), 'web_search')} renderFactorySlot={renderFactorySlot} useContextMenu={contextMenuHook()} />)
     expect(view.getByText(summary)).toBeTruthy()
     toggleRow(view)
     expect(view.getByRole('img', { name: 'A bridge' })).toBeTruthy()

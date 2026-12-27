@@ -2,8 +2,9 @@ import type { ContextMenuBindings } from '@deepseek-ai/dsh-client-ui-context-men
 import { useCallback, useMemo, useState } from 'react'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import { IconLoadingOutlineRegular, IconRefreshOutlineRegular, DraggableImage, ImageLightbox, type FileDragActions } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { MessageImageLabels } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { InlineImages } from './InlineImages.tsx'
+import type { MessageImageLabels, MessageImageSource } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { imageKey, InlineImages } from './InlineImages.tsx'
+import { RemoteImage } from './RemoteImage.tsx'
 import { useImageUrl } from './use-image-url.ts'
 import css from './MessageImage.module.css'
 
@@ -14,21 +15,14 @@ export type ImageLoader = ((attachment: ImageAttachmentRef) => Promise<string>) 
   peek?: (attachment: ImageAttachmentRef) => string | undefined
 }
 
-/** One gallery entry: a durable admitted reference, or a submission echo's local preview. */
-export type MessageImageSpec =
-  | {
-    readonly attachment: ImageAttachmentRef
-    /** Presentation-only name for the thumbnail and lightbox; loading uses the original reference. */
-    readonly label?: string
-  }
-  | {
-    readonly preview: {
-      readonly url: string
-      readonly name?: string
-      readonly width?: number
-      readonly height?: number
-    }
-  }
+/** One gallery entry: a durable admitted reference, a submission echo's local preview, or an image on the web. */
+export type MessageImageSpec = MessageImageSource
+
+/** A gallery entry whose bytes the Gateway serves or this browser holds. */
+export type StoredImageSpec = Exclude<MessageImageSpec, { readonly remote: unknown }>
+
+/** Box of a lone image whose size is unknown: the square crop. */
+const UNSIZED_SINGLE = { width: 240, height: 240 }
 
 /** Display box for a lone image (DeepSeek Chat rule): long edge 240px with
  * the rendered aspect ratio clamped to [0.25, 4] — the overflow is cropped by
@@ -50,7 +44,7 @@ function singleFit(
 }
 
 /** Intrinsic dimensions of one gallery entry; a preview's stay unknown until its intake probe resolved. */
-function dimensionsOf(image: MessageImageSpec): { readonly width: number; readonly height: number } | undefined {
+function dimensionsOf(image: StoredImageSpec): { readonly width: number; readonly height: number } | undefined {
   if ('attachment' in image) return image.attachment
   return image.preview.width !== undefined && image.preview.height !== undefined
     ? { width: image.preview.width, height: image.preview.height }
@@ -71,7 +65,7 @@ function dimensionsOf(image: MessageImageSpec): { readonly width: number; readon
  * @returns the bounded thumbnail button, or the retry control on failure.
  */
 export function MessageImage({ image, load, variant, labels, fileDrag, getTriggerProps }: {
-  image: MessageImageSpec
+  image: StoredImageSpec
   load: ImageLoader
   variant: 'single' | 'tile' | 'thumbnail'
   fileDrag: FileDragActions
@@ -89,9 +83,7 @@ export function MessageImage({ image, load, variant, labels, fileDrag, getTrigge
       if (variant !== 'single') return undefined
       // A preview whose intake probe has not resolved sizes as a square crop;
       // the durable replacement restores the exact fit.
-      return dimensions === undefined
-        ? { width: 240, height: 240, objectPosition: 'center' }
-        : singleFit(dimensions)
+      return dimensions === undefined ? { ...UNSIZED_SINGLE, objectPosition: 'center' } : singleFit(dimensions)
     },
     [dimensions, variant],
   )
@@ -146,7 +138,8 @@ export function MessageImage({ image, load, variant, labels, fileDrag, getTrigge
 }
 
 /** Wrapping image group shared by user and assistant history: a lone image
- * renders large unless its owner requests compact tiles, contained list thumbnails, or inline ones. */
+ * renders large unless its owner requests compact tiles, contained list thumbnails, or inline ones.
+ * An image on the web loads without a Referer and opens the page it was found on. */
 export function ImageGallery({
   images, load, align, compact = false, thumbnail = false, inline = false, labels, fileDrag, getTriggerProps,
 }: {
@@ -163,19 +156,25 @@ export function ImageGallery({
   if (images.length === 0) return null
   if (inline) return <InlineImages images={images} load={load} labels={labels} fileDrag={fileDrag} getTriggerProps={getTriggerProps} />
   const variant = thumbnail ? 'thumbnail' : compact || images.length > 1 ? 'tile' : 'single'
+  const remoteStyle = variant === 'single' ? UNSIZED_SINGLE : undefined
   return (
     <div className={css.gallery} data-align={align}>
-      {images.map((image, index) => (
-        <MessageImage
-          key={`${'attachment' in image ? image.attachment.attachmentId : image.preview.url}:${index}`}
-          image={image}
-          load={load}
-          variant={variant}
-          fileDrag={fileDrag}
-          labels={labels}
-          getTriggerProps={getTriggerProps}
-        />
-      ))}
+      {images.map((image, index) => 'remote' in image
+        ? (
+          <RemoteImage key={`${imageKey(image)}:${index}`} remote={image.remote} name={image.remote.name ?? labels.image}
+            className={css.frame} variant={variant} style={remoteStyle} />
+        )
+        : (
+          <MessageImage
+            key={`${imageKey(image)}:${index}`}
+            image={image}
+            load={load}
+            variant={variant}
+            fileDrag={fileDrag}
+            labels={labels}
+            getTriggerProps={getTriggerProps}
+          />
+        ))}
     </div>
   )
 }

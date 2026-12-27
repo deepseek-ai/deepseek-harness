@@ -80,6 +80,8 @@ export interface ToolRowProps {
   loadImage?: MessageImageLoader | undefined
   search?: SearchCardModel | null | undefined
   web?: WebCardModelProps | null | undefined
+  /** Drawn at the end of the row while it is collapsed, for a row without an image card. */
+  preview?: ReactNode | undefined
   /** Read-only fields/list card derived from a successful recorded result. */
   details?: ToolDetailsModel | null | undefined
   state: ToolRowState
@@ -189,6 +191,7 @@ export const ToolRow = memo(function ToolRow({
   loadImage,
   search,
   web,
+  preview,
   details,
   state,
   filePath,
@@ -476,7 +479,7 @@ export const ToolRow = memo(function ToolRow({
         keepContentWhenOpen
         onToggle={toggleExpand}
         collapsedContent={collapsedContent}
-        headerAccessory={imagePreview}
+        headerAccessory={imagePreview ?? (open ? undefined : preview)}
       >
         {expandedContent}
       </DisclosureRow>

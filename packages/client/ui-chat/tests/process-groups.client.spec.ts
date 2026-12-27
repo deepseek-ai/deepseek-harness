@@ -272,7 +272,8 @@ describe('Definition-owned Chat process groups', () => {
     const entry = h.store.entries[0]!
     if (entry.kind !== 'group') throw new Error('expected group')
     const source = h.store.groupSource(entry.key)
-    const ids = () => source.getSnapshot()?.data.summary.images?.map(ref => ref.attachmentId.slice(-1))
+    const ids = () => source.getSnapshot()?.data.summary.images
+      ?.map(image => 'attachment' in image ? image.attachment.attachmentId.slice(-1) : image.remote.url)
     expect(ids()).toEqual(['1', '3'])
     const before = source.getSnapshot()
     // The same images under new Node identities leave the published summary in place.
@@ -287,6 +288,67 @@ describe('Definition-owned Chat process groups', () => {
     h.builder.apply({ upserts: [read('running', 5, '5')], timeline: closed })
     h.commit()
     expect(ids()).toEqual(['7', '5', '3'])
+  })
+
+  it('adds the images settled web_search results name, in call order with the images read', () => {
+    const attachment: ImageAttachmentRef = {
+      attachmentId: brandString<AttachmentId>(`sha256:${'1'.repeat(64)}`), mediaType: 'image/png', bytes: 1, width: 1, height: 1,
+    }
+    const settled = (key: string, seq: number, name: string, over: Partial<ToolResultNode>): ChatNode<'tool-call'> => ({
+      ...tool(key, seq, name),
+      data: { root: {
+        kind: 'tool-result', callId: key, seq, time: seq, callTime: seq, name, args: PartialArguments.EMPTY,
+        call: { name, argsRaw: '{}' }, content: [], isError: false, subCalls: [], ...over,
+      } },
+    })
+    const search = (key: string, seq: number, sources: unknown, over?: Partial<ToolResultNode>) =>
+      settled(key, seq, 'web_search', { meta: { sources, truncated: false }, ...over })
+    const bridge = (thumbnailUrl: unknown) => ({
+      url: 'https://photos.example/bridge', title: 'Bridge', image: { url: 'https://images.example/bridge.jpg', thumbnailUrl },
+    })
+    const h = harness([
+      settled('read', 3, 'read_image', { content: [{ type: 'image', attachment }] }),
+      search('found', 4, [
+        bridge('https://images.example/bridge.webp'),
+        // A page result, and sources whose persisted fields are not the ones a preview reads.
+        { url: 'https://docs.example/page', title: 'Page' },
+        'not a source', { title: 'No address', image: { url: 'https://images.example/lost.jpg' } },
+        { url: 'https://photos.example/odd', image: { url: 7 } },
+        // An image whose only address is not http(s) has nothing to load.
+        { url: 'https://photos.example/local', image: { url: 'file:///tmp/local.png', thumbnailUrl: 9 } },
+        { url: 'https://photos.example/tower', title: 7, image: { url: 'https://images.example/tower.jpg' } },
+      ]),
+      search('failed', 5, [bridge(undefined)], { isError: true }),
+      search('unlisted', 6, 'none'),
+      settled('bare', 7, 'web_search', {}),
+      tool('running', 8, 'web_search'),
+    ])
+    const entry = h.store.entries[0]!
+    if (entry.kind !== 'group') throw new Error('expected group')
+    const source = h.store.groupSource(entry.key)
+    expect(source.getSnapshot()?.data.summary.images).toEqual([
+      { attachment },
+      { remote: { url: 'https://images.example/bridge.webp', name: 'Bridge', href: 'https://photos.example/bridge' } },
+      { remote: { url: 'https://images.example/tower.jpg', name: 'photos.example', href: 'https://photos.example/tower' } },
+    ])
+    const before = source.getSnapshot()
+    // The same addresses under a new Node identity leave the published summary in place.
+    h.builder.apply({ upserts: [search('found', 4, [bridge('https://images.example/bridge.webp'), {
+      url: 'https://photos.example/tower', image: { url: 'https://images.example/tower.jpg' },
+    }])], timeline })
+    h.commit()
+    expect(source.getSnapshot()).toBe(before)
+    h.builder.apply({ upserts: [search('found', 4, [bridge('https://images.example/other.webp'), {
+      url: 'https://photos.example/tower', image: { url: 'https://images.example/tower.jpg' },
+    }])], timeline })
+    h.commit()
+    expect(source.getSnapshot()?.data.summary.images?.map(image => 'remote' in image ? image.remote.url : 'read')).toEqual([
+      'read', 'https://images.example/other.webp', 'https://images.example/tower.jpg',
+    ])
+    // A read image in the place of a found one is another summary.
+    h.builder.apply({ upserts: [settled('found', 4, 'read_image', { content: [{ type: 'image', attachment }, { type: 'image', attachment }] })], timeline })
+    h.commit()
+    expect(source.getSnapshot()?.data.summary.images).toEqual([{ attachment }, { attachment }, { attachment }])
   })
 
   it.each(['process', 'turn', 'input'] as const)('ends the group at a Node declared at %s, whatever its kind', (position) => {

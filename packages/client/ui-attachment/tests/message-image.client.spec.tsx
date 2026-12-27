@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { useState } from 'react'
 import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -508,5 +510,95 @@ describe('inline thumbnails', () => {
     expect(await view.findByRole('button', { name: 'a.png，点击查看原图' })).toBeTruthy()
     expect(load).toHaveBeenCalledOnce()
     expect(disconnect).toHaveBeenCalled()
+  })
+
+  const found = (name: string) => ({
+    remote: { url: `https://cdn.example/${name}`, name, href: `https://site.example/${name}.html` },
+  })
+  const cached = Object.assign(async () => 'blob:a', { peek: () => 'blob:a' })
+
+  it('links a web image to the page it was found on and loads it without a Referer', () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const load = vi.fn(async () => 'blob:unused')
+    const view = inline([found('lighthouse'), found('harbor')], load)
+    const link = view.getByRole('link', { name: 'harbor' })
+    expect([link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')])
+      .toEqual(['https://site.example/harbor.html', '_blank', 'noopener noreferrer'])
+    const thumbnail = link.querySelector('img')!
+    expect([thumbnail.getAttribute('src'), thumbnail.getAttribute('referrerpolicy'), thumbnail.getAttribute('loading')])
+      .toEqual(['https://cdn.example/harbor', 'no-referrer', 'lazy'])
+    pointAt(link)
+    const magnified = view.getByText('2 / 2').parentElement!.previousElementSibling!
+    expect([magnified.getAttribute('src'), magnified.getAttribute('referrerpolicy')]).toEqual(['https://cdn.example/harbor', 'no-referrer'])
+    expect(view.getByText('2 / 2').parentElement?.textContent).toBe('harbor2 / 2')
+    fireEvent.click(link)
+    expect(view.queryByRole('dialog')).toBeNull()
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('draws a web image without a source page in a box that is not a link', () => {
+    const view = inline([{ remote: { url: 'https://cdn.example/unnamed' } }], cached)
+    expect(view.queryByRole('link')).toBeNull()
+    expect(view.getByAltText('图片').parentElement?.getAttribute('data-remote')).toBe('image')
+  })
+
+  it('leaves out a web image that fails to load, and draws nothing once none of the thumbnails remain', () => {
+    const view = inline([found('a'), shot('b.png', '2'), found('c'), found('d')], cached)
+    const group = view.getByText('+1').parentElement!
+    expect(group.hasAttribute('data-first-missing')).toBe(false)
+    fireEvent.error(view.getByAltText('c'))
+    expect(view.queryByAltText('c')).toBeNull()
+    expect(view.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['https://site.example/a.html'])
+    expect(view.getByText('+1')).toBeTruthy()
+    fireEvent.error(view.getByAltText('a'))
+    expect(group.hasAttribute('data-first-missing')).toBe(true)
+    expect(view.getByRole('button', { name: 'b.png，点击查看原图' })).toBeTruthy()
+
+    const failing = inline([found('x'), found('y')], cached)
+    fireEvent.error(failing.getByAltText('x'))
+    fireEvent.error(failing.getByAltText('y'))
+    expect(failing.container.childElementCount).toBe(0)
+  })
+
+  it('keeps the first thumbnail and counts the others in a container of at most 460px', () => {
+    const view = inline([shot('a.png', '1'), found('b'), found('c'), found('d'), found('e')], cached)
+    const counts = [...view.container.querySelectorAll('[data-layout]')]
+    expect(counts.map(count => [count.getAttribute('data-layout'), count.textContent])).toEqual([['wide', '+2'], ['narrow', '+4']])
+    const rest = [...view.container.querySelectorAll('[data-rest]')]
+    expect(rest.map(item => item.querySelector('img')?.getAttribute('alt'))).toEqual(['b', 'c'])
+    expect(view.getByAltText('a.png').closest('[data-rest]')).toBeNull()
+
+    const pair = inline([found('x'), found('y')], cached)
+    expect([...pair.container.querySelectorAll('[data-layout]')].map(count => [count.getAttribute('data-layout'), count.textContent]))
+      .toEqual([['narrow', '+1']])
+
+    const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/InlineImages.module.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')
+    expect(stylesheet).toContain('.more[data-layout=\'narrow\'] { display: none; }')
+    expect(stylesheet).toContain('@container (max-width: 460px) { .item[data-rest], .more[data-layout=\'wide\'], '
+      + '.group[data-first-missing] { display: none; } .more[data-layout=\'narrow\'] { display: inline; } }')
+  })
+})
+
+describe('web images in a gallery', () => {
+  const gallery = (images: readonly MessageImageSpec[]) => render(<ImageGallery
+    getTriggerProps={contextMenuHook()().getTriggerProps} fileDrag={fileDrag} images={images}
+    load={vi.fn(async () => 'blob:unused')} align="start" labels={labels} />)
+
+  it('draws a lone web image in the square box of an image of unknown size, linked to its page', () => {
+    const view = gallery([{ remote: { url: 'https://cdn.example/a', name: 'a', href: 'https://site.example/a.html' } }])
+    const link = view.getByRole('link', { name: 'a' })
+    expect(link.getAttribute('href')).toBe('https://site.example/a.html')
+    expect(link.getAttribute('data-variant')).toBe('single')
+    expect(link.getAttribute('style')).toContain('width: 240px')
+    expect(link.getAttribute('style')).toContain('height: 240px')
+    expect(link.querySelector('img')?.getAttribute('referrerpolicy')).toBe('no-referrer')
+  })
+
+  it('draws web images among several as tiles the stylesheet sizes', () => {
+    const view = gallery([{ remote: { url: 'https://cdn.example/a' } }, { attachment }])
+    const box = view.getByAltText('图片').parentElement!
+    expect([box.tagName, box.getAttribute('data-variant'), box.getAttribute('style')]).toEqual(['SPAN', 'tile', null])
   })
 })

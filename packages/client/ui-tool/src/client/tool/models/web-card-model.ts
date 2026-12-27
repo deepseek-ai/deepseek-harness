@@ -1,5 +1,6 @@
 /** Pure web-card derivation from raw web result metadata. @module */
-import type { WebBlockProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { webImagePreviews, type WebBlockProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { MessageImageSource } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ToolCallBlock } from './tool-call-model.ts'
 import { parsedToolCall } from './raw-tool-call.ts'
 
@@ -137,6 +138,15 @@ export function webCardModel(block: ToolCallBlock): WebCardModelProps | null {
     statusCode: meta.statusCode,
     truncated: meta.truncated,
   }
+}
+
+/**
+ * List the images of a search card as gallery entries, for the preview at the end of its collapsed row.
+ * @param web - the row's web card, or null without one.
+ * @returns the images the card's tiles load, in source order; empty for a fetch card or a search without images.
+ */
+export function webPreviewImages(web: WebCardModelProps | null): MessageImageSource[] {
+  return web?.kind === 'search' ? webImagePreviews(web.sources).map(remote => ({ remote })) : []
 }
 
 /**
