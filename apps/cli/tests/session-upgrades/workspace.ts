@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import type { HarnessSession } from '@deepseek-ai/dsh-sdk-client'
+import { failAfter } from './process.ts'
 
 /** Keep the optional Session upload separate from the explicitly requested inference. */
 export const disableSessionUpload = '- id: session-log-deepseek\n  config:\n    enabled: false\n'
@@ -21,10 +22,9 @@ export async function workspace() {
   try {
     await mkdir(home)
     await mkdir(project)
-    return { root, project, home, dispose }
+    return { root, project, home, dispose, [Symbol.asyncDispose]: dispose }
   } catch (error) {
-    await dispose()
-    throw error
+    return failAfter(error, dispose)
   }
 }
 
@@ -73,10 +73,14 @@ export function environment(paths: Awaited<ReturnType<typeof workspace>>, model:
  * The caller owns client shutdown on timeout as well as on success.
  * @param session - single Session being driven by this test.
  * @param prompt - user input or native SDK command.
+ * @param signal - interrupt an in-flight turn before closing its client.
  * @returns Final text for the completed turn.
  */
-export async function turn(session: HarnessSession, prompt: string) {
+export async function turn(session: HarnessSession, prompt: string, signal: AbortSignal) {
+  signal.throwIfAborted()
   const { promise, reject } = Promise.withResolvers<never>()
+  const stop = () => { reject(signal.reason) }
+  signal.addEventListener('abort', stop, { once: true })
   const timer = setTimeout(() => { reject(new Error('Timed out waiting for SDK turn completion')) }, 180_000)
   try {
     const result = await Promise.race([session.run(prompt), promise])
@@ -87,5 +91,6 @@ export async function turn(session: HarnessSession, prompt: string) {
     return result.finalResponse
   } finally {
     clearTimeout(timer)
+    signal.removeEventListener('abort', stop)
   }
 }

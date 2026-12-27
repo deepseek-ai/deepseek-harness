@@ -1,12 +1,15 @@
 /** Contributor command for recording, auditing and continuing historical DSH Sessions. */
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { zstdDecompressSync } from 'node:zlib'
-import { catalog, loadCase } from './catalog.ts'
+import { catalog, decoded, loadCase } from './catalog.ts'
 import { record } from './record.ts'
+import { inventory, observed, saveReport, type UpgradeResult } from './report.ts'
+import { fuzzSelector, mixed } from './fuzz.ts'
 import { caseId, scenarios, type Scenario } from './scenarios.ts'
+import { detail } from './process.ts'
 import { liveModel } from './workspace.ts'
 
 const usage = `Usage: pnpm run session:upgrades <command> [options]
@@ -21,42 +24,35 @@ const usage = `Usage: pnpm run session:upgrades <command> [options]
   --version <version> Select all cases written by one exact release.
   --catalog <path>    Read or write a separate catalog.
   --live              Use DEEPSEEK_API_KEY and the optional DEEPSEEK_BASE_URL.
+  --html <file>       Write replay or verification coverage to a new HTML file.
   --json              Emit one machine-readable report after all selected cases.
 `
 
-function describe(error: unknown): string {
-  if (error instanceof AggregateError) return error.errors.map(describe).join(' / ')
-  if (error instanceof Error) return error.message
-  return String(error)
-}
-
-function detail(error: unknown, key?: string) {
-  const message = describe(error)
-  return (key ? message.replaceAll(key, '[redacted]') : message).slice(0, 1_200)
-}
-
-function observed(fixture: Awaited<ReturnType<typeof loadCase>>) {
-  return {
-    sessionId: fixture.root.header.id, format: fixture.root.header.version, sessions: fixture.logs.length,
-    tools: fixture.logs.flatMap(log => log.tools.map(call => call.failed ? call.name + '!' : call.name)),
-    events: [...new Set(fixture.logs.flatMap(log => log.events.map(event => event.type)))].sort(),
+function requireBuild() {
+  for (const entry of ['../../lib/bin.js', '../../../../packages/sdk/client/lib/index.js']) {
+    if (!existsSync(fileURLToPath(new URL(entry, import.meta.url)))) {
+      throw new Error('Missing built CLI or SDK client. Run pnpm run build:artifacts first.')
+    }
   }
 }
 
-async function main() {
+async function main(signal: AbortSignal) {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
       case: { type: 'string' }, version: { type: 'string' }, catalog: { type: 'string' },
-      live: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+      html: { type: 'string' }, live: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
     },
   })
   if (values.help) {
     console.log(usage)
     return
   }
-  const [command] = positionals
-  if (positionals.length !== 1 || !command || !['record', 'verify', 'inspect', 'replay', 'chat'].includes(command)) throw new Error(usage)
+  const command = positionals[0] ?? ''
+  if (positionals.length !== 1 || !['record', 'verify', 'inspect', 'replay', 'chat'].includes(command)) throw new Error(usage)
+  if (values.html !== undefined && (!values.html || (command !== 'replay' && command !== 'verify'))) {
+    throw new Error('Use --html <new-file> with replay or verify')
+  }
   const offline = command === 'verify' || command === 'inspect'
   if (process.platform === 'win32' && !offline) throw new Error('Use a POSIX host for this catalog of POSIX Session paths.')
   const directory = values.catalog ? resolve(values.catalog) : catalog
@@ -65,26 +61,30 @@ async function main() {
     throw new Error(`${command} requires --case and does not accept --json`)
   }
   const live = values.live || command === 'chat'
-  const provider = live ? liveModel(process.env) : undefined
-  const selected = scenarios.filter(scenario =>
+  let options = scenarios
+  const adhoc = values.case && fuzzSelector.exec(values.case)
+  if (adhoc && !scenarios.some(s => caseId(s) === values.case)) {
+    const writer = scenarios.find(s => s.version === adhoc[1])
+    if (!writer) throw new Error('Unsupported mixed-case writer. Use verify to list the published versions.')
+    if (directory === catalog) throw new Error('Use --catalog with a scratch directory for a new seed.')
+    options = [mixed(writer, adhoc[2]!)]
+  }
+  const selected = options.filter(scenario =>
     (values.case === undefined || values.case === caseId(scenario)) &&
     (values.version === undefined || values.version === scenario.version) &&
     (command !== 'record' || Boolean(scenario.live) === live) &&
     (command !== 'replay' || !live || scenario.live || values.case !== undefined))
-  if (!selected.length) throw new Error('No matching cases. Use verify to list the catalog. Live recordings require --live.')
-  if (command === 'inspect') {
-    const { files, logs } = await loadCase(directory, selected[0]!)
-    for (const log of logs) {
-      const bytes = files.get(log.path)!
-      process.stdout.write(log.path.endsWith('.zstd') ? zstdDecompressSync(bytes) : bytes)
-    }
-    return
+  if (!selected.length) {
+    if (command === 'record' && !live) throw new Error('No matching scripted recording. Use --live for a live case.')
+    if (live && command !== 'chat') throw new Error('No live recordings matched. Use verify to list available versions.')
+    throw new Error('Unknown --case or --version. Use verify to list the catalog.')
   }
-  if (command === 'chat') {
-    const { chat } = await import('./replay.ts')
-    await chat(await loadCase(directory, selected[0]!), provider!)
-    return
-  }
+  // Keep one npm installation for every scenario from a release and discard it before the next one.
+  const order = new Map(inventory.map((row, index) => [row.version, index]))
+  selected.sort((a, b) => order.get(a.version)! - order.get(b.version)!)
+  const provider = live ? liveModel(process.env) : undefined
+  if (command === 'replay' || command === 'chat' ||
+    (command === 'record' && selected.some(s => s.sdkFollowups || (s.profile && s.profile !== 'web')))) requireBuild()
   const reader = command === 'replay' ? await import('./replay.ts') : undefined
   const candidate = reader?.candidateVersion()
   if (candidate && !values.json) console.log(`Built dsh ${candidate} · SDK profile`)
@@ -96,46 +96,68 @@ async function main() {
       if (!known.has(name)) issues.push(`Unlisted case ${name}`)
     }
   }
-  const writers = command === 'record' ? await mkdtemp(join(tmpdir(), 'dsh-writers-')) : undefined
-  const results = []
+  const writers = command === 'record' ? await mkdtemp('/tmp/dsh-writers-') : undefined
+  await using _cleanup = {
+    async [Symbol.asyncDispose]() {
+      if (writers) await rm(writers, { recursive: true, force: true })
+    },
+  }
+  const results: UpgradeResult[] = []
   async function run(scenario: Scenario) {
     const name = caseId(scenario)
+    function reproduce(operation: string) {
+      const retry = ['pnpm run session:upgrades', operation, '--case', name]
+      if (live && operation !== 'verify' && operation !== 'chat') retry.push('--live')
+      if (values.catalog) retry.push('--catalog', "'" + directory.replaceAll("'", "'\\''") + "'")
+      return retry.join(' ')
+    }
     let stage = writers ? 'record' : 'verify'
     let info: ReturnType<typeof observed> | undefined
     try {
-      if (writers) await record(scenario, directory, writers, provider)
+      if (writers) await record(scenario, directory, writers, provider, signal)
       stage = 'verify'
       const fixture = await loadCase(directory, scenario)
       info = observed(fixture)
+      if (command === 'inspect') {
+        stage = command
+        for (const log of fixture.logs) process.stdout.write(decoded(log.path, fixture.files.get(log.path)!))
+      }
+      if (command === 'chat') {
+        stage = command
+        const { chat } = await import('./replay.ts')
+        await chat(fixture, provider!, signal)
+      }
       if (reader) {
         stage = 'replay'
-        await reader.replay(fixture, provider)
+        await reader.replay(fixture, provider, signal)
       }
-      if (!values.json) console.log(`PASS ${name}  V${info.format}  ${info.tools.join(' ')}`.trimEnd())
-      return { name, writer: scenario.version, passed: true, ...info }
+      if (!values.json && command !== 'inspect' && command !== 'chat') console.log(`PASS ${name}  V${info.format}  ${info.tools.join(' ')}`.trimEnd())
+      return { name, writerVersion: scenario.version, passed: true, retry: reproduce(writers ? 'verify' : command), ...info }
     } catch (error) {
       const reason = detail(error, provider?.apiKey)
-      const retry = ['pnpm run session:upgrades', command, '--case', name]
-      if (live) retry.push('--live')
-      if (values.catalog) retry.push('--catalog', "'" + directory.replaceAll("'", "'\\''") + "'")
-      if (!values.json) console.error(`FAIL ${name} (${stage})\n${reason}\n${retry.join(' ')}`)
-      return { name, writer: scenario.version, passed: false, stage, reason, retry: retry.join(' '), ...info }
+      const recorded = writers && existsSync(join(directory, name))
+      const operation = recorded ? 'verify' : command
+      const retry = reproduce(operation)
+      if (!values.json) console.error(`FAIL ${name} (${stage})\n${reason}\n${retry}`)
+      return { name, writerVersion: scenario.version, passed: false, stage, reason, retry, ...info }
     }
   }
-  try {
-    for (const [i, scenario] of selected.entries()) {
-      results.push(await run(scenario))
-      if (writers && selected[i + 1]?.version !== scenario.version) {
-        await rm(join(writers, scenario.version), { recursive: true, force: true })
-      }
+  for (const [i, scenario] of selected.entries()) {
+    signal.throwIfAborted()
+    results.push(await run(scenario))
+    if (writers && selected[i + 1]?.version !== scenario.version) {
+      await rm(join(writers, scenario.version), { recursive: true, force: true })
     }
-  } finally {
-    if (writers) await rm(writers, { recursive: true, force: true })
+  }
+  if (command === 'inspect' || command === 'chat') {
+    if (!results[0]?.passed) process.exitCode = 1
+    return
   }
   const passed = results.filter(result => result.passed).length
-  const summary = { command, live, passed, total: results.length, issues }
+  const summary = { command, live, passed, total: results.length, issues, candidate, results }
+  if (values.html) await saveReport(values.html, summary)
   if (values.json) {
-    console.log(JSON.stringify({ ...summary, candidate, results }, null, 2))
+    console.log(JSON.stringify(summary, null, 2))
   } else {
     for (const issue of issues) console.error(issue)
     console.log(`${command}: ${passed}/${results.length} passed`)
@@ -143,7 +165,24 @@ async function main() {
   if (issues.length || passed !== results.length) process.exitCode = 1
 }
 
-void main().catch((error: unknown) => {
-  console.error(detail(error, process.env.DEEPSEEK_API_KEY))
-  process.exitCode = 1
-})
+async function launch() {
+  const controller = new AbortController()
+  const stop = (signal: NodeJS.Signals) => { controller.abort(new Error(signal)) }
+  process.once('SIGINT', stop)
+  process.once('SIGTERM', stop)
+  try {
+    await main(controller.signal)
+  } catch (error) {
+    console.error(detail(error, process.env.DEEPSEEK_API_KEY))
+    process.exitCode = 1
+  } finally {
+    process.off('SIGINT', stop)
+    process.off('SIGTERM', stop)
+    if (controller.signal.aborted) {
+      const reason: unknown = controller.signal.reason
+      process.exitCode = reason instanceof Error && reason.message === 'SIGINT' ? 130 : 143
+    }
+  }
+}
+
+void launch()

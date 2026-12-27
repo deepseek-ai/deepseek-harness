@@ -1,13 +1,11 @@
 /** Install published DSH writers in private npm projects, independently of this checkout. */
-import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { promisify } from 'node:util'
 import { z } from 'zod'
+import { execute } from './process.ts'
 
 const registry = 'https://registry.npmjs.org'
-const run = promisify(execFile)
 const published = z.object({ time: z.record(z.string(), z.string()) })
 const manifest = z.object({ name: z.string(), version: z.string() })
 const installed = z.object({ packages: z.record(z.string(), z.object({
@@ -50,25 +48,33 @@ async function inspect(directory: string, version: string) {
  * Resolve an exact npm writer. Early DSH dependency ranges can select a later RC.
  * @param root - private scratch space shared by this recording run.
  * @param version - exact publication from the recording plan.
+ * @param signal - stop npm and wait for its exit on cancellation.
+ * @param plugins - extra same-release plugins absent from the default installation.
  * @returns Verified writer identity and its installed dsh entry.
  */
-export async function prepareWriter(root: string, version: string) {
+export async function prepareWriter(root: string, version: string, signal: AbortSignal, plugins: string[] = []) {
   writerSchema.shape.version.parse(version)
   const directory = join(root, version)
-  if (!existsSync(join(directory, 'node_modules/.package-lock.json'))) {
+  const modules = join(directory, 'node_modules')
+  const extra = plugins.map(name => '@deepseek-ai/dsh-' + name)
+  if (!existsSync(join(modules, '.package-lock.json')) || extra.some(name => !existsSync(join(modules, name)))) {
     await mkdir(directory, { recursive: true })
-    const response = await fetch(`${registry}/@deepseek-ai%2fdsh`, { signal: AbortSignal.timeout(60_000) })
+    const response = await fetch(`${registry}/@deepseek-ai%2fdsh`, { signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) })
     if (!response.ok) throw new Error(`npm metadata request failed (${response.status})`)
     const date = published.parse(await response.json()).time[version]
     if (!date) throw new Error(`Missing npm publication for @deepseek-ai/dsh@${version}`)
     // Early same-day RCs used overlapping ranges. Later publish jobs took up to
     // seven hours to publish the last UI package after the CLI.
-    const publishMinutes = /^0\.1\.[01]-/.test(version) ? 30 : 480
+    const early = /^0\.1\.[01]-/.test(version)
+    const publishMinutes = early ? 30 : 480
     const before = new Date(Date.parse(date) + publishMinutes * 60_000).toISOString()
-    await run('npm', [
+    await execute('npm', [
       'install', '--ignore-scripts', '--no-audit', '--no-fund', '--save-exact', '--prefer-offline',
-      '--registry', registry, '--cache', join(root, 'cache'), '--before', before, `@deepseek-ai/dsh@${version}`,
-    ], { cwd: directory, env: { PATH: process.env.PATH, HOME: directory }, timeout: 900_000 })
+      '--registry', registry, '--cache', join(root, 'cache'), '--before', before, '--maxsockets', '6',
+      ...['@deepseek-ai/dsh', ...extra].map(name => `${name}@${version}`),
+    ], { cwd: directory, env: {
+      PATH: process.env.PATH, HOME: directory, NODE_OPTIONS: '--max-old-space-size=8192',
+    }, timeout: 900_000 }, signal)
   }
   const writer = await inspect(directory, version)
   if (version === '0.1.3-alpha.2' && !existsSync(join(directory, 'node_modules/fs-ext/build/Release/fs_ext.node'))) {
@@ -77,7 +83,10 @@ export async function prepareWriter(root: string, version: string) {
     const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: directory }
     if (existsSync(join(node, 'include/node/node.h'))) env.npm_package_config_node_gyp_nodedir = node
     if (process.platform === 'darwin' && existsSync('/opt/homebrew/include/uv.h')) env.CPATH = '/opt/homebrew/include'
-    await run('npm', ['rebuild', 'fs-ext@2.1.1', '--cache', join(root, 'cache')], { cwd: directory, env, timeout: 180_000 })
+    await execute('npm', ['rebuild', 'fs-ext@2.1.1', '--cache', join(root, 'cache')], { cwd: directory, env, timeout: 180_000 }, signal)
   }
-  return { bin: join(directory, 'node_modules/@deepseek-ai/dsh/lib/bin.js'), writer }
+  // npm strips this executable bit. The installed subprocess package normally repairs it in postinstall.
+  const helper = join(modules, 'node-pty/prebuilds', `${process.platform}-${process.arch}`, 'spawn-helper')
+  if (existsSync(helper)) await chmod(helper, 0o755)
+  return { bin: join(modules, '@deepseek-ai/dsh/lib/bin.js'), writer, modules }
 }

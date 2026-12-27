@@ -1,6 +1,12 @@
 /** Each scenario is recorded through the listed npm CLI. The reader consumes the original files. */
-import type { Call } from './model.ts'
+import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import type { Call, WebPage } from './model.ts'
+import { mechanisms } from './mechanisms.ts'
+import type { Setup } from './fixtures.ts'
+import { integrations } from './integrations.ts'
+import { mixedCases } from './fuzz.ts'
+import type { Delegate } from './providers.ts'
 
 /** Intentions checked against the writer's persisted calls, events and workspace. */
 export interface Scenario {
@@ -9,20 +15,51 @@ export interface Scenario {
   name: string
   task: string
   calls: Call[]
+  /** Simultaneous tool requests in the opening model response. */
+  parallel?: number
   errors?: string[]
   events?: string[]
   files?: Record<string, string | Buffer>
   expected?: Record<string, string>
   live?: boolean
-  code?: 'code' | 'ptc'
-  fault?: 'retry' | 'overflow' | 'interrupt'
+  /** Earlier headless profiles selected code execution through DSH_TOOLS_MODE. */
+  toolMode?: 'code' | 'ptc' | 'both'
+  preset?: 'standard' | 'minimal' | 'cordis' | 'chat' | 'code' | 'ptc'
+  selectPreset?: Scenario['preset']
+  profile?: 'web' | 'sdk-preset' | 'sdk-minimal' | 'sdk' | 'acp'
+  plugins?: string[]
+  setup?: Setup
+  page?: WebPage
+  fullAccess?: boolean
+  model?: string
+  peer?: string
+  branch?: 'fork' | 'side' | 'rewind'
+  delegate?: Delegate
+  auto?: boolean
+  approval?: 'rejected' | 'cancelled'
+  fault?: 'retry' | 'overflow' | 'interrupt' | 'in-tool'
   patch?: string
   readOnly?: boolean
   children?: number
   sdkFollowups?: (string | { cd: string })[]
 }
 
-/** @param scenario - exact release and task. @returns Stable directory and command-line selector. */
+/** Identifies the original project code in history and compaction inputs. */
+export const projectCodePattern = /REEF-[A-F0-9]{10}/
+
+/**
+ * Create an independent marker for the original user message.
+ * @returns Project code to recover after a cold start.
+ */
+export function createProjectCode(): string {
+  return 'REEF-' + randomBytes(5).toString('hex').toUpperCase()
+}
+
+/**
+ * Select an exact writer and task, including task names repeated across releases.
+ * @param scenario - exact release and task.
+ * @returns Stable directory and command-line selector.
+ */
 export function caseId(scenario: Scenario): string {
   return `${scenario.version}-${scenario.name}`
 }
@@ -36,6 +73,7 @@ function live(version: string, format: Scenario['format']): Scenario {
 
 const read: Call = { name: 'read', input: { file_path: 'note.txt' } }
 const files = { 'note.txt': 'Reef survey\nArea: south\n' }
+const red = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
 const glob: Call = { name: 'glob', input: { pattern: '**/*.txt' } }
 const grep: Call = { name: 'grep', input: { pattern: 'south', include: '*.txt' } }
 const missing: Call = { name: 'read', input: { file_path: 'missing.txt' } }
@@ -100,7 +138,7 @@ export const scenarios: Scenario[] = [
     errors: ['read'], events: ['todo/write'], expected: { 'result.txt': 'south\n' },
   },
   {
-    version: '0.1.0-rc.7', format: 0, name: 'code', files, code: 'code',
+    version: '0.1.0-rc.7', format: 0, name: 'code', files, toolMode: 'code',
     task: 'Read the survey and find text files in parallel using code.',
     calls: [{ name: 'run_code', input: script }], events: ['tool/code-dispatch-start', 'tool/code-dispatch'],
   },
@@ -172,7 +210,7 @@ export const scenarios: Scenario[] = [
     events: ['goal/change'],
   },
   {
-    version: '0.2.0-rc.2', format: 4, name: 'code-recovery', files, code: 'ptc',
+    version: '0.2.0-rc.2', format: 4, name: 'code-recovery', files, toolMode: 'ptc',
     task: 'Use code to open missing.txt and fall back to note.txt.',
     calls: [{ name: 'run_code', input: {
       description: 'Try the missing file and recover',
@@ -243,6 +281,7 @@ export const scenarios: Scenario[] = [
   },
   {
     version: '0.3.0-rc.1', format: 4, name: 'web',
+    page: { url: 'https://example.com/south', title: 'Reef survey', snippet: 'South area', content: 'South area' },
     task: 'Search the survey archive for reefs and fetch the page for the south area.',
     patch: '- id: web\n  config:\n    searchProvider: deepseek-search-api\n    fetchProvider: deepseek-fetch-api\n',
     calls: [
@@ -257,8 +296,15 @@ export const scenarios: Scenario[] = [
   {
     version: '0.3.0-rc.3', format: 4, name: 'image',
     task: 'Check the color of the survey marker in red.png.',
-    files: { 'red.png': Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64') },
+    files: { 'red.png': red },
     calls: [{ name: 'read_image', input: { file_path: 'red.png' } }],
+  },
+  {
+    version: '0.4.0-rc.1', format: 4, name: 'offload', profile: 'sdk', model: 'deepseek-flash',
+    task: 'Compare the two survey markers with a one-image budget.', files: { 'a.png': red, 'b.png': red },
+    patch: '- id: llm-deepseek\n  config:\n    maxImagesPerRequest: 1\n    imageOffloadCountQuantum: 1\n',
+    calls: ['a.png', 'b.png'].map(path => ({ name: 'read_image', input: { file_path: path } })),
+    events: ['image/offload'],
   },
   {
     version: '0.3.0-rc.4', format: 4, name: 'patch', files,
@@ -329,4 +375,7 @@ export const scenarios: Scenario[] = [
     sdkFollowups: ['/compact', 'Confirm our survey after compaction.'],
   },
   overflow('0.4.0-rc.1', 4),
+  ...mechanisms,
+  ...integrations,
+  ...mixedCases,
 ]

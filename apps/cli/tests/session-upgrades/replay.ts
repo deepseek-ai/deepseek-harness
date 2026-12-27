@@ -7,10 +7,13 @@ import { dirname, join, relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { DeepSeekHarness } from '@deepseek-ai/dsh-sdk-client'
+import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import { z } from 'zod'
-import { inspectLog, loadCase, putFiles, readFiles, type Log } from './catalog.ts'
-import { startModel, type Request } from './model.ts'
+import { inspectLog, loadCase, putFiles, readFiles, recordedCode, type Log } from './catalog.ts'
+import { startModel, type Call, type Request } from './model.ts'
+import { failAfter } from './process.ts'
+import { projectCodePattern } from './scenarios.ts'
 import { disableSessionUpload, environment, type LiveModel, type Model, turn, workspace } from './workspace.ts'
 
 type Project = Awaited<ReturnType<typeof workspace>>
@@ -35,7 +38,8 @@ function assistantText(log: Log) {
   const last = log.events.findLast(row => row.type === 'assistant/message')
   if (!last) return ''
   const { message } = z.object({ message: z.object({ content: block.array() }) }).parse(last.data)
-  return message.content.filter(part => part.type === 'text').map(part => part.text).join('')
+  const texts = message.content.filter(part => part.type === 'text')
+  return extractTextContent(z.array(z.object({ type: z.literal('text'), text: z.string() })).parse(texts))
 }
 
 /**
@@ -48,36 +52,86 @@ export function recall(request: Request, original: Pick<Fixture, 'root' | 'code'
   const user = messages(request, 'user')
   const assistant = messages(request, 'assistant')
   const text = user.filter(item => item.type === 'text').map(item => item.text).join('\n')
-  const code = text.match(/REEF-[A-F0-9]{10}/)?.[0]
+  const code = text.match(projectCodePattern)?.[0]
   assert(code && code === original.code, 'The model did not receive the old user’s code')
+  const notices = new Map<string, number>()
+  for (const event of original.root.events) {
+    if (event.type !== 'user/message') continue
+    const notice = z.object({
+      source: z.object({ kind: z.literal('tool-jobs') }), content: z.array(z.object({ text: z.string() })),
+    }).safeParse(event.data)
+    if (!notice.success) continue
+    for (const item of notice.data.content) notices.set(item.text, (notices.get(item.text) ?? 0) + 1)
+  }
+  for (const [notice, count] of notices) {
+    assert.equal(text.split(notice).length - 1, count, 'Wrong job notification count')
+  }
   const last = assistantText(original.root)
   if (last) assert(assistant.some(item => item.type === 'text' && item.text === last), 'Missing old assistant answer')
   for (const part of original.root.summaries.at(-1)?.summary ?? []) {
     assert(text.includes(part.text), 'The model did not receive the compacted history')
   }
   for (const tool of original.root.tools) {
-    const call = assistant.find(part => part.type === 'tool_use' && part.id === tool.callId)
-    const result = user.find(part => part.type === 'tool_result' && part.tool_use_id === tool.callId)
+    const calls = assistant.filter(part => part.type === 'tool_use' && part.id === tool.callId)
+    const results = user.filter(part => part.type === 'tool_result' && part.tool_use_id === tool.callId)
+    assert(calls.length <= 1 && results.length <= 1, `Duplicate historical tool exchange ${tool.callId}`)
+    const [call] = calls
+    const [result] = results
     if (tool.replaced) {
       assert(!call && !result, `Replayed the compacted call to ${tool.name}`)
       continue
     }
     assert(call?.name === tool.name, `Missing historical call to ${tool.name} (${tool.callId})`)
     assert(result, `Missing historical result for ${tool.name} (${tool.callId})`)
+    if (tool.failed === undefined) {
+      assert(result.is_error === true, 'Missing recovery result for interrupted call')
+      continue
+    }
     assert.equal(result.is_error, tool.failed, `Lost outcome for ${tool.name}`)
     const content = block.array().parse(result.content)
     for (const item of tool.content) {
       if (item.type === 'text') assert(content.some(part => part.text === item.text), `Lost text for ${tool.name}`)
-      if (item.type === 'image') assert(content.some(part => part.type === 'image'), `Lost image for ${tool.name}`)
+      if (item.type === 'image' && item.omitted) {
+        const id = item.attachment?.attachmentId
+        assert(id && content.some(part => typeof part.text === 'string' && part.text.includes(id) &&
+          part.text.includes('image omitted')), `Lost offload placeholder for ${tool.name}`)
+      }
+    }
+    const retained = tool.content.filter(item => item.type === 'image' && !item.omitted)
+    assert.equal(content.filter(part => part.type === 'image').length, retained.length, `Wrong image count for ${tool.name}`)
+  }
+  const removed = new Set(original.root.summaries.flatMap(summary => summary.shadowedSeqs))
+  const replies = assistant.filter(item => item.type === 'text').map(item => item.text).join('\n')
+  const offsets = { user: 0, assistant: 0 }
+  for (const event of original.root.events) {
+    if (event.seq !== undefined && removed.has(event.seq)) continue
+    if (event.type !== 'user/message' && event.type !== 'assistant/message') continue
+    const role = event.type === 'user/message' ? 'user' : 'assistant'
+    const data = role === 'user' ? event.data : z.object({ message: z.unknown() }).parse(event.data).message
+    const message = z.object({ source: z.object({ kind: z.string().optional() }), content: block.array() }).parse(data)
+    if (role === 'user' && message.source.kind !== 'user') continue
+    const transcript = role === 'user' ? text : replies
+    for (const part of message.content) {
+      if (part.type !== 'text' || typeof part.text !== 'string') continue
+      const index = transcript.indexOf(part.text, offsets[role])
+      assert(index >= 0, `Missing or reordered ${role} text at event ${event.seq}`)
+      offsets[role] = index + part.text.length
     }
   }
   return code
 }
 
-async function copyFixture(paths: Project, fixture: Fixture) {
+/**
+ * Restore a fresh copy and relocate saved subdirectories within the project.
+ * @param paths - empty test home and project.
+ * @param fixture - verified source files.
+ * @returns Privacy overlay and effective project directory.
+ */
+export async function copyFixture(paths: Project, fixture: Fixture) {
   await putFiles(paths.root, fixture.files)
   const patch = join(paths.root, 'privacy.yml')
-  await writeFile(patch, disableSessionUpload)
+  const auto = fixture.scenario.auto ? '- insert:\n    - id: auto-review\n      name: "@deepseek-ai/dsh-experimental-auto-review"\n' : ''
+  await writeFile(patch, auto + disableSessionUpload)
   const change = fixture.root.events.findLast(row => row.type === 'workspace-root/change')
   if (!change) return { patch, cwd: paths.project }
   const { cwd } = z.object({ cwd: z.string() }).parse(change.data)
@@ -88,14 +142,27 @@ async function copyFixture(paths: Project, fixture: Fixture) {
 
 function candidate(paths: Project, model: Model, patch: string, fixture: Fixture) {
   const withImages = [...fixture.files.keys()].some(name => name.startsWith('home/attachments/'))
+  const minimal = fixture.scenario.profile === 'sdk-minimal'
+  let profile = 'sdk'
+  if (minimal) profile = 'sdk-minimal'
+  if (fixture.root.header.agentPreset) profile = 'sdk-preset'
   return new DeepSeekHarness({
-    dshBin: bin, profile: 'sdk', cwd: paths.project, processCwd: paths.project, dshHome: paths.home,
+    dshBin: bin, profile,
+    cwd: paths.project, processCwd: paths.project, dshHome: paths.home,
     ...withImages ? { model: 'deepseek-flash' } : {},
-    env: environment(paths, model), patches: [patch], initializeTimeoutMs: 60_000, requestTimeoutMs: 120_000,
+    env: environment(paths, model), patches: minimal ? [] : [patch], initializeTimeoutMs: 60_000, requestTimeoutMs: 120_000,
   })
 }
 
-async function verifyAppend(paths: Project, fixture: Fixture, response: string, previous?: Buffer) {
+/**
+ * Check the predecessor, both continuation prefixes, and the newly committed reply.
+ * @param paths - isolated home after the CLI exited.
+ * @param fixture - recorded source files.
+ * @param response - text returned by the SDK.
+ * @param previous - first continuation bytes on a second open, absent on the first.
+ * @returns Bytes to protect on the following restart.
+ */
+export async function verifyAppend(paths: Project, fixture: Fixture, response: string, previous?: Buffer) {
   const generations = await readFiles(paths.root, [dirname(fixture.root.path)])
   for (const [name, source] of fixture.files) {
     if (!name.startsWith('home/sessions/')) continue
@@ -106,17 +173,31 @@ async function verifyAppend(paths: Project, fixture: Fixture, response: string, 
       assert(bytes.subarray(0, source.length).equals(source), `Changed the committed prefix of ${name}`)
     }
   }
-  const path = [...generations.keys()].find(name => name.endsWith(`/session.v${SESSION_FORMAT_VERSION}.jsonl.zstd`))
+  const compressed = fixture.root.path.endsWith('.zstd')
+  const extension = compressed ? '.jsonl.zstd' : '.jsonl'
+  const path = [...generations.keys()].find(name => name.endsWith(`/session.v${SESSION_FORMAT_VERSION}${extension}`))
   assert(path, 'No current generation in the original Session directory')
   const bytes = generations.get(path)!
   if (previous) assert(bytes.length > previous.length && bytes.subarray(0, previous.length).equals(previous),
     'The second resume did not append to the first continuation')
   const log = inspectLog(path, bytes)
   assert.equal(log.header.id, fixture.root.header.id)
+  assert.equal(log.header.origin, fixture.root.header.origin, 'Session origin changed')
+  for (const key of ['sandbox/mode', 'approval/policy']) {
+    const prior = fixture.root.events.findLast(event => event.type === key)
+    if (!prior) continue
+    const current = log.events.findLast(event => event.type === key)
+    const field = key === 'sandbox/mode' ? 'mode' : 'policy'
+    const value = z.record(z.string(), z.unknown())
+    assert.equal(value.parse(current?.data)[field], value.parse(prior.data)[field], `Changed ${key} on resume`)
+  }
+  const preset = fixture.root.preset
+  assert.equal(log.preset, preset === 'code' ? 'ptc' : preset, 'The saved Agent preset was lost')
   const original = fixture.root.endings
   const repaired = original.length === 0 ? ['interrupted'] : original
   const added = previous ? ['completed', 'completed'] : ['completed']
   assert.deepEqual(log.endings, [...repaired, ...added], 'Unexpected durable turn outcomes')
+  assert(log.tools.every(tool => tool.failed !== undefined), 'The candidate did not close all pending calls')
   assert.equal(assistantText(log), response, 'The SDK reply was not committed')
   return bytes
 }
@@ -132,103 +213,127 @@ async function verifyRefusal(paths: Project, fixture: Fixture) {
 }
 
 /**
+ * Close the reader once, before inspecting an initial resume failure for partial writes.
+ * @param client - one candidate process.
+ * @param paths - isolated copy.
+ * @param fixture - original files to compare on refusal.
+ * @param task - one user prompt and its working directory.
+ * @param signal - interrupt an active turn.
+ * @returns The final reply committed by the process.
+ */
+export async function continuation(
+  client: Pick<DeepSeekHarness, 'resumeSession' | 'close'>, paths: Project, fixture: Fixture,
+  task: { first: boolean; cwd: string; prompt: string }, signal: AbortSignal,
+) {
+  let opened = false
+  try {
+    await using _cleanup = { [Symbol.asyncDispose]: () => client.close() }
+    const session = await client.resumeSession(fixture.root.header.id)
+    opened = true
+    assert.equal(session.id, fixture.root.header.id)
+    if (task.first) await session.setWorkingDirectory(task.cwd)
+    assert.equal(await session.getWorkingDirectory(), task.cwd)
+    return await turn(session, task.prompt, signal)
+  } catch (error) {
+    if (opened || !task.first) throw error
+    return failAfter(error, () => verifyRefusal(paths, fixture))
+  }
+}
+
+function probe(preset: string | undefined): Call | undefined {
+  switch (preset) {
+    case 'chat': return undefined
+    case 'minimal': return { name: 'bash', input: { command: 'cat checkpoint.txt', description: 'Read checkpoint' } }
+    case 'code':
+    case 'ptc': return { name: 'run_code', input: {
+      description: 'Read and inspect the checkpoint', code: "inspect(await tools.read({file_path:'checkpoint.txt'}))",
+    } }
+    default: return { name: 'read', input: { file_path: 'checkpoint.txt' } }
+  }
+}
+
+/**
  * Resume a copy, confirm history and append, then cold-resume with a second challenge.
  * @param fixture - verified catalog input.
  * @param live - real provider settings when requested, otherwise use loopback.
- * @returns Resolves after both SDK processes exit and the copy is discarded.
+ * @param signal - stop before starting another process on interruption.
  */
-export async function replay(fixture: Fixture, live?: LiveModel): Promise<void> {
-  const paths = await workspace()
-  try {
-    const { patch, cwd } = await copyFixture(paths, fixture)
-    const checkpoint = 'TIDE-' + randomBytes(5).toString('hex').toUpperCase()
-    const proof = randomBytes(16).toString('hex')
-    const file = 'checkpoint.txt'
-    if (!live) await writeFile(join(cwd, file), proof, { flag: 'wx' })
-    const local = live ? undefined : await startModel((request, index) => {
-      const code = recall(request, fixture)
-      const user = messages(request, 'user')
-      if (index === 0) return { name: 'read', input: { file_path: file } }
-      assert(user.some(part => part.type === 'tool_result' && JSON.stringify(part.content).includes(proof)),
-        'The resumed tool did not read the restored project')
-      if (index === 1) return code
-      assert.equal(index, 2, 'Unexpected request after restart')
-      assert(messages(request, 'assistant').some(part => part.type === 'text' && part.text === code),
-        'The second process did not see the first reply')
-      const previous = user.find(part => part.type === 'text' && String(part.text).includes(checkpoint))
-      assert(previous, 'The second process did not see the first user follow-up')
-      return checkpoint
-    })
-    try {
-      const model = local ?? live!
-      const first = `Remember the additional checkpoint ${checkpoint}. What was our original project code?`
-      const action = local ? `Read ${file} before answering.` : 'Do not use tools.'
-      const id = fixture.root.header.id
-      let written: Buffer | undefined
-      for (const [prompt, expected] of [
-        [`${first} ${action} Reply with only the project code.`, fixture.code],
-        ['What additional checkpoint did I give you in my last question? Reply with only that checkpoint. Do not use tools.', checkpoint],
-      ] as const) {
-        const client = candidate(paths, model, patch, fixture)
-        let answer: string
-        try {
-          const session = await client.resumeSession(id).catch(async (error: unknown) => {
-            if (written) throw error
-            await client.close()
-            try {
-              await verifyRefusal(paths, fixture)
-            } catch (mutation) {
-              throw new AggregateError([error, mutation], 'The candidate changed a refused Session')
-            }
-            throw error
-          })
-          assert.equal(session.id, id)
-          if (!written) await session.setWorkingDirectory(cwd)
-          assert.equal(await session.getWorkingDirectory(), cwd)
-          answer = await turn(session, prompt)
-          assert.equal(answer.trim(), expected, 'Unexpected recall answer')
-        } finally {
-          await client.close()
-        }
-        written = await verifyAppend(paths, fixture, answer, written)
-      }
-      if (local) assert.equal(local.requests.length, 3)
-    } finally {
-      await local?.close()
+export async function replay(fixture: Fixture, live: LiveModel | undefined, signal: AbortSignal): Promise<void> {
+  if (fixture.peer) {
+    const path = fixture.peer.path.replace(/^worker\//, 'home/')
+    const root = { ...fixture.peer, path }
+    const files = new Map(fixture.files)
+    if (path !== fixture.peer.path) {
+      files.delete(fixture.peer.path)
+      assert(!files.has(path), 'Worker and caller share a Session file')
+      files.set(path, fixture.files.get(fixture.peer.path)!)
     }
-  } finally {
-    await paths.dispose()
+    await replay({ ...fixture, files, root, code: recordedCode(root), peer: undefined }, live, signal)
   }
+  await using paths = await workspace()
+  const { patch, cwd } = await copyFixture(paths, fixture)
+  const checkpoint = 'TIDE-' + randomBytes(5).toString('hex').toUpperCase()
+  const proof = randomBytes(16).toString('hex')
+  const preset = fixture.scenario.profile === 'sdk-minimal' ? 'minimal' : fixture.root.preset
+  const read = live ? undefined : probe(preset)
+  if (read) await writeFile(join(cwd, 'checkpoint.txt'), proof, { flag: 'wx' })
+  const firstReply = read ? 1 : 0
+  let requests = 0
+  await using local = live ? undefined : await startModel((request) => {
+    if (fixture.scenario.auto && !request.tools?.length && JSON.stringify(request.messages).includes('ENVIRONMENT')) {
+      return JSON.stringify({ risk: 'low', decision: 'allow' })
+    }
+    const index = requests++
+    const code = recall(request, fixture)
+    const user = messages(request, 'user')
+    if (read && index === 0) return read
+    if (read) assert(user.some(part => part.type === 'tool_result' && JSON.stringify(part.content).includes(proof)),
+      'The resumed tool did not read the restored project')
+    if (index === firstReply) return code
+    assert.equal(index, firstReply + 1, 'Unexpected request after restart')
+    assert(messages(request, 'assistant').some(part => part.type === 'text' && part.text === code),
+      'The second process did not see the first reply')
+    assert(user.some(part => part.type === 'text' && String(part.text).includes(checkpoint)),
+      'The second process did not see the first user follow-up')
+    return checkpoint
+  })
+  const first = `Remember the additional checkpoint ${checkpoint}. What was our original project code?`
+  const action = read ? 'Read checkpoint.txt before answering.' : 'Do not use tools.'
+  let written: Buffer | undefined
+  for (const [prompt, expected] of [
+    [`${first} ${action} Reply with only the project code.`, fixture.code],
+    ['What additional checkpoint did I give you in my last question? Reply with only that checkpoint. Do not use tools.', checkpoint],
+  ] as const) {
+    signal.throwIfAborted()
+    const client = candidate(paths, local ?? live!, patch, fixture)
+    const answer = await continuation(client, paths, fixture, { first: !written, cwd, prompt }, signal)
+    assert.equal(answer.trim(), expected, 'Unexpected recall answer')
+    written = await verifyAppend(paths, fixture, answer, written)
+  }
+  if (local) assert.equal(requests, firstReply + 2)
 }
 
 /**
  * Chat with a disposable copy of one historical Session until EOF.
  * @param fixture - verified catalog input.
  * @param live - explicit credential and its optional endpoint.
+ * @param signal - stop the active input loop or turn.
  */
-export async function chat(fixture: Fixture, live: LiveModel): Promise<void> {
-  const paths = await workspace()
+export async function chat(fixture: Fixture, live: LiveModel, signal: AbortSignal): Promise<void> {
+  await using paths = await workspace()
+  const { patch, cwd } = await copyFixture(paths, fixture)
+  await using client = candidate(paths, live, patch, fixture)
+  const session = await client.resumeSession(fixture.root.header.id)
+  await session.setWorkingDirectory(cwd)
+  const lines = createInterface({ input: process.stdin, output: process.stdout, signal })
   try {
-    const { patch, cwd } = await copyFixture(paths, fixture)
-    const client = candidate(paths, live, patch, fixture)
-    try {
-      const session = await client.resumeSession(fixture.root.header.id)
-      await session.setWorkingDirectory(cwd)
-      const lines = createInterface({ input: process.stdin, output: process.stdout })
-      try {
-        console.log(`Resumed ${session.id}. EOF closes and discards this copy.`)
-        if (process.stdin.isTTY) process.stdout.write('> ')
-        for await (const input of lines) {
-          if (input.trim()) console.log(await turn(session, input))
-          if (process.stdin.isTTY) process.stdout.write('> ')
-        }
-      } finally {
-        lines.close()
-      }
-    } finally {
-      await client.close()
+    console.log(`Resumed ${session.id}. EOF closes and discards this copy.`)
+    if (process.stdin.isTTY) process.stdout.write('> ')
+    for await (const input of lines) {
+      if (input.trim()) console.log(await turn(session, input, signal))
+      if (process.stdin.isTTY) process.stdout.write('> ')
     }
   } finally {
-    await paths.dispose()
+    lines.close()
   }
 }

@@ -2965,6 +2965,38 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+describe('Session upgrade report', () => {
+  it('runs the built PR head without credentials and publishes the HTML report after reader failures', () => {
+    const workflow = loadWorkflow('.github/workflows/session-upgrades.yml')
+    expect(workflow.permissions).toEqual({ contents: 'read' })
+    expect(workflowEvent(workflow, 'pull_request').paths).toEqual(expect.arrayContaining([
+      'apps/cli/tests/session-upgrades/**', 'packages/session/session-format*/**',
+    ]))
+    expect(workflow.concurrency).toMatchObject({ 'cancel-in-progress': true })
+    const steps = workflowJob(workflow, 'report').steps
+    if (!Array.isArray(steps)) throw new Error('Missing report steps')
+    const rows = steps.filter(isRecord)
+    expect(rows[0]).toMatchObject({ with: { 'persist-credentials': false, ref: '${{ github.event.pull_request.head.sha }}' } })
+    const build = rows.findIndex(row => row.run === 'pnpm run build:artifacts')
+    const replay = rows.findIndex(row => row.id === 'replay')
+    const artifact = rows.findIndex(row => row.uses === 'actions/upload-artifact@v7.0.1')
+    expect(build).toBeGreaterThan(0)
+    expect(replay).toBeGreaterThan(build)
+    expect(rows[replay]?.run).toContain('session:upgrades replay --html "$output/index.html" --json')
+    expect(JSON.stringify(workflow)).not.toMatch(/secrets\.|--live|pull_request_target/)
+    expect(artifact).toBeGreaterThan(replay)
+    expect(rows[artifact]?.if).toContain('!cancelled()')
+    expect(rows[artifact]).toMatchObject({
+      with: { name: 'session-upgrade-coverage', path: '${{ steps.replay.outputs.path }}', 'if-no-files-found': 'error' },
+    })
+    if (process.platform !== 'win32') {
+      for (const step of rows) {
+        if (typeof step.run === 'string') expect(spawnSync('bash', ['-n'], { input: step.run }).status).toBe(0)
+      }
+    }
+  })
+})
+
 describe('Policy workflow shells', () => {
   it.each(['pr-check-on-head-branch.yml', 'pr-check-after-approve.yml', 'pr-check-on-base-branch.yml'])(
     '%s runs shell blocks that parse',

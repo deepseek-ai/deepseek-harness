@@ -1,5 +1,5 @@
 ---
-description: "Run the built dsh against unmodified Sessions from published npm releases and check that a user can continue the conversation after a restart."
+description: "Resume original Sessions from published npm releases with a built dsh, check two new turns and compare coverage by release."
 ---
 
 # Test Session upgrades
@@ -8,13 +8,15 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Run the built checkout against the [catalog](catalog/) to find upgrade failures before a release. Each case contains a conversation produced by an installed npm release, the files it needs, and a checksum for each file. Replay works on copies and checks two turns in separate processes. The default run uses a local model endpoint and needs no API key.
+Run the built checkout against [historical npm recordings](catalog/) before a release. Each case preserves original Session bytes, related logs, attachments and example project files. Replay works on copies. Two independent processes must continue the same conversation. The default check uses a loopback model and needs no API key.
 
 ## Table of Contents
 
 - [Run the checks](#run)
+- [Read the coverage report](#report)
 - [Continue a conversation](#chat)
 - [Record a case](#record)
+- [Generate a mixed sequence](#fuzz)
 - [Dev Note](#dev-note)
 
 -----
@@ -22,49 +24,58 @@ Run the built checkout against the [catalog](catalog/) to find upgrade failures 
 <a id="run"></a>
 ## Run the checks
 
-Use the repository's [Node and pnpm versions](../../../../docs/development.md) on macOS or Linux. From the repository root, install dependencies and build the candidate before replay. The catalog contains POSIX paths and examples that use Bash.
+Use the repository's [Node and pnpm versions](../../../../docs/development.md) on macOS or Linux with Bash and the usual DSH sandbox dependencies. Install from the repository root. `verify` and `inspect` work before building. Build the checkout before replay, chat or recording with the SDK client.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm run build:artifacts
 pnpm run session:upgrades verify
+pnpm run build:artifacts
 pnpm run session:upgrades replay
 ```
 
-`verify` checks the inventory, file hashes, writer identity, format headers, child links, attachment bytes, tool results and workspace contents. A tool name ending in `!` marks a recorded tool failure. Use `--version 0.1.3-alpha.2` to select one writer or `--case` to select a directory name. To read the original JSONL, including packed rows, use `inspect`. Each Session starts with its own header.
+Use `--version 0.1.3-alpha.2` to select one npm writer, or `--case` with a case directory name. All commands default to [catalog/](catalog/). If you use `--catalog` to record elsewhere, pass the same directory to each subsequent command. Use `inspect` to print the original JSONL with one header per Session, including packed rows.
 
 ```sh
 pnpm --silent run session:upgrades inspect --case 0.1.1-rc.1-denied
 pnpm run session:upgrades replay --case 0.1.1-rc.1-denied
-pnpm --silent run session:upgrades replay --json > upgrade-results.json
+pnpm --silent run session:upgrades replay --html upgrades.html --json > upgrades.json
 ```
 
-`replay` starts the built `apps/cli/lib/bin.js --profile sdk`, resumes the original root ID and relocates its working directory through the SDK. The local endpoint checks the historical project code, assistant answer, tool calls and results that should still be visible after compaction. The candidate must read a new file in that workspace, commit its answer and recall a new checkpoint after a restart. The check compares the persisted turn outcomes and original bytes. An older generation must remain identical. An append to the same generation must preserve the existing prefix.
+`verify` checks hashes, writer identity, format headers, child links, ordered tool outcomes, attachments and workspace contents. The [offline tests](catalog.spec.ts) also run the current strict parser. Full replay runs the built `apps/cli/lib/bin.js` with the SDK profile, `sdk-preset` for named presets and `sdk-minimal` for the plain JSONL case. Auto review needs its matching plugin. The SDK opens the original ID and relocates the working directory. A peer or a separate worker root gets its own continuation test. Child logs are checked with their parent.
 
-A failed case prints its error and a command to repeat it. The runner continues through the selection and exits nonzero if a case fails or the catalog has unlisted entries. The JSON report includes the candidate version, Session IDs, observed tool names and physical event types. Use `pnpm --silent` to keep pnpm diagnostics out of redirected JSON on failure. The [offline tests](catalog.spec.ts) check the recordings independently of reader compatibility. Full replay is a separate release check.
+The loopback endpoint checks the historical code, message order, tool exchanges, job notifications, offloaded images and remaining context after compaction. Except in the tool-free chat preset, the reader must use a tool to read fresh bytes from `checkpoint.txt`. The next process must see the first reply and recall the new checkpoint. Each completed answer must be durable. The runner checks the committed prefix, unchanged older generations, permission settings, preset and turn outcomes. A refusal before the first turn must leave the Session files unchanged.
+
+-----
+
+<a id="report"></a>
+## Read the coverage report
+
+Use `--html` with a new filename on `verify` or `replay`. The [PR workflow](../../../../.github/workflows/session-upgrades.yml) publishes `session-upgrade-coverage` for changes to the catalog and reader paths it lists. Download the artifact and open `index.html` offline. Select a release or cell to see the cases and retry commands. Use **Removed** for tools missing from the newest cataloged tag.
+
+Coverage measures the union of the selected releases. A tool counts only with a successful result in a release that declared it. `!` means a historical tool error and `?` means the writer stopped before a result. Both can pass replay. The [tag inventory](releases.json) comes from the tool catalog, known event types, application bundles and preset files. The [coverage tests](report.spec.ts) require an example for every declared name. Tool modes include native, code, mixed and PTC. Other mechanisms include Ralph handoff, parallel workflows, autonomous goal rounds, subagent trees, team communication, forks, rewinds, hooks, approvals, schedules and jobs. A blank combination means no sample for that version.
+
+The runner finishes the selection and exits nonzero on any failed case. Only a full offline verification or full keyless replay also rejects unlisted directories. Text output gives a stage and retry command. With `--json`, read `reason` and `retry` in the result instead. Each verified case identifies the root `sessionId`, `writerVersion`, log counts, tools, mechanisms and physical events. Only replay reports the built `candidate`. Use `pnpm --silent` to keep pnpm diagnostics out of redirected JSON on failure.
 
 -----
 
 <a id="chat"></a>
 ## Continue a conversation
 
-Set `DEEPSEEK_API_KEY` in the launch environment for these commands. They send the key, selected conversation and new prompts to the release's default DeepSeek endpoint or to `DEEPSEEK_BASE_URL` if set. Check that you trust the configured endpoint. Requests can incur charges. Each invocation uses a temporary home and project. It disables telemetry and the optional Session-log upload. The runner never copies credentials from your normal DSH home.
+After the build, set `DEEPSEEK_API_KEY` in the launch environment. Live commands send the key, selected conversation and new prompts to the release's default DeepSeek endpoint or to `DEEPSEEK_BASE_URL` if set. Check that you trust the endpoint. Requests can incur charges. The runner isolates the home and project, disables telemetry and optional Session-log upload, and never copies credentials from your normal DSH home. Live chat may use tools under the saved permissions. Use only trusted catalogs.
 
 ```sh
 pnpm run session:upgrades replay --live
 pnpm run session:upgrades chat --case 0.1.0-rc.2-files
 ```
 
-Live replay selects one real-provider recording per published format unless you name a case. It asks DeepSeek to recall the original code and then the new checkpoint. In chat, try asking which survey area the edit selected. Send EOF (Ctrl+D) to end the conversation and discard the copy. Live chat can run tools with the saved permissions. Use only trusted catalogs.
+Live replay selects one real-provider recording per published format unless you name a specific case. It checks recall of both values, durable replies and restart. It asks for text only and skips the local request inspection and file challenge. In chat, ask which area the edit selected. Send EOF (Ctrl+D) to discard the copy.
 
 -----
 
 <a id="record"></a>
 ## Record a case
 
-The [scenario list](scenarios.ts) assigns tasks to npm versions starting with `0.1.0-rc.2`. The V2 writer is `0.1.3-alpha.2`. There was no published V1 writer. See the [historical formats](../../../../docs/persistence-changes/historical-formats/README.md) and [npm inventory](https://www.npmjs.com/package/@deepseek-ai/dsh?activeTab=versions). Interruptions and context overflow exercise every published format. Other cases distribute tool use, failures, permissions, planning, child Sessions, attachments and retired tools across releases.
-
-Use an empty destination to regenerate a sample for review. This example needs npm registry access, Python and a C++ toolchain for the V2 writer's `fs-ext` lock.
+The [recording plans](scenarios.ts) start with `0.1.0-rc.2` and include `0.1.3-alpha.2` for V2. No release wrote V1. See the [historical formats](../../../../docs/persistence-changes/historical-formats/README.md) and [npm versions](https://www.npmjs.com/package/@deepseek-ai/dsh?activeTab=versions). Use a new directory. Recording needs registry access and, for the V2 writer's `fs-ext` lock, Python and a C++ toolchain.
 
 ```sh
 sample=$(mktemp -d)
@@ -72,9 +83,25 @@ pnpm run session:upgrades record --case 0.1.3-alpha.2-fork --catalog "$sample"
 pnpm run session:upgrades replay --case 0.1.3-alpha.2-fork --catalog "$sample"
 ```
 
-`record` selects scripted cases by default. `record --live` selects real-provider cases and passes the API key to the historical CLI. The [installer](writers.ts) restricts npm resolution by publication time, disables install scripts and rebuilds only the required V2 lock binding. It checks the installed DSH versions before launch. The historical headless or SDK profile executes the tools and writes the logs. Local model responses drive scripted calls, including retry and overflow responses. Interruption stops the process after a tool result reaches the next request.
+`record` selects scripted tasks. `record --live` selects real recordings and passes the API key to the historical CLI. The [installer](writers.ts) constrains resolution by publication time, disables npm install scripts, rebuilds the V2 lock binding, and verifies the installed DSH versions. The released CLI executes the calls and writes each log. Local fixtures supply model responses, external data and test accounts. Interruptions stop a process either inside a tool or after a tool result reaches the next request.
 
-To extend the catalog, add a scenario with its expected events, tool outcomes and final files. Use synthetic data. Inspect the decoded recordings and workspace for private content, replay the case, and add its complete directory with `case.json`. Each manifest records npm integrity values for the CLI, Session and JSONL packages. Existing case directories are never overwritten. Keep these physical inputs separate from [normalized Session snapshots](../../../../snapshots/AGENTS.md).
+Only recording needs the relevant optional software. Browser cases use Chrome with a disposable profile (`DSH_TEST_CHROME` can name the executable), PowerShell uses `pwsh` (`DSH_TEST_PWSH_DIR` can name its directory), and Office cases use LibreOffice and PDF rendering tools. The early `followup_task` case loads two private Team plugins from the matching local Git tag `dsh-v0.1.0-rc.8` because they were absent from npm. The [adapter](fixtures.ts) checks their source list and blob IDs before compiling them. The CLI, loop, tool registry and Session writer are the npm versions.
+
+To extend the catalog, add a scenario with synthetic data, expected events, outcomes and final files. Inspect the decoded logs and files for private content and replay the case. Add the whole directory. Its `case.json` manifest includes npm integrity values for the CLI, Session and JSONL packages. Never replace recorded generations. Keep these inputs separate from [normalized snapshots](../../../../snapshots/AGENTS.md). For a new writer, fetch the corresponding tag and regenerate the reference with `node --import tsx/esm apps/cli/tests/session-upgrades/collect-releases.ts`. Review its output before updating `releases.json`.
+
+-----
+
+<a id="fuzz"></a>
+## Generate a mixed sequence
+
+Append `-mix-` and twelve lowercase hexadecimal digits to a supported writer version. The [seed](fuzz.ts) chooses paths, parallel calls, permissions, recovery and five operations on the evolving file contents. The same seed reproduces the plan. IDs and timestamps vary. Keep new seeds in a scratch catalog until reviewed.
+
+```sh
+sample=$(mktemp -d)
+id=0.1.3-alpha.2-mix-5b066300040b
+pnpm run session:upgrades record --case "$id" --catalog "$sample"
+pnpm run session:upgrades replay --case "$id" --catalog "$sample"
+```
 
 <a id="dev-note"></a>
 ## Dev Note

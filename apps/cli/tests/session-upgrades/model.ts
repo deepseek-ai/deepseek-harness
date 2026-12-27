@@ -2,7 +2,7 @@
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { text } from 'node:stream/consumers'
+import { arrayBuffer, text } from 'node:stream/consumers'
 import { z } from 'zod'
 import { messagesResponse } from '../profiles/sdk/fixtures/messages-response.ts'
 
@@ -19,12 +19,18 @@ export type Request = z.infer<typeof requestSchema>
 export interface Call { name: string; input: Record<string, unknown> }
 
 /** A model answer, an executable call or a deliberate protocol failure. */
-export type Reply = string | Call | { status: number }
+export type Reply = string | Call | Call[] | { status: number }
 
-function completion(model: string, reply: string | Call, id: string): string {
+/** One synthetic search result and its fetchable page. */
+export interface WebPage { url: string; title: string; snippet: string; content: string }
+
+function completion(model: string, reply: string | Call | Call[], id: string): string {
   const delta = typeof reply === 'string'
     ? { content: reply }
-    : { tool_calls: [{ index: 0, id, type: 'function', function: { name: reply.name, arguments: JSON.stringify(reply.input) } }] }
+    : { tool_calls: [reply].flat().map((call, index) => ({
+      index, id: index ? `${id}_${index}` : id, type: 'function',
+      function: { name: call.name, arguments: JSON.stringify(call.input) },
+    })) }
   const chunks = [
     { delta: { role: 'assistant', ...delta }, finish_reason: null },
     { delta: {}, finish_reason: typeof reply === 'string' ? 'stop' : 'tool_calls' },
@@ -34,10 +40,21 @@ function completion(model: string, reply: string | Call, id: string): string {
   }) + '\n\n').join('') + 'data: [DONE]\n\n'
 }
 
-function stream(path: string, model: string, reply: string | Call, id: string): string {
+function stream(path: string, model: string, reply: string | Call | Call[], id: string): string {
   if (path.endsWith('/chat/completions')) return completion(model, reply, id)
   if (path.endsWith('/messages')) {
     if (typeof reply === 'string') return messagesResponse({ type: 'text', text: reply }, 'end_turn')
+    if (Array.isArray(reply)) {
+      return [
+        { type: 'message_start', message: { id, model, usage: { input_tokens: 3, output_tokens: 0 } } },
+        ...reply.flatMap((call, index) => [
+          { type: 'content_block_start', index, content_block: { type: 'tool_use', id: `${id}_${index}`, ...call } },
+          { type: 'content_block_stop', index },
+        ]),
+        { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: reply.length } },
+        { type: 'message_stop' },
+      ].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join('')
+    }
     return messagesResponse({ type: 'tool_use', id, ...reply }, 'tool_use')
   }
   throw new Error(`Unexpected model route ${path}`)
@@ -46,10 +63,14 @@ function stream(path: string, model: string, reply: string | Call, id: string): 
 /**
  * Bind a private loopback listener before starting the CLI. Handler failures are
  * reported to the test even when the client retries or accepts the error body.
- * @param respond - one synchronous reply per accepted model request, indexed from zero.
+ * @param respond - one reply per accepted model request, indexed from zero.
+ * @param page - optional Search and Fetch responses for the web scenario.
+ * @param duringTool - stop the writer after dispatch but before a result is delivered when supplied.
  * @returns The endpoint, captured requests and a close operation that waits for teardown.
  */
-export async function startModel(respond: (request: Request, index: number) => Reply) {
+export async function startModel(
+  respond: (request: Request, index: number) => Reply | Promise<Reply>, page?: WebPage, duringTool?: AbortController,
+) {
   const requests: Request[] = []
   const failures: unknown[] = []
   async function answer(incoming: IncomingMessage, response: ServerResponse) {
@@ -58,24 +79,40 @@ export async function startModel(respond: (request: Request, index: number) => R
       return
     }
     if (incoming.url?.endsWith('/files')) {
-      incoming.resume()
+      const headers = { 'content-type': incoming.headers['content-type'] ?? '' }
+      const file = (await new Response(await arrayBuffer(incoming), { headers }).formData()).get('file')
+      if (!(file instanceof File) || file.size === 0) throw new Error('Missing upload data')
       response.writeHead(200, { 'content-type': 'application/json' })
       response.end(JSON.stringify({
-        id: 'file-reef-marker', type: 'file', size_bytes: 69, created_at: new Date().toISOString(),
-        filename: 'red.png', mime_type: 'image/png',
+        id: 'file-' + randomUUID(), type: 'file', size_bytes: file.size, created_at: new Date().toISOString(),
+        filename: file.name, mime_type: file.type,
       }))
       return
     }
-    if (incoming.url === '/v1/tools/search' || incoming.url === '/v1/tools/fetch') {
-      incoming.resume()
-      const page = { url: 'https://example.com/south', title: 'Reef survey', snippet: 'South area', date: null }
+    if (page && (incoming.url === '/v1/tools/search' || incoming.url === '/v1/tools/fetch')) {
+      const body = JSON.parse(await text(incoming)) as Record<string, unknown>
+      if (duringTool) {
+        duringTool.abort()
+        return
+      }
+      const { content, ...link } = page
+      const search = incoming.url === '/v1/tools/search'
+      if (!search && body.url !== link.url) throw new Error('No matching page in this scenario')
       response.writeHead(200, { 'content-type': 'application/json' })
-      response.end(JSON.stringify(incoming.url.endsWith('/search') ? { results: [page] } : { content: 'South area' }))
+      response.end(JSON.stringify(search ? { results: [{ ...link, date: null }] } : { content }))
       return
     }
     const request = requestSchema.parse(JSON.parse(await text(incoming)))
+    if (page && request.tools?.some(tool => tool.type === 'web_search_20250305')) {
+      response.writeHead(200, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ content: [
+        { type: 'web_search_tool_result', content: [{ type: 'web_search_result', ...page }] },
+        { type: 'text', text: page.content },
+      ] }))
+      return
+    }
     const index = requests.push(request) - 1
-    const reply = respond(request, index)
+    const reply = await respond(request, index)
     if (typeof reply !== 'string' && 'status' in reply) {
       response.writeHead(reply.status, { 'content-type': 'application/json' })
       const error = reply.status === 400
@@ -101,7 +138,7 @@ export async function startModel(respond: (request: Request, index: number) => R
   return {
     url: `http://127.0.0.1:${address.port}`,
     requests,
-    async close() {
+    async [Symbol.asyncDispose]() {
       const closed = once(server, 'close')
       server.close()
       server.closeAllConnections()
