@@ -684,6 +684,33 @@ describe('web e2e: macOS window drag coverage', () => {
     }
   }, 180_000)
 
+  it('moves a late-mounted Windows menu without publishing its inset to the transcript', async () => {
+    const { page, tripwire } = await desktopPage('win32')
+    try {
+      await connectTranscriptWorkspace(page, 'windows-menu')
+      await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+      await page.locator('[data-sidebar-collapsed]').waitFor()
+      // Reproduce the preload's mount point and left offset without native menu IPC.
+      await page.evaluate(() => {
+        const menu = document.createElement('div')
+        menu.dataset.windowsMenu = ''
+        menu.style.cssText = 'position:fixed;left:var(--dsh-windows-menu-start, 48px);top:0'
+        document.body.append(menu)
+      })
+      const geometry = () => page.evaluate(() => {
+        const content = getComputedStyle(document.querySelector('[data-conversation-content]')!)
+        return [document.querySelector('[data-windows-menu]')!.getBoundingClientRect().left,
+          content.getPropertyValue('--dsh-windows-menu-start'), content.getPropertyValue('--dsh-windows-sidebar-width')]
+      })
+      await expect.poll(geometry).toEqual([84, '', ''])
+      await page.getByRole('button', { name: 'Open sidebar', exact: true }).click()
+      await expect.poll(geometry).toEqual([48, '', ''])
+      await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+      await expect.poll(geometry).toEqual([84, '', ''])
+      expect(tripwire.pageErrors).toEqual([])
+    } finally { await page.close() }
+  })
+
   it('keeps macOS leading space on the title row and out of the transcript', async () => {
     const { page, tripwire } = await desktopPage()
     try {
