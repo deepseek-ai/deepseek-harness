@@ -1,19 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { createInventoryRepo, removeInventoryRepos, writeFixture } from './baseline-inventory.fixture.ts'
+import { countInventory } from './baseline-inventory.ts'
+import { createInventoryRepo, inventoryCompilerConfig, removeInventoryRepos, writeFixture } from './baseline-inventory.fixture.ts'
 import { scanFiberStateReads, verifyFiberState } from './verify-fiber-state.ts'
 
-const compilerConfig = `${JSON.stringify({
-  compilerOptions: {
-    target: 'ES2022',
-    module: 'ESNext',
-    moduleResolution: 'Bundler',
-    strict: true,
-    skipLibCheck: true,
-    noEmit: true,
-    types: [],
-  },
-  include: ['packages/**/*.ts', 'apps/**/*.ts', 'scripts/**/*.ts', 'website/**/*.ts'],
-}, null, 2)}\n`
+const baselinePath = 'scripts/fiber-state.baseline.json'
+const use = 'packages/example/src/use.ts'
+const allowlist = { [use]: 'displays every state' }
 
 const cordisFiber = `export const enum FiberState { PENDING, LOADING, ACTIVE }
 export class Fiber {
@@ -25,17 +17,6 @@ export class Other {
 }
 `
 
-afterEach(removeInventoryRepos)
-
-function fixture(use: string): string {
-  const root = createInventoryRepo('scripts/unused.baseline.json', 'export {}\n')
-  writeFixture(root, 'tsconfig.host.json', compilerConfig)
-  writeFixture(root, 'tsconfig.client.json', compilerConfig)
-  writeFixture(root, 'vendor/cordis/src/fiber.ts', cordisFiber)
-  writeFixture(root, 'packages/example/src/use.ts', use)
-  return root
-}
-
 const reads = `import { FiberState as State, Fiber, Other } from '../../../vendor/cordis/src/fiber'
 export function inspect(fiber: Fiber | undefined, other: Other, owner: { fiber: Fiber }): unknown {
   const { state } = owner.fiber
@@ -43,6 +24,21 @@ export function inspect(fiber: Fiber | undefined, other: Other, owner: { fiber: 
   return [state, typed, fiber?.['state'], other.state, fiber?.isLive, State.ACTIVE]
 }
 `
+
+afterEach(removeInventoryRepos)
+
+function fixture(source: string): string {
+  const root = createInventoryRepo(baselinePath, 'export {}\n')
+  writeFixture(root, 'tsconfig.host.json', inventoryCompilerConfig)
+  writeFixture(root, 'tsconfig.client.json', inventoryCompilerConfig)
+  writeFixture(root, 'vendor/cordis/src/fiber.ts', cordisFiber)
+  writeFixture(root, use, source)
+  return root
+}
+
+function record(root: string): void {
+  writeFixture(root, baselinePath, `${JSON.stringify(countInventory(scanFiberStateReads(root)), null, 2)}\n`)
+}
 
 describe('fiber state scan', () => {
   it('finds enum references and Fiber state reads through aliases, optional chains, elements, and destructuring', () => {
@@ -53,6 +49,26 @@ describe('fiber state scan', () => {
       '4 Fiber#state',
       '5 Fiber#state',
       '5 FiberState',
+    ])
+  })
+
+  it('follows renames re-exported through another file and reads in assignment destructuring', () => {
+    const root = fixture(`import { Phase, type Fiber } from './phase'
+export function inspect(fiber: Fiber, owner: { fiber: Fiber }): unknown {
+  let state: unknown
+  let nested: unknown
+  ;({ state } = fiber)
+  ;({ fiber: { state: nested } } = owner)
+  ;({ state } = { state: 'value' })
+  return [state, nested, Phase.ACTIVE]
+}
+`)
+    writeFixture(root, 'packages/example/src/phase.ts', `export { FiberState as Phase, type Fiber } from '../../../vendor/cordis/src/fiber'
+`)
+    expect(scanFiberStateReads(root).map(read => `${read.file}:${String(read.line)} ${read.api}`)).toEqual([
+      `${use}:5 Fiber#state`,
+      `${use}:6 Fiber#state`,
+      `${use}:8 FiberState`,
     ])
   })
 
@@ -73,12 +89,22 @@ describe('fiber state allowlist', () => {
       .toThrow(/reading the fiber state is forbidden[\s\S]*packages\/example\/src\/use\.ts:3 Fiber#state/)
   })
 
-  it('accepts allowlisted reads and rejects stale entries', () => {
+  it('accepts recorded reads and rejects a new read in an allowlisted file', () => {
     const root = fixture(reads)
-    expect(verifyFiberState(root, { 'packages/example/src/use.ts': 'displays every state' })).toBe(5)
-    expect(() => verifyFiberState(root, {
-      'packages/example/src/use.ts': 'displays every state',
-      'packages/example/src/gone.ts': 'no longer reads it',
-    })).toThrow(/no longer read the fiber state[\s\S]*packages\/example\/src\/gone\.ts/)
+    record(root)
+    expect(verifyFiberState(root, allowlist)).toBe(5)
+    writeFixture(root, use, `${reads}export const added = (fiber: import('../../../vendor/cordis/src/fiber').Fiber) => fiber.state
+`)
+    expect(() => verifyFiberState(root, allowlist))
+      .toThrow(/new fiber state read in an allowlisted file[\s\S]*use\.ts:7 Fiber#state/)
+  })
+
+  it('rejects stale allowlist entries and recorded files outside the allowlist', () => {
+    const root = fixture(reads)
+    record(root)
+    expect(() => verifyFiberState(root, { ...allowlist, 'packages/example/src/gone.ts': 'no longer reads it' }))
+      .toThrow(/no longer read the fiber state[\s\S]*packages\/example\/src\/gone\.ts/)
+    writeFixture(root, use, 'export {}\n')
+    expect(() => verifyFiberState(root, {})).toThrow(/records files outside FIBER_STATE_ALLOWLIST[\s\S]*use\.ts/)
   })
 })

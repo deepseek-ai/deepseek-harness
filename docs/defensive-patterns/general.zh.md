@@ -174,7 +174,7 @@ ctx[Context.root].on('agent/inbox/inserted', listener)  // escapes scope filteri
 
 判断是否对某个 fiber 执行操作时，读取 `fiber.isLive`（接受新的 effect、task、监听器和子插件）、`fiber.isReady`（提供其服务）或 `fiber.isDisposed`（已开始永久释放），绝不读取 `fiber.state` 或 `FiberState` 成员。Cordis 新增生命周期状态时，这些 getter 的含义保持不变，例如一个在应用配置更新期间仍提供服务的状态；而与单个成员比较的写法会悄悄改变含义。
 
-判定条件：用 `isLive` 准入工作，用 `isReady` 读取服务可用性；仅当某项操作在已请求永久释放后不得开始（即使 fiber 仍可注册工作）时才使用 `isDisposed`。需要在当前执行开始卸载时作出反应，就监听 `fiber.signal`。[verify-fiber-state.ts](../../scripts/verify-fiber-state.ts) 通过 `pnpm run verify-fiber-state` 运行，并由 `scripts/run-gates.ts` 作为 `fiber-state` 门禁运行，拒绝生产代码中的状态读取。例外：其 `FIBER_STATE_ALLOWLIST` 中列出的文件，它们展示或诊断全部状态，每项都写明原因。
+判定条件：用 `isLive` 准入工作，用 `isReady` 读取服务可用性；仅当某项操作在已请求永久释放后不得开始（即使 fiber 仍可注册工作）时才使用 `isDisposed`。需要在当前执行开始卸载时作出反应，就监听 `fiber.signal`。[verify-fiber-state.ts](../../scripts/verify-fiber-state.ts) 通过 `pnpm run verify-fiber-state` 运行，并由 `scripts/run-gates.ts` 作为 `fiber-state` 门禁运行，拒绝生产代码中的状态读取。例外：其 `FIBER_STATE_ALLOWLIST` 中列出的文件，它们展示或诊断全部状态，每项都写明原因，且仅限 `scripts/fiber-state.baseline.json` 按语法指纹记录的读取；这些文件中新增的读取同样会被拒绝。
 
 ```ts
 interface Fiber { readonly isLive: boolean; readonly isReady: boolean }
