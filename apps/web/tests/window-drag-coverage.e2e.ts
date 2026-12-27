@@ -19,13 +19,13 @@ import { fileURLToPath } from 'node:url'
 import type { Browser, Locator, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { initialShortcutConfig } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import {
   INTERACTIVE_SELECTOR, RECALL_MARK, isDraggableAt, type RegionRect,
 } from '@deepseek-ai/dsh-client-web/src/window-drag/regions.ts'
+import { installDesktopChrome } from './desktop-chrome.ts'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import {
   collectWindowSurface, connectFreshWorkspace, expandOwningTurnProcess, newEnglishPage, saveFailureShot,
@@ -194,24 +194,7 @@ describe('web e2e: macOS window drag coverage', () => {
     platform: 'darwin' | 'win32' = 'darwin', host: WebScaffold = scaffold,
   ): Promise<{ page: Page; tripwire: ReturnType<typeof watchConsole> }> {
     const page = await newEnglishPage(browser)
-    await page.addInitScript(({ value, snapshot }) => {
-      // The Desktop platform marker requires the preload's keyboard and preference capabilities.
-      Object.assign(window, { dshDesktop: { protocolVersion: 1,
-        keyboard: { subscribe: () => () => {}, closeWindow: async () => {} },
-        shortcuts: { get: async () => ({ ...snapshot, status: 'ready' }),
-          subscribe: () => () => {}, recording: async () => {},
-          edit: async () => ({ status: 'not-ready', snapshot }) },
-      } })
-      const mark = (): void => {
-        document.documentElement.setAttribute('data-platform', value)
-        if (value === 'win32') {
-          document.documentElement.setAttribute('data-windows-titlebar', '')
-          document.documentElement.style.setProperty('--dsh-windows-titlebar-height', '40px')
-        }
-      }
-      if (document.documentElement === null) document.addEventListener('DOMContentLoaded', mark, { once: true })
-      else mark()
-    }, { value: platform, snapshot: initialShortcutConfig() })
+    await installDesktopChrome(page, platform)
     const tripwire = watchConsole(page)
     await page.goto(host.authenticatedUrl, { waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })

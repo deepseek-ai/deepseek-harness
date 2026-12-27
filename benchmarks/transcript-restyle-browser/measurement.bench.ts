@@ -148,6 +148,17 @@ describe('the record of work to optimize', () => {
     expect(pruneBaseline(recorded, new Map())).toEqual(recorded)
   })
 
+  it('retains work seen on just one platform and does not borrow another platform’s area size', () => {
+    const web = new Map([['type', work([['composer', 2, 5]])]])
+    const mac = new Map([['type', work([['composer', 4, 7]], [RULE])]])
+    const windows = new Map([['type', work([])]])
+    expect(pruneBaseline(recorded, web, mac, windows)).toEqual({
+      type: { elements: { composer: { count: 4, of: 5, cause: 'a.css' } }, rules: { [RULE]: 'c.css' } },
+      scroll: recorded.scroll,
+    })
+    expect(pruneBaseline(recorded, web, mac, new Map())).toEqual(recorded)
+  })
+
   it.each([
     ['an unknown operation', { sleep: { rules: { [RULE]: 'c.css' } } }, 'operation › sleep'],
     ['an empty operation', { type: {} }, 'type'],

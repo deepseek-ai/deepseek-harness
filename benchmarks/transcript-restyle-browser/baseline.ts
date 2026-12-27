@@ -93,22 +93,26 @@ export function compareWork(operation: string, work: UnneededWork, recorded: Wor
 }
 
 /**
- * Remove recorded work that no longer happens and lower the counts of what happens less. No entry is added and no count is
- * raised. An entry whose count did not grow also takes the present size of its area.
+ * Keep the highest observed count and every rule still seen on any platform, without adding or raising entries.
+ * Update the area size only if all platforms agree, so a larger desktop shell cannot tighten another platform's limit.
  * @param baseline - the recorded work.
- * @param observed - what each measured operation did; other operations keep their entries.
+ * @param runs - one observation map per platform; an operation missing from any run keeps its entries.
  * @returns the shorter baseline, with sorted keys.
  */
-export function pruneBaseline(baseline: RestyleBaseline, observed: ReadonlyMap<string, UnneededWork>): RestyleBaseline {
+export function pruneBaseline(baseline: RestyleBaseline, ...runs: ReadonlyMap<string, UnneededWork>[]): RestyleBaseline {
   const sorted = <Value>(entries: [string, Value][]): Record<string, Value> => Object.fromEntries(entries.sort(([a], [b]) => a < b ? -1 : 1))
   return sorted(Object.entries(baseline).flatMap(([operation, recorded]): [string, WorkToOptimize][] => {
-    const work = observed.get(operation)
+    const observations = runs.flatMap(run => run.get(operation) ?? [])
+    const complete = observations.length > 0 && observations.length === runs.length
     const elements = Object.entries(recorded.elements ?? {}).flatMap(([area, entry]): [string, RecordedElements][] => {
-      const count = work?.elements.get(area as Area)?.count ?? 0
-      if (work === undefined || count > entry.count) return [[area, entry]]
-      return count === 0 ? [] : [[area, { count, of: work.sizes.get(area as Area) ?? entry.of, cause: entry.cause }]]
+      if (!complete) return [[area, entry]]
+      const count = Math.max(...observations.map(work => work.elements.get(area as Area)?.count ?? 0))
+      if (count > entry.count) return [[area, entry]]
+      const sizes = observations.map(work => work.sizes.get(area as Area) ?? entry.of)
+      const of = sizes.every(size => size === sizes[0]) ? sizes[0]! : entry.of
+      return count === 0 ? [] : [[area, { count, of, cause: entry.cause }]]
     })
-    const rules = Object.entries(recorded.rules ?? {}).filter(([rule]) => work === undefined || work.rules.has(rule))
+    const rules = Object.entries(recorded.rules ?? {}).filter(([rule]) => !complete || observations.some(work => work.rules.has(rule)))
     if (elements.length === 0 && rules.length === 0) return []
     return [[operation, { ...elements.length === 0 ? {} : { elements: sorted(elements) }, ...rules.length === 0 ? {} : { rules: sorted(rules) } }]]
   }))
