@@ -5,8 +5,8 @@
  * correct when Cordis adds lifecycle states. A finding is a reference to the `FiberState` enum, in a value or type
  * position and through any import or export rename, including a default export, or a read of the `state` property
  * declared by the Cordis `Fiber` class, by property access, string element access, binding destructuring, or
- * assignment destructuring. References resolve through the type checker, so values typed as `Fiber` are covered; a
- * state reached through an untyped value is outside the check.
+ * assignment destructuring, including static computed keys. References resolve through the type checker, so values
+ * typed as `Fiber` are covered; a state reached through an untyped value is outside the check.
  *
  * The scanned corpus is the production source of both compiler faces, the same corpus as
  * `verify-no-new-deprecated-api-uses`; vendored Cordis, tests, and generated files are excluded, and production source
@@ -85,17 +85,20 @@ function restrictedApi(
   return undefined
 }
 
-/** The type an object literal destructures when it is an assignment target, or undefined for a value literal. */
-function destructuredType(literal: ts.ObjectLiteralExpression, checker: ts.TypeChecker): ts.Type | undefined {
-  const parent = literal.parent
-  if (ts.isBinaryExpression(parent) && parent.left === literal
-    && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) return checker.getTypeAtLocation(parent.right)
-  if (ts.isPropertyAssignment(parent) && ts.isObjectLiteralExpression(parent.parent)
-    && (ts.isIdentifier(parent.name) || ts.isStringLiteral(parent.name))) {
-    const outer = destructuredType(parent.parent, checker)
-    const property = outer === undefined ? undefined : propertyOf(checker, outer, parent.name.text)
-    return property === undefined ? undefined : checker.getTypeOfSymbolAtLocation(property, parent)
-  }
+/** Whether an object literal is, or is nested in, the target of an `=` assignment or a `for...in`/`for...of` head. */
+function isAssignmentTarget(literal: ts.ObjectLiteralExpression): boolean {
+  let node: ts.Node = literal
+  while (ts.isPropertyAssignment(node.parent) || ts.isSpreadAssignment(node.parent) || ts.isSpreadElement(node.parent)
+    || ts.isObjectLiteralExpression(node.parent) || ts.isArrayLiteralExpression(node.parent)) node = node.parent
+  const parent = node.parent
+  if (ts.isBinaryExpression(parent)) return parent.left === node && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken
+  return (ts.isForOfStatement(parent) || ts.isForInStatement(parent)) && parent.initializer === node
+}
+
+/** The static text of a property name: an identifier, a string literal, or a computed string literal. */
+function propertyNameText(name: ts.PropertyName): string | undefined {
+  if (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) return name.text
+  if (ts.isComputedPropertyName(name) && ts.isStringLiteralLike(name.expression)) return name.expression.text
   return undefined
 }
 
@@ -149,15 +152,15 @@ function scanProject(
       }
       if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
         const property = node.propertyName ?? node.name
-        if ((ts.isIdentifier(property) || ts.isStringLiteral(property)) && property.text === 'state') {
+        if (!ts.isObjectBindingPattern(property) && !ts.isArrayBindingPattern(property)
+          && propertyNameText(property) === 'state') {
           record(property, node, propertyOf(checker, checker.getTypeAtLocation(node.parent), 'state'))
         }
       }
       if ((ts.isShorthandPropertyAssignment(node) || ts.isPropertyAssignment(node))
-        && (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) && node.name.text === 'state'
-        && ts.isObjectLiteralExpression(node.parent)) {
-        const target = destructuredType(node.parent, checker)
-        if (target !== undefined) record(node.name, node, propertyOf(checker, target, 'state'))
+        && propertyNameText(node.name) === 'state' && ts.isObjectLiteralExpression(node.parent)
+        && isAssignmentTarget(node.parent)) {
+        record(node.name, node, propertyOf(checker, checker.getTypeOfAssignmentPattern(node.parent), 'state'))
       }
       ts.forEachChild(node, visit)
     }
@@ -217,7 +220,8 @@ function fiberStateGate(allowlist: Readonly<Record<string, string>>): InventoryG
       return reads
     },
     rejection: 'a new fiber state read in an allowlisted file is forbidden. Use a lifecycle getter, or record the'
-      + ` fingerprint in ${BASELINE_PATH} only when the read displays or diagnoses the state.`,
+      + ` fingerprint in ${BASELINE_PATH} only when the read displays or diagnoses the state, retries an entry whose`
+      + ' fiber failed, or tracks a specific state transition.',
     describe,
     success: count => `${GATE}: no fiber state reads outside the allowlist; ${String(count)} recorded reads remain.`,
   }

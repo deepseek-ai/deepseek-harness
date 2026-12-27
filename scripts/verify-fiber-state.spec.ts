@@ -52,15 +52,18 @@ describe('fiber state scan', () => {
     ])
   })
 
-  it('follows renames re-exported through another file and reads in assignment destructuring', () => {
+  it('follows re-exported renames and reads in assignment, array, for-of, and computed destructuring', () => {
     const root = fixture(`import { Phase, type Fiber } from './phase'
-export function inspect(fiber: Fiber, owner: { fiber: Fiber }): unknown {
+export function inspect(fiber: Fiber, owner: { fiber: Fiber }, fibers: Fiber[]): unknown {
   let state: unknown
   let nested: unknown
   ;({ state } = fiber)
   ;({ fiber: { state: nested } } = owner)
   ;({ state } = { state: 'value' })
-  return [state, nested, Phase.ACTIVE]
+  ;[{ state }] = [fiber]
+  for ({ state } of fibers) void state
+  const { ['state']: computed } = fiber
+  return [state, nested, computed, { state: 'value' }, Phase.ACTIVE]
 }
 `)
     writeFixture(root, 'packages/example/src/phase.ts', `export { FiberState as Phase, type Fiber } from '../../../vendor/cordis/src/fiber'
@@ -68,7 +71,10 @@ export function inspect(fiber: Fiber, owner: { fiber: Fiber }): unknown {
     expect(scanFiberStateReads(root).map(read => `${read.file}:${String(read.line)} ${read.api}`)).toEqual([
       `${use}:5 Fiber#state`,
       `${use}:6 Fiber#state`,
-      `${use}:8 FiberState`,
+      `${use}:8 Fiber#state`,
+      `${use}:9 Fiber#state`,
+      `${use}:10 Fiber#state`,
+      `${use}:11 FiberState`,
     ])
   })
 
