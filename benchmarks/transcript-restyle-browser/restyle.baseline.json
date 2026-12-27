@@ -281,9 +281,9 @@
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       },
       "right Sidebar": {
-        "count": 6,
+        "count": 1,
         "of": 86,
-        "cause": "ui-sidebar-right/src/client/shell/SidebarRight.module.css: the collapsed `.panel` still follows the window and passes `--dsh-sidebar-width` to its sliding grid items"
+        "cause": "ui-sidebar-right/src/client/shell/SidebarRight.module.css: the collapsed `.panel` still follows the window width"
       },
       "transcript": {
         "count": 4,
