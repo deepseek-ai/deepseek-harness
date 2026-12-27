@@ -13,6 +13,8 @@ permissions:
   contents: read
 
 env:
+  # Resolved against RUNNER_TEMP by scripts/ci-results/results.mjs.
+  DSH_CI_RESULTS_DIR: ci-results
   PRIMARY_NODE_VERSION: '^24.22.3'
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
@@ -115,7 +117,7 @@ jobs:
       - name: Verify Desktop updater dependency versions
         shell: pwsh
         run: |
-          node --test apps/desktop/tests/updates/electron-updater/versions.test.mjs
+          node scripts/ci-results/node-test.mjs apps/desktop/tests/updates/electron-updater/versions.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node apps/desktop/tests/updates/electron-updater/check-versions.mjs
       - name: Parse Windows runner supervision scripts
@@ -165,6 +167,14 @@ jobs:
           $message = 'Windows observational checks failed; see the observational step for diagnostics.'
           Write-Output "::warning::$message"
           $message | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+      - &upload-results
+        name: Upload CI results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: ./.github/actions/ci-results
+        with:
+          job-index: ${{ strategy.job-index || 0 }}
 
   windows-coverage:
     if: *validate
@@ -254,6 +264,8 @@ jobs:
           include-hidden-files: true
           retention-days: 30
 
+      - *upload-results
+
   # Merging blobs and checking thresholds runs after both coverage shards
   # succeed. The merge converts every shard's V8 coverage to per-file reports
   # and needs several GB of heap, so it uses an 8-vCPU runner like the Linux
@@ -316,6 +328,8 @@ jobs:
         with:
           path: .coverage-times.json
           key: coverage-times-Windows-${{ runner.environment }}-${{ vars.DSH_CI_FAILOVER_WINDOWS || 'enterprise' }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - *upload-results
 
   windows-native-tests:
     if: *validate
@@ -386,6 +400,8 @@ jobs:
           packages/shell/tool-pwsh/tests/loader.spec.ts
           packages/computer-use/cua-windows/tests/loader-composition.spec.ts
           packages/subprocess/subprocess-local/tests/process-exit.spec.ts
+
+      - *upload-results
 
   # Stable required check for the Windows lanes, with the same semantics as
   # ci.yml's "all checks passed": every blocking job in THIS workflow is

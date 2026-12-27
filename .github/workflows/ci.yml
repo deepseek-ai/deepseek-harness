@@ -7,6 +7,8 @@ permissions:
   contents: read
 
 env:
+  # Resolved against RUNNER_TEMP by scripts/ci-results/results.mjs.
+  DSH_CI_RESULTS_DIR: ci-results
   PRIMARY_NODE_VERSION: '^24.22.3'
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
@@ -160,6 +162,14 @@ jobs:
           DSH_ARCHIVE_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: pnpm run check:ci:static
 
+      - &upload-results
+        name: Upload CI results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: ./.github/actions/ci-results
+        with:
+          job-index: ${{ strategy.job-index || 0 }}
+
   node-24-coverage:
     if: *validate
     runs-on: >-
@@ -289,6 +299,8 @@ jobs:
           include-hidden-files: true
           retention-days: 30
 
+      - *upload-results
+
   # Merging blobs and checking thresholds runs after both coverage shards
   # succeed. The merge converts every shard's V8 coverage to per-file reports
   # and needs several GB of heap: a 2-vCPU runner took 154s against ~30s on the
@@ -369,6 +381,8 @@ jobs:
           path: .coverage-times.json
           key: coverage-times-Linux-${{ runner.environment }}-${{ vars.DSH_CI_FAILOVER_LINUX || 'enterprise' }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+      - *upload-results
+
   # Lint and duplication get their own lane instead of riding the artifact
   # consumers: a red lint no longer costs the snapshot and artifact consumers a
   # full rerun. The lane compiles package declarations because oxlint's
@@ -433,6 +447,8 @@ jobs:
 
       - name: Run lint and duplication
         run: pnpm run check:ci:lint:contracts-ready
+
+      - *upload-results
 
   # The two suite phases run on separate idle runners from the shared build
   # output: phase `first` holds the corpus cases that tolerate a sibling and
@@ -553,6 +569,8 @@ jobs:
           retention-days: 7
           # A re-run of this phase replaces the previous attempt's results.
           overwrite: true
+
+      - *upload-results
 
   # Bookkeeping only: renders one scaled report from both phases, including
   # after a failing budget. The benchmark verdict comes from node-24-bench, so
@@ -709,6 +727,8 @@ jobs:
           # A re-run of this job replaces the previous attempt's output.
           overwrite: true
 
+      - *upload-results
+
   # A second type check, with the official compiler of the other TypeScript
   # major than the one that builds. It starts once the build has passed and
   # compiles a clean checkout: that compiler does not accept the incremental
@@ -770,6 +790,8 @@ jobs:
 
       - name: Type-check with the other TypeScript major
         run: pnpm run typecheck:cross-check
+
+      - *upload-results
 
   node-24-consumers:
     needs: node-24-build
@@ -906,6 +928,8 @@ jobs:
             echo "::error::Linux Office runtime build failed with status $status"
             exit 1
           fi
+
+      - *upload-results
 
   node-24-web-snapshot:
     needs: node-24-build
@@ -1071,6 +1095,8 @@ jobs:
       - name: Run web browser snapshot shard
         run: pnpm run check:ci:web-snapshot-prebuilt
 
+      - *upload-results
+
   node-compat:
     # Both supported versions run together and independently of the publisher
     # smokes; all-checks-passed still requires both jobs.
@@ -1180,6 +1206,8 @@ jobs:
       # rather than to every commit's checks.
       - name: Check Loader internal shape detection
         run: pnpm exec vitest run packages/boot/app-boot/tests/loader-shape.compat.spec.ts
+
+      - *upload-results
 
   # Single stable required check for branch protection: require "all checks
   # passed" instead of enumerating matrix legs whose names change as lanes and
