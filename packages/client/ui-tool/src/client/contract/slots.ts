@@ -29,7 +29,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * attachment implementation: a toolview declares this slot as a child and
      * renders it with the image card's references plus the Gateway-authorized
      * loader it received in its owner, and the attachment plugin fills the
-     * gallery. Composing no attachment presentation plugin renders nothing,
+     * gallery: `inline` thumbnails at the end of a collapsed row, the full
+     * gallery while it is expanded. Composing no attachment presentation plugin renders nothing,
      * which is why the image card keeps its own envelope text beside the
      * gallery. A child slot is declared by exactly one entry: registering a
      * second toolview that declares the same child throws at load, so a
@@ -48,6 +49,8 @@ export interface ToolImagesOwnerProps {
   loadImage: MessageImageLoader
   /** Horizontal placement inside the owning record. */
   align: 'start' | 'end'
+  /** Draw text-height thumbnails that magnify on hover: the preview at the end of a collapsed row. */
+  inline?: boolean
 }
 
 /** Standard owner currency supplied to every atomic Tool view. */

@@ -54,7 +54,7 @@ export async function observe(browser: Browser, page: Page, meant: MeantWork, pr
       unneeded.set(area, [...unneeded.get(area) ?? [], { name, restyle }])
     }
   }
-  const rules = meant.stylesheets === 'every' ? new Map<string, number>() : await readHasRules(page, events, meant.stylesheets)
+  const rules = await readHasRules(page, events, meant.stylesheets)
   return {
     elements: new Map([...unneeded].map(([area, restyled]) => [area, { count: restyled.length, detail: describe(restyled) }])),
     sizes, rules, inserted, restyles, layouts: readPasses(events).layouts,

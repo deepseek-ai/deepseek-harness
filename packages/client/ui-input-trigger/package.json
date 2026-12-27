@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-input-trigger",
   "description": "Localized candidate menu for '/' and '@' input triggers",
-  "version": "0.4.0-alpha.3",
+  "version": "0.4.0-rc.1",
   "publishConfig": {
     "access": "public"
   },

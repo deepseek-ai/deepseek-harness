@@ -3,7 +3,7 @@
     "elements": {
       "composer": {
         "count": 1,
-        "of": 130,
+        "of": 132,
         "cause": "ui-session-panel/src/client/SessionPanel.module.css: `[data-conversation-content][data-session-panel-reserve]` changes the inherited `--dsh-chat-end-inset`"
       },
       "conversation header": {
@@ -32,9 +32,9 @@
         "cause": "ui-layout/src/client/AppFrame.module.css: `.frame[data-animating] .handle` and `.frame[data-dragging] .handle` match the handles of both Sidebars"
       },
       "composer": {
-        "count": 112,
-        "of": 130,
-        "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
+        "count": 27,
+        "of": 132,
+        "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css passes `--dsh-composer-card-max-width` to the card; InputBar.module.css also changes the model slot display variables when the control row expands"
       },
       "conversation header": {
         "count": 2,
@@ -91,9 +91,9 @@
         "cause": "ui-layout/src/client/AppFrame.module.css: `.frame[data-animating] .handle` and `.frame[data-dragging] .handle` match the handles of both Sidebars"
       },
       "composer": {
-        "count": 2,
-        "of": 130,
-        "cause": "children of parts that a container query compacts: ui-conversation/src/client/skeleton/InputBar.module.css and ConversationRoot.module.css"
+        "count": 1,
+        "of": 132,
+        "cause": "ui-model-selection/src/client/ModelSelect.module.css: the model trigger icon follows the compact state of the composer controls"
       },
       "conversation shell": {
         "count": 2,
@@ -134,7 +134,7 @@
     "elements": {
       "composer": {
         "count": 1,
-        "of": 128,
+        "of": 130,
         "cause": "ui-conversation/src/client/skeleton/ConversationContent.tsx writes `--dsh-composer-height` on the scrollport, and its content inherits it"
       },
       "conversation shell": {
@@ -152,30 +152,14 @@
   "hover the Session list": {
     "elements": {
       "Session list": {
-        "count": 31,
+        "count": 2,
         "of": 179,
-        "cause": "ui-sidebar/src/client/SidebarRoot.module.css: `.root.quietBars` changes the inherited `--dsh-scrollbar-thumb` and `--dsh-scrollbar-thumb-hover` when the pointer enters the Sidebar"
-      },
-      "left Sidebar": {
-        "count": 145,
-        "of": 159,
-        "cause": "ui-sidebar/src/client/SidebarRoot.module.css: `.root.quietBars` changes the inherited `--dsh-scrollbar-thumb` and `--dsh-scrollbar-thumb-hover` when the pointer enters the Sidebar"
+        "cause": "ui-workspace/src/client/rows/WorkspaceBrowser.module.css: `.listArea[data-sidebar-scrollbar-quiet]` changes the thumb colours; `.treeBody` resets them for the rows"
       }
     },
     "rules": {
       "ui-primitives/src/client/markdown/MarkdownText.module.css .compact .md-code-block > div:has(> [data-code-block-banner])": "the only key of its subject is the tag `div`: after each layout Chromium styles the custom scrollbar of a scrolling `div` and evaluates it there; it searches children only",
-      "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one",
-      "ui-sidebar/src/client/SidebarRoot.module.css .newSession:focus-visible .newSessionLabelMask:has(+ .newSessionShortcut)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .newSession:hover .newSessionLabelMask:has(+ .newSessionShortcut)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(.panelUnpin):has(:focus-visible) .panelTrailing": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(.panelUnpin):hover .panelTrailing": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(:focus-visible)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(:focus-visible) .panelUnpin": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .root:not(.rail) .sectionHeader:has(.searchExpanded)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .root:not(.rail) .sectionHeader:not(:has(.searchExpanded))": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .root:not(.rail):has(.searchExpanded)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .searchSlot:has(~ .headerActionList [data-slot-item]:not(:empty))": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .sectionLabel:has(~ .headerActionList [data-slot-item]:not(:empty))": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it"
+      "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one"
     }
   },
   "load the last older page": {
@@ -199,7 +183,7 @@
     "elements": {
       "composer": {
         "count": 1,
-        "of": 130,
+        "of": 132,
         "cause": "ui-session-panel/src/client/SessionPanel.module.css: `[data-conversation-content][data-session-panel-reserve]` changes the inherited `--dsh-chat-end-inset`"
       },
       "conversation header": {
@@ -223,29 +207,13 @@
   "open the account menu": {
     "elements": {
       "Session list": {
-        "count": 61,
+        "count": 2,
         "of": 179,
-        "cause": "ui-sidebar/src/client/SidebarRoot.module.css: `.root.quietBars` changes the inherited `--dsh-scrollbar-thumb` and `--dsh-scrollbar-thumb-hover` when the pointer enters the Sidebar"
-      },
-      "left Sidebar": {
-        "count": 137,
-        "of": 159,
-        "cause": "ui-sidebar/src/client/SidebarRoot.module.css: `.root.quietBars` changes the inherited `--dsh-scrollbar-thumb` and `--dsh-scrollbar-thumb-hover` when the pointer enters the Sidebar"
+        "cause": "ui-workspace/src/client/rows/WorkspaceBrowser.module.css: `.listArea[data-sidebar-scrollbar-quiet]` changes the thumb colours; `.treeBody` resets them for the rows"
       }
     },
     "rules": {
-      "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one",
-      "ui-sidebar/src/client/SidebarRoot.module.css .newSession:focus-visible .newSessionLabelMask:has(+ .newSessionShortcut)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .newSession:hover .newSessionLabelMask:has(+ .newSessionShortcut)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(.panelUnpin):has(:focus-visible) .panelTrailing": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(.panelUnpin):hover .panelTrailing": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(:focus-visible)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-sidebar/src/client/SidebarRoot.module.css .panelEntry:has(:focus-visible) .panelUnpin": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .root:not(.rail) .sectionHeader:has(.searchExpanded)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .root:not(.rail) .sectionHeader:not(:has(.searchExpanded))": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .root:not(.rail):has(.searchExpanded)": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .searchSlot:has(~ .headerActionList [data-slot-item]:not(:empty))": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it",
-      "ui-workspace/src/client/rows/WorkspaceBrowser.module.css .sectionLabel:has(~ .headerActionList [data-slot-item]:not(:empty))": "`.root.quietBars` restyles the whole Sidebar when the pointer enters it"
+      "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one"
     }
   },
   "open the right Sidebar": {
@@ -256,8 +224,8 @@
         "cause": "ui-layout/src/client/AppFrame.module.css: `.frame[data-animating] .handle` and `.frame[data-dragging] .handle` match the handles of both Sidebars"
       },
       "composer": {
-        "count": 106,
-        "of": 130,
+        "count": 17,
+        "of": 132,
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       },
       "conversation header": {
@@ -291,68 +259,31 @@
   "press the first key after the mouse, closing Settings": {
     "elements": {
       "Session list": {
-        "count": 61,
+        "count": 9,
         "of": 179,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "app shell": {
-        "count": 42,
-        "of": 46,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "composer": {
-        "count": 112,
-        "of": 130,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "conversation header": {
-        "count": 97,
-        "of": 103,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "conversation shell": {
-        "count": 121,
-        "of": 122,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "icon sprite": {
-        "count": 979,
-        "of": 979,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "left Sidebar": {
-        "count": 145,
-        "of": 160,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "right Sidebar": {
-        "count": 36,
-        "of": 38,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
-      },
-      "transcript": {
-        "count": 10691,
-        "of": 19851,
-        "cause": "ui-theme/src/styles/focus.css: `html[data-input-modality=\"pointer\"] body :focus-visible:not(:read-write)` invalidates every element when `data-input-modality` changes"
+        "cause": "ui-workspace/src/client/rows/Rows.module.css: `html[data-input-modality='keyboard'] .sessionRow:focus-within` invalidates `.rowActions` and `.rowResting` even in rows without focus"
       }
+    },
+    "rules": {
+      "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one"
     }
   },
   "resize the window": {
     "elements": {
       "composer": {
-        "count": 106,
-        "of": 130,
+        "count": 16,
+        "of": 132,
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       },
       "conversation shell": {
-        "count": 112,
+        "count": 20,
         "of": 122,
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       },
       "right Sidebar": {
-        "count": 80,
+        "count": 6,
         "of": 86,
-        "cause": "ui-sidebar-right/src/client/shell/SidebarRight.module.css: the width of the collapsed `.panel` follows the window, its content inherits `--dsh-sidebar-width`, and `[data-dockkit-host=\"dock\"]` animates to it"
+        "cause": "ui-sidebar-right/src/client/shell/SidebarRight.module.css: the collapsed `.panel` still follows the window and passes `--dsh-sidebar-width` to its sliding grid items"
       },
       "transcript": {
         "count": 4,
@@ -384,7 +315,7 @@
     "elements": {
       "composer": {
         "count": 1,
-        "of": 128,
+        "of": 130,
         "cause": "ui-conversation/src/client/skeleton/InputBar.tsx: the hidden file input changes `disabled` while a reply runs"
       },
       "conversation header": {

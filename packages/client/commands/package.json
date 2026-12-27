@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-commands",
   "description": "Client command service definition and registration lifecycle for commands and decorations",
-  "version": "0.4.0-alpha.3",
+  "version": "0.4.0-rc.1",
   "publishConfig": {
     "access": "public"
   },

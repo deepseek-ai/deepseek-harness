@@ -762,6 +762,26 @@ it('flips inline media above a bottom link and constrains it without covering th
   expect(Number.parseFloat(card.style.maxHeight)).toBe(window.innerHeight - 50)
 })
 
+it('prefers the side above for inline media that asks for it, and falls back to the roomier side', () => {
+  render(<HoverCard inline above anchor={<button>image link</button>} content={<span>thumbnail</span>} />)
+  const wrapper = screen.getByRole('button').parentElement!
+  const placeAt = (y: number) => {
+    wrapper.getBoundingClientRect = () => DOMRect.fromRect({ x: 30, y, width: 80, height: 24 })
+    fireEvent.resize(window)
+  }
+  placeAt(300)
+  fireEvent.pointerEnter(wrapper)
+  act(() => { vi.advanceTimersByTime(500) })
+  const card = screen.getByText('thumbnail').parentElement!
+  Object.defineProperty(card, 'offsetHeight', { configurable: true, value: 220 })
+  // Both sides fit: the card ends 8px above the anchor.
+  placeAt(300)
+  expect(Number.parseFloat(card.style.top) + 220).toBe(292)
+  // Only the side below fits.
+  placeAt(100)
+  expect(card.style.top).toBe('132px')
+})
+
 it('supports start-side placement, custom gap, and app theme surface on compact cards', () => {
   render(<HoverCard side="start" gap={16} surface="theme" anchor={<button>row</button>} content={<span>details</span>} />)
   const wrapper = screen.getByRole('button').parentElement!

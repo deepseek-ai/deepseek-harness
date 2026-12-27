@@ -38,8 +38,8 @@ const FOLLOWING_WIDTH = `${MOVING_CONTROLS}, ${COMPACTED_PARTS}`
 export interface MeantWork extends MeantElements {
   /** Invalidation reasons that Chromium gives for elements whose own style depends on what changed. */
   reasons?: readonly string[]
-  /** The stylesheets that may take part in the operation. A `:has()` rule that Chromium evaluates from any other one is work to optimize. `every` leaves the rules unchecked. */
-  stylesheets?: readonly string[] | 'every'
+  /** A `:has()` rule that Chromium evaluates outside these stylesheets is work to optimize. */
+  stylesheets?: readonly string[]
 }
 
 /** The measured operations, in an order that returns the page to its starting state, apart from the streamed Turn. */
@@ -64,9 +64,8 @@ export const MEANT_WORK = {
   'open the account menu': { stylesheets: ['ui-primitives/src/client/Menu.module.css'] },
   // Opening it closes the menu and releases its trigger.
   'open Settings': { within: '[role="menu"], [aria-label="Account menu"]', stylesheets: ['ui-settings-general/src/client/GeneralSection.module.css'] },
-  // While the whole page restyles, every rule is evaluated wherever it applies, so a new one would say nothing about this
-  // operation. Check them once the baseline no longer records the page.
-  'press the first key after the mouse, closing Settings': { within: '[role="dialog"]', only: '[aria-label="Account menu"]', stylesheets: 'every' },
+  // Escape closes the dialog and returns focus to its trigger.
+  'press the first key after the mouse, closing Settings': { within: '[role="dialog"]', only: '[aria-label="Account menu"]' },
   'open the right Sidebar': { within: '[data-rightbar-col]', only: `${FOLLOWING_WIDTH}, [data-slot="root"] > *, [data-side="rightbar"]` },
   'drag the right Sidebar': { within: '[data-rightbar-col]', only: `${FOLLOWING_WIDTH}, [data-slot="root"] > *` },
   'close the right Sidebar': { within: '[data-rightbar-col], [data-conversation-content] nav', only: `${FOLLOWING_WIDTH}, [data-slot="root"] > *, [data-side="rightbar"]` },

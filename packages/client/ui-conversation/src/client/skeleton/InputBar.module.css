@@ -85,6 +85,25 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
+/* The composer owns these inheritance points even when a different plugin
+   supplies the content. Neither wrapper adds a flex item or a gap. */
+.attachments,
+.model {
+  display: contents;
+}
+
+/* The card and notice consume the width caps. The controls below them and
+   the statistics dock size themselves against their own containers. */
+.card > .scroll,
+.card > .row,
+.card > .accessory,
+.card > .overlayAnchor,
+.card > .attachments,
+.dock {
+  --dsh-chat-content-width: initial;
+  --dsh-composer-card-max-width: initial;
+}
+
 @media (pointer: coarse) {
   .card {
     font-size: max(16px, var(--dsh-content-font-size, 14px));
@@ -285,7 +304,7 @@
   container-type: inline-size;
 }
 
-.row[data-model-compact] {
+.row[data-model-compact] .model {
   --dsh-composer-model-text-display: none;
   --dsh-composer-model-icon-display: block;
 }

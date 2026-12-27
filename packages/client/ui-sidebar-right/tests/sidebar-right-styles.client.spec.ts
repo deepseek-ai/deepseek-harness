@@ -16,7 +16,9 @@ describe('SidebarRight.module.css', () => {
     // Reduced motion need not produce a transitionend to clear the opening marker.
     expect(css).toMatch(new RegExp(String.raw`@media \(prefers-reduced-motion: no-preference\)\s*\{\s*`
       + String.raw`\.panel\[data-sidebar-right-opening\]\s*\{\s*${distance}\s*}\s*}`))
-    expect(css.match(/--dsh-sidebar-width:/g)).toHaveLength(2)
+    expect(css.match(/--dsh-sidebar-width:\s*var\(/g)).toHaveLength(2)
+    expect(css).toMatch(new RegExp(String.raw`\.panel \[data-dockkit-content\],\s*`
+      + String.raw`\.panel \[data-dockkit-empty\] > \[data-dockkit-pane\]\s*\{\s*--dsh-sidebar-width: initial;`))
   })
 
   it('starts docked items mounted by an opening at the closed position', () => {
