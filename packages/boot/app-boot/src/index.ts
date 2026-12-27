@@ -1040,7 +1040,6 @@ export function installFailLoud(
  * Keep aligned with `packages/client/web/src/loader-status.ts`.
  */
 const FIBER_PENDING = 0 as FiberState.PENDING
-const FIBER_ACTIVE = 2 as FiberState.ACTIVE
 const FIBER_FAILED = 3 as FiberState.FAILED
 
 /**
@@ -1211,8 +1210,8 @@ async function inactiveEntries(ctx: Context, importNow = true): Promise<Inactive
         : { kind: 'failed', error, phase: 'failed to import' } })
       continue
     }
+    if (fiber.isReady) continue
     const state = fiber.state
-    if (state === FIBER_ACTIVE) continue
     if (state === FIBER_FAILED) {
       try {
         await fiber.await()
