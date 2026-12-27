@@ -391,6 +391,14 @@ export class Fiber {
   }
 
   /**
+   * Same as {@link Fiber.assertLive}.
+   * @deprecated Use `assertLive()`.
+   */
+  assertActive(): void {
+    this.assertLive()
+  }
+
+  /**
    * Abort signal for this fiber, aborted when the fiber starts unloading.
    */
   get signal(): AbortSignal {

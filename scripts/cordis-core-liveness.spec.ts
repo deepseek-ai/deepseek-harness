@@ -78,7 +78,11 @@ describe('Cordis fiber liveness', () => {
     expectInactive(fiber.ctx)
     // oxlint-disable-next-line typescript/no-deprecated -- pins the compatibility getter.
     expect(fiber.ctx.fiber.uid).toBe(id)
+    // oxlint-disable-next-line typescript/no-deprecated -- pins the compatibility alias.
+    expect(() => { fiber.ctx.fiber.assertActive() }).toThrow(CordisError)
     await restarting
     expect(fiber).toMatchObject({ id, state: FiberState.ACTIVE, isLive: true, isReady: true })
+    // oxlint-disable-next-line typescript/no-deprecated -- pins the compatibility alias.
+    expect(() => { fiber.ctx.fiber.assertActive() }).not.toThrow()
   })
 })

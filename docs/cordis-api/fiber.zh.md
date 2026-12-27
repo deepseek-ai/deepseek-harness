@@ -214,6 +214,20 @@ assertLive(): void
 
 [源码](../../vendor/cordis/src/fiber.ts)
 
+### fiber.assertActive()
+
+```ts cordis-catalog
+/**
+ * Same as {@link Fiber.assertLive}.
+ * @deprecated Use `assertLive()`.
+ */
+assertActive(): void
+```
+
+与 Fiber.assertLive 相同。
+
+[源码](../../vendor/cordis/src/fiber.ts)
+
 ### fiber.signal
 
 ```ts cordis-catalog

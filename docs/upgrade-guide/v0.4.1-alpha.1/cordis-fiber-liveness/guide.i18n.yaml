@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/cordis-fiber-liveness/guide.md
 /:
-  en: cb1c30b5aba8c84c
-  zh: 95a5430927933fb2
+  en: daca66ebafc1ea45
+  zh: b2c1d1e14e2b78bf
 /cordis-fiber-identity-and-liveness:
   en: 3162cd438259fb19
   zh: 329079f967b909ef
 /cordis-fiber-identity-and-liveness/change:
-  en: 9eea65702f45eed0
-  zh: ebe03c483cc47857
+  en: b68b833a44842ff7
+  zh: 875f694f82c71dd1
 /cordis-fiber-identity-and-liveness/migration:
   en: 0a70aa6e913e1ba4
   zh: 33671047418e3a74

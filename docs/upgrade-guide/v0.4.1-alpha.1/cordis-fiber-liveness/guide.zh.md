@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "Cordis 弃用了可空的 fiber.uid，替换了 assertActive()，仅允许处于存活状态的 fiber 新增注册，并将 runtime.fibers 改为 Set。"
+description: "Cordis 弃用了可空的 fiber.uid 和 assertActive()，仅允许处于存活状态的 fiber 新增注册，并将 runtime.fibers 改为 Set。"
 ---
 
 # Cordis fiber 的标识与存活状态
@@ -9,7 +9,7 @@ description: "Cordis 弃用了可空的 fiber.uid，替换了 assertActive()，�
 
 ## 变更
 
-使用 `@deepseek-ai/cordis` 的插件应停止用 `fiber.uid` 同时标识实例和判断资源是否释放。只读的 `fiber.id` 在释放后仍为数字。已弃用的 `fiber.uid` getter 作为兼容保留：开始释放后返回 `null`，否则返回 `fiber.id`。`fiber.assertLive()` 取代 `fiber.assertActive()`，检查生命周期状态，而非资源是否释放。在 `LOADING` 和 `ACTIVE` 以外的状态注册 effect、监听器或子插件，即使 fiber 尚未释放，也会抛出 `CordisError('INACTIVE_EFFECT')`。`runtime.fibers` 从 `DisposableList<Fiber>` 改为 `Set<Fiber>`。
+使用 `@deepseek-ai/cordis` 的插件应停止用 `fiber.uid` 同时标识实例和判断资源是否释放。只读的 `fiber.id` 在释放后仍为数字。已弃用的 `fiber.uid` getter 作为兼容保留：开始释放后返回 `null`，否则返回 `fiber.id`。`fiber.assertLive()` 取代 `fiber.assertActive()`，检查生命周期状态，而非资源是否释放；已弃用的 `fiber.assertActive()` 作为 `fiber.assertLive()` 的别名保留。在 `LOADING` 和 `ACTIVE` 以外的状态注册 effect、监听器或子插件，即使 fiber 尚未释放，也会抛出 `CordisError('INACTIVE_EFFECT')`。`runtime.fibers` 从 `DisposableList<Fiber>` 改为 `Set<Fiber>`。
 
 ## 迁移
 

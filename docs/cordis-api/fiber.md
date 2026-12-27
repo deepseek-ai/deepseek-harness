@@ -212,6 +212,20 @@ Throw `CordisError('INACTIVE_EFFECT')` if this fiber is not live.
 
 [Source](../../vendor/cordis/src/fiber.ts)
 
+### fiber.assertActive()
+
+```ts cordis-catalog
+/**
+ * Same as {@link Fiber.assertLive}.
+ * @deprecated Use `assertLive()`.
+ */
+assertActive(): void
+```
+
+Same as Fiber.assertLive.
+
+[Source](../../vendor/cordis/src/fiber.ts)
+
 ### fiber.signal
 
 ```ts cordis-catalog
