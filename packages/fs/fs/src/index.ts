@@ -25,6 +25,7 @@ import type {
   FsTarget,
   FsVersion,
   FsWriteIntent,
+  FsWriteOptions,
   FsWriteBytesOutcome,
   FsWriteOutcome,
 } from './types.ts'
@@ -49,6 +50,7 @@ export type {
   FsPathInfo,
   FsTarget,
   FsWriteIntent,
+  FsWriteOptions,
   FsWriteBytesOutcome,
   FsWriteOutcome,
 } from './types.ts'
@@ -280,11 +282,10 @@ export abstract class FileSystem extends Service {
   abstract listDir(target: FsTarget, signal?: AbortSignal): Promise<FsDirEntry[]>
 
   /**
-   * Atomically create or replace UTF-8 text. `expected` guards intent and
-   * staleness; omission allows unconditional overwrite.
+   * Atomically create or replace UTF-8 text.
    * @param target - the resolved target to write.
    * @param content - the full new file content.
-   * @param expected - the write intent guarding the write; omit for unconditional.
+   * @param options - the new file mode and optional write guard.
    * @param signal - aborts before atomic publication takes effect.
    * @param sandboxPolicy - the per-call mode and workspace root this write
    *   runs under; a sandboxing backend fences the write by it, the bare backend
@@ -294,7 +295,7 @@ export abstract class FileSystem extends Service {
   abstract writeText(
     target: FsTarget,
     content: string,
-    expected?: FsWriteIntent,
+    options: FsWriteOptions,
     signal?: AbortSignal,
     sandboxPolicy?: SandboxExecutionPolicy,
   ): Promise<FsWriteOutcome>
@@ -307,7 +308,7 @@ export abstract class FileSystem extends Service {
    * that cannot store arbitrary bytes keep this default rejection.
    * @param target - the resolved target to write.
    * @param data - the exact bytes to store.
-   * @param expected - the write intent guarding the write; omit for unconditional.
+   * @param options - the new file mode and optional write guard.
    * @param signal - aborts before atomic publication takes effect.
    * @param sandboxPolicy - the per-call mode and workspace root this write
    *   runs under; a sandboxing backend fences the write by it, the bare backend
@@ -317,13 +318,13 @@ export abstract class FileSystem extends Service {
   writeBytes(
     target: FsTarget,
     data: Uint8Array,
-    expected?: FsWriteIntent,
+    options: FsWriteOptions,
     signal?: AbortSignal,
     sandboxPolicy?: SandboxExecutionPolicy,
   ): Promise<FsWriteBytesOutcome> {
     void target
     void data
-    void expected
+    void options
     void signal
     void sandboxPolicy
     return Promise.reject(new FsError('This filesystem provider cannot write bytes.', 'FS_IO_ERROR'))

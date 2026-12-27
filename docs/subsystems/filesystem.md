@@ -219,18 +219,27 @@ type FsMoveOutcome =
   | { sourceBefore: string | null; destination: FsWriteOutcome; sourceDeleted: false; sourceFailure: FsMoveSourceFailure }
 ```
 
-Both `writeText` and `editText` take their version guard OPTIONALLY: omit it for an unconditional (bare-provider) mutation, supply it to guard. `writeText`'s guard is an `FsWriteIntent` — `createIfAbsent` creates a missing target and rejects an existing one with `FS_NOT_OBSERVED`, including a target that appears after the provider's initial probe because publication itself must be no-replace; `replaceIfVersion` replaces only when the target exists at the observed version, else `FS_STALE_VERSION`. Omitting `expected` unconditionally creates-or-overwrites. The union itself carries only the two guarded intents; "no guard" is expressed by omission, so write and edit both use the same optional `expected` field.
+Both `writeText` and `writeBytes` require `FsWriteOptions`. The caller selects `createMode` independently of the content. The host applies its umask only when creating a file. The optional `expected` guard controls whether the operation may proceed. With `createIfAbsent`, publication must reject an existing target with `FS_NOT_OBSERVED`, even if it appears after the initial check. With `replaceIfVersion`, a missing or changed target fails with `FS_STALE_VERSION`. Omit the guard for unconditional creation or replacement. The version guard on `editText` is also optional.
 
 ```ts type-equiv
 /**
  * Guarded write intent. `createIfAbsent` rejects an existing target with
  * `FS_NOT_OBSERVED`; `replaceIfVersion` rejects absence or mismatch with
- * `FS_STALE_VERSION`. Omitting the intent from `writeText` means unconditional
- * create-or-overwrite, not a third union arm.
+ * `FS_STALE_VERSION`. Omitting the intent allows unconditional creation or replacement.
  */
 type FsWriteIntent =
   | { kind: 'createIfAbsent' }
   | { kind: 'replaceIfVersion'; version: FsVersion }
+```
+
+```ts type-equiv
+/** Permissions for a new file and the optional guard for a full-file write. */
+interface FsWriteOptions {
+  /** POSIX creation mode before the host umask. Replacements preserve the target's rwx bits. */
+  readonly createMode: 0o600 | 0o644
+  /** Reject an unexpected target or version. Omit to allow unconditional creation or replacement. */
+  readonly expected?: FsWriteIntent | undefined
+}
 ```
 
 ```ts type-equiv
@@ -555,18 +564,17 @@ abstract readByteRange(target: FsTarget, range: { offset: number; length: number
 abstract listDir(target: FsTarget, signal?: AbortSignal): Promise<FsDirEntry[]>
 
 /**
- * Atomically create or replace UTF-8 text. `expected` guards intent and
- * staleness; omission allows unconditional overwrite.
+ * Atomically create or replace UTF-8 text.
  * @param target - the resolved target to write.
  * @param content - the full new file content.
- * @param expected - the write intent guarding the write; omit for unconditional.
+ * @param options - the new file mode and optional write guard.
  * @param signal - aborts before atomic publication takes effect.
  * @param sandboxPolicy - the per-call mode and workspace root this write
  *   runs under; a sandboxing backend fences the write by it, the bare backend
  *   ignores it. Omit to leave the backend its own default.
  * @returns the outcome, including the version the write produced.
  */
-abstract writeText( target: FsTarget, content: string, expected?: FsWriteIntent, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteOutcome>
+abstract writeText( target: FsTarget, content: string, options: FsWriteOptions, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteOutcome>
 
 /**
  * Atomically create or replace one file from exact bytes: no decoding, no
@@ -576,14 +584,14 @@ abstract writeText( target: FsTarget, content: string, expected?: FsWriteIntent,
  * that cannot store arbitrary bytes keep this default rejection.
  * @param target - the resolved target to write.
  * @param data - the exact bytes to store.
- * @param expected - the write intent guarding the write; omit for unconditional.
+ * @param options - the new file mode and optional write guard.
  * @param signal - aborts before atomic publication takes effect.
  * @param sandboxPolicy - the per-call mode and workspace root this write
  *   runs under; a sandboxing backend fences the write by it, the bare backend
  *   ignores it. Omit to leave the backend its own default.
  * @returns the outcome, including the version the write produced.
  */
-writeBytes( target: FsTarget, data: Uint8Array, expected?: FsWriteIntent, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteBytesOutcome>
+writeBytes( target: FsTarget, data: Uint8Array, options: FsWriteOptions, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteBytesOutcome>
 
 /**
  * Atomically edit literal text. When supplied, the version guard is checked

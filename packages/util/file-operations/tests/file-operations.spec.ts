@@ -95,7 +95,7 @@ describe('fileOperation', () => {
     const file = path.join(dir, 'a.txt')
     const staged: Array<{ stagingDir: string; tempPath: string }> = []
     await fileOperation(
-      { op: 'write', path: file, display: file, content: 'one', expected: undefined, basisMaxBytes: 0 },
+      { op: 'write', path: file, display: file, content: 'one', options: { createMode: 0o644 }, basisMaxBytes: 0 },
       machine(dir, { inspectTemp: (paths) => { staged.push(paths) } }),
     )
     expect(staged).toHaveLength(1)
@@ -113,7 +113,7 @@ describe('fileOperation', () => {
     const open = (target: string, flags: string, mode: number) => fs.open(target, flags, mode & ~0o077)
     const machineFs = Object.assign({ ...fs }, { open })
     await fileOperation(
-      { op: 'write', path: file, display: file, content: 'private', expected: undefined, basisMaxBytes: 0 },
+      { op: 'write', path: file, display: file, content: 'private', options: { createMode: 0o644 }, basisMaxBytes: 0 },
       { ...machine(dir), fs: machineFs },
     )
     expect((await fs.stat(file)).mode & 0o777).toBe(0o600)
@@ -239,7 +239,7 @@ describe('fileOperation under an execution host file guard', () => {
     const dir = await testDirectory(context)
     const file = path.join(dir, 'a.txt')
     const env = guarded(dir, { ...fs, mkdir: async () => { throw refusal('mkdir', dir) } })
-    await expect(fileOperation({ op: 'write', path: file, display: file, content: 'x', expected: undefined, basisMaxBytes: 0 }, env))
+    await expect(fileOperation({ op: 'write', path: file, display: file, content: 'x', options: { createMode: 0o644 }, basisMaxBytes: 0 }, env))
       .rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED', message: refusal('mkdir', dir).message })
     expect(await readdir(dir)).toEqual([])
   })

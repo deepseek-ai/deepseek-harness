@@ -117,12 +117,19 @@ export interface FsDirEntry {
 /**
  * Guarded write intent. `createIfAbsent` rejects an existing target with
  * `FS_NOT_OBSERVED`; `replaceIfVersion` rejects absence or mismatch with
- * `FS_STALE_VERSION`. Omitting the intent from `writeText` means unconditional
- * create-or-overwrite, not a third union arm.
+ * `FS_STALE_VERSION`. Omitting the intent allows unconditional creation or replacement.
  */
 export type FsWriteIntent =
   | { kind: 'createIfAbsent' }
   | { kind: 'replaceIfVersion'; version: FsVersion }
+
+/** Permissions for a new file and the optional guard for a full-file write. */
+export interface FsWriteOptions {
+  /** POSIX creation mode before the host umask. Replacements preserve the target's rwx bits. */
+  readonly createMode: 0o600 | 0o644
+  /** Reject an unexpected target or version. Omit to allow unconditional creation or replacement. */
+  readonly expected?: FsWriteIntent | undefined
+}
 
 /** Outcome of a full-file write. */
 export interface FsWriteOutcome {

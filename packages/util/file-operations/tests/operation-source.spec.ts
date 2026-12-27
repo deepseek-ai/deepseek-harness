@@ -36,7 +36,7 @@ describe('fileOperation source is self-contained', () => {
     const env = { fs, path, platform: process.platform, cwd: dir }
     const file = path.join(dir, 'a.txt')
 
-    expect(await remote({ op: 'write', path: file, display: file, content: 'one\r\ntwo\r\n', expected: undefined, basisMaxBytes: 1024 }, env))
+    expect(await remote({ op: 'write', path: file, display: file, content: 'one\r\ntwo\r\n', options: { createMode: 0o644 }, basisMaxBytes: 1024 }, env))
       .toMatchObject({ operation: 'create', before: null })
     expect(await remote({ op: 'read', path: file, display: file }, env)).toBe('one\r\ntwo\r\n')
     expect(await remote({ op: 'readRegular', path: 'a.txt', cwd: undefined }, env))

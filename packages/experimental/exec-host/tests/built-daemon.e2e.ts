@@ -64,7 +64,7 @@ describe.skipIf(!existsSync(daemon))('built daemon bundle (plain node, outside t
     // The standalone bundle also wires fileOperation into worker threads as env.files.
     const fileRoundTrip = ctx.execHosts.define(async (name: string, env) => {
       const target = await env.files.resolve(name)
-      const created = await env.files.writeText(target, 'bundled\n', { kind: 'createIfAbsent' })
+      const created = await env.files.writeText(target, 'bundled\n', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })
       const edited = await env.files.editText(target, { oldString: 'bundled', newString: 'verified', replaceAll: false }, { version: created.version })
       const text = await env.files.readText(target)
       await env.files.deleteFile(target, { version: edited.version })

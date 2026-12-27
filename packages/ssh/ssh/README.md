@@ -56,6 +56,8 @@ Pass the verified `ctx.ssh.ptcLaunch` as the `launch` configuration of [`NodePtc
 
 The helper dispatches `fs.patch`, `fs.delete`, and `fs.move` through its sandboxed filesystem provider; strict schemas validate hunks, source/destination guards, and complete or partial move outcomes. Hunk payloads share the connection frame limit.
 
+The SSH client and helper must both use protocol 4. The helper requires `options.createMode` on `fs.write` and `fs.writeBytes` and validates `options.expected` when present. A protocol mismatch stops the connection during the handshake.
+
 <details>
 <summary>Implementation internals — click to expand</summary>
 

@@ -219,18 +219,27 @@ type FsMoveOutcome =
   | { sourceBefore: string | null; destination: FsWriteOutcome; sourceDeleted: false; sourceFailure: FsMoveSourceFailure }
 ```
 
-`writeText` 和 `editText` 的版本守卫都是可选的：省略守卫时执行无条件的裸提供方变更，提供守卫时则执行相应的条件检查。`writeText` 的守卫是 `FsWriteIntent`：`createIfAbsent` 在目标缺失时创建，目标已存在时以 `FS_NOT_OBSERVED` 拒绝；即使目标在提供方初始探测后才出现，也必须拒绝，因为发布操作本身不得替换。`replaceIfVersion` 仅在目标存在且版本匹配时替换，否则报 `FS_STALE_VERSION`。省略 `expected` 则无条件创建或覆盖。联合类型本身只包含两种有守卫的意图；「无守卫」通过省略表达，因此 write 和 edit 都使用同一个可选的 `expected` 字段。
+`writeText` 和 `writeBytes` 都要求传入 `FsWriteOptions`。调用方独立于文件内容选择 `createMode`。宿主只在新建文件时应用 umask。可选的 `expected` 守卫决定操作能否继续。使用 `createIfAbsent` 时，即使目标在初次检查后才出现，发布操作也必须以 `FS_NOT_OBSERVED` 拒绝覆盖已有目标。使用 `replaceIfVersion` 时，目标缺失或版本不匹配会报 `FS_STALE_VERSION`。省略守卫时无条件创建或替换文件。`editText` 的版本守卫也是可选的。
 
 ```ts type-equiv
 /**
  * Guarded write intent. `createIfAbsent` rejects an existing target with
  * `FS_NOT_OBSERVED`; `replaceIfVersion` rejects absence or mismatch with
- * `FS_STALE_VERSION`. Omitting the intent from `writeText` means unconditional
- * create-or-overwrite, not a third union arm.
+ * `FS_STALE_VERSION`. Omitting the intent allows unconditional creation or replacement.
  */
 type FsWriteIntent =
   | { kind: 'createIfAbsent' }
   | { kind: 'replaceIfVersion'; version: FsVersion }
+```
+
+```ts type-equiv
+/** Permissions for a new file and the optional guard for a full-file write. */
+interface FsWriteOptions {
+  /** POSIX creation mode before the host umask. Replacements preserve the target's rwx bits. */
+  readonly createMode: 0o600 | 0o644
+  /** Reject an unexpected target or version. Omit to allow unconditional creation or replacement. */
+  readonly expected?: FsWriteIntent | undefined
+}
 ```
 
 ```ts type-equiv
@@ -555,18 +564,17 @@ abstract readByteRange(target: FsTarget, range: { offset: number; length: number
 abstract listDir(target: FsTarget, signal?: AbortSignal): Promise<FsDirEntry[]>
 
 /**
- * Atomically create or replace UTF-8 text. `expected` guards intent and
- * staleness; omission allows unconditional overwrite.
+ * Atomically create or replace UTF-8 text.
  * @param target - the resolved target to write.
  * @param content - the full new file content.
- * @param expected - the write intent guarding the write; omit for unconditional.
+ * @param options - the new file mode and optional write guard.
  * @param signal - aborts before atomic publication takes effect.
  * @param sandboxPolicy - the per-call mode and workspace root this write
  *   runs under; a sandboxing backend fences the write by it, the bare backend
  *   ignores it. Omit to leave the backend its own default.
  * @returns the outcome, including the version the write produced.
  */
-abstract writeText( target: FsTarget, content: string, expected?: FsWriteIntent, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteOutcome>
+abstract writeText( target: FsTarget, content: string, options: FsWriteOptions, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteOutcome>
 
 /**
  * Atomically create or replace one file from exact bytes: no decoding, no
@@ -576,14 +584,14 @@ abstract writeText( target: FsTarget, content: string, expected?: FsWriteIntent,
  * that cannot store arbitrary bytes keep this default rejection.
  * @param target - the resolved target to write.
  * @param data - the exact bytes to store.
- * @param expected - the write intent guarding the write; omit for unconditional.
+ * @param options - the new file mode and optional write guard.
  * @param signal - aborts before atomic publication takes effect.
  * @param sandboxPolicy - the per-call mode and workspace root this write
  *   runs under; a sandboxing backend fences the write by it, the bare backend
  *   ignores it. Omit to leave the backend its own default.
  * @returns the outcome, including the version the write produced.
  */
-writeBytes( target: FsTarget, data: Uint8Array, expected?: FsWriteIntent, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteBytesOutcome>
+writeBytes( target: FsTarget, data: Uint8Array, options: FsWriteOptions, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteBytesOutcome>
 
 /**
  * Atomically edit literal text. When supplied, the version guard is checked

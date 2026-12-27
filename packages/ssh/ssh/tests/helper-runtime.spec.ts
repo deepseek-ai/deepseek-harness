@@ -1,5 +1,5 @@
 /** Real helper dispatch over private in-memory transport, without changing the Harness process cwd. */
-import { readFile, symlink, writeFile } from 'node:fs/promises'
+import { readFile, stat, symlink, writeFile } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
 import { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
 import { SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
@@ -33,15 +33,35 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
     const test = await helper()
     try {
       const target = await test.client.request('fs.resolve', { path: 'file.txt' }, targetSchema)
-      const created = await test.client.request('fs.write', { target, content: 'first text', policy: policy(test.root), expected: { kind: 'createIfAbsent' } }, writeResultSchema)
+      const created = await test.client.request('fs.write', { target, content: 'first text', policy: policy(test.root), options: { createMode: 0o644, expected: { kind: 'createIfAbsent' } } }, writeResultSchema)
       expect(created).toMatchObject({ operation: 'create', before: null, after: 'first text' })
-      await expect(test.client.request('fs.write', { target, content: 'stale', policy: policy(test.root), expected: { kind: 'replaceIfVersion', version: 'stale' } }, writeResultSchema)).rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
-      const updated = await test.client.request('fs.write', { target, content: 'second text', policy: policy(test.root), expected: { kind: 'replaceIfVersion', version: created.version } }, writeResultSchema)
+      await expect(test.client.request('fs.write', { target, content: 'stale', policy: policy(test.root), options: { createMode: 0o644, expected: { kind: 'replaceIfVersion', version: 'stale' } } }, writeResultSchema)).rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
+      const updated = await test.client.request('fs.write', { target, content: 'second text', policy: policy(test.root), options: { createMode: 0o644, expected: { kind: 'replaceIfVersion', version: created.version } } }, writeResultSchema)
       const edited = await test.client.request('fs.edit', { target, edit: { oldString: 'second', newString: 'third', replaceAll: false }, expected: { version: updated.version }, policy: policy(test.root) }, editResultSchema)
       expect(edited.after).toBe('third text')
       await test.client.request('fs.edit', { target, edit: { oldString: 'third', newString: 'fourth', replaceAll: false }, policy: policy(test.root) }, editResultSchema)
       expect(await test.client.request('fs.readText', { target }, z.string())).toBe('fourth text')
-      await expect(test.client.request('fs.write', { target, content: 'denied', policy: { mode: 'read-only', workspaceRoot: test.root } }, writeResultSchema)).rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
+      await expect(test.client.request('fs.write', { target, content: 'denied', options: { createMode: 0o644 }, policy: { mode: 'read-only', workspaceRoot: test.root } }, writeResultSchema)).rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
+    } finally { await test.close() }
+  })
+
+  it('requires a supported creation mode before a remote write and applies it to text and bytes', async () => {
+    const test = await helper()
+    try {
+      const target = await test.client.request('fs.resolve', { path: 'private.txt' }, targetSchema)
+      const binary = await test.client.request('fs.resolve', { path: 'shared.bin' }, targetSchema)
+      const sandbox = policy(test.root)
+      for (const options of [undefined, {}, { createMode: 0o777 }]) {
+        await expect(test.client.request('fs.write', { target, content: 'x', options, policy: sandbox }, writeResultSchema)).rejects.toThrow()
+        await expect(test.client.request('fs.writeBytes', { target: binary, data: 'AA==', options, policy: sandbox }, writeBytesResultSchema)).rejects.toThrow()
+      }
+      await expect(stat(`${test.root}/private.txt`)).rejects.toMatchObject({ code: 'ENOENT' })
+      await expect(stat(`${test.root}/shared.bin`)).rejects.toMatchObject({ code: 'ENOENT' })
+      await test.client.request('fs.write', { target, content: 'x', options: { createMode: 0o600 }, policy: sandbox }, writeResultSchema)
+      await test.client.request('fs.writeBytes', { target: binary, data: 'AA==', options: { createMode: 0o644 }, policy: sandbox }, writeBytesResultSchema)
+      await writeFile(`${test.root}/reference`, '', { mode: 0o644 })
+      expect((await stat(`${test.root}/private.txt`)).mode & 0o777).toBe(0o600)
+      expect((await stat(`${test.root}/shared.bin`)).mode & 0o777).toBe((await stat(`${test.root}/reference`)).mode & 0o777)
     } finally { await test.close() }
   })
 
@@ -51,17 +71,17 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
       const target = await test.client.request('fs.resolve', { path: 'blob.bin' }, targetSchema)
       const data = Buffer.from([0x00, 0xff, 0x0a, 0x89])
       const created = await test.client.request('fs.writeBytes', {
-        target, data: data.toString('base64'), policy: policy(test.root), expected: { kind: 'createIfAbsent' },
+        target, data: data.toString('base64'), policy: policy(test.root), options: { createMode: 0o600, expected: { kind: 'createIfAbsent' } },
       }, writeBytesResultSchema)
       expect(created).toMatchObject({ operation: 'create' })
       expect(await readFile(`${test.root}/blob.bin`)).toEqual(data)
       await expect(test.client.request('fs.writeBytes', {
-        target, data: data.toString('base64'), policy: { mode: 'read-only', workspaceRoot: test.root },
+        target, data: data.toString('base64'), options: { createMode: 0o600 }, policy: { mode: 'read-only', workspaceRoot: test.root },
       }, writeBytesResultSchema)).rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
       // One byte past the helper's 8 MiB limit for a single byte write.
       const oversized = Buffer.alloc(8 * 1024 * 1024 + 1, 0x41).toString('base64')
       await expect(test.client.request('fs.writeBytes', {
-        target, data: oversized, policy: policy(test.root),
+        target, data: oversized, options: { createMode: 0o600 }, policy: policy(test.root),
       }, writeBytesResultSchema)).rejects.toMatchObject({ code: 'FS_TOO_LARGE' })
     } finally { await test.close() }
   })

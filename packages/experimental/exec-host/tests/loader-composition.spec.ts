@@ -1558,13 +1558,13 @@ describe('protocol 1.0 between this host and its daemon', () => {
     const outside = join('/', `${basename(root!)}-env-files-outside.txt`)
     const runFiles = ctx.execHosts.define(async (paths: { inside: string; outside: string }, env) => {
       const target = await env.files.resolve(paths.inside)
-      const created = await env.files.writeText(target, 'line1\nline2\n', { kind: 'createIfAbsent' })
+      const created = await env.files.writeText(target, 'line1\nline2\n', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })
       const edited = await env.files.editText(target, { oldString: 'line2', newString: 'line2-edited', replaceAll: false }, { version: created.version })
       const text = await env.files.readText(target)
       const dir = await env.files.resolve(env.path.dirname(paths.inside))
       const names = (await env.files.listDir(dir)).map(entry => entry.name)
       const outsideTarget = await env.files.resolve(paths.outside)
-      const deniedCode = await env.files.writeText(outsideTarget, 'nope')
+      const deniedCode = await env.files.writeText(outsideTarget, 'nope', { createMode: 0o644 })
         .then(() => null, (error: unknown) => (error as { code?: unknown }).code)
       return { text, editedAfter: edited.after, hasFile: names.includes('env-files.txt'), deniedCode }
     }, { result: z.object({ text: z.string(), editedAfter: z.string(), hasFile: z.boolean(), deniedCode: z.string().nullable() }) })

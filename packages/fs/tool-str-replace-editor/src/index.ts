@@ -266,7 +266,7 @@ async function createFile(
     outcome = await ctx.fs.writeText(
       target,
       content,
-      intent,
+      { createMode: 0o644, expected: intent },
       exec.signal,
       sandboxPolicy,
     )
@@ -320,9 +320,7 @@ async function replaceInFile(
     outcome = await ctx.fs.writeText(
       target,
       before.slice(0, offset) + newValue + before.slice(offset + oldValue.length),
-      intent === undefined
-        ? { kind: 'replaceIfVersion', version: info.version }
-        : { kind: 'replaceIfVersion', version: intent.version },
+      { createMode: 0o644, expected: { kind: 'replaceIfVersion', version: intent?.version ?? info.version } },
       exec.signal,
       sandboxPolicy,
     )
@@ -367,7 +365,7 @@ async function insertInFile(
     : { kind: 'replaceIfVersion', version: intent.version }
   let outcome
   try {
-    outcome = await ctx.fs.writeText(target, after, expected, exec.signal, sandboxPolicy)
+    outcome = await ctx.fs.writeText(target, after, { createMode: 0o644, expected }, exec.signal, sandboxPolicy)
   } catch (error: unknown) {
     throw policy.mapError(error, sandboxPolicy)
   }

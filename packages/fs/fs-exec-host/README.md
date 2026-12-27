@@ -34,7 +34,7 @@ const files = new ExecHostFiles(ctx.execHosts).files(handle)
 const target = await files.resolve('src/index.ts', { cwd: '/srv/app' })
 const text = await files.readText(target)
 // The policy names paths on the exec host's machine.
-await files.writeText(target, `${text}\n`, undefined, signal, { mode: 'workspace-write', workspaceRoot: '/srv/app' })
+await files.writeText(target, `${text}\n`, { createMode: 0o644 }, signal, { mode: 'workspace-write', workspaceRoot: '/srv/app' })
 ```
 
 `files(handle)` returns operations whose targets belong to that exec host. A target's `targetKey` is the handle and the exec host's realpath separated by NUL, so targets of different exec hosts, and of the local filesystem, never share a key; `processPath` is that realpath. Relative paths resolve against `cwd`, then against the daemon's working directory; `~` is not expanded.
