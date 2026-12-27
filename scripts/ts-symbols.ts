@@ -47,8 +47,9 @@ export function isDeclarationName(node: ts.Identifier): boolean {
 }
 
 /**
- * Extend a set of names with every local name that renames one of them through an import or export specifier,
- * across all given files, until no file adds a name.
+ * Extend a set of names with every local name that renames one of them through an import or export specifier or a
+ * default export and default import, across all given files, until no file adds a name. A default import name is added
+ * once any file exports one of the names as `default`; callers resolve each candidate through the checker.
  * @param sources - files whose import and export specifiers can rename a name.
  * @param names - names to extend in place.
  * @returns the same set.
@@ -58,6 +59,7 @@ export function addSpecifierAliases(sources: readonly ts.SourceFile[], names: Se
   for (const source of sources) {
     for (const statement of source.statements) {
       if (ts.isImportDeclaration(statement) && statement.importClause !== undefined) {
+        if (statement.importClause.name !== undefined) aliases.push({ from: 'default', to: statement.importClause.name.text })
         const bindings = statement.importClause.namedBindings
         if (bindings !== undefined && ts.isNamedImports(bindings)) {
           for (const element of bindings.elements) {
@@ -70,6 +72,9 @@ export function addSpecifierAliases(sources: readonly ts.SourceFile[], names: Se
         for (const element of statement.exportClause.elements) {
           aliases.push({ from: (element.propertyName ?? element.name).text, to: element.name.text })
         }
+      }
+      if (ts.isExportAssignment(statement) && !statement.isExportEquals && ts.isIdentifier(statement.expression)) {
+        aliases.push({ from: statement.expression.text, to: 'default' })
       }
     }
   }

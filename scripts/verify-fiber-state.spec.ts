@@ -72,6 +72,22 @@ export function inspect(fiber: Fiber, owner: { fiber: Fiber }): unknown {
     ])
   })
 
+  it('follows a default export of the enum into a default import', () => {
+    const root = fixture(`import State from './phase'
+export const active = State.ACTIVE
+`)
+    writeFixture(root, 'packages/example/src/phase.ts', `export { FiberState as default } from '../../../vendor/cordis/src/fiber'
+`)
+    expect(scanFiberStateReads(root).map(read => `${read.file}:${String(read.line)} ${read.api}`)).toEqual([`${use}:2 FiberState`])
+    expect(() => verifyFiberState(root, {})).toThrow(/reading the fiber state is forbidden[\s\S]*use\.ts:2 FiberState/)
+  })
+
+  it('rejects production source outside both compiler faces', () => {
+    const root = fixture('export {}\n')
+    writeFixture(root, 'packages/example/src/outside.mts', 'export {}\n')
+    expect(() => scanFiberStateReads(root)).toThrow(/outside both compiler faces: packages\/example\/src\/outside\.mts/)
+  })
+
   it('skips tests and lifecycle getters', () => {
     const root = fixture('export {}\n')
     writeFixture(root, 'packages/example/tests/use.spec.ts', reads)

@@ -1,18 +1,20 @@
 /**
- * Reject reads of the Cordis fiber lifecycle state outside recorded display and diagnosis reads.
+ * Reject reads of the Cordis fiber lifecycle state outside recorded reads in allowlisted files.
  *
  * Production code decides whether to act through `Fiber#isLive`, `Fiber#isReady`, and `Fiber#isDisposed`, which stay
  * correct when Cordis adds lifecycle states. A finding is a reference to the `FiberState` enum, in a value or type
- * position and through any import or export rename, or a read of the `state` property declared by the Cordis `Fiber`
- * class, by property access, string element access, binding destructuring, or assignment destructuring. References
- * resolve through the type checker, so values typed as `Fiber` are covered; a state reached through an untyped value
- * is outside the check.
+ * position and through any import or export rename, including a default export, or a read of the `state` property
+ * declared by the Cordis `Fiber` class, by property access, string element access, binding destructuring, or
+ * assignment destructuring. References resolve through the type checker, so values typed as `Fiber` are covered; a
+ * state reached through an untyped value is outside the check.
  *
  * The scanned corpus is the production source of both compiler faces, the same corpus as
- * `verify-no-new-deprecated-api-uses`; vendored Cordis, tests, and generated files are excluded. Only files in
- * {@link FIBER_STATE_ALLOWLIST}, which display or diagnose every state, may read it, and only at the reads recorded
- * by syntax fingerprint in `scripts/fiber-state.baseline.json`. A new read in an allowlisted file is rejected like a
- * read elsewhere; an allowlisted file without a read fails the gate so the list stays current.
+ * `verify-no-new-deprecated-api-uses`; vendored Cordis, tests, and generated files are excluded, and production source
+ * outside both compiler faces fails the gate. Only files in {@link FIBER_STATE_ALLOWLIST} may read the state: they
+ * display or diagnose states, retry an entry whose fiber failed, or track a specific state transition. They read it
+ * only at the reads recorded by syntax fingerprint in `scripts/fiber-state.baseline.json`. A new read in an
+ * allowlisted file is rejected like a read elsewhere; an allowlisted file without a read fails the gate so the list
+ * stays current.
  */
 
 import { isAbsolute, relative, resolve } from 'node:path'
@@ -38,7 +40,7 @@ const FACES = ['host', 'client'] as const
 /** Repository path of the Cordis declarations whose use the gate restricts. */
 const CORDIS_FIBER_SOURCE = 'vendor/cordis/src/fiber.ts'
 
-/** Files that may read the fiber state, each with the reason it needs every state rather than a lifecycle getter. */
+/** Files that may read the fiber state, each with the reason it needs a specific state rather than a lifecycle getter. */
 export const FIBER_STATE_ALLOWLIST: Readonly<Record<string, string>> = {
   'packages/boot/app-boot/src/index.ts': 'startup diagnostics classify pending and failed entries and report the raw state of a failure',
   'packages/boot/app-boot/src/startup-diagnostics.ts': 'startup diagnostics name every state',
@@ -111,6 +113,7 @@ function scanProject(
   repoRoot: string,
   inventory: ReadonlySet<string>,
   reads: Map<string, FiberStateRead>,
+  scanned: Set<string>,
 ): void {
   const checker = project.checker
   const repositorySources = project.sourceFiles().filter(source => repositoryPath(repoRoot, source.fileName) !== undefined)
@@ -118,6 +121,7 @@ function scanProject(
   for (const source of repositorySources) {
     const file = repositoryPath(repoRoot, source.fileName)
     if (file === undefined || file.startsWith('vendor/') || !inventory.has(file) || !isScannedSource(file)) continue
+    scanned.add(file)
     const record = (node: ts.Node, identity: ts.Node, symbol: ts.Symbol | undefined): void => {
       const api = restrictedApi(symbol, checker, repoRoot)
       if (api === undefined) return
@@ -165,11 +169,18 @@ function scanProject(
  * Find every fiber state read in production source.
  * @param repoRoot - repository root containing the Git index and both compiler face configs.
  * @returns reads in path and line order.
+ * @throws when production source is outside both compiler faces.
  */
 export function scanFiberStateReads(repoRoot: string): FiberStateRead[] {
   const inventory = new Set(listInventorySources(repoRoot, GATE))
   const reads = new Map<string, FiberStateRead>()
-  for (const face of FACES) scanProject(new TypeScriptProject(repoRoot, face), repoRoot, inventory, reads)
+  const scanned = new Set<string>()
+  for (const face of FACES) scanProject(new TypeScriptProject(repoRoot, face), repoRoot, inventory, reads, scanned)
+  const missing = [...inventory].filter(file => isScannedSource(file) && !scanned.has(file))
+  if (missing.length > 0) {
+    throw new Error(`${GATE}: production source is outside both compiler faces: ${missing.join(', ')}. `
+      + 'Add it to a compiler face so the gate can analyze it.')
+  }
   return [...reads.values()].sort((left, right) => left.file.localeCompare(right.file) || left.line - right.line)
 }
 
@@ -190,7 +201,7 @@ function fiberStateGate(allowlist: Readonly<Record<string, string>>): InventoryG
       if (outside.length > 0) {
         problems.push(
           `${GATE}: reading the fiber state is forbidden. Use fiber.isLive to admit work, fiber.isReady for service`
-            + ' availability, or fiber.isDisposed for permanent disposal; a file that must show every state belongs in'
+            + ' availability, or fiber.isDisposed for permanent disposal; a file that must read a specific state belongs in'
             + ` FIBER_STATE_ALLOWLIST with its reason.\n${outside.map(read => `  ${describe(read)}`).join('\n')}`,
         )
       }
