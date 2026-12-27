@@ -1,7 +1,11 @@
-/** Run the benchmark suite in the two phases its measurements tolerate, re-running a failed phase once. */
+/** Run the benchmark suite in the phases its measurements tolerate, re-running a failed phase once. */
 import { resolve } from 'node:path'
-import type { BenchPhase, BenchReportPhase } from './bench-phase.ts'
+import { PLATFORM_SELECTION, type Platform } from '../benchmarks/transcript-restyle-browser/baseline.ts'
+import { BENCH_PHASES, type BenchPhase, type BenchReportPhase } from './bench-phase.ts'
 import { runPnpmCommand } from './compile-referenced-projects.ts'
+
+/** Takes about two thirds of the serial time when it checks every layout, so the phases divide its layouts. */
+export const RESTYLE_BENCH_FILE = 'benchmarks/transcript-restyle-browser/transcript-restyle.bench.ts'
 
 /**
  * Cases whose wall-clock endpoints cannot absorb a sibling: they drive a
@@ -14,7 +18,7 @@ export const SERIAL_BENCH_FILES = [
   'benchmarks/tool-history-browser/tool-history.bench.ts',
   // Both check work, not time. They need this phase's browser, and eight pages at a time would slow a sibling.
   'benchmarks/transcript-restyle-browser/measurement.bench.ts',
-  'benchmarks/transcript-restyle-browser/transcript-restyle.bench.ts',
+  RESTYLE_BENCH_FILE,
   'benchmarks/user-text/user-text.bench.client.ts',
   // Decode minima budget 10 ms and 30 ms; a sibling's sustained CPU load
   // slows every sample, which a minimum cannot absorb.
@@ -35,26 +39,39 @@ export const SERIAL_BENCH_FILES = [
 ] as const
 
 const CONFIG = ['--config', 'vitest.bench.config.ts'] as const
+const ONE_FILE_AT_A_TIME = ['--no-file-parallelism', '--maxWorkers=1'] as const
 
 /** Whole-phase attempts: a failed measurement re-runs every file of its phase once. */
 const PHASE_ATTEMPTS = 2
 
+/** What one phase runs. */
+export interface BenchPhaseSelection {
+  /** Vitest arguments after `vitest run`. */
+  readonly args: readonly string[]
+  /** Layouts that {@link RESTYLE_BENCH_FILE} checks in this phase. */
+  readonly restylePlatforms: readonly Platform[]
+}
+
+/** The files and layouts of each phase. */
+export const BENCH_PHASE_SELECTIONS: Readonly<Record<BenchPhase, BenchPhaseSelection>> = {
+  first: { args: [...CONFIG, ...SERIAL_BENCH_FILES.map(file => `--exclude=${file}`)], restylePlatforms: [] },
+  desktop: { args: [...CONFIG, ...ONE_FILE_AT_A_TIME, RESTYLE_BENCH_FILE], restylePlatforms: ['darwin', 'win32'] },
+  last: { args: [...CONFIG, ...ONE_FILE_AT_A_TIME, ...SERIAL_BENCH_FILES], restylePlatforms: ['web'] },
+}
+
 /**
  * Run one phase of the suite.
  * @param root - Repository root containing the Vitest configuration.
- * @param phase - `first` runs the CPU cases two at a time; `last` runs the
- *   browser cases one at a time.
+ * @param phase - `first` runs the CPU cases two at a time; `desktop` and `last`
+ *   run the browser cases one at a time.
  * @param reportPhase - report ownership: by default `first` clears the report and
  *   `last` renders it; `all` lets a phase that runs alone on its runner do both.
  * @throws If the phase fails on both attempts.
  */
 export function runBenchPhase(root: string, phase: BenchPhase, reportPhase: BenchReportPhase = phase): void {
-  process.env.DSH_BENCH_REPORT_PHASE = reportPhase
-  try {
-    runPhaseWithRetries(phase, () => { runPhaseOnce(root, phase) })
-  } finally {
-    delete process.env.DSH_BENCH_REPORT_PHASE
-  }
+  const { args, restylePlatforms } = BENCH_PHASE_SELECTIONS[phase]
+  const env = { ...process.env, DSH_BENCH_REPORT_PHASE: reportPhase, [PLATFORM_SELECTION]: restylePlatforms.join(',') }
+  runPhaseWithRetries(phase, () => { runPnpmCommand(root, ['exec', 'vitest', 'run', ...args], env) })
 }
 
 /**
@@ -76,30 +93,14 @@ export function runPhaseWithRetries(phase: BenchPhase, runOnce: () => void): voi
   }
 }
 
-/** Run the phase's Vitest invocation once. */
-function runPhaseOnce(root: string, phase: BenchPhase): void {
-  if (phase === 'first') {
-    runPnpmCommand(root, [
-      'exec', 'vitest', 'run', ...CONFIG,
-      ...SERIAL_BENCH_FILES.map(file => `--exclude=${file}`),
-    ])
-    return
-  }
-  runPnpmCommand(root, [
-    'exec', 'vitest', 'run', ...CONFIG,
-    '--no-file-parallelism', '--maxWorkers=1',
-    ...SERIAL_BENCH_FILES,
-  ])
-}
-
 /**
- * Run both phases, so a first-phase failure still reports every later case.
+ * Run every phase, so a failed one still reports every later case.
  * @param root - Repository root containing the Vitest configuration.
- * @returns the process exit code: 1 when either phase failed.
+ * @returns the process exit code: 1 when any phase failed.
  */
 export function runBenchSuite(root: string): number {
   let failed = false
-  for (const phase of ['first', 'last'] as const) {
+  for (const phase of BENCH_PHASES) {
     try {
       runBenchPhase(root, phase)
     } catch (error) {

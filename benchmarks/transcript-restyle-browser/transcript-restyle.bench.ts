@@ -10,7 +10,7 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { installDesktopChrome } from '../../apps/web/tests/desktop-chrome.ts'
 import { launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from '../../apps/web/tests/scaffold.ts'
 import { newEnglishPage, sessionPanelToggle } from '../../apps/web/tests/support.ts'
-import { BASELINE_MODE, compareWork, parseBaseline, PLATFORMS, pruneBaseline, recordedWork, type Platform } from './baseline.ts'
+import { BASELINE_MODE, compareWork, parseBaseline, PLATFORM_SELECTION, PLATFORMS, pruneBaseline, recordedWork, selectPlatforms, type Platform } from './baseline.ts'
 import { MEANT_WORK, MESSAGE_ACTIONS, OPERATIONS, type OperationName } from './meant-work.ts'
 import { observe, type Observation } from './observe.ts'
 import { readPasses, RESTYLE_CATEGORIES, traceEvents, untilTraced } from './restyle-trace.ts'
@@ -381,6 +381,7 @@ async function inWorld(replies: readonly StreamChunk[][], run: (scaffold: WebSca
 }
 
 describe('everyday operations beside a long transcript', () => {
+  const SELECTED = selectPlatforms(process.env[PLATFORM_SELECTION])
   // One reply for the measured message, and one for each reintroduced rule that sends another.
   const REPLIES = [syntheticReply(), ...REINTRODUCED.filter(({ operation }) => operation === SEND).map(() => syntheticReply(true))]
 
@@ -399,6 +400,7 @@ describe('everyday operations beside a long transcript', () => {
     const baseline = parseBaseline(JSON.parse(await readFile(BASELINE_FILE, 'utf8')), OPERATIONS)
     const mode = process.env[BASELINE_MODE] ?? ''
     if (mode !== '' && mode !== 'prune') throw new Error(`${BASELINE_MODE} must be unset or \`prune\``)
+    if (mode === 'prune' && SELECTED.length !== PLATFORMS.length) throw new Error(`${BASELINE_MODE}=prune compares all platforms in one run, so ${PLATFORM_SELECTION} must be unset`)
     const browser = await chromium.launch({ headless: true })
     try {
       const page = await openSession(browser, scaffold.authenticatedUrl, platform)
@@ -446,13 +448,13 @@ describe('everyday operations beside a long transcript', () => {
     }
   }
 
-  it.each(PLATFORMS)('%s: restyle and evaluate only what each operation needs or records', async (platform) => {
+  it.each(SELECTED)('%s: restyle and evaluate only what each operation needs or records', async (platform) => {
     const observed = new Map<OperationName, Observation>()
     await untilTraced(violations => inWorld(REPLIES, scaffold => measureOperations(platform, scaffold, violations, observed)))
     completed.set(platform, observed)
   })
 
-  it.each(PLATFORMS)('%s: keep changed heights and widths out of the transcript across page loads', platform => untilTraced(violations => inWorld([], async (scaffold) => {
+  it.each(SELECTED)('%s: keep changed heights and widths out of the transcript across page loads', platform => untilTraced(violations => inWorld([], async (scaffold) => {
     const peaks: Record<'heights' | 'widths', number[]> = { heights: [], widths: [] }
     for (let first = 0; first < LOADS; first += LOADS_AT_ONCE) {
       const browser = await chromium.launch({ headless: true })

@@ -31,14 +31,15 @@ export interface LibraryStep {
 }
 
 /**
- * Run one package-manager command serially with the inherited build environment.
+ * Run one package-manager command serially.
  * @param root - Repository root supplying the command's working directory.
  * @param args - Package-manager arguments, without shell quoting.
+ * @param env - Complete environment of the command; by default this process's own.
  * @throws If the command cannot start or exits unsuccessfully.
  */
-export function runPnpmCommand(root: string, args: readonly string[]): void {
+export function runPnpmCommand(root: string, args: readonly string[], env: NodeJS.ProcessEnv = process.env): void {
   const [command, ...prefix] = pnpmCommand()
-  const result = spawnSync(command, [...prefix, ...args], { cwd: root, stdio: 'inherit' })
+  const result = spawnSync(command, [...prefix, ...args], { cwd: root, stdio: 'inherit', env })
   if (result.error !== undefined) throw result.error
   if (result.status !== 0) {
     throw new Error(`compile-referenced-projects: pnpm ${args.join(' ')} exited with ${String(result.status ?? result.signal)}`)

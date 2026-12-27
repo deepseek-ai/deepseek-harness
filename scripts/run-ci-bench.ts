@@ -1,6 +1,6 @@
 /**
  * Build benchmark artifacts with TypeScript diagnostics owned by required full builds, then run the suite.
- * `--phase first|last` instead runs one phase on restored shared-build output after building only the
+ * `--phase first|desktop|last` instead runs one phase on restored shared-build output after building only the
  * benchmark workers.
  */
 

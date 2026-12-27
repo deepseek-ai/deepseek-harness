@@ -29,7 +29,7 @@ function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], pref
 }
 
 describe('CI workflow', () => {
-  it('keeps at most twenty-one worker jobs active across PR workflows while Python runtime targets follow the SDK suite', () => {
+  it('keeps at most twenty-two worker jobs active across PR workflows while Python runtime targets follow the SDK suite', () => {
     const ci = loadWorkflow('.github/workflows/ci.yml')
     const ciWindows = loadWorkflow('.github/workflows/ci-windows.yml')
     const ciPython = loadWorkflow('.github/workflows/ci-python.yml')
@@ -86,11 +86,11 @@ describe('CI workflow', () => {
     const windowsReportRunner = String(workflowJob(ciWindows, 'windows-coverage-report')['runs-on'])
     expect(windowsReportRunner).toContain("'blacksmith-8vcpu-windows-2025'")
     expect(windowsReportRunner).toContain("'dsh-windows-2025-8core'")
-    // The two benchmark phases run as one matrix; their report job renders after them.
+    // The three benchmark phases run as one matrix; their report job renders after them.
     const bench = workflowJob(ci, 'node-24-bench')
     expect(bench.strategy).toEqual({
       'fail-fast': false,
-      matrix: { include: [{ shard: 1, phase: 'first' }, { shard: 2, phase: 'last' }] },
+      matrix: { include: [{ shard: 1, phase: 'first' }, { shard: 2, phase: 'last' }, { shard: 3, phase: 'desktop' }] },
     })
     const benchPhases = isRecord(bench.strategy) && isRecord(bench.strategy.matrix)
       && Array.isArray(bench.strategy.matrix.include) ? bench.strategy.matrix.include.length : 0
@@ -163,7 +163,7 @@ describe('CI workflow', () => {
     // The build job and the jobs that need it never run together, so the
     // Linux peak is the larger of two phases: the build beside the jobs that
     // do not need it, or its downstream jobs beside them. Coverage counts its
-    // two shards and the benchmarks their two phases; the coverage and
+    // two shards and the benchmarks their three phases; the coverage and
     // benchmark report jobs start after them and are not counted.
     const needsBuild = (job: unknown): boolean => isRecord(job) && [job.needs].flat().includes('node-24-build')
     expect(ordinaryJobs.map(([name]) => name)).toContain('node-24-build')
@@ -177,8 +177,8 @@ describe('CI workflow', () => {
     const linuxActive = Math.max(whileBuilding, onBuildOutput)
     const beforeSdk = linuxActive + compatibilityLimit + windowsActive + 1
     const afterSdk = linuxActive + compatibilityLimit + windowsActive + Math.max(1, pullRequestTargets.split(',').length)
-    expect(beforeSdk).toBeLessThanOrEqual(21)
-    expect(afterSdk).toBeLessThanOrEqual(21)
+    expect(beforeSdk).toBeLessThanOrEqual(22)
+    expect(afterSdk).toBeLessThanOrEqual(22)
   })
 
   it('keeps required PR verdicts covering runtime and publisher jobs', () => {
@@ -840,18 +840,18 @@ describe('CI workflow', () => {
     // The benchmark lane is a required verdict input and runs alone so its
     // wall-clock budgets never share a runner with a concurrent aggregate.
     expect(aggregate.needs).toContain('node-24-bench')
-    expect(node24Bench.name).toBe('node 24 / benchmarks ${{ matrix.shard }}/2')
+    expect(node24Bench.name).toBe('node 24 / benchmarks ${{ matrix.shard }}/3')
     expect(node24Bench.env).toEqual({ DSH_BENCH_PHASE: '${{ matrix.phase }}' })
-    // Browser cases are serial files of phase `last`, so the CPU phase runner
-    // skips the install; the browser phase rewrites APT to HTTPS first.
+    // Browser cases are serial files of phases `last` and `desktop`, so the CPU
+    // phase runner skips the install; the browser phases rewrite APT to HTTPS first.
     expect(node24Bench.steps).toContainEqual({
       name: 'Use HTTPS for Ubuntu archives',
-      if: "matrix.phase == 'last'",
+      if: "matrix.phase != 'first'",
       run: 'bash scripts/prepare-ci-apt-https.sh',
     })
     expect(node24Bench.steps).toContainEqual({
       name: 'Install benchmark browser and hosted dependencies',
-      if: "matrix.phase == 'last'",
+      if: "matrix.phase != 'first'",
       run: 'pnpm --filter @deepseek-ai/dsh-benchmarks exec playwright install --with-deps chromium',
     })
     expect(JSON.stringify(node24Bench.steps)).not.toContain('DSH_CI_FAILOVER_LINUX')
@@ -1046,7 +1046,7 @@ describe('CI workflow', () => {
     expect(String(steps[index('Unpack build output')]?.run)).toContain('tar -xmf -')
   })
 
-  it('uploads the results of each phase and publishes one scaled report even when a budget fails', () => {
+  it('uploads the results of each timed phase and publishes one scaled report even when a budget fails', () => {
     const workflow = loadWorkflow('.github/workflows/ci.yml')
     const benchmark = workflowJob(workflow, 'node-24-bench')
     const report = workflowJob(workflow, 'node-24-bench-report')
@@ -1054,7 +1054,7 @@ describe('CI workflow', () => {
 
     expect(benchmark.steps).toContainEqual({
       name: 'Upload benchmark results',
-      if: '${{ !cancelled() }}',
+      if: "${{ !cancelled() && matrix.phase != 'desktop' }}",
       uses: 'actions/upload-artifact@v7.0.1',
       with: {
         name: 'benchmark-results-${{ matrix.shard }}',
