@@ -684,6 +684,27 @@ describe('web e2e: macOS window drag coverage', () => {
     }
   }, 180_000)
 
+  it('keeps macOS leading space on the title row and out of the transcript', async () => {
+    const { page, tripwire } = await desktopPage()
+    try {
+      await connectTranscriptWorkspace(page, 'leading-clearance')
+      const spacing = () => page.evaluate(() => {
+        const title = document.querySelector('[data-conversation-header-corner]')!.parentElement!
+        const inset = (selector: string) => getComputedStyle(document.querySelector(selector)!)
+          .getPropertyValue('--dsh-frame-leading-clearance').trim()
+        return [getComputedStyle(title).paddingInlineStart, inset('[data-conversation-content]'), inset('[data-rightbar-col]')]
+      })
+      expect(await spacing()).toEqual(['0px', '', ''])
+      await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+      await expect.poll(spacing).toEqual(['140px', '', ''])
+      await page.evaluate(() => { document.documentElement.setAttribute('data-fullscreen', '') })
+      await expect.poll(spacing).toEqual(['64px', '', ''])
+      await page.locator('[data-sidebar-opener]').click()
+      await expect.poll(spacing).toEqual(['0px', '', ''])
+      expect(tripwire.pageErrors).toEqual([])
+    } finally { await page.close() }
+  })
+
   it('keeps the Conversation header draggable over the collapsed column, and the seat out of it', async () => {
     const { page, tripwire } = await desktopPage()
     try {
