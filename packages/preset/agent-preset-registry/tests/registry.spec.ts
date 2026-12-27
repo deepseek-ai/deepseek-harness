@@ -542,8 +542,9 @@ it('offers Chat and Code while retaining the old compositions for recovery', asy
   for (const selectedDefault of ['standard', 'minimal', 'cordis']) {
     await live.update({ selectedDefault })
     expect(registry.defaultId).toBe('ptc')
-    await expect(registry.select(agent, selectedDefault)).rejects.toMatchObject({ code: 'agent-preset/not-found' })
     const id = selectedDefault === 'cordis' ? 'standard' : selectedDefault
+    expect(await registry.select(agent, selectedDefault)).toBe(id)
+    expect((await registry.readDocument(selectedDefault)).agentPreset).toBe(id)
     expect(await registry.resolve(selectedDefault)).toEqual({ id })
     expect(registry.composedPreset((await agentOn(ctx, selectedDefault, selectedDefault)).ctx)).toBe(id)
   }
@@ -560,10 +561,10 @@ it('offers Chat and Code while retaining the old compositions for recovery', asy
   expect(registry.defaultId).toBe('ptc')
   expect(registry.composedPreset(agent.ctx)).toBe('standard')
   expect(registry.remoteLabel(agent)).toEqual({ id: 'standard' })
-  expect(await registry.selectForReuse(agent, 'minimal')).toBe('minimal')
+  expect(await registry.select(agent, 'minimal')).toBe('minimal')
   expect(registry.presetForSession(agent.session)).toBe('minimal')
   agent.session.append('turn/start', { turn: 1 })
-  await expect(registry.selectForReuse(agent, 'standard')).rejects.toMatchObject({ code: 'agent-preset/locked' })
+  await expect(registry.select(agent, 'standard')).rejects.toMatchObject({ code: 'agent-preset/locked' })
   agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
 })
 
@@ -593,6 +594,8 @@ it('resolves Creator from either recorded location without replacing a custom de
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('from-header'), meta: { agentPreset: 'cordis' } })
   expect(registry.presetForSession(session)).toBe('standard')
   expect(registry.remoteLabel(agent)).toEqual({ id: 'standard' })
+  expect(await registry.select(agent, 'standard')).toBe('standard')
+  expect(await registry.select(agent, 'cordis')).toBe('standard')
   expect(session.header.agentPreset).toBe('cordis')
   expect(agent.session.readonlyView().getState('agentPreset')?.value).toBe('cordis')
   await declare(ctx, { ...contribution('cordis'), name: 'Custom' })

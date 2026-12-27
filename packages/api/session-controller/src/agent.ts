@@ -395,7 +395,7 @@ export class ApiSessionAgentController {
     const target = composition.agentPreset
     if (presets === undefined || target === undefined || target === current) return live
     try {
-      await presets.selectForReuse(live, target)
+      await presets.select(live, target)
     } catch (error: unknown) {
       if (remoteErrorOf(error)?.code !== 'agent-preset/locked') throw error
       return undefined

@@ -40,7 +40,7 @@ dsh --profile sdk-preset
     default: minimal
 ```
 
-恢复会话时使用日志中记录的预设，其中 `cordis` 映射为 `standard`。未记录预设的会话使用当前默认值，在下一轮开始时记录。Subagent 继承父 Agent 的预设。无法解析预设时，请求失败。
+恢复会话时使用日志中记录的预设。启动补丁和已有会话中的 `cordis` 都是 `standard` 的别名，除非当前配置声明了自己的 `cordis`。未记录预设的会话使用当前默认值，在下一轮开始时记录。Subagent 继承父 Agent 的预设。无法解析预设时，请求失败。
 
 本 profile 开启配置实时重载，这一点与 Web 应用相同、与 `sdk` profile 不同。`plugin_manager` 的改动，或对本 profile `cordis.patch.yml` 的修改，会应用到正在运行的进程：模型启用的 bundle 从同一回合的下一步起提供它的工具；修改后的 preset 声明用于之后新建的 Session，正在运行的 Session 保留它开始时的组合。
 

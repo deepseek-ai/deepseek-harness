@@ -89,6 +89,15 @@ describe('SDK Session agent presets', () => {
     expect(second.ctx.agentPresets.composedPreset(second.ctx.agents.get(sessionId)!.ctx)).toBe('ptc')
   })
 
+  it.each(['standard', 'cordis'])('starts a session with the same native preset for %s', async (id) => {
+    const { ctx, turn } = await runtime(await storageRoot(), { default: id, declared: ['standard', 'ptc'] })
+    const sessionId = brandString<SessionId>('native')
+    await turn(sessionId)
+    const agent = ctx.agents.get(sessionId)!
+    expect(agent.session.header.agentPreset).toBe('standard')
+    expect(ctx.agentPresets.composedPreset(agent.ctx)).toBe('standard')
+  })
+
   it('continues a recorded Creator session in Legacy mode while new sessions use Code mode', async () => {
     const root = await storageRoot()
     const sessionId = brandString<SessionId>('creator')

@@ -70,7 +70,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** The request omitted a preset and the deployment has no default. */
     'agent-preset/no-default': { readonly available: readonly string[] }
-    /** The requested id is absent from the operation's available ids. The picker excludes hidden presets. */
+    /** No declaration supplies the resolved preset id. */
     'agent-preset/not-found': { readonly agentPreset: string; readonly available: readonly string[] }
     /** The id is unusable, already taken, or its composition cannot be installed. */
     'agent-preset/invalid': { readonly agentPreset: string; readonly reason: string }

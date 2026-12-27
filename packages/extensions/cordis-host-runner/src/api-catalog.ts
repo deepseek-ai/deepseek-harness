@@ -241,17 +241,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'The bound identity.',
       },
       {
-        signature: '@Remote(\'select\') select(agent: Agent, agentPreset: string): Promise<string>',
+        signature: '@Remote(\'select\') async select(agent: Agent, agentPreset: string): Promise<string>',
         description: 'Select a preset while no turn is running and none has started under the Session\'s recorded preset. A Session that records no preset stays selectable whatever turns its log holds. A Session whose log records the preset and whose Agent runs its current revision keeps its composition; nothing is logged or announced.',
         parameters: [{ name: 'agent', description: 'Target Agent.' }, { name: 'agentPreset', description: 'Requested identity.' }],
         returns: 'Committed preset identity.',
-        throws: ['RemoteError `agent-preset/locked` once the Session\'s preset is fixed.', 'RemoteError `agent-preset/not-found` for a hidden, disabled, retired or undeclared choice.'],
-      },
-      {
-        signature: 'selectForReuse(agent: Agent, agentPreset: string): Promise<string>',
-        description: 'Apply a resolved creation request to a live blank Session under the same lock as picker changes.',
-        parameters: [{ name: 'agent', description: 'Agent of the Session being reused.' }, { name: 'agentPreset', description: 'Resolved preset id, including presets available only by explicit id.' }],
-        returns: 'Committed preset identity.',
+        throws: ['RemoteError `agent-preset/locked` once the Session\'s preset is fixed.', 'RemoteError `agent-preset/not-found` when the resolved id has no declaration.'],
       },
       {
         signature: 'async acquireScope(id?: string): Promise<{ key: ScopeKey } & AsyncDisposable>',

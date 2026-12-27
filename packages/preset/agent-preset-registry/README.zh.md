@@ -47,9 +47,9 @@ kind: "package-reference"
 
 Web 内置定义来自 `dsh-web-app` bundle，[`sdk-preset` profile](../../bundle/sdk-preset/README.zh.md) 挂载它们的生成拷贝。定义使用普通插件行；注册表不扫描目录，也不接受 preset 路径。profile patch 仍可能带有已废弃的 `modeSelectionEnabled` 字段；注册表未声明该字段，既不读取也不重写它。
 
-Web 和桌面端默认提供聊天模式和代码模式。`list` Remote 将可选的内置模式排在自定义模式之前。组内先按 `order` 排序，再按 ID 排序。普通选项省略 `availability`。`legacyEnabled` 开关控制所有声明为 `availability: legacy` 的预设。选择器始终省略 `availability: hidden` 的预设。名单还提供 `legacyIds`、不可选模式的显示信息，以及创造模式是否解析为传统模式。两个设置字段均实时生效。用户保存的模式被隐藏、停用或移除后，新会话使用部署默认值。若部署默认值也不可选，注册表会使用可选的代码模式（`ptc`）。如果没有可选的代码模式，则报告缺少默认值。恢复会话或执行自动化任务时仍可通过明确的 ID 挂载隐藏的预设。ID 不在选择器中时，`select` Remote 返回 `agent-preset/not-found`，包括已隐藏和已移除的模式。
+Web 和桌面端默认提供聊天模式和代码模式。`list` Remote 将内置模式排在自定义模式之前。组内先按 `order` 排序，再按 ID 排序。普通选项省略 `availability`。选择器省略 `hidden` 声明，仅在开启 `legacyEnabled` 时才显示 `legacy` 声明。名单同时提供开关控制的 ID 和历史选择的显示信息。用户保存的模式不可选时，使用部署默认值，其次使用可选的代码模式。两者都不可用时，Host 报告缺少默认值。
 
-记录为 `cordis` 的会话与定时任务使用 `standard`（传统模式），除非用户配置声明了自己的 `cordis`。日志和投影保留原始 ID。`presetForSession` 与 `resolve` 返回生效的 ID。其他 ID 缺少对应定义时仍会报错。
+选择器的显示规则不限制显式按 ID 选择。`select`、`read`、`resolve`、挂载、会话恢复和定时任务都将 `cordis` 作为 `standard`（传统模式）的别名，除非用户配置声明了自己的 `cordis`。新选择记录解析后的 ID，已有日志和投影保留原 ID。缺少定义时仍会报错。
 
 注册表不写入任何声明。`read` Remote 把一条声明的子插件列表按 entry-list YAML 方言（含 `!!js` 条件）渲染回来，供客户端展示 preset 的组成；没有任何接口接受 YAML 写回。新建 preset 或覆盖内置 preset 都是 bundle 补丁：插入一行 `@deepseek-ai/dsh-agent-preset`，或按该行 id 写覆盖补丁，再用 `plugin_manager` 安装到 profile。代码模式可在对话中编写这类 bundle。
 

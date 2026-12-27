@@ -98,7 +98,7 @@ When you launch `dsh --profile web` over SSH, the URL line still prints but the 
 
 ### Per-session agent setup
 
-New Web and Desktop sessions offer Chat mode (`chat`) and Code mode (`ptc`, the default). In **Settings → Session modes**, change the default, view a preset’s plugin list or enable Legacy mode (`standard`). Custom presets remain available. Existing sessions recorded with `cordis` continue in Legacy mode even when the switch is off.
+New Web and Desktop sessions offer Chat mode (`chat`) and Code mode (`ptc`, the default). In **Settings → Session modes**, change the default, view a preset’s plugin list or enable Legacy mode (`standard`). Custom presets remain available. The switch controls the menu. Explicit selection and session recovery accept `standard` and its alias `cordis` even when the switch is off. A custom `cordis` declaration takes precedence.
 
 Code and Legacy modes include the `dsh-doc` skill and [read-only runtime inspection](../../extensions/tool-cordis/README.md#model-experience) through `cordis_inspect`. Both offer `plugin_manager` when the Host provides an editable profile. Code mode also offers `plugin_market` when the [plugin index service](../../boot/plugin-market/README.md) is active.
 

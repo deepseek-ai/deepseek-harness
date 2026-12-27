@@ -40,7 +40,7 @@ To use Minimal mode for new sessions, set the registry’s `config` in a launch 
     default: minimal
 ```
 
-A resumed Session uses the preset its log records, with `cordis` mapped to `standard`. A Session without a recorded preset uses the current default and records it with its next turn. Subagents inherit the parent’s preset. An unresolved preset fails the request.
+A resumed Session uses the preset its log records. For both launch patches and recorded sessions, `cordis` is an alias for `standard` unless the profile defines its own `cordis`. A Session without a recorded preset uses the current default and records it with its next turn. Subagents inherit the parent’s preset. An unresolved preset fails the request.
 
 The profile runs live configuration reload, as the Web app does and the `sdk` profile does not. A `plugin_manager` change, or an edit of the profile's `cordis.patch.yml`, applies to the running process: a bundle the model enables offers its tools from the next step of the same turn, and an edited preset declaration composes the Sessions created afterwards while a running Session keeps the composition it started with.
 

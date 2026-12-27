@@ -98,7 +98,7 @@ dsh --profile web --no-open --host "$(hostname -i | awk '{print $1}')" --public-
 
 ### 按会话的 agent 设置
 
-Web 和 Desktop 新建会话时提供聊天模式（`chat`）和代码模式（`ptc`，默认）。在**设置 → 会话模式**中，可以更改默认模式、查看预设的插件列表或启用传统模式（`standard`）。自定义预设仍可使用。即使关闭传统模式开关，记录为 `cordis` 的已有会话也会以传统模式继续。
+Web 和 Desktop 新建会话时提供聊天模式（`chat`）和代码模式（`ptc`，默认）。在**设置 → 会话模式**中，可以更改默认模式、查看预设的插件列表或启用传统模式（`standard`）。自定义预设仍可使用。开关控制菜单显示。即使关闭开关，显式选择和恢复会话时仍可使用 `standard` 及其别名 `cordis`。用户自己声明的 `cordis` 优先。
 
 代码模式和传统模式都包含 `dsh-doc` skill，并通过 `cordis_inspect` 提供[只读运行时检查](../../extensions/tool-cordis/README.zh.md#model-experience)。Host 提供可编辑的 profile 时，两种模式均提供 `plugin_manager`。启用[插件索引服务](../../boot/plugin-market/README.zh.md)后，代码模式还提供 `plugin_market`。
 

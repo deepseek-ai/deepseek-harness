@@ -98,8 +98,10 @@ export class AgentPresetRegistry extends TypertRemoteService {
 
   /** Default preset for a subsequently created session; undefined when the deployment configures none. */
   get defaultId(): string | undefined {
-    const id = this.config.selectedDefault.get() ?? this.config.default
-    if (id === undefined || (id === this.recordedId(id) && this.offered(id))) return id
+    const configured = this.config.selectedDefault.get() ?? this.config.default
+    if (configured === undefined) return undefined
+    const id = this.canonicalId(configured)
+    if (this.offered(id) && (configured === id || this.definitions.has(id))) return id
     // Older profiles can pin a hidden deployment default alongside the saved choice.
     return [this.config.default, 'ptc'].find(candidate =>
       candidate !== undefined && this.definitions.has(candidate) && this.offered(candidate))
@@ -110,8 +112,8 @@ export class AgentPresetRegistry extends TypertRemoteService {
     return availability === undefined || (availability === 'legacy' && this.config.legacyEnabled.get())
   }
 
-  /** Old Sessions and scheduled deliveries keep their stored ids. A user declaration takes precedence. */
-  private recordedId(id: string): string {
+  /** Explicit declarations take precedence over the built-in Creator alias. */
+  private canonicalId(id: string): string {
     return id === 'cordis' && !this.definitions.has(id) ? 'standard' : id
   }
 
@@ -123,7 +125,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
         available: [...this.definitions.keys()],
       })
     }
-    return this.recordedId(wanted)
+    return this.canonicalId(wanted)
   }
 
   /**
@@ -133,7 +135,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
    */
   presetForSession(session: Session): string | null {
     const id = this.agentPresetProjectionHandle.stateOf(session)
-    return id === null ? null : this.recordedId(id)
+    return id === null ? null : this.canonicalId(id)
   }
 
   /** Register and eagerly load a definition; activation failure remains visible in the roster.
@@ -265,7 +267,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
       if (this.offered(row.id)) presets.push({ ...row, isDefault: row.id === defaultId })
       else unavailable.set(row.id, row)
     }
-    const creatorTarget = this.recordedId('cordis')
+    const creatorTarget = this.canonicalId('cordis')
     const replacement = rows.find(row => row.id === creatorTarget)
     if (replacement && creatorTarget !== 'cordis') {
       unavailable.set('cordis', replacement)
@@ -299,7 +301,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
    */
   @Remote('read')
   readDocument(agentPreset: string): Promise<AgentPresetDocument> {
-    const record = this.definitions.get(agentPreset)
+    const record = this.definitions.get(this.canonicalId(agentPreset))
     if (record === undefined) {
       return Promise.reject(new RemoteError('agent-preset/not-found', `Unknown agent preset: ${agentPreset}`,
         { agentPreset, available: [...this.definitions.keys()] }))
@@ -456,37 +458,19 @@ export class AgentPresetRegistry extends TypertRemoteService {
    * @param agentPreset Requested identity.
    * @returns Committed preset identity.
    * @throws RemoteError `agent-preset/locked` once the Session's preset is fixed.
-   * @throws RemoteError `agent-preset/not-found` for a hidden, disabled, retired or undeclared choice.
+   * @throws RemoteError `agent-preset/not-found` when the resolved id has no declaration.
    */
   @Remote('select')
-  select(agent: Agent, agentPreset: string): Promise<string> {
-    return this.switchPreset(agent, agentPreset, 'picker')
-  }
-
-  /** Apply a resolved creation request to a live blank Session under the same lock as picker changes.
-   * @param agent Agent of the Session being reused.
-   * @param agentPreset Resolved preset id, including presets available only by explicit id.
-   * @returns Committed preset identity.
-   */
-  selectForReuse(agent: Agent, agentPreset: string): Promise<string> {
-    return this.switchPreset(agent, agentPreset, 'reuse')
-  }
-
-  private async switchPreset(agent: Agent, agentPreset: string, source: 'picker' | 'reuse'): Promise<string> {
+  async select(agent: Agent, agentPreset: string): Promise<string> {
     const turn = (this.switches.get(agent.id) ?? Promise.resolve()).then(async () => {
       const boundary = this.owner.agents.turnBoundaryOf(agent.session)
       if (boundary.openTurnStartSeq !== null || this.selectableProjectionHandle.stateOf(agent.session) === 'started') {
         throw new RemoteError('agent-preset/locked', 'This session has already started', { sessionId: agent.id, agentPreset })
       }
-      if (source === 'picker' && (!this.definitions.has(agentPreset) || !this.offered(agentPreset))) {
-        throw new RemoteError('agent-preset/not-found', `Unavailable agent preset: ${agentPreset}`, {
-          agentPreset, available: [...this.definitions.keys()].filter(id => this.offered(id)),
-        })
-      }
-      const current = this.definitions.get(agentPreset)?.generation
-      if (current !== undefined && this.generationFor(agent.ctx) === current
-        && this.agentPresetProjectionHandle.stateOf(agent.session) === agentPreset) return agentPreset
-      const preset = await this.recompose(agent.ctx, agentPreset)
+      const id = this.canonicalId(agentPreset)
+      const current = this.definitions.get(id)?.generation
+      if (current !== undefined && this.generationFor(agent.ctx) === current && this.presetForSession(agent.session) === id) return id
+      const preset = await this.recompose(agent.ctx, id)
       agent.session.append('agent-preset/selected', { agentPreset: preset.id })
       return preset.id
     })
