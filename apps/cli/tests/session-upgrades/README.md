@@ -48,7 +48,7 @@ A failed case prints its error and a command to repeat it. The runner continues 
 <a id="chat"></a>
 ## Continue a conversation
 
-Set `DEEPSEEK_API_KEY` in the launch environment for these commands. They send the selected conversation and new prompts to the DeepSeek API and can incur charges. Each invocation uses a temporary home and project. It disables telemetry and the optional Session-log upload. The runner never copies credentials from your normal DSH home.
+Set `DEEPSEEK_API_KEY` in the launch environment for these commands. They send the key, selected conversation and new prompts to the release's default DeepSeek endpoint or to `DEEPSEEK_BASE_URL` if set. Check that you trust the configured endpoint. Requests can incur charges. Each invocation uses a temporary home and project. It disables telemetry and the optional Session-log upload. The runner never copies credentials from your normal DSH home.
 
 ```sh
 pnpm run session:upgrades replay --live

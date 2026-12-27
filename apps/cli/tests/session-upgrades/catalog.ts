@@ -137,7 +137,7 @@ export function evidence(scenario: Scenario, files: Files) {
       assert(name.startsWith('home/sessions/') && logName.test(name), `Unexpected fixture file ${name}`)
     }
     const content = decoded(name, bytes)
-    assert(!/\/Users\/|\/var\/folders\/|\bsk-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(content),
+    assert(!/\/(?:Users|home|root|var\/folders)\/|\bsk-[A-Za-z0-9_-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(content),
       `Refusing possible private data in ${name}`)
     if (name.startsWith('home/sessions/')) logs.push(inspectLog(name, bytes))
   }

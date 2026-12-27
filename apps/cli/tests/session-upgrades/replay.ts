@@ -11,7 +11,7 @@ import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import { z } from 'zod'
 import { inspectLog, loadCase, putFiles, readFiles, type Log } from './catalog.ts'
 import { startModel, type Request } from './model.ts'
-import { disableSessionUpload, environment, type Model, turn, workspace } from './workspace.ts'
+import { disableSessionUpload, environment, type LiveModel, type Model, turn, workspace } from './workspace.ts'
 
 type Project = Awaited<ReturnType<typeof workspace>>
 type Fixture = Awaited<ReturnType<typeof loadCase>>
@@ -134,18 +134,18 @@ async function verifyRefusal(paths: Project, fixture: Fixture) {
 /**
  * Resume a copy, confirm history and append, then cold-resume with a second challenge.
  * @param fixture - verified catalog input.
- * @param apiKey - only supplied for explicit real-provider replay, otherwise use loopback.
+ * @param live - real provider settings when requested, otherwise use loopback.
  * @returns Resolves after both SDK processes exit and the copy is discarded.
  */
-export async function replay(fixture: Fixture, apiKey?: string): Promise<void> {
+export async function replay(fixture: Fixture, live?: LiveModel): Promise<void> {
   const paths = await workspace()
   try {
     const { patch, cwd } = await copyFixture(paths, fixture)
     const checkpoint = 'TIDE-' + randomBytes(5).toString('hex').toUpperCase()
     const proof = randomBytes(16).toString('hex')
     const file = 'checkpoint.txt'
-    if (!apiKey) await writeFile(join(cwd, file), proof, { flag: 'wx' })
-    const local = apiKey ? undefined : await startModel((request, index) => {
+    if (!live) await writeFile(join(cwd, file), proof, { flag: 'wx' })
+    const local = live ? undefined : await startModel((request, index) => {
       const code = recall(request, fixture)
       const user = messages(request, 'user')
       if (index === 0) return { name: 'read', input: { file_path: file } }
@@ -160,7 +160,7 @@ export async function replay(fixture: Fixture, apiKey?: string): Promise<void> {
       return checkpoint
     })
     try {
-      const model = local ?? { apiKey: apiKey! }
+      const model = local ?? live!
       const first = `Remember the additional checkpoint ${checkpoint}. What was our original project code?`
       const action = local ? `Read ${file} before answering.` : 'Do not use tools.'
       const id = fixture.root.header.id
@@ -204,13 +204,13 @@ export async function replay(fixture: Fixture, apiKey?: string): Promise<void> {
 /**
  * Chat with a disposable copy of one historical Session until EOF.
  * @param fixture - verified catalog input.
- * @param apiKey - explicit DeepSeek API credential.
+ * @param live - explicit credential and its optional endpoint.
  */
-export async function chat(fixture: Fixture, apiKey: string): Promise<void> {
+export async function chat(fixture: Fixture, live: LiveModel): Promise<void> {
   const paths = await workspace()
   try {
     const { patch, cwd } = await copyFixture(paths, fixture)
-    const client = candidate(paths, { apiKey }, patch, fixture)
+    const client = candidate(paths, live, patch, fixture)
     try {
       const session = await client.resumeSession(fixture.root.header.id)
       await session.setWorkingDirectory(cwd)

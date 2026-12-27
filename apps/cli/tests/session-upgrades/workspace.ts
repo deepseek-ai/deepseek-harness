@@ -12,7 +12,8 @@ export const disableSessionUpload = '- id: session-log-deepseek\n  config:\n    
  * @returns Private paths and cleanup for the caller to await after all children exit.
  */
 export async function workspace() {
-  const parent = process.platform === 'darwin' ? '/tmp' : tmpdir()
+  // The writer stores absolute paths. POSIX TMPDIR can identify the contributor.
+  const parent = process.platform === 'win32' ? tmpdir() : '/tmp'
   const root = await mkdtemp(join(await realpath(parent), 'dsh-upgrade-'))
   const home = join(root, 'home')
   const project = join(root, 'project')
@@ -27,8 +28,27 @@ export async function workspace() {
   }
 }
 
+/** Live credentials stay paired with the configured endpoint. Omission uses the release's default. */
+export interface LiveModel {
+  apiKey: string
+  baseURL?: string
+}
+
 /** Only a local endpoint with a disposable key or an explicitly requested live provider. */
-export type Model = { url: string } | { apiKey: string }
+export type Model = { url: string } | LiveModel
+
+/**
+ * Resolve the two live provider settings without copying other launch variables.
+ * @param env - launcher environment, consulted only for live operations.
+ * @returns API key and optional endpoint for the selected model route.
+ */
+export function liveModel(env: NodeJS.ProcessEnv): LiveModel {
+  const { DEEPSEEK_API_KEY: apiKey, DEEPSEEK_BASE_URL: baseURL } = env
+  if (!apiKey) throw new Error('Set DEEPSEEK_API_KEY for live DeepSeek requests.')
+  if (baseURL === undefined) return { apiKey }
+  if (!baseURL.trim()) throw new Error('Set DEEPSEEK_BASE_URL to a model endpoint or remove it.')
+  return { apiKey, baseURL }
+}
 
 /**
  * Construct the complete CLI environment without inheriting machine credentials or configuration.
@@ -37,14 +57,15 @@ export type Model = { url: string } | { apiKey: string }
  * @returns Environment for the dsh subprocess.
  */
 export function environment(paths: Awaited<ReturnType<typeof workspace>>, model: Model): NodeJS.ProcessEnv {
-  return {
+  const env: NodeJS.ProcessEnv = {
     PATH: [dirname(process.execPath), '/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(delimiter),
     HOME: paths.root, DSH_HOME: paths.home, TMPDIR: paths.root, TZ: 'UTC', LANG: 'en_US.UTF-8',
     DSH_TELEMETRY_DISABLED: '1',
-    ...'url' in model
-      ? { DEEPSEEK_API_KEY: 'local-upgrade-test', DEEPSEEK_BASE_URL: model.url }
-      : { DEEPSEEK_API_KEY: model.apiKey },
   }
+  if ('url' in model) return { ...env, DEEPSEEK_API_KEY: 'local-upgrade-test', DEEPSEEK_BASE_URL: model.url }
+  env.DEEPSEEK_API_KEY = model.apiKey
+  if (model.baseURL !== undefined) env.DEEPSEEK_BASE_URL = model.baseURL
+  return env
 }
 
 /**

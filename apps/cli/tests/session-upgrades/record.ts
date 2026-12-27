@@ -10,7 +10,7 @@ import { z } from 'zod'
 import { putFiles, readFiles, saveCase, type Files } from './catalog.ts'
 import { startModel, type Request } from './model.ts'
 import { caseId, type Scenario } from './scenarios.ts'
-import { disableSessionUpload, environment, turn, workspace } from './workspace.ts'
+import { disableSessionUpload, environment, type LiveModel, turn, workspace } from './workspace.ts'
 import { prepareWriter } from './writers.ts'
 
 const run = promisify(execFile)
@@ -129,12 +129,12 @@ async function collect(root: string): Promise<Files> {
  * @param scenario - release and intended behavior.
  * @param directory - destination catalog.
  * @param writers - private scratch directory for npm installations.
- * @param apiKey - supplied only for explicit live recording.
+ * @param live - provider settings for explicit live recording, omitted for scripts.
  */
-export async function record(scenario: Scenario, directory: string, writers: string, apiKey?: string) {
+export async function record(scenario: Scenario, directory: string, writers: string, live?: LiveModel) {
   const name = caseId(scenario)
   if (existsSync(join(directory, name))) throw new Error(`${name} already exists. Record in a new directory.`)
-  if (scenario.live && !apiKey) throw new Error('Live recording requires DEEPSEEK_API_KEY and --live')
+  if (scenario.live && !live) throw new Error('Live recording requires DEEPSEEK_API_KEY and --live')
   const { bin, writer } = await prepareWriter(writers, scenario.version)
   const paths = await workspace()
   try {
@@ -152,7 +152,7 @@ export async function record(scenario: Scenario, directory: string, writers: str
     const interrupt = new AbortController()
     const local = scenario.live ? undefined : await startModel(responder(scenario, paths.project, interrupt))
     try {
-      const env = environment(paths, local ?? { apiKey: apiKey! })
+      const env = environment(paths, local ?? live!)
       if (scenario.code) env.DSH_TOOLS_MODE = scenario.code
       if (scenario.sdkFollowups) {
         await recordSdk(bin, paths, env, [prompt, ...scenario.sdkFollowups], scenario.calls)

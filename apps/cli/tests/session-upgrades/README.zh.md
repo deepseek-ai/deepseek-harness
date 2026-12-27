@@ -48,7 +48,7 @@ pnpm --silent run session:upgrades replay --json > upgrade-results.json
 <a id="chat"></a>
 ## 继续对话
 
-运行下列命令前，在启动环境中设置 `DEEPSEEK_API_KEY`。它们会将选中的对话和新提示发送给 DeepSeek API，可能产生费用。每次调用都使用临时主目录和项目，并关闭遥测和可选的会话日志上传。程序不会从日常使用的 DSH 主目录复制凭据。
+运行下列命令前，在启动环境中设置 `DEEPSEEK_API_KEY`。它们会将密钥、选中的对话和新提示发送给该版本默认的 DeepSeek 端点。若设置了 `DEEPSEEK_BASE_URL`，则发往该地址。请确认所配置的端点可信。请求可能产生费用。每次调用都使用临时主目录和项目，并关闭遥测和可选的会话日志上传。程序不会从日常使用的 DSH 主目录复制凭据。
 
 ```sh
 pnpm run session:upgrades replay --live

@@ -1,13 +1,13 @@
 /** Offline checks for the released writer inventory and the evidence required for a successful continuation. */
-import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { dirname, join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
 import { catalog, evidence, inspectLog, loadCase, putFiles, saveCase } from './catalog.ts'
 import { recall } from './replay.ts'
 import { caseId, scenarios } from './scenarios.ts'
 import { writerSchema } from './writers.ts'
-import { environment, workspace } from './workspace.ts'
+import { environment, liveModel, workspace } from './workspace.ts'
 
 function scenario(name: string) {
   const item = scenarios.find(entry => entry.name === name)
@@ -69,21 +69,49 @@ describe('historical DSH writers', () => {
     expect(() => evidence(image, assets)).toThrow('Missing image bytes')
   })
 
+  it.each(['/home/example/tmp', '/root/tmp', '/Users/example/tmp'])('refuses a recorded home path such as %s', async (path) => {
+    const entry = scenario('files')
+    const { files } = await loadCase(catalog, entry)
+    files.set('project/note.txt', Buffer.from(path))
+    expect(() => evidence(entry, files)).toThrow('private data')
+  })
+
+  it('keeps the credential paired with the selected live endpoint', async () => {
+    const paths = await workspace()
+    try {
+      const settings = { DEEPSEEK_API_KEY: 'fixture-key', DEEPSEEK_BASE_URL: 'https://inference.example.com/v1' }
+      expect(environment(paths, liveModel(settings))).toMatchObject(settings)
+      expect(environment(paths, liveModel({ DEEPSEEK_API_KEY: 'fixture-key' }))).not.toHaveProperty('DEEPSEEK_BASE_URL')
+      expect(() => liveModel({})).toThrow('DEEPSEEK_API_KEY')
+      expect(() => liveModel({ ...settings, DEEPSEEK_BASE_URL: ' ' })).toThrow('DEEPSEEK_BASE_URL')
+    } finally {
+      await paths.dispose()
+    }
+  })
+
   it('uses independent homes and never passes the parent environment to a loopback run', async () => {
     const first = await workspace()
     try {
+      vi.stubEnv('DSH_TEST_PARENT_SENTINEL', 'outside')
+      vi.stubEnv('DEEPSEEK_BASE_URL', 'https://inference.example.com/v1')
+      vi.stubEnv('TMPDIR', first.root)
       const second = await workspace()
       try {
         const env = environment(first, { url: 'http://127.0.0.1:8000' })
-        expect(env.HOME).not.toBe(second.root)
+        expect(first.root).not.toBe(second.root)
+        if (process.platform !== 'win32') expect(dirname(second.root)).toBe(await realpath('/tmp'))
+        expect(env.HOME).toBe(first.root)
+        expect(env.TMPDIR).toBe(first.root)
         expect(env.DSH_HOME).toBe(first.home)
         expect(env.DEEPSEEK_API_KEY).toBe('local-upgrade-test')
-        expect(env).not.toHaveProperty('NODE_OPTIONS')
+        expect(env.DEEPSEEK_BASE_URL).toBe('http://127.0.0.1:8000')
+        expect(env).not.toHaveProperty('DSH_TEST_PARENT_SENTINEL')
         await expect(putFiles(first.project, new Map([['../.env', Buffer.from('private')]]))).rejects.toThrow('Unsafe path')
       } finally {
         await second.dispose()
       }
     } finally {
+      vi.unstubAllEnvs()
       await first.dispose()
     }
   })

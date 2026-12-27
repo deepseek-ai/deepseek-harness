@@ -7,6 +7,7 @@ import { zstdDecompressSync } from 'node:zlib'
 import { catalog, loadCase } from './catalog.ts'
 import { record } from './record.ts'
 import { caseId, scenarios, type Scenario } from './scenarios.ts'
+import { liveModel } from './workspace.ts'
 
 const usage = `Usage: pnpm run session:upgrades <command> [options]
 
@@ -19,7 +20,7 @@ const usage = `Usage: pnpm run session:upgrades <command> [options]
   --case <id>         Select a single case by its directory name.
   --version <version> Select all cases written by one exact release.
   --catalog <path>    Read or write a separate catalog.
-  --live              Record or replay the real-provider cases with DEEPSEEK_API_KEY.
+  --live              Use DEEPSEEK_API_KEY and the optional DEEPSEEK_BASE_URL.
   --json              Emit one machine-readable report after all selected cases.
 `
 
@@ -64,8 +65,7 @@ async function main() {
     throw new Error(`${command} requires --case and does not accept --json`)
   }
   const live = values.live || command === 'chat'
-  const apiKey = live ? process.env.DEEPSEEK_API_KEY : undefined
-  if (live && !apiKey) throw new Error('Set DEEPSEEK_API_KEY for live DeepSeek requests.')
+  const provider = live ? liveModel(process.env) : undefined
   const selected = scenarios.filter(scenario =>
     (values.case === undefined || values.case === caseId(scenario)) &&
     (values.version === undefined || values.version === scenario.version) &&
@@ -82,7 +82,7 @@ async function main() {
   }
   if (command === 'chat') {
     const { chat } = await import('./replay.ts')
-    await chat(await loadCase(directory, selected[0]!), apiKey!)
+    await chat(await loadCase(directory, selected[0]!), provider!)
     return
   }
   const reader = command === 'replay' ? await import('./replay.ts') : undefined
@@ -103,18 +103,18 @@ async function main() {
     let stage = writers ? 'record' : 'verify'
     let info: ReturnType<typeof observed> | undefined
     try {
-      if (writers) await record(scenario, directory, writers, apiKey)
+      if (writers) await record(scenario, directory, writers, provider)
       stage = 'verify'
       const fixture = await loadCase(directory, scenario)
       info = observed(fixture)
       if (reader) {
         stage = 'replay'
-        await reader.replay(fixture, apiKey)
+        await reader.replay(fixture, provider)
       }
       if (!values.json) console.log(`PASS ${name}  V${info.format}  ${info.tools.join(' ')}`.trimEnd())
       return { name, writer: scenario.version, passed: true, ...info }
     } catch (error) {
-      const reason = detail(error, apiKey)
+      const reason = detail(error, provider?.apiKey)
       const retry = ['pnpm run session:upgrades', command, '--case', name]
       if (live) retry.push('--live')
       if (values.catalog) retry.push('--catalog', "'" + directory.replaceAll("'", "'\\''") + "'")
