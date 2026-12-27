@@ -1,8 +1,8 @@
-/** A loopback Harness API answering the two chat-history export routes, and the account service that authorizes its requests. */
+/** A loopback Harness API answering the two chat-history export routes, beside an account stand-in that authorizes its requests. */
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
-import type { AccountBizApiDomain, AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
+import { businessApiAccount } from '../../../deepseek-account/tests/business-api-stand-in.ts'
+import type { BusinessApiAccount } from '../../../deepseek-account/tests/business-api-stand-in.ts'
 
 /** One scripted answer; `code` other than zero answers without business data. */
 export interface HarnessAnswer {
@@ -22,60 +22,6 @@ export interface HarnessRequest {
   locale: string | undefined
 }
 
-/** The stand-in account sign-in: one token at a time, withdrawn when it is removed or replaced. */
-export interface HarnessAccount {
-  /** The account service stand-in; it authorizes requests to `origin`. */
-  readonly service: Pick<DeepSeekAccount, 'authorize'>
-  /** Every authorization the stand-in was asked for, in order. */
-  readonly asked: Array<{ domain: AccountBizApiDomain; path: string; client: AccountClientMetadata }>
-  /** Tokens whose rejection the stand-in was told of, in order. */
-  readonly rejected: string[]
-  /** Store a sign-in, replacing the current one. */
-  signIn(token?: string): void
-  /** Remove the sign-in. */
-  signOut(): void
-}
-
-/**
- * An account service authorizing Harness API requests as the real one does: the token header, the language of the
- * requesting UI, a signal that aborts when the sign-in is removed or replaced, and a rejection that removes the
- * sign-in while it still is the rejected one.
- * @param origin - origin of the Harness API.
- * @returns the stand-in and the controls of its sign-in.
- */
-export function harnessAccount(origin: string): HarnessAccount {
-  let token: string | undefined
-  let lifetime = new AbortController()
-  const asked: HarnessAccount['asked'] = []
-  const rejected: string[] = []
-  const replace = (next: string | undefined): void => {
-    lifetime.abort()
-    lifetime = new AbortController()
-    token = next
-  }
-  return {
-    asked, rejected,
-    signIn: (next = 'test-account-token') => { replace(next) },
-    signOut: () => { replace(undefined) },
-    service: {
-      authorize: async (domain, path, client) => {
-        asked.push({ domain, path, client })
-        const current = token
-        if (current === undefined) return undefined
-        return {
-          endpoint: `${origin}${path}`,
-          headers: { 'x-dsh-auth-token': current, 'x-client-locale': client.locale },
-          revoked: lifetime.signal,
-          reject: async () => {
-            rejected.push(current)
-            if (token === current) replace(undefined)
-          },
-        }
-      },
-    },
-  }
-}
-
 /** The answers of the two export routes: one answer, or a list consumed one per request whose last entry repeats. */
 export interface HarnessAnswers {
   export: HarnessAnswer | HarnessAnswer[]
@@ -91,7 +37,7 @@ export async function harnessApi(): Promise<{
   origin: string
   requests: HarnessRequest[]
   answers: HarnessAnswers
-  account: HarnessAccount
+  account: BusinessApiAccount
   close: () => Promise<void>
 }> {
   const requests: HarnessRequest[] = []
@@ -129,7 +75,7 @@ export async function harnessApi(): Promise<{
   if (address === null || typeof address === 'string') throw new Error('missing listener')
   const origin = `http://127.0.0.1:${address.port}`
   return {
-    origin, requests, answers, account: harnessAccount(origin),
+    origin, requests, answers, account: businessApiAccount(origin),
     close: () => new Promise<void>((resolve) => {
       server.close(() => { resolve() })
       server.closeAllConnections()

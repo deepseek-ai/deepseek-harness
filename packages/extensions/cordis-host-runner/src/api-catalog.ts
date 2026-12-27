@@ -1264,6 +1264,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{PlatformAuthError} `protocol` for a path that leaves the domain\'s origin or a grant another Platform issued, `storage` for an unreadable grant.'],
       },
       {
+        signature: 'parseApiResponse(response: Response, signal?: AbortSignal): Promise<AccountApiResponse>',
+        description: 'Parse the response of an API that answers with the envelope `{ code, data: { biz_code, biz_data } }`, to one request sent with an authorization of authorize. Host-only. It serves the APIs that use this envelope: `authorize()` does not depend on it, and the caller of an API with another response format reads the response itself. The body is read up to 64 KiB and then released. A failure prints a diagnostic that names the request path and the failure and no response content. After a `rejected` result the caller invalidates the sign-in with the authorization\'s `reject()`.',
+        parameters: [{ name: 'response', description: 'the response; its body is consumed or cancelled.' }, { name: 'signal', description: 'the signal the request was sent with; while it is cancelled, as opposed to timed out, a failure prints no diagnostic.' }],
+        returns: '`rejected` for HTTP 401 or code 40003, otherwise the business code and data.',
+        throws: ['{PlatformAuthError} `network` for another unsuccessful status, `protocol` for a body that cannot be read or exceeds the limit and for an answer that is no envelope.'],
+      },
+      {
         signature: '@Remote async startSignIn(client: AccountClientMetadata, callbackOrigin: string, loginSource: \'web\' | \'desktop\'): Promise<AccountView>',
         description: 'Join an active attempt or start browser authorization.',
         parameters: [{ name: 'client', description: 'identity of the requesting UI; a new attempt captures it, and joining retains the original attempt\'s identity.' }, { name: 'callbackOrigin', description: 'browser-accessible loopback HTTP origin, including any SSH local port.' }, { name: 'loginSource', description: 'initiating UI, used to return from a failed exchange.' }],
@@ -7858,6 +7865,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
 
 /** Shapes of every exported type the Service and Event signatures reference (transitively), sorted by name. */
 export const TYPE_API: readonly TypeApiEntry[] = [
+  {
+    name: 'AccountApiResponse',
+    declaration: 'export type AccountApiResponse = {\n    readonly rejected: true;\n} | {\n    readonly rejected: false;\n    readonly bizCode: number;\n    readonly bizData: unknown;\n};',
+  },
   {
     name: 'AccountBizApiAuthorization',
     declaration: 'export interface AccountBizApiAuthorization {\n    readonly endpoint: string;\n    readonly headers: Readonly<Record<string, string>>;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',

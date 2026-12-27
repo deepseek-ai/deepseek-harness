@@ -1,8 +1,8 @@
 /** The notification service's Remote binding, request deadline, and unloading, over a stand-in account service. */
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
+import { businessApiAccount } from '../../deepseek-account/tests/business-api-stand-in.ts'
 import DeepSeekAccountNotifications, { type AccountNotificationId } from '../src/index.ts'
 
 const cleanups: Array<() => Promise<unknown>> = []
@@ -14,19 +14,16 @@ afterEach(async () => {
 const client = { version: '1.2.3', locale: 'en-US', timezoneOffsetSeconds: 0 }
 const ID = 'notice' as AccountNotificationId
 
-/** Mount the service beside an account service that authorizes every Harness request with one sign-in, or with none. */
+/** Mount the service beside an account stand-in that holds one sign-in, or none. */
 async function fixture(options: { requestTimeoutMs?: number; signedIn?: boolean } = {}) {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  const rejected = vi.fn(async () => {})
-  const authorize = vi.fn<DeepSeekAccount['authorize']>(async (_domain, path) => options.signedIn === false ? undefined : {
-    endpoint: `https://harness.example.test${path}`, headers: { 'x-dsh-auth-token': 'test-account-token' },
-    revoked: new AbortController().signal, reject: rejected,
-  })
-  ctx.provide('deepseekAccount', { authorize } as never)
+  const account = businessApiAccount('https://harness.example.test')
+  if (options.signedIn !== false) account.signIn()
+  ctx.provide('deepseekAccount', account.service as never)
   const service = ctx.plugin(DeepSeekAccountNotifications, { requestTimeoutMs: options.requestTimeoutMs ?? 5_000 })
   await service
-  return { ctx, service, api: ctx.deepseekAccountNotifications, authorize, rejected }
+  return { ctx, service, api: ctx.deepseekAccountNotifications, account }
 }
 
 /** Leave every request unanswered until its signal aborts, as a server that never responds does. */
@@ -50,31 +47,32 @@ it('binds its three client-safe operations to the accountNotifications namespace
 })
 
 it('sends each request to its Harness API path with the released headers and follows no redirect', async () => {
-  const { api, authorize } = await fixture()
+  const { api, account } = await fixture()
   const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const list = typeof input === 'string' && input.endsWith('/list')
     return Response.json({ code: 0, data: { biz_code: 0, biz_data: list ? { next_poll_after: 60, notifications: [] } : { acked: true } } })
   })
   expect(await api.getNotifications(client)).toEqual({ nextPollAfterSeconds: 60, notifications: [] })
   expect(await api.reportNotificationEvent(ID, 'displayed', client)).toBe(true)
+  const released = { 'x-dsh-auth-token': 'test-account-token', 'x-client-locale': 'en-US' }
   expect(fetcher.mock.calls.map(([input, init]) => [input, init?.method, init?.redirect, init?.headers, init?.body])).toEqual([
-    ['https://harness.example.test/api/v0/users/notifications/list', 'GET', 'error', { 'x-dsh-auth-token': 'test-account-token' }, undefined],
+    ['https://harness.example.test/api/v0/users/notifications/list', 'GET', 'error', released, undefined],
     ['https://harness.example.test/api/v0/users/notifications/events', 'POST', 'error',
-      { 'x-dsh-auth-token': 'test-account-token', 'content-type': 'application/json' }, JSON.stringify({ notification_id: ID, type: 'displayed' })],
+      { ...released, 'content-type': 'application/json' }, JSON.stringify({ notification_id: ID, type: 'displayed' })],
   ])
-  expect(authorize.mock.calls).toEqual([
-    ['harness', '/api/v0/users/notifications/list', client],
-    ['harness', '/api/v0/users/notifications/events', client],
+  expect(account.asked).toEqual([
+    { domain: 'harness', path: '/api/v0/users/notifications/list', client },
+    { domain: 'harness', path: '/api/v0/users/notifications/events', client },
   ])
 })
 
 it('fails a request that passes its deadline, and keeps the sign-in', async () => {
-  const { api, rejected } = await fixture({ requestTimeoutMs: 20 })
+  const { api, account } = await fixture({ requestTimeoutMs: 20 })
   unanswered()
   const failure = await api.getNotifications(client).catch((error: unknown) => error)
   expect(failure).toMatchObject({ name: 'AccountNotificationError', code: 'ACCOUNT_NOTIFICATION_REQUEST_FAILED' })
   expect(failure).toHaveProperty('cause.name', 'TimeoutError')
-  expect(rejected).not.toHaveBeenCalled()
+  expect(account.rejected).toEqual([])
 })
 
 it('ends the requests in flight when it unloads, with the signed-out outcome of each operation', async () => {

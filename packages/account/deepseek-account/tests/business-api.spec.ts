@@ -69,6 +69,15 @@ it('authorizes a Harness request: the endpoint, the deployment headers, the requ
   })
 })
 
+it('parses an enveloped response and reports a refused sign-in, without a stored sign-in', async () => {
+  const f = await mount()
+  vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  const answer = Response.json({ code: 0, msg: '', data: { biz_code: 2, biz_msg: '', biz_data: { id: 1 } } })
+  expect(await f.account.parseApiResponse(answer)).toEqual({ rejected: false, bizCode: 2, bizData: { id: 1 } })
+  expect(await f.account.parseApiResponse(new Response('{}', { status: 401 }))).toEqual({ rejected: true })
+  await expect(f.account.parseApiResponse(Response.json({ id: 1 }))).rejects.toThrow('account: protocol')
+})
+
 it('releases nothing while signed out', async () => {
   const f = await mount()
   expect(await f.account.authorize('harness', PATH, client)).toBeUndefined()

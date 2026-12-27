@@ -3,7 +3,6 @@
  * requests of one import all belong to the sign-in that authorized the first.
  */
 import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
-import { parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
 import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
 import { z } from 'zod'
 import { ExportSourceError } from './archive.ts'
@@ -126,11 +125,13 @@ function exportTask({ bizCode, bizData }: Answer, loopbackHttp: boolean): ChatHi
 /**
  * The export requests sent to the Harness API with the account sign-in. A request that fails, or whose answer is
  * outside the API's documented answers, rejects; a sign-in the server refuses is invalidated and answers null.
- * @param account - the account service, which authorizes each request.
+ * @param account - the account service, which authorizes each request and parses its response.
  * @param requestTimeoutMs - deadline of each request, in milliseconds.
  * @returns the source an account import opens.
  */
-export function harnessExportSource(account: Pick<DeepSeekAccount, 'authorize'>, requestTimeoutMs: number): AccountExportSource {
+export function harnessExportSource(
+  account: Pick<DeepSeekAccount, 'authorize' | 'parseApiResponse'>, requestTimeoutMs: number,
+): AccountExportSource {
   return {
     open: (client) => {
       /** The withdrawal signal of the sign-in that authorized the first request of this access. */
@@ -149,7 +150,7 @@ export function harnessExportSource(account: Pick<DeepSeekAccount, 'authorize'>,
           const response = await fetch(authorization.endpoint, {
             method: 'GET', redirect: 'error', headers: authorization.headers, signal: deadline,
           })
-          const answer = await parseAccountApiResponse(response, deadline)
+          const answer = await account.parseApiResponse(response, deadline)
           // An answer that arrives after the sign-in changed belongs to the previous account.
           if (withdrawn()) return null
           if (answer.rejected) {

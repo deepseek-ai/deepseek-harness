@@ -18,7 +18,7 @@ Host 插件取得账号凭据有三种方式。模型 API 的消费方向 `ctx.d
 
 账号服务保留登录、登出、存储的授权、资料、余额、内嵌页面的 Platform 会话、设备身份和运行任务报告。它自己发往 Platform origin 的请求没有授权这一步：登录时还没有 token，登出时 token 已被移除，资料和余额在同一个服务里读取授权。内嵌的 Platform 页面仍是唯一拿到原始 token 的消费方，因为页面自己发请求。
 
-通知和聊天记录导出放在各自的包里，由这些包自己发请求。每个包调用 `authorize('harness', path, client)`，用释放的 endpoint 和请求头在 `revoked` 信号下发请求，再用 `parseAccountApiResponse` 解析响应；这个函数由账号包从 `api-response` 入口导出。它读取外壳 `{ code, data: { biz_code, biz_data } }`，Platform 账号 API 和这两个 Harness 功能都用这种外壳应答；它把正文限制在 64 KiB 以内，返回登录被拒绝（HTTP 401 或代码 40003），或者业务码和业务数据。它是给使用这种外壳的 API 准备的便利函数：`authorize()` 不依赖它，应答是其他格式的 API 由调用方自己读取响应。调用方在被拒绝后调用 `reject()`，并自己解释业务码。聊天记录导出的请求在 `@deepseek-ai/dsh-deepseek-chat-import` 里。通知的请求在 `@deepseek-ai/dsh-deepseek-account-notifications` 里，这是一个 Host 包，向浏览器提供 Remote 命名空间 `accountNotifications`。
+通知和聊天记录导出放在各自的包里，由这些包自己发请求。每个包调用 `authorize('harness', path, client)`，用释放的 endpoint 和请求头在 `revoked` 信号下发请求，再用仅供 Host 使用的 `ctx.deepseekAccount.parseApiResponse()` 解析响应。这个方法读取外壳 `{ code, data: { biz_code, biz_data } }`，Platform 账号 API 和这两个 Harness 功能都用这种外壳应答；它把正文限制在 64 KiB 以内，返回登录被拒绝（HTTP 401 或代码 40003），或者业务码和业务数据。它是给使用这种外壳的 API 准备的便利方法：`authorize()` 不依赖它，应答是其他格式的 API 由调用方自己读取响应。调用方在被拒绝后调用 `reject()`，并自己解释业务码。聊天记录导出的请求在 `@deepseek-ai/dsh-deepseek-chat-import` 里。通知的请求在 `@deepseek-ai/dsh-deepseek-account-notifications` 里，这是一个 Host 包，向浏览器提供 Remote 命名空间 `accountNotifications`。
 
 ## 考虑过的替代方案
 
@@ -28,7 +28,9 @@ Host 插件取得账号凭据有三种方式。模型 API 的消费方向 `ctx.d
 
 **让 Harness 请求也经过鉴权服务。**增加目的地写法 `{ deployment: 'harness', path }` 和请求字段 `client`，两个包就能像模型 API 的消费方一样调用 `ctx.deepseekAuth.authorize()`。但鉴权服务只是把每个请求转给账号来源、再把应答转回来，什么也不选择，因为 Harness API 不接受 API 密钥，也没有计费顺序。它的请求类型和来源类型里还要带上只有账号来源才读取的部署名和界面身份。origin、请求头和授权都在账号服务手里，所以调用方直接向它索取。
 
-**由账号服务的方法或导出的函数发请求并返回业务数据。**一次调用就能覆盖请求、外壳、拒绝和 `revoked` 信号。但它会接管属于其他包的请求的方法、正文、截止时间和取消，还会把一种响应格式固定给所有域。`authorize()` 只释放授权；外壳解析函数是另一个导出，API 用这种外壳应答的调用方才使用它。
+**由账号服务的方法或导出的函数发请求并返回业务数据。**一次调用就能覆盖请求、外壳、拒绝和 `revoked` 信号。但它会接管属于其他包的请求的方法、正文、截止时间和取消，还会把一种响应格式固定给所有域。`authorize()` 只释放授权；外壳解析是另一个方法，API 用这种外壳应答的调用方才使用它。
+
+**用一个包入口导出外壳解析函数。**这两个包就要在运行时导入账号包里的函数，依赖策略只把这种导入作为登记在案的例外放行，而两者手里本来就有为请求授权的账号服务。多个插件都要调用的能力做成注入服务的方法，这两个包只导入类型。
 
 **把外壳解析函数放在鉴权包，或者单独一个包。**鉴权服务只释放请求头，不认识任何响应格式。单独一个包只装得下一个函数，而这两个 origin 的协议已经由账号包为登录、资料和余额所掌握。
 
@@ -48,7 +50,7 @@ Host 插件取得账号凭据有三种方式。模型 API 的消费方向 `ctx.d
 
 ## 后果
 
-聊天记录导入和通知服务向账号服务索取授权，自己发请求、解析响应；两者各有一个函数负责发送、检查 `revoked` 和调用 `reject()`。两者都不依赖鉴权服务。账号服务里不再有这两个功能的路径、业务码和数据校验，鉴权服务里也没有 Harness 的 origin、部署名和界面身份。
+聊天记录导入和通知服务向账号服务索取授权，自己发请求、解析响应；两者各有一个函数负责发送、检查 `revoked` 和调用 `reject()`。两者都不依赖鉴权服务，从账号包也只导入类型。账号服务里不再有这两个功能的路径、业务码和数据校验，鉴权服务里也没有 Harness 的 origin、部署名和界面身份。
 
 Host 插件不再有 `DeepSeekAccount.resolveRequestCredential()`、`openChatHistoryExport()` 和三个通知方法，浏览器读取通知时调用 `accountNotifications` 而不是 `account`；[升级指南](../../../../docs/upgrade-guide/v0.4.0-rc.2/deepseek-credential-sources/guide.zh.md)列出了替代写法。哪些代码能拿到凭据没有变化：每个 Host 插件都能调用这两个 `authorize()`，它们都不是 Remote 方法，浏览器和模型不能调用。
 

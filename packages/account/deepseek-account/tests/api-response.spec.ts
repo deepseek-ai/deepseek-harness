@@ -1,6 +1,6 @@
 /** Parsing the responses of account-authenticated APIs: rejection, the envelope, the size limit, and diagnostics. */
 import { afterEach, expect, it, vi } from 'vitest'
-import { parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
+import { parseAccountApiResponse } from '../src/api-response.ts'
 
 afterEach(() => { vi.restoreAllMocks() })
 

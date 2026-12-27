@@ -68,7 +68,7 @@ Harness API 的 origin 和请求头属于账号服务，它的 `authorize()` 服
 ### 设计理念
 
 - **账号服务授权，本服务发送。**服务向 `ctx.deepseekAccount.authorize()` 索取 `harness` 域的授权。它不读取凭据，也不拼请求头：地址和请求头都来自授权。
-- **它自己发请求。**账号包只提供响应外壳的解析函数 [`parseAccountApiResponse`](../deepseek-account/README.zh.md)，别的都不提供。路径、业务码和通知的字段在本包里定义。
+- **它自己发请求。**除了授权，账号服务只提供响应外壳的解析方法 [`parseApiResponse()`](../deepseek-account/README.zh.md)。路径、业务码和通知的字段在本包里定义。
 - **登录变化会结束请求。**每个请求都在授权的 `revoked` 信号下运行；存储的授权被移除或替换时，账号服务会中止这个信号。
 
 ### 源码地图

@@ -10,7 +10,7 @@
 
 `ctx.deepseekAuth` 挂载后，账号服务把账号登录注册为它的 `account` 来源；模型 API 的消费方向该服务索取凭据，不向账号服务索取。对模型 API 的 endpoint，未登录、凭据删除进行中，以及目标地址不在配置的 `inferenceOrigin` 之内时，来源回答 `undefined`；否则返回一个 `DeepSeekAuthCredential`：可直接发送的 `headers` 以 `x-dsh-auth-token` 携带 token，并包含 Host 的客户端元数据；`reject()` 仅在已存授权仍与该 token 一致时删除它，并隔离存储失败，使调用方报告的是目标地址的拒绝。使用 `credentialHeaders ?? headers` 计算按凭据区分的缓存键，不计入客户端元数据。其 `revoked` 信号在账号退出该 token 所属的登录时中止，无论退登由用户发起还是由拒绝触发，且在 `deepseek-account/signed-out` 的监听器返回之后；账号模型路由和 DeepSeek Web 提供方让携带该 token 的每个模型、Files、Search 与 Fetch 请求受它约束，因此即使发出请求的插件已卸载，退登仍会结束这些请求。`ctx.deepseekAuth` 代 `deepseek-account` 模型路由和 DeepSeek Web 提供方向来源索取这份凭据，目标地址位于该路由基础地址的 origin 之下；没有该路由时，位于 `DEEPSEEK_BASE_URL` 的 origin 之下。`reject()` 在被调用时挂载的账号服务上执行，因此请求与目的地应答之间发生的重载仍会移除授权；没有挂载的服务时，授权留给下一个挂载的服务处理。已被替换的账号服务释放的凭据，其信号保持未中止，因为替换后的服务只撤回自己释放的凭据。
 
-Harness API 只由账号登录鉴权，发往它的请求不经过 `ctx.deepseekAuth`。仅供 Host 使用的 `ctx.deepseekAccount.authorize(domain, path, client)` 为它授权：`domain` 是 `AccountBizApiDomain`，它唯一的成员 `harness` 的地址是配置的 `harnessOrigin`，调用方直接传这个字符串字面量。服务要求授权由所配置的 Platform 签发，并返回 `AccountBizApiAuthorization`，其中有地址、部署请求头、由 `client` 得出的客户端请求头、token、`reject()` 和 `revoked` 信号；未登录时返回 `undefined`，路径离开该域的地址时失败。这个 `revoked` 信号在存储的授权被移除或替换时中止，所以另一个账号登录之后才到达的应答会被丢弃。调用方自己发请求。它的 API 用外壳 `{ code, data: { biz_code, biz_data } }` 应答时，用账号包 `api-response` 入口里的 `parseAccountApiResponse` 解析响应；该函数把 HTTP 401 和代码 40003 报告为登录被拒绝，否则以 `AccountApiResponse` 返回业务码和业务数据。应答是其他格式的 API，由调用方自己读取响应。模型 API 之外的目标，来源一律拒绝。
+Harness API 只由账号登录鉴权，发往它的请求不经过 `ctx.deepseekAuth`。仅供 Host 使用的 `ctx.deepseekAccount.authorize(domain, path, client)` 为它授权：`domain` 是 `AccountBizApiDomain`，它唯一的成员 `harness` 的地址是配置的 `harnessOrigin`，调用方直接传这个字符串字面量。服务要求授权由所配置的 Platform 签发，并返回 `AccountBizApiAuthorization`，其中有地址、部署请求头、由 `client` 得出的客户端请求头、token、`reject()` 和 `revoked` 信号；未登录时返回 `undefined`，路径离开该域的地址时失败。这个 `revoked` 信号在存储的授权被移除或替换时中止，所以另一个账号登录之后才到达的应答会被丢弃。调用方自己发请求。它的 API 用外壳 `{ code, data: { biz_code, biz_data } }` 应答时，用仅供 Host 使用的 `ctx.deepseekAccount.parseApiResponse()` 解析响应；该方法把 HTTP 401 和代码 40003 报告为登录被拒绝，否则以 `AccountApiResponse` 返回业务码和业务数据。应答是其他格式的 API，由调用方自己读取响应。模型 API 之外的目标，来源一律拒绝。
 
 按账号计费的模型路由在 `ctx.effect()` 内用 `registerRunningTaskReport(report)` 注册运行中任务报告；只要有报告回答 true，`hasRunningAccountTasks()` 就回答 true，使退登确认能够提醒退登将打断的工作。`deepseek-account/signed-out` 之后取消这些工作由路由插件负责；比插件存活更久的请求通过其凭据的 `revoked` 信号结束，插件为该请求提供的失败回调随后取消这些工作。
 
@@ -85,6 +85,22 @@ async getPlatformSession(): Promise<PlatformSession | null>
  *   issued, `storage` for an unreadable grant.
  */
 async authorize( domain: AccountBizApiDomain, path: string, client: AccountClientMetadata, ): Promise<AccountBizApiAuthorization | undefined>
+
+/**
+ * Parse the response of an API that answers with the envelope `{ code, data: { biz_code, biz_data } }`, to one
+ * request sent with an authorization of {@link authorize}. Host-only. It serves the APIs that use this envelope:
+ * `authorize()` does not depend on it, and the caller of an API with another response format reads the response
+ * itself. The body is read up to 64 KiB and then released. A failure prints a diagnostic that names the request
+ * path and the failure and no response content. After a `rejected` result the caller invalidates the sign-in with
+ * the authorization's `reject()`.
+ * @param response - the response; its body is consumed or cancelled.
+ * @param signal - the signal the request was sent with; while it is cancelled, as opposed to timed out, a failure
+ *   prints no diagnostic.
+ * @returns `rejected` for HTTP 401 or code 40003, otherwise the business code and data.
+ * @throws {PlatformAuthError} `network` for another unsuccessful status, `protocol` for a body that cannot be read
+ *   or exceeds the limit and for an answer that is no envelope.
+ */
+parseApiResponse(response: Response, signal?: AbortSignal): Promise<AccountApiResponse>
 
 /**
  * Join an active attempt or start browser authorization.

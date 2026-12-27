@@ -26,10 +26,6 @@
       "types": "./lib/types/client-metadata.d.ts",
       "default": "./lib/types/client-metadata.js"
     },
-    "./api-response": {
-      "types": "./lib/types/api-response.d.ts",
-      "default": "./lib/types/api-response.js"
-    },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json",

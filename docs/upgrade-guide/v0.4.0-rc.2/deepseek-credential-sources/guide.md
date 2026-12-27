@@ -21,7 +21,7 @@ The types `AccountRequestCredential`, `ChatHistoryExportAccess`, `ChatHistoryExp
 
 In the browser, the three notification methods move from the Remote namespace `account` to `accountNotifications`. Their names, arguments, and results are unchanged.
 
-`ctx.deepseekAuth` gains `registerSource()`, through which the account service supplies the sign-in, and the event `deepseek-auth/sources-changed`. `ctx.deepseekAccount` gains Host-only `authorize(domain, path, client)`, which authorizes a Harness API request that the calling plugin sends itself. `@deepseek-ai/dsh-deepseek-chat-import` gains the setting `exportRequestTimeoutMs`.
+`ctx.deepseekAuth` gains `registerSource()`, through which the account service supplies the sign-in, and the event `deepseek-auth/sources-changed`. `ctx.deepseekAccount` gains Host-only `authorize(domain, path, client)`, which authorizes a Harness API request that the calling plugin sends itself, and `parseApiResponse(response, signal?)`, which parses a response in the envelope `{ code, data: { biz_code, biz_data } }`. `@deepseek-ai/dsh-deepseek-chat-import` gains the setting `exportRequestTimeoutMs`.
 
 A plugin is affected when it calls a removed method, imports a moved type, or stands in for the account service in tests by providing `deepseekAccount` with `resolveRequestCredential`. A composition is affected when it mounts `@deepseek-ai/dsh-client-ui-account-notifications` without the `web-app` bundle. Signed-in users and stored grants are not affected.
 

@@ -6,7 +6,6 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
-import { parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
 import type { AccountApiResponse, AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -122,7 +121,7 @@ export class DeepSeekAccountNotifications extends TypertRemoteService {
     let answer: AccountApiResponse
     try {
       const response = await fetch(authorization.endpoint, { ...init, redirect: 'error', signal })
-      answer = await parseAccountApiResponse(response, signal)
+      answer = await this.ctx.deepseekAccount.parseApiResponse(response, signal)
     } catch (error) {
       // A request the sign-in change ended is not a failure: its answer would belong to the previous account.
       if (withdrawn()) return undefined

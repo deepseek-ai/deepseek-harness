@@ -68,7 +68,7 @@ Each operation takes the identity of the requesting UI, `AccountClientMetadata`,
 ### Design philosophy
 
 - **The account service authorizes, this service sends.** The service asks `ctx.deepseekAccount.authorize()` for the `harness` domain. It reads no credential and builds no header: the endpoint and the headers come from the authorization.
-- **It sends its own requests.** The account package supplies the parser of the response envelope, [`parseAccountApiResponse`](../deepseek-account/README.md), and nothing else. Paths, business codes, and the notification fields are defined here.
+- **It sends its own requests.** Beside the authorization, the account service supplies only the parser of the response envelope, [`parseApiResponse()`](../deepseek-account/README.md). Paths, business codes, and the notification fields are defined here.
 - **A sign-in change ends a request.** Each request runs under the authorization's `revoked` signal, which the account service aborts when the stored grant is removed or replaced.
 
 ### Source map

@@ -29,7 +29,7 @@ import * as DeepseekChatImport from '../src/index.ts'
 import { ACCOUNT_PATH, UPLOAD_PATH } from '../src/protocol.ts'
 import { CLIENT, fileHost } from './helpers/account-source.ts'
 import { finishedWire, harnessApi, unfinishedWire } from './helpers/harness-api.ts'
-import type { HarnessAccount } from './helpers/harness-api.ts'
+import type { BusinessApiAccount } from '../../deepseek-account/tests/business-api-stand-in.ts'
 import type { ExportSessionFile } from '../src/format.ts'
 import type { DeepseekChatImportLine } from '../src/types.ts'
 import type { PeerId, Principal, RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
@@ -73,7 +73,7 @@ function chat(id: string, leafAt: number): ExportSessionFile {
  */
 async function boot(
   saveImage: (input: SaveImageAttachment) => Promise<ImageAttachmentRef> = () => Promise.reject(new Error('unused')),
-  account?: HarnessAccount,
+  account?: BusinessApiAccount,
 ) {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-deepseek-import-loader-')))
   const workspacePath = join(root, 'project')

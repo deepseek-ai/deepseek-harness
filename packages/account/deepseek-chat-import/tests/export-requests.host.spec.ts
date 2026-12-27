@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { ExportSourceError } from '../src/archive.ts'
 import { harnessExportSource } from '../src/export-requests.ts'
 import { CLIENT } from './helpers/account-source.ts'
-import { finishedWire, harnessAccount, harnessApi, unfinishedWire } from './helpers/harness-api.ts'
+import { businessApiAccount } from '../../deepseek-account/tests/business-api-stand-in.ts'
+import { finishedWire, harnessApi, unfinishedWire } from './helpers/harness-api.ts'
 
 const cleanups: Array<() => Promise<unknown>> = []
 afterEach(async () => {
@@ -202,7 +203,7 @@ it('ends the request when its caller cancels, without a diagnostic', async () =>
 })
 
 it('does not fetch a loopback HTTP link beside an HTTPS Harness API', async () => {
-  const account = harnessAccount('https://harness.example.test')
+  const account = businessApiAccount('https://harness.example.test')
   account.signIn()
   const source = harnessExportSource(account.service, 5_000)
   const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({

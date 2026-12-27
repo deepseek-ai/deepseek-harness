@@ -21,7 +21,7 @@ description: "DeepSeekAccount 不再有 resolveRequestCredential、openChatHisto
 
 在浏览器里，三个通知方法从 Remote 命名空间 `account` 移到 `accountNotifications`。方法名、参数和返回值不变。
 
-`ctx.deepseekAuth` 新增 `registerSource()`（账号服务通过它提供账号登录）和事件 `deepseek-auth/sources-changed`。`ctx.deepseekAccount` 新增仅供 Host 使用的 `authorize(domain, path, client)`，为调用方插件自己发送的 Harness API 请求授权。`@deepseek-ai/dsh-deepseek-chat-import` 新增设置 `exportRequestTimeoutMs`。
+`ctx.deepseekAuth` 新增 `registerSource()`（账号服务通过它提供账号登录）和事件 `deepseek-auth/sources-changed`。`ctx.deepseekAccount` 新增仅供 Host 使用的 `authorize(domain, path, client)`，为调用方插件自己发送的 Harness API 请求授权；还新增 `parseApiResponse(response, signal?)`，解析外壳为 `{ code, data: { biz_code, biz_data } }` 的响应。`@deepseek-ai/dsh-deepseek-chat-import` 新增设置 `exportRequestTimeoutMs`。
 
 插件在调用被移除的方法、导入被移走的类型，或者在测试里用带 `resolveRequestCredential` 的 `deepseekAccount` 充当账号服务时受影响。组合在不通过 `web-app` Bundle 而单独挂载 `@deepseek-ai/dsh-client-ui-account-notifications` 时受影响。已登录的用户和已存储的授权不受影响。
 

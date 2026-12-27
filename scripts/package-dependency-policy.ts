@@ -133,8 +133,6 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-error': ['HarnessError'],
   // The Remote plugin uses the injected credential service; its key helper follows that peer.
   '@deepseek-ai/dsh-credentials': ['credentialKey'],
-  // A Harness API consumer parses responses with the installed account package, which authorized the request.
-  '@deepseek-ai/dsh-deepseek-account/api-response': ['parseAccountApiResponse'],
   // The two login issuers share the directory's display fields and requested browser hints.
   '@deepseek-ai/dsh-device-hub/identity': ['newDeviceId', 'readBrowserDeviceDetails', 'BROWSER_DEVICE_HINTS'],
   // The controller shares the installed translator's error identity and provider migration rules.

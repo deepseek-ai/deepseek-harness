@@ -10,9 +10,10 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
+import { parseAccountApiResponse } from './api-response.ts'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountBizApiAuthorization, type AccountBizApiDomain, type AccountClientMetadata, type AccountDetails, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
+import { type AccountApiResponse, type AccountBizApiAuthorization, type AccountBizApiDomain, type AccountClientMetadata, type AccountDetails, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
@@ -450,6 +451,24 @@ export class DeepSeekAccount extends TypertRemoteService {
       revoked: lifetime.signal,
       reject: this.rejection(stored.token),
     }
+  }
+
+  /**
+   * Parse the response of an API that answers with the envelope `{ code, data: { biz_code, biz_data } }`, to one
+   * request sent with an authorization of {@link authorize}. Host-only. It serves the APIs that use this envelope:
+   * `authorize()` does not depend on it, and the caller of an API with another response format reads the response
+   * itself. The body is read up to 64 KiB and then released. A failure prints a diagnostic that names the request
+   * path and the failure and no response content. After a `rejected` result the caller invalidates the sign-in with
+   * the authorization's `reject()`.
+   * @param response - the response; its body is consumed or cancelled.
+   * @param signal - the signal the request was sent with; while it is cancelled, as opposed to timed out, a failure
+   *   prints no diagnostic.
+   * @returns `rejected` for HTTP 401 or code 40003, otherwise the business code and data.
+   * @throws {PlatformAuthError} `network` for another unsuccessful status, `protocol` for a body that cannot be read
+   *   or exceeds the limit and for an answer that is no envelope.
+   */
+  parseApiResponse(response: Response, signal?: AbortSignal): Promise<AccountApiResponse> {
+    return parseAccountApiResponse(response, signal)
   }
 
   /**
