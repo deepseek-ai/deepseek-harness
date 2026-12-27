@@ -5,6 +5,10 @@ import { AREAS, type Area } from './page-areas.ts'
 export const BASELINE_PATH = 'benchmarks/transcript-restyle-browser/restyle.baseline.json'
 /** Set to `prune` to shorten the recorded work to what a passing run still observes. */
 export const BASELINE_MODE = 'DSH_RESTYLE_BASELINE'
+/** Browser layouts that share the gate. */
+export const PLATFORMS = ['web', 'darwin', 'win32'] as const
+/** A Chromium layout, independent of the runner OS. */
+export type Platform = typeof PLATFORMS[number]
 
 /** Work that an operation should not cause, but still does. Each entry names its cause: a file and a selector or property. */
 export interface WorkToOptimize {
@@ -22,6 +26,22 @@ interface RecordedElements {
 }
 /** Recorded work by operation. */
 export type RestyleBaseline = Record<string, WorkToOptimize>
+
+/**
+ * A platform-specific entry replaces only the named areas and adds only the named rules.
+ * @param baseline - all recorded work.
+ * @param platform - layout under test.
+ * @param operation - measured action.
+ * @returns the records applicable to this action in this layout.
+ */
+export function recordedWork(baseline: RestyleBaseline, platform: Platform, operation: string): WorkToOptimize {
+  const common = baseline[operation]
+  const local = baseline[`${platform}: ${operation}`]
+  return {
+    elements: { ...common?.elements, ...local?.elements },
+    rules: { ...common?.rules, ...local?.rules },
+  }
+}
 
 /** What one operation did beyond the work it is meant to cause. */
 export interface UnneededWork {
@@ -46,7 +66,8 @@ export function parseBaseline(value: unknown, operations: readonly string[]): Re
   const invalid = (...path: string[]): Error => new Error(`${BASELINE_PATH}: invalid ${path.join(' › ')}`)
   if (!isRecord(value)) throw invalid('baseline: expected operations')
   for (const [operation, work] of Object.entries(value)) {
-    if (!operations.includes(operation)) throw invalid('operation', operation)
+    if (!operations.includes(operation) && !PLATFORMS.some(platform => operation.startsWith(`${platform}: `)
+      && operations.includes(operation.slice(platform.length + 2)))) throw invalid('operation', operation)
     if (!isRecord(work) || Object.keys(work).length === 0 || Object.keys(work).some(key => key !== 'elements' && key !== 'rules')) throw invalid(operation)
     const { elements = {}, rules = {} } = work
     if (!isRecord(elements) || ('elements' in work && Object.keys(elements).length === 0)) throw invalid(operation, 'elements')
@@ -96,19 +117,25 @@ export function compareWork(operation: string, work: UnneededWork, recorded: Wor
  * Keep the highest observed count and every rule still seen on any platform, without adding or raising entries.
  * Update the area size only if all platforms agree, so a larger desktop shell cannot tighten another platform's limit.
  * @param baseline - the recorded work.
- * @param runs - one observation map per platform; an operation missing from any run keeps its entries.
+ * @param runs - observations by platform. A missing operation keeps its entries.
  * @returns the shorter baseline, with sorted keys.
  */
-export function pruneBaseline(baseline: RestyleBaseline, ...runs: ReadonlyMap<string, UnneededWork>[]): RestyleBaseline {
+export function pruneBaseline(baseline: RestyleBaseline, runs: ReadonlyMap<Platform, ReadonlyMap<string, UnneededWork>>): RestyleBaseline {
   const sorted = <Value>(entries: [string, Value][]): Record<string, Value> => Object.fromEntries(entries.sort(([a], [b]) => a < b ? -1 : 1))
   return sorted(Object.entries(baseline).flatMap(([operation, recorded]): [string, WorkToOptimize][] => {
-    const observations = runs.flatMap(run => run.get(operation) ?? [])
-    const complete = observations.length > 0 && observations.length === runs.length
+    const platform = PLATFORMS.find(key => operation.startsWith(`${key}: `))
+    const name = platform === undefined ? operation : operation.slice(platform.length + 2)
+    const modes = platform === undefined ? [...runs.keys()] : [platform]
+    const observations = modes.flatMap(mode => runs.get(mode)?.get(name) ?? [])
+    const complete = observations.length > 0 && observations.length === modes.length
     const elements = Object.entries(recorded.elements ?? {}).flatMap(([area, entry]): [string, RecordedElements][] => {
       if (!complete) return [[area, entry]]
-      const count = Math.max(...observations.map(work => work.elements.get(area as Area)?.count ?? 0))
+      const applicable = observations.filter((_, index) => platform !== undefined
+        || baseline[`${modes[index]}: ${name}`]?.elements?.[area as Area] === undefined)
+      if (applicable.length === 0) return [[area, entry]]
+      const count = Math.max(...applicable.map(work => work.elements.get(area as Area)?.count ?? 0))
       if (count > entry.count) return [[area, entry]]
-      const sizes = observations.map(work => work.sizes.get(area as Area) ?? entry.of)
+      const sizes = applicable.map(work => work.sizes.get(area as Area) ?? entry.of)
       const of = sizes.every(size => size === sizes[0]) ? sizes[0]! : entry.of
       return count === 0 ? [] : [[area, { count, of, cause: entry.cause }]]
     })

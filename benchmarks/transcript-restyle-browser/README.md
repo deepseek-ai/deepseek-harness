@@ -21,10 +21,10 @@ The benchmark then puts six rules back that this repository removed. Each must m
 
 ## Work to optimize
 
-[restyle.baseline.json](restyle.baseline.json) records what operations still touch and should not, each with its cause: a file, and a selector or property. An entry for elements holds their `count`, and `of`: how many elements the area had then. An entry is a known defect, not permission. As with the [selector gate](../../scripts/verify-css-selectors.ts):
+[restyle.baseline.json](restyle.baseline.json) records what operations still touch and should not, each with its cause: a file, and a selector or property. An entry for elements holds their `count`, and `of`: how many elements the area had then. Unprefixed entries apply to all three modes. Entries prefixed with `darwin: `, `win32: ` or `web: ` replace only the named area counts and add only the listed rules in that mode. An entry is a known defect, not permission. As with the [selector gate](../../scripts/verify-css-selectors.ts):
 
 - **More than recorded fails.** Each element added to a recorded area since raises its limit by one, so that a new button in the composer does not fail for a cause that already reaches the whole composer. In an area of the same size, and in one without an entry, a single further element fails. The message holds the entry that would record it. There is no command that adds one: fix the cause, or add the entry by hand, with its cause, for review.
-- **Less than recorded passes**, with a note. Set `DSH_RESTYLE_BASELINE=prune` for the command above to tighten the shared baseline only after the everyday operations pass in all three modes. It retains the highest count and any rule evaluated in at least one mode. It updates `of` only when area sizes agree and the count did not grow. It never adds an entry or raises a count.
+- **Less than recorded passes**, with a note. Set `DSH_RESTYLE_BASELINE=prune` for the command above to tighten the shared baseline only after the everyday operations pass in all three modes. It retains the highest count and any rule evaluated in the applicable modes. It updates `of` only when area sizes agree and the count did not grow. It never adds an entry or raises a count.
 
 If an operation is truly meant to change more, state that in [meant-work.ts](meant-work.ts) with the reason.
 

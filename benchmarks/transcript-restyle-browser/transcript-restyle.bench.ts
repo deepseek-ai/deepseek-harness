@@ -10,15 +10,13 @@ import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { installDesktopChrome } from '../../apps/web/tests/desktop-chrome.ts'
 import { launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from '../../apps/web/tests/scaffold.ts'
 import { newEnglishPage, sessionPanelToggle } from '../../apps/web/tests/support.ts'
-import { BASELINE_MODE, compareWork, parseBaseline, pruneBaseline } from './baseline.ts'
+import { BASELINE_MODE, compareWork, parseBaseline, PLATFORMS, pruneBaseline, recordedWork, type Platform } from './baseline.ts'
 import { MEANT_WORK, MESSAGE_ACTIONS, OPERATIONS, type OperationName } from './meant-work.ts'
 import { observe, type Observation } from './observe.ts'
 import { readPasses, RESTYLE_CATEGORIES, traceEvents, untilTraced } from './restyle-trace.ts'
 import { DONE, HISTORY_TURNS, LIST_SESSION_IDS, PACE_MS, SESSION_ID, syntheticHistory, syntheticReply } from './synthetic-history.ts'
 
 const BASELINE_FILE = join(import.meta.dirname, 'restyle.baseline.json')
-const PLATFORMS = ['web', 'darwin', 'win32'] as const
-type Platform = typeof PLATFORMS[number]
 const VIEWPORT = { width: 1680, height: 1000 }
 /** Each width resolves to another content width, which stops growing at 880px. */
 const RESIZE_WIDTHS = [1640, 1620, 1600, 1620]
@@ -391,7 +389,7 @@ describe('everyday operations beside a long transcript', () => {
     // A failed or filtered platform must not retire work that only its layout performs.
     if (process.env[BASELINE_MODE] !== 'prune' || completed.size !== PLATFORMS.length) return
     const baseline = parseBaseline(JSON.parse(await readFile(BASELINE_FILE, 'utf8')), OPERATIONS)
-    const pruned = pruneBaseline(baseline, ...completed.values())
+    const pruned = pruneBaseline(baseline, completed)
     await writeFile(BASELINE_FILE, `${JSON.stringify(pruned, null, 2)}\n`)
   })
 
@@ -419,7 +417,7 @@ describe('everyday operations beside a long transcript', () => {
       for (const [name, operation] of all) {
         const work = await observeOperation(browser, page, operation)
         observed.set(name, work)
-        const compared = compareWork(name, work, baseline[name])
+        const compared = compareWork(name, work, recordedWork(baseline, platform, name))
         for (const issue of [...compared.added, ...repeatedTooOften(name, work)]) violations.push(`[${platform}] ${issue}`)
         retired.push(...compared.retired)
         console.log(JSON.stringify({
@@ -434,7 +432,8 @@ describe('everyday operations beside a long transcript', () => {
       for (const { operation, css, names, stylesheet } of REINTRODUCED) {
         const undo = await insertControl(page, css, stylesheet)
         try {
-          const { added } = compareWork(operation, await observeOperation(browser, page, all.get(operation)!), baseline[operation])
+          const work = await observeOperation(browser, page, all.get(operation)!)
+          const { added } = compareWork(operation, work, recordedWork(baseline, platform, operation))
           console.log(JSON.stringify({ benchmark: 'transcript-restyle-browser/reintroduced', platform, css, operation, added }))
           expect(added, `with ${css}`).toContainEqual(expect.stringContaining(names))
         } finally {
