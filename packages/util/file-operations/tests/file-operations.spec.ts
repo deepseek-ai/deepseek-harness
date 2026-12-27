@@ -107,6 +107,18 @@ describe('fileOperation', () => {
     expect(await readFile(file, 'utf8')).toBe('one')
   })
 
+  it.skipIf(process.platform === 'win32')('respects a restrictive umask on new text files', async (context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'private.txt')
+    const open = (target: string, flags: string, mode: number) => fs.open(target, flags, mode & ~0o077)
+    const machineFs = Object.assign({ ...fs }, { open })
+    await fileOperation(
+      { op: 'write', path: file, display: file, content: 'private', expected: undefined, basisMaxBytes: 0 },
+      { ...machine(dir), fs: machineFs },
+    )
+    expect((await fs.stat(file)).mode & 0o777).toBe(0o600)
+  })
+
   it('rejects an empty old_string before matching', async (context) => {
     const dir = await testDirectory(context)
     const file = path.join(dir, 'a.txt')

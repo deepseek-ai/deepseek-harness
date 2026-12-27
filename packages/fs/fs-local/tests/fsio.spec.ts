@@ -966,9 +966,18 @@ describe('writeFileAtomic — temp-file safety', () => {
     expect(await readFile(file, 'utf8')).toBe('ours')
   })
 
-  it.skipIf(!posixModes)('creates new files owner-only by default', async () => {
+  it.skipIf(!posixModes)('applies the umask to 0644 for new text and keeps private files at 0600 on replacement', async () => {
     const file = join(dir, 'a.txt')
-    await writeFileAtomic(file, 'hello', undefined, undefined)
+    const reference = join(dir, 'reference')
+    await writeFile(reference, '', { mode: 0o644 })
+    await writeFileAtomic(file, 'hello', undefined, undefined, {
+      inspectTemp: async ({ tempPath }) => {
+        expect((await stat(tempPath)).mode & 0o777).toBe(0o600)
+      },
+    })
+    expect((await stat(file)).mode & 0o777).toBe((await stat(reference)).mode & 0o777)
+    await chmod(file, 0o600)
+    await writeFileAtomic(file, 'updated', 0o600, undefined)
     expect((await stat(file)).mode & 0o777).toBe(0o600)
   })
 
