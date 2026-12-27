@@ -51,9 +51,17 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
       const target = await test.client.request('fs.resolve', { path: 'private.txt' }, targetSchema)
       const binary = await test.client.request('fs.resolve', { path: 'shared.bin' }, targetSchema)
       const sandbox = policy(test.root)
-      for (const options of [undefined, {}, { createMode: 0o777 }]) {
-        await expect(test.client.request('fs.write', { target, content: 'x', options, policy: sandbox }, writeResultSchema)).rejects.toThrow()
-        await expect(test.client.request('fs.writeBytes', { target: binary, data: 'AA==', options, policy: sandbox }, writeBytesResultSchema)).rejects.toThrow()
+      await expect(test.client.request('fs.write', { content: 'x', options: { createMode: 0o644 }, policy: sandbox }, writeResultSchema))
+        .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: 'cannot write: supply a valid SSH file target' })
+      await expect(test.client.request('fs.writeBytes', { target: binary, data: '***', options: { createMode: 0o600 }, policy: sandbox }, writeBytesResultSchema))
+        .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('invalid SSH write request at data') as string })
+      await expect(test.client.request('fs.write', { target, content: 'x', options: { createMode: 0o644 }, policy: sandbox, extra: 1 }, writeResultSchema))
+        .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('invalid SSH write request at root') as string })
+      for (const options of [undefined, null, {}, { createMode: 0o777 }, { createMode: 0o600, expected: { version: 'v' } }]) {
+        await expect(test.client.request('fs.write', { target, content: 'x', options, policy: sandbox }, writeResultSchema))
+          .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('0o600 or 0o644') as string })
+        await expect(test.client.request('fs.writeBytes', { target: binary, data: 'AA==', options, policy: sandbox }, writeBytesResultSchema))
+          .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('options.expected') as string })
       }
       await expect(stat(`${test.root}/private.txt`)).rejects.toMatchObject({ code: 'ENOENT' })
       await expect(stat(`${test.root}/shared.bin`)).rejects.toMatchObject({ code: 'ENOENT' })

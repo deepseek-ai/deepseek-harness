@@ -506,10 +506,10 @@ describe('writeText', () => {
     await writeFile(join(dir, 'guarded.txt'), 'original')
     // @ts-expect-error An already compiled plugin can still pass the previous third argument.
     await expect(fs.writeText(target, 'replacement', { kind: 'createIfAbsent' })).rejects.toMatchObject({
-      code: 'FS_IO_ERROR', message: expect.stringContaining('options.expected') as string,
+      name: 'FsError', code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('options.expected') as string,
     })
     // @ts-expect-error The previous API allowed unconditional writes without a third argument.
-    await expect(fs.writeBytes(target, Uint8Array.of(1))).rejects.toMatchObject({ code: 'FS_IO_ERROR' })
+    await expect(fs.writeBytes(target, Uint8Array.of(1))).rejects.toMatchObject({ name: 'FsError', code: 'FS_INVALID_ARGUMENT' })
     expect(await readFile(join(dir, 'guarded.txt'), 'utf8')).toBe('original')
   })
 

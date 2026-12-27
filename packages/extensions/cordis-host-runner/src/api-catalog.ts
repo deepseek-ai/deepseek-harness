@@ -7307,8 +7307,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'fs/write-intent',
     mode: 'waterfall',
     signature: '\'fs/write-intent\'(target: FsTarget, actor: object | undefined, next: () => FsWriteIntent | undefined | Promise<FsWriteIntent | undefined>): Promise<FsWriteIntent | undefined>',
-    summary: 'Single-slot decision for the next FileSystem.writeText.',
-    description: 'Single-slot decision for the next FileSystem.writeText. Calling `next()` yields the bare provider\'s unconditional write; the first listener that returns an intent owns the decision rather than composing with peers.',
+    summary: 'Select only the optional write guard for FileSystem.writeText.',
+    description: 'Select only the optional write guard for FileSystem.writeText. The caller chooses the creation mode independently. Calling `next()` yields the bare provider\'s unconditional write; the first listener that returns an intent owns the decision rather than composing with peers.',
     parameters: [{ name: 'target', description: 'the resolved target about to be written.' }, { name: 'actor', description: 'the opaque tool-execution context the decider keys off. When it is a tool execution whose `host` is set, the target belongs to that execution host\'s files, not `ctx.fs`.' }],
   },
   {
@@ -10077,7 +10077,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'FsWriteOptions',
-    declaration: 'export interface FsWriteOptions {\n    readonly createMode: 0o600 | 0o644;\n    readonly expected?: FsWriteIntent | undefined;\n}',
+    declaration: 'export interface FsWriteOptions {\n    readonly createMode: typeof FS_CREATE_MODES[number];\n    readonly expected?: FsWriteIntent | undefined;\n}',
   },
   {
     name: 'FsWriteOutcome',

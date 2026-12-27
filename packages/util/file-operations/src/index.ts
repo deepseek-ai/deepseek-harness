@@ -294,12 +294,22 @@ export async function fileOperation(
     if (expected !== undefined && versionOf(existing) !== expected) throw changed(verb, display)
     return existing
   }
-  // A plugin built against the previous API can pass a bare guard. Never treat it as an unconditional write.
-  const requireWriteOptions = (display: string, options: FsWriteOptions | FsWriteIntent | undefined): FsWriteOptions => {
-    if (options === undefined || 'kind' in options) {
-      throw fail('FS_IO_ERROR', `cannot write "${display}": supply createMode and put the write guard in options.expected`)
+  // This function also runs from source on an execution host without module imports.
+  const requireWriteOptions = (display: string, options: unknown): FsWriteOptions => {
+    const invalid = () => fail('FS_INVALID_ARGUMENT',
+      `cannot write "${display}": set createMode to 0o600 or 0o644 and put the write guard in options.expected`)
+    if (typeof options !== 'object' || options === null || !('createMode' in options)) throw invalid()
+    if (Object.keys(options).some(key => key !== 'createMode' && key !== 'expected')) throw invalid()
+    const { createMode } = options
+    if (createMode !== 0o600 && createMode !== 0o644) throw invalid()
+    const guard = 'expected' in options ? options.expected : undefined
+    if (guard === undefined) return { createMode }
+    if (typeof guard !== 'object' || guard === null || !('kind' in guard)) throw invalid()
+    if (guard.kind === 'createIfAbsent' && Object.keys(guard).length === 1) return { createMode, expected: { kind: guard.kind } }
+    if (guard.kind === 'replaceIfVersion' && 'version' in guard && typeof guard.version === 'string' && Object.keys(guard).length === 2) {
+      return { createMode, expected: { kind: guard.kind, version: guard.version as FsVersion } }
     }
-    return options
+    throw invalid()
   }
   const writeTarget = async (path: string, display: string, expected: FsWriteIntent | undefined): Promise<BigIntStats | null> => {
     const existing = await probe(path)

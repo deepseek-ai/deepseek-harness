@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import type { Readable, Writable } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { FsError, type FsTarget, type FsWriteIntent, type FsWriteOptions, type FsVersion } from '@deepseek-ai/dsh-fs'
+import { FS_CREATE_MODES, FsError, type FsTarget, type FsWriteIntent, type FsWriteOptions, type FsVersion } from '@deepseek-ai/dsh-fs'
 import { SandboxedFileSystem } from '@deepseek-ai/dsh-fs-sandbox'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
@@ -23,15 +23,28 @@ import type { SshTextStreamId } from './schemas.ts'
 const MAX_FRAME_BYTES = 64 * 1024 * 1024
 const MAX_TEXT_BYTES = 8 * 1024 * 1024
 const object = z.object({}).strict()
+const writeOptions = z.object({ createMode: z.literal(FS_CREATE_MODES), expected: intentSchema.optional() }).strict()
 const writeRequest = z.object({
   target: targetSchema,
-  options: z.object({ createMode: z.literal([0o600, 0o644]), expected: intentSchema.optional() }).strict(),
+  options: writeOptions,
   policy: policySchema,
 }).strict()
 const writeTextRequest = writeRequest.extend({ content: z.string() })
 const writeBytesRequest = writeRequest.extend({ data: z.base64() })
 const processIdRequest = z.object({ id: processIdSchema }).strict()
 const textStreamIdRequest = z.object({ id: textStreamIdSchema }).strict()
+
+function parseWriteRequest<T>(schema: z.ZodType<T>, raw: unknown): T {
+  const result = schema.safeParse(raw)
+  if (result.success) return result.data
+  const subject = z.object({ target: targetSchema }).safeParse(raw)
+  if (!subject.success) throw new FsError('cannot write: supply a valid SSH file target', 'FS_INVALID_ARGUMENT', { cause: result.error })
+  const issues = result.error.issues
+  const reason = issues.some(issue => issue.path[0] === 'options')
+    ? 'set createMode to 0o600 or 0o644 and put the write guard in options.expected'
+    : `invalid SSH write request at ${issues.map(issue => issue.path.join('.') || 'root').join(', ')}`
+  throw new FsError(`cannot write "${subject.data.target.displayPath}": ${reason}`, 'FS_INVALID_ARGUMENT', { cause: result.error })
+}
 
 async function services() {
   const ctx = new Context()
@@ -244,12 +257,12 @@ export async function runSshHelper(transport: HelperTransport): Promise<void> {
       return Buffer.from(bytes).toString('base64')
     }
     if (method === 'fs.write') {
-      const input = writeTextRequest.parse(raw)
+      const input = parseWriteRequest(writeTextRequest, raw)
       return ctx.fs.writeText(asTarget(input.target), input.content, input.options as FsWriteOptions,
         signal, await policy(input.policy, signal))
     }
     if (method === 'fs.writeBytes') {
-      const input = writeBytesRequest.parse(raw)
+      const input = parseWriteRequest(writeBytesRequest, raw)
       const bytes = Buffer.from(input.data, 'base64')
       if (bytes.byteLength > MAX_BYTE_WRITE_BYTES) {
         throw new FsError('SSH byte write exceeds the 8 MiB limit', 'FS_TOO_LARGE')

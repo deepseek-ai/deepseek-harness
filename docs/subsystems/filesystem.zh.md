@@ -232,11 +232,15 @@ type FsWriteIntent =
   | { kind: 'replaceIfVersion'; version: FsVersion }
 ```
 
+```ts
+import { FS_CREATE_MODES } from '@deepseek-ai/dsh-fs'
+```
+
 ```ts type-equiv
 /** Permissions for a new file and the optional guard for a full-file write. */
 interface FsWriteOptions {
   /** POSIX creation mode before the host umask. Replacements preserve the target's rwx bits. */
-  readonly createMode: 0o600 | 0o644
+  readonly createMode: typeof FS_CREATE_MODES[number]
   /** Reject an unexpected target or version. Omit to allow unconditional creation or replacement. */
   readonly expected?: FsWriteIntent | undefined
 }
@@ -265,7 +269,7 @@ interface FsWriteOutcome {
 
 `editText` 是提供方级别的变更操作，而非在别处组合的 `read` 加 `write`。带守卫时，它在字面匹配之前先验证预期版本（因此对陈旧内容的编辑报 `FS_STALE_VERSION`，而非对更新内容的匹配失败）；不带守卫时，它编辑当前内容。无论哪种路径，它都应用替换并原子写入——将匹配、行尾处理、陈旧检查和原子替换保持在一个变更临界区内——目标缺失时两条路径都报 `FS_STALE_VERSION`。
 
-`writeBytes` 按原样存储字节：不解码、不做换行归一化、也不带 diff 基础。调用方因此能把已持有的内容——下载的附件、渲染出的文档——写入执行环境中的文件；它接受与 `writeText` 相同的可选意图守卫和逐次调用策略。无法存储任意字节的提供方保留基类拒绝（`FS_IO_ERROR`，并指明缺少的能力），而不是把写入降级。
+`writeBytes` 按原样存储字节：不解码、不做换行归一化、也不带 diff 基础。调用方因此能把已持有的内容——下载的附件、渲染出的文档——写入执行环境中的文件；它接受与 `writeText` 相同的 `FsWriteOptions` 和逐次调用策略。无法存储任意字节的提供方保留基类拒绝（`FS_IO_ERROR`，并指明缺少的能力），而不是把写入降级。
 
 ```ts type-equiv
 /**
@@ -390,6 +394,8 @@ interface FileReadOutcome {
 文件系统故障使用稳定的 `FsErrorCode` 字符串，由 `FsError`（`HarnessError`）携带。工具注册表在错误结果上保留 `{ name, code }`，使重试、权限和 UI 层可以按 code 分支而无需解析文本。
 
 `FS_PATCH_MISMATCH` 表示 hunk 在提供方提交阶段未匹配；消息标明补丁行号与失败的搜索阶段。`FS_SAME_TARGET` 表示移动源与目标共享已解析身份。删除意图遵循编辑意图：未见为 `FS_NOT_OBSERVED`，观察到缺失为 `FS_NOT_FOUND`，存在状态提供版本。提供方收到缺失的补丁/删除/移动源时，即使没有防护也使用 `FS_STALE_VERSION`。
+
+`FS_INVALID_ARGUMENT` 表示写入选项无效。请指定 `FS_CREATE_MODES` 中的权限值，并将写入守卫放在 `options.expected` 中。
 
 ```ts
 import { FS_ERROR_CODES } from '@deepseek-ai/dsh-fs'
@@ -733,11 +739,12 @@ Source: [`packages/fs/fs/src/index.ts`](../../packages/fs/fs/src/index.ts)
 
 #### `fs/write-intent` — waterfall
 
-Single-slot decision for the next FileSystem.writeText. Calling `next()` yields the bare provider's unconditional write; the first listener that returns an intent owns the decision rather than composing with peers.
+Select only the optional write guard for FileSystem.writeText. The caller chooses the creation mode independently. Calling `next()` yields the bare provider's unconditional write; the first listener that returns an intent owns the decision rather than composing with peers.
 
 ```ts cordis-catalog
 /**
- * Single-slot decision for the next {@link FileSystem.writeText}. Calling
+ * Select only the optional write guard for {@link FileSystem.writeText}.
+ * The caller chooses the creation mode independently. Calling
  * `next()` yields the bare provider's unconditional write; the first listener
  * that returns an intent owns the decision rather than composing with peers.
  * @param target - the resolved target about to be written.

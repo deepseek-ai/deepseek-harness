@@ -25,11 +25,12 @@ import type {
   FsTarget,
   FsVersion,
   FsWriteIntent,
-  FsWriteOptions,
   FsWriteBytesOutcome,
   FsWriteOutcome,
 } from './types.ts'
+import type { FsWriteOptions } from './write-options.ts'
 
+export { FS_CREATE_MODES, type FsWriteOptions } from './write-options.ts'
 export { fsErrorFromErrno } from './errno.ts'
 export {
   FS_ERROR_CODES,
@@ -50,7 +51,6 @@ export type {
   FsPathInfo,
   FsTarget,
   FsWriteIntent,
-  FsWriteOptions,
   FsWriteBytesOutcome,
   FsWriteOutcome,
 } from './types.ts'
@@ -62,7 +62,8 @@ declare module '@deepseek-ai/cordis' {
 
   interface Events {
     /**
-     * Single-slot decision for the next {@link FileSystem.writeText}. Calling
+     * Select only the optional write guard for {@link FileSystem.writeText}.
+     * The caller chooses the creation mode independently. Calling
      * `next()` yields the bare provider's unconditional write; the first listener
      * that returns an intent owns the decision rather than composing with peers.
      * @param target - the resolved target about to be written.

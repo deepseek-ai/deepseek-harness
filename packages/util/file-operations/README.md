@@ -59,7 +59,7 @@ const target = await files.resolve('notes.txt')
 await files.writeText(target, 'hello\n', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })
 ```
 
-The `write` request carries the caller's `FsWriteOptions` in `options`. A missing options object or a bare guard fails with `FS_IO_ERROR` before publication. For new files, the filesystem applies the host's umask to `options.createMode` for both text and bytes. Replacements preserve the target's read, write, and execute bits. Moves preserve the source's bits.
+The `write` request carries the caller's `FsWriteOptions` in `options`. A missing options object or a bare guard fails with `FS_INVALID_ARGUMENT` before publication. For new files, the filesystem applies the host's umask to `options.createMode` for both text and bytes. Replacements preserve the target's read, write, and execute bits. Moves preserve the source's bits.
 
 Each method returns the `FileSystem` outcome of [`dsh-fs`](../../fs/fs/README.md). Every filesystem failure rejects as an `FsError` with a stable `FS_*` code; a thrown value without such a code is a defect and propagates unchanged. `FileOperationHooks` in `env.hooks` add native publication steps, such as the Windows DACL copy and security-preserving replacement, override the staging names and the no-replace link, and expose checkpoints for tests; an omitted hook uses portable `node:fs/promises` behavior.
 

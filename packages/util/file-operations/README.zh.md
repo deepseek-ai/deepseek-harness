@@ -59,7 +59,7 @@ const target = await files.resolve('notes.txt')
 await files.writeText(target, 'hello\n', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })
 ```
 
-`write` 请求通过 `options` 传递调用方的 `FsWriteOptions`。省略选项对象或直接传入守卫时，写入会在发布前以 `FS_IO_ERROR` 失败。无论写入文本还是字节，文件系统都会在新建文件时对 `options.createMode` 应用宿主的 umask。替换文件时保留目标文件的读、写和执行权限位，移动文件时保留源文件的这些权限位。
+`write` 请求通过 `options` 传递调用方的 `FsWriteOptions`。省略选项对象或直接传入守卫时，写入会在发布前以 `FS_INVALID_ARGUMENT` 失败。无论写入文本还是字节，文件系统都会在新建文件时对 `options.createMode` 应用宿主的 umask。替换文件时保留目标文件的读、写和执行权限位，移动文件时保留源文件的这些权限位。
 
 每个方法返回 [`dsh-fs`](../../fs/fs/README.zh.md) 定义的 `FileSystem` 结果。每个文件系统失败都以带稳定 `FS_*` 错误码的 `FsError` 拒绝；不带此类错误码的抛出值属于缺陷，原样传播。`env.hooks` 中的 `FileOperationHooks` 可加入原生发布步骤（如 Windows DACL 复制与保留安全描述符的替换），覆盖暂存名称与不替换的链接发布，并提供测试用的检查点；省略的钩子使用可移植的 `node:fs/promises` 行为。
 

@@ -123,14 +123,6 @@ export type FsWriteIntent =
   | { kind: 'createIfAbsent' }
   | { kind: 'replaceIfVersion'; version: FsVersion }
 
-/** Permissions for a new file and the optional guard for a full-file write. */
-export interface FsWriteOptions {
-  /** POSIX creation mode before the host umask. Replacements preserve the target's rwx bits. */
-  readonly createMode: 0o600 | 0o644
-  /** Reject an unexpected target or version. Omit to allow unconditional creation or replacement. */
-  readonly expected?: FsWriteIntent | undefined
-}
-
 /** Outcome of a full-file write. */
 export interface FsWriteOutcome {
   /** Whether the write created a new file or replaced an existing one. */
@@ -207,6 +199,7 @@ export type FsMoveOutcome =
 
 /** Stable filesystem failure codes shared by providers, consumers, and wire validators. */
 export const FS_ERROR_CODES = [
+  'FS_INVALID_ARGUMENT',
   'FS_NOT_FOUND',
   'FS_NOT_DIRECTORY',
   'FS_NOT_TEXT',

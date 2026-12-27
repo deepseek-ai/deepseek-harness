@@ -189,11 +189,11 @@ describe('SSH filesystem provider', () => {
     expect(dispatch).toHaveBeenLastCalledWith('fs.streamClose', { id: streamId }, undefined)
   })
 
-  it.each(['FS_STALE_VERSION', 'FS_SANDBOX_DENIED', 'FS_NOT_OBSERVED'] as const)('preserves remote %s failures', async (code) => {
+  it.each(['FS_INVALID_ARGUMENT', 'FS_STALE_VERSION', 'FS_SANDBOX_DENIED', 'FS_NOT_OBSERVED'] as const)('preserves remote %s failures', async (code) => {
     const { fs, dispatch } = await setup()
     const cause = new RemoteOperationError('remote mutation rejected', code)
     dispatch.mockRejectedValueOnce(cause)
-    await expect(fs.writeText(target, 'new', { createMode: 0o644 })).rejects.toMatchObject({ code, message: cause.message, cause })
+    await expect(fs.writeText(target, 'new', { createMode: 0o644 })).rejects.toMatchObject({ name: 'FsError', code, message: cause.message, cause })
     expect(dispatch).toHaveBeenCalledTimes(1)
   })
 

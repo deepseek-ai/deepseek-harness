@@ -232,11 +232,15 @@ type FsWriteIntent =
   | { kind: 'replaceIfVersion'; version: FsVersion }
 ```
 
+```ts
+import { FS_CREATE_MODES } from '@deepseek-ai/dsh-fs'
+```
+
 ```ts type-equiv
 /** Permissions for a new file and the optional guard for a full-file write. */
 interface FsWriteOptions {
   /** POSIX creation mode before the host umask. Replacements preserve the target's rwx bits. */
-  readonly createMode: 0o600 | 0o644
+  readonly createMode: typeof FS_CREATE_MODES[number]
   /** Reject an unexpected target or version. Omit to allow unconditional creation or replacement. */
   readonly expected?: FsWriteIntent | undefined
 }
@@ -265,7 +269,7 @@ interface FsWriteOutcome {
 
 `editText` is a provider-level mutation, not a `read` plus `write` composed elsewhere. When guarded it verifies the expected version BEFORE literal matching (so a stale edit reports `FS_STALE_VERSION`, not a match failure against newer content); unguarded it edits the current content. Either way it applies the replacement and writes atomically — keeping matching, line-ending handling, the stale check, and atomic replacement inside one mutation critical section — and a missing target reports `FS_STALE_VERSION` on both paths.
 
-`writeBytes` stores exact bytes: no decoding, no newline normalization, no diff basis. It is how a consumer materializes content it already holds — a downloaded attachment, a rendered document — inside the execution world, and it takes the same optional intent guard and per-call policy as `writeText`. A provider that cannot store arbitrary bytes keeps the base rejection (`FS_IO_ERROR`, naming the missing capability) rather than degrading the write.
+`writeBytes` stores exact bytes: no decoding, no newline normalization, no diff basis. It is how a consumer materializes content it already holds — a downloaded attachment, a rendered document — inside the execution world, and it takes the same `FsWriteOptions` and per-call policy as `writeText`. A provider that cannot store arbitrary bytes keeps the base rejection (`FS_IO_ERROR`, naming the missing capability) rather than degrading the write.
 
 ```ts type-equiv
 /**
@@ -390,6 +394,8 @@ The `apply_patch` tool returns strict commit values with per-operation diagnosti
 Filesystem failures use stable `FsErrorCode` strings carried by `FsError` (`HarnessError`). The tool registry preserves `{ name, code }` on error results, so retry, permission, and UI layers can branch without parsing text.
 
 `FS_PATCH_MISMATCH` means a hunk failed inside the provider commit; its message names the patch line and failed search stage. `FS_SAME_TARGET` means a move source and destination share the resolved identity. Delete intent follows edit intent: unseen is `FS_NOT_OBSERVED`, observed absence is `FS_NOT_FOUND`, and present state supplies a version. Provider-side missing patch/delete/move sources use `FS_STALE_VERSION` even without a guard.
+
+`FS_INVALID_ARGUMENT` indicates invalid write options. Supply a mode from `FS_CREATE_MODES` and put any write guard in `options.expected`.
 
 ```ts
 import { FS_ERROR_CODES } from '@deepseek-ai/dsh-fs'
@@ -733,11 +739,12 @@ Source: [`packages/fs/fs/src/index.ts`](../../packages/fs/fs/src/index.ts)
 
 #### `fs/write-intent` — waterfall
 
-Single-slot decision for the next FileSystem.writeText. Calling `next()` yields the bare provider's unconditional write; the first listener that returns an intent owns the decision rather than composing with peers.
+Select only the optional write guard for FileSystem.writeText. The caller chooses the creation mode independently. Calling `next()` yields the bare provider's unconditional write; the first listener that returns an intent owns the decision rather than composing with peers.
 
 ```ts cordis-catalog
 /**
- * Single-slot decision for the next {@link FileSystem.writeText}. Calling
+ * Select only the optional write guard for {@link FileSystem.writeText}.
+ * The caller chooses the creation mode independently. Calling
  * `next()` yields the bare provider's unconditional write; the first listener
  * that returns an intent owns the decision rather than composing with peers.
  * @param target - the resolved target about to be written.

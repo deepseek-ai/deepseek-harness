@@ -17,5 +17,6 @@ description: "在 POSIX 系统上，write 和 apply_patch 新建文本文件时�
 
 1. 如需限制新文件仅供自己访问，请在 shell 中启动 DSH 前设置 `umask 077`。从图形会话启动的桌面应用继承该会话的掩码。SSH 使用远端辅助进程的掩码。如果无法控制写入进程的掩码，请在写入文件的宿主上运行 `mkdir -m 700 private`，将敏感文件放在此目录中。
 2. 用 `write` 新建 `notes.txt`，在写入文件的宿主上运行 `ls -l notes.txt`。使用 `umask 077` 时应显示 `-rw-------`，使用 `umask 022` 时应显示 `-rw-r--r--`。如果依靠目录权限限制访问，请确认 `ls -ld private` 显示 `drwx------`。
-3. 在插件和文件系统提供方中，将第三个参数 `expected` 改为 `{ createMode: 0o644, expected }`。私有文件使用 `0o600`。原先省略守卫的调用仍需传入 `{ createMode: 0o644 }` 或 `{ createMode: 0o600 }`。直接构造 `FileOperationRequest` 时，将 `write` 请求的守卫移到 `options.expected`，并设置 `options.createMode`。重新编译插件，确认版本过期的写入仍会失败。
-4. 使用 SSH 时，请同步更新客户端和[辅助进程](../../../../packages/ssh/ssh/README.zh.md)，更新配置中的 `helperHash`，然后重新连接。版本不匹配时握手失败。
+3. 迁移插件和文件系统提供方。共享文本使用 `{ createMode: 0o644, expected }`，下载的附件使用 `{ createMode: 0o600, expected }` 保持私有。已发布版本中，两种方法创建的文件都仅限所有者访问。只有在允许其他用户读取字节文件时才请求 `0o644`。无条件写入时省略 `expected`。省略选项对象或直接传入守卫会报 `FS_INVALID_ARGUMENT`。直接构造 `FileOperationRequest` 时，请设置 `options.createMode` 并将守卫移到 `options.expected`。重新编译，确认版本过期的写入仍会失败。
+4. 使用 SSH 时，请将客户端和[辅助进程](../../../../packages/ssh/ssh/README.zh.md)一起升级到协议版本 4，并更新 `helperHash`。重新连接并用 `write` 创建远端文件。版本不匹配时握手失败。
+5. 对于执行主机，协议 2.0 要求为 `env.files` 显式提供写入选项。默认 SSH 安装路径下的 `daemon-2.js` 与 `daemon-1.js` 可以共存。如果覆盖了 `daemonPath`，请为每个主版本指定独立路径。重新连接并确认远端写入成功。协议主版本不同时，双方会在运行开始前拒绝连接。

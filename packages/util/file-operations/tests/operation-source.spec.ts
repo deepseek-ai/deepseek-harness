@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
+import { FS_CREATE_MODES } from '@deepseek-ai/dsh-fs'
 import { fileOperation, type FileOperationEnv, type FileOperationRequest } from '@deepseek-ai/dsh-util-file-operations'
 
 type RemoteFunction = (request: FileOperationRequest, env: FileOperationEnv) => Promise<unknown>
@@ -52,6 +53,41 @@ describe('fileOperation source is self-contained', () => {
       tail: Uint8Array
     }
     expect([step.text, [...step.tail]]).toEqual(['', [0xe2]])
+  })
+
+  it.for(FS_CREATE_MODES)('accepts the declared creation mode %i without module scope', async (createMode, context) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'dsh-fs-mode-'))
+    context.onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const file = path.join(dir, 'output')
+    const reference = path.join(dir, 'reference')
+    await writeFile(reference, '', { mode: createMode })
+    await compile()(
+      { op: 'write', path: file, display: file, content: 'x', options: { createMode }, basisMaxBytes: 0 },
+      { fs, path, platform: process.platform, cwd: dir },
+    )
+    expect((await fs.stat(file)).mode & 0o777).toBe((await fs.stat(reference)).mode & 0o777)
+  })
+
+  it.for(['local', 'daemon'])('rejects malformed write options before a %s write', async (host, context) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'dsh-fs-options-'))
+    context.onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const run: RemoteFunction = host === 'local' ? fileOperation : compile()
+    const env = { fs, path, platform: process.platform, cwd: dir }
+    const file = path.join(dir, 'new.txt')
+    const write = { op: 'write', path: file, display: file, content: 'new', basisMaxBytes: 0 } as const
+    for (const options of [null, 0o600, {}, { createMode: 0o777 }, { createMode: 0o644, kind: 'createIfAbsent' }]) {
+      // @ts-expect-error The worker can receive untyped requests from a plugin.
+      await expect(run({ ...write, options }, env)).rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT' })
+    }
+    expect(await fs.readdir(dir)).toEqual([])
+    await writeFile(file, 'original')
+    for (const expected of [null, false, { version: 'v' }, { kind: 'other' }, { kind: 'replaceIfVersion' },
+      { kind: 'createIfAbsent', version: 'v' }, { kind: 'replaceIfVersion', version: 'v', extra: 0 },
+      { kind: 'replaceIfVersion', version: 1 }]) {
+      // @ts-expect-error A malformed wire guard must never authorize a replacement.
+      await expect(run({ ...write, options: { createMode: 0o644, expected } }, env)).rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT' })
+    }
+    expect(await readFile(file, 'utf8')).toBe('original')
   })
 
   it('reports a rule failure as a coded error without module scope', async (context) => {
