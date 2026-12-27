@@ -2,7 +2,8 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import { EntryGroup } from '@deepseek-ai/cordis-plugin-loader'
 import z from '@deepseek-ai/schemastery'
-import { PRESET_AVAILABILITIES, type PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
+import type { PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
+import { PRESET_AVAILABILITIES } from '@deepseek-ai/dsh-agent-preset-registry/display'
 
 /** Definition submitted to the preset registry. */
 export type Config = PresetDefinition
