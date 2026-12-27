@@ -8,14 +8,16 @@ const css = readFileSync(fileURLToPath(new URL('../src/client/shell/SidebarRight
 const host = String.raw`:global\(\[data-dockkit-host='dock'\]\)`
 
 describe('SidebarRight.module.css', () => {
-  it('keeps panel width local except for closed docks and items joining an animated opening', () => {
+  it('keeps the single-pane slide at 100% and moves split panes by the full panel width', () => {
     const distance = String.raw`--dsh-sidebar-width:\s*var\(--dsh-sidebar-right-panel-width\);`
     expect(css).toMatch(/@property --dsh-sidebar-right-panel-width\s*\{\s*syntax: '<length>';\s*inherits: false;\s*initial-value: 0px;/)
     expect(css).toMatch(/\.panel\s*\{[^{}]*\bwidth: var\(--dsh-sidebar-right-panel-width\);/)
-    expect(css).toMatch(new RegExp(String.raw`\.panel:not\(\[data-sidebar-right-open\]\)\s*\{\s*${distance}\s*}`))
+    expect(css).toMatch(/\.panel\s*\{[^{}]*--dsh-sidebar-width: 100%;/)
+    const split = String.raw`\.panel\[data-sidebar-right-split\]`
+    expect(css).toMatch(new RegExp(String.raw`${split}:not\(\[data-sidebar-right-open\]\)\s*\{\s*${distance}\s*}`))
     // Reduced motion need not produce a transitionend to clear the opening marker.
     expect(css).toMatch(new RegExp(String.raw`@media \(prefers-reduced-motion: no-preference\)\s*\{\s*`
-      + String.raw`\.panel\[data-sidebar-right-opening\]\s*\{\s*${distance}\s*}\s*}`))
+      + String.raw`${split}\[data-sidebar-right-opening\]\s*\{\s*${distance}\s*}\s*}`))
     expect(css.match(/--dsh-sidebar-width:\s*var\(/g)).toHaveLength(2)
     expect(css).toMatch(new RegExp(String.raw`\.panel \[data-dockkit-content\],\s*`
       + String.raw`\.panel \[data-dockkit-empty\] > \[data-dockkit-pane\]\s*\{\s*--dsh-sidebar-width: initial;`))

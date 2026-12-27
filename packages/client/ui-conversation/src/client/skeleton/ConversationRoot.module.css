@@ -21,6 +21,7 @@
   --dsh-chat-end-inset: initial;
   --dsh-composer-height: initial;
   --dsh-conversation-viewport-height: initial;
+  --dsh-frame-leading-clearance: inherit;
 }
 
 /* `conversation.hero.frame` contract on the home: layer decorations at negative z-index paint above this
@@ -95,6 +96,16 @@
      pads 20px of it. Zero everywhere else (the fallback makes the max
      negative). */
   padding-inline-start: max(0px, calc(var(--dsh-frame-leading-clearance, 0px) - 20px));
+}
+
+/* Only the title row uses the frame inset. Its controls and the tab strip
+   follow their containing boxes, not the width of the window controls. */
+.headerLeading,
+.titleCluster,
+.headerUtilities,
+.headerCorner,
+.tabs {
+  --dsh-frame-leading-clearance: initial;
 }
 
 /* Header actions do not shrink, so on a narrow row they overflow the cluster.
@@ -556,6 +567,8 @@
    handles here keeps their full-height strips and glow under the header's
    bottom edge at every header height. */
 .body {
+  /* The window controls are above this band, never over the transcript. */
+  --dsh-frame-leading-clearance: initial;
   position: relative;
   display: flex;
   flex: 1;
