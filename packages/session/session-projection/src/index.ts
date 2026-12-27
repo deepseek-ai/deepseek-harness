@@ -354,7 +354,7 @@ export class SessionProjectionRegistry extends Service {
     definition: ProjectionDefinition<K, S>,
   ): Promise<ProjectionHandle<S>> {
     /* jscpd:ignore-start -- `sessionData.register` mirrors this callable-registration result
-       line for line, so the nested registration reads as one form during review. */
+       line for line; both packages keep the same registration form. */
     const owner = this.ctx
     // Replaced by the effect disposer unless registration fails before its effect exists.
     let dispose: () => Promise<void> = () => Promise.resolve()

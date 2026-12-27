@@ -12,7 +12,7 @@ After the [session data service](2026-12-01-session-data-service.md) landed, a S
 - **The projection registry did three jobs at once.** `SessionProjectionRegistry` held every unit's state cell, ran `apply` itself on every `session/event`, converted state into wire views and gated the push, and carried the whole checkpoint persistence API (`checkpoint`, `restoreFloor`, `viewCheckpoint`, `restore`, `hydrate`). State ownership, view ownership, and persistence ownership were mixed in one class.
 - **The projection cache depended on the projection registry.** `SessionProjectionCache` injected `sessionProjections`; write-out went through `sessionProjections.checkpoint(session)`, and cold reads went through `viewCheckpoint`, `hydrate`, and `restore`. The storage layer depended on the computation layer the wrong way round, and the persisted form of state (`stateVersion`/`stateSchema`) was declared on the projection definition rather than in the data layer.
 - **The cold read path had four entry points.** `cachedSnapshot`, `hydratePrepared`, `coldSnapshot`, and the registry's own `hydrate`; seven zero-I/O consumers each called the cache, and cold observation in `session-query` took one of two branches depending on whether the cache was mounted.
-- **Kernel state could not be persisted.** The three kernel definitions were only folded lazily by `evaluateState`, registered with no registry, and had no rows in the checkpoint; the [session data service](2026-12-01-session-data-service.md) explicitly left "registration, reading by key, persistence" to this change.
+- **Kernel state could not be persisted.** The three kernel definitions were only folded lazily by `evaluateState`, registered with no registry, and had no rows in the checkpoint; the [session data service](2026-12-01-session-data-service.md) named "registration, reading by key, persistence" as work beyond its own scope.
 
 The underlying gap is ownership: state is part of the data, so its computation, advancement, and persisted form follow the data object, not whichever view layer consumes it.
 
@@ -64,7 +64,7 @@ Every record below is a partial supersession, kept and cross-linked.
 
 | Existing record | Relationship |
 |---|---|
-| [Session data service](2026-12-01-session-data-service.md) | Left "registration, reading by key, persistence" to this change, which is it; `evaluateState`, which it expected to survive, is deleted because its only production callers switched to `getState`. Its other decisions stand. |
+| [Session data service](2026-12-01-session-data-service.md) | Left "registration, reading by key, persistence" outside its scope; this note owns them. `evaluateState`, which it expected to survive, is deleted because its only production callers switched to `getState`. Its other decisions stand. |
 | [Session projections and command lifecycle logging](2026-07-27-session-projection-and-command-log.md) | The unit contract (`init/apply/view`, whole-value rule, host as the single computation site, `asOfSeq`, higher-seq-wins on the client) is kept. The persistent cache keeps its row form `(sessionId, key, ver, seq, val)` and write points; the row source is `getStates`, and the cold-read recipe is "`open` restore + `getState` advancement". |
 | [Projection cache read-only face matches the lifecycle identity](2026-09-19-projection-cache-listing-identity-and-cached-rows.md) | The four-field read-only identity, the five-field fold identity, and the client's `cached`/`sequenced` distinction are kept; the identity decision stays in the cache's two row reads, decoding moves to the State Map. |
 | [Asynchronous projection registration and retained readers](2026-10-12-session-projection-registration-handles.md) | `ProjectionHandle.stateOf/readerFor/dispose` are kept and forward to `SessionStateHandle`; "readable and advancing after release" is carried by the State Map's generations. |
@@ -86,7 +86,7 @@ Every record below is a partial supersession, kept and cross-linked.
 
 **Delete the predecessor-title fallback.** Not adopted: after a Host restart a forked Session's title comes from a record of an earlier format generation. The `acceptLowerFormatVersion: true` option keeps it, and the caller names `['title']`.
 
-**Declare kernel state persistence in this change.** Not adopted: keeping the checkpoint row set identical to the previous one keeps the existing checkpoint assertions; it is a follow-up.
+**Declare kernel state persistence here.** Not adopted: keeping the checkpoint row set identical to the previous one keeps the existing checkpoint assertions; it is a follow-up.
 
 **Write checkpoint rows for released units only for currently registered keys.** Not adopted: a write-out after a plugin unload keeps that unit's last state, pinned by the cache and registry specs. The State Map retains the released generation and its `stateVersion`; `getStates` reports it with `registered: false` and the frozen seq.
 
@@ -102,6 +102,6 @@ Every record below is a partial supersession, kept and cross-linked.
 
 - One registration, advancement, and persistence path serves projection units and kernel state alike; the written record's key set is every `sessionData` registration with a `stateVersion`, which equals the projection unit set today and may exceed it later by design.
 - A composition that mounts `@deepseek-ai/dsh-session-projection` needs a `sessionData` provider first; every test harness mounts one, and the [upgrade guide](../../../../docs/upgrade-guide/v0.2.3-alpha.4/session-state-map/guide.md) names the removed facades.
-- The cache package no longer depends on the projection package, and `session-data-persisted` depends on the cache package as a peer; a cold read of a long log pays no full fold when its rows restore, and cold observation in `session-query` reads one path.
+- The cache package does not depend on the projection package, and `session-data-persisted` depends on the cache package as a peer; a cold read of a long log pays no full fold when its rows restore, and cold observation in `session-query` reads one path.
 - A kernel transition that throws stops that key alone; the other keys, projection units included, keep advancing. The warn text names `state` where it named `projection`.
-- Follow-ups outside this change: persisted kernel state (`stateVersion/stateSchema` on the three kernel registrations), restoring on a write open, renaming the cache package, deleting the deprecated `snapshot`/`snapshotData` and the deprecated `stateOf(session, key)`, and rewriting the transitional markers on `eventAt/snapshotEvents`.
+- Follow-ups: persisted kernel state (`stateVersion/stateSchema` on the three kernel registrations), restoring on a write open, renaming the cache package, deleting the deprecated `snapshot`/`snapshotData` and the deprecated `stateOf(session, key)`, and rewriting the transitional markers on `eventAt/snapshotEvents`.
