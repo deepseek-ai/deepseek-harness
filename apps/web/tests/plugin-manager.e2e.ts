@@ -1562,37 +1562,35 @@ describe('web e2e: plugin manager', () => {
   })
 
   it('switches Session search on and off from Experimental without installing a package', async () => {
-    onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-session-search'))
-    const profileDir = join(scaffold.harnessHome, 'profiles', 'scaffold')
+    const search = await launchWebScaffold({ profile: { packages: [] } })
+    onTestFinished(() => search.close())
+    const probe = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
+    onTestFinished(() => probe.close())
+    onTestFailed(() => saveFailureShot(probe, 'web-e2e-plugin-manager-session-search'))
+    const consoleWatch = watchConsole(probe)
+    const profileDir = join(search.harnessHome, 'profiles', 'scaffold')
     const before = readProfileManifest('dsh', profileDir).dependencies
     const name = '@deepseek-ai/dsh-experimental-session-search'
-    const running = () => [...scaffold.ctx.loader.entries()].some(entry =>
+    const running = () => [...search.ctx.loader.entries()].some(entry =>
       entry.options.id === 'optional-tool-session-query' && entry.fiber?.isReady)
-    const panel = await openPluginsPanel()
+    await probe.goto(search.authenticatedUrl)
+    await probe.getByRole('button', { name: '插件', exact: true }).click()
+    const panel = probe.locator('[data-plugin-panel]')
     const group = panel.locator('[data-mine-group="experimental"]')
-    const expand = group.locator('button[aria-expanded]')
-    const collapsed = await expand.getAttribute('aria-expanded') === 'false'
-    if (collapsed) await expand.click()
+    await group.getByRole('button', { name: /^展开其余 \d+ 项$/ }).click()
     const card = group.locator(`[data-plugin-package="${name}"]`)
     await card.getByRole('button', { name: '会话搜索', exact: true }).click()
     const toggle = panel.getByRole('switch', { name: '启用 会话搜索', exact: true })
     expect(await toggle.getAttribute('aria-checked')).toBe('false')
     expect(running()).toBe(false)
-    try {
-      await toggle.click()
-      await expect.poll(running, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
-      await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
-      expect(readProfileManifest('dsh', profileDir).dependencies).toEqual(before)
-      await toggle.click()
-      await expect.poll(running, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(false)
-      await expect.poll(() => card.getAttribute('data-enabled'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
-    } finally {
-      if ((await scaffold.ctx.pluginManager.listBundles()).some(bundle => bundle.name === name && bundle.enabled)) {
-        await scaffold.ctx.pluginManager.setBundleEnabled(name, false)
-      }
-      if (collapsed) await expand.click()
-    }
-    expect(tripwire.pageErrors).toEqual([])
+    await toggle.click()
+    await expect.poll(running, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
+    await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
+    expect(readProfileManifest('dsh', profileDir).dependencies).toEqual(before)
+    await toggle.click()
+    await expect.poll(running, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(false)
+    await expect.poll(() => card.getAttribute('data-enabled'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
+    expect(consoleWatch.pageErrors).toEqual([])
   })
 
   it('enables a default-hidden shipped bundle by name without adding a profile dependency', async () => {
