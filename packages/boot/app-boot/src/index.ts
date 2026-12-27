@@ -501,7 +501,7 @@ function publish(ctx: Context, next: RuntimeResolution): void {
 /** Whether an enabled entry below a running parent has no fiber or keeps the disposed fiber of a failed import. */
 function importFailed(entry: Entry): boolean {
   return enabledEntry(entry) && !entry.parent.ctx.fiber.isDisposed
-    && (entry.fiber === undefined || entry.fiber.state === FIBER_DISPOSED)
+    && (entry.fiber === undefined || entry.fiber.isDisposed)
 }
 
 /** Whether an entry is enabled now; a throwing `disabled` expression counts as disabled. */
@@ -1042,7 +1042,6 @@ export function installFailLoud(
 const FIBER_PENDING = 0 as FiberState.PENDING
 const FIBER_ACTIVE = 2 as FiberState.ACTIVE
 const FIBER_FAILED = 3 as FiberState.FAILED
-const FIBER_DISPOSED = 4 as FiberState.DISPOSED
 
 /**
  * Entry ids whose presence defines a usable DSH application.
@@ -1158,7 +1157,7 @@ function identify(entry: Entry): Pick<InactiveEntry, 'entry' | 'id' | 'name' | '
 function activeGroups(ctx: Context): EntryGroup[] {
   const groups = [ctx.loader.root]
   for (const entry of ctx.loader.entries()) {
-    if (entry.subgroup !== undefined && entry.fiber?.state === FIBER_ACTIVE) groups.push(entry.subgroup)
+    if (entry.subgroup !== undefined && entry.fiber?.isReady) groups.push(entry.subgroup)
   }
   return groups
 }
@@ -1205,7 +1204,7 @@ async function inactiveEntries(ctx: Context, importNow = true): Promise<Inactive
     }
     const fiber = entry.fiber
     // An entry whose import failed has no fiber, or keeps the disposed fiber of its previous activation.
-    if (fiber === undefined || fiber.state === FIBER_DISPOSED) {
+    if (fiber === undefined || fiber.isDisposed) {
       const error = importNow ? await importFailure(entry) : undefined
       failures.push({ ...identify(entry), outcome: error === undefined
         ? { kind: 'failed', error: fiber === undefined ? 'failed to import' : `fiber state ${String(fiber.state)}` }

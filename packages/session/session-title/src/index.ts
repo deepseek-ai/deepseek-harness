@@ -555,13 +555,13 @@ export class SessionTitleService extends Service {
   /** Schedule current-provider work; activation-time messages only request the fallback. */
   private async onUserMessage(session: Session, event: Extract<SessionEvent, { type: 'user/message' }>): Promise<void> {
     if (event.data.source.kind !== 'user' || sessionTitleUserMessageOf(event) === undefined) return
+    // Activation-time messages wait for activation and then request only the fallback; unloading ignores messages.
     if (!this.ownerFiber.isReady) {
       if (!this.ownerFiber.isLive) return
       await this.ownerFiber.await()
       if (this.serviceActive() && this.ctx.sessions.get(session.id) === session) await this.ensureFallback(session)
       return
     }
-    if (!this.serviceActive()) return
     // A user rename pins the title: no automatic revision may override it.
     if (this.get(session)?.source.kind === 'user') return
     const registration = this.registration

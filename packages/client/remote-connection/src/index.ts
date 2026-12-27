@@ -119,9 +119,7 @@ export default class RemoteConnection extends TypertRemoteService {
   async [Service.init](): Promise<void> {
     const ctx = this.owner
     const auth = await RemoteBrowserAuth.create(ctx.credentials, this.config.cookieMaxAgeDays)
-    if (this.isStopped()) return
     const issue = await registerRemoteSessions(ctx, auth, this.config)
-    if (this.isStopped() || issue === undefined) return
     ctx.effect(function* (this: RemoteConnection) {
       ctx.inject(['deviceHub'], (scope) => {
         scope.effect(() => this.pairing.attach(scope.deviceHub))
