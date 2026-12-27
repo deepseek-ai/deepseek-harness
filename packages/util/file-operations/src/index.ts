@@ -494,6 +494,7 @@ export async function fileOperation(
       await fs.mkdir(stagingDir, { mode: 0o700 })
       stagingCreated = true
       await fs.chmod(stagingDir, 0o700)
+      // FIXME: Inferring permissions from the content type is awkward. Refactor the write API to make the creation mode explicit.
       const newText = mode === undefined && typeof content === 'string' && platform !== 'win32'
       const createMode = newText ? 0o644 : 0o600
       handle = await fs.open(tempPath, 'wx', createMode)
