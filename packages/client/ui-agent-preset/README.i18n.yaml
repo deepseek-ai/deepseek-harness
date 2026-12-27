@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-agent-preset/README.md
 /:
-  en: 53f462840faf6012
-  zh: d6957582def2ba76
+  en: fb7cd1b1ac8ec0cc
+  zh: b670d5812cbe9784
 /deepseek-ai-dsh-client-ui-agent-preset:
   en: e1743eaa8f8847d0
   zh: 8cf1ba5beb7ad8ed
 /deepseek-ai-dsh-client-ui-agent-preset/summary:
-  en: cfe09d9121b2e691
-  zh: ecb8a965eac80432
+  en: 8264aedcf4b8cdb6
+  zh: 34d2519f91daf77a
 /deepseek-ai-dsh-client-ui-agent-preset/table-of-contents:
   en: d152484eb41ac6b4
   zh: b3ad7867f23dad1c
 /deepseek-ai-dsh-client-ui-agent-preset/use-this-package:
-  en: 3054b6518291fd78
-  zh: 2e2c44cedd081d50
+  en: 1cfe6ad98bbad88b
+  zh: 4ea933bba8c69e2e
 /deepseek-ai-dsh-client-ui-agent-preset/understand-the-implementation:
   en: 8344a894954609ee
   zh: 25d9ebba601ff3e9

@@ -32,7 +32,7 @@ function packages(rows: readonly Row[], into = new Set<string>()): Set<string> {
 }
 
 describe('dsh-sdk-preset bundle', () => {
-  it('names the profile, restores live reload, selects Code mode, and otherwise switches host rows off', () => {
+  it('names the profile, restores live reload, selects Agent Mode, and otherwise switches host rows off', () => {
     expect(ownPatch).toBe('./cordis.patch.yml')
     const patches = read(ownPatch!)
     expect(patches.find(patch => patch.id === 'sdk-app-startup')).toEqual({ id: 'sdk-app-startup', config: { profile: 'sdk-preset' } })

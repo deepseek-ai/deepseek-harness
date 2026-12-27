@@ -19,7 +19,7 @@ export interface AgentPresetSectionInjected {
     /** Availability of the Host settings document. */
     presetSettings: ObservableSnapshot<ConfigFormSnapshot<unknown>>
   }
-  /** Open a draft in Code mode when a conversation flow is available. */
+  /** Open a draft in Agent Mode when a conversation flow is available. */
   startModeDraft?: () => void
   load: () => Promise<void>
   /** Open one preset's declared composition in the read-only viewer. */

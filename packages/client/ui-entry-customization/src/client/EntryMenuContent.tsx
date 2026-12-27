@@ -20,7 +20,7 @@ export interface EntryMenuInjected {
   }
   /** Open the Plugins main list. */
   readonly browsePlugins: () => void
-  /** Start a Code mode draft with this region's prompt without sending it. */
+  /** Start an Agent Mode draft with this region's prompt without sending it. */
   readonly createPlugin: () => void
 }
 

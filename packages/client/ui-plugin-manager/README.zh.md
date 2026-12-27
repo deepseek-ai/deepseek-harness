@@ -68,7 +68,7 @@ LiveShare 等声明了 `dsh.bundle.listedByDefault: false` 的组合包仅在 pr
 | **添加插件** | 打开安装对话框并聚焦包名输入框。 |
 | 箭头：**选择添加插件方式** | 打开包含安装及插件贡献动作的菜单。 |
 | **安装第三方插件** | 关闭菜单，打开同一对话框，从包名、Git 仓库或本地目录安装。 |
-| **让 Agent 创建插件** | 由 [ui-agent-preset](../ui-agent-preset/README.zh.md#use-this-package) 提供此项时，关闭菜单并进入代码模式，制作 DSH 插件。 |
+| **让 Agent 创建插件** | 由 [ui-agent-preset](../ui-agent-preset/README.zh.md#use-this-package) 提供此项时，关闭菜单并进入智能体模式，制作 DSH 插件。 |
 
 首次使用时，如果未显式配置安装源、pnpm 使用官方 npm 源，且列表提供 npmmirror，Host 会并发探测这两个源，选择最先成功响应 HTTPS ping 的源。已记住的选择、用户手选、管理器显式配置，以及自定义或未知的 pnpm 源均保留。在初次探测期间点击安装会等待这次有时限的操作；迟到结果不会覆盖手选或重新打开已关闭的对话框。
 

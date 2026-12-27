@@ -262,7 +262,7 @@ describe('web e2e: agent-preset selection', () => {
   it('keeps a staged Chat choice when Coding Tools turns off', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-hero'))
     expect(await livePreset(scaffold)).toBeUndefined()
-    await page.getByRole('button', { name: 'Code mode', exact: true }).click()
+    await page.getByRole('button', { name: 'Agent Mode', exact: true }).click()
     await page.getByRole('menuitem', { name: /^Chat mode/ }).click()
     await page.getByRole('button', { name: 'Chat mode', exact: true }).waitFor()
     await openSettings(page, 'en')
@@ -274,43 +274,42 @@ describe('web e2e: agent-preset selection', () => {
     await connectFreshWorkspace(page, scaffold.workspaceCwd)
     await expect.poll(() => livePreset(scaffold)).toBe('chat')
     await page.getByRole('button', { name: 'Chat mode', exact: true }).click()
-    await page.getByRole('menuitem', { name: /^Code mode/ }).click()
+    await page.getByRole('menuitem', { name: /^Agent Mode/ }).click()
     await expect.poll(() => livePreset(scaffold)).toBe('ptc')
 
     await openSettings(page, 'en')
     await codingTools.click()
     await expect.poll(() => codingTools.getAttribute('aria-checked')).toBe('true')
     await dialog.getByRole('button', { name: 'Session modes' }).click()
-    await dialog.getByRole('button', { name: 'New task default: Code mode' }).waitFor({ timeout: 10_000 })
+    await dialog.getByRole('button', { name: 'New task default: Agent Mode' }).waitFor({ timeout: 10_000 })
     expect(await dialog.getByRole('switch', { name: 'Enable legacy mode' }).getAttribute('aria-checked')).toBe('false')
     await dialog.getByRole('button', { name: 'Set as new task default: Chat mode' }).waitFor({ timeout: 10_000 })
     await dialog.getByRole('button', { name: 'Close' }).last().click()
 
     const snapshot = await captureStableAria(page, '[class*="heroWorkspaceRow"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(HERO_EXPECTED, snapshot, MODE)
-    expect(snapshot).toContain('Code mode')
+    expect(snapshot).toContain('Agent Mode')
   })
 
   it('names every preset and what it is for', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-menu'))
-    await page.getByRole('button', { name: 'Code mode' }).click()
+    await page.getByRole('button', { name: 'Agent Mode' }).click()
     const menu = page.getByRole('menu')
     await menu.waitFor({ timeout: 10_000 })
 
     const snapshot = await captureStableAria(page, '[role="menu"]', scaffold.workspaceCwd)
 
     await compareOrRefreshGolden(MENU_EXPECTED, snapshot, MODE)
-    // Every shipped preset, each with the sentence saying what it composes —
-    // the id alone never said what a preset does.
     expect(snapshot).toContain('Chat mode')
-    expect(snapshot).toContain('Code mode')
+    expect(snapshot).toContain('Agent Mode Draft documents, analyze data, and edit code.')
+    expect(snapshot).toContain('With Computer Use enabled, the agent can work in apps you authorize.')
     expect(snapshot).not.toMatch(/Legacy mode|Minimal mode|Creator mode/)
     await page.keyboard.press('Escape')
   })
 
   it('applies the staged pick to the blank session, and the host honors it', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-stage'))
-    await page.getByRole('button', { name: 'Code mode' }).click()
+    await page.getByRole('button', { name: 'Agent Mode' }).click()
     await page.getByRole('menuitem', { name: /Chat mode/ }).click()
 
     // The chip stages; the blank session the workspace connect produced is
@@ -341,13 +340,13 @@ describe('web e2e: agent-preset selection', () => {
     await expect.poll(() => menuOptions(page), { timeout: 15_000 })
       .not.toEqual(expect.arrayContaining([expect.stringContaining(SKILL_NAME)]))
     // Rows read as `Title Description`; the title is the capitalized command name.
-    const onChat = (await menuOptions(page)).map(option => option.toLowerCase())
-    expect(onChat.some(option => option.startsWith('compact'))).toBe(true)
-    expect(onChat.some(option => option.startsWith('plan'))).toBe(false)
+    const inChatMode = (await menuOptions(page)).map(option => option.toLowerCase())
+    expect(inChatMode.some(option => option.startsWith('compact'))).toBe(true)
+    expect(inChatMode.some(option => option.startsWith('plan'))).toBe(false)
     // Preset-scoped commands follow the switch; the client's own model command
     // remains outside every preset.
-    expect(onChat.some(option => option.startsWith('goal'))).toBe(false)
-    expect(onChat.some(option => option.startsWith('model'))).toBe(true)
+    expect(inChatMode.some(option => option.startsWith('goal'))).toBe(false)
+    expect(inChatMode.some(option => option.startsWith('model'))).toBe(true)
     await writeComposerDraft(page, composer, '')
 
     // Switching back up reaches the host at all — the chip compares the pick
@@ -355,16 +354,16 @@ describe('web e2e: agent-preset selection', () => {
     // answers "already ptc" and sends nothing — and restores the catalog
     // instead of leaving the session reading the narrower composition.
     await page.getByRole('button', { name: 'Chat mode' }).click()
-    await page.getByRole('menuitem', { name: /^Code mode/ }).first().click()
+    await page.getByRole('menuitem', { name: /^Agent Mode/ }).first().click()
     await expect.poll(() => livePreset(scaffold), { timeout: 15_000 }).toBe('ptc')
 
     await writeComposerDraft(page, composer, '/')
     await expect.poll(() => menuOptions(page), { timeout: 15_000 })
       .toEqual(expect.arrayContaining([expect.stringContaining(SKILL_NAME)]))
-    const onCode = (await menuOptions(page)).map(option => option.toLowerCase())
-    expect(onCode.some(option => option.startsWith('compact'))).toBe(true)
-    expect(onCode.some(option => option.startsWith('goal'))).toBe(true)
-    expect(onCode.some(option => option.startsWith('plan'))).toBe(true)
+    const inAgentMode = (await menuOptions(page)).map(option => option.toLowerCase())
+    expect(inAgentMode.some(option => option.startsWith('compact'))).toBe(true)
+    expect(inAgentMode.some(option => option.startsWith('goal'))).toBe(true)
+    expect(inAgentMode.some(option => option.startsWith('plan'))).toBe(true)
     await writeComposerDraft(page, composer, '')
   }, 90_000)
 
@@ -388,7 +387,7 @@ describe('web e2e: agent-preset selection', () => {
     await page.getByRole('button', { name: 'Chat mode', exact: true }).click()
     await page.getByRole('menu').waitFor()
     expect(await page.getByRole('menuitem').count()).toBe(2)
-    expect(await page.getByRole('menuitem', { name: /^Code mode/ }).count()).toBe(1)
+    expect(await page.getByRole('menuitem', { name: /^Agent Mode/ }).count()).toBe(1)
     expect(await page.getByRole('menuitem', { name: /^Chat mode/ }).count()).toBe(1)
     await page.keyboard.press('Escape')
     await expect.poll(async () => (await scaffold.ctx.agentPresets.remoteExportList()).presets.find(preset => preset.isDefault)?.id).toBe('chat')
@@ -421,7 +420,7 @@ describe('web e2e: agent-preset selection', () => {
     await expect.poll(() => reopenedDeveloperTools.getAttribute('aria-checked')).toBe('true')
     await reopened.getByRole('button', { name: 'Session modes' }).click()
     await reopened.getByRole('button', { name: 'New task default: Chat mode' }).waitFor({ timeout: 10_000 })
-    await reopened.getByRole('button', { name: 'Set as new task default: Code mode' }).waitFor({ timeout: 10_000 })
+    await reopened.getByRole('button', { name: 'Set as new task default: Agent Mode' }).waitFor({ timeout: 10_000 })
     await reopened.getByRole('button', { name: 'Close' }).last().click()
     await expect.poll(() => livePreset(scaffold, newSessionId), { timeout: 15_000 }).toBe('chat')
     await page.getByRole('button', { name: 'Chat mode' }).waitFor({ timeout: 10_000 })
@@ -493,7 +492,7 @@ it('shows the composer preset notice in each Session that can still choose, unti
     await page.getByRole('treeitem', { name: /^Ungrouped/ }).click({ timeout: 30_000 })
     // Seeded rows carry no title until their Session opens, so the two rows are told apart by position and message.
     const rows = page.locator('[role="treeitem"]')
-    const chip = page.getByRole('button', { name: 'Session mode: Code mode', exact: true })
+    const chip = page.getByRole('button', { name: 'Session mode: Agent Mode', exact: true })
     const notice = page.getByRole('note', { name: COMPOSER_NOTICE_TITLE })
     const editor = page.locator('[data-composer-input][contenteditable="true"]').first()
     const stored = () => page.evaluate(key => localStorage.getItem(key), COMPOSER_PRESET_NOTICE_DISMISSED_KEY)
@@ -563,7 +562,7 @@ it('offers a started Session that records no preset its choice in the composer u
 
     const chip = (name: string) => page.getByRole('button', { name: `Session mode: ${name}`, exact: true })
     const titleRow = page.locator('[class*="titleRow"]')
-    await chip('Code mode').waitFor({ timeout: 15_000 })
+    await chip('Agent Mode').waitFor({ timeout: 15_000 })
     // Nothing else says the preset can still change, so a notice above the chip says it.
     const notice = page.getByRole('note', { name: COMPOSER_NOTICE_TITLE })
     await notice.waitFor({ timeout: 15_000 })
@@ -573,9 +572,9 @@ it('offers a started Session that records no preset its choice in the composer u
     // Opening composes the default without recording it, so the header has nothing to name yet.
     expect(presets.presetForSession(agent.session)).toBeNull()
     expect(presets.composedPreset(agent.ctx)).toBe('ptc')
-    expect(await titleRow.getByText('Code mode', { exact: true }).count()).toBe(0)
+    expect(await titleRow.getByText('Agent Mode', { exact: true }).count()).toBe(0)
 
-    await chip('Code mode').click()
+    await chip('Agent Mode').click()
     // The menu opens where the notice was.
     await page.getByRole('menu').waitFor({ timeout: 15_000 })
     expect(await notice.count()).toBe(0)
@@ -589,8 +588,8 @@ it('offers a started Session that records no preset its choice in the composer u
     // The pick can still change, and the composer stays the one place that names it.
     expect(await titleRow.getByText('Chat mode', { exact: true }).count()).toBe(0)
     await chip('Chat mode').click()
-    await page.getByRole('menuitem', { name: /^Code mode/ }).click()
-    await chip('Code mode').waitFor({ timeout: 15_000 })
+    await page.getByRole('menuitem', { name: /^Agent Mode/ }).click()
+    await chip('Agent Mode').waitFor({ timeout: 15_000 })
     expect(agent.session.snapshotEvents().filter(event => event.type === 'agent-preset/selected').map(event => event.data.agentPreset))
       .toEqual(['chat', 'ptc'])
 
@@ -603,7 +602,7 @@ it('offers a started Session that records no preset its choice in the composer u
     await scaffold.ctx.sessions.flush(agent.session)
     await page.getByText('Continued without a model call.', { exact: true }).waitFor({ timeout: 15_000 })
 
-    await titleRow.getByText('Code mode', { exact: true }).waitFor({ timeout: 15_000 })
+    await titleRow.getByText('Agent Mode', { exact: true }).waitFor({ timeout: 15_000 })
     expect(await page.getByRole('button', { name: /^Session mode: / }).count()).toBe(0)
     await expect(presets.select(agent, 'chat')).rejects.toMatchObject({ code: 'agent-preset/locked' })
     expect(tripwire.pageErrors).toEqual([])
@@ -670,7 +669,7 @@ it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a
     const added = await page.evaluate(() => (window as Window & { composerPresetElementsAdded?: string[] }).composerPresetElementsAdded)
     expect(added).toEqual([])
     // The preset is fixed from that turn on, and only the header names it.
-    await page.locator('[class*="titleRow"]').getByText('Code mode', { exact: true }).waitFor({ timeout: 15_000 })
+    await page.locator('[class*="titleRow"]').getByText('Agent Mode', { exact: true }).waitFor({ timeout: 15_000 })
     expect(await page.getByRole('button', { name: /^Session mode: / }).count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
@@ -687,7 +686,7 @@ it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a
   }
 }, 120_000)
 
-it.each([false, true])('starts Code from Plugins with Coding Tools=%s without changing drafts or defaults', async (developerTools) => {
+it.each([false, true])('starts Agent Mode from Plugins with Coding Tools=%s without changing drafts or defaults', async (developerTools) => {
   const scaffold = await launchWebScaffold({ developerTools, agentPresets: { default: 'chat' } })
   let browser: Browser | undefined
   try {
@@ -708,7 +707,7 @@ it.each([false, true])('starts Code from Plugins with Coding Tools=%s without ch
 
     await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
     await page.getByRole('button', { name: 'Choose how to add a plugin', exact: true }).click()
-    // The draft's blank lists Chat, so the Code entry names no blank and the Host creates a separate Code Session.
+    // The existing draft uses Chat mode, so the Host opens a separate Session in Agent Mode.
     const [creation] = await Promise.all([
       page.waitForResponse('**/api/session/create'),
       page.getByRole('menuitem', { name: /^Let the agent create a plugin/ }).click(),
@@ -718,9 +717,9 @@ it.each([false, true])('starts Code from Plugins with Coding Tools=%s without ch
     const creationBody = await creation.json() as { result: { ok: boolean; value: { sessionId: SessionId; agentPreset: string } } }
     expect(creationBody).toMatchObject({ result: { ok: true, value: { agentPreset: 'ptc' } } })
     const creator = scaffold.ctx.agents.get(creationBody.result.value.sessionId)
-    if (creator === undefined) throw new Error('The Code entry did not publish its Session')
+    if (creator === undefined) throw new Error('The Agent Mode entry did not publish its Session')
     expect(creator.id).not.toBe(chat.id)
-    const picker = page.getByTitle('Choose a mode for your new task', { exact: true }).filter({ hasText: 'Code mode' })
+    const picker = page.getByTitle('Choose a mode for your new task', { exact: true }).filter({ hasText: 'Agent Mode' })
     await picker.waitFor()
     const creatorComposer = composerOf(creator.id)
     await creatorComposer.waitFor()
@@ -737,7 +736,7 @@ it.each([false, true])('starts Code from Plugins with Coding Tools=%s without ch
     const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text
     expect(sdk).toContain('tools.cordis_inspect:')
     expect(sdk).toContain('tools.plugin_manager:')
-    // The Session starts under Code; a chip selection after the list updates records no switch.
+    // The Session starts in Agent Mode. Selecting it again after the list updates records no switch.
     expect(creator.session.snapshotEvents().filter(event => event.type === 'agent-preset/selected')).toEqual([])
     expect(creator.session.snapshotEvents().some(event => event.type === 'user/message' || event.type === 'turn/start')).toBe(false)
     // The draft's blank keeps its preset and starts no turn.
@@ -748,14 +747,14 @@ it.each([false, true])('starts Code from Plugins with Coding Tools=%s without ch
     expect(scaffold.ctx.settings.describe().find(row => row.ns === 'ui-settings')?.value).toMatchObject({ enabled: developerTools })
     expect(scaffold.ctx.agentPresets.defaultId).toBe('chat')
 
-    // Close a fixture turn on the real Code Session without requesting a model.
+    // Close a fixture turn in Agent Mode without requesting a model.
     creator.session.append('turn/start', { turn: 1 })
     creator.session.append('user/message', createUserMessage({
-      content: [{ type: 'text', text: 'Code fixture completed without a model call.' }], source: { kind: 'user' },
+      content: [{ type: 'text', text: 'Agent Mode fixture completed without a model call.' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
     creator.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     await scaffold.ctx.sessions.flush(creator.session)
-    await page.getByText('Code fixture completed without a model call.', { exact: true }).waitFor()
+    await page.getByText('Agent Mode fixture completed without a model call.', { exact: true }).waitFor()
     // New Session returns to the Chat blank and its unsent draft.
     const newSession = page.getByRole('button', { name: 'New session', exact: true }).filter({ hasText: 'New Session' })
     const [reopening] = await Promise.all([page.waitForResponse('**/api/session/create'), newSession.click()])

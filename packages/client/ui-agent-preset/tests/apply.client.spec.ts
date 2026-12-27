@@ -1047,7 +1047,7 @@ describe('ui-agent-preset apply', () => {
     conversation()
   })
 
-  it('stages Code mode only on a main blank that does not list another preset', async () => {
+  it('stages Agent Mode only on a main blank that does not list another preset', async () => {
     const { ctx, slots, calls } = await bench()
     declareRoot(slots)
     const conversation = declareConversation(slots)
@@ -1071,14 +1071,14 @@ describe('ui-agent-preset apply', () => {
     section.startModeDraft?.()
     expect(uiWorkspace.starts).toEqual([{ workspaceId: undefined, options: { prompt: '帮我创建一个自定义会话模式。', whenDraftExists: 'append', agentPreset: 'ptc' } }])
 
-    // Navigation opens another blank for Code mode, so the Standard main blank is neither staged nor switched.
+    // Navigation opens another blank for Agent Mode, so the Standard main blank is neither staged nor switched.
     expect(seat.hooks.agentPresetSeat.getSnapshot().current).toBe('standard')
     sessions.notify()
     await Promise.resolve()
     expect(seat.hooks.agentPresetSeat.getSnapshot().current).toBe('standard')
     expect(calls).not.toContain('select:ptc')
 
-    // A blank whose listed preset is already Code mode is staged and follows its projection.
+    // A blank whose listed preset is already Agent Mode is staged and follows its projection.
     state.byId.s1 = { id: 's1', blank: true, projectionValues: { agentPreset: 'ptc' } }
     sessions.notify()
     section.startModeDraft?.()
@@ -1093,7 +1093,7 @@ describe('ui-agent-preset apply', () => {
     conversation()
   })
 
-  it.each([false, true])('keeps the bound Code mode outcome when the roster load lands late (refused: %s)', async (refused) => {
+  it.each([false, true])('keeps the bound Agent Mode outcome when the roster load lands late (refused: %s)', async (refused) => {
     const selection = Promise.withResolvers<undefined>()
     const { ctx, slots, calls } = await bench({ selectGate: selection.promise })
     declareRoot(slots)
@@ -1123,7 +1123,7 @@ describe('ui-agent-preset apply', () => {
     section.startModeDraft?.()
     const loading = boundSeat.load()
     await vi.waitFor(() => { expect(calls).toContain('select:ptc') })
-    if (refused) selection.reject(new Error('Code mode failed to mount'))
+    if (refused) selection.reject(new Error('Agent Mode failed to mount'))
     else selection.resolve(undefined)
     await loading
     await vi.waitFor(() => { expect(boundSeat.hooks.agentPresetSeat.getSnapshot().busy).toBe(false) })
@@ -1138,11 +1138,11 @@ describe('ui-agent-preset apply', () => {
 
     expect(boundSeat.hooks.agentPresetSeat.getSnapshot()).toMatchObject({
       current: refused ? '' : 'ptc',
-      error: refused ? { preset: { id: 'ptc' }, reason: 'Code mode failed to mount' } : null,
+      error: refused ? { preset: { id: 'ptc' }, reason: 'Agent Mode failed to mount' } : null,
     })
     expect(unboundSeat.hooks.agentPresetSeat.getSnapshot().error).toBeNull()
     boundSeat.dismissRefusal(boundSeat.hooks.agentPresetSeat.getSnapshot().error)
-    expect(boundSeat.hooks.agentPresetSeat.getSnapshot().error).toBe(refused ? 'Code mode failed to mount' : null)
+    expect(boundSeat.hooks.agentPresetSeat.getSnapshot().error).toBe(refused ? 'Agent Mode failed to mount' : null)
     conversation()
   })
 

@@ -7,7 +7,7 @@ import { expect, it, onTestFinished } from 'vitest'
 import { launchWebScaffold, watchConsole } from './scaffold.ts'
 import { connectFreshWorkspace, openSettings, newEnglishPage } from './support.ts'
 
-it('keeps Code, Chat and custom modes available with Coding Tools off and persists Legacy separately', async () => {
+it('keeps Agent Mode, Chat mode and custom modes available with Coding Tools off and persists Legacy separately', async () => {
   const scaffold = await launchWebScaffold({
     agentPresets: { default: 'standard', definitions: [{ id: 'custom', name: 'Custom mode', plugins: [] }] },
   })
@@ -58,16 +58,16 @@ it('keeps Code, Chat and custom modes available with Coding Tools off and persis
   expect(await legacy.getAttribute('aria-checked')).toBe('true')
   await legacy.click()
   await expect.poll(visiblePresets).toEqual(['chat', 'ptc', 'custom'])
-  await settings.getByRole('button', { name: 'New task default: Code mode' }).waitFor()
+  await settings.getByRole('button', { name: 'New task default: Agent Mode' }).waitFor()
   await settings.getByRole('button', { name: 'Close', exact: true }).last().click()
   await connectFreshWorkspace(page, scaffold.workspaceCwd)
   await expect.poll(livePresets).toEqual(['ptc'])
   const menu = page.getByRole('menu')
   for (const enabled of [false, true, false]) {
     await scaffold.ctx.settings.update('ui-settings', { enabled })
-    await page.getByRole('button', { name: 'Code mode', exact: true }).click()
+    await page.getByRole('button', { name: 'Agent Mode', exact: true }).click()
     await expect.poll(() => menu.getByRole('menuitem').count()).toBe(3)
-    for (const name of [/^Chat mode/, /^Code mode/, /^Custom mode/]) {
+    for (const name of [/^Chat mode/, /^Agent Mode/, /^Custom mode/]) {
       expect(await menu.getByRole('menuitem', { name }).count()).toBe(1)
     }
     await page.keyboard.press('Escape')

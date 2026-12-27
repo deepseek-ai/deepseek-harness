@@ -1,2 +1,2 @@
 - button "Choose workspace": workspace
-- button "Code mode"
+- button "Agent Mode"

@@ -52,7 +52,7 @@ function item(): HTMLElement {
 }
 
 describe('Create plugin menu item', () => {
-  it('explains Code mode and dismisses the menu before starting it exactly once', () => {
+  it('explains Agent Mode and dismisses the menu before starting it exactly once', () => {
     const actions = view({}, true)
     expect(actions.load).toHaveBeenCalledOnce()
     expect(item().textContent).toContain(en.createPluginDescription)
@@ -82,7 +82,7 @@ describe('Create plugin menu item', () => {
     expect(actions.calls).toEqual([])
   })
 
-  it('disables the same entry when Code mode leaves the roster', () => {
+  it('disables the same entry when Agent Mode leaves the roster', () => {
     const actions = view()
     const original = item()
     act(() => { actions.agentPresets.set({ status: 'ready', error: null, options: [{ id: 'standard' }] }) })

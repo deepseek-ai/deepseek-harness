@@ -47,11 +47,11 @@ kind: "package-reference"
 
 Web 内置定义来自 `dsh-web-app` bundle，[`sdk-preset` profile](../../bundle/sdk-preset/README.zh.md) 挂载它们的生成拷贝。定义使用普通插件行；注册表不扫描目录，也不接受 preset 路径。profile patch 仍可能带有已废弃的 `modeSelectionEnabled` 字段；注册表未声明该字段，既不读取也不重写它。
 
-Web 和桌面端默认提供聊天模式和代码模式。`list` Remote 将内置模式排在自定义模式之前。组内先按 `order` 排序，再按 ID 排序。普通选项省略 `availability`。选择器省略 `hidden` 声明，仅在开启 `legacyEnabled` 时才显示 `legacy` 声明。名单同时提供开关控制的 ID 和历史选择的显示信息。用户保存的模式不可选时，使用部署默认值，其次使用可选的代码模式。两者都不可用时，Host 报告缺少默认值。
+Web 和桌面端默认提供聊天模式和智能体模式。`list` Remote 将内置模式排在自定义模式之前。组内先按 `order` 排序，再按 ID 排序。普通选项省略 `availability`。选择器省略 `hidden` 声明，仅在开启 `legacyEnabled` 时才显示 `legacy` 声明。名单同时提供开关控制的 ID 和历史选择的显示信息。用户保存的模式不可选时，使用部署默认值，其次使用可选的智能体模式。两者都不可用时，Host 报告缺少默认值。
 
 选择器的显示规则不限制显式按 ID 选择。`select`、`read`、`resolve`、挂载、会话恢复和定时任务都将 `cordis` 作为 `standard`（传统模式）的别名，除非用户配置声明了自己的 `cordis`。新选择记录解析后的 ID，已有日志和投影保留原 ID。缺少定义时仍会报错。
 
-注册表不写入任何声明。`read` Remote 把一条声明的子插件列表按 entry-list YAML 方言（含 `!!js` 条件）渲染回来，供客户端展示 preset 的组成；没有任何接口接受 YAML 写回。新建 preset 或覆盖内置 preset 都是 bundle 补丁：插入一行 `@deepseek-ai/dsh-agent-preset`，或按该行 id 写覆盖补丁，再用 `plugin_manager` 安装到 profile。代码模式可在对话中编写这类 bundle。
+注册表不写入任何声明。`read` Remote 把一条声明的子插件列表按 entry-list YAML 方言（含 `!!js` 条件）渲染回来，供客户端展示 preset 的组成；没有任何接口接受 YAML 写回。新建 preset 或覆盖内置 preset 都是 bundle 补丁：插入一行 `@deepseek-ai/dsh-agent-preset`，或按该行 id 写覆盖补丁，再用 `plugin_manager` 安装到 profile。智能体模式可在对话中编写这类 bundle。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现

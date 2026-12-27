@@ -305,7 +305,7 @@ describe('the shipped Web composition', () => {
     }
   })
 
-  it('offers Chat and Code by default and retains hidden definitions for existing Sessions', async () => {
+  it('offers Chat mode and Agent Mode by default and retains hidden definitions for existing Sessions', async () => {
     const listed = await ctx.agentPresets.list()
 
     expect(listed.map(preset => preset.id)).toEqual(['chat', 'ptc', 'standard', 'minimal'])
@@ -316,7 +316,7 @@ describe('the shipped Web composition', () => {
     expect(ctx.agentPresets.defaultId).toBe('ptc')
   })
 
-  it('mounts progress updates only in Legacy and Code modes', () => {
+  it('mounts progress updates only in Legacy mode and Agent Mode', () => {
     const presets = ctx.agentPresets.inspectCompositions()
       .filter(({ modules }) => modules.some(row => row.moduleName === '@deepseek-ai/dsh-progress-updates'))
     expect(presets.map(preset => preset.id).sort()).toEqual(['ptc', 'standard'])
@@ -747,8 +747,8 @@ describe('the shipped Web composition', () => {
     }
   })
 
-  it('offers programmatic inspection and plugin management in Code mode alongside native Legacy tools', async () => {
-    const coded = await ctx.agents.create({
+  it('offers programmatic inspection and plugin management in Agent Mode alongside native Legacy tools', async () => {
+    const ptc = await ctx.agents.create({
       sessionId: brandString<SessionId>('preset-ptc'),
       setup: agentCtx => ctx.agentPresets.mount(agentCtx, 'ptc').then(() => undefined),
     })
@@ -757,16 +757,14 @@ describe('the shipped Web composition', () => {
       setup: agentCtx => ctx.agentPresets.mount(agentCtx, 'standard').then(() => undefined),
     })
     try {
-      // One tool reaches the MODEL: the transport. Programs still reach the
-      // Agent's tools — PTC mode collapses the presentation, not the
-      // capabilities — so the SDK in the assembly carries the claim.
-      const assembly = await ctx.systemPrompt.assemble({ scope: coded.agent, toolStep: ToolStep.capture(ctx.tools, coded.agent) })
+      // Agent Mode exposes each tool through the generated SDK in the system prompt.
+      const assembly = await ctx.systemPrompt.assemble({ scope: ptc.agent, toolStep: ToolStep.capture(ctx.tools, ptc.agent) })
       expect(assembly.tools.map(tool => tool.name)).toEqual(['run_code'])
-      expect(await toolNames(ctx, coded.agent)).not.toContain('str_replace_editor')
-      expect(ctx.commands.find(coded.agent, 'goal')).toBeDefined()
+      expect(await toolNames(ctx, ptc.agent)).not.toContain('str_replace_editor')
+      expect(ctx.commands.find(ptc.agent, 'goal')).toBeDefined()
       const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
       expect(sdk).not.toContain('str_replace_editor')
-      expect(await toolNames(ctx, coded.agent)).toContain('apply_patch')
+      expect(await toolNames(ctx, ptc.agent)).toContain('apply_patch')
       expect(sdk).toContain('apply_patch')
       expect(sdk).toContain('tools.plugin_manager')
       expect(sdk).toContain('tools.cordis_inspect')
@@ -777,7 +775,7 @@ describe('the shipped Web composition', () => {
       expect(nativeAssembly.sections.some(section => section.name === 'tools:sdk')).toBe(false)
     } finally {
       await native.dispose()
-      await coded.dispose()
+      await ptc.dispose()
     }
   })
 
@@ -1165,7 +1163,7 @@ describe('a user preset declared from the shipped Legacy rows', () => {
     }] }])
     try {
       const shipped = await copyCtx.agents.create({
-        sessionId: brandString<SessionId>(`preset-code-shipped-${randomUUID()}`),
+        sessionId: brandString<SessionId>(`preset-ptc-shipped-${randomUUID()}`),
         setup: agentCtx => copyCtx.agentPresets.mount(agentCtx, 'ptc').then(() => undefined),
       })
       const copied = await copyCtx.agents.create({
@@ -1460,7 +1458,7 @@ describe('a profile patch stored before Developer tools owned preset selection',
     await rm(legacyHome, { recursive: true, force: true })
   })
 
-  it('starts in Code mode with a saved Minimal default and leaves the retired switch inert', async () => {
+  it('starts in Agent Mode with a saved Minimal default and leaves the retired switch inert', async () => {
     expect(legacy.agentPresets.defaultId).toBe('ptc')
     expect((await legacy.agentPresets.remoteExportList()).presets.find(row => row.id === 'ptc')?.isDefault).toBe(true)
     // Settings projects the declared fields, so the retired key is neither

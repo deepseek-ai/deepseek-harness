@@ -98,7 +98,7 @@ describe('SDK Session agent presets', () => {
     expect(ctx.agentPresets.composedPreset(agent.ctx)).toBe('standard')
   })
 
-  it('continues a recorded Creator session in Legacy mode while new sessions use Code mode', async () => {
+  it('continues a recorded Creator session in Legacy mode while new sessions use Agent Mode', async () => {
     const root = await storageRoot()
     const sessionId = brandString<SessionId>('creator')
     const first = await runtime(root, { default: 'cordis', declared: ['cordis', 'standard'] })

@@ -1,4 +1,4 @@
-/** Create a plugin through the Code mode from the Add plugin menu. */
+/** Start an Agent Mode draft from the Add plugin menu. */
 import { useCallback, useEffect } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -20,9 +20,9 @@ type CreatePluginMenuItemProps = PropsRuntime<'plugins.add.actions'>
   & PropsLocale<'settings.agentPreset'> & InjectFace<CreatePluginMenuItemInjected>
 
 /**
- * Close the Add plugin menu before opening Code mode without sending a message.
+ * Close the Add plugin menu before opening Agent Mode without sending a message.
  * @param props - locale, roster, dismissal and navigation callbacks.
- * @returns a stable menu item that explains why Code mode is unavailable.
+ * @returns a stable menu item that explains why Agent Mode is unavailable.
  */
 export function CreatePluginMenuItem({
   t, useAgentPresets, load, onDismiss, startPluginDraft,

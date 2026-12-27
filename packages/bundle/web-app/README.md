@@ -98,11 +98,13 @@ When you launch `dsh --profile web` over SSH, the URL line still prints but the 
 
 ### Per-session agent setup
 
-New Web and Desktop sessions offer Chat mode (`chat`) and Code mode (`ptc`, the default). In **Settings → Session modes**, change the default, view a preset’s plugin list or enable Legacy mode (`standard`). Custom presets remain available. The switch controls the menu. Explicit selection and session recovery accept `standard` and its alias `cordis` even when the switch is off. A custom `cordis` declaration takes precedence.
+Web and Desktop offer Chat mode (`chat`) and default to Agent Mode (`ptc`) for new sessions. Use Agent Mode to draft documents, analyze data or edit code. With [Computer Use](../../computer-use/cua/README.md) enabled, the agent can also work in apps you authorize.
 
-Code and Legacy modes include the `dsh-doc` skill and [read-only runtime inspection](../../extensions/tool-cordis/README.md#model-experience) through `cordis_inspect`. Both offer `plugin_manager` when the Host provides an editable profile. Code mode also offers `plugin_market` when the [plugin index service](../../boot/plugin-market/README.md) is active.
+In **Settings → Session modes**, change the default, view a preset’s plugin list or enable Legacy mode (`standard`). Custom presets remain available. The switch controls the menu. Explicit selection and session recovery accept `standard` and its alias `cordis` even when the switch is off. A custom `cordis` declaration takes precedence.
 
-Code and Legacy modes mount [progress-updates](../../context/progress-updates/README.md) to request brief updates before work begins and at natural checkpoints.
+Agent Mode and Legacy mode include the `dsh-doc` skill and [read-only runtime inspection](../../extensions/tool-cordis/README.md#model-experience) through `cordis_inspect`. Both offer `plugin_manager` when the Host provides an editable profile. Agent Mode also offers `plugin_market` when the [plugin index service](../../boot/plugin-market/README.md) is active.
+
+Agent Mode and Legacy mode mount [progress-updates](../../context/progress-updates/README.md) to request brief updates before work begins and at natural checkpoints.
 
 The packaged skill uses the custom skill root: a same-named project skill overrides it, and it overrides same-named user skills. One catalog entry wins without an error; see [skill-root priority](../../skill/skill-filesystem/README.md).
 
@@ -167,7 +169,7 @@ Read these pages when you want to go deeper into the shared core, the browser re
 
 #### What the model sees
 
-Code and Legacy modes list `dsh-doc` in the skill catalog, as the SDK profile does. The `skill` tool loads its instructions and directs the agent to references for the current task. Other presets retain their own skill sources. Loading the skill does not modify workspace files or profile settings.
+Agent Mode and Legacy mode list `dsh-doc` in the skill catalog, as the SDK profile does. The `skill` tool loads its instructions and directs the agent to references for the current task. Other presets retain their own skill sources. Loading the skill does not modify workspace files or profile settings.
 
 #### Token effect
 
@@ -177,11 +179,11 @@ The preset contributes one catalog entry. A session with no other skills also re
 
 The catalog is logged at the first step and remains stable until its entries change. Loading the skill appends tool output without changing the tool schemas.
 
-### Code mode tools
+### Agent Mode tools
 
 #### What the model sees
 
-Code mode declares `run_code` and includes the available tool bindings in the [generated TypeScript SDK](../../core/tool-registry-ptc/README.md#use-this-package). Legacy mode declares its tools individually. Both share the coding persona and load DSH customization guidance from `dsh-doc` on demand.
+Agent Mode declares `run_code` and includes the available tool bindings in the [generated TypeScript SDK](../../core/tool-registry-ptc/README.md#use-this-package). Legacy mode declares its tools individually. Both share the coding persona and load DSH customization guidance from `dsh-doc` on demand.
 
 #### Token effect
 

@@ -10,7 +10,7 @@ A Session or a scheduled task can outlive a choice in the mode picker. Removing 
 
 ## Decision
 
-The [preset registry](../../../../packages/preset/agent-preset-registry/README.md) keeps the set of available choices separate from the declarations it can mount by id. Web and Desktop offer Chat and Code. Code retains the PTC id and serves both ordinary work and plugin creation. The coding view changes presentation independently. The Legacy switch exposes direct tool calls for workflows that depend on them. Minimal remains available for recorded sessions and SDK comparisons.
+The [preset registry](../../../../packages/preset/agent-preset-registry/README.md) keeps the set of available choices separate from the declarations it can mount by id. Web and Desktop offer Chat mode and Agent Mode. Agent Mode handles documents, data analysis, software development and plugin creation. With Computer Use enabled, it can also operate authorized apps. The coding view changes presentation independently. The Legacy switch exposes direct tool calls for workflows that depend on them. Minimal remains available for recorded sessions and SDK comparisons.
 
 A profile declaration wins over the built-in interpretation. Without a Creator declaration, the registry resolves a recorded Creator selection to Legacy for execution and display. The original id remains in the Session header, selection events and exports. This decision concerns which available plugins run a Session. It leaves the [versioned Session transformations](2026-08-31-released-session-format-migrations.md) independent of the installed profile.
 
@@ -18,7 +18,7 @@ A profile declaration wins over the built-in interpretation. Without a Creator d
 
 **Rewrite recorded selections.** A stored id alone cannot distinguish a custom declaration from the former built-in. Rewriting that id would prevent the original profile from resolving it.
 
-**Keep a separate Creator composition.** It would duplicate the coding tools and require another set of plugin and skill defaults. Page creation already receives an explicit task and the same skills as other Code sessions.
+**Keep a separate Creator composition.** It would duplicate the coding tools and require another set of plugin and skill defaults. Page creation already receives an explicit task and the same skills as regular Agent Mode sessions.
 
 ## Consequences
 

@@ -5,7 +5,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 export type BuiltInPresetCopyKey =
   | 'presetStandardName' | 'presetStandardDescription'
   | 'presetChatName' | 'presetChatDescription'
-  | 'presetPtcName' | 'presetPtcDescription'
+  | 'presetAgentName' | 'presetAgentDescription'
   | 'presetMinimalName' | 'presetMinimalDescription'
 
 /** Preset roster fields needed to resolve display copy. */

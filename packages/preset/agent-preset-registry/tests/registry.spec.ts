@@ -522,7 +522,7 @@ it('reports every process-global service published by a preset', async () => {
   expect((await ctx.agentPresets.resolve('leaks')).broken).toContain('presetAlpha, presetZulu')
 })
 
-it('offers Chat and Code while retaining the old compositions for recovery', async () => {
+it('offers Chat mode and Agent Mode while retaining the old compositions for recovery', async () => {
   const ctx = await harness({ live: true })
   contexts.push(ctx)
   const live = liveRegistries.get(ctx)!
@@ -568,7 +568,7 @@ it('offers Chat and Code while retaining the old compositions for recovery', asy
   agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
 })
 
-it('uses the profile default for hidden saved choices and does not assume Code is installed', async () => {
+it('uses the profile default for hidden saved choices and does not assume Agent Mode is installed', async () => {
   const ctx = await harness({ live: true })
   contexts.push(ctx)
   const live = liveRegistries.get(ctx)!
@@ -615,7 +615,7 @@ it('keeps the metadata of a hidden Creator override separate from custom Legacy 
   expect(roster.presets).toEqual([{ id: 'standard', isDefault: true }])
 })
 
-it('recovers a retired default in a Code-only deployment but cannot restore Legacy sessions there', async () => {
+it('recovers a retired default in a deployment with only Agent Mode but cannot restore Legacy sessions there', async () => {
   const ctx = await harness({ live: true })
   contexts.push(ctx)
   await declare(ctx, contribution('ptc'))

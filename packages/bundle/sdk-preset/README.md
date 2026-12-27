@@ -1,5 +1,5 @@
 ---
-description: "Use the Web app’s Code, Chat, Legacy and Minimal presets from an SDK client."
+description: "Use the Web app’s Agent Mode, Chat mode, Legacy mode and Minimal presets from an SDK client."
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh --profile sdk-preset` to run an SDK Agent with the same tools and prompts as the corresponding Web preset. New sessions use Code mode (`ptc`) by default. A launch patch can select `chat`, `standard` (Legacy mode) or `minimal`. This profile supports live configuration reload. The separate `sdk` profile composes its Agent on the Host.
+Use `dsh --profile sdk-preset` to run an SDK Agent with the same tools and prompts as the corresponding Web preset. New sessions use Agent Mode (`ptc`) by default. A launch patch can select `chat`, `standard` (Legacy mode) or `minimal`. This profile supports live configuration reload. The separate `sdk` profile composes its Agent on the Host.
 
 ## Table of Contents
 

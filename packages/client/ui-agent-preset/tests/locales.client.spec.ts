@@ -1,7 +1,7 @@
 /** Web-localized copy for the shipped presets and declared copy for every other row. */
 
 import { describe, expect, it } from 'vitest'
-import { en, ja, presetDisplayText, zh } from '../src/client/locales.ts'
+import { de, en, es, fr, ja, presetDisplayText, pt, ru, zh } from '../src/client/locales.ts'
 
 const translate = (bundle: typeof en) => (key: keyof typeof en): string => bundle[key]
 
@@ -9,7 +9,7 @@ describe('preset display copy', () => {
   it.each([
     ['standard', 'presetStandardName', 'presetStandardDescription'],
     ['chat', 'presetChatName', 'presetChatDescription'],
-    ['ptc', 'presetPtcName', 'presetPtcDescription'],
+    ['ptc', 'presetAgentName', 'presetAgentDescription'],
     ['minimal', 'presetMinimalName', 'presetMinimalDescription'],
   ] as const)('localizes the shipped %s preset in English, Chinese, and Japanese', (id, nameKey, descriptionKey) => {
     const preset = { id }
@@ -22,8 +22,24 @@ describe('preset display copy', () => {
       .toEqual({ name: ja[nameKey], description: ja[descriptionKey] })
   })
 
-  it('includes a complete expected result in every Japanese Code example', () => {
-    const examples = ja.guidePtcUsage.split(/^### /m).slice(1)
+  it.each([
+    { language: 'English', name: 'Agent Mode', bundle: en, permission: 'apps you authorize' },
+    { language: 'Chinese', name: '智能体模式', bundle: zh, permission: '你授权的应用' },
+    { language: 'Japanese', name: 'エージェントモード', bundle: ja, permission: '許可' },
+    { language: 'Spanish', name: 'Modo agente', bundle: es, permission: 'aplicaciones que autorice' },
+    { language: 'French', name: 'Mode agent', bundle: fr, permission: 'applications que vous autorisez' },
+    { language: 'German', name: 'Agentenmodus', bundle: de, permission: 'freigegeben' },
+    { language: 'Russian', name: 'Режим агента', bundle: ru, permission: 'к которым вы разрешите доступ' },
+    { language: 'Portuguese', name: 'Modo agente', bundle: pt, permission: 'aplicativos que você autorizar' },
+  ])('shows the Agent Mode name and app permission guidance in $language', ({ name, bundle, permission }) => {
+    const display = presetDisplayText({ id: 'ptc' }, translate(bundle))
+    expect(display.name).toBe(name)
+    expect(display.description).toContain(permission)
+    expect(bundle.guideAgentExplanation).toContain(permission)
+  })
+
+  it('includes a complete expected result in every Japanese Agent Mode example', () => {
+    const examples = ja.guideAgentUsage.split(/^### /m).slice(1)
     expect(examples).toHaveLength(3)
     for (const example of examples) expect(example.trim()).toMatch(/期待される出力: .+。$/)
   })

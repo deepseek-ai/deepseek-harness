@@ -21,8 +21,8 @@ export type AgentPresetSettingsKey =
   | 'presetStandardDescription'
   | 'presetChatName'
   | 'presetChatDescription'
-  | 'presetPtcName'
-  | 'presetPtcDescription'
+  | 'presetAgentName'
+  | 'presetAgentDescription'
   | 'presetMinimalName'
   | 'presetMinimalDescription'
   | 'inUse'
@@ -53,7 +53,7 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   composerSeatHint: 'Choose a mode to continue this task',
   composerSeatLabel: 'Session mode: {name}',
   composerNoticeTitle: 'You can switch modes before starting the conversation',
-  composerNoticeBody: 'Use Chat mode for questions and web searches. Choose Code mode to work with files or run commands.',
+  composerNoticeBody: 'Use Chat mode for questions and web searches. Choose Agent Mode to work on documents, data, or code.',
   headerHint: 'The mode selected when this task started',
   nav: 'Session modes',
 
@@ -65,8 +65,8 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   presetChatName: 'Chat mode',
   presetChatDescription:
     'A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.',
-  presetPtcName: 'Code mode',
-  presetPtcDescription: 'Work with code, documents, and data, or customize DSH. The agent writes programs to call tools, process files, and run commands.',
+  presetAgentName: 'Agent Mode',
+  presetAgentDescription: 'Draft documents, analyze data, and edit code. With Computer Use enabled, the agent can work in apps you authorize.',
   presetMinimalName: 'Minimal mode',
   presetMinimalDescription:
     'The agent uses a terminal and image reading, with context compaction. Useful for testing and comparing its basic performance.',
@@ -88,10 +88,10 @@ export const en: Record<AgentPresetSettingsKey, string> = {
 
   creatorDraft: 'Let the agent create a session mode',
   createPlugin: 'Let the agent create a plugin',
-  createPluginDescription: 'Create a DSH plugin in Code mode',
-  createPluginChecking: 'Checking whether Code mode is available',
+  createPluginDescription: 'Create a DSH plugin in Agent Mode',
+  createPluginChecking: 'Checking whether Agent Mode is available',
   createPluginUnavailable: 'Temporarily unavailable. Reopen this menu to retry',
-  createPluginMissing: 'Code mode is unavailable in this configuration',
+  createPluginMissing: 'Agent Mode is unavailable in this configuration',
 }
 
 /** Simplified Chinese copy. */
@@ -104,7 +104,7 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   composerSeatHint: '选择继续本任务的会话模式',
   composerSeatLabel: '会话模式：{name}',
   composerNoticeTitle: '开始对话前可以切换模式',
-  composerNoticeBody: '聊天和联网搜索可用「聊天模式」，处理文件或运行命令请选择「代码模式」。',
+  composerNoticeBody: '提问和联网搜索可用「聊天模式」，处理文档、数据或代码请选择「智能体模式」。',
   headerHint: '本任务开始时选择的会话模式',
   nav: '会话模式',
 
@@ -116,8 +116,8 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   presetChatName: '聊天模式',
   presetChatDescription:
     '接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。',
-  presetPtcName: '代码模式',
-  presetPtcDescription: '处理代码、文档和数据，也能定制 DSH。Agent 编写程序调用工具，批量处理文件、执行命令。',
+  presetAgentName: '智能体模式',
+  presetAgentDescription: '撰写文档、分析数据、修改代码。开启「自动电脑操作」后，智能体还可以操作你授权的应用。',
   presetMinimalName: '极简模式',
   presetMinimalDescription: 'Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。',
 
@@ -138,10 +138,10 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
 
   creatorDraft: '让 Agent 创建会话模式',
   createPlugin: '让 Agent 创建插件',
-  createPluginDescription: '在代码模式下创建 DSH 插件',
-  createPluginChecking: '正在确认代码模式是否可用',
+  createPluginDescription: '在智能体模式下创建 DSH 插件',
+  createPluginChecking: '正在确认智能体模式是否可用',
   createPluginUnavailable: '暂时不可用，请重新打开菜单重试',
-  createPluginMissing: '当前配置未提供代码模式',
+  createPluginMissing: '当前配置未提供智能体模式',
 }
 
 // The resolution itself is the shared fold in `dsh-agent-preset-registry/display`,
@@ -160,7 +160,7 @@ export const ja = {
   composerSeatHint: 'このタスクを続けるモードを選択',
   composerSeatLabel: 'セッションモード：{name}',
   'composerNoticeTitle': '会話を始める前にモードを切り替えられます',
-  composerNoticeBody: '質問やウェブ検索にはチャットモード、ファイル操作やコマンド実行にはコードモードを選びます。',
+  composerNoticeBody: '質問やウェブ検索にはチャットモード、文書やデータ、コードを扱う作業にはエージェントモードを選びます。',
   headerHint: 'タスク開始時に選んだモード',
   nav: 'セッションモード',
   'setDefault': '新しいタスクの既定に設定',
@@ -170,8 +170,8 @@ export const ja = {
   'presetChatName': 'チャットモード',
   'presetChatDescription':
     'DeepSeek ウェブ版に近い会話体験です。必要に応じてウェブ検索やリンクの読み取りを行って回答します。ファイルの読み書きやコマンドの実行は行いません。',
-  presetPtcName: 'コードモード',
-  presetPtcDescription: 'コード、文書、データを扱い、DSH をカスタマイズできます。エージェントがプログラムを書いてツールを呼び出し、ファイルを処理してコマンドを実行します。',
+  presetAgentName: 'エージェントモード',
+  presetAgentDescription: '文書の作成、データの分析、コードの編集ができます。Computer Use を有効にすると、許可したアプリも操作できます。',
   'presetMinimalName': '最小モード',
   'presetMinimalDescription': 'エージェントはターミナルと画像読み取りを使用し、コンテキスト圧縮にも対応します。基本的な性能のテストや比較に役立ちます。',
   'inUse': '新しいタスクの既定',
@@ -187,10 +187,10 @@ export const ja = {
   'close': '閉じる',
   creatorDraft: 'エージェントにセッションモードの作成を依頼',
   'createPlugin': 'エージェントにプラグインを作成してもらう',
-  createPluginDescription: 'コードモードで DSH プラグインを作成',
-  createPluginChecking: 'コードモードが利用可能か確認しています',
+  createPluginDescription: 'エージェントモードで DSH プラグインを作成',
+  createPluginChecking: 'エージェントモードが利用可能か確認しています',
   'createPluginUnavailable': '一時的に利用できません。このメニューを開き直して再試行してください',
-  createPluginMissing: 'この構成ではコードモードを利用できません',
+  createPluginMissing: 'この構成ではエージェントモードを利用できません',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -203,7 +203,7 @@ export const es = {
   composerSeatHint: 'Elija el modo para continuar la tarea',
   composerSeatLabel: 'Modo de sesión: {name}',
   composerNoticeTitle: 'Puede cambiar de modo antes de iniciar la conversación',
-  composerNoticeBody: 'Use el modo chat para conversar y buscar en la web. Elija el modo de código para trabajar con archivos o ejecutar comandos.',
+  composerNoticeBody: 'Use el modo chat para hacer preguntas y buscar en la web. Elija el modo agente para trabajar con documentos, datos o código.',
   headerHint: 'Modo elegido al iniciar esta tarea',
   nav: 'Modos de sesión',
 
@@ -215,8 +215,8 @@ export const es = {
   presetChatName: 'Modo chat',
   presetChatDescription:
     'Una conversación parecida a la de DeepSeek en la web. El agente busca en la web y lee enlaces cuando hace falta; no lee ni modifica archivos ni ejecuta comandos.',
-  presetPtcName: 'Modo de código',
-  presetPtcDescription: 'Trabaje con código, documentos y datos o personalice DSH. El agente escribe programas para usar herramientas, procesar archivos y ejecutar comandos.',
+  presetAgentName: 'Modo agente',
+  presetAgentDescription: 'Redacte documentos, analice datos y edite código. Si activa el uso de la computadora, el agente podrá utilizar las aplicaciones que autorice.',
   presetMinimalName: 'modo mínimo',
   presetMinimalDescription:
     'El agente utiliza un terminal y lectura de imágenes, con compactación de contexto. Útil para probar y comparar su rendimiento básico.',
@@ -238,10 +238,10 @@ export const es = {
 
   creatorDraft: 'Deje que el agente cree un modo de sesión',
   createPlugin: 'Deje que el agente cree un complemento',
-  createPluginDescription: 'Cree un complemento de DSH en el modo de código',
-  createPluginChecking: 'Comprobando la disponibilidad del modo de código',
+  createPluginDescription: 'Cree un complemento de DSH en el modo agente',
+  createPluginChecking: 'Comprobando la disponibilidad del modo agente',
   createPluginUnavailable: 'Temporalmente no disponible. Vuelve a abrir este menú para volver a intentarlo.',
-  createPluginMissing: 'El modo de código no está disponible en esta configuración',
+  createPluginMissing: 'El modo agente no está disponible en esta configuración',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -254,7 +254,7 @@ export const fr = {
   composerSeatHint: 'Choisir le mode pour poursuivre la tâche',
   composerSeatLabel: 'Mode de session : {name}',
   composerNoticeTitle: 'Vous pouvez changer de mode avant de commencer la conversation',
-  composerNoticeBody: 'Utilisez le mode discussion pour les questions et les recherches web. Choisissez le mode code pour les fichiers et les commandes.',
+  composerNoticeBody: 'Utilisez le mode discussion pour poser des questions et faire des recherches en ligne. Choisissez le mode agent pour travailler sur des documents, des données ou du code.',
   headerHint: 'Mode choisi au début de cette tâche',
   nav: 'Modes de session',
 
@@ -266,8 +266,8 @@ export const fr = {
   presetChatName: 'Mode discussion',
   presetChatDescription:
     "Une conversation proche de celle de DeepSeek sur le web. L'agent recherche sur le web et lit des liens au besoin ; il ne lit ni ne modifie de fichiers et n'exécute aucune commande.",
-  presetPtcName: 'Mode code',
-  presetPtcDescription: 'Travaillez sur du code, des documents et des données ou personnalisez DSH. L’agent écrit des programmes pour appeler les outils, traiter les fichiers et exécuter des commandes.',
+  presetAgentName: 'Mode agent',
+  presetAgentDescription: 'Rédigez des documents, analysez des données et modifiez du code. Si vous activez l’utilisation de l’ordinateur, l’agent peut utiliser les applications que vous autorisez.',
   presetMinimalName: 'Mode minimal',
   presetMinimalDescription:
     "L'agent utilise un terminal et une lecture d'image, avec compactage du contexte. Utile pour tester et comparer ses performances de base.",
@@ -289,10 +289,10 @@ export const fr = {
 
   creatorDraft: 'Demander à l’agent de créer un mode de session',
   createPlugin: "Laissez l'agent créer un plugin",
-  createPluginDescription: 'Créer un plugin DSH en mode code',
-  createPluginChecking: 'Vérification de la disponibilité du mode code',
+  createPluginDescription: 'Créer un plugin DSH en mode agent',
+  createPluginChecking: 'Vérification de la disponibilité du mode agent',
   createPluginUnavailable: 'Temporairement indisponible. Rouvrez ce menu pour réessayer',
-  createPluginMissing: 'Le mode code est indisponible dans cette configuration',
+  createPluginMissing: 'Le mode agent est indisponible dans cette configuration',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -305,7 +305,7 @@ export const de = {
   composerSeatHint: 'Modus zum Fortsetzen der Aufgabe wählen',
   composerSeatLabel: 'Sitzungsmodus: {name}',
   composerNoticeTitle: 'Sie können den Modus wechseln, bevor Sie die Unterhaltung beginnen',
-  composerNoticeBody: 'Verwenden Sie den Chatmodus für Fragen und Websuchen. Wählen Sie den Code-Modus für Dateien und Befehle.',
+  composerNoticeBody: 'Für Fragen und Websuchen wählen Sie den Chatmodus. Für die Arbeit mit Dokumenten, Daten oder Code wählen Sie den Agentenmodus.',
   headerHint: 'Beim Start der Aufgabe gewählter Modus',
   nav: 'Sitzungsmodi',
 
@@ -317,8 +317,8 @@ export const de = {
   presetChatName: 'Chatmodus',
   presetChatDescription:
     'Eine Unterhaltung ähnlich wie mit DeepSeek im Web. Der Agent sucht bei Bedarf im Web und liest Links; er liest und ändert keine Dateien und führt keine Befehle aus.',
-  presetPtcName: 'Code-Modus',
-  presetPtcDescription: 'Bearbeiten Sie Code, Dokumente und Daten oder passen Sie DSH an. Der Agent schreibt Programme, um Werkzeuge aufzurufen, Dateien zu verarbeiten und Befehle auszuführen.',
+  presetAgentName: 'Agentenmodus',
+  presetAgentDescription: 'Erstellen Sie Dokumente, analysieren Sie Daten und bearbeiten Sie Code. Bei aktivierter Computernutzung kann der Agent freigegebene Apps bedienen.',
   presetMinimalName: 'Minimalmodus',
   presetMinimalDescription:
     'Der Agent verwendet ein Terminal und das Lesen von Bildern mit Kontextkomprimierung. Nützlich zum Testen und Vergleichen der Grundleistung.',
@@ -340,10 +340,10 @@ export const de = {
 
   creatorDraft: 'Sitzungsmodus vom Agenten erstellen lassen',
   createPlugin: 'Lassen Sie den Agenten ein Plugin erstellen',
-  createPluginDescription: 'Ein DSH-Plugin im Code-Modus erstellen',
-  createPluginChecking: 'Verfügbarkeit des Code-Modus wird geprüft',
+  createPluginDescription: 'Ein DSH-Plugin im Agentenmodus erstellen',
+  createPluginChecking: 'Verfügbarkeit des Agentenmodus wird geprüft',
   createPluginUnavailable: 'Vorübergehend nicht verfügbar. Öffnen Sie dieses Menü erneut, um es erneut zu versuchen',
-  createPluginMissing: 'Der Code-Modus ist in dieser Konfiguration nicht verfügbar',
+  createPluginMissing: 'Der Agentenmodus ist in dieser Konfiguration nicht verfügbar',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -356,7 +356,7 @@ export const ru = {
   composerSeatHint: 'Выберите режим для продолжения задачи',
   composerSeatLabel: 'Режим сеанса: {name}',
   composerNoticeTitle: 'Перед началом диалога можно сменить режим',
-  composerNoticeBody: 'Для вопросов и поиска в интернете используйте режим чата. Для работы с файлами и выполнения команд выберите режим кода.',
+  composerNoticeBody: 'Для вопросов и поиска в интернете используйте режим чата. Для работы с документами, данными или кодом выберите режим агента.',
   headerHint: 'Режим, выбранный в начале задачи',
   nav: 'Режимы сеанса',
 
@@ -368,8 +368,8 @@ export const ru = {
   presetChatName: 'Режим чата',
   presetChatDescription:
     'Диалог, близкий к веб-версии DeepSeek. Агент при необходимости ищет в интернете и читает ссылки; он не читает и не изменяет файлы и не выполняет команды.',
-  presetPtcName: 'Режим кода',
-  presetPtcDescription: 'Работайте с кодом, документами и данными или настраивайте DSH. Агент пишет программы для вызова инструментов, обработки файлов и выполнения команд.',
+  presetAgentName: 'Режим агента',
+  presetAgentDescription: 'Создавайте документы, анализируйте данные и редактируйте код. Если включить Computer Use, агент сможет работать в приложениях, к которым вы разрешите доступ.',
   presetMinimalName: 'Минимальный режим',
   presetMinimalDescription:
     'Агент использует терминал и чтение изображений, а также поддерживает сжатие контекста. Полезно для тестирования и сравнения его базовой производительности.',
@@ -391,10 +391,10 @@ export const ru = {
 
   creatorDraft: 'Создать режим сеанса с помощью агента',
   createPlugin: 'Создать плагин с помощью агента',
-  createPluginDescription: 'Создать плагин DSH в режиме кода',
-  createPluginChecking: 'Проверка доступности режима кода',
+  createPluginDescription: 'Создать плагин DSH в режиме агента',
+  createPluginChecking: 'Проверка доступности режима агента',
   createPluginUnavailable: 'Временно недоступно. Откройте это меню еще раз, чтобы повторить попытку',
-  createPluginMissing: 'Режим кода недоступен в этой конфигурации',
+  createPluginMissing: 'Режим агента недоступен в этой конфигурации',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -407,7 +407,7 @@ export const pt = {
   composerSeatHint: 'Escolha o modo para continuar esta tarefa',
   composerSeatLabel: 'Modo de sessão: {name}',
   composerNoticeTitle: 'Você pode trocar de modo antes de começar a conversa',
-  composerNoticeBody: 'Use o modo de conversa para perguntas e pesquisas na web. Escolha o modo de código para trabalhar com arquivos ou executar comandos.',
+  composerNoticeBody: 'Use o modo de conversa para perguntas e pesquisas na web. Escolha o modo agente para trabalhar com documentos, dados ou código.',
   headerHint: 'Modo escolhido no início da tarefa',
   nav: 'Modos de sessão',
 
@@ -419,8 +419,8 @@ export const pt = {
   presetChatName: 'Modo de conversa',
   presetChatDescription:
     'Uma conversa parecida com a do DeepSeek na web. O agente pesquisa na web e lê links quando necessário; ele não lê nem altera arquivos e não executa comandos.',
-  presetPtcName: 'Modo de código',
-  presetPtcDescription: 'Trabalhe com código, documentos e dados ou personalize o DSH. O agente escreve programas para chamar ferramentas, processar arquivos e executar comandos.',
+  presetAgentName: 'Modo agente',
+  presetAgentDescription: 'Crie documentos, analise dados e edite código. Se você ativar o uso do computador, o agente poderá usar os aplicativos que você autorizar.',
   presetMinimalName: 'Modo mínimo',
   presetMinimalDescription:
     'O agente utiliza terminal e leitura de imagens, com compactação de contexto. Útil para testar e comparar seu desempenho básico.',
@@ -442,8 +442,8 @@ export const pt = {
 
   creatorDraft: 'Deixe o agente criar um modo de sessão',
   createPlugin: 'Deixe o agente criar um plugin',
-  createPluginDescription: 'Crie um plugin do DSH no modo de código',
-  createPluginChecking: 'Verificando a disponibilidade do modo de código',
+  createPluginDescription: 'Crie um plugin do DSH no modo agente',
+  createPluginChecking: 'Verificando a disponibilidade do modo agente',
   createPluginUnavailable: 'Temporariamente indisponível. Reabra este menu para tentar novamente',
-  createPluginMissing: 'O modo de código não está disponível nesta configuração',
+  createPluginMissing: 'O modo agente não está disponível nesta configuração',
 } satisfies Record<keyof typeof en, string>

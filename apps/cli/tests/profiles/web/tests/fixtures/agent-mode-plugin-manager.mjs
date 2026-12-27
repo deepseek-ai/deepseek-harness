@@ -1,4 +1,4 @@
-/** Test-only IPC assertions over Code mode and profile management. */
+/** Test-only IPC assertions over Agent Mode and profile management. */
 import { executeModelToolFixture, stepToolNames } from '@deepseek-ai/dsh-tool-testkit'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 
@@ -60,7 +60,7 @@ export function apply(ctx, config) {
       const other = await names(second)
       const ping = await run('ping', 'inspect(await tools.mcp__demo__ping({}))')
       const removed = phase === 'restart'
-        ? await change({ action: 'remove_bundle', target: '@test/code-mcp' }) : undefined
+        ? await change({ action: 'remove_bundle', target: '@test/agent-mode-mcp' }) : undefined
       return { approvals, permission: ctx.permissionPresets.current(first.session), before, denied, afterDenied, bundlesAfterDenied, result, after, other, ping, removed, remaining: await names(first) }
     } finally {
       disposeApproval()

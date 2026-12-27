@@ -49,7 +49,7 @@ it.for(presets)('compares the %s preset with the Desktop Agent of that preset', 
   assertParity(runtimeLayers, contextDifferences(sdk, desktop), presetParityExceptions[preset])
 })
 
-it('mounts Code mode without a launch patch and detects a one-sided Host row', async (test) => {
+it('mounts Agent Mode without a launch patch and detects a one-sided Host row', async (test) => {
   const collect = await contextFixture(test)
   const desktop = await collect('desktop', [], { preset: 'ptc' })
   const sdk = await collect('sdk', [], { profile: 'sdk-preset' })

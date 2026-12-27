@@ -83,7 +83,7 @@ describe('interface creation', () => {
     expect(catalog.map(entry => entry.name)).toEqual(['listed', 'unlisted-enabled', 'unlisted-installed', ...desktopOnly])
   })
 
-  it('requires a logged proposal and explicit user creation, then starts a Code mode subagent with the chosen location', async () => {
+  it('requires a logged proposal and explicit user creation, then starts a subagent in Agent Mode with the chosen location', async () => {
     const f = await fixture()
     expect(await f.act('create')).toEqual({ status: 'refused', reason: 'unknown' })
     await f.propose()

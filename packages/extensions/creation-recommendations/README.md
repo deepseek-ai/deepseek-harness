@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-For an explicit interface request, a clear implied viewing or editing need, or a result with concrete continuing use, the Agent answers first and may offer one optional creation card at the completed Turn’s end. Explicit requests can serve a single task. The user can change the suggested location, then choose Create. A background subagent (the Creator) builds the plugin in Code mode. The Host checks the package and installs it into the profile. Undo removes that plugin, and Restore reinstalls it.
+For an explicit interface request, a clear implied viewing or editing need, or a result with concrete continuing use, the Agent answers first and may offer one optional creation card at the completed Turn’s end. Explicit requests can serve a single task. The user can change the suggested location, then choose Create. A background subagent (the Creator) builds the plugin in Agent Mode. The Host checks the package and installs it into the profile. Undo removes that plugin, and Restore reinstalls it.
 
 ## Table of Contents
 
@@ -67,7 +67,7 @@ The plugin registers the `create_personalized_page` kind with the shared [action
 
 The card block carries the proposal, and the card defines click-to-start semantics; each kind supplies its fields and Skill entry. `personalized-pages` owns eligibility, duplicate checks, minimal scope, placement and content preparation. It allows implementation details needed for the agreed behavior, such as input validation and empty states; independent operations, sources, automation or broader access require a basis in the request or agreed context.
 
-The Host reserves a package name and starts a `ptc` subagent with the accepted brief and final location. The subagent uses the same skill catalog as other Code mode agents, including `official-plugins` and `personalized-pages` when recommendations are enabled. Each attempt runs in a fresh `.dsh-created-plugins/<id>/` directory under the parent’s original workspace with the delegated file permissions. While the creation job runs under its original live root, its Creator and subagent descendants connected by live intermediate Agents may only list plugins, bundles and version exemptions through `plugin_manager`.
+The Host reserves a package name and starts a `ptc` subagent with the accepted brief and final location. The subagent uses the same skill catalog as other agents in Agent Mode, including `official-plugins` and `personalized-pages` when recommendations are enabled. Each attempt runs in a fresh `.dsh-created-plugins/<id>/` directory under the parent’s original workspace with the delegated file permissions. While the creation job runs under its original live root, its Creator and subagent descendants connected by live intermediate Agents may only list plugins, bundles and version exemptions through `plugin_manager`.
 
 The task asks the Creator to handle development, testing and UI/UX review without delegating or messaging the parent. The standard `send_message` tool remains available. The Creator builds and checks the plugin outside `bundle/` in that directory. Its last step is to rename the complete, independently installable package directory to `bundle/`. If the task cannot be completed, the Creator must leave `bundle/` absent. The Host ignores the final reply and all other working files. It accepts only a normally completed, uncancelled run with a real `bundle/` directory. A symlink at the package root fails validation.
 

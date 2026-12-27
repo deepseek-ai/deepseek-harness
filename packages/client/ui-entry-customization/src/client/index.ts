@@ -14,7 +14,7 @@ import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** More menu rows: navigation actions, and Code mode draft prompts. */
+    /** Navigation actions and Agent Mode draft prompts for the More menu. */
     entryCustomization: keyof typeof en
   }
 }

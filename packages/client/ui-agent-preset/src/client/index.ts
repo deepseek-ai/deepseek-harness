@@ -187,14 +187,14 @@ export function apply(ctx: ClientContext): void {
     })
 
     const t = scope.locale.bind('settings.agentPreset')
-    const startCodeDraft = (prompt: string) => {
+    const startAgentDraft = (prompt: string) => {
       const listed = mainBlank()?.projectionValues?.agentPreset
       if (typeof listed !== 'string' || listed === 'ptc') mainBlankSeat()?.stage('ptc', true)
       scope.uiWorkspace.startSession(undefined, { agentPreset: 'ptc', prompt, whenDraftExists: 'append' })
     }
 
     scope.effect(() => {
-      startModeDraft = () => { startCodeDraft(t('modePrompt')) }
+      startModeDraft = () => { startAgentDraft(t('modePrompt')) }
       const chip = scope.slots.register({
         name: 'conversation.hero.agentPreset',
         locale: 'settings.agentPreset',
@@ -229,7 +229,7 @@ export function apply(ctx: ClientContext): void {
       inject: () => ({
         hooks: { agentPresets: controller.store },
         load: () => controller.load(),
-        startPluginDraft: () => { startCodeDraft(t('pluginPrompt')) },
+        startPluginDraft: () => { startAgentDraft(t('pluginPrompt')) },
       }),
     }, CreatePluginMenuItem))
   })

@@ -64,7 +64,7 @@ The plugin registers its body with the shared card frame, which places the card 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through an accepted Create action: the Host starts a Code mode subagent with the full brief and selected or human-written placement, without adding browser tools or resuming the parent model.
+Indirectly, through an accepted Create action: the Host starts a subagent in Agent Mode with the full brief and selected or human-written placement, without adding browser tools or resuming the parent model.
 
 #### KV Cache effect
 

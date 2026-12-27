@@ -98,11 +98,13 @@ dsh --profile web --no-open --host "$(hostname -i | awk '{print $1}')" --public-
 
 ### 按会话的 agent 设置
 
-Web 和 Desktop 新建会话时提供聊天模式（`chat`）和代码模式（`ptc`，默认）。在**设置 → 会话模式**中，可以更改默认模式、查看预设的插件列表或启用传统模式（`standard`）。自定义预设仍可使用。开关控制菜单显示。即使关闭开关，显式选择和恢复会话时仍可使用 `standard` 及其别名 `cordis`。用户自己声明的 `cordis` 优先。
+Web 和 Desktop 新建会话时默认使用智能体模式（`ptc`），也可选择聊天模式（`chat`）。智能体模式可以撰写文档、分析数据或修改代码。开启[自动电脑操作](../../computer-use/cua/README.zh.md)后，agent 还可以操作你授权的应用。
 
-代码模式和传统模式都包含 `dsh-doc` skill，并通过 `cordis_inspect` 提供[只读运行时检查](../../extensions/tool-cordis/README.zh.md#model-experience)。Host 提供可编辑的 profile 时，两种模式均提供 `plugin_manager`。启用[插件索引服务](../../boot/plugin-market/README.zh.md)后，代码模式还提供 `plugin_market`。
+在**设置 → 会话模式**中，可以更改默认模式、查看预设的插件列表或启用传统模式（`standard`）。自定义预设仍可使用。开关控制菜单显示。即使关闭开关，显式选择和恢复会话时仍可使用 `standard` 及其别名 `cordis`。用户自己声明的 `cordis` 优先。
 
-代码模式和传统模式挂载 [progress-updates](../../context/progress-updates/README.zh.md)，要求 agent 在开始工作前和取得阶段性进展时简短汇报。
+智能体模式和传统模式都包含 `dsh-doc` skill，并通过 `cordis_inspect` 提供[只读运行时检查](../../extensions/tool-cordis/README.zh.md#model-experience)。Host 提供可编辑的 profile 时，两种模式均提供 `plugin_manager`。启用[插件索引服务](../../boot/plugin-market/README.zh.md)后，智能体模式还提供 `plugin_market`。
+
+智能体模式和传统模式挂载 [progress-updates](../../context/progress-updates/README.zh.md)，要求 agent 在开始工作前和取得阶段性进展时简短汇报。
 
 打包的 skill 使用自定义 skill 根目录：同名的项目 skill 会覆盖打包的 skill，打包的 skill 又会覆盖同名的用户 skill。skill 目录中只保留优先级最高的一个条目，不会报错；参见 [skill 根目录优先级](../../skill/skill-filesystem/README.zh.md)。
 
@@ -167,7 +169,7 @@ URL 行与浏览器交接都是就绪信号：监督方一观察到该行就发�
 
 #### 模型看到什么
 
-代码模式和传统模式的 skill 目录都列出 `dsh-doc`，与 SDK profile 相同。`skill` 工具加载其指令，并引导 agent 查阅当前任务所需的参考资料。其他 preset 保留各自的 skill 来源。加载该 skill 不会修改工作区文件或 profile 设置。
+智能体模式和传统模式的 skill 目录都列出 `dsh-doc`，与 SDK profile 相同。`skill` 工具加载其指令，并引导 agent 查阅当前任务所需的参考资料。其他 preset 保留各自的 skill 来源。加载该 skill 不会修改工作区文件或 profile 设置。
 
 #### Token 影响
 
@@ -177,11 +179,11 @@ preset 提供一条目录项。没有其他 skill 的会话还会收到目录的
 
 目录在第一个步骤写入日志，在条目改变前保持不变。加载 skill 会追加工具输出，不改变工具 schema。
 
-### 代码模式工具
+### 智能体模式工具
 
 #### 模型看到什么
 
-代码模式声明 `run_code`，并通过[生成的 TypeScript SDK](../../core/tool-registry-ptc/README.zh.md#use-this-package)列出可用工具。传统模式逐个声明工具。两者共用编程角色提示词，并按需从 `dsh-doc` 加载定制 DSH 的指引。
+智能体模式声明 `run_code`，并通过[生成的 TypeScript SDK](../../core/tool-registry-ptc/README.zh.md#use-this-package)列出可用工具。传统模式逐个声明工具。两者共用编程角色提示词，并按需从 `dsh-doc` 加载定制 DSH 的指引。
 
 #### Token 影响
 

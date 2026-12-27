@@ -565,7 +565,7 @@ describe('dsh web keyless CLI smoke', () => {
     )
     try {
       const baseUrl = await waitForReadyLine(child)
-      // Legacy inherits the profile's executor. Code always supplies its own PTC registry.
+      // Legacy mode inherits the profile's executor. Agent Mode supplies its own PTC registry.
       const created = await remoteRpc<{ sessionId: string }>(baseUrl, 'session/create', { request: { agentPreset: 'standard' } })
       // Title requests share the provider; exercise auxiliary-first arrival explicitly.
       await fetch(`http://127.0.0.1:${address.port}`, {

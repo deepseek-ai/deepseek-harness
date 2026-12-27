@@ -30,8 +30,8 @@
   en: df205a26b6d49168
   zh: e46ed7cf9e06248a
 /deepseek-ai-dsh-web-app/use-this-package/per-session-agent-setup:
-  en: c86dbb726ff37337
-  zh: ab4e3e7cddfac22b
+  en: d9f58e7fed637bd7
+  zh: 50166e7889af4c0a
 /deepseek-ai-dsh-web-app/understand-the-implementation:
   en: d3967ad93fb9a83a
   zh: fd2ca7b9b7004ae6
@@ -57,24 +57,24 @@
   en: 276322084b9659d1
   zh: 759aae367669520a
 /deepseek-ai-dsh-web-app/model-experience/dsh-documentation-skill/what-the-model-sees:
-  en: dd4a167001d05cc2
-  zh: ed53970f507e2f07
+  en: b2bf6a6171645ced
+  zh: a06e07dc9bca344f
 /deepseek-ai-dsh-web-app/model-experience/dsh-documentation-skill/token-effect:
   en: a639f2167f49dd3d
   zh: 7b627d16829f1c75
 /deepseek-ai-dsh-web-app/model-experience/dsh-documentation-skill/kv-cache-effect:
   en: f4c47481baa2ab03
   zh: 31360e2558fca7f5
-/deepseek-ai-dsh-web-app/model-experience/code-mode-tools:
-  en: 73c7be64b7cd11ce
-  zh: ea518d1eb08a610f
-/deepseek-ai-dsh-web-app/model-experience/code-mode-tools/what-the-model-sees:
-  en: a3cb170adc70c35b
-  zh: b53ed7747f394f0c
-/deepseek-ai-dsh-web-app/model-experience/code-mode-tools/token-effect:
+/deepseek-ai-dsh-web-app/model-experience/agent-mode-tools:
+  en: 10bb71db036017bd
+  zh: 78e1838da0dbeed5
+/deepseek-ai-dsh-web-app/model-experience/agent-mode-tools/what-the-model-sees:
+  en: 3ac657d47f57c9b1
+  zh: b1c75e3899e6aa51
+/deepseek-ai-dsh-web-app/model-experience/agent-mode-tools/token-effect:
   en: b8fa6ae1a8176c4a
   zh: 17f25bcbde9da1ed
-/deepseek-ai-dsh-web-app/model-experience/code-mode-tools/kv-cache-effect:
+/deepseek-ai-dsh-web-app/model-experience/agent-mode-tools/kv-cache-effect:
   en: 26da00570b2e8a6b
   zh: 2b8d71f8e6568d1b
 /deepseek-ai-dsh-web-app/model-experience/web-runtime-variable:

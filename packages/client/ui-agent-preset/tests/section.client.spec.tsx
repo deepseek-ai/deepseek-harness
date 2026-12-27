@@ -109,7 +109,7 @@ it('keeps the custom group and its mode creation entry while the roster has none
   expect(within(group!).queryByRole('list')).toBeNull()
   expect(within(group!).getByRole('button', { name: en.creatorDraft })).toBeTruthy()
 })
-it('launches a Code mode task from the entry and closes the settings dialog', () => {
+it('launches an Agent Mode task from the entry and closes the settings dialog', () => {
   const launch = vi.fn()
   const actions = view({ rows: [{ id: 'ptc', isDefault: true }] }, launch)
   fireEvent.click(screen.getByRole('button', { name: en.creatorDraft }))
@@ -197,7 +197,7 @@ it('keeps a broken card focusable for diagnostics and refuses to select it', () 
 })
 it.each([
   ['standard', en.presetStandardName, 'How it works', 'Fix a bug'],
-  ['ptc', en.presetPtcName, 'How tools are called', 'Check a set of configuration files'],
+  ['ptc', en.presetAgentName, 'What the agent can do', 'Prepare a weekly report'],
   ['chat', en.presetChatName, 'What is included', 'Ask about something current'],
 ])('opens both help sections for %s without changing the default', (id, name, heading, exampleTitle) => {
   const actions = view({ rows: [{ id, isDefault: false }] })
@@ -261,7 +261,7 @@ it('connects keyboard selection to the visible guide panel', () => {
   expect(within(dialog).queryByRole('tabpanel', { name: en.modeExplanation })).toBeNull()
 })
 it('does not attach built-in claims to named or unknown presets', () => {
-  view({ rows: [{ id: 'ptc', name: 'My PTC', isDefault: false }, { id: 'third-party', isDefault: false }] })
+  view({ rows: [{ id: 'ptc', name: 'My workflow', isDefault: false }, { id: 'third-party', isDefault: false }] })
   expect(screen.queryByRole('button', { name: new RegExp(en.modeExplanation) })).toBeNull()
   expect(screen.queryByRole('button', { name: new RegExp(en.howToUse) })).toBeNull()
 })

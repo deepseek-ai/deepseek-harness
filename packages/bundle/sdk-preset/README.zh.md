@@ -1,5 +1,5 @@
 ---
-description: "在 SDK 客户端中使用 Web 应用的代码、聊天、传统和极简预设。"
+description: "在 SDK 客户端中使用 Web 应用的智能体模式、聊天模式、传统模式和极简预设。"
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-使用 `dsh --profile sdk-preset`，SDK Agent 即可使用与对应 Web 预设相同的工具和提示词。新会话默认使用代码模式（`ptc`）。启动 patch 可指定 `chat`、`standard`（传统模式）或 `minimal`。此 profile 支持实时重载配置。独立的 `sdk` profile 在宿主上组合 Agent。
+使用 `dsh --profile sdk-preset`，SDK Agent 即可使用与对应 Web 预设相同的工具和提示词。新会话默认使用智能体模式（`ptc`）。启动 patch 可指定 `chat`、`standard`（传统模式）或 `minimal`。此 profile 支持实时重载配置。独立的 `sdk` profile 在宿主上组合 Agent。
 
 ## 目录
 

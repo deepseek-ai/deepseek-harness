@@ -175,17 +175,17 @@ function renderLabel(
 }
 
 describe('the new-session chip', () => {
-  it('offers Chat and Code, followed by optional Legacy and custom modes', () => {
+  it('offers Chat mode and Agent Mode, followed by optional Legacy and custom modes', () => {
     const actions = renderSeat({ options: [{ id: 'chat' }, { id: 'ptc' }, { id: 'standard' }, { id: 'mine' }] })
     fireEvent.click(screen.getByRole('button'))
     const items = screen.getAllByRole('menuitem')
-    expect(items).toEqual(['Chat mode', 'Code mode', 'Legacy mode', 'mine']
+    expect(items).toEqual(['Chat mode', 'Agent Mode', 'Legacy mode', 'mine']
       .map(name => screen.getByRole('menuitem', { name: new RegExp('^' + name) })))
-    fireEvent.click(screen.getByRole('menuitem', { name: /^Code mode/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Agent Mode/ }))
     expect(actions.select).toHaveBeenCalledWith('ptc')
   })
 
-  it('keeps a named custom preset that overrides a development preset id', () => {
+  it('keeps a named custom preset that overrides the Agent Mode preset id', () => {
     renderSeat({ options: [{ id: 'ptc', name: 'My workflow' }] })
     fireEvent.click(screen.getByRole('button'))
     expect(screen.getByRole('menuitem', { name: /^My workflow/ })).toBeTruthy()
@@ -298,12 +298,12 @@ describe('the new-session chip', () => {
     renderSeat(state)
     fireEvent.click(screen.getByRole('button', { name: 'My mode' }))
     expect(screen.getAllByRole('menuitem')).toHaveLength(1)
-    expect(screen.getByRole('menuitem', { name: /^Code mode/ })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /^Agent Mode/ })).toBeTruthy()
     cleanup()
     renderComposerSeat(IMPORTED, state)
     fireEvent.click(screen.getByRole('button', { name: 'Session mode: My mode' }))
     expect(screen.getAllByRole('menuitem')).toHaveLength(1)
-    expect(screen.getByRole('menuitem', { name: /^Code mode/ })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /^Agent Mode/ })).toBeTruthy()
   })
 
   it('keeps a hidden current label without opening an empty menu', () => {
@@ -340,7 +340,7 @@ describe('a refused switch', () => {
       // the settings row shows the preset as fine.
       const banner = screen.getByRole('alert')
       expect(banner.textContent).toContain(reason)
-      expect(banner.textContent).toContain(en.presetPtcName)
+      expect(banner.textContent).toContain(en.presetAgentName)
       expect(screen.queryByRole('button')).toBeNull()
 
       act(() => { vi.advanceTimersByTime(7000) })
@@ -528,7 +528,7 @@ describe('the composer chip notice', () => {
     expect(notice.lastElementChild).toMatchObject({ tagName: 'svg' })
     expect(notice.lastElementChild?.getAttribute('aria-hidden')).toBe('true')
     // The chip stays usable under the notice.
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Session mode: Code mode' }).disabled).toBe(false)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Session mode: Agent Mode' }).disabled).toBe(false)
 
     fireEvent.click(screen.getByRole('button', { name: en.close }))
 
@@ -581,13 +581,13 @@ describe('the composer chip notice', () => {
   it('stays away once dismissed in this browser', () => {
     renderComposerSeat(IMPORTED, WITH_CHAT, 1, true)
 
-    expect(screen.getByRole('button', { name: 'Session mode: Code mode' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Session mode: Agent Mode' })).toBeTruthy()
     expect(screen.queryByRole('note')).toBeNull()
   })
 
   it('leaves while the menu is open and returns when the menu closes without a pick', () => {
     const actions = renderComposerSeat(IMPORTED, WITH_CHAT)
-    const trigger = screen.getByRole('button', { name: 'Session mode: Code mode' })
+    const trigger = screen.getByRole('button', { name: 'Session mode: Agent Mode' })
 
     fireEvent.click(trigger)
     expect(screen.getByRole('menu')).toBeTruthy()
@@ -602,7 +602,7 @@ describe('the composer chip notice', () => {
   it('counts a pick from the chip as the dismissal', () => {
     const actions = renderComposerSeat(IMPORTED, WITH_CHAT)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Session mode: Code mode' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Session mode: Agent Mode' }))
     fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${en.presetChatName}`) }))
 
     expect(actions.dismissComposerNotice).toHaveBeenCalledTimes(1)
@@ -632,7 +632,7 @@ describe('the composer chip notice', () => {
 
   it.each([
     { name: 'Chat mode', options: [{ id: 'standard' }, { id: 'mine' }] },
-    { name: 'Code mode', options: [{ id: 'chat' }, { id: 'mine' }] },
+    { name: 'Agent Mode', options: [{ id: 'chat' }, { id: 'mine' }] },
   ])('stays out where the menu does not offer $name, which its copy names', ({ options }) => {
     renderComposerSeat(IMPORTED, { options, current: 'mine' })
 
@@ -698,7 +698,8 @@ describe('the session-header label', () => {
     const { load } = renderLabel({ blank: false, projectionValues: { agentPreset: 'standard' } }, {
       status, options: status === 'ready' ? [{ id: 'chat' }] : [],
     }, readLabel)
-    expect((await screen.findByTitle('My description')).textContent).toBe('My workflow')
+    fireEvent.click(await screen.findByText('My workflow'))
+    expect(screen.getByRole('tooltip').textContent).toBe('My workflow\nMy description')
     expect(readLabel).toHaveBeenCalledExactlyOnceWith('s1')
     expect(load).not.toHaveBeenCalled()
   })
@@ -748,7 +749,8 @@ describe('the session-header label', () => {
     renderLabel({ blank: false, projectionValues: { agentPreset: 'cordis' } }, {
       status: 'unavailable', options: [], unavailable: { cordis: { id: 'team', name: 'Our workflow', description: 'Team tools' } },
     }, readLabel)
-    expect(screen.getByTitle('Team tools').textContent).toBe('Our workflow')
+    fireEvent.click(screen.getByText('Our workflow'))
+    expect(screen.getByRole('tooltip').textContent).toBe('Our workflow\nTeam tools')
     expect(readLabel).not.toHaveBeenCalled()
   })
 
@@ -769,8 +771,8 @@ describe('the session-header label', () => {
     }, { status: 'error', error: 'remote-access/denied', options: [] }, readLabel)
 
     expect(readLabel).toHaveBeenCalledWith('s1')
-    fireEvent.click(await screen.findByText(en.presetPtcName))
-    expect(screen.getByRole('tooltip').textContent).toBe(`${en.presetPtcName}\n${en.presetPtcDescription}`)
+    fireEvent.click(await screen.findByText(en.presetAgentName))
+    expect(screen.getByRole('tooltip').textContent).toBe(`${en.presetAgentName}\n${en.presetAgentDescription}`)
     cleanup()
 
     readLabel.mockResolvedValueOnce({ id: 'ptc', name: 'My workflow', description: 'My description' })
@@ -807,8 +809,8 @@ describe('the session-header label', () => {
     }, { status: 'error', error: 'remote-access/denied', options: [] }, readLabel)
 
     await waitFor(() => { expect(readLabel).toHaveBeenCalledWith('s1') })
-    fireEvent.click(screen.getByText(en.presetPtcName))
-    expect(screen.getByRole('tooltip').textContent).toBe(`${en.presetPtcName}\n${en.presetPtcDescription}`)
+    fireEvent.click(screen.getByText(en.presetAgentName))
+    expect(screen.getByRole('tooltip').textContent).toBe(`${en.presetAgentName}\n${en.presetAgentDescription}`)
   })
 
   it('ignores a session-scoped label read that settles after unmount', async () => {

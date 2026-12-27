@@ -19,7 +19,7 @@ interface PresetGuide {
 const guides = new Map<string, PresetGuide>([
   ['standard', { name: 'presetStandardName', intro: 'guideStandardIntro', explanation: 'guideStandardExplanation', usage: 'guideStandardUsage' }],
   ['chat', { name: 'presetChatName', intro: 'guideChatIntro', explanation: 'guideChatExplanation', usage: 'guideChatUsage' }],
-  ['ptc', { name: 'presetPtcName', intro: 'guidePtcIntro', explanation: 'guidePtcExplanation', usage: 'guidePtcUsage' }],
+  ['ptc', { name: 'presetAgentName', intro: 'guideAgentIntro', explanation: 'guideAgentExplanation', usage: 'guideAgentUsage' }],
 ])
 
 /**

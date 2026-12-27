@@ -57,12 +57,12 @@ describe('default navigation entry customization', () => {
     expect(tripwire.warnings).toEqual([])
   })
 
-  it('opens a Code mode draft for a plugin with a left sidebar entry', async () => {
+  it('opens an Agent Mode draft for a plugin with a left sidebar entry', async () => {
     onTestFailed(() => saveFailureShot(page, 'entry-customization-draft'))
     const nav = page.getByRole('navigation', { name: 'Global panels' })
     await nav.getByRole('button', { name: 'More', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Create your plugin', exact: true }).click()
-    await page.getByRole('button', { name: 'Code mode', exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Agent Mode', exact: true }).waitFor()
     const draft = page.locator('[data-composer-input]:visible')
     await expect.poll(() => draft.innerText()).toBe('Create a DSH plugin with a left sidebar entry.')
     expect(tripwire.pageErrors).toEqual([])

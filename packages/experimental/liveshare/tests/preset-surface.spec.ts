@@ -1,9 +1,9 @@
 /**
  * The shipped Web preset surfaces against LiveShare's source confinement layer.
  *
- * Legacy and Code carry the default filesystem and web suites, while Minimal turns read,
+ * Legacy mode and Agent Mode carry the default filesystem and web suites, while Minimal turns read,
  * write, and edit off and keeps only read_image. Chat has no filesystem tools and exposes only its
- * web tools. Code additionally selects a program-only tool root. A shared Session must still accept
+ * web tools. Agent Mode selects a program-only tool root. A shared Session must still accept
  * viewer prompts in every composition, while the installed guard continues to decide which tool
  * names a viewer turn may execute.
  */
@@ -278,7 +278,7 @@ describe('shipped Web preset surfaces', () => {
     }
   })
 
-  it('Code drives both tiers from scope registrations while the root exposes only run_code', async () => {
+  it('Agent Mode drives both tiers from scope registrations while the root exposes only run_code', async () => {
     for (const tier of ['view', 'write'] as const) {
       const fixture = await presetFixture('ptc', tier)
       expect(fixture.shipped.read).toBeDefined()

@@ -1,4 +1,4 @@
-/** Replay an accepted page card and its background Code mode request. */
+/** Replay an accepted page card and its background Agent Mode request. */
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'

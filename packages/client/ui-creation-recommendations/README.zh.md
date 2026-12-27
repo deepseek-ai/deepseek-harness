@@ -64,7 +64,7 @@ Web 组合（[`dsh-web-app`](../../bundle/web-app/README.zh.md)）会挂载本�
 <a id="model-experience"></a>
 ## 模型体验
 
-间接影响来自用户接受的创建操作：Host 在代码模式下启动 subagent，传入完整方案和选定或手写的位置，不增加浏览器侧模型工具，也不恢复父模型执行。
+间接影响来自用户接受的创建操作：Host 在智能体模式下启动 subagent，传入完整方案和选定或手写的位置，不增加浏览器侧模型工具，也不恢复父模型执行。
 
 #### KV Cache effect
 
