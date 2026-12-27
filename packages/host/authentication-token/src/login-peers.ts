@@ -104,7 +104,7 @@ export class TokenLoginPeers {
    */
   admit(request: ConnectionTrustRequest, credential: BrowserSessionCredential, device: DeviceLogin): PeerScope | undefined {
     const unavailable = () => request.signal?.aborted || request.socket?.destroyed || credential.expiresAt <= Date.now()
-    if (unavailable() || this.ctx.fiber.uid === null || this.ctx.fiber.state === FiberState.UNLOADING) return
+    if (unavailable() || this.ctx.fiber.isDisposed || this.ctx.fiber.state === FiberState.UNLOADING) return
     const { fingerprint, expiresAt } = credential
     const previous = this.logins.get(fingerprint)
     if (previous?.closing || previous?.peer.signal.aborted) return

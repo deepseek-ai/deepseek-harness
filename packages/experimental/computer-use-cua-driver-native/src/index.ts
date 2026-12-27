@@ -57,7 +57,7 @@ export async function apply(ctx: Context): Promise<void> {
   let driver: NativeDriver | undefined
   // Cordis announces disposal before it awaits asynchronous plugin startup.
   ctx.on('internal/plugin', (fiber) => {
-    if (fiber === ctx.fiber && fiber.uid === null) lifetime.abort()
+    if (fiber === ctx.fiber && fiber.isDisposed) lifetime.abort()
   }, { global: true })
   let ready: Promise<void> = Promise.resolve()
   const dispose = ctx.effect(function* () {

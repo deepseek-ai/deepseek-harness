@@ -9,17 +9,17 @@
   en: b5b3510f4b6dd13a
   zh: a0c70471b6d779b5
 /fiber/ctx-effect-execute-label:
-  en: 035385290b7d3d40
-  zh: b92389c8b0f93aee
+  en: 8248068aa38be3ec
+  zh: 1903a62e5b18bbed
 /fiber/ctx-fiber:
   en: f3f8f45b65c66bf6
   zh: 48585882c75cc835
 /fiber/the-fiber-class:
   en: 83933b2f8975da41
   zh: 0bd2ef048b4113f1
-/fiber/the-fiber-class/fiber-uid:
-  en: f3236a05fd0696b7
-  zh: 89cd39fdbae75c3a
+/fiber/the-fiber-class/fiber-id:
+  en: aadf0f92e76292c6
+  zh: 7caef18651dc592f
 /fiber/the-fiber-class/fiber-ctx:
   en: da4dacce770c0cb5
   zh: cead0cd605b97c09
@@ -31,7 +31,7 @@
   zh: 2dd2bc5b781fd767
 /fiber/the-fiber-class/fiber-dispose:
   en: c12e94d8ef5a166b
-  zh: 4356b9ffc7804811
+  zh: 012c36f4f349c89d
 /fiber/the-fiber-class/fiber-committed:
   en: ccbf94bacb20aea5
   zh: 44e53205430fd064
@@ -44,9 +44,24 @@
 /fiber/the-fiber-class/fiber-name:
   en: 489bad5a3d1b43ec
   zh: 5dfb902937a95cd7
+/fiber/the-fiber-class/fiber-islive:
+  en: 8dcf49784486c017
+  zh: 30ab19cbe261688d
+/fiber/the-fiber-class/fiber-isready:
+  en: cf170632f77b1886
+  zh: d9b2e0c0dc6d7a96
+/fiber/the-fiber-class/fiber-isdisposed:
+  en: a3606a16c6c5744e
+  zh: 4b6c96e68059029a
+/fiber/the-fiber-class/fiber-uid:
+  en: b984aedd227d5c40
+  zh: a81f5c15ff9fa387
+/fiber/the-fiber-class/fiber-assertlive:
+  en: 1e0c926b11aaa085
+  zh: cebf93bb6b4f1dae
 /fiber/the-fiber-class/fiber-assertactive:
-  en: b1fb90d0c0af4617
-  zh: f9b162d70d84e73a
+  en: 8b505ef5e7ffa3bc
+  zh: ca3de281cabdd4fa
 /fiber/the-fiber-class/fiber-signal:
   en: f424ad5aeb98488b
   zh: c7021a1a368f5a94
@@ -54,8 +69,8 @@
   en: 43ced55c7b9bf86a
   zh: 97914002023d0d53
 /fiber/the-fiber-class/fiber-effect-execute-label:
-  en: b7f762ab6a76344d
-  zh: a8145b3a31bf1727
+  en: 4d6d89761ee5cb6c
+  zh: 5355c9f9c8915480
 /fiber/the-fiber-class/fiber-geteffects:
   en: 89e29eaffb2f9e19
   zh: 52a4b92d716c5691

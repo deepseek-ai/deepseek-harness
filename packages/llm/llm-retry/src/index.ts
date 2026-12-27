@@ -187,7 +187,8 @@ export async function apply(ctx: Context, config: Config = {}, internals: RetryI
     const { failure } = reason
     if (policy === undefined) return next()
     const llmRetryProjectionHandle = await projectionReady
-    if (signal.aborted || ctx.fiber.signal.aborted) return
+    // A disposal request during loading leaves the task live, but must not schedule another attempt.
+    if (signal.aborted || ctx.fiber.isDisposed || !ctx.fiber.isLive) return
     const fusedSignal = AbortSignal.any([signal, ctx.fiber.signal])
     if (policy.mode === 'always') {
       // The loop and plugin lifetime stay open until delegated recovery settles.
@@ -232,7 +233,7 @@ export async function apply(ctx: Context, config: Config = {}, internals: RetryI
   }
 
   ctx.on('agent/request-finish', (payload, next) => {
-    if (ctx.fiber.signal.aborted) return next()
+    if (!ctx.fiber.isLive) return next()
     return ctx.fiber.task<RequestFinishAction>(() => recover(payload, next))
   })
   await projectionReady

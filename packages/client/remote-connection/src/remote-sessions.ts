@@ -62,7 +62,7 @@ export async function registerRemoteSessions(
 ): Promise<IssueRemoteCookie | undefined> {
   const active = new Map<string, Login>()
   const owners = new WeakMap<PeerScope, Login>()
-  const stopped = () => ctx.fiber.uid === null || ctx.fiber.state === FiberState.UNLOADING
+  const stopped = () => ctx.fiber.isDisposed || ctx.fiber.state === FiberState.UNLOADING
   const credentials = await openRemoteCredentials(ctx, auth.realm,
     () => config.logoutRealm ?? ctx.webServer.protocol + String(ctx.webServer.port),
     async (id) => {

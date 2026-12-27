@@ -213,7 +213,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     next,
   ): Promise<PreStepDecision> => {
     const tmuxContextProjectionHandle = await projectionReady
-    ctx.fiber.assertActive()
+    ctx.fiber.assertLive()
     const decision = await next()
     if (decision.kind === 'reject' || signal.aborted || step !== 1) return decision
     const bash = ctx.get('shell')

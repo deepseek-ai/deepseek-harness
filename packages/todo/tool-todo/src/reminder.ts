@@ -149,7 +149,7 @@ export async function installTodoReminder(
     next,
   ): Promise<PreStepDecision> => {
     const projectionHandle = await projectionReady
-    ctx.fiber.assertActive()
+    ctx.fiber.assertLive()
     const decision = await next()
     if (decision.kind === 'reject'
       || signal.aborted

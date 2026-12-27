@@ -118,7 +118,7 @@ export default class SidechatController extends TypertRemoteService {
       const { header } = session
       if (header.origin !== 'side' || header.parentSession === undefined || !isSideUsageEvent(event)) return
       // The listener can receive usage during loading and while earlier tasks drain.
-      if (ctx.fiber.signal.aborted) return
+      if (!ctx.fiber.isLive) return
       const source = header.parentSession
       if (inFlightChildren.has(header.id)) return
       const residentSource = ctx.sessions.get(source)

@@ -564,10 +564,10 @@ describe('stores', () => {
     await runtime.sessions.remove('s2')
     expect(runtime.sessions.binding('s1')).toBe(reference.binding)
     await runtime.sessions.remove('s1')
-    expect(scope.fiber.uid).not.toBeNull()
+    expect(scope.fiber.isDisposed).toBe(false)
     expect(runtime.sessions.binding('s1')).toBe(reference.binding)
     await act(async () => { reference.release(); await runtime.flush() })
-    expect(scope.fiber.uid).toBeNull()
+    expect(scope.fiber.isDisposed).toBe(true)
     expect(runtime.sessions.binding('s1')).toBeUndefined()
     await runtime.dispose()
   })
@@ -659,7 +659,7 @@ describe('feature mount and disposal', () => {
 
     await runtime.dispose()
     expect(view.container.innerHTML).toBe('')
-    expect(feature.fiber.uid).toBeNull()
+    expect(feature.fiber.isDisposed).toBe(true)
     expect(localStorage.getItem('trt.leftover')).toBeNull()
     await runtime.dispose() // idempotent
     await expect(runtime.dispose()).resolves.toBeUndefined()

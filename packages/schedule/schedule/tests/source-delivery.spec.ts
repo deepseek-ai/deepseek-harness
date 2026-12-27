@@ -561,7 +561,7 @@ it('delivers an observation while the caller is unloading during restart', async
   const restarting = consumer.restart()
   try {
     await entered.promise
-    expect(consumer.uid).not.toBeNull()
+    expect(consumer.isDisposed).toBe(false)
     expect(consumer.state).toBe(FiberState.UNLOADING)
     await scoped!.submit(ID, { text: 'During consumer restart' })
     expect(test.agent.followup).toHaveBeenCalledOnce()
@@ -861,7 +861,7 @@ it.each([false, true])('retires the native controller child after accepted work 
     expect(close).toHaveBeenCalledOnce()
     expect(retired).toHaveBeenCalledOnce()
     expect(child.dispose).toBe(nativeDispose)
-    expect(child.uid).toBeNull()
+    expect(child.isDisposed).toBe(true)
     expect(child.state).toBe(FiberState.DISPOSED)
     expect(test.ctx.registry.get(callback)?.fibers ?? []).not.toContain(child)
     if (fails) expect(reported).toHaveBeenCalledWith(failure)

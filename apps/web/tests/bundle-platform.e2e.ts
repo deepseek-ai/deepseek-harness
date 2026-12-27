@@ -60,7 +60,7 @@ it('disables unsupported bundles, shows the Host restriction, and refuses direct
     await captureStableAria(page, `[data-plugin-detail="${name}"] p[role="status"]`, scaffold.workspaceCwd), webSnapshotMode())
   const manifest = join(scaffold.harnessHome, 'profiles/scaffold/package.json')
   const before = await readFile(manifest, 'utf8')
-  const runtimeId = () => [...scaffold.ctx.loader.entries()].find(entry => entry.options.id === 'ptc-runtime')?.fiber?.uid
+  const runtimeId = () => [...scaffold.ctx.loader.entries()].find(entry => entry.options.id === 'ptc-runtime')?.fiber?.id
   const beforeRuntime = runtimeId()
   expect(beforeRuntime).toBeTypeOf('number')
   expect(scaffold.ctx.ptcRuntime.programFormat).toBe('scoped-repl')

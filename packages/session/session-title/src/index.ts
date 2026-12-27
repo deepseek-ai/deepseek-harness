@@ -817,7 +817,7 @@ export class SessionTitleService extends Service {
   /** Whether the owning plugin fiber can still start or commit title work. */
   private serviceActive(): boolean {
     return !this.lifetime.signal.aborted
-      && this.ownerFiber.uid !== null
+      && !this.ownerFiber.isDisposed
       && this.ownerFiber.state === FiberState.ACTIVE
   }
 
