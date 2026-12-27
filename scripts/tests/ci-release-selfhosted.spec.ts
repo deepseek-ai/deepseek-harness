@@ -298,6 +298,13 @@ it.each(['release-publish.yml', 'release-vendor-publish.yml'])('names the job th
   expect(workflow(file).jobs['oidc-activate']!.name).toBe('Activate npm OIDC')
 })
 
+it('queues publishing and dist-tag moves behind each other without cancelling any', () => {
+  for (const [file, job] of [['release-publish.yml', 'publish'], ['release-vendor-publish.yml', 'publish'], ['npm-dist-tag.yml', 'apply']] as const) {
+    const { jobs } = load(readFileSync(resolve(root, '.github/workflows', file), 'utf8')) as { jobs: Record<string, { concurrency?: unknown }> }
+    expect(jobs[job]!.concurrency, file).toEqual({ group: 'Release-publish', queue: 'max', 'cancel-in-progress': false })
+  }
+})
+
 it('starts building without waiting for OIDC setup', () => {
   expect(workflow('release-publish.yml').jobs['cua-helper-macos']!.needs).toBeUndefined()
   expect(workflow('release-publish.yml').jobs['cua-helper-windows']!.needs).toBeUndefined()
@@ -634,4 +641,38 @@ it.each([
     || step.uses === 'actions/upload-artifact@v7.0.1')) {
     expect(evaluate(step.if!, { 'steps.retained.outputs.artifact-id': artifactId })).toBe(build)
   }
+})
+
+it('moves npm dist-tags only on request, after one approval and never beside a publish job', () => {
+  const file = '.github/workflows/npm-dist-tag.yml'
+  const { on, permissions, env, jobs } = load(readFileSync(resolve(root, file), 'utf8')) as Workflow & {
+    env: Record<string, string>
+    jobs: Record<string, { concurrency?: unknown }>
+  }
+  expect(Object.keys(on)).toEqual(['workflow_dispatch'])
+  expect(on['workflow_dispatch']).toMatchObject({ inputs: { release: { required: false, default: '' }, 'dist-tag': { default: 'latest' }, packages: { default: '' } } })
+  expect(permissions).toEqual({ contents: 'read' })
+
+  // The tag of the run is the default release; a named one wins; a branch names none and stops at the first step.
+  const release = (named: string, type: string, ref: string): unknown =>
+    evaluate(env['RELEASE']!, { 'inputs.release': named, 'github.ref_type': type, 'github.ref_name': ref })
+  expect(release('', 'tag', 'dsh-v0.4.1')).toBe('dsh-v0.4.1')
+  expect(release('dsh-v0.3.0', 'tag', 'dsh-v0.4.1')).toBe('dsh-v0.3.0')
+  expect(release('dsh-v0.3.0', 'branch', 'master')).toBe('dsh-v0.3.0')
+  expect(release('', 'branch', 'master')).toBe('')
+  expect(jobs['plan']!.steps[0]).toMatchObject({ if: "env.RELEASE == ''" })
+  expect(jobs['plan']!.steps[0]!.run).toContain('exit 1')
+
+  expect(jobs['plan']!.environment).toBeUndefined()
+  expect(JSON.stringify(jobs['plan'])).not.toContain('secrets.')
+  expect(jobs['apply']).toMatchObject({
+    needs: 'plan', if: "needs.plan.outputs.changes != '0'", environment: 'npm-stage',
+    concurrency: { group: 'Release-publish', queue: 'max', 'cancel-in-progress': false },
+  })
+  for (const job of Object.values(jobs)) {
+    // The packages come from the named release; the scripts come from the ref of the run.
+    expect(job.steps.find(step => step.with?.path === 'release-source')!.with).toMatchObject({ ref: 'refs/tags/${{ env.RELEASE }}' })
+    for (const step of job.steps) expect(step.run ?? '').not.toContain('${{')
+  }
+  expect(jobs['apply']!.steps.filter(step => JSON.stringify(step).includes('secrets.'))).toEqual([jobs['apply']!.steps.at(-1)])
 })

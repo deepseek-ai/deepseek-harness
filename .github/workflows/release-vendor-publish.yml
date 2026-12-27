@@ -204,6 +204,7 @@ jobs:
     environment: npm-publish
     concurrency:
       group: Release-publish
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read

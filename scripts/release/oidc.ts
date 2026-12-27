@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
-import { gte } from 'semver'
+import { compareVersions } from './bump.ts'
 import { releaseFamily, type ReleaseMember } from './families.ts'
 import { isTransientFailure } from './npm-errors.ts'
 import { attemptEchoed, capture, isEntry, type CommandResult } from './process.ts'
@@ -51,7 +51,7 @@ const STAGE_VERSION = '0.0.0-stage'
 const MINIMUM_NPM = '11.15.0'
 
 /** Gap between two npm writes; npm recommends two seconds for bulk `npm trust`. */
-const WRITE_SPACING_MS = 2_000
+export const WRITE_SPACING_MS = 2_000
 
 const ATTEMPTS = 4
 
@@ -65,11 +65,14 @@ interface PackageState {
   readonly versions: readonly string[]
   /** Whether any version was published by a trusted publisher. */
   readonly oidc: boolean
+  /** Version each dist-tag names. */
+  readonly distTags: Readonly<Record<string, string>>
 }
 
 /** The registry fields read here. */
 interface Packument {
   readonly versions: Readonly<Record<string, { readonly _npmUser?: { readonly trustedPublisher?: unknown } }>>
+  readonly 'dist-tags'?: Readonly<Record<string, string>>
 }
 
 /**
@@ -94,20 +97,30 @@ async function request(url: string, init: RequestInit = {}): Promise<{ readonly 
   }
 }
 
-/** Repeat an npm write while it fails transiently. npm itself never retries the POST requests behind `stage` and `trust`. */
-async function retryWrite(write: () => CommandResult): Promise<CommandResult> {
+/**
+ * Repeat an npm write while it fails transiently. npm itself never retries the POST requests behind `stage` and `trust`.
+ * @param write - runs the npm command once.
+ * @param retryConflict - whether E409 is worth another attempt. For `stage` and `trust` it means the write already happened.
+ * @returns The first result that succeeded or was rejected, or the last transient failure.
+ */
+export async function retryWrite(write: () => CommandResult, retryConflict = false): Promise<CommandResult> {
   for (let tries = 1; ; tries += 1) {
     const result = write()
-    const conflict = result.stderr.includes('code E409')
-    if (result.status === 0 || conflict || tries === ATTEMPTS || !isTransientFailure(result.stderr)) return result
+    const settledConflict = !retryConflict && result.stderr.includes('code E409')
+    if (result.status === 0 || settledConflict || tries === ATTEMPTS || !isTransientFailure(result.stderr)) return result
     const backoff = WRITE_SPACING_MS * 2 ** (tries - 1)
-    console.log(`release oidc: transient npm failure, retrying in ${String(backoff)}ms`)
+    console.log(`transient npm failure, retrying in ${String(backoff)}ms`)
     await sleep(backoff)
   }
 }
 
-/** Run an operation for every item, eight at a time, keeping the input order. */
-async function mapPackages<T, R>(items: readonly T[], operation: (item: T) => Promise<R>): Promise<R[]> {
+/**
+ * Run an operation for every item, eight at a time.
+ * @param items - inputs of the operation.
+ * @param operation - operation applied to each item.
+ * @returns One result per item, in input order.
+ */
+export async function mapPackages<T, R>(items: readonly T[], operation: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = []
   const queue = items.entries()
   await Promise.all(Array.from({ length: 8 }, async () => {
@@ -116,9 +129,14 @@ async function mapPackages<T, R>(items: readonly T[], operation: (item: T) => Pr
   return results
 }
 
-async function packageState(name: string): Promise<PackageState> {
+/**
+ * Read what the public registry says about one package.
+ * @param name - package name.
+ * @returns Its state; `exists` is false for an unknown name.
+ */
+export async function packageState(name: string): Promise<PackageState> {
   const response = await request(`${REGISTRY}/${name.replace('/', '%2f')}`)
-  if (response.status === 404) return { name, exists: false, versions: [], oidc: false }
+  if (response.status === 404) return { name, exists: false, versions: [], oidc: false, distTags: {} }
   if (response.status !== 200) throw new Error(`npm registry answered HTTP ${String(response.status)} for ${name}`)
   const packument = JSON.parse(response.body) as Packument
   return {
@@ -126,6 +144,7 @@ async function packageState(name: string): Promise<PackageState> {
     exists: true,
     versions: Object.keys(packument.versions),
     oidc: Object.values(packument.versions).some(manifest => manifest._npmUser?.trustedPublisher !== undefined),
+    distTags: packument['dist-tags'] ?? {},
   }
 }
 
@@ -180,11 +199,21 @@ export function nextStageNumber(versions: readonly string[]): number {
   return Math.max(0, ...used) + 1
 }
 
-function bulletList(names: readonly string[]): string {
+/**
+ * Format package names for a diagnostic.
+ * @param names - one entry per line.
+ * @returns The indented lines.
+ */
+export function bulletList(names: readonly string[]): string {
   return names.map(name => `  ${name}`).join('\n')
 }
 
-function writeActionsFile(variable: 'GITHUB_OUTPUT' | 'GITHUB_STEP_SUMMARY', text: string): void {
+/**
+ * Append to a file through which a step talks to GitHub Actions. Does nothing outside Actions.
+ * @param variable - environment variable that names the file.
+ * @param text - text to append.
+ */
+export function writeActionsFile(variable: 'GITHUB_OUTPUT' | 'GITHUB_STEP_SUMMARY', text: string): void {
   const path = process.env[variable]
   if (path) appendFileSync(path, text)
 }
@@ -309,7 +338,7 @@ function pendingOfRun(repository: string, run: string): { readonly names: readon
  */
 export async function trust(selectedRun: string | undefined, dryRun: boolean): Promise<void> {
   const version = capture('npm', ['--version'])
-  if (!gte(version, MINIMUM_NPM)) throw new Error(`npm ${version} has no \`npm trust\`: run \`npm install -g npm@^${MINIMUM_NPM}\``)
+  if (compareVersions(version, MINIMUM_NPM) < 0) throw new Error(`npm ${version} has no \`npm trust\`: run \`npm install -g npm@^${MINIMUM_NPM}\``)
   if (!dryRun) {
     if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error('npm asks for 2FA only in an interactive terminal; run this command directly in one')
     console.log(`release oidc: logged in to npm as ${capture('npm', ['whoami'])}`)

@@ -31,6 +31,10 @@ The default mode, `oidc-init-and-release`, initializes what is pending and then 
 
 The registry is the only record of progress. Every step recomputes what is left, so re-running the failed jobs continues where a run stopped, and a finished step writes nothing again. npm retries reads and publishes itself but never the POST requests behind `stage` and `trust`, so the scripts retry those. A daily limit on new names fails the stage job, and a re-run the next day creates the rest. npm may take minutes to make an accepted version public. No job waits for that; a run started in those minutes lists the package as pending again.
 
+### Moving a dist-tag
+
+`npm-dist-tag.yml` points one dist-tag of the dsh packages, usually `latest`, at a release. It uses the stage-only token, which npm lets move dist-tags, and one `npm-stage` approval. The release is the tag it runs from, or one named in its input, because a tag older than the workflow cannot run it. The packages come from a checkout of that release. A first job lists the changes and marks downgrades; [`dist-tag.ts`](../../../../scripts/release/dist-tag.ts) then moves each package after the ones it depends on in that release. The approval covers downgrades too. The job shares the queue of the publish jobs, since a release may move the same tag.
+
 ## Alternatives considered
 
 **Approve every release through npm staged publishing.** It needs no per-package grant. A batch holds at most 100 versions, so each dsh release would need five approvals, and the versions of a batch become public one by one in an order npm chooses.
@@ -41,12 +45,15 @@ The registry is the only record of progress. Every step recomputes what is left,
 
 **Take the list for `trust` from the local checkout, or from npm.** A checkout at another commit names other packages. npm lists only staged packages, and existing packages are never staged.
 
+**Move dist-tags through OIDC.** npm keeps that permission off until someone enables it for each package on npmjs.com, and `npm trust` cannot set it.
+
 **Publish from the public repository.** npm rejects the immutable OIDC subject that GitHub issues to repositories created, renamed, or transferred after 2026-07-15 ([npm/cli#9969](https://github.com/npm/cli/issues/9969)), and the public repository is one of them.
 
 ## Consequences
 
 - A release without new packages needs one approval and no npm login. A release with new packages also needs one local command and a second approval, unless they were initialized earlier.
-- npm points `latest` of a new name at its placeholder, and prereleases do not move it, so `npm install <new package>` without a version installs an empty package until the first stable release. Releases never maintained `latest` for each package: before this change it stayed at the first prerelease. DSH packages depend on exact versions and are unaffected.
+- npm points `latest` of a new name at its placeholder, and prereleases do not move it, so `npm install <new package>` without a version installs an empty package until the first stable release. A release does not maintain `latest` for each package; moving it is a separate, deliberate run. DSH packages depend on exact versions and are unaffected.
+- npm moves a dist-tag one package at a time, so for some minutes packages name different versions.
 - Every package keeps one or more empty versions, and a new name is public before its first release.
 - Renaming the workflow file or the `npm-publish` environment requires new grants for every package. Renaming or transferring the repository also gives it the subject format that npm rejects.
 - `npm-publish` admits branches for initialization. The publish job itself still requires a release tag.

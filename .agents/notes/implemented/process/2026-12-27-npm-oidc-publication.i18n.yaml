@@ -20,9 +20,12 @@
 /agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases/decision/failure-and-repetition:
   en: 934d872a855609a5
   zh: 6f92f7ec93b4a550
+/agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases/decision/moving-a-dist-tag:
+  en: c440b1e799d2b284
+  zh: e3350dc4dd61d46a
 /agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases/alternatives-considered:
-  en: 5c72ef349a724c3b
-  zh: 6911b9e642a9848e
+  en: b9f959a6caebc192
+  zh: 1d5534595dbaba66
 /agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases/consequences:
-  en: 5eebf71f7546fe94
-  zh: 9403dd2dd45c5333
+  en: 321df2466d4c9627
+  zh: fafa483eecc2c8fe
