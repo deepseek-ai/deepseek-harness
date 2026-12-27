@@ -100,7 +100,18 @@ export function recordPeakMemory(benchmarkCase: BenchmarkCase, peaksMb: Readonly
   appendRecords(Object.entries(peaksMb).map(([metric, mb]): MemoryRecord => ({ kind: 'memory', ...caseFields(benchmarkCase), metric, mb })))
 }
 
+const recorded: Array<TimingRecord | MemoryRecord> = []
+
+/**
+ * Take the measurements recorded in this worker since the previous call.
+ * @returns the records in call order.
+ */
+export function takeRecordedMeasurements(): Array<TimingRecord | MemoryRecord> {
+  return recorded.splice(0)
+}
+
 function appendRecords(records: readonly (TimingRecord | MemoryRecord)[]): void {
+  recorded.push(...records)
   mkdirSync(REPORT_DIRECTORY, { recursive: true })
   appendFileSync(RESULTS_PATH, records.map(record => JSON.stringify(record) + '\n').join(''))
 }

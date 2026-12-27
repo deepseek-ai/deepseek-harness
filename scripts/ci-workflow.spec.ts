@@ -252,9 +252,9 @@ describe('CI workflow', () => {
     // Serial steps keep the two faces' compilations apart; a required check must not fail intermittently.
     expect(crossCheck.env).toEqual({ DSH_GATE_CONCURRENCY: '1' })
     // It compiles a clean checkout: every step before the type check is a step of the lint lane, and none
-    // restores the build output, whose incremental state the other major does not accept.
-    expect(crossCheck.steps.slice(0, -1)).toEqual(lint.steps.slice(0, -2))
-    expect(crossCheck.steps.at(-1)).toEqual({ name: 'Type-check with the other TypeScript major', run: 'pnpm run typecheck:cross-check' })
+    // restores the build output, whose incremental state the other major does not accept. Both end by uploading results.
+    expect(crossCheck.steps.slice(0, -2)).toEqual(lint.steps.slice(0, -3))
+    expect(crossCheck.steps.at(-2)).toEqual({ name: 'Type-check with the other TypeScript major', run: 'pnpm run typecheck:cross-check' })
     expect(JSON.stringify(crossCheck.steps)).not.toContain('build-output')
     // The job names no compiler: the compiler that builds on the runner decides which one checks.
     expect(JSON.stringify(crossCheck)).not.toMatch(/typescript[67]|tsrs|DSH_(?:LEGACY_)?TYPESCRIPT_COMPILER/)
@@ -332,9 +332,9 @@ describe('CI workflow', () => {
     const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24-consumers')
     if (!Array.isArray(job.steps)) throw new TypeError('node-24-consumers must define steps')
     const names = job.steps.map(step => isRecord(step) ? step.name : undefined)
-    expect(names.slice(-3)).toEqual(['Start the Linux Office runtime build', 'Run compatibility, snapshot, and artifact gates', 'Wait for the Linux Office runtime'])
-    expect(job.steps.at(-1)).toMatchObject({ if: "${{ !cancelled() && steps.office-runtime.outcome == 'success' }}" })
-    const start: unknown = job.steps.at(-3)
+    expect(names.slice(-4, -1)).toEqual(['Start the Linux Office runtime build', 'Run compatibility, snapshot, and artifact gates', 'Wait for the Linux Office runtime'])
+    expect(job.steps.at(-2)).toMatchObject({ if: "${{ !cancelled() && steps.office-runtime.outcome == 'success' }}" })
+    const start: unknown = job.steps.at(-4)
     if (!isRecord(start)) throw new TypeError('the Office runtime step must be a mapping')
     expect(start.id).toBe('office-runtime')
     expect(String(start.run)).toContain('pnpm run prepare:primary-runtime --target linux-x64')
@@ -1560,6 +1560,76 @@ describe('bubblewrap preparation script', () => {
   )
 })
 
+describe('CI results upload', () => {
+  const directory = '.github/workflows/'
+  const action = './.github/actions/ci-results'
+  const workflows = new Map(readdirSync(resolve(root, directory))
+    .filter(file => /\.ya?ml$/.test(file))
+    .map(file => [file, loadWorkflow(directory + file)]))
+
+  function uploads(job: Record<string, unknown>): boolean {
+    return Array.isArray(job.steps) && job.steps.some(step => isRecord(step) && step.uses === action)
+  }
+
+  /** Jobs of one workflow and of the workflows it calls, which share one artifact namespace. */
+  function jobsOf(file: string, from: ReadonlyMap<string, Record<string, unknown>>): Array<{ id: string; job: Record<string, unknown> }> {
+    const workflow = from.get(file)
+    if (workflow === undefined || !isRecord(workflow.jobs)) throw new TypeError(`${file} must define jobs`)
+    return Object.keys(workflow.jobs).flatMap((id) => {
+      const job = workflowJob(workflow, id)
+      const called = typeof job.uses === 'string' && job.uses.startsWith(`./${directory}`) ? job.uses.slice(directory.length + 2) : undefined
+      return called === undefined ? [{ id, job }] : jobsOf(called, from)
+    })
+  }
+
+  function checkUploads(from: ReadonlyMap<string, Record<string, unknown>>): number {
+    let checked = 0
+    for (const [file, workflow] of from) {
+      const ids = jobsOf(file, from).filter(({ job }) => uploads(job)).map(({ id }) => id)
+      expect(ids, `${file}: artifact names repeat`).toEqual([...new Set(ids)])
+      for (const [id, job] of Object.entries(workflow.jobs as Record<string, unknown>)) {
+        if (!isRecord(job) || !Array.isArray(job.steps) || !uploads(job)) continue
+        checked += 1
+        expect(workflow.env, `${file} records results`).toMatchObject({ DSH_CI_RESULTS_DIR: 'ci-results' })
+        expect(job.steps.filter(step => isRecord(step) && step.uses === action), `${file}/${id}`).toHaveLength(1)
+        // Last, so it packs everything the job recorded; advisory, so it cannot change the job's result.
+        expect(job.steps.at(-1), `${file}/${id}`).toEqual({
+          name: 'Upload CI results',
+          if: '${{ !cancelled() }}',
+          'continue-on-error': true,
+          uses: action,
+          with: { 'job-index': '${{ strategy.job-index || 0 }}' },
+        })
+      }
+    }
+    return checked
+  }
+
+  it('ends every recording job with one advisory upload under a unique artifact name', () => {
+    expect(checkUploads(workflows)).toBeGreaterThan(0)
+  })
+
+  it('rejects a misplaced, blocking, or unindexed upload, a repeated job id, and a workflow that records nothing', () => {
+    const upload = {
+      name: 'Upload CI results', if: '${{ !cancelled() }}', 'continue-on-error': true, uses: action,
+      with: { 'job-index': '${{ strategy.job-index || 0 }}' },
+    }
+    const work = { run: 'pnpm run test' }
+    const env = { DSH_CI_RESULTS_DIR: 'ci-results' }
+    const valid = { env, jobs: { unit: { steps: [work, upload] } } }
+    expect(checkUploads(new Map([['valid.yml', valid]]))).toBe(1)
+    for (const steps of [
+      [upload, work], [work, upload, upload], [work, { ...upload, if: 'success()' }],
+      [work, { ...upload, 'continue-on-error': false }], [work, { ...upload, with: {} }],
+    ]) {
+      expect(() => checkUploads(new Map([['invalid.yml', { env, jobs: { unit: { steps } } }]]))).toThrow('invalid.yml/unit')
+    }
+    expect(() => checkUploads(new Map([['silent.yml', { jobs: valid.jobs }]]))).toThrow('silent.yml records results')
+    const caller = { jobs: { first: { uses: `./${directory}valid.yml` }, second: { uses: `./${directory}valid.yml` } } }
+    expect(() => checkUploads(new Map<string, Record<string, unknown>>([['valid.yml', valid], ['caller.yml', caller]]))).toThrow('caller.yml: artifact names repeat')
+  })
+})
+
 describe('DeepSeek e2e workflow', () => {
   it('prepares bubblewrap from the pinned payload without a package transaction', () => {
     const workflow = loadWorkflow('.github/workflows/e2e.yml')
@@ -2305,7 +2375,7 @@ describe('Weighted approval machine workflow', () => {
     const pythonJob = workflowJob(loadWorkflow('.github/workflows/ci-python.yml'), 'python-sdk')
     expect(pythonJob.steps).toContainEqual({
       name: 'Test production blame scoring',
-      run: "uv run --python 3.10 --with-requirements .github/review-ownership/requirements.txt python -m unittest discover -s .github/review-ownership -p 'test_*.py'",
+      run: 'uv run --python 3.10 --group test --project python/sdk --with-requirements .github/review-ownership/requirements.txt python scripts/ci-results/run-pytest.py .github/review-ownership',
     })
     expect(steps.find(step => step.name === 'Install production lexer')).toMatchObject({
       run: 'python3 -m pip install -r .github/review-ownership/requirements.txt',
