@@ -9,6 +9,7 @@ export {
   CONNECTOR_BUNDLES, DEFAULT_PROFILE_BUNDLES, INSTALLATION_OWNED_PROFILE_TUPLES, ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES,
   PROFILE_TEMPLATES, RETIRED_BUNDLES, type ProfileTemplate,
 } from './bundles.ts'
+export { CORDIS_PACKAGE_ALIASES, aliasCordisRequest, cordisPackageAlias, sameCordisPackage } from './cordis-aliases.ts'
 export { DESKTOP_ONLY_BUNDLES, EXPERIMENTAL_BUNDLES, EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES, PROTECTED_PLUGINS } from './plugin-manager.ts'
 
 /** Offline discovery metadata; installation state and the requested version belong to the running host. */

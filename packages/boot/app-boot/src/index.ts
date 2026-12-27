@@ -29,6 +29,7 @@ export {
 } from './profile-compatibility.ts'
 import { prepareProfilePatches } from './compatibility-preflight.ts'
 import { ProfileRuntimeResolution, type RuntimeResolution } from './profile.ts'
+import { isGroupRow } from './group-row.ts'
 import { ResolutionRestartRequired } from './profile-resolution/resolver.ts'
 export { prepareProfileEntries, prepareProfilePatches } from './compatibility-preflight.ts'
 export { readPluginMeta, resolvePluginResource } from './package-meta.ts'
@@ -481,7 +482,7 @@ function rowIds(patches: readonly PatchOptions[]): Set<string> {
     for (const row of rows) {
       ids.add(row.id)
       // A group keeps its rows in its configuration.
-      if ((row.group === true || row.name === 'cordis:group') && Array.isArray(row.config)) visit(row.config as EntryOptions[])
+      if (isGroupRow(row) && Array.isArray(row.config)) visit(row.config as EntryOptions[])
     }
   }
   // Patch warnings are logged when the generation itself is prepared.
