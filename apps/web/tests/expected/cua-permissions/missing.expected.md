@@ -1,7 +1,7 @@
 - paragraph:
   - text: Automate actions in apps you choose, often in the background without bringing them to the foreground.
   - strong: Make sure the app allows automation, and use caution.
-- paragraph: We recommend using PTC mode so the agent can operate apps and call other tools in the same program. You can set it as the default in Settings → Agent presets.
+- paragraph: We recommend using Code mode so the agent can operate apps and call other tools in the same program. You can set it as the default in Settings → Session modes.
 - region "System permissions":
   - heading "System permissions" [level=3]
   - paragraph: "Computer use requires the following system permissions to run:"

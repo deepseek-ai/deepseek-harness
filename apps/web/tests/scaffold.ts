@@ -637,7 +637,8 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
       ? []
       : [{ id: 'agent-default-model', config: { provider: 'deepseek-official', model: 'deepseek-v4-flash' } }],
     ...extraOverlayPatches,
-    { id: 'agent-preset-registry', config: { default: 'standard' } },
+    // Native-tool recordings use Legacy explicitly. Mode-selection cases supply their own roster defaults.
+    { id: 'agent-preset-registry', config: { default: 'standard', legacyEnabled: true } },
     { id: 'session-persistence-jsonl', config: { root: persistenceRoot } },
     // Seeded Sessions are written outside the Host, so the search index lists stored Sessions at the
     // first query instead of at startup. Keep the usual refresh interval: zero starts another listing

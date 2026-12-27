@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Agent 预设界面",
-    "description": "选择当前及新会话的 Agent 预设，并编辑预设使用的插件。"
+    "title": "会话模式",
+    "description": "切换会话模式、选择新任务默认模式、查看模式配置。"
   }
 }

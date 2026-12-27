@@ -624,7 +624,7 @@ Registry of YAML-declared presets and the revisions live Agents retain.
 
 ```ts cordis-catalog
 /**
- * Read the preset recorded for a Session, including selections no longer in the roster.
+ * Resolve the Session's recorded preset for continuation, including presets hidden from the picker.
  * @param session - Session whose committed preset selection is read.
  * @returns the recorded preset, or null when none was selected.
  */

@@ -12,7 +12,7 @@ import { IconAgentPresetOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PresetDisplaySource } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { AgentPresetSettingsState } from './settings-store.ts'
+import { currentPreset, type AgentPresetSettingsState } from './settings-store.ts'
 import { presetDisplayText } from './locales.ts'
 import css from './AgentPresetLabel.module.css'
 
@@ -71,20 +71,15 @@ export function AgentPresetLabel({
 
   if (preset === undefined) return null
 
-  const option = options.find(entry => entry.id === preset)
-  let text: ReturnType<typeof presetDisplayText> | undefined
-  if (option !== undefined) {
-    text = presetDisplayText(option, t)
-  } else if (rosterFailed && sessionLabel?.preset === preset && sessionLabel.source !== null) {
-    text = presetDisplayText(sessionLabel.source, t)
-  }
-  const name = text?.name ?? preset
+  const option = currentPreset(options, preset)
+  const source = rosterFailed && sessionLabel?.preset === preset ? sessionLabel.source : undefined
+  const text = presetDisplayText(source ?? option, t)
   return (
     // The label is no control, so a tap pins the bubble: touch has no hover to read it by.
-    <Tooltip label={`${name}\n${text?.description ?? t('headerHint')}`} side="bottom" delayMs={500} maxWidth={300} portal openOnClick>
+    <Tooltip label={`${text.name}\n${text.description ?? t('headerHint')}`} side="bottom" delayMs={500} maxWidth={300} portal openOnClick>
       <span className={css.label}>
         <IconAgentPresetOutlineRegular size={14} className={css.icon} />
-        <span className={css.name}>{name}</span>
+        <span className={css.name}>{text.name}</span>
       </span>
     </Tooltip>
   )

@@ -549,7 +549,7 @@ it('retains a known query failure throughout management and refresh', () => {
   expect(f.state.getSnapshot().changing).toBe(true)
 })
 
-it.each([en, zh])('shows the intro caution above the PTC recommendation and outside the system permissions section', (dictionary) => {
+it.each([en, zh])('shows the intro caution above the Code mode recommendation and outside the system permissions section', (dictionary) => {
   const f = fixture()
   f.publish({ ...observe(value) })
   render(<PermissionPanel {...f.props} t={makeTranslate(dictionary)} />)

@@ -44,8 +44,12 @@ async function fixture(test: TestContext, reply: (request: number) => Parameters
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('model fixture has no TCP address')
+  // The direct tool calls and declaration order assertions exercise the native tool registry.
+  const patch = join(root, 'legacy.patch.yml')
+  await writeFile(patch, stringifyEntryYaml([{ id: 'agent-preset-registry', config: { default: 'standard' } }]))
   const harness = new DeepSeekHarness({
     cwd: root, processCwd: root, dshHome: join(root, 'home'), model: 'deepseek-v4-pro', profile: 'sdk-preset',
+    patches: [patch],
     env: profileEnvironment(root, `http://127.0.0.1:${address.port}`),
   })
   const abort = (): void => { void harness.close() }

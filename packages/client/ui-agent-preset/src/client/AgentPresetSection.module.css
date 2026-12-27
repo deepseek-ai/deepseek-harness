@@ -6,6 +6,15 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.legacyRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
 .title {
   margin: 0;
   font-size: 16px;
@@ -213,6 +222,7 @@
 
 .cardIdentity {
   flex: 1;
+  flex-wrap: wrap;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -222,11 +232,9 @@
 .cardName {
   min-width: 0;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* Bounded to four lines. A preset publishes its own description, so one long

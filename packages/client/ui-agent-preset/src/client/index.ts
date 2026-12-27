@@ -65,9 +65,6 @@ export const inject = [
 export function apply(ctx: ClientContext): void {
   const toolsSettings = ctx.configForms.get<{ enabled: boolean }>('ui-settings')
   const presetSettings = ctx.configForms.get(AGENT_PRESET_SETTINGS_NS)
-  let active = true
-  // Host preferences start at false before their first accepted document.
-  const codingToolsDisabled = (): boolean => active && toolsSettings.getSnapshot().value?.enabled === false
   const controller = new AgentPresetSettingsController(ctx)
   const staged: AgentPresetStage = { id: undefined, introduce: false }
   const seats = new WeakMapWithValues<SessionBinding, AgentPresetSeatController>()
@@ -102,20 +99,12 @@ export function apply(ctx: ClientContext): void {
   const section = new AgentPresetSectionController(ctx)
   const composerNoticeDismissed = createComposerNoticeStore()
   const composerNoticeYielded = createComposerNoticeYieldStore()
-  // Turning Developer tools off clears the shared stage before any apply can compose it.
-  const developerTools = ctx.configForms.developerTools.enabled
-  ctx.effect(() => developerTools.subscribe(() => {
-    if (developerTools.getSnapshot()) return
-    staged.id = undefined
-    staged.introduce = false
-    void unboundSeat.apply()
-    for (const seat of seats.values) void seat.apply()
-  }), 'ui-agent-preset: Developer tools gate')
-  const mainBlank = () => Object.values(ctx.sessions.list.getSnapshot().byId)
-    .find((session) => {
-      /* v8 ignore next -- retained source counts omit zero-valued entries. */
-      return session.blank && (session.retainedBy.mainView ?? 0) > 0
-    })
+  const mainSession = () => Object.values(ctx.sessions.list.getSnapshot().byId)
+    .find(session => (session.retainedBy.mainView ?? 0) > 0)
+  const mainBlank = () => {
+    const summary = mainSession()
+    return summary?.blank ? summary : undefined
+  }
   const mainBlankSeat = (): AgentPresetSeatController | undefined => {
     const summary = mainBlank()
     const binding = summary === undefined ? undefined : ctx.sessions.binding(summary.id)
@@ -125,22 +114,6 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register('settings.agentPreset', { zh, en, ja, es, fr, de, ru, pt }), 'ui-agent-preset: settings row dictionaries')
 
   ctx.effect(() => {
-    let requested = 0
-    let pending: Promise<void> | undefined
-    // Settings invalidations may land while a correction is waiting on a
-    // person's selection. Recheck once that work settles using the latest values.
-    const reconcile = (): void => {
-      requested++
-      pending ??= Promise.resolve().then(async () => {
-        try {
-          for (;;) {
-            const revision = requested
-            await section.reconcileCodingTools(codingToolsDisabled)
-            if (!active || requested === revision) return
-          }
-        } finally { pending = undefined }
-      })
-    }
     // The roster reflects live declarations and the default is a settings field, so
     // both an external settings edit and a reconnect can move this row.
     const refresh = (): void => {
@@ -150,37 +123,26 @@ export function apply(ctx: ClientContext): void {
       if (section.store.getSnapshot().status !== 'idle') void section.load()
       void unboundSeat.load()
       for (const seat of seats.values) void seat.load()
-      reconcile()
     }
     const disposers = [
-      toolsSettings.subscribe(reconcile),
-      presetSettings.subscribe(reconcile),
       ctx.remote.$on('settings/document-updated', (ns) => {
         if (ns !== AGENT_PRESET_SETTINGS_NS) return
         refresh()
       }),
       ctx.on('connection/reset', refresh),
     ]
-    reconcile()
-    return async () => {
-      active = false
+    return () => {
       for (const dispose of disposers) dispose()
-      await pending
     }
   }, 'ui-agent-preset: settings refresh')
 
-  // The settings section's conversational authoring entry: stage the
-  // self-referential preset and land a new session on it. Bound inside the
-  // conversation scope below (the seat and the session flow live there) and
-  // unbound with it, so the section's face reads the current binding per
-  // render and simply hides the button while no flow exists.
-  let creatorDraft: (() => void) | undefined
+  let startModeDraft: (() => void) | undefined
   ctx.inject(['slots', 'conversation', 'sessions', 'uiWorkspace'], (scope: ClientContext) => {
     const seatInjected = (sessionId: SessionId | undefined): AgentPresetSeatInjected => {
       const binding = sessionId === undefined ? undefined : ctx.sessions.binding(sessionId)
       const seat = binding === undefined ? unboundSeat : seatFor(binding)
       return {
-        hooks: { agentPresetSeat: seat.store, developerTools: ctx.configForms.developerTools.enabled },
+        hooks: { agentPresetSeat: seat.store },
         load: () => seat.load(),
         select: async (id: string) => {
           const state = seat.store.getSnapshot()
@@ -224,16 +186,22 @@ export function apply(ctx: ClientContext): void {
       },
     })
 
-    const startCreatorDraft = () => {
-      // The Host composes the reused draft or new Session; the stage only drives the chip's display and introduction.
-      // Navigation opens another blank when the main blank lists a different preset, so that blank is not staged.
+    const t = scope.locale.bind('settings.agentPreset')
+    const startCodeDraft = (prompt: string) => {
+      const current = mainSession()
       const listed = mainBlank()?.projectionValues?.agentPreset
-      if (typeof listed !== 'string' || listed === 'cordis') (mainBlankSeat() ?? unboundSeat).stage('cordis', true)
-      scope.uiWorkspace.startSession(undefined, { clearPreviousDraft: false, agentPreset: 'cordis' })
+      // A blank with a different preset keeps its draft. Navigation opens another blank for Code.
+      if (typeof listed !== 'string' || listed === 'ptc') (mainBlankSeat() ?? unboundSeat).stage('ptc', true)
+      // Without a workspace the pending choice applies when a Session binds. Draft text needs a workspace now.
+      if (current === undefined) {
+        scope.uiWorkspace.startSession(undefined, { clearPreviousDraft: false, agentPreset: 'ptc' })
+      } else {
+        scope.uiWorkspace.startSession(undefined, { agentPreset: 'ptc', prompt, whenDraftExists: 'append' })
+      }
     }
 
     scope.effect(() => {
-      creatorDraft = startCreatorDraft
+      startModeDraft = () => { startCodeDraft(t('modePrompt')) }
       const chip = scope.slots.register({
         name: 'conversation.hero.agentPreset',
         locale: 'settings.agentPreset',
@@ -254,7 +222,7 @@ export function apply(ctx: ClientContext): void {
         inject: labelInjected,
       }, AgentPresetLabel)
       return () => {
-        creatorDraft = undefined
+        startModeDraft = undefined
         chip()
         composerChip()
         label()
@@ -268,15 +236,14 @@ export function apply(ctx: ClientContext): void {
       inject: () => ({
         hooks: { agentPresets: controller.store },
         load: () => controller.load(),
-        startCreatorDraft,
+        startPluginDraft: () => { startCodeDraft(t('pluginPrompt')) },
       }),
     }, CreatePluginMenuItem))
   })
 
   /** Capture the exact blank Session one Settings action may update. */
   const captureBlankSessionSync = (): ((id: string) => Promise<string | undefined>) => {
-    const summary = Object.values(ctx.sessions.list.getSnapshot().byId)
-      .find(session => session.blank && (session.retainedBy.mainView ?? 0) > 0)
+    const summary = mainBlank()
     const binding = summary === undefined ? undefined : ctx.sessions.binding(summary.id)
     const seat = binding === undefined ? undefined : seatFor(binding)
     const sessionId = seat?.blankSessionId()
@@ -288,11 +255,15 @@ export function apply(ctx: ClientContext): void {
   }
 
   const sectionInjected = (): AgentPresetSectionInjected => ({
-    hooks: { agentPresetSection: section.store, developerTools: ctx.configForms.developerTools.enabled },
+    hooks: { agentPresetSection: section.store, presetSettings },
     load: () => section.load(),
     view: (id: string) => section.view(id),
     closeView: () => { section.closeView() },
-    ...creatorDraft === undefined ? {} : { startCreatorDraft: creatorDraft },
+    ...startModeDraft === undefined ? {} : { startModeDraft },
+    setLegacy: (enabled) => {
+      const resetBlank = !enabled && mainBlank()?.projectionValues?.agentPreset === 'standard'
+      return section.setLegacy(enabled, resetBlank ? captureBlankSessionSync() : undefined)
+    },
     makeDefault: (id: string) => section.makeDefault(id, captureBlankSessionSync()),
   })
 

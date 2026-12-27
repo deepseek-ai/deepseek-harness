@@ -68,7 +68,7 @@ The **Add plugin** control has a main button and a separate arrow for choosing h
 | **Add plugin** | Opens the installation dialog with focus in its package field. |
 | Arrow: **Choose how to add a plugin** | Opens the menu of installation and plugin-contributed actions. |
 | **Install a third-party plugin** | Closes the menu and opens the same dialog for a package name, Git repository, or local directory. |
-| **Let the agent create a plugin** | When [ui-agent-preset](../ui-agent-preset/README.md#use-this-package) contributes this item, closes the menu and opens Creator to author a DSH plugin. |
+| **Let the agent create a plugin** | When [ui-agent-preset](../ui-agent-preset/README.md#use-this-package) contributes this item, closes the menu and opens Code mode to author a DSH plugin. |
 
 On first use, when pnpm uses the unconfigured official npm registry and npmmirror is offered, the Host probes both registries in parallel. The first successful HTTPS ping response selects the initial source. The dialog preserves remembered choices, manual selections, explicit manager configuration, and custom or unknown pnpm registries. An install clicked during initial probing waits for that bounded operation; a late result cannot overwrite a manual choice or reopen a closed dialog.
 

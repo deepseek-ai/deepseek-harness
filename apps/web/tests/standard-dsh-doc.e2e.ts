@@ -1,4 +1,4 @@
-/** Standard mode offers the installed documentation skill without loading it for an unrelated task. */
+/** Legacy mode offers the installed documentation skill without loading it for an unrelated task. */
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'

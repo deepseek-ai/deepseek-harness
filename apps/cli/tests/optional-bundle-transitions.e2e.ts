@@ -86,6 +86,8 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     await writeFile(join(directory, 'cordis.patch.yml'), JSON.stringify([
       { id: 'agent-default-model', config: { provider: 'bundle-test', model: 'scripted' } },
       { id: 'auxiliary-model-session-title', config: { model: 'primary' } },
+      // Native Computer Use would add a platform-specific tool to the Minimal catalog.
+      { id: 'ui-cua', config: { enabled: false } },
     ]))
     const profile = app.loadProfileDirectory('bundle-test', directory, installAnchor)
     const profileContext: ProfileContext = {
@@ -211,10 +213,22 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     expect((await ctx.skills.list({ cwd: workspace, scope: standard.agent })).some(skill => skill.name === 'dsh-badge')).toBe(false)
   })
 
+  it('offers the plugin market in Code mode only while the optional index service is active', async () => {
+    const market = '@deepseek-ai/dsh-experimental-plugin-market-bundle'
+    const coded = await agent('ptc')
+    const legacy = await agent('standard')
+    expect(await names(coded.agent)).not.toContain('plugin_market')
+    await select(market, true)
+    expect(await names(coded.agent)).toContain('plugin_market')
+    expect(await names(legacy.agent)).not.toContain('plugin_market')
+    await select(market, false)
+    expect(await names(coded.agent)).not.toContain('plugin_market')
+  })
+
   it('generates and executes the PTC SDK for the selected search bundle', async () => {
     await select(bundles.search, true)
     const coded = await agent('ptc')
-    const native = await agent('cordis')
+    const native = await agent('standard')
     const minimal = await agent('minimal')
     const assembly = await ctx.systemPrompt.assemble({ scope: coded.agent, toolStep: ToolStep.capture(ctx.tools, coded.agent) })
     expect(assembly.tools.map(tool => tool.name)).toEqual(['run_code'])
@@ -359,7 +373,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
   it('composes the selected bundles as global tools across every preset', async () => {
     for (const name of Object.values(bundles)) await select(name, true)
     let coded: Agent | undefined
-    for (const preset of ['standard', 'cordis', 'ptc', 'minimal']) {
+    for (const preset of ['standard', 'ptc', 'minimal']) {
       const owner = await agent(preset)
       expect(await names(owner.agent)).toEqual(expect.arrayContaining(['session_search', 'terminal_open', 'user_terminal_read']))
       if (preset === 'ptc') coded = owner.agent
@@ -388,7 +402,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
     await writeFile(join(bundle, 'cordis.patch.yml'), JSON.stringify([{ id: 'system-prompt', config: {
       personaPrefix: 'You are a coding agent powered by the {{model}} model.', toolOrder: ['read', '<unlisted-tools>'],
     } }]))
-    const owner = (await agent('cordis')).agent
+    const owner = (await agent('standard')).agent
     /** The first tool each model request of the Agent's turns declared, in request order. */
     const firstOffered = (): (string | undefined)[] => model.requests
       .filter(request => request.sessionId === owner.session.id && request.purpose !== 'session-title')

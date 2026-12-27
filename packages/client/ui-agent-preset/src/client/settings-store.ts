@@ -11,7 +11,6 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { AgentPresetRoster } from '@deepseek-ai/dsh-agent-preset-registry/types'
-import { isBuiltInPreset } from './locales.ts'
 
 /** The agent-preset settings namespace on the host wire. */
 export const AGENT_PRESET_SETTINGS_NS = 'agent-preset-registry'
@@ -46,12 +45,13 @@ export interface AgentPresetOption {
   description?: string
 }
 
-/** Whether a shipped preset requires the Coding Tools preference.
- * @param preset Roster entry; named custom overrides keep their own behavior.
- * @returns True only for the built-in PTC and Minimal presets.
+/** A hidden selection retains its localized name. A named declaration takes priority over the historical id.
+ * @param options Healthy choices reported by the Host.
+ * @param id Recorded preset id.
+ * @returns The declared metadata, or its built-in identity when omitted from the picker.
  */
-export function requiresCodingTools(preset: AgentPresetOption | undefined): boolean {
-  return preset !== undefined && isBuiltInPreset(preset) && (preset.id === 'ptc' || preset.id === 'minimal')
+export function currentPreset(options: readonly AgentPresetOption[], id: string): AgentPresetOption {
+  return options.find(option => option.id === id) ?? { id: id === 'cordis' ? 'standard' : id }
 }
 
 /** One roster entry exactly as the host reports it. */

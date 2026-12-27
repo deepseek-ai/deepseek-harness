@@ -68,7 +68,7 @@ const graphicalContext: readonly ParityException[] = [
 
 /**
  * Every accepted difference between an Agent of the `sdk-preset` profile and the Desktop Agent of the same agent
- * preset, by preset id. Both sides mount the same declaration, so only Host rows of one side can differ. A preset
+ * preset, by preset id. Both sides mount the same child rows, so only Host rows of one side can differ. A preset
  * whose persona is the complete system prompt renders no Host section. A preset the Web bundle declares needs an
  * entry here.
  */
@@ -77,7 +77,6 @@ export const presetParityExceptions: Readonly<Record<string, readonly ParityExce
   chat: [],
   ptc: [...graphicalContext, ...computerUseBinding, ...computerUseGuidance],
   minimal: computerUseTool,
-  cordis: [...graphicalContext, ...computerUseTool, ...computerUseGuidance],
 }
 
 const browserTransport = 'Desktop serves a browser client over its Web server; the row carries that transport, the client module roster, or the client runtime. The SDK serves JSON-RPC over stdio.'
@@ -91,7 +90,7 @@ function desktopOnlyRows(reason: string, ids: readonly string[]): ParityExceptio
 
 /**
  * Every accepted difference between the Host rows of the `sdk-preset` profile and the Desktop composition; the agent
- * preset declarations must be equal and take no exception. Desktop rows of browser UI plugins are not compared.
+ * preset child rows must be equal and take no exception. Desktop rows of browser UI plugins are not compared.
  */
 export const presetConfigParityExceptions: readonly ParityException[] = [
   { kind: 'config', key: 'sdk-app-startup', side: 'sdk', reason: sdkTransport },

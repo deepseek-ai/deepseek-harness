@@ -1,14 +1,14 @@
-/** Preset selection settings: the roster, its default, mode help, a read-only view of each composition, and the Creator-mode entry. */
+/** Preset selection settings: the roster, its default, mode help, a read-only view of each composition, and the custom mode entry. */
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
-  Button, IconBrowseOutlineRegular, IconPlusOutlineRegular, Modal, Tag, Tooltip,
+  Button, IconBrowseOutlineRegular, IconPlusOutlineRegular, Modal, Switch, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { AgentPresetSectionState } from './section-store.ts'
 import { isBuiltInPreset, presetDisplayText } from './locales.ts'
-import { requiresCodingTools } from './settings-store.ts'
+import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { PresetGuideDialog, presetGuide, trapPresetReaderTab, type PresetGuidePage } from './PresetGuideDialog.tsx'
 import css from './AgentPresetSection.module.css'
 
@@ -16,16 +16,17 @@ import css from './AgentPresetSection.module.css'
 export interface AgentPresetSectionInjected {
   hooks: {
     agentPresetSection: SnapshotStore<AgentPresetSectionState>
-    /** Shared Coding Tools preference; off hides the built-in PTC and Minimal cards. */
-    developerTools: ObservableSnapshot<boolean>
+    /** Availability of the Host settings document. */
+    presetSettings: ObservableSnapshot<ConfigFormSnapshot<unknown>>
   }
-  /** Stage the `cordis` preset and start a Creator-mode task; absent without a conversation flow. */
-  startCreatorDraft?: () => void
+  /** Open a draft in Code mode when a conversation flow is available. */
+  startModeDraft?: () => void
   load: () => Promise<void>
   /** Open one preset's declared composition in the read-only viewer. */
   view: (id: string) => Promise<void>
   /** Close the read-only viewer. */
   closeView: () => void
+  setLegacy: (enabled: boolean) => Promise<void>
   makeDefault: (id: string) => Promise<void>
 }
 /** Props assembled by the settings renderer. */
@@ -76,16 +77,17 @@ function PresetHelpButtons({ help, name, t, showGuide }: {
   )
 }
 
-/** Render the roster with its default, mode help, composition viewer, and the guidance to Creator mode.
+/** Render the roster with its default, mode help, composition viewer, and the custom mode entry.
  * @param props Settings actions, snapshot hooks and localized text.
  * @returns The preset settings section.
  */
 export function AgentPresetSection({
-  useAgentPresetSection, load, view, closeView, makeDefault, startCreatorDraft,
-  close: closeSettings, useDeveloperTools, t,
+  useAgentPresetSection, load, view, closeView, makeDefault, startModeDraft,
+  close: closeSettings, usePresetSettings, setLegacy, t,
 }: AgentPresetSectionProps) {
   const state = useAgentPresetSection(value => value)
-  const developerTools = useDeveloperTools(enabled => enabled)
+  const writable = usePresetSettings(settings => settings.status === 'ready' && settings.writable && settings.revision !== undefined)
+  const toggleLegacy = useCallback((enabled: boolean) => { void setLegacy(enabled) }, [setLegacy])
   const [guide, setGuide] = useState<{
     content: NonNullable<ReturnType<typeof presetGuide>>
     page: PresetGuidePage
@@ -110,9 +112,7 @@ export function AgentPresetSection({
   const viewed = state.view
   const viewedRow = viewed === null ? undefined : state.rows.find(row => row.id === viewed.id)
   const viewedTitle = viewed === null ? '' : viewedRow === undefined ? viewed.title : presetDisplayText(viewedRow, t).name
-  // Creator mode authors presets in conversation; it needs the flow to land a
-  // session in and the self-referential preset on the roster.
-  const creator = startCreatorDraft !== undefined && state.rows.some(row => row.id === 'cordis') ? startCreatorDraft : undefined
+  const creator = state.rows.some(row => row.id === 'ptc' && row.broken === undefined) ? startModeDraft : undefined
   /* The custom group is where a preset of one's own appears, so its entry
      stays on screen even while the group is empty. */
   const creatorButton = creator === undefined
@@ -133,10 +133,14 @@ export function AgentPresetSection({
       <h2 className={css.title}>{t('nav')}</h2>
       <p className={css.intro}>{t('sectionIntro')}</p>
     </div>
+    {state.legacyEnabled !== undefined && <div className={css.legacyRow}>
+      <span>{t('legacyEnabled')}</span>
+      <Switch checked={state.legacyEnabled} label={t('legacyEnabled')} onChange={toggleLegacy}
+        disabled={!writable || state.saving || state.status !== 'ready'} />
+    </div>}
     {state.error === null ? null : <p className={css.error} role="alert">{state.error}</p>}
     {([true, false] as const).map((builtIn) => {
-      const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn
-        && (developerTools || !requiresCodingTools(row)))
+      const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn)
       const entry = builtIn ? null : creatorButton
       if (rows.length === 0 && entry === null) return null
       return <section key={String(builtIn)} className={css.group}>

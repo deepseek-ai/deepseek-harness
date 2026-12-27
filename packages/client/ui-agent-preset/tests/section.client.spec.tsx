@@ -13,67 +13,64 @@ const translations: ReadonlyMap<string, string> = new Map(Object.entries(en))
 function unusedHook(): never {
   throw new Error('This section does not read global slot sources')
 }
-function view(partial: Partial<AgentPresetSectionState> = {}, startCreatorDraft?: () => void, outerClose?: () => void, enabled = true) {
-  const developerTools = createSnapshotStore(enabled)
+function view(partial: Partial<AgentPresetSectionState> = {}, startModeDraft?: () => void, outerClose?: () => void, writable = true) {
+  const presetSettings = createSnapshotStore({
+    status: 'ready' as const, revision: 1, writable, value: {}, base: {}, user: {},
+  })
   const store = createSnapshotStore<AgentPresetSectionState>({ status: 'ready', error: null,
     saving: false, rows: [{ id: 'standard', isDefault: true }, { id: 'mine', name: 'Mine', isDefault: false }],
     view: null, ...partial })
   const actions = { load: vi.fn(async () => {}), view: vi.fn(async () => {}), closeView: vi.fn(), makeDefault: vi.fn(async () => {}),
-    close: vi.fn() }
+    close: vi.fn(), setLegacy: vi.fn(async () => {}) }
   const props: AgentPresetSectionProps = { ...actions,
-    ...(startCreatorDraft === undefined ? {} : { startCreatorDraft }),
+    ...(startModeDraft === undefined ? {} : { startModeDraft }),
     usePanelInfo: unusedHook, useSessions: unusedHook, useSessionStatus: unusedHook, useSessionRetainInfo: unusedHook,
     useWorkspaces: unusedHook, useResource: unusedHook,
     ...allowAllAccess,
     useContextMenu: contextMenuHook(),
     ...responsiveHooks(), ...themeHooks(),
     useAgentPresetSection: bindSnapshotSelector(store),
-    useDeveloperTools: bindSnapshotSelector(developerTools),
+    usePresetSettings: bindSnapshotSelector(presetSettings),
     t: key => translations.get(key) ?? key }
   render(outerClose === undefined ? <AgentPresetSection {...props} />
     : <Modal open onClose={outerClose} title="Settings" closeLabel="Close"><AgentPresetSection {...props} /></Modal>)
-  return { ...actions, store, developerTools }
+  return { ...actions, store }
 }
 function rowFor(id: string): HTMLElement {
   const row = document.querySelector<HTMLElement>(`[data-agent-preset-id="${id}"]`)
   if (row === null) throw new Error(`no card for ${id}`)
   return row
 }
-it.each([false, true])('offers Standard, Creator and custom defaults with Coding Tools %s', (enabled) => {
+it('offers the optional Legacy switch and waits for the Host before updating the roster', () => {
   const actions = view({ rows: [
-    { id: 'standard', isDefault: false }, { id: 'ptc', isDefault: false },
-    { id: 'minimal', isDefault: true }, { id: 'cordis', isDefault: false },
-    { id: 'mine', name: 'Mine', isDefault: false },
-  ] }, vi.fn(), undefined, enabled)
-  expect(screen.queryByRole('button', { name: `${en.setDefault}: ${en.presetPtcName}` }) !== null).toBe(enabled)
-  expect(screen.queryByRole('button', { name: `${en.inUse}: ${en.presetMinimalName}` }) !== null).toBe(enabled)
-  for (const [id, name] of [['standard', en.presetStandardName], ['cordis', en.presetCordisName], ['mine', 'Mine']]) {
+    { id: 'chat', isDefault: false }, { id: 'ptc', isDefault: true }, { id: 'mine', name: 'Mine', isDefault: false },
+  ], legacyEnabled: false }, vi.fn())
+  const toggle = screen.getByRole('switch', { name: en.legacyEnabled })
+  fireEvent.click(toggle)
+  expect(actions.setLegacy).toHaveBeenCalledWith(true)
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  expect(screen.queryByText(en.presetStandardName)).toBeNull()
+  const rows = [...actions.store.getSnapshot().rows, { id: 'standard', isDefault: false }]
+  act(() => { actions.store.set({ ...actions.store.getSnapshot(), legacyEnabled: true, rows }) })
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  expect(screen.queryByText(en.presetMinimalName)).toBeNull()
+  for (const [id, name] of [['standard', en.presetStandardName], ['chat', en.presetChatName], ['mine', 'Mine']]) {
     const button = screen.getByRole<HTMLButtonElement>('button', { name: `${en.setDefault}: ${name}` })
-    expect(button.disabled).toBe(false)
     fireEvent.click(button)
     expect(actions.makeDefault).toHaveBeenLastCalledWith(id)
   }
-  expect(screen.getByRole<HTMLButtonElement>('button', { name: en.creatorDraft }).disabled).toBe(false)
+  fireEvent.click(toggle)
+  expect(actions.setLegacy).toHaveBeenLastCalledWith(false)
 })
-it('updates visible settings choices without writing defaults from the renderer', () => {
-  const actions = view({ rows: [
-    { id: 'standard', isDefault: false }, { id: 'ptc', isDefault: false },
-    { id: 'minimal', isDefault: true }, { id: 'cordis', isDefault: false },
-  ] })
-  const rows = actions.store.getSnapshot().rows
-  act(() => { actions.developerTools.set(false) })
-  expect(document.querySelector('[data-agent-preset-id="ptc"]')).toBeNull()
-  expect(document.querySelector('[data-agent-preset-id="minimal"]')).toBeNull()
-  expect(rowFor('standard')).toBeTruthy()
-  expect(rowFor('cordis')).toBeTruthy()
-  expect(actions.makeDefault).not.toHaveBeenCalled()
-  expect(actions.store.getSnapshot().rows).toBe(rows)
-  act(() => { actions.developerTools.set(true) })
-  expect(screen.getByRole('button', { name: `${en.inUse}: ${en.presetMinimalName}` })).toBeTruthy()
-  expect(rowFor('ptc')).toBeTruthy()
+it.each([[true, true], [false, false]])('prevents Legacy updates while saving (%s) or read-only', (saving, writable) => {
+  const actions = view({ legacyEnabled: false, saving }, undefined, undefined, writable)
+  const toggle = screen.getByRole<HTMLButtonElement>('switch', { name: en.legacyEnabled })
+  expect(toggle.disabled).toBe(true)
+  fireEvent.click(toggle)
+  expect(actions.setLegacy).not.toHaveBeenCalled()
 })
-it.each(['ptc', 'minimal'])('keeps a named custom %s override selectable with Coding Tools off', (id) => {
-  const actions = view({ rows: [{ id, name: 'My mode', isDefault: false }] }, undefined, undefined, false)
+it.each(['ptc', 'minimal'])('keeps a named custom %s override selectable', (id) => {
+  const actions = view({ rows: [{ id, name: 'My mode', isDefault: false }] })
   fireEvent.click(screen.getByRole('button', { name: `${en.setDefault}: My mode` }))
   expect(actions.makeDefault).toHaveBeenCalledWith(id)
 })
@@ -98,30 +95,30 @@ it('omits an empty group instead of leaving a heading behind', () => {
   expect(screen.getByRole('heading', { name: en.builtInGroup })).toBeTruthy()
   expect(screen.queryByRole('heading', { name: en.customGroup })).toBeNull()
 })
-it('keeps the custom group and its Creator entry while the roster has none', () => {
-  view({ rows: [{ id: 'cordis', isDefault: true }] }, vi.fn())
+it('keeps the custom group and its mode creation entry while the roster has none', () => {
+  view({ rows: [{ id: 'ptc', isDefault: true }] }, vi.fn())
   const group = screen.getByRole('heading', { name: en.customGroup }).closest('section')
   expect(group).not.toBeNull()
   expect(within(group!).queryByRole('list')).toBeNull()
   expect(within(group!).getByRole('button', { name: en.creatorDraft })).toBeTruthy()
 })
-it('launches a Creator-mode task from the entry and closes the settings dialog', () => {
+it('launches a Code mode task from the entry and closes the settings dialog', () => {
   const launch = vi.fn()
-  const actions = view({ rows: [{ id: 'cordis', isDefault: true }] }, launch)
+  const actions = view({ rows: [{ id: 'ptc', isDefault: true }] }, launch)
   fireEvent.click(screen.getByRole('button', { name: en.creatorDraft }))
   expect(launch).toHaveBeenCalledOnce()
   expect(actions.close).toHaveBeenCalledOnce()
 })
-it('offers no Creator entry without the conversation flow or the cordis preset', () => {
-  view({ rows: [{ id: 'cordis', isDefault: true }] })
+it('offers no mode creation entry without the conversation flow or the ptc preset', () => {
+  view({ rows: [{ id: 'ptc', isDefault: true }] })
   expect(screen.queryByRole('button', { name: en.creatorDraft })).toBeNull()
   cleanup()
   view({}, vi.fn())
   expect(screen.queryByRole('button', { name: en.creatorDraft })).toBeNull()
 })
-it('disables the Creator entry while a default is being saved', () => {
+it('disables the mode creation entry while a default is being saved', () => {
   const launch = vi.fn()
-  view({ saving: true, rows: [{ id: 'cordis', isDefault: true }] }, launch)
+  view({ saving: true, rows: [{ id: 'ptc', isDefault: true }] }, launch)
   const button = screen.getByRole<HTMLButtonElement>('button', { name: en.creatorDraft })
   expect(button.disabled).toBe(true)
   fireEvent.click(button)
@@ -193,8 +190,7 @@ it('keeps a broken card focusable for diagnostics and refuses to select it', () 
 it.each([
   ['standard', en.presetStandardName, 'How it works', 'Fix a bug'],
   ['ptc', en.presetPtcName, 'How tools are called', 'Check a set of configuration files'],
-  ['minimal', en.presetMinimalName, 'What is included', 'Compare performance on a small bug fix'],
-  ['cordis', en.presetCordisName, 'What you can create', 'Add a UI'],
+  ['chat', en.presetChatName, 'What is included', 'Ask about something current'],
 ])('opens both help sections for %s without changing the default', (id, name, heading, exampleTitle) => {
   const actions = view({ rows: [{ id, isDefault: false }] })
   const trigger = within(rowFor(id)).getByRole('button', { name: `${en.modeExplanation}: ${name}` })

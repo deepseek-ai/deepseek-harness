@@ -3,22 +3,16 @@
   - navigation:
     - button "通用设置"
     - button "模型"
-    - button "Agent 预设"
+    - button "会话模式"
     - button "远程连接"
   - button "打开配置文件"
   - button "关闭"
-  - heading "Agent 预设" [level=2]
-  - paragraph: 选择 Agent 的工具和工作方式。日常任务用「标准模式」，扩展 DSH 的能力用「创造模式」。
+  - heading "会话模式" [level=2]
+  - paragraph: 选择新任务的默认模式。发送第一条消息前，你还可以切换模式。
+  - text: 启用传统模式
+  - switch "启用传统模式"
   - heading "内置" [level=3]
   - list:
-    - listitem:
-      - 'button "新任务默认: 标准模式" [disabled] [pressed]':
-        - text: 标准模式 新任务默认
-        - code: standard
-        - text: 处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。
-      - 'button "模式说明: 标准模式"': 模式说明
-      - 'button "如何使用: 标准模式"': 如何使用
-      - 'button "查看配置: 标准模式"': 查看配置
     - listitem:
       - 'button "设为新任务默认: 聊天模式"':
         - text: 聊天模式 内置
@@ -28,28 +22,12 @@
       - 'button "如何使用: 聊天模式"': 如何使用
       - 'button "查看配置: 聊天模式"': 查看配置
     - listitem:
-      - 'button "设为新任务默认: PTC 模式"':
-        - text: PTC 模式 内置
+      - 'button "新任务默认: 代码模式" [disabled] [pressed]':
+        - text: 代码模式 新任务默认
         - code: ptc
-        - text: 包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。
-      - 'button "模式说明: PTC 模式"': 模式说明
-      - 'button "如何使用: PTC 模式"': 如何使用
-      - 'button "查看配置: PTC 模式"': 查看配置
-    - listitem:
-      - 'button "设为新任务默认: 极简模式"':
-        - text: 极简模式 内置
-        - code: minimal
-        - text: Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。
-      - 'button "模式说明: 极简模式"': 模式说明
-      - 'button "如何使用: 极简模式"': 如何使用
-      - 'button "查看配置: 极简模式"': 查看配置
-    - listitem:
-      - 'button "设为新任务默认: 创造模式"':
-        - text: 创造模式 内置
-        - code: cordis
-        - text: 用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。
-      - 'button "模式说明: 创造模式"': 模式说明
-      - 'button "如何使用: 创造模式"': 如何使用
-      - 'button "查看配置: 创造模式"': 查看配置
+        - text: 处理代码、文档和数据，也能定制 DSH。Agent 编写程序调用工具，批量处理文件、执行命令。
+      - 'button "模式说明: 代码模式"': 模式说明
+      - 'button "如何使用: 代码模式"': 如何使用
+      - 'button "查看配置: 代码模式"': 查看配置
   - heading "自定义" [level=3]
-  - button "让 Agent 帮我创建预设模式"
+  - button "让 Agent 创建会话模式"

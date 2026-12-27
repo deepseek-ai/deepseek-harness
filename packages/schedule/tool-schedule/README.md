@@ -25,7 +25,7 @@ Use `dsh-tool-schedule` to let an agent create, list, view, update, and delete H
 <a id="use-this-package"></a>
 ## Use this package
 
-Add the row below to a preset's plugin list when that preset's agents should manage scheduled tasks. The shipped Web `standard`, `cordis`, and `ptc` presets mount it; `minimal` does not.
+Add the row below to a preset's plugin list when that preset's agents should manage scheduled tasks. The shipped Web `ptc` and `standard` presets mount it; `minimal` does not.
 
 ### When to choose it
 

@@ -13,6 +13,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 import type { AgentPresetDocument, AgentPresetRoster } from './types.ts'
 import type { PresetDisplaySource } from './types.ts'
 import { entryListProblem, type PresetDefinition } from './definition.ts'
+import { isBuiltInPreset } from './display.ts'
 import type { AgentPreset, Config } from './preset.ts'
 import { agentPresetProjectionDefinition, agentPresetSelectableProjectionDefinition } from './session.ts'
 import { auditRows, leakedServices, mountPreset, serviceForMount, type PresetMount } from './mount.ts'
@@ -56,6 +57,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
   static Config = z.object({
     default: z.string(),
     selectedDefault: z.string().volatile(),
+    legacyEnabled: z.boolean().default(false).volatile(),
   })
   private agentPresetProjectionHandle!: ProjectionHandle<string | null>
   private selectableProjectionHandle!: ProjectionHandle<'unrecorded' | 'recorded' | 'started'>
@@ -95,7 +97,27 @@ export class AgentPresetRegistry extends TypertRemoteService {
   }
 
   /** Default preset for a subsequently created session; undefined when the deployment configures none. */
-  get defaultId(): string | undefined { return this.config.selectedDefault.get() ?? this.config.default }
+  get defaultId(): string | undefined {
+    const id = this.config.selectedDefault.get() ?? this.config.default
+    if (id === undefined) return undefined
+    // Older profile patches also pin the former deployment default alongside selectedDefault.
+    if (this.retiredCreator(id) || !this.offered(id)) return 'ptc'
+    return id
+  }
+
+  private offered(id: string): boolean {
+    const availability = this.definitions.get(id)?.config.availability
+    return availability === undefined || (availability === 'legacy' && this.config.legacyEnabled.get())
+  }
+
+  private retiredCreator(id: string): boolean {
+    return id === 'cordis' && !this.definitions.has(id) && this.definitions.has('standard')
+  }
+
+  /** Old Sessions and scheduled deliveries keep their stored ids. A user declaration takes precedence. */
+  private recordedId(id: string): string {
+    return this.retiredCreator(id) ? 'standard' : id
+  }
 
   /** The requested preset, or the default for a caller that names none. */
   private requested(id: string | undefined): string {
@@ -105,16 +127,17 @@ export class AgentPresetRegistry extends TypertRemoteService {
         available: [...this.definitions.keys()],
       })
     }
-    return wanted
+    return this.recordedId(wanted)
   }
 
   /**
-   * Read the preset recorded for a Session, including selections no longer in the roster.
+   * Resolve the Session's recorded preset for continuation, including presets hidden from the picker.
    * @param session - Session whose committed preset selection is read.
    * @returns the recorded preset, or null when none was selected.
    */
   presetForSession(session: Session): string | null {
-    return this.agentPresetProjectionHandle.stateOf(session)
+    const id = this.agentPresetProjectionHandle.stateOf(session)
+    return id === null ? null : this.recordedId(id)
   }
 
   /** Register and eagerly load a definition; activation failure remains visible in the roster.
@@ -236,8 +259,15 @@ export class AgentPresetRegistry extends TypertRemoteService {
    */
   @Remote('list')
   async remoteExportList(): Promise<AgentPresetRoster> {
+    const rows = (await this.list()).filter(row => this.offered(row.id))
     const defaultId = this.defaultId
-    return { presets: (await this.list()).map(row => ({ ...row, isDefault: row.id === defaultId })) }
+    const hasLegacy = [...this.definitions.values()].some(record => record.config.availability === 'legacy')
+    // Preserve declaration order within each group, including custom overrides with an explicit name.
+    rows.sort((a, b) => Number(isBuiltInPreset(b)) - Number(isBuiltInPreset(a)))
+    return {
+      presets: rows.map(row => ({ ...row, isDefault: row.id === defaultId })),
+      ...hasLegacy ? { legacyEnabled: this.config.legacyEnabled.get() } : {},
+    }
   }
 
   /** Resolve an identity without starting an Agent.
@@ -424,6 +454,11 @@ export class AgentPresetRegistry extends TypertRemoteService {
       const boundary = this.owner.agents.turnBoundaryOf(agent.session)
       if (boundary.openTurnStartSeq !== null || this.selectableProjectionHandle.stateOf(agent.session) === 'started') {
         throw new RemoteError('agent-preset/locked', 'This session has already started', { sessionId: agent.id, agentPreset })
+      }
+      if (!this.offered(agentPreset) || this.retiredCreator(agentPreset)) {
+        throw new RemoteError('agent-preset/not-found', `Unavailable agent preset: ${agentPreset}`, {
+          agentPreset, available: [...this.definitions.keys()].filter(id => this.offered(id)),
+        })
       }
       const current = this.definitions.get(agentPreset)?.generation
       if (current !== undefined && this.generationFor(agent.ctx) === current

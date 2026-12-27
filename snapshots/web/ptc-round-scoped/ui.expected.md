@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy": "Using ONE run_code program: run"
-  - text: PTC mode
+  - text: Code mode
   - button "Session panel"
   - button "More actions"
   - button "Open right sidebar"

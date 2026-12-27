@@ -109,6 +109,7 @@ export class AgentPresetSeatController {
       return
     }
     const { presets } = roster.value
+    if (roster.value.legacyEnabled === false && this.staged.id === 'standard') this.clearStage()
     this.fallback = presets.find(preset => preset.isDefault)?.id ?? presets[0]?.id ?? ''
     const session = this.currentSession()
     if (session !== undefined && presetOf(session) === undefined) {

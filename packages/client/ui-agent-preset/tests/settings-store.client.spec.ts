@@ -262,6 +262,16 @@ describe('the new-session chip controller', () => {
     ])
   })
 
+  it.each([['standard', 'ptc'], ['mine', 'mine']])('drops only a disabled Legacy stage (staged %s)', async (preset, expected) => {
+    const controller = chip([], undefined, { list: async () => ({
+      ok: true,
+      value: { legacyEnabled: false, presets: [{ id: 'ptc', isDefault: true }, { id: 'mine', isDefault: false }] },
+    }) })
+    controller.stage(preset)
+    await controller.load()
+    expect(controller.store.getSnapshot().current).toBe(expected)
+  })
+
   it('publishes only the newest overlapping roster read', async () => {
     const first = Promise.withResolvers<ReturnType<typeof remoteRoster>>()
     const second = Promise.withResolvers<ReturnType<typeof remoteRoster>>()
