@@ -3,7 +3,6 @@
  * of its Loader entry's plugin, and a change of those values republishes the graph.
  */
 import { isDeepStrictEqual } from 'node:util'
-import { FiberState } from '@deepseek-ai/cordis'
 import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { Entry } from '@deepseek-ai/cordis-plugin-loader'
 import type z from '@deepseek-ai/schemastery'
@@ -107,7 +106,7 @@ export class SyncedConfigPublisher {
     // `loader/volatile-update` reaches only listeners on the updated fiber's own context, and a listener there lasts one
     // activation, so each activation registers it again. Prepended: the graph frame carrying the new values is queued
     // before the plugin's own listeners can push data that depends on them.
-    if (fiber.state !== FiberState.ACTIVE) return
+    if (!fiber.isLive) return
     this.watches.get(name)?.()
     this.watches.set(name, fiber.ctx.on('loader/volatile-update', () => { this.republish(name) }, { prepend: true }))
   }

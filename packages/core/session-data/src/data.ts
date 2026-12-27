@@ -4,7 +4,7 @@
  * @module @deepseek-ai/dsh-session-data
  */
 
-import { Context, FiberState, Service } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import type { ZodType } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { buildForkSeed, buildSessionHeader, SessionForkError, SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -448,12 +448,12 @@ export abstract class SessionDataService extends Service {
     let observed = false
     // A caller may never observe the result. Report its rejection instead of leaving an
     // unhandled rejection once the current macrotask and its microtasks have had a chance to
-    // observe it; an owner that is no longer loading or active cannot use the handle, so its
-    // rejection is dropped.
+    // observe it; an owner that is no longer live cannot use the handle, so its rejection is
+    // dropped.
     void ready.catch((error: unknown) => {
       setImmediate(() => {
         if (observed) return
-        if (owner.fiber.state !== FiberState.LOADING && owner.fiber.state !== FiberState.ACTIVE) return
+        if (!owner.fiber.isLive) return
         owner.logger.error(error)
       })
     })

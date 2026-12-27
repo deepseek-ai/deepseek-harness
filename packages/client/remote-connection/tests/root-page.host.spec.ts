@@ -419,7 +419,7 @@ it('waits for its admitted root read before completing Remote disposal', async (
   }
 })
 
-it.each(['signer', 'logout journal'])('withdraws Remote admission when unloaded while opening its %s', async (stage) => {
+it.each(['signer', 'logout journal'])('withdraws Remote admission when disposed while opening its %s', async (stage) => {
   const entered = Promise.withResolvers<undefined>()
   const release = Promise.withResolvers<undefined>()
   const ctx = new Context()
@@ -454,8 +454,9 @@ it.each(['signer', 'logout journal'])('withdraws Remote admission when unloaded 
   release.resolve(undefined)
   await disposing
   expect((await initializing).map(result => result.status)).toEqual(['fulfilled'])
-  expect(registerRoute).not.toHaveBeenCalled()
-  expect(registerProvider).not.toHaveBeenCalled()
+  // Disposal requested during loading lets initialization finish; the unload that follows withdraws what it registered.
+  expect(registerRoute).toHaveBeenCalled()
+  expect(registerProvider).toHaveBeenCalled()
   expect(createPeer).not.toHaveBeenCalled()
   expect(ctx.connection.admit({ headers: { host: 'remote.example' } })).toEqual({ rejection: 401 })
 })

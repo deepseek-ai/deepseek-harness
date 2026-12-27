@@ -17,5 +17,5 @@ Plugins using `@deepseek-ai/cordis` should stop using `fiber.uid` for both ident
 2. Before registering work, check `fiber.isLive` or call `fiber.assertLive()` to throw on failure. Do not substitute `!fiber.isDisposed`: a pending fiber is not live, and a loading fiber can still be live after disposal starts. Check `fiber.isReady` for service availability (`ACTIVE` only).
 3. Replace `runtime.fibers.length` with `runtime.fibers.size` and indexed access with iteration. Existing `for...of` loops still work.
 4. If you guard `ctx.schedule.submit()` with `fiber.uid !== null`, use `!fiber.isDisposed`, not `fiber.isLive`. Submission registers no effect and remains allowed while the caller unloads for a restart.
-5. If you construct a `PluginFiber` for `@deepseek-ai/dsh-action-cards`, provide `isDisposed` instead of `uid` on each fiber in the parent chain.
+5. If you construct a `PluginFiber` for `@deepseek-ai/dsh-action-cards`, provide `isLive` instead of `uid` and `state` on each fiber in the parent chain.
 6. Type-check your plugin, then restart and dispose it. Confirm the same fiber keeps its ID and that callbacks arriving during `UNLOADING` do not register new work.

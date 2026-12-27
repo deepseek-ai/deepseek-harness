@@ -646,7 +646,7 @@ describe('createLiveSession', () => {
     expect(store.list()).toEqual([])
   })
 
-  it('waits for provider creation on owner unload and releases the acquired data without entering it', async () => {
+  it('publishes for an owner disposed during loading and releases the Session when it unloads', async () => {
     const ctx = await storeContext()
     const sessionId = id('live-unload-during-create')
     const entered = Promise.withResolvers<undefined>()
@@ -664,17 +664,15 @@ describe('createLiveSession', () => {
     ctx.on('session/created', session => events.push(`created:${session.id}`))
     ctx.on('session/event', (_session, event) => events.push(`event:${event.type}`))
     const ownerStarted = Promise.withResolvers<Context>()
-    const failure = Promise.withResolvers<unknown>()
+    const published = Promise.withResolvers<undefined>()
 
     const loading = ctx.plugin({
       name: 'pending-live-fixture-owner',
+      inject: ['sessions'],
       async apply(owner: Context) {
         ownerStarted.resolve(owner)
-        try {
-          await createLiveSession(owner, { id: sessionId })
-        } catch (error: unknown) {
-          failure.resolve(error)
-        }
+        await createLiveSession(owner, { id: sessionId })
+        published.resolve(undefined)
       },
     })
     const owner = await ownerStarted.promise
@@ -688,14 +686,13 @@ describe('createLiveSession', () => {
     expect(disposalFinished).toBe(false)
 
     release.resolve(undefined)
-    const error = await failure.promise
-    expect(error).toBeInstanceOf(Error)
-    if (error instanceof Error) expect(error.message).toContain('unloaded before publication')
+    // A disposal requested during loading leaves the owner live until loading finishes, so publication proceeds.
+    await published.promise
     await disposing
     await loading
     expect(create).toHaveBeenCalledTimes(1)
     expect(close).toHaveBeenCalledTimes(1)
-    expect(events).toEqual([])
+    expect(events).toEqual([`created:${sessionId}`])
     expect(ctx.sessions.get(sessionId)).toBeUndefined()
     expect(ctx.sessions.list()).toEqual([])
   })

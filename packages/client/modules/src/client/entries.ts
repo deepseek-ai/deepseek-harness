@@ -37,8 +37,7 @@ interface ModuleIndex {
   prune(roots: Iterable<string>): void
 }
 
-/** Numeric values mirror Cordis's const enum, which bundle loaders cannot import as a runtime object. */
-const ACTIVE = 2 as FiberState.ACTIVE
+/** Numeric value mirrors Cordis's const enum, which bundle loaders cannot import as a runtime object. */
 const FAILED = 3 as FiberState.FAILED
 
 /** Revisions and requests identify desired code; URLs only select its immutable delivery resource. */
@@ -324,7 +323,7 @@ export class ClientEntries {
     await loader.await()
     for (const [id, entry] of this.managed) {
       if (failures.some(failure => failure.id === id)) continue
-      if (entry.fiber?.state === ACTIVE) continue
+      if (entry.fiber?.isReady) continue
       try {
         if (entry.fiber === undefined) throw new Error(`client-modules: ${id} import failed (see console)`)
         await entry.fiber.await()

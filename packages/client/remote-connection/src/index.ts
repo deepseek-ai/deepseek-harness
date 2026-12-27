@@ -1,6 +1,6 @@
 /** Remote-owned QR authentication and an independent shortcut to Token login. */
 import { isIPv4 } from 'node:net'
-import { FiberState, Service, type Context } from '@deepseek-ai/cordis'
+import { Service, type Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-host-webserver'
@@ -188,7 +188,7 @@ export default class RemoteConnection extends TypertRemoteService {
   }
 
   private isStopped(): boolean {
-    return this.disposed || this.owner.fiber.isDisposed || this.owner.fiber.state === FiberState.UNLOADING
+    return this.disposed || !this.owner.fiber.isLive
   }
 
   private async readRoot(request: Request, admitted: PeerScope | undefined, reading: AbortSignal): Promise<Response> {
