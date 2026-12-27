@@ -177,7 +177,7 @@ A pull request runs the full pack for both sequences without credentials and ins
 What this costs:
 
 - **Tags can drift from the registry.** Tags reserve versions even when publication fails; the release manager verifies registry completion separately.
-- **The version baseline depends on visible tags.** A shallow clone or a checkout without tags can reuse a reserved vendor version. `fetch-depth: 0` is a precondition, not an optimization.
+- **The version baseline depends on visible tags.** A shallow clone or a checkout without tags can reuse a reserved vendor version when running the local bump command, which reads tags; the pull-request and master pack workflows read only the working tree, so their checkouts take one commit.
 - **The protocol rewrite touched 1504 dependency declarations.** It does not change local resolution — pnpm already resolves from the workspace — but it changes the ranges that go out.
 - **Private packages need credentials to install.** Every consumer — CI, sandbox e2e, outside users — needs scope credentials, including for the Landlock packages, which have never been published and so cut off no existing anonymous path.
 - **`repository` names a different organization than the one running the workflows.** Token-based publication is unaffected; npm's OIDC attestation requires the two to agree, so adopting it means either repointing `repository` or publishing from the organization it names.

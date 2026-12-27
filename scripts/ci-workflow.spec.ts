@@ -2814,6 +2814,18 @@ describe('npm release workflows', () => {
       expect(publish.environment).toBe('npm-publish')
       expect(publish.concurrency).toMatchObject({ group: 'Release-publish' })
     }
+
+    // The pull-request and master pack workflows read the working tree; they
+    // never need Git history or tags, so each checkout takes one commit.
+    for (const file of ['release.yml', 'release-vendor.yml']) {
+      const workflow = loadWorkflow(`.github/workflows/${file}`)
+      const pack = workflowJob(workflow, 'pack')
+      if (!Array.isArray(pack.steps)) throw new TypeError(`${file} pack must define steps`)
+      const checkout = pack.steps.filter(isRecord).find(
+        step => typeof step.uses === 'string' && step.uses.startsWith('actions/checkout@'),
+      )
+      expect(checkout).toMatchObject({ with: { 'fetch-depth': 1 } })
+    }
   })
 
   it('runs dependency policy and npm layout checks in the DSH release workflow', () => {

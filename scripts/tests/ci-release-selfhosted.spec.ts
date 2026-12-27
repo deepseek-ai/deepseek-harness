@@ -164,7 +164,7 @@ for (const [file, jobIds] of [['release.yml', ['dependencies', 'pack']], ['relea
           } else {
             const family = file === 'release.yml' ? 'dsh' : 'vendor'
             const output = family === 'dsh' ? 'dist/npm' : 'dist/npm-vendor'
-            expect(job.steps[0]?.with?.['fetch-depth']).toBe(0)
+            expect(job.steps[0]?.with?.['fetch-depth']).toBe(1)
             expect(commands).toContain('pnpm run release:verify --family ' + family)
             expect(commands).toContain(family === 'dsh'
               ? "${{ github.event_name == 'pull_request' && 'pnpm run build:artifacts --profile official --stage-dsh-docs' || 'pnpm run build:official' }}"
