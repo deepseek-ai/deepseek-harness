@@ -187,6 +187,20 @@ Set as soon as permanent disposal starts, even while the fiber is still live.
 
 [Source](../../vendor/cordis/src/fiber.ts)
 
+### fiber.uid
+
+```ts cordis-catalog
+/**
+ * `null` once permanent disposal starts, otherwise {@link Fiber.id}.
+ * @deprecated Use `id` for identity and `isDisposed` for disposal.
+ */
+get uid(): number | null
+```
+
+`null` once permanent disposal starts, otherwise Fiber.id.
+
+[Source](../../vendor/cordis/src/fiber.ts)
+
 ### fiber.assertLive()
 
 ```ts cordis-catalog

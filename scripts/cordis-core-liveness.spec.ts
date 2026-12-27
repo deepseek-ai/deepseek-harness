@@ -31,8 +31,12 @@ describe('Cordis fiber liveness', () => {
     const fibers = fiber.runtime!.fibers
     expect(fibers).toBeInstanceOf(Set)
     expect(fibers.has(fiber.ctx.fiber)).toBe(true)
+    // oxlint-disable-next-line typescript/no-deprecated -- pins the compatibility getter.
+    expect(fiber.ctx.fiber.uid).toBe(id)
     const disposing = fiber.dispose()
     expect(fibers.has(fiber.ctx.fiber)).toBe(false)
+    // oxlint-disable-next-line typescript/no-deprecated -- pins the compatibility getter.
+    expect(fiber.ctx.fiber.uid).toBeNull()
     expect(fiber).toMatchObject({ id, state: FiberState.LOADING, isDisposed: true, isLive: true, isReady: false })
     expect(fiber.signal).toBe(signal)
     expect(signal.aborted).toBe(false)
@@ -72,6 +76,8 @@ describe('Cordis fiber liveness', () => {
     expect(fiber.runtime!.fibers.has(fiber.ctx.fiber)).toBe(true)
     expect(fiber).toMatchObject({ state: FiberState.UNLOADING, isDisposed: false, isLive: false, isReady: false })
     expectInactive(fiber.ctx)
+    // oxlint-disable-next-line typescript/no-deprecated -- pins the compatibility getter.
+    expect(fiber.ctx.fiber.uid).toBe(id)
     await restarting
     expect(fiber).toMatchObject({ id, state: FiberState.ACTIVE, isLive: true, isReady: true })
   })

@@ -377,6 +377,14 @@ export class Fiber {
     return this._disposed
   }
 
+  /**
+   * `null` once permanent disposal starts, otherwise {@link Fiber.id}.
+   * @deprecated Use `id` for identity and `isDisposed` for disposal.
+   */
+  get uid(): number | null {
+    return this._disposed ? null : this.id
+  }
+
   /** Throw `CordisError('INACTIVE_EFFECT')` if this fiber is not live. */
   assertLive(): void {
     if (!this.isLive) throw new CordisError('INACTIVE_EFFECT')

@@ -189,6 +189,20 @@ get isDisposed()
 
 [源码](../../vendor/cordis/src/fiber.ts)
 
+### fiber.uid
+
+```ts cordis-catalog
+/**
+ * `null` once permanent disposal starts, otherwise {@link Fiber.id}.
+ * @deprecated Use `id` for identity and `isDisposed` for disposal.
+ */
+get uid(): number | null
+```
+
+一旦开始永久释放即为 `null`，否则等于 Fiber.id。
+
+[源码](../../vendor/cordis/src/fiber.ts)
+
 ### fiber.assertLive()
 
 ```ts cordis-catalog
