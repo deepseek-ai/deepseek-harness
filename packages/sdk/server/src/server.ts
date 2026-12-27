@@ -520,7 +520,7 @@ export class HarnessSdkJsonRpcServer {
   private assertLiveAgent(rec: SessionRecord, sessionId: string): void {
     // The plugin retains its registry during teardown. A standalone server
     // has no injection and can outlive an independently unloaded registry.
-    if (this.ctx.fiber.state === FiberState.ACTIVE) {
+    if (this.ctx.fiber.isLive) {
       const agents = this.ctx.fiber.runtime ? this.ctx.agents : this.ctx.get('agents')
       if (agents?.get(rec.handle.agent.id) === rec.handle.agent) return
     }

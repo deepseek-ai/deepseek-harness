@@ -344,7 +344,7 @@ export async function reconcileProfilePatches(
 
 // Root teardown drains HMR, so recomposition must not start or wait for Include work during teardown.
 function assertComposing(ctx: Context): void {
-  if (ctx.fiber.state !== FIBER_ACTIVE) throw new CordisError('INACTIVE_EFFECT', 'Profile application is shutting down')
+  if (!ctx.fiber.isLive) throw new CordisError('INACTIVE_EFFECT', 'Profile application is shutting down')
 }
 
 async function recompose(
@@ -437,7 +437,7 @@ async function recompose(
     return { warnings: failures.map(reloadDiagnostic) }
   } finally {
     // Before the generation applies, the rows removed first and the entries the caller stopped run again.
-    if (!applying && ctx.fiber.state === FIBER_ACTIVE && (stopped.length > 0 || running.length > 0)) {
+    if (!applying && ctx.fiber.isLive && (stopped.length > 0 || running.length > 0)) {
       try {
         // Ascending original positions put each row back where it was.
         for (const { group, options, index } of stopped.toSorted((left, right) => left.index - right.index)) {
@@ -1404,7 +1404,7 @@ export async function boot(
     // A surface can exit during startup. The root can already be unloading
     // while the Loader is still available to finish dependent cleanup.
     await ctx.get('loader')?.await()
-    if (ctx.fiber.state !== FIBER_ACTIVE || ctx.get('loader') === undefined) return ctx
+    if (!ctx.fiber.isLive || ctx.get('loader') === undefined) return ctx
     await auditStartupEntries(ctx, binName)
     return ctx
   } catch (cause) {

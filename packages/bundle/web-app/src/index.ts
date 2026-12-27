@@ -8,7 +8,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import { Context, FiberState } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { auditStartupEntries } from '@deepseek-ai/dsh-app-boot'
 import type {} from '@deepseek-ai/dsh-client-connection'
@@ -227,7 +227,7 @@ export function apply(ctx: Context, config: Config): void {
     }, 'web-app: startup handoff')
     const root = ctx[Context.root]
     // The injected server remains accessible while dependents delay our disposer.
-    const stopping = () => lifetime.signal.aborted || ctx.fiber.state === FiberState.UNLOADING || root.fiber.state !== FiberState.ACTIVE
+    const stopping = () => lifetime.signal.aborted || !ctx.fiber.isLive || !root.fiber.isLive
     const announceReady = (): void => {
       if (stopping() || ANNOUNCED_ROOTS.has(root)) return
       // The launcher can withdraw the server value while the audit is pending.

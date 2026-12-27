@@ -161,7 +161,7 @@ preset 遵循这条规则。每个 preset 各占一行。bundle 用 `insert` 补
 
 ### 示例
 
-等待结束后，检查本次激活的取消信号，以及所有者是否仍接受新工作。然后读取 `ctx.sessions.get(id)`。注册表是必需的，但 Session 仍可能不存在。已经接收的工作仍需完成清理。
+等待结束后，检查本次激活时取得的 `ctx.fiber.signal`，以及所有者及其祖先的 `isLive`，不要比较 fiber 状态（[生命周期 getter](../defensive-patterns/general.zh.md#lifecycle-decisions-read-fiber-getters)）。然后读取 `ctx.sessions.get(id)`。注册表是必需的，但 Session 仍可能不存在。已经接收的工作仍需完成清理。
 
 ### 替代方案
 

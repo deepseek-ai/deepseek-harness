@@ -4,7 +4,7 @@
  * participates in method lookup, invocation, or type exposure.
  */
 
-import { type FiberState, Service } from '@deepseek-ai/cordis'
+import { Service } from '@deepseek-ai/cordis'
 import { RemoteError, isRemoteUplinkItem, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 export type { TypertGatewayFaultDetails } from '../remote-error-codes.ts'
 import { Context } from '@deepseek-ai/cordis'
@@ -239,10 +239,8 @@ class ClientRemoteService extends Service implements ClientRemote {
 
   // An ancestor can be draining its dependents while Gateway and Connection are still active.
   private get stopping(): boolean {
-    // Client bundles cannot import a const enum from the platform at runtime.
-    const unloading: FiberState.UNLOADING = 5
     for (let fiber = this.ownerCtx.fiber; ; fiber = fiber.parent.fiber) {
-      if (fiber.uid === null || fiber.state === unloading) return true
+      if (!fiber.isLive) return true
       if (fiber.parent.fiber === fiber) return this.disposed
     }
   }

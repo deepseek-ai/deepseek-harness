@@ -161,7 +161,7 @@ After waiting for startup, a plugin that injects `sessions` checks `if (!ctx.get
 
 ### Example
 
-After the wait, check the cancellation signal for this activation and whether the owner still accepts work. Then read `ctx.sessions.get(id)`. The registry is required; the Session can still be absent. Finish cleanup for work already accepted.
+After the wait, check `ctx.fiber.signal` captured for this activation and `isLive` on the owner and its ancestors, not the fiber state ([lifecycle getters](../defensive-patterns/general.md#lifecycle-decisions-read-fiber-getters)). Then read `ctx.sessions.get(id)`. The registry is required; the Session can still be absent. Finish cleanup for work already accepted.
 
 ### Alternative
 

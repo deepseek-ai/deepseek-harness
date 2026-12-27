@@ -265,7 +265,7 @@ class Hmr extends Service {
   private isClosing(): boolean {
     let fiber = this.ownerContext.fiber
     while (true) {
-      if (fiber.state === FiberState.UNLOADING || fiber.state === FiberState.DISPOSED) return true
+      if (!fiber.isLive) return true
       if (!fiber.runtime) return this.closing
       fiber = fiber.parent.fiber
     }

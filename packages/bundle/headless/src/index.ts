@@ -11,7 +11,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { type Context, FiberState } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent'
@@ -294,15 +294,14 @@ function fail(io: HeadlessIo, error: unknown, json: boolean): void {
  * @param io - process-facing effects.
  */
 async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> {
-  // An ancestor can start unloading before this effect runs. A restart can
-  // then reuse the same fiber, but must not revive this activation.
-  let cancelled = false
-  ctx.effect(() => () => { cancelled = true })
+  // This execution's signal stays aborted when a restart reuses the fiber. An
+  // ancestor starts unloading before this fiber does, so check the chain too.
+  const { signal } = ctx.fiber
   const stopped = (): boolean => {
-    if (cancelled) return true
+    if (signal.aborted) return true
     for (let owner = ctx.fiber; ; owner = owner.parent.fiber) {
-      if (owner.uid === null || owner.state === FiberState.UNLOADING) return true
-      if (owner.uid === 0) return false
+      if (!owner.isLive) return true
+      if (owner.parent.fiber === owner) return false
     }
   }
   // Loader siblings mount concurrently. Await the complete application before
