@@ -2022,7 +2022,7 @@ describe('PluginManagerPage', () => {
           pkg({ name: '@deepseek-ai/dsh-subagent-claude-code', official: true, availability: 'missing', installed: false, enabled: false }),
           pkg({ name: '@deepseek-ai/dsh-subagent-codex', official: true, enabled: false }),
           pkg({ name: '@deepseek-ai/dsh-experimental-tool-worktree', official: true, enabled: false }),
-          pkg({ name: '@deepseek-ai/dsh-experimental-session-search', installed: false, optional: true, enabled: false, listedByDefault: false }),
+          pkg({ name: '@deepseek-ai/dsh-experimental-session-search', installed: false, optional: true, enabled: false }),
           pkg({ name: '@acme/new-official', official: true }),
           pkg(),
         ] },
@@ -2044,9 +2044,12 @@ describe('PluginManagerPage', () => {
         .toEqual(['@deepseek-ai/dsh-experimental-voice-input-bundle', '@acme/new-official'])
       expect(document.querySelector('[data-plugin-count]')).toBeNull()
 
-      fireEvent.click(within(experimental).getByRole('button', { name: en.mineExpandMore.replace('{count}', '3') }))
+      fireEvent.click(within(experimental).getByRole('button', { name: en.mineExpandMore.replace('{count}', '4') }))
       expect([...experimental.querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package')))
-        .toEqual([team, '@acme/new-official', '@deepseek-ai/dsh-experimental-badge-skill-bundle', '@deepseek-ai/dsh-subagent-codex', '@deepseek-ai/dsh-subagent-claude-code'])
+        .toEqual([
+          team, '@acme/new-official', '@deepseek-ai/dsh-experimental-session-search',
+          '@deepseek-ai/dsh-experimental-badge-skill-bundle', '@deepseek-ai/dsh-subagent-codex', '@deepseek-ai/dsh-subagent-claude-code',
+        ])
       fireEvent.click(within(experimental).getByRole('button', { name: en.mineCollapse }))
       expect([...experimental.querySelectorAll('[data-plugin-package]')].map(card => card.getAttribute('data-plugin-package')))
         .toEqual([team, '@acme/new-official'])
@@ -2071,7 +2074,7 @@ describe('PluginManagerPage', () => {
     })
 
     it.each([
-      '@deepseek-ai/dsh-experimental-session-search',
+      '@deepseek-ai/dsh-experimental-liveshare',
       '@acme/shipped-exploration',
     ])('omits %s from default lists while retaining explicit profile selections and installations', (name) => {
       const entry = pkg({ name, installed: false, optional: true, removable: false, enabled: false, listedByDefault: false })
@@ -2098,6 +2101,7 @@ describe('PluginManagerPage', () => {
 
 
     it.each([
+      '@deepseek-ai/dsh-experimental-session-search',
       '@deepseek-ai/dsh-experimental-session-titles-bundle',
     ])('pins selected %s in its sidebar group and retains selection across React remounts', (name) => {
       const voice = '@deepseek-ai/dsh-experimental-voice-input-bundle'

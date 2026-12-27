@@ -1307,8 +1307,6 @@ describe('web e2e: plugin manager', () => {
     expect(await panel.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-plugin-market-bundle"]').getByRole('switch').count()).toBe(0)
     expect(await panel.getByRole('switch', { name: '启用 开发者工具', exact: true }).count()).toBe(0)
     expect(await panel.getByText(/Cordis|Chrome DevTools/).count()).toBe(0)
-    // A bundle the installation ships but the profile runs no row of stays out of both lists: the
-    // LiveShare card appears only once its own plugins run (covered by the visibility scenario below).
     const experimental = panel.locator('[data-mine-group="experimental"]')
     expect(await experimental.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-liveshare"]').count()).toBe(0)
     const expand = experimental.locator('button[aria-expanded]')
@@ -1333,8 +1331,7 @@ describe('web e2e: plugin manager', () => {
     expect(await experimental.locator('[data-plugin-item="ui-cua"]').count()).toBe(0)
     const search = '@deepseek-ai/dsh-experimental-session-search'
     expect(bundles.find(bundle => bundle.name === search))
-      .toMatchObject({ enabled: false, optional: true, availability: 'installation', listedByDefault: false })
-    expect(await panel.locator(`[data-plugin-package="${search}"]`).count()).toBe(0)
+      .toMatchObject({ enabled: false, optional: true, availability: 'installation' })
     const rows = await experimental.locator('[data-plugin-package]').all()
     expect(await Promise.all(rows.map(async row => [
       await row.getAttribute('data-plugin-package'),
@@ -1350,6 +1347,7 @@ describe('web e2e: plugin manager', () => {
       ['@deepseek-ai/dsh-timeline', 'false'],
       ['@deepseek-ai/dsh-experimental-terminal-bundle', 'false'],
       ['@deepseek-ai/dsh-experimental-cot-translation-bundle', 'false'],
+      [search, 'false'],
       ['@deepseek-ai/dsh-experimental-session-titles-bundle', 'false'],
       ['@deepseek-ai/dsh-experimental-badge-skill-bundle', 'false'],
       ['@deepseek-ai/dsh-session-auto-resume', 'false'],
@@ -1563,11 +1561,45 @@ describe('web e2e: plugin manager', () => {
     }
   })
 
+  it('switches Session search on and off from Experimental without installing a package', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-session-search'))
+    const profileDir = join(scaffold.harnessHome, 'profiles', 'scaffold')
+    const before = readProfileManifest('dsh', profileDir).dependencies
+    const name = '@deepseek-ai/dsh-experimental-session-search'
+    const running = () => [...scaffold.ctx.loader.entries()].some(entry =>
+      entry.options.id === 'optional-tool-session-query' && entry.fiber?.isReady)
+    const panel = await openPluginsPanel()
+    const group = panel.locator('[data-mine-group="experimental"]')
+    const expand = group.locator('button[aria-expanded]')
+    const collapsed = await expand.getAttribute('aria-expanded') === 'false'
+    if (collapsed) await expand.click()
+    const card = group.locator(`[data-plugin-package="${name}"]`)
+    await card.getByRole('button', { name: '会话搜索', exact: true }).click()
+    const toggle = panel.getByRole('switch', { name: '启用 会话搜索', exact: true })
+    expect(await toggle.getAttribute('aria-checked')).toBe('false')
+    expect(running()).toBe(false)
+    try {
+      await toggle.click()
+      await expect.poll(running, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(true)
+      await expect.poll(() => toggle.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
+      expect(readProfileManifest('dsh', profileDir).dependencies).toEqual(before)
+      await toggle.click()
+      await expect.poll(running, { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(false)
+      await expect.poll(() => card.getAttribute('data-enabled'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
+    } finally {
+      if ((await scaffold.ctx.pluginManager.listBundles()).some(bundle => bundle.name === name && bundle.enabled)) {
+        await scaffold.ctx.pluginManager.setBundleEnabled(name, false)
+      }
+      if (collapsed) await expand.click()
+    }
+    expect(tripwire.pageErrors).toEqual([])
+  })
+
   it('enables a default-hidden shipped bundle by name without adding a profile dependency', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-bundled-enable'))
     const profileDir = join(scaffold.harnessHome, 'profiles', 'scaffold')
     const before = readProfileManifest('dsh', profileDir).dependencies
-    const name = '@deepseek-ai/dsh-experimental-session-search'
+    const name = '@deepseek-ai/dsh-experimental-liveshare'
     const panel = await openPluginsPanel()
     expect(await panel.locator(`[data-plugin-package="${name}"]`).count()).toBe(0)
     await panel.getByRole('button', { name: '添加插件', exact: true }).click()
@@ -1584,7 +1616,7 @@ describe('web e2e: plugin manager', () => {
     expect((await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === name)?.enabled).toBe(true)
     expect(readProfileManifest('dsh', profileDir).dependencies).toEqual(before)
     await card.getByRole('button').first().click()
-    await panel.locator(`[data-plugin-detail="${name}"]`).getByRole('switch', { name: '启用 会话搜索', exact: true }).click()
+    await panel.locator(`[data-plugin-detail="${name}"]`).getByRole('switch', { name: '启用 LiveShare 会话分享', exact: true }).click()
     await card.waitFor({ state: 'hidden' })
     expect((await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === name)?.enabled).toBe(false)
     expect(tripwire.pageErrors).toEqual([])
