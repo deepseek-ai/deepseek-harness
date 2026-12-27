@@ -4,9 +4,7 @@
     "rootDir": "src",
     "outDir": "lib/types"
   },
-  "include": [
-    "src"
-  ],
+  "include": ["src"],
   "references": [
     {
       "path": "../../../vendor/cosmokit"
@@ -45,7 +43,7 @@
       "path": "../../fs/fs"
     },
     {
-      "path": "../../session/working-directory"
+      "path": "../../attachment/attachment"
     }
   ]
 }

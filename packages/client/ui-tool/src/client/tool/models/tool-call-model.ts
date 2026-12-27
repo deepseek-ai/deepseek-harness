@@ -276,7 +276,9 @@ const SUMMARY_KEYS: Record<ToolRowVariant, readonly string[]> = {
 
 /**
  * Name the query image of a search call that searches by image: the host of an
- * http(s) source, otherwise the file name of a path source.
+ * http(s) source, otherwise the last segment of the source. A sha256 id,
+ * written with or without its prefix or as the last segment of a read-only
+ * path, is cut to its first eight digits.
  * @param image - the call's `image` argument.
  * @returns the name, or undefined when the call names no image source.
  */
@@ -292,7 +294,9 @@ function searchImageName(image: unknown): string | undefined {
       return source
     }
   }
-  return source.split(/[\\/]/u).filter(segment => segment !== '').at(-1) ?? source
+  const name = source.split(/[\\/]/u).filter(segment => segment !== '').at(-1) ?? source
+  const digest = /^(?:sha256:)?([0-9a-f]{8})[0-9a-f]{56}$/u.exec(name)
+  return digest === null ? name : `sha256:${digest[1]}`
 }
 
 function deriveSummary(variant: ToolRowVariant, argsRaw: string): string {

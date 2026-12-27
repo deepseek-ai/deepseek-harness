@@ -203,11 +203,17 @@ describe('DeepSeekSearchApiProvider image search', () => {
   })
 
   it.each([
-    ['another rejection of a URL search', { image: { kind: 'url', url: 'https://query.test/q.png' } } as const, 'Content Exists Risk'],
-    ['the same text for a search by bytes', { image: { kind: 'bytes', data: new Uint8Array([1]) } } as const, 'unable to fetch image'],
-  ])('keeps %s a WEB_PROVIDER_ERROR', async (_case, request, detail) => {
-    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: { message: detail } }, { status: 400 })))
-    await expect(searchProvider(options).searchImages(request)).rejects.toMatchObject({ code: 'WEB_PROVIDER_ERROR' })
+    ['another HTTP 400 of a URL search', 400, { error: { message: 'Content Exists Risk' } }, 'url'],
+    ['HTTP 429 with the same error text', 429, { error: { message: "unable to fetch image from 'image.url'" } }, 'url'],
+    ['HTTP 503 with the same error text', 503, { error: { message: "unable to fetch image from 'image.url'" } }, 'url'],
+    ['HTTP 400 whose body is not JSON', 400, 'unable to fetch image', 'url'],
+    ['HTTP 400 with the same text for a search by bytes', 400, { error: { message: 'unable to fetch image' } }, 'bytes'],
+  ] as const)('keeps %s a WEB_PROVIDER_ERROR', async (_case, status, body, kind) => {
+    vi.stubGlobal('fetch', vi.fn(async () => typeof body === 'string'
+      ? new Response(body, { status })
+      : jsonResponse(body, { status })))
+    const image = kind === 'url' ? { kind, url: 'https://query.test/q.png' } : { kind, data: new Uint8Array([1]) }
+    await expect(searchProvider(options).searchImages({ image })).rejects.toMatchObject({ code: 'WEB_PROVIDER_ERROR' })
   })
 
   it('forwards the abort signal', async () => {

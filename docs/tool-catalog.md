@@ -2990,7 +2990,7 @@ Search the web for current information or images. Returns an optional summary an
   "properties": {
     "queries": {
       "type": "array",
-      "description": "1–10 search queries; their results are merged. Required unless image is set; with image, each query narrows the match.",
+      "description": "1–10 search queries; their results are merged. Required unless image is set. A search by an existing image takes at most one query, which narrows the match.",
       "items": {
         "type": "string"
       }
@@ -3010,7 +3010,7 @@ Search the web for current information or images. Returns an optional summary an
       "properties": {
         "source": {
           "type": "string",
-          "description": "An http(s) image URL, or the path of a PNG, JPEG, WebP, or GIF file."
+          "description": "An http(s) image URL, or an image in this conversation: its sha256 id or the read-only path shown with it."
         },
         "region": {
           "type": "object",

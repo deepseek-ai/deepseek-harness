@@ -10,7 +10,7 @@ import type {
 } from '@deepseek-ai/dsh-web'
 import {
   dispatchDeepSeekWeb, hasDeepSeekWebCredential, invalidResponse, isRecord, searchAborted,
-  type DeepSeekWebAuth, type DeepSeekWebGuidance,
+  type DeepSeekWebAuth, type DeepSeekWebGuidance, type DeepSeekWebRejection,
 } from './transport.ts'
 
 /** Stable id the Search API provider registers under in the search registry. */
@@ -28,7 +28,7 @@ export const DEEPSEEK_SEARCH_REQUESTS_PER_SECOND = 5
 /** Longest `ori_question` the Search API accepts, in characters. */
 const ORIGINAL_QUESTION_MAX_CHARS = 128
 
-/** Text of the Search API's HTTP 400 for a query image URL it could not download. */
+/** Error text of the Search API's HTTP 400 for a query image URL it could not download; the API gives it no code. */
 const IMAGE_UNREACHABLE_PATTERN = /unable to fetch image/iu
 
 /** Authentication, endpoint, and result settings snapshotted for one search. */
@@ -195,21 +195,18 @@ export class DeepSeekSearchApiProvider implements WebSearchProvider {
   async searchImages(request: WebImageSearchRequest, signal?: AbortSignal): Promise<WebImageSearchResult> {
     const options = this.resolveOptions()
     const question = boundedQuestion(options.originalQuestion?.())
-    try {
-      return await dispatchDeepSeekWeb(options.auth, {
-        body: {
-          ...imageSearchInput(request),
-          count: Math.min(options.count, request.maxResults ?? options.count),
-          need_content: false,
-          ...question === undefined ? {} : { ori_question: question },
-        },
-        decode: mapImageSearchResponse,
-        waitToSend: waitSignal => this.waitForRequestSlot(options.requestsPerSecond, waitSignal),
-        guidance: options.guidance,
-      }, signal)
-    } catch (error: unknown) {
-      throw request.image?.kind === 'url' ? unreachableImage(error) : error
-    }
+    return dispatchDeepSeekWeb(options.auth, {
+      body: {
+        ...imageSearchInput(request),
+        count: Math.min(options.count, request.maxResults ?? options.count),
+        need_content: false,
+        ...question === undefined ? {} : { ori_question: question },
+      },
+      decode: mapImageSearchResponse,
+      waitToSend: waitSignal => this.waitForRequestSlot(options.requestsPerSecond, waitSignal),
+      guidance: options.guidance,
+      ...request.image?.kind === 'url' ? { classifyRejection: unreachableImage } : {},
+    }, signal)
   }
 
   /**
@@ -236,18 +233,16 @@ export class DeepSeekSearchApiProvider implements WebSearchProvider {
 }
 
 /**
- * Reclassify the Search API's rejection of a query image URL it could not download. The endpoint answered, so the
- * endpoint guidance of the dispatch failure does not apply and only the service's own message is kept.
- * @param error - what the dispatch rejected with.
- * @returns the reclassified failure, or `error` itself for every other failure.
+ * Recognize the Search API's rejection of a query image URL it could not download: HTTP 400 whose structured error
+ * text says so. The endpoint answered, so the failure carries the service's own message without endpoint guidance.
+ * @param rejection - status and error text of the non-2xx response.
+ * @returns the failure, or undefined for every other rejection.
  */
-function unreachableImage(error: unknown): unknown {
-  if (!(error instanceof WebError) || error.code !== 'WEB_PROVIDER_ERROR' || !IMAGE_UNREACHABLE_PATTERN.test(error.message)) return error
-  const [detail = error.message] = error.message.split('\n\n')
+function unreachableImage({ status, detail, message }: DeepSeekWebRejection): WebError | undefined {
+  if (status !== 400 || detail === undefined || !IMAGE_UNREACHABLE_PATTERN.test(detail)) return undefined
   return new WebError(
-    `${detail}\n\nThe search service could not download the query image from its URL.`,
+    `${message}\n\nThe search service could not download the query image from its URL.`,
     'WEB_SEARCH_IMAGE_UNREACHABLE',
-    { cause: error },
   )
 }
 

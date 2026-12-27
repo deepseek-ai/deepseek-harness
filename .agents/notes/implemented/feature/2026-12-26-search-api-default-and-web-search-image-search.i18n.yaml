@@ -15,14 +15,14 @@
   en: 97e61bc70b28c0cb
   zh: b0e4c33969ff93d9
 /agent-note-deepseek-search-api-as-the-default-search-provider-and-image-search-through-web-search/decision/image-search-is-an-optional-operation-of-a-search-provider:
-  en: 4fdbc79b58172a77
-  zh: 7ab6e74e16f6ad3e
+  en: c7da94fde5ef4c20
+  zh: d7576cfd7586f0bf
 /agent-note-deepseek-search-api-as-the-default-search-provider-and-image-search-through-web-search/decision/web-search-takes-type-and-image:
-  en: 8cda3f3dbd77e650
-  zh: 3836f797d1ca7840
+  en: 10ba7042d94103b6
+  zh: b0fcb7c1d1259632
 /agent-note-deepseek-search-api-as-the-default-search-provider-and-image-search-through-web-search/alternatives-considered:
-  en: 6814a7e6d08b0e2c
-  zh: 27b4815fbd4688ce
+  en: 310341acf29635ab
+  zh: 25402c8f8f14aea6
 /agent-note-deepseek-search-api-as-the-default-search-provider-and-image-search-through-web-search/consequences:
-  en: da2350888ae4e70e
-  zh: bdd1e8d829c0c1ea
+  en: de579fdde5f3a805
+  zh: 021a64e51074e2ea

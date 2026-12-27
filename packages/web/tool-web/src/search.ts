@@ -1,25 +1,25 @@
 /**
  * The model-facing `web_search` tool: discover current information and images on
  * the web. Execution goes through `ctx.web` — this module owns only the
- * model-facing schema, argument validation, the read of a query image file, the
- * result-count bound, and result formatting, never provider selection or
- * network access.
+ * model-facing schema, argument validation, the lookup of a query image among
+ * the conversation's images, the result-count bound, and result formatting,
+ * never provider selection or network access.
  */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-fs'
+import { resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import type { GenericCallView, ToolResult, WebSearchResultView, WebSource, WebSourceImage } from '@deepseek-ai/dsh-tools'
 import { truncateWithoutSplittingSurrogatePair } from '@deepseek-ai/dsh-output-retention'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import { WebError } from '@deepseek-ai/dsh-web'
 import type {
-  WebImageSearchRequest, WebImageSearchResult, WebSearchImageRegion, WebSearchQueryImage, WebSearchResult, WebSearchSource,
-  WebSearchSourceImage,
+  WebImageSearchRequest, WebSearchImageRegion, WebSearchQueryImage, WebSearchResult, WebSearchSource, WebSearchSourceImage,
 } from '@deepseek-ai/dsh-web'
-import type {} from '@deepseek-ai/dsh-working-directory'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 import { addWhenRouteReady } from './readiness.ts'
 
@@ -41,7 +41,7 @@ export const WEB_SEARCH_MAX_QUERIES = 10
 export const WEB_SEARCH_SUMMARY_MAX_CHARS = 800
 
 /**
- * Largest query image file read for an image search, in bytes: the 32 MiB the
+ * Largest conversation image sent as a query image, in bytes: the 32 MiB the
  * DeepSeek Search guide accepts for one query image.
  */
 const QUERY_IMAGE_MAX_BYTES = 32 * 1024 * 1024
@@ -49,8 +49,12 @@ const QUERY_IMAGE_MAX_BYTES = 32 * 1024 * 1024
 /** Marker appended to a summary the cap shortened. */
 const SUMMARY_ELLIPSIS = '…'
 
-/** Violation reported for an `image.source` that is neither a usable URL nor a path. */
-const IMAGE_SOURCE_RULE = 'image.source must be an http(s) URL without credentials, or a file path'
+/** What an `image.source` failure adds for a call that meant to find images from text and filled `image` anyway. */
+const BY_TEXT_HINT = 'omit image and set type to "image" to find images from a text description'
+
+/** Violation reported for an `image.source` that is empty or a URL the tool does not send. */
+const IMAGE_SOURCE_RULE = 'image.source must be an http(s) URL without credentials, or the sha256 id or read-only path of an image in this'
+  + ` conversation; ${BY_TEXT_HINT}`
 
 /** Model-facing `web_search` arguments. */
 interface WebSearchArgs {
@@ -65,9 +69,10 @@ interface WebSearchArgs {
 /** Where the query image of a validated call comes from. */
 type QueryImageSource =
   | { readonly kind: 'url'; readonly url: string }
-  | { readonly kind: 'path'; readonly path: string }
+  /** An image of the calling conversation, by the id or the read-only path the model was shown with it. */
+  | { readonly kind: 'conversation'; readonly name: string }
 
-/** The query image of a validated call, before its file is read. */
+/** The query image of a validated call, before its bytes are read. */
 interface PlannedQueryImage {
   readonly source: QueryImageSource
   /** Omitted = the whole image. */
@@ -75,20 +80,21 @@ interface PlannedQueryImage {
 }
 
 /**
- * One validated `web_search` call: a web-page search with at least one query, or
- * an image search with at least one query or a query image.
+ * One validated `web_search` call: a web-page search or an image search by text, each with at least one query, or
+ * an image search by a query image with at most one query.
  */
 export type SearchPlan =
   | { readonly kind: 'web'; readonly queries: readonly string[] }
-  | { readonly kind: 'image'; readonly queries: readonly string[]; readonly image?: PlannedQueryImage }
+  | { readonly kind: 'image'; readonly queries: readonly string[] }
+  | { readonly kind: 'by-image'; readonly image: PlannedQueryImage; readonly query?: string }
 
 /**
  * Validate value constraints the schema DSL can't express: `queries` contains
  * only non-blank strings, fits the deployment's query-count bound, and is
- * non-empty unless `image` is set; `image` excludes `type: "web"`, names an
- * http(s) URL without credentials or a path, and bounds a region inside the
- * image. Exact duplicate queries are collapsed after the bound check. Throws
- * `ToolArgsError` otherwise.
+ * non-empty unless `image` is set; `image` excludes `type: "web"`, allows one
+ * query, names an http(s) URL without credentials or an image of the
+ * conversation, and bounds a region inside the image. Exact duplicate queries
+ * are collapsed after the bound check. Throws `ToolArgsError` otherwise.
  *
  * @param args - the schema-validated `web_search` arguments.
  * @param maxQueries - the deployment's upper bound on queries in one call.
@@ -107,16 +113,25 @@ export function parseSearchArgs(args: WebSearchArgs, maxQueries: number): Search
     return args.type === 'image' ? { kind: 'image', queries } : { kind: 'web', queries }
   }
   if (args.type === 'web') throw new ToolArgsError(['type must be "image" or omitted when image is set'])
+  const [query, ...others] = queries
+  if (others.length > 0) throw new ToolArgsError(['queries must contain at most 1 query when image is set'])
   const source = parseImageSource(args.image.source)
   const region = parseRegion(args.image.region)
-  return { kind: 'image', queries, image: region === undefined ? { source } : { source, region } }
+  return {
+    kind: 'by-image',
+    image: region === undefined ? { source } : { source, region },
+    ...query === undefined ? {} : { query },
+  }
 }
 
-/** Classify `image.source` as an http(s) URL or a file path; a URL must parse and carry no credentials. */
+/**
+ * Classify `image.source` as an http(s) URL or the name of a conversation image; a URL must parse and carry no
+ * credentials.
+ */
 function parseImageSource(source: string): QueryImageSource {
   const text = source.trim()
   if (text.length === 0) throw new ToolArgsError([IMAGE_SOURCE_RULE])
-  if (!/^https?:\/\//iu.test(text)) return { kind: 'path', path: text }
+  if (!/^https?:\/\//iu.test(text)) return { kind: 'conversation', name: text }
   if (!URL.canParse(text)) throw new ToolArgsError([IMAGE_SOURCE_RULE])
   const { username, password } = new URL(text)
   if (username !== '' || password !== '') throw new ToolArgsError([IMAGE_SOURCE_RULE])
@@ -192,11 +207,16 @@ export function formatSearchOutput(result: WebSearchResult): string {
   return parts.join('\n\n')
 }
 
-/** The last segment of a query image path, or the host of a query image URL. */
+/**
+ * The host of a query image URL, or the last segment of any other source. A sha256 id, written with or without its
+ * prefix or as the last segment of a read-only path, is cut to its first eight digits.
+ */
 function queryImageLabel(source: string): string {
   const text = source.trim()
   if (/^https?:\/\//iu.test(text) && URL.canParse(text)) return new URL(text).hostname
-  return text.split(/[\\/]/u).findLast(segment => segment.length > 0) ?? text
+  const name = text.split(/[\\/]/u).findLast(segment => segment.length > 0) ?? text
+  const digest = /^(?:sha256:)?([0-9a-f]{8})[0-9a-f]{56}$/u.exec(name)
+  return digest === null ? name : `sha256:${digest[1]}`
 }
 
 /** Card title of one call: its queries, then its query image. */
@@ -431,111 +451,135 @@ async function runSearchQueries(
 }
 
 /**
- * Run the image searches of one call through the web seam: one per query, each
- * with the query image when the call has one, or one without a query when the
- * call has only a query image. A single search keeps the provider's exact
- * result; several are merged by image address and capped at `maxResults`.
+ * Run the image searches by text of one call through the web seam, one per
+ * query. A single search keeps the provider's exact result; several are merged
+ * by image address and capped at `maxResults`.
  *
- * @param ctx - context whose `web` service performs the searches, and whose optional `fs` and `workingDirectory`
- *   services read a query image file.
- * @param plan - the validated image search.
+ * @param ctx - context whose `web` service performs the searches.
+ * @param queries - validated non-empty queries.
  * @param maxResults - the deployment's source cap for the combined result.
- * @param agent - the calling Agent, whose working directory resolves a query image path.
- * @param signal - cancellation signal forwarded to the file read and every search.
+ * @param signal - cancellation signal forwarded to every search.
  * @returns the combined search result; every source carries its matched image.
  */
 async function runImageSearches(
-  ctx: Context, plan: Extract<SearchPlan, { kind: 'image' }>, maxResults: number, agent: Agent, signal: AbortSignal,
+  ctx: Context, queries: readonly string[], maxResults: number, signal: AbortSignal,
 ): Promise<WebSearchResult> {
-  const image = plan.image === undefined ? undefined : await loadQueryImage(ctx, plan.image, agent, signal)
-  const requests = imageSearchRequests(plan.queries, image, maxResults)
-  let results: WebImageSearchResult[]
-  try {
-    results = await runEach(requests, (request, runSignal) => ctx.web.searchImages(request, runSignal), signal)
-  } catch (error: unknown) {
-    throw withPathAdvice(error)
-  }
+  const results = await runEach(queries, (query, runSignal) => ctx.web.searchImages({ query, maxResults }, runSignal), signal)
   const [only] = results
   if (results.length === 1 && only !== undefined) return only
-  return mergeSearchResults(plan.queries, results, maxResults, source => source.image.originUrl ?? source.image.url)
-}
-
-/** The seam requests of one image search: one per query, or one for the query image alone. */
-function imageSearchRequests(
-  queries: readonly string[], image: WebSearchQueryImage | undefined, maxResults: number,
-): WebImageSearchRequest[] {
-  if (image === undefined) return queries.map(query => ({ query, maxResults }))
-  if (queries.length === 0) return [{ image, maxResults }]
-  return queries.map(query => ({ query, image, maxResults }))
+  return mergeSearchResults(queries, results, maxResults, source => source.image.originUrl ?? source.image.url)
 }
 
 /**
- * Tell the model what to pass when the provider could not download a query image URL: the image as a file, or no
- * image at all when the queries describe the images it wants.
- * @param error - what an image search rejected with.
+ * Run the one image search by a query image of a call through the web seam. A
+ * provider that could not download the image URL fails with what the model can
+ * pass instead.
+ *
+ * @param ctx - context whose `web` service performs the search, and whose optional `attachments` and `fs`
+ *   services find and read a conversation image.
+ * @param plan - the validated search by image.
+ * @param maxResults - the deployment's source cap for the result.
+ * @param agent - the calling Agent, whose conversation holds the image.
+ * @param signal - cancellation signal forwarded to the image read and the search.
+ * @returns the provider's result; every source carries its matched image.
+ */
+async function runSearchByImage(
+  ctx: Context, plan: Extract<SearchPlan, { kind: 'by-image' }>, maxResults: number, agent: Agent, signal: AbortSignal,
+): Promise<WebSearchResult> {
+  const image = await loadQueryImage(ctx, plan.image, agent, signal)
+  const request: WebImageSearchRequest = { image, maxResults, ...plan.query === undefined ? {} : { query: plan.query } }
+  try {
+    return await ctx.web.searchImages(request, signal)
+  } catch (error: unknown) {
+    throw withUnreachableAdvice(error)
+  }
+}
+
+/**
+ * Run one validated call through the web seam.
+ *
+ * @param ctx - context whose services perform the searches.
+ * @param plan - the validated call.
+ * @param maxResults - the deployment's source cap for the result.
+ * @param agent - the calling Agent.
+ * @param signal - cancellation signal of the call.
+ * @returns the search result.
+ */
+function runSearch(
+  ctx: Context, plan: SearchPlan, maxResults: number, agent: Agent, signal: AbortSignal,
+): Promise<WebSearchResult> {
+  switch (plan.kind) {
+    case 'web': return runSearchQueries(ctx, plan.queries, maxResults, signal)
+    case 'image': return runImageSearches(ctx, plan.queries, maxResults, signal)
+    case 'by-image': return runSearchByImage(ctx, plan, maxResults, agent, signal)
+    /* v8 ignore next -- Closed SearchPlan union; assertNever checks exhaustiveness at compile time. */
+    default: return assertNever(plan, 'unhandled web search kind')
+  }
+}
+
+/**
+ * Tell the model what to pass when the provider could not download a query image URL: an image of the
+ * conversation, or no image at all when a text description names the images it wants.
+ * @param error - what a search by image rejected with.
  * @returns the failure with that advice, or `error` itself for every other failure.
  */
-function withPathAdvice(error: unknown): unknown {
+function withUnreachableAdvice(error: unknown): unknown {
   if (!(error instanceof WebError) || error.code !== 'WEB_SEARCH_IMAGE_UNREACHABLE') return error
   return new WebError(
-    `${error.message} Save the image to a file and pass its path as image.source instead. To find images from the`
-    + ' queries alone, omit image and set type to "image".',
+    `${error.message} Pass an image in this conversation as image.source instead. To find images from a text`
+    + ' description, omit image and set type to "image".',
     'WEB_SEARCH_IMAGE_UNREACHABLE',
     { cause: error },
   )
 }
 
-/** Resolve the query image of one call into what the seam sends: its URL, or the bytes of its file. */
+/** Resolve the query image of one call into what the seam sends: its URL, or the bytes of the conversation image. */
 async function loadQueryImage(
   ctx: Context, image: PlannedQueryImage, agent: Agent, signal: AbortSignal,
 ): Promise<WebSearchQueryImage> {
   const region = image.region === undefined ? {} : { region: image.region }
   if (image.source.kind === 'url') return { kind: 'url', url: image.source.url, ...region }
-  return { kind: 'bytes', data: await readQueryImage(ctx, image.source.path, agent, signal), ...region }
+  return { kind: 'bytes', data: await readConversationImage(ctx, image.source.name, agent, signal), ...region }
 }
 
 /**
- * Read a query image file through the filesystem backend from the calling
- * Agent's working directory. Only a regular file that starts with a PNG, JPEG,
- * GIF, or WebP signature and fits {@link QUERY_IMAGE_MAX_BYTES} is returned, so
- * no other file content reaches a search provider.
+ * Read the bytes of an image in the calling Agent's conversation from the attachment store. The image is one the
+ * conversation's current messages hold, such as a user attachment or an image a tool returned, and the model names it
+ * by the sha256 id, with or without the `sha256:` prefix, or by the read-only path its request showed with the image.
+ * No file is read by path, so the model cannot make the tool send a file it was not given.
  *
- * @param ctx - context whose optional `fs` and `workingDirectory` services read the file.
- * @param path - the model-supplied path.
+ * @param ctx - context whose optional `attachments` service holds the image and whose optional `fs` service maps
+ *   an attachment to the read-only path the model was shown.
+ * @param name - the model-supplied id or read-only path.
  * @param agent - the calling Agent.
  * @param signal - cancellation signal of the call.
- * @returns the file bytes.
- * @throws ToolContextUnavailableError without a filesystem, and ToolArgsError for a path that is not such a file.
+ * @returns the stored image bytes.
+ * @throws ToolContextUnavailableError without an attachment service, and ToolArgsError for a name that matches no
+ *   image of the conversation or an image over {@link QUERY_IMAGE_MAX_BYTES}.
  */
-async function readQueryImage(ctx: Context, path: string, agent: Agent, signal: AbortSignal): Promise<Uint8Array> {
-  const fs = ctx.get('fs')
-  const workingDirectory = ctx.get('workingDirectory')
-  if (fs === undefined || workingDirectory === undefined) {
+async function readConversationImage(ctx: Context, name: string, agent: Agent, signal: AbortSignal): Promise<Uint8Array> {
+  const attachments = ctx.get('attachments')
+  if (attachments === undefined) {
     throw new ToolContextUnavailableError(
-      `cannot read "${path}" as the query image: no filesystem is available; pass an http(s) image URL instead`,
+      'cannot search by an image of this conversation: no attachment service is mounted; pass an http(s) image URL instead',
     )
   }
-  const cwd = await workingDirectory.ensure(agent, signal)
-  const target = await fs.resolve(path, { cwd, signal })
-  const info = await fs.stat(target, signal)
-  if (info === undefined) throw new ToolArgsError([`image.source: "${target.displayPath}" does not exist`])
-  if (info.type !== 'file') throw new ToolArgsError([`image.source: "${target.displayPath}" is not a regular file`])
-  if (info.size !== undefined && info.size > QUERY_IMAGE_MAX_BYTES) {
-    throw new ToolArgsError([`image.source: "${target.displayPath}" exceeds the ${QUERY_IMAGE_MAX_BYTES}-byte query image limit`])
+  const readonlyPath = (ref: ImageAttachmentRef): string | undefined => resolveImageAttachmentAccess(
+    attachments, hostPath => ctx.get('fs')?.processPathFromHostPath(hostPath), ref,
+  )?.readonlyPath
+  const images = agent.session.deriveMessages().flatMap(message => message.content)
+    .flatMap(block => block.type === 'image' ? [block.attachment] : [])
+  const ref = images.find(image => image.attachmentId === name || image.attachmentId === `sha256:${name}` || readonlyPath(image) === name)
+  if (ref === undefined) {
+    throw new ToolArgsError([
+      `image.source: "${name}" is neither an http(s) URL nor an image in this conversation; pass the sha256 id or the`
+      + ` read-only path shown with an image the user attached or a tool returned, or ${BY_TEXT_HINT}`,
+    ])
   }
-  const data = await fs.readBytes(target, signal, QUERY_IMAGE_MAX_BYTES)
-  if (!isRasterImage(data)) {
-    throw new ToolArgsError([`image.source: "${target.displayPath}" is not a PNG, JPEG, WebP, or GIF image`])
+  if (ref.bytes > QUERY_IMAGE_MAX_BYTES) {
+    throw new ToolArgsError([`image.source: the image exceeds the ${QUERY_IMAGE_MAX_BYTES}-byte query image limit`])
   }
-  return data
-}
-
-/** Whether `data` starts with the signature of a PNG, JPEG, GIF, or WebP file. */
-function isRasterImage(data: Uint8Array): boolean {
-  const head = Buffer.from(data.buffer, data.byteOffset, Math.min(data.byteLength, 12)).toString('latin1')
-  return head.startsWith('\x89PNG\r\n\x1a\n') || head.startsWith('\xff\xd8\xff')
-    || head.startsWith('GIF87a') || head.startsWith('GIF89a')
-    || (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP')
+  return (await attachments.readImage(ref, signal)).data
 }
 
 /**
@@ -617,7 +661,7 @@ export function applyWebSearchTool(
       queries: {
         type: 'array',
         items: { type: 'string' },
-        description: `1–${maxQueries} search queries; their results are merged. Required unless image is set; with image, each query narrows the match.`,
+        description: `1–${maxQueries} search queries; their results are merged. Required unless image is set. A search by an existing image takes at most one query, which narrows the match.`,
       },
       type: {
         type: 'string',
@@ -632,7 +676,7 @@ export function applyWebSearchTool(
           source: {
             type: 'string',
             required: true,
-            description: 'An http(s) image URL, or the path of a PNG, JPEG, WebP, or GIF file.',
+            description: 'An http(s) image URL, or an image in this conversation: its sha256 id or the read-only path shown with it.',
           },
           region: {
             type: 'object',
@@ -691,10 +735,7 @@ export function applyWebSearchTool(
     async execute(args, exec) {
       // Availability follows the calling Agent's model route, so a call without an Agent has none.
       if (exec.agent === undefined) throw new ToolContextUnavailableError('web_search requires a calling agent')
-      const plan = parseSearchArgs(args, maxQueries)
-      const result = plan.kind === 'web'
-        ? await runSearchQueries(ctx, plan.queries, maxResults, exec.signal)
-        : await runImageSearches(ctx, plan, maxResults, exec.agent, exec.signal)
+      const result = await runSearch(ctx, parseSearchArgs(args, maxQueries), maxResults, exec.agent, exec.signal)
       return {
         ...result.content !== undefined ? { content: result.content } : {},
         sources: result.sources.map(source => modelSource(source, summaryMaxChars)),

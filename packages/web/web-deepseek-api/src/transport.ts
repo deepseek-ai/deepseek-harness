@@ -49,6 +49,16 @@ export interface DeepSeekWebGuidance {
   apiKeyEnvField: string
 }
 
+/** What a non-2xx response reported: its status and the error text its JSON body named. */
+export interface DeepSeekWebRejection {
+  /** HTTP status of the response. */
+  status: number
+  /** The body's `error.message`, string `error`, or `message`; absent when the body named none or was not JSON. */
+  detail?: string
+  /** The failure text the dispatch reports: the status, then `detail` when present. */
+  message: string
+}
+
 /** One fully resolved web API request. */
 interface DeepSeekWebRequest<T> {
   /** JSON request body. */
@@ -63,6 +73,11 @@ interface DeepSeekWebRequest<T> {
   recordRequest?: (endpoint: string) => void
   /** Wait for permission to send after credentials resolve; a rejection prevents dispatch. */
   waitToSend?: (signal?: AbortSignal) => Promise<void>
+  /**
+   * Name a non-2xx response the operation recognizes by its status and structured error text. Undefined reports the
+   * endpoint failure. A rejected account credential and an interrupted body read are reported before it is asked.
+   */
+  classifyRejection?: (rejection: DeepSeekWebRejection) => WebError | undefined
 }
 
 /**
@@ -162,13 +177,17 @@ export async function dispatchDeepSeekWeb<T>(
   if (!response.ok) {
     const status = response.status
     let message = `DeepSeek API error (HTTP ${status})`
+    let detail: string | undefined
     let aborted: WebError | undefined
     try {
       const parsed: unknown = await response.json()
       if (isRecord(parsed)) {
-        const detail = typeof parsed.error === 'string' ? parsed.error
+        const named = typeof parsed.error === 'string' ? parsed.error
           : isRecord(parsed.error) ? parsed.error.message : parsed.message
-        if (typeof detail === 'string' && detail.length > 0) message += `: ${detail}`
+        if (typeof named === 'string' && named.length > 0) {
+          detail = named
+          message += `: ${named}`
+        }
       }
     } catch (error: unknown) {
       // An interruption mid-body must surface as itself, not be swallowed
@@ -189,7 +208,8 @@ export async function dispatchDeepSeekWeb<T>(
       if (auth.kind === 'account') throw aborted ?? accountRejectedError(message)
     }
     if (aborted !== undefined) throw aborted
-    throw searchEndpointError(guidance, endpoint, message)
+    throw request.classifyRejection?.({ status, message, ...detail === undefined ? {} : { detail } })
+      ?? searchEndpointError(guidance, endpoint, message)
   }
   /* jscpd:ignore-end */
 

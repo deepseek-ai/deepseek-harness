@@ -24,8 +24,8 @@
   en: 7121bd6b2fad3a28
   zh: 33405ef1923671d5
 /deepseek-ai-dsh-tool-web/use-this-package/using-web-search:
-  en: 98bb2dac4c8f26b9
-  zh: 26c8bbda98bbab69
+  en: a1e35bc7f1a7f9bb
+  zh: a8c480618d4847c3
 /deepseek-ai-dsh-tool-web/use-this-package/using-web-fetch:
   en: 402540da7e990147
   zh: 1adbbcc261777b30
@@ -36,8 +36,8 @@
   en: e966be62eb69eb1c
   zh: aa08ecffdfb659dc
 /deepseek-ai-dsh-tool-web/use-this-package/failures-and-recovery:
-  en: c914bfab04b545bc
-  zh: 63a27eaeed342578
+  en: 29243f0f41284fa9
+  zh: d824af44480d4235
 /deepseek-ai-dsh-tool-web/understand-the-implementation:
   en: 8d42e5fa5b3215ad
   zh: ce3eeb2b28718089
@@ -45,11 +45,11 @@
   en: 52b25b11cf6c6270
   zh: 9ddb2c73897b65d1
 /deepseek-ai-dsh-tool-web/understand-the-implementation/source-map:
-  en: 7bc08c8242be5694
-  zh: 24b6fc64b223f1ae
+  en: 133133887a6d1129
+  zh: bc1880b234d0cd2e
 /deepseek-ai-dsh-tool-web/understand-the-implementation/search-flow:
-  en: 72450ab14bf24866
-  zh: 9e53ed74143e0fd8
+  en: 9081a775b1578d86
+  zh: 1bcdfd94ffe4a30e
 /deepseek-ai-dsh-tool-web/understand-the-implementation/readiness-flow:
   en: 8cc854e660740ccc
   zh: 18e9872e6aee1701
@@ -150,8 +150,8 @@
   en: 747ee6b906decbc6
   zh: 7bc64dddaac7d259
 /deepseek-ai-dsh-tool-web/model-experience/argument-errors/what-the-model-sees:
-  en: f2b7d3da5fe38695
-  zh: d08ac97487c9a188
+  en: 85f6b59d2c742f71
+  zh: 2060e2e26364ab91
 /deepseek-ai-dsh-tool-web/model-experience/argument-errors/token-effect:
   en: 0fc27f9f2a60c868
   zh: c11730b8c8b2ac4f
@@ -159,8 +159,8 @@
   en: f5d5f97a153f7c70
   zh: f681f89596f500f5
 /deepseek-ai-dsh-tool-web/known-limitations-and-deferred-work:
-  en: 0b666c5b2d22443d
-  zh: 5c157b9471085907
+  en: 1e8cc090515b815d
+  zh: 74a9344010bf9c82
 /deepseek-ai-dsh-tool-web/known-limitations-and-deferred-work/dev-note:
   en: 64ee46559b704be8
   zh: 29e47b77c4e476e1
