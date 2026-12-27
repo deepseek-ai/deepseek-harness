@@ -50,7 +50,8 @@ describe.skipIf(!existsSync(join(repoRoot, 'apps/cli/lib/bin.js')))('dsh SOURCE 
       ]))
       // Source modules and driver stay unbuilt; native and generated runtime artifacts are required.
       const result = await execa(process.execPath, [
-        '--import', 'tsx/esm', dshSourceBin, '--profile', 'headless', '--patch', patch,
+        '--import', 'tsx/esm', dshSourceBin, '--profile', 'headless',
+        '--patch', 'apps/cli/config/examples/native.patch.yml', '--patch', patch,
       ], {
         cwd: repoRoot,
         env: {

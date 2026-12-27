@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-/** Snapshot-only Loader driver: stream one fixture turn as canonical JSONL. */
+/** Stream one fixture turn as canonical JSONL using the recordings' native tool registry. */
 
 import type { Context, FiberState } from '@deepseek-ai/cordis'
 import { installFailLoud, loadEnv, resolveConfigPath } from '@deepseek-ai/dsh-app-boot'
 import { runFixtureTurn } from '@deepseek-ai/dsh-loader-smoke'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import { bootProductionProfile } from './production-profile.ts'
+import { bootProductionProfile, NATIVE_TOOLS_PATCH } from './production-profile.ts'
 
 const NAME = 'headless-test-driver'
 const REQUIRED_ENTRY_ENV = 'DSH_LOADER_SMOKE_REQUIRED_ENTRY_ID'
@@ -22,7 +22,7 @@ try {
   ctx = await bootProductionProfile({
     binName: NAME,
     profile: 'headless',
-    overlayPaths: [resolveConfigPath(configPath, undefined)],
+    overlayPaths: [NATIVE_TOOLS_PATCH, resolveConfigPath(configPath, undefined)],
   })
   const requiredEntryId = process.env[REQUIRED_ENTRY_ENV]
   if (requiredEntryId !== undefined) {

@@ -21,6 +21,9 @@ import {
 
 const installAnchor = fileURLToPath(new URL('../../../../../apps/cli/package.json', import.meta.url))
 
+/** Overlay for fixtures that script or assert individual native tool calls. */
+export const NATIVE_TOOLS_PATCH = fileURLToPath(new URL('../../../../../apps/cli/config/examples/native.patch.yml', import.meta.url))
+
 function insertedPluginNames(entries: readonly EntryOptions[]): string[] {
   return entries.flatMap((entry) => {
     const children = entry.group && Array.isArray(entry.config)

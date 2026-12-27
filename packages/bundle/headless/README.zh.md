@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-`dsh-headless` 从命令行运行一个 dsh 任务并打印最终答案，然后退出——没有 GUI、没有服务器、没有浏览器。输入 `dsh --profile headless "run the tests"`，agent（智能体）会以与所有其他表层相同的模型、工具与安全默认值完成该任务。它非常适合脚本、CI 与一次性任务：进程不打开任何端口，也不会留下任何后台运行的东西。监督进程还可以通过按行 JSON 事件流（`--json`）驱动它，并用该事件流报告的标识（`--session-id`）在同一段对话上继续唤醒。退出码告诉你结果——任务完成时为 0，中止或出错时为 1。主要边界：每次调用只运行一个任务，没有交互式后续。
+`dsh --profile headless "run the tests"` 从命令行运行一个任务，在 stdout 打印最终答案并退出。agent（智能体）默认通过 `run_code` 调用工具。此 profile 不启动 GUI 或服务器，适合脚本、CI 和一次性任务。使用 `--json` 读取事件流，使用 `--session-id` 在后续调用中继续会话。任务完成时退出码为 0，中止或出错时为 1。
 
 ## 目录
 
@@ -37,6 +37,14 @@ agent 会完成该任务，把提供方的每个非空推理（reasoning）增�
 
 ```sh
 { echo "Summarize these changes:"; git diff --stat; } | dsh --profile headless
+```
+
+默认情况下，[PTC 注册表](../../core/tool-registry-ptc/README.zh.md#use-this-package)仅向模型声明 `run_code`。模型通过生成的 TypeScript SDK 调用可用工具。使用 `--json` 时，`tool_call` 和 `tool_result` 事件对应外层程序。嵌套工具调用记录在会话日志中。
+
+如果脚本依赖 `read` 等单独的工具名，请在仓库根目录使用[原生工具补丁](../../../apps/cli/config/examples/native.patch.yml)。如需持久启用，可将其中两行配置复制到 `$DSH_HOME/profiles/headless/cordis.patch.yml`。
+
+```sh
+dsh headless --patch apps/cli/config/examples/native.patch.yml "run the tests"
 ```
 
 任务与运行选项使用以下设置：
@@ -129,7 +137,7 @@ runner 等待整个应用结算（`ctx.get('loader')?.await()`），确保已组
 
 ### 基于 base 的 patch 内容
 
-patch 叠加在 `dsh-base` 之上：继承投影缓存与共享 PTC 运行时，在基础 `system-prompt` 行上设置编码 persona 前缀与独立的 cwd 后缀，继承原生工具执行，并支持 [PTC overlay](../../../apps/cli/config/examples/ptc.yml)，禁用共享的 HMR（热模块替换）行，按已有配置启用基础组合包中的 [agent preset 注册表](../../preset/agent-preset-registry/README.zh.md)，并挂载启动提供方与 runner。注册表维护沿用所读取的 `agentPreset` 投影。缓存为每个已持久化的一次性会话写入检查点，供后续消费方使用；其持久性屏障会在发布缓存行前 flush 所覆盖的日志前缀，因此可能拆分原本会合并的 JSONL 连续段。启动提供方（[`src/startup.ts`](src/startup.ts)）注入 `ctx.cmdlineArgs`（[`dsh-cmdline`](../../boot/cmdline/README.zh.md)），读取任务和调用选项、打印应用自己的 `--help`，并提供 `headlessStartup`；runner 从延迟配置读取任务、Session 标识与输出模式。它直接从 `headlessStartup` 读取显式 CLI 权限预设与审批策略，以 runner 配置作为默认值。sandbox-policy 行也等待此服务，在保留基础模式和工作区默认值的同时接收显式目录授权。
+patch 叠加在 `dsh-base` 之上：继承投影缓存与共享 PTC 运行时，在基础 `system-prompt` 行上设置编码 persona 前缀与独立的 cwd 后缀，关闭 `tool-registry-native` 并启用 `tool-registry-ptc`，禁用共享的 HMR（热模块替换）行，按已有配置启用基础组合包中的 [agent preset 注册表](../../preset/agent-preset-registry/README.zh.md)，并挂载启动提供方与 runner。注册表维护沿用所读取的 `agentPreset` 投影。缓存为每个已持久化的一次性会话写入检查点，供后续消费方使用；其持久性屏障会在发布缓存行前 flush 所覆盖的日志前缀，因此可能拆分原本会合并的 JSONL 连续段。启动提供方（[`src/startup.ts`](src/startup.ts)）注入 `ctx.cmdlineArgs`（[`dsh-cmdline`](../../boot/cmdline/README.zh.md)），读取任务和调用选项、打印应用自己的 `--help`，并提供 `headlessStartup`；runner 从延迟配置读取任务、Session 标识与输出模式。它直接从 `headlessStartup` 读取显式 CLI 权限预设与审批策略，以 runner 配置作为默认值。sandbox-policy 行也等待此服务，在保留基础模式和工作区默认值的同时接收显式目录授权。
 
 ### 退出映射
 

@@ -221,7 +221,7 @@ pnpm run build
 pnpm dsh --profile headless "summarize this workspace"
 ```
 
-PTC mode 演示启用代码式工具展示，并运行同一个 headless profile：
+PTC 演示使用 Headless 默认的 `run_code` 接口。需要直接调用工具时，请给 `dsh headless` 传入[原生工具补丁](user/develop/basic/tool.zh.md#headless)。
 
 ```sh
 pnpm run demo:ptc -- "summarize this workspace"

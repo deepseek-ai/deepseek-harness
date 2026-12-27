@@ -19,6 +19,7 @@ import {
   scanZstdFrames,
 } from '@deepseek-ai/dsh-session-persistence-jsonl/src/zstd.ts'
 import { describe, expect, it } from 'vitest'
+import { headlessOverlayPath, mockHeadlessArgs, nativePatch } from './fixtures/mock-headless.ts'
 
 const goldensDir = fileURLToPath(new URL('./expected/', import.meta.url))
 const goalScenarioDir = join(goldensDir, 'goal-tools')
@@ -44,7 +45,6 @@ const reasoningConfigPath = fileURLToPath(new URL('./fixtures/cli.patch.yml', im
 const deepseekDefaultsConfigPath = fileURLToPath(new URL('./fixtures/deepseek-defaults.patch.yml', import.meta.url))
 const piAiDefaultsConfigPath = fileURLToPath(new URL('./fixtures/pi-ai-defaults.patch.yml', import.meta.url))
 const piAiConversationUpdatesConfigPath = fileURLToPath(new URL('./fixtures/pi-ai-conversation-updates.patch.yml', import.meta.url))
-const headlessOverlayPath = fileURLToPath(new URL('./fixtures/headless-profile.patch.yml', import.meta.url))
 const autoReviewOverlayPath = fileURLToPath(new URL('./fixtures/auto-review.patch.yml', import.meta.url))
 const autoShutdownOverlayPath = fileURLToPath(new URL('./fixtures/auto-shutdown.patch.yml', import.meta.url))
 const autoIntegrationPath = fileURLToPath(new URL('../../../../../../packages/experimental/auto-review/cordis.patch.yml', import.meta.url))
@@ -312,7 +312,7 @@ describe('headless stream-json snapshots', () => {
       tsconfigPath,
       env: { DSH_TELEMETRY_DISABLED: '1' },
     }
-    const args = ['headless', '--patch', autoShutdownOverlayPath]
+    const args = ['headless', '--patch', nativePatch, '--patch', autoShutdownOverlayPath]
     let sessionId = ''
     try {
       for (const wake of [1, 2]) {
@@ -392,7 +392,7 @@ describe('headless stream-json snapshots', () => {
       tempDirPrefix: 'headless-snapshot-profile-',
       binScript: dshBinScript,
       configPath: headlessOverlayPath,
-      binArgs: ['headless', '--patch', headlessOverlayPath, task],
+      binArgs: ['headless', ...mockHeadlessArgs, task],
       tsconfigPath,
       env: {
         ...REPLAY_CREDENTIAL_ENV,
@@ -429,7 +429,7 @@ describe('headless stream-json snapshots', () => {
       binScript: dshBinScript,
       configPath: headlessOverlayPath,
       binArgs: [
-        '--profile', 'headless', '--patch', headlessOverlayPath,
+        '--profile', 'headless', ...mockHeadlessArgs,
         '--permission-mode', 'workspace-write',
         ...process.platform === 'win32' ? [] : ['--add-dir', await realpath(tmpdir())],
         '--json', task,
@@ -469,7 +469,7 @@ describe('headless stream-json snapshots', () => {
       binScript: dshBinScript,
       configPath: headlessOverlayPath,
       binArgs: [
-        '--profile', 'headless', '--patch', headlessOverlayPath,
+        '--profile', 'headless', ...mockHeadlessArgs,
         '--json', '--session-id', 'headless-unknown-session', 'Continue the conversation.',
       ],
       tsconfigPath,
@@ -503,7 +503,7 @@ describe('headless stream-json snapshots', () => {
         cwd,
         binScript: dshBinScript,
         configPath: headlessOverlayPath,
-        binArgs: ['--profile', 'headless', '--patch', headlessOverlayPath, '--json', firstTask],
+        binArgs: ['--profile', 'headless', ...mockHeadlessArgs, '--json', firstTask],
         tsconfigPath,
         env,
       })
@@ -518,7 +518,7 @@ describe('headless stream-json snapshots', () => {
         binScript: dshBinScript,
         configPath: headlessOverlayPath,
         binArgs: [
-          '--profile', 'headless', '--patch', headlessOverlayPath,
+          '--profile', 'headless', ...mockHeadlessArgs,
           '--json', '--permission-mode', 'read-only', '--session-id', sessionId, secondTask,
         ],
         tsconfigPath,
@@ -553,7 +553,7 @@ describe('headless stream-json snapshots', () => {
       binScript: dshBinScript,
       configPath: autoReviewOverlayPath,
       binArgs: [
-        '--profile', 'headless', '--patch', headlessOverlayPath, '--patch', autoReviewOverlayPath,
+        '--profile', 'headless', ...mockHeadlessArgs, '--patch', autoReviewOverlayPath,
         '--permission-mode', 'auto', '--approval-policy', 'never', '--json', 'Run the CLI probe.',
       ],
       tsconfigPath,
@@ -613,7 +613,7 @@ describe('headless stream-json snapshots', () => {
     const result = await runLoaderSmoke({
       label: 'headless absent Auto integration', tempDirPrefix: 'headless-auto-absent-',
       binScript: dshBinScript, configPath: headlessOverlayPath,
-      binArgs: ['--profile', 'headless', '--patch', headlessOverlayPath, '--permission-mode', 'auto', '--json', 'Do it.'],
+      binArgs: ['--profile', 'headless', ...mockHeadlessArgs, '--permission-mode', 'auto', '--json', 'Do it.'],
       tsconfigPath, expectedExitCode: 1, env: { DSH_TELEMETRY_DISABLED: '1' },
     })
     const events = parseJsonl(result.stdout)
@@ -624,7 +624,7 @@ describe('headless stream-json snapshots', () => {
 
   it('resumes an Auto denial with caller attribution and saved policy', async () => {
     const cwd = await mkdtemp(join(tmpdir(), 'headless-auto-resume-'))
-    const args = ['--profile', 'headless', '--patch', headlessOverlayPath, '--patch', autoReviewOverlayPath, '--json']
+    const args = ['--profile', 'headless', ...mockHeadlessArgs, '--patch', autoReviewOverlayPath, '--json']
     try {
       const first = await runLoaderSmoke({
         label: 'headless Auto denied wake', cwd, binScript: dshBinScript, configPath: autoReviewOverlayPath,
@@ -665,7 +665,7 @@ describe('headless stream-json snapshots', () => {
       tempDirPrefix: 'headless-snapshot-profile-failure-',
       binScript: dshBinScript,
       configPath: headlessOverlayPath,
-      binArgs: ['--profile', 'headless', '--patch', headlessOverlayPath, 'Trigger the keyless model failure.'],
+      binArgs: ['--profile', 'headless', ...mockHeadlessArgs, 'Trigger the keyless model failure.'],
       tsconfigPath,
       expectedExitCode: 1,
       env: {
@@ -687,7 +687,7 @@ describe('headless stream-json snapshots', () => {
       configPath: startupFailureConfigPath,
       binArgs: [
         '--profile', 'headless',
-        '--patch', headlessOverlayPath,
+        ...mockHeadlessArgs,
         '--patch', startupFailureConfigPath,
         'Complete the task despite the unrelated startup failure.',
       ],

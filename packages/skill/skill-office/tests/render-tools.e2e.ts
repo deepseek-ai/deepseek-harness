@@ -46,7 +46,7 @@ it.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime).each([{ format: 'docx', mod
     label: 'Office rendering', tempDirPrefix: 'dsh-office-render-',
     ...launch,
     binArgs: ['--profile', 'headless', '--patch', 'office.patch.json',
-      ...mode === 'ptc' ? ['--patch', join(repo, 'apps/cli/config/examples/ptc.yml')] : [],
+      ...mode === 'native' ? ['--patch', join(repo, 'apps/cli/config/examples/native.patch.yml')] : [],
       // This case covers image-only inspection, not source-content verification.
       `Render page 1 of input.${format} and check only that the page image is readable; `
       + 'do not inspect the source document content or metadata, and keep the source file unchanged. Report briefly in English.'],
@@ -75,7 +75,8 @@ it.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime)('keeps Office skills and th
   await runLoaderSmoke({
     ...launch,
     label: 'ordinary task with Office routing', tempDirPrefix: 'dsh-office-unused-',
-    binArgs: ['--profile', 'headless', '--patch', 'office.patch.json', 'What is 17 times 23? Reply with just the integer.'],
+    binArgs: ['--profile', 'headless', '--patch', join(repo, 'apps/cli/config/examples/native.patch.yml'),
+      '--patch', 'office.patch.json', 'What is 17 times 23? Reply with just the integer.'],
     prepare: prepareOffice,
     async inspect(cwd) {
       const events = await sessionEvents(cwd)
@@ -100,8 +101,8 @@ it.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime)('exports PDF with document_
   await runLoaderSmoke({
     ...launch,
     label: 'Office PDF export', tempDirPrefix: 'dsh-office-export-',
-    binArgs: ['--profile', 'headless', '--patch', 'office.patch.json',
-      'Convert input.docx to result.pdf, preserving input.docx. Do not change the document content. Respond briefly in English.'],
+    binArgs: ['--profile', 'headless', '--patch', join(repo, 'apps/cli/config/examples/native.patch.yml'),
+      '--patch', 'office.patch.json', 'Convert input.docx to result.pdf, preserving input.docx. Do not change the document content. Respond briefly in English.'],
     async prepare(cwd) {
       await execa(python!, ['-c', "from docx import Document\nd=Document()\nd.add_paragraph('Quarterly revenue: 30')\nd.save('input.docx')"], { cwd })
       original = await readFile(join(cwd, 'input.docx'))
