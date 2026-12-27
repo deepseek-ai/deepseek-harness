@@ -150,6 +150,28 @@ ctx[Context.root].on('agent/inbox/inserted', listener)  // escapes scope filteri
 
 The wrong form starts a plugin before its dependency exists, lets it observe and change state outside its scope and realm, and leaves registrations behind after the plugin is disposed.
 
+<a id="lifecycle-decisions-read-fiber-getters"></a>
+
+## Lifecycle decisions read fiber getters, not the fiber state
+
+Code that decides whether to act on a fiber reads `fiber.isLive` (accepts new effects, tasks, listeners, and child plugins), `fiber.isReady` (provides its services), or `fiber.isDisposed` (permanent disposal has started), never `fiber.state` or a `FiberState` member. The getters keep their meaning when Cordis adds lifecycle states, such as a state that keeps providing services while it applies a configuration update; a comparison against one member silently changes meaning instead.
+
+The judged condition: admit work with `isLive`, read service availability with `isReady`, and use `isDisposed` only when an operation must not start once permanent disposal has been requested, even while the fiber can still register work. To react when the current execution starts unloading, listen to `fiber.signal`. [verify-fiber-state.ts](../../scripts/verify-fiber-state.ts), run as `pnpm run verify-fiber-state` and by `scripts/run-gates.ts` as the `fiber-state` gate, rejects state reads in production source. Exception: the files in its `FIBER_STATE_ALLOWLIST`, which display or diagnose every state, each with its reason.
+
+```ts
+interface Fiber { readonly isLive: boolean; readonly isReady: boolean }
+
+export function admit(fiber: Fiber, start: () => void): void {
+  if (fiber.isLive) start()
+}
+```
+
+```ts ignore-check
+if (fiber.state === FiberState.ACTIVE) start()  // refuses work while loading and while a future state still serves
+```
+
+The wrong form encodes one Cordis version's state list into a lifecycle decision, so a state added later is silently treated as stopped or as running.
+
 <a id="a-business-capability-owns-itself"></a>
 
 ## A business capability owns itself
