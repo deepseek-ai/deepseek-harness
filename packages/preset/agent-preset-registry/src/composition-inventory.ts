@@ -72,7 +72,7 @@ export interface AgentPresetInspection {
 export function activeCompositionModules(tree: EntryTree): AgentPresetInspection['modules'] {
   const modules: Array<AgentPresetInspection['modules'][number]> = []
   for (const entry of tree.entries()) {
-    if (entry.options.group || entry.disabled || entry.fiber?.state !== FiberState.ACTIVE) continue
+    if (entry.options.group || entry.disabled || !entry.fiber?.isReady) continue
     const ownerTree = entry.parent.tree
     const baseUrl = ownerTree.ctx.baseUrl
     modules.push({

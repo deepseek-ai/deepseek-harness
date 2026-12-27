@@ -2,7 +2,7 @@
  * The `connectors` service streams the MCP server rows of the profile's composition, changes one as a single Host
  * operation that stops at the first refused step, and shows the account of each OAuth server row that is on.
  */
-import { Context, FiberState } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { ChangeResult } from '@deepseek-ai/dsh-plugin-manager'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import Connectors from '../src/index.ts'
@@ -41,7 +41,7 @@ interface RowEntry {
   readonly id: string
   readonly options: { readonly id: string; readonly name: string; config?: unknown }
   readonly disabled: boolean
-  readonly fiber: { readonly state: FiberState; await(): Promise<void> } | undefined
+  readonly fiber: { readonly isReady: boolean; await(): Promise<void> } | undefined
 }
 
 interface Setup {
@@ -52,9 +52,8 @@ interface Setup {
 }
 
 function entryOf(id: string, seed: Seed): RowEntry {
-  const state = seed.stalled === 'start' ? FiberState.FAILED : seed.stalled === 'waiting' ? FiberState.PENDING : FiberState.ACTIVE
   const fiber = {
-    state,
+    isReady: seed.stalled !== 'start' && seed.stalled !== 'waiting',
     async await(): Promise<void> {
       await seed.starting
       if (seed.stalled === 'start') throw new Error('connection refused')

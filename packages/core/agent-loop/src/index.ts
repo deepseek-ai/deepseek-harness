@@ -6,7 +6,7 @@
  */
 import type { Volatile } from '@deepseek-ai/cosmokit'
 
-import { Context, FiberState, Service } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {
   AgentFactory,
@@ -29,13 +29,6 @@ import { inboxProjectionDefinition, type InboxProjectionState } from './inbox.ts
 import { DEFAULT_MAX_PARALLEL_TOOL_CALLS } from './constants.ts'
 import type {} from './runtime-context.ts'
 
-/** Fiber states that cannot own or serve a new lifecycle. */
-const INACTIVE_STATES: ReadonlySet<FiberState> = new Set([
-  FiberState.UNLOADING,
-  FiberState.DISPOSED,
-  FiberState.FAILED,
-])
-
 /** Re-throw one collected failure as itself, or several as one `AggregateError`. */
 function throwCollectedFailures(failures: readonly unknown[], message: string): void {
   if (failures.length === 1) throw failures[0]
@@ -57,7 +50,7 @@ class FactoryOwnership {
   }
 
   isActive(): boolean {
-    return this.accepting && !INACTIVE_STATES.has(this.fiber.state)
+    return this.accepting && this.fiber.isLive
   }
 
   /** Track one live agent's shared teardown until it has run. */
@@ -325,7 +318,7 @@ export class AgentLoop extends Service {
         machineReady.resolve()
         // Adopt the scope on its original fiber so it cannot unload before teardown.
         // A loop already unloading during minting owns the provisional scope itself.
-        if (!INACTIVE_STATES.has(loopCtx.fiber.state)) {
+        if (loopCtx.fiber.isLive) {
           unfollowScope = loopCtx.effect(function* () {
             yield created.scope.rawDispose
             yield () => teardown()

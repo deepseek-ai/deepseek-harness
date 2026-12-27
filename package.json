@@ -137,6 +137,7 @@
     "verify-css-selectors": "tsx scripts/verify-css-selectors.ts",
     "verify-theme-attributes": "tsx scripts/verify-theme-attributes.ts",
     "verify-cordis-root": "tsx scripts/verify-cordis-root.ts",
+    "verify-fiber-state": "node --max-old-space-size=8192 scripts/verify-fiber-state.ts",
     "verify-cordis-service-keys": "tsx scripts/verify-cordis-service-keys.ts",
     "verify-cordis-context-isolation": "tsx scripts/verify-cordis-context-isolation.ts",
     "verify-doc-refs": "tsx scripts/verify-doc-refs.ts",
