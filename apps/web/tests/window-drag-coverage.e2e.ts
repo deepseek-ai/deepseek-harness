@@ -19,13 +19,13 @@ import { fileURLToPath } from 'node:url'
 import type { Browser, Locator, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { initialShortcutConfig } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import {
   INTERACTIVE_SELECTOR, RECALL_MARK, isDraggableAt, type RegionRect,
 } from '@deepseek-ai/dsh-client-web/src/window-drag/regions.ts'
+import { installDesktopChrome } from './desktop-chrome.ts'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import {
   collectWindowSurface, connectFreshWorkspace, expandOwningTurnProcess, newEnglishPage, saveFailureShot,
@@ -194,24 +194,7 @@ describe('web e2e: macOS window drag coverage', () => {
     platform: 'darwin' | 'win32' = 'darwin', host: WebScaffold = scaffold,
   ): Promise<{ page: Page; tripwire: ReturnType<typeof watchConsole> }> {
     const page = await newEnglishPage(browser)
-    await page.addInitScript(({ value, snapshot }) => {
-      // The Desktop platform marker requires the preload's keyboard and preference capabilities.
-      Object.assign(window, { dshDesktop: { protocolVersion: 1,
-        keyboard: { subscribe: () => () => {}, closeWindow: async () => {} },
-        shortcuts: { get: async () => ({ ...snapshot, status: 'ready' }),
-          subscribe: () => () => {}, recording: async () => {},
-          edit: async () => ({ status: 'not-ready', snapshot }) },
-      } })
-      const mark = (): void => {
-        document.documentElement.setAttribute('data-platform', value)
-        if (value === 'win32') {
-          document.documentElement.setAttribute('data-windows-titlebar', '')
-          document.documentElement.style.setProperty('--dsh-windows-titlebar-height', '40px')
-        }
-      }
-      if (document.documentElement === null) document.addEventListener('DOMContentLoaded', mark, { once: true })
-      else mark()
-    }, { value: platform, snapshot: initialShortcutConfig() })
+    await installDesktopChrome(page, platform)
     const tripwire = watchConsole(page)
     await page.goto(host.authenticatedUrl, { waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
@@ -700,6 +683,54 @@ describe('web e2e: macOS window drag coverage', () => {
       await page.close()
     }
   }, 180_000)
+
+  it('moves a late-mounted Windows menu without publishing its inset to the transcript', async () => {
+    const { page, tripwire } = await desktopPage('win32')
+    try {
+      await connectTranscriptWorkspace(page, 'windows-menu')
+      await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+      await page.locator('[data-sidebar-collapsed]').waitFor()
+      // Reproduce the preload's mount point and left offset without native menu IPC.
+      await page.evaluate(() => {
+        const menu = document.createElement('div')
+        menu.dataset.windowsMenu = ''
+        menu.style.cssText = 'position:fixed;left:var(--dsh-windows-menu-start, 48px);top:0'
+        document.body.append(menu)
+      })
+      const geometry = () => page.evaluate(() => {
+        const content = getComputedStyle(document.querySelector('[data-conversation-content]')!)
+        return [document.querySelector('[data-windows-menu]')!.getBoundingClientRect().left,
+          content.getPropertyValue('--dsh-windows-menu-start'), content.getPropertyValue('--dsh-windows-sidebar-width')]
+      })
+      await expect.poll(geometry).toEqual([84, '', ''])
+      await page.getByRole('button', { name: 'Open sidebar', exact: true }).click()
+      await expect.poll(geometry).toEqual([48, '', ''])
+      await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+      await expect.poll(geometry).toEqual([84, '', ''])
+      expect(tripwire.pageErrors).toEqual([])
+    } finally { await page.close() }
+  })
+
+  it('keeps macOS leading space on the title row and out of the transcript', async () => {
+    const { page, tripwire } = await desktopPage()
+    try {
+      await connectTranscriptWorkspace(page, 'leading-clearance')
+      const spacing = () => page.evaluate(() => {
+        const title = document.querySelector('[data-conversation-header-corner]')!.parentElement!
+        const inset = (selector: string) => getComputedStyle(document.querySelector(selector)!)
+          .getPropertyValue('--dsh-frame-leading-clearance').trim()
+        return [getComputedStyle(title).paddingInlineStart, inset('[data-conversation-content]'), inset('[data-rightbar-col]')]
+      })
+      expect(await spacing()).toEqual(['0px', '', ''])
+      await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
+      await expect.poll(spacing).toEqual(['140px', '', ''])
+      await page.evaluate(() => { document.documentElement.setAttribute('data-fullscreen', '') })
+      await expect.poll(spacing).toEqual(['64px', '', ''])
+      await page.locator('[data-sidebar-opener]').click()
+      await expect.poll(spacing).toEqual(['0px', '', ''])
+      expect(tripwire.pageErrors).toEqual([])
+    } finally { await page.close() }
+  })
 
   it('keeps the Conversation header draggable over the collapsed column, and the seat out of it', async () => {
     const { page, tripwire } = await desktopPage()

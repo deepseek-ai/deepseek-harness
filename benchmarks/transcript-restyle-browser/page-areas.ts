@@ -2,7 +2,7 @@
 import type { ElementHandle, Page } from 'playwright'
 
 /** Areas by the selector of their root. An element belongs to the closest one, and otherwise to the app shell. */
-const AREA_ROOTS = {
+export const AREA_ROOTS = {
   'transcript': '[data-chat-flow]',
   'composer': '[data-composer-seat]',
   'conversation header': '[data-slot="conversation.header"]',
