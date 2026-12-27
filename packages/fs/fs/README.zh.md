@@ -35,6 +35,8 @@ kind: "package-reference"
 
 通过 `ctx.fs` 可解析路径、读取文本或有界字节、列出直接子项并执行受防护变更。`writeText` 存储 UTF-8 文本并保留 LF 归一化的 diff 基础；`writeBytes` 按原样存储字节，不做解码、不做换行归一化、也不带 diff 基础，调用方因此能把已持有的内容写入执行环境中的文件。`patchText` 在版本检查的同一把锁内应用解析后的 hunk。`deleteFile` 删除普通文件。`moveFile` 锁定两端，按需修改源文本，发布目标后再删除源。防护是可选的：省略时无条件修改当前状态。失败携带运行时列表 `FS_ERROR_CODES` 中的稳定 `FsError` 错误码，传输校验器复用该列表。基于宿主文件系统的提供方（目前是 `dsh-fs-local` 与 `dsh-fs-sandbox` 的包含性检查）用 `fsErrorFromErrno` 分类 errno 失败：`ENOENT` 与 `ENOTDIR` 变为 `FS_NOT_FOUND`，`EACCES` 与 `EPERM` 变为 `FS_PERMISSION_DENIED`，需要文件却遇到目录的 `EISDIR` 变为 `FS_NOT_REGULAR_FILE`，其他 errno 变为 `FS_IO_ERROR`，原错误作为 `cause`。
 
+在 POSIX 系统上，`writeText` 新建文件时请求 `0644` 权限，实际权限受写入宿主的 umask 限制。`writeBytes` 新建文件的权限为 `0600`。替换文件时保留目标文件的读、写和执行权限位，移动文件时保留源文件的这些权限位。
+
 `watch(target, changed, signal)` 报告单个文件或目录直接子项的失效通知。观察就绪后，它返回调用方必须等待完成的异步关闭函数。signal 取消初始化；不支持监听的提供方直接拒绝，不使用轮询。
 
 -----

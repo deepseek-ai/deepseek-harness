@@ -13,5 +13,5 @@ On POSIX, `write` and `apply_patch` (`Add File`) now request mode `0644` instead
 
 ## Migration
 
-1. If you need to keep new files private, set `umask 077` in the shell that starts DSH or the execution host that writes the files.
-2. Use `write` to create a new file named `notes.txt`. Run `ls -l notes.txt` on that host and check that the permissions start with `-rw-------`.
+1. For owner-only files, set `umask 077` before starting DSH in a shell. Desktop launched from a graphical session inherits that session's mask. SSH uses the remote helper's mask. If you cannot control the writer's mask, create a private directory with `mkdir -m 700 private` on that host and keep sensitive files inside it.
+2. Use `write` to create a new `notes.txt` and run `ls -l notes.txt` on the writing host. With `umask 077`, expect `-rw-------`. With `umask 022`, expect `-rw-r--r--`. If you rely on the directory for privacy, verify that `ls -ld private` shows `drwx------`.

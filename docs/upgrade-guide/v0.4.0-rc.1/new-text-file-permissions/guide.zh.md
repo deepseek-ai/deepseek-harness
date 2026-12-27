@@ -13,5 +13,5 @@ description: "在 POSIX 系统上，write 和 apply_patch 新建文本文件时�
 
 ## 迁移
 
-1. 如果需要限制新文件仅供自己访问，请在启动 DSH 或负责写入文件的执行宿主的 shell 中设置 `umask 077`。
-2. 用 `write` 新建 `notes.txt`，在写入文件的宿主上运行 `ls -l notes.txt`，确认权限以 `-rw-------` 开头。
+1. 如需限制新文件仅供自己访问，请在 shell 中启动 DSH 前设置 `umask 077`。从图形会话启动的桌面应用继承该会话的掩码。SSH 使用远端辅助进程的掩码。如果无法控制写入进程的掩码，请在写入文件的宿主上运行 `mkdir -m 700 private`，将敏感文件放在此目录中。
+2. 用 `write` 新建 `notes.txt`，在写入文件的宿主上运行 `ls -l notes.txt`。使用 `umask 077` 时应显示 `-rw-------`，使用 `umask 022` 时应显示 `-rw-r--r--`。如果依靠目录权限限制访问，请确认 `ls -ld private` 显示 `drwx------`。
