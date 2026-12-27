@@ -1,0 +1,14 @@
+{
+  "writer": {
+    "version": "0.2.1-rc.5",
+    "cli": "sha512-WkyJZv4zl9sCAxSzRctGm58m0rilGqwR6pniBiLOz5CPDfHfDuAUicg0AAazXI7oj/Cph6/cjNTncA/rpLTXpw==",
+    "session": "sha512-A5NdQFgeY4qi29+lBzgZiOloiFe+E1iBbIRjJTplee79rswYGUUmUZYmOvAcdmk4tERkY2S9htuc+V+jNifqRw==",
+    "jsonl": "sha512-1APyllUwtDCoEa2572NVZMdv6xO+RX6ZBHJNfE8ukXTkPoOfXue/EMZN5oyp5PdAoYAdPN3RWm30DT8+/a5/GQ==",
+    "cordisVersion": "4.0.5"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/sessions/--private-tmp-dsh-upgrade-AiDWmx-project--/session-4927e994-f4f3-457f-89f1-b0e4cf05c7e8/session.v4.jsonl.zstd": "803b0ef7fdf5dc1d2c0748025e5941710db712d63a6dc67411392376946143ae",
+    "project/调查.txt": "eae37fc149c2e52d6868da1bf7ee52e1757c3322a4a9755a3648e5793bdcedb1"
+  }
+}

@@ -2,7 +2,7 @@
 
 English | [中文](testing.zh.md)
 
-How this repo tests, tier by tier, and the rules that keep a green suite meaningful. Commands live in root [AGENTS.md](../AGENTS.md).
+See [AGENTS.md](../AGENTS.md) for test commands and the [Session upgrade catalog](../apps/cli/tests/session-upgrades/README.md) for release checks against historical npm data.
 
 ## Tiers
 

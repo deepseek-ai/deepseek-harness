@@ -1,0 +1,70 @@
+/** Disposable project and home for one recording or one upgrade attempt. */
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { delimiter, dirname, join } from 'node:path'
+import type { HarnessSession } from '@deepseek-ai/dsh-sdk-client'
+
+/** Keep the optional Session upload separate from the explicitly requested inference. */
+export const disableSessionUpload = '- id: session-log-deepseek\n  config:\n    enabled: false\n'
+
+/**
+ * Allocate an isolated POSIX project. Both candidate launches share this home.
+ * @returns Private paths and cleanup for the caller to await after all children exit.
+ */
+export async function workspace() {
+  const parent = process.platform === 'darwin' ? '/tmp' : tmpdir()
+  const root = await mkdtemp(join(await realpath(parent), 'dsh-upgrade-'))
+  const home = join(root, 'home')
+  const project = join(root, 'project')
+  const dispose = () => rm(root, { recursive: true, force: true })
+  try {
+    await mkdir(home)
+    await mkdir(project)
+    return { root, project, home, dispose }
+  } catch (error) {
+    await dispose()
+    throw error
+  }
+}
+
+/** Only a local endpoint with a disposable key or an explicitly requested live provider. */
+export type Model = { url: string } | { apiKey: string }
+
+/**
+ * Construct the complete CLI environment without inheriting machine credentials or configuration.
+ * @param paths - disposable project paths.
+ * @param model - local provider or live DeepSeek credential.
+ * @returns Environment for the dsh subprocess.
+ */
+export function environment(paths: Awaited<ReturnType<typeof workspace>>, model: Model): NodeJS.ProcessEnv {
+  return {
+    PATH: [dirname(process.execPath), '/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(delimiter),
+    HOME: paths.root, DSH_HOME: paths.home, TMPDIR: paths.root, TZ: 'UTC', LANG: 'en_US.UTF-8',
+    DSH_TELEMETRY_DISABLED: '1',
+    ...'url' in model
+      ? { DEEPSEEK_API_KEY: 'local-upgrade-test', DEEPSEEK_BASE_URL: model.url }
+      : { DEEPSEEK_API_KEY: model.apiKey },
+  }
+}
+
+/**
+ * Wait for a complete SDK activity, including notifications after the prompt RPC.
+ * The caller owns client shutdown on timeout as well as on success.
+ * @param session - single Session being driven by this test.
+ * @param prompt - user input or native SDK command.
+ * @returns Final text for the completed turn.
+ */
+export async function turn(session: HarnessSession, prompt: string) {
+  const { promise, reject } = Promise.withResolvers<never>()
+  const timer = setTimeout(() => { reject(new Error('Timed out waiting for SDK turn completion')) }, 180_000)
+  try {
+    const result = await Promise.race([session.run(prompt), promise])
+    if (result.sessionId !== session.id) throw new Error(`SDK returned a different Session: ${result.sessionId}`)
+    if (result.finishReason !== 'completed') {
+      throw new Error(`SDK ended with ${result.finishReason}: ${result.finalResponse.slice(0, 240)}`)
+    }
+    return result.finalResponse
+  } finally {
+    clearTimeout(timer)
+  }
+}

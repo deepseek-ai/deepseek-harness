@@ -52,6 +52,8 @@ The published tarball carries the bundled runtime under `lib/`, the TypeScript u
 
 ## Development
 
+Use the [Session upgrade catalog](tests/session-upgrades/README.md) to continue conversations recorded by published npm releases with the built CLI.
+
 Production runs require built package and frontend artifacts. From the repository root, run `pnpm run build` separately, then use `pnpm dsh <args...>` to run the TypeScript entry and forward every argument; the [source-execution reference](reference/README.md#source-execution) owns the module-resolution contract.
 
 The `@deepseek-ai/dsh/profile-boot` export provides the shared profile lifecycle to the Desktop host. A resolved application profile supplies its own installation anchor for runtime package resolution while retaining the Harness home patch, proxy environment, telemetry switch, patch reload, and bounded shutdown.
