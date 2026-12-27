@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { cp, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
 import { parseSessionLog } from '@deepseek-ai/dsh-llm-replay'
 import { describe, expect, it, vi } from 'vitest'
@@ -116,6 +116,8 @@ describe('historical DSH writers', () => {
     const first = await workspace()
     try {
       vi.stubEnv('DSH_TEST_PARENT_SENTINEL', 'outside')
+      vi.stubEnv('DSH_TEST_BWRAP_DIR', join(first.root, 'bwrap-bin'))
+      vi.stubEnv('PATH', join(first.root, 'unrelated-bin'))
       vi.stubEnv('DEEPSEEK_BASE_URL', 'https://inference.example.com/v1')
       vi.stubEnv('TMPDIR', first.root)
       const second = await workspace()
@@ -127,6 +129,8 @@ describe('historical DSH writers', () => {
         expect(first.root).not.toBe(second.root)
         if (process.platform !== 'win32') expect(dirname(second.root)).toBe(await realpath('/tmp'))
         expect(env.HOME).toBe(first.root)
+        expect(env.PATH?.split(delimiter)[0]).toBe(join(first.root, 'bwrap-bin'))
+        expect(env.PATH).not.toContain('unrelated-bin')
         expect(env.TMPDIR).toBe(first.root)
         expect(env.DSH_HOME).toBe(first.home)
         expect(env.DEEPSEEK_API_KEY).toBe('local-upgrade-test')

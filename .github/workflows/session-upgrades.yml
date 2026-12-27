@@ -48,6 +48,7 @@ jobs:
         id: replay
         env:
           DSH_UPGRADE_REVISION: ${{ github.event.pull_request.head.sha }}
+          DSH_TEST_BWRAP_DIR: ${{ runner.temp }}/dsh-bubblewrap/usr/bin
         run: |
           output="$(mktemp -d "$RUNNER_TEMP/session-upgrades.XXXXXXXX")"
           echo "path=$output" >> "$GITHUB_OUTPUT"

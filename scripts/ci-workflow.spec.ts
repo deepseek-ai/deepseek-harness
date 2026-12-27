@@ -2983,6 +2983,7 @@ describe('Session upgrade report', () => {
     expect(build).toBeGreaterThan(0)
     expect(replay).toBeGreaterThan(build)
     expect(rows[replay]?.run).toContain('session:upgrades replay --html "$output/index.html" --json')
+    expect(rows[replay]?.env).toMatchObject({ DSH_TEST_BWRAP_DIR: '${{ runner.temp }}/dsh-bubblewrap/usr/bin' })
     expect(JSON.stringify(workflow)).not.toMatch(/secrets\.|--live|pull_request_target/)
     expect(artifact).toBeGreaterThan(replay)
     expect(rows[artifact]?.if).toContain('!cancelled()')

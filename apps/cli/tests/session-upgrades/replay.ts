@@ -287,8 +287,13 @@ export async function replay(fixture: Fixture, live: LiveModel | undefined, sign
     const code = recall(request, fixture)
     const user = messages(request, 'user')
     if (read && index === 0) return read
-    if (read) assert(user.some(part => part.type === 'tool_result' && JSON.stringify(part.content).includes(proof)),
-      'The resumed tool did not read the restored project')
+    if (read) {
+      const result = user.findLast(part => part.type === 'tool_result')
+      assert(result, 'No result for the resumed tool')
+      const content = JSON.stringify(result.content)
+      assert(!result.is_error && content.includes(proof),
+        `The resumed ${read.name} did not read the restored project: ${content.slice(-500)}`)
+    }
     if (index === firstReply) return code
     assert.equal(index, firstReply + 1, 'Unexpected request after restart')
     assert(messages(request, 'assistant').some(part => part.type === 'text' && part.text === code),

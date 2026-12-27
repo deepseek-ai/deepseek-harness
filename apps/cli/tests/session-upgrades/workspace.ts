@@ -57,8 +57,11 @@ export function liveModel(env: NodeJS.ProcessEnv): LiveModel {
  * @returns Environment for the dsh subprocess.
  */
 export function environment(paths: Awaited<ReturnType<typeof workspace>>, model: Model): NodeJS.ProcessEnv {
+  const bins = [dirname(process.execPath), '/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
+  // CI extracts its verified bubblewrap archive outside the system executable directories.
+  if (process.env.DSH_TEST_BWRAP_DIR) bins.unshift(process.env.DSH_TEST_BWRAP_DIR)
   const env: NodeJS.ProcessEnv = {
-    PATH: [dirname(process.execPath), '/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(delimiter),
+    PATH: bins.join(delimiter),
     HOME: paths.root, DSH_HOME: paths.home, TMPDIR: paths.root, TZ: 'UTC', LANG: 'en_US.UTF-8',
     DSH_TELEMETRY_DISABLED: '1',
   }
