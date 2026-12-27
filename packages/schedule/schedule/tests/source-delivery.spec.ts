@@ -572,10 +572,13 @@ it('delivers an observation while the caller is unloading during restart', async
   }
 })
 
-it('refuses a captured stopped service instead of rebinding it to the replacement runtime', async () => {
+it.each(['restart', 'replace'])('refuses a captured stopped service after %s', async (mode) => {
   const test = await setup()
-  await test.fiber.dispose()
-  await test.ctx.plugin(ScheduleService)
+  const stopping = mode === 'restart' ? test.fiber.restart() : test.fiber.dispose()
+  const immediate = test.submit(INPUT)
+  await expect(immediate).rejects.toMatchObject({ code: 'SOURCE_TASK_RECEIVER_UNAVAILABLE' })
+  await stopping
+  if (mode === 'replace') await test.ctx.plugin(ScheduleService)
   await expect(test.submit(INPUT)).rejects.toMatchObject({ code: 'SOURCE_TASK_RECEIVER_UNAVAILABLE' })
   expect(test.agent.followup).not.toHaveBeenCalled()
   await test.ctx.schedule.submit(ID, { text: INPUT })
