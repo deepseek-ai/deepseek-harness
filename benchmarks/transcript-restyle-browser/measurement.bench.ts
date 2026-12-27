@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { compareWork, parseBaseline, pruneBaseline, type RestyleBaseline, type UnneededWork } from './baseline.ts'
+import { compareWork, parseBaseline, PLATFORMS, pruneBaseline, recordedWork, type RestyleBaseline, type UnneededWork } from './baseline.ts'
 import { MEANT_WORK, OPERATIONS, type MeantWork } from './meant-work.ts'
 import { observe } from './observe.ts'
 import { CATEGORIES, DroppedTraceEvents, readHasRules, readPasses, readRestyles, reportLayoutSelectors, TRACE_ATTEMPTS, traceEvents, untilTraced, WorkNotRecorded, type TraceEvent } from './restyle-trace.ts'
@@ -141,15 +141,43 @@ describe('the record of work to optimize', () => {
 
   it('is pruned by removing and lowering entries, never by adding or raising them', () => {
     const observed = new Map([['type', work([['transcript', 39, 120], ['menu', 7]], [`${RULE}, .new`])], ['scroll', work([], [RULE])]])
-    expect(pruneBaseline(recorded, observed)).toEqual({ scroll: recorded.scroll, type: { elements: { transcript: { count: 39, of: 120, cause: 'b.css' } } } })
+    expect(pruneBaseline(recorded, new Map([['web', observed]])))
+      .toEqual({ scroll: recorded.scroll, type: { elements: { transcript: { count: 39, of: 120, cause: 'b.css' } } } })
     // A grown area updates its entry only while the count did not grow.
-    expect(pruneBaseline(recorded, new Map([['type', work([['composer', 6, 6], ['transcript', 40, 110]], [RULE])], ['scroll', work([])]])))
+    const grown = new Map([['type', work([['composer', 6, 6], ['transcript', 40, 110]], [RULE])], ['scroll', work([])]])
+    expect(pruneBaseline(recorded, new Map([['web', grown]])))
       .toEqual({ type: { ...recorded.type, elements: { ...recorded.type!.elements, transcript: { count: 40, of: 110, cause: 'b.css' } } } })
     expect(pruneBaseline(recorded, new Map())).toEqual(recorded)
   })
 
+  it('retains work seen on just one platform and does not borrow another platform’s area size', () => {
+    const web = new Map([['type', work([['composer', 2, 5]])]])
+    const mac = new Map([['type', work([['composer', 4, 7]], [RULE])]])
+    const windows = new Map([['type', work([])]])
+    expect(pruneBaseline(recorded, new Map([['web', web], ['darwin', mac], ['win32', windows]]))).toEqual({
+      type: { elements: { composer: { count: 4, of: 5, cause: 'a.css' } }, rules: { [RULE]: 'c.css' } },
+      scroll: recorded.scroll,
+    })
+    expect(pruneBaseline(recorded, new Map([['web', web], ['darwin', mac], ['win32', new Map()]]))).toEqual(recorded)
+  })
+
+  it('does not grant desktop work to Web or use it to retain a common count', () => {
+    const key = 'darwin: type'
+    const base = parseBaseline({ ...recorded, [key]: {
+      elements: { composer: { count: 7, of: 7, cause: 'd.css' } }, rules: { [`${RULE}.extra`]: 'd.css' },
+    } }, OPERATIONS)
+    const mac = work([['composer', 6, 7], ['transcript', 40]], [RULE, `${RULE}.extra`])
+    expect(compareWork('type', mac, recordedWork(base, 'darwin', 'type')).added).toEqual([])
+    expect(compareWork('type', work([['composer', 6, 5]], [`${RULE}.extra`]), recordedWork(base, 'web', 'type')).added).toHaveLength(2)
+    const pruned = pruneBaseline(base, new Map([['web', new Map([['type', work([])]])], ['darwin', new Map([['type', mac]])]]))
+    expect(pruned.type?.elements?.composer).toBeUndefined()
+    expect(pruned[key]?.elements?.composer?.count).toBe(6)
+    expect(pruned.type?.elements?.transcript?.count).toBe(40)
+  })
+
   it.each([
     ['an unknown operation', { sleep: { rules: { [RULE]: 'c.css' } } }, 'operation › sleep'],
+    ['an unknown platform', { 'other: type': { rules: { [RULE]: 'c.css' } } }, 'operation › other: type'],
     ['an empty operation', { type: {} }, 'type'],
     ['an unknown group', { type: { layouts: {} } }, 'type'],
     ['an unknown area', { type: { elements: { footer: { count: 1, of: 1, cause: 'a.css' } } } }, 'type › elements › area › footer'],
@@ -171,7 +199,8 @@ describe('the record of work to optimize', () => {
     expect(text).toBe(`${JSON.stringify(pruneBaseline(baseline, new Map()), null, 2)}\n`)
     for (const operation of OPERATIONS) {
       const meant: MeantWork = MEANT_WORK[operation]
-      for (const rule of Object.keys(baseline[operation]?.rules ?? {})) {
+      const recordedRules = PLATFORMS.flatMap(platform => Object.keys(recordedWork(baseline, platform, operation).rules ?? {}))
+      for (const rule of recordedRules) {
         for (const sheet of meant.stylesheets ?? []) expect(rule.startsWith(`${sheet} `), `${operation}: ${rule}`).toBe(false)
       }
     }

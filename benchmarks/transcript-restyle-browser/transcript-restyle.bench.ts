@@ -3,16 +3,17 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium, type Browser, type ElementHandle, type Locator, type Page } from 'playwright'
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { installDesktopChrome } from '../../apps/web/tests/desktop-chrome.ts'
 import { launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from '../../apps/web/tests/scaffold.ts'
 import { newEnglishPage, sessionPanelToggle } from '../../apps/web/tests/support.ts'
-import { BASELINE_MODE, compareWork, parseBaseline, pruneBaseline } from './baseline.ts'
+import { BASELINE_MODE, compareWork, parseBaseline, PLATFORMS, pruneBaseline, recordedWork, type Platform } from './baseline.ts'
 import { MEANT_WORK, MESSAGE_ACTIONS, OPERATIONS, type OperationName } from './meant-work.ts'
 import { observe, type Observation } from './observe.ts'
-import { readPasses, RESTYLE_CATEGORIES, traceEvents, untilTraced, WorkNotRecorded } from './restyle-trace.ts'
+import { readPasses, RESTYLE_CATEGORIES, traceEvents, untilTraced } from './restyle-trace.ts'
 import { DONE, HISTORY_TURNS, LIST_SESSION_IDS, PACE_MS, SESSION_ID, syntheticHistory, syntheticReply } from './synthetic-history.ts'
 
 const BASELINE_FILE = join(import.meta.dirname, 'restyle.baseline.json')
@@ -81,7 +82,7 @@ const moreTurnsThan = (page: Page, turns: number): Promise<unknown> =>
   page.waitForFunction(({ selector, turns }) => document.querySelectorAll(selector).length > turns, { selector: TAIL, turns })
 
 /** The operations of {@link MEANT_WORK}, in the same order. */
-function operations(page: Page, scaffold: WebScaffold): Operation[] {
+function operations(page: Page, scaffold: WebScaffold, platform: Platform): Operation[] {
   const composer = page.locator('[data-composer-input][contenteditable="true"]').last()
   const click = ({ x, y }: Point): Promise<void> => page.mouse.click(x, y)
   const turn = (): Locator => page.locator('[data-turn-process]:not([data-turn-process-tool-calls="0"])').nth(-2)
@@ -220,6 +221,27 @@ function operations(page: Page, scaffold: WebScaffold): Operation[] {
         expect(await repliesDone(), 'completely streamed replies').toBe(done + 1)
       },
     },
+    {
+      name: 'collapse the left Sidebar',
+      prepare: async () => { await page.emulateMedia({ reducedMotion: 'reduce' }); await rest() },
+      targets: button('Collapse sidebar'),
+      run: async (toggle) => {
+        await click(toggle)
+        await matches(page, '[data-sidebar-collapsed]')
+        // The wide content unmounts after the column finishes folding, even with reduced motion.
+        await matches(page, '[data-sidebar-scrollport], [data-animating]', false)
+      },
+    },
+    {
+      name: 'expand the left Sidebar', prepare: rest,
+      // macOS reopens from the title bar, not from a collapsed rail.
+      targets: () => [page.locator(platform === 'darwin' ? '[data-sidebar-opener]' : '[data-sidebar-toggle]')],
+      run: async (toggle) => {
+        await click(toggle)
+        await matches(page, '[data-sidebar-scrollport]')
+        await matches(page, '[data-sidebar-collapsed], [data-animating]', false)
+      },
+    },
   ]
 }
 
@@ -309,11 +331,15 @@ function shuffleNameAddresses(seed: number): void {
   Object.assign(window, { benchmarkNameHolder: holder })
 }
 
-async function openSession(browser: Browser, url: string, shuffleSeed?: number): Promise<Page> {
+async function openSession(browser: Browser, url: string, platform: Platform, shuffleSeed?: number): Promise<Page> {
   const page = await newEnglishPage(browser, VIEWPORT.height)
+  if (platform !== 'web') await installDesktopChrome(page, platform)
   if (shuffleSeed !== undefined) await page.addInitScript(shuffleNameAddresses, shuffleSeed)
   page.setDefaultTimeout(30_000)
   await page.goto(url, { waitUntil: 'load' })
+  const root = page.locator('html')
+  expect(await root.getAttribute('data-platform')).toBe(platform === 'web' ? null : platform)
+  expect(await root.evaluate(el => el.hasAttribute('data-windows-titlebar'))).toBe(platform === 'win32')
   await page.locator(`[data-row-key="session:${SESSION_ID}"]`).or(page.getByRole('treeitem').first()).first().waitFor()
   const row = page.locator(`[data-row-key="session:${SESSION_ID}"]`)
   if (!await row.isVisible()) await page.getByRole('treeitem').first().click()
@@ -358,15 +384,26 @@ describe('everyday operations beside a long transcript', () => {
   // One reply for the measured message, and one for each reintroduced rule that sends another.
   const REPLIES = [syntheticReply(), ...REINTRODUCED.filter(({ operation }) => operation === SEND).map(() => syntheticReply(true))]
 
-  it('restyle and evaluate only what they are meant to, or what is recorded as work to optimize', () => untilTraced(violations => inWorld(REPLIES, async (scaffold) => {
+  const completed = new Map<Platform, Map<OperationName, Observation>>()
+  afterAll(async () => {
+    // A failed or filtered platform must not retire work that only its layout performs.
+    if (process.env[BASELINE_MODE] !== 'prune' || completed.size !== PLATFORMS.length) return
+    const baseline = parseBaseline(JSON.parse(await readFile(BASELINE_FILE, 'utf8')), OPERATIONS)
+    const pruned = pruneBaseline(baseline, completed)
+    await writeFile(BASELINE_FILE, `${JSON.stringify(pruned, null, 2)}\n`)
+  })
+
+  async function measureOperations(
+    platform: Platform, scaffold: WebScaffold, violations: string[], observed: Map<OperationName, Observation>,
+  ): Promise<void> {
     const baseline = parseBaseline(JSON.parse(await readFile(BASELINE_FILE, 'utf8')), OPERATIONS)
     const mode = process.env[BASELINE_MODE] ?? ''
     if (mode !== '' && mode !== 'prune') throw new Error(`${BASELINE_MODE} must be unset or \`prune\``)
     const browser = await chromium.launch({ headless: true })
     try {
-      const page = await openSession(browser, scaffold.authenticatedUrl)
+      const page = await openSession(browser, scaffold.authenticatedUrl, platform)
       const consoleWatch = watchConsole(page)
-      const all = new Map(operations(page, scaffold).map(operation => [operation.name, operation]))
+      const all = new Map(operations(page, scaffold, platform).map(operation => [operation.name, operation]))
       expect([...all.keys()]).toEqual(OPERATIONS)
       const older = all.get('load the last older page')!
       // A page holds about 17 Turns.
@@ -376,29 +413,28 @@ describe('everyday operations beside a long transcript', () => {
         await settled(page)
       }
 
-      const observed = new Map<OperationName, Observation>()
       const retired: string[] = []
       for (const [name, operation] of all) {
         const work = await observeOperation(browser, page, operation)
         observed.set(name, work)
-        const compared = compareWork(name, work, baseline[name])
-        violations.push(...compared.added, ...repeatedTooOften(name, work))
+        const compared = compareWork(name, work, recordedWork(baseline, platform, name))
+        for (const issue of [...compared.added, ...repeatedTooOften(name, work)]) violations.push(`[${platform}] ${issue}`)
         retired.push(...compared.retired)
         console.log(JSON.stringify({
-          benchmark: 'transcript-restyle-browser/operation', name, inserted: work.inserted, restyles: work.restyles, layouts: work.layouts,
+          benchmark: 'transcript-restyle-browser/operation', platform, name, inserted: work.inserted, restyles: work.restyles, layouts: work.layouts,
           toOptimize: Object.fromEntries([...work.elements].map(([area, { count }]) => [area, `${String(count)} of ${String(work.sizes.get(area))}`])), rules: Object.fromEntries(work.rules),
         }))
       }
       expect(await page.locator(TAIL).count(), 'loaded Turns').toBe(HISTORY_TURNS + 1)
-      if (violations.length > 0) throw new WorkNotRecorded(violations)
-      if (mode === 'prune') await writeFile(BASELINE_FILE, `${JSON.stringify(pruneBaseline(baseline, observed), null, 2)}\n`)
-      else if (retired.length > 0) console.log([`Less work than recorded. Shorten the record with ${BASELINE_MODE}=prune:`, ...retired].join('\n  '))
+      if (retired.length > 0) console.log([`[${platform}] Less work than recorded. Compare all platforms with ${BASELINE_MODE}=prune:`, ...retired].join('\n  '))
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
 
       for (const { operation, css, names, stylesheet } of REINTRODUCED) {
         const undo = await insertControl(page, css, stylesheet)
         try {
-          const { added } = compareWork(operation, await observeOperation(browser, page, all.get(operation)!), baseline[operation])
-          console.log(JSON.stringify({ benchmark: 'transcript-restyle-browser/reintroduced', css, operation, added }))
+          const work = await observeOperation(browser, page, all.get(operation)!)
+          const { added } = compareWork(operation, work, recordedWork(baseline, platform, operation))
+          console.log(JSON.stringify({ benchmark: 'transcript-restyle-browser/reintroduced', platform, css, operation, added }))
           expect(added, `with ${css}`).toContainEqual(expect.stringContaining(names))
         } finally {
           await undo()
@@ -408,21 +444,28 @@ describe('everyday operations beside a long transcript', () => {
     } finally {
       await browser.close()
     }
-  })))
+  }
 
-  it('keep changed composer heights and content widths out of the transcript wherever Chromium allocates the property names', () => untilTraced(violations => inWorld([], async (scaffold) => {
+  it.each(PLATFORMS)('%s: restyle and evaluate only what each operation needs or records', async (platform) => {
+    const observed = new Map<OperationName, Observation>()
+    await untilTraced(violations => inWorld(REPLIES, scaffold => measureOperations(platform, scaffold, violations, observed)))
+    completed.set(platform, observed)
+  })
+
+  it.each(PLATFORMS)('%s: keep changed heights and widths out of the transcript across page loads', platform => untilTraced(violations => inWorld([], async (scaffold) => {
     const peaks: Record<'heights' | 'widths', number[]> = { heights: [], widths: [] }
     for (let first = 0; first < LOADS; first += LOADS_AT_ONCE) {
       const browser = await chromium.launch({ headless: true })
       try {
-        const pages = await Promise.all(Array.from({ length: LOADS_AT_ONCE }, (_, index) => openSession(browser, scaffold.authenticatedUrl, first + index + 1)))
+        const pages = await Promise.all(Array.from({ length: LOADS_AT_ONCE }, (_, index) =>
+          openSession(browser, scaffold.authenticatedUrl, platform, first + index + 1)))
         // Playwright drives every page at once; one trace covers all of them.
         const changeAll = async (changed: keyof typeof peaks, act: (page: Page) => Promise<unknown>): Promise<void> => {
           await Promise.all(pages.map(settled))
           const { passes } = readPasses(await traceEvents(browser, RESTYLE_CATEGORIES, () => Promise.all(pages.map(async (page) => { await act(page); await settled(page) }))))
           const peak = Math.max(...passes)
           peaks[changed].push(peak)
-          if (peak > LOADS_PASS_LIMIT) violations.push(`changed ${changed}, pages ${String(first + 1)} to ${String(first + LOADS_AT_ONCE)}: ${String(peak)} elements restyled in one pass, at most ${String(LOADS_PASS_LIMIT)} allowed`)
+          if (peak > LOADS_PASS_LIMIT) violations.push(`[${platform}] changed ${changed}, pages ${String(first + 1)} to ${String(first + LOADS_AT_ONCE)}: ${String(peak)} elements restyled in one pass, at most ${String(LOADS_PASS_LIMIT)} allowed`)
         }
         for (const page of pages) {
           await page.locator('[data-composer-input][contenteditable="true"]').last().click()
@@ -434,6 +477,6 @@ describe('everyday operations beside a long transcript', () => {
         await browser.close()
       }
     }
-    console.log(JSON.stringify({ benchmark: 'transcript-restyle-browser/loads', loads: LOADS, peaks }))
+    console.log(JSON.stringify({ benchmark: 'transcript-restyle-browser/loads', platform, loads: LOADS, peaks }))
   })))
 })

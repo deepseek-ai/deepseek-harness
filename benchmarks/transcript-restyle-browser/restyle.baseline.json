@@ -83,6 +83,114 @@
       "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one"
     }
   },
+  "collapse the left Sidebar": {
+    "elements": {
+      "app shell": {
+        "count": 2,
+        "of": 43,
+        "cause": "ui-layout/src/client/AppFrame.module.css: `.sidebarCol` and `.centerCol` check the frame collapse state even outside drawer mode"
+      },
+      "conversation shell": {
+        "count": 2,
+        "of": 115,
+        "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` and the Session panel dock probe update their width inputs"
+      },
+      "right Sidebar": {
+        "count": 1,
+        "of": 86,
+        "cause": "ui-sidebar-right/src/client/shell/SidebarRight.module.css: the collapsed `.panel` still follows the available width"
+      }
+    },
+    "rules": {
+      "ui-primitives/src/client/markdown/MarkdownText.module.css .compact .md-code-block > div:has(> [data-code-block-banner])": "the only key of its subject is the tag `div`: after each layout Chromium styles the custom scrollbar of a scrolling `div` and evaluates it there; it searches children only",
+      "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one"
+    }
+  },
+  "darwin: close the right Sidebar": {
+    "elements": {
+      "app shell": {
+        "count": 2,
+        "of": 42,
+        "cause": "web/src/window-drag/recall.ts: body toggles `data-window-drag-recall` when drag rows move; AppFrame.module.css also restyles the opposite handle"
+      }
+    }
+  },
+  "darwin: collapse the left Sidebar": {
+    "elements": {
+      "app shell": {
+        "count": 10,
+        "of": 41,
+        "cause": "ui-layout/src/client/AppFrame.module.css: `--dsh-frame-leading-clearance` reaches the centre column and its main panel wrappers"
+      },
+      "conversation header": {
+        "count": 9,
+        "of": 112,
+        "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: the title row consumes `--dsh-frame-leading-clearance` and its control roots reset it"
+      },
+      "right Sidebar": {
+        "count": 2,
+        "of": 92,
+        "cause": "ui-layout/src/client/AppFrame.module.css: `.rightbarCol` resets the leading clearance; the closed panel follows the available width"
+      }
+    },
+    "rules": {
+      "ui-conversation/src/client/skeleton/ConversationRoot.module.css .header:where(:not(:has(.tabs)))": "any change inside the header evaluates it",
+      "ui-conversation/src/client/skeleton/ConversationRoot.module.css .titleCluster:has(+ .headerUtilities:empty)": "any change inside the header evaluates it"
+    }
+  },
+  "darwin: drag the right Sidebar": {
+    "elements": {
+      "app shell": {
+        "count": 2,
+        "of": 42,
+        "cause": "web/src/window-drag/recall.ts: body toggles `data-window-drag-recall` when drag rows move; AppFrame.module.css also restyles the opposite handle"
+      }
+    }
+  },
+  "darwin: expand the left Sidebar": {
+    "elements": {
+      "app shell": {
+        "count": 10,
+        "of": 58,
+        "cause": "ui-layout/src/client/AppFrame.module.css: `--dsh-frame-leading-clearance` reaches the centre column and its main panel wrappers"
+      },
+      "conversation header": {
+        "count": 9,
+        "of": 112,
+        "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: the title row consumes `--dsh-frame-leading-clearance` and its control roots reset it"
+      },
+      "right Sidebar": {
+        "count": 2,
+        "of": 92,
+        "cause": "ui-layout/src/client/AppFrame.module.css: `.rightbarCol` resets the leading clearance; the closed panel follows the available width"
+      }
+    },
+    "rules": {
+      "ui-conversation/src/client/skeleton/ConversationRoot.module.css .header:where(:not(:has(.tabs)))": "any change inside the header evaluates it",
+      "ui-conversation/src/client/skeleton/ConversationRoot.module.css .titleCluster:has(+ .headerUtilities:empty)": "any change inside the header evaluates it"
+    }
+  },
+  "darwin: open the right Sidebar": {
+    "elements": {
+      "app shell": {
+        "count": 2,
+        "of": 41,
+        "cause": "web/src/window-drag/recall.ts: body toggles `data-window-drag-recall` when drag rows move; AppFrame.module.css also restyles the opposite handle"
+      }
+    },
+    "rules": {
+      "ui-primitives/src/client/Tooltip.module.css .bubble[data-has-shortcut]:not(:has(.label))": "the desktop shortcut hint on the right sidebar toggle evaluates its label rule while opening"
+    }
+  },
+  "darwin: resize the window": {
+    "elements": {
+      "app shell": {
+        "count": 1,
+        "of": 41,
+        "cause": "web/src/window-drag/recall.ts: body toggles `data-window-drag-recall` when drag rows move"
+      }
+    }
+  },
   "drag the right Sidebar": {
     "elements": {
       "app shell": {
@@ -123,6 +231,29 @@
         "count": 5,
         "of": 19851,
         "cause": "ui-chat/src/client/chat/ChatView.module.css: the sibling rules on `[data-chat-flow-key]` match the rows of the next Turn when a row is shown or hidden"
+      }
+    },
+    "rules": {
+      "ui-primitives/src/client/markdown/MarkdownText.module.css .compact .md-code-block > div:has(> [data-code-block-banner])": "the only key of its subject is the tag `div`: after each layout Chromium styles the custom scrollbar of a scrolling `div` and evaluates it there; it searches children only",
+      "ui-primitives/src/client/useRetryMenu.module.css button:disabled:has(.feedback)": "the only key of its subject is the tag `button`, so every restyled button evaluates it; it searches a disabled one"
+    }
+  },
+  "expand the left Sidebar": {
+    "elements": {
+      "app shell": {
+        "count": 2,
+        "of": 42,
+        "cause": "ui-layout/src/client/AppFrame.module.css: `.sidebarCol` and `.centerCol` check the frame collapse state even outside drawer mode"
+      },
+      "conversation shell": {
+        "count": 2,
+        "of": 115,
+        "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` and the Session panel dock probe update their width inputs"
+      },
+      "right Sidebar": {
+        "count": 1,
+        "of": 86,
+        "cause": "ui-sidebar-right/src/client/shell/SidebarRight.module.css: the collapsed `.panel` still follows the available width"
       }
     },
     "rules": {
@@ -281,9 +412,9 @@
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       },
       "right Sidebar": {
-        "count": 6,
+        "count": 1,
         "of": 86,
-        "cause": "ui-sidebar-right/src/client/shell/SidebarRight.module.css: the collapsed `.panel` still follows the window and passes `--dsh-sidebar-width` to its sliding grid items"
+        "cause": "ui-sidebar-right/src/client/shell/SidebarRight.module.css: the collapsed `.panel` still follows the window width"
       },
       "transcript": {
         "count": 4,
@@ -349,6 +480,29 @@
   "type": {
     "rules": {
       "ui-primitives/src/client/markdown/MarkdownText.module.css .compact .md-code-block > div:has(> [data-code-block-banner])": "the only key of its subject is the tag `div`: after each layout Chromium styles the custom scrollbar of a scrolling `div` and evaluates it there; it searches children only"
+    }
+  },
+  "win32: collapse the left Sidebar": {
+    "elements": {
+      "right Sidebar": {
+        "count": 6,
+        "of": 94,
+        "cause": "ui-layout/src/client/AppFrame.tsx: `--dsh-windows-sidebar-width` passes through the right column to the fullscreen panel even while it is closed"
+      }
+    }
+  },
+  "win32: expand the left Sidebar": {
+    "elements": {
+      "right Sidebar": {
+        "count": 6,
+        "of": 94,
+        "cause": "ui-layout/src/client/AppFrame.tsx: `--dsh-windows-sidebar-width` passes through the right column to the fullscreen panel even while it is closed"
+      }
+    }
+  },
+  "win32: open the right Sidebar": {
+    "rules": {
+      "ui-primitives/src/client/Tooltip.module.css .bubble[data-has-shortcut]:not(:has(.label))": "the desktop shortcut hint on the right sidebar toggle evaluates its label rule while opening"
     }
   }
 }
