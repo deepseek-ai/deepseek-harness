@@ -194,11 +194,11 @@ describe('upgrade failure evidence', () => {
     expect(() => overlays({ ...sdk, toolMode: 'ptc' })).toThrow('require the headless writer')
   })
 
-  it('rejects a relative directory that would leave the copy', async () => {
+  it.each(['../escape', '..\\escape', 'C:/outside'])('rejects a saved path that would leave the copy via %s', async (escape) => {
     await using paths = await workspace()
     const sample = await loadCase(catalog, scenario('0.4.0-rc.1-move'))
     const row = sample.root.events.find(event => event.type === 'workspace-root/change')!
-    row.data = { cwd: join(sample.root.header.cwd, '../escape') }
+    row.data = { cwd: sample.root.header.cwd + '/' + escape }
     await expect(copyFixture(paths, sample)).rejects.toThrow('outside the example project')
   })
 

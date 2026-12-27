@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join, posix, win32 } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { DeepSeekHarness } from '@deepseek-ai/dsh-sdk-client'
@@ -135,8 +135,10 @@ export async function copyFixture(paths: Project, fixture: Fixture) {
   const change = fixture.root.events.findLast(row => row.type === 'workspace-root/change')
   if (!change) return { patch, cwd: paths.project }
   const { cwd } = z.object({ cwd: z.string() }).parse(change.data)
-  const folder = relative(fixture.root.header.cwd, cwd)
-  assert(!folder.split('/').includes('..'), 'The saved working directory is outside the example project')
+  // The recordings use POSIX paths even when a Windows host verifies the copy.
+  const folder = posix.relative(fixture.root.header.cwd, cwd)
+  assert(posix.isAbsolute(cwd) && !cwd.includes('\\') && !win32.isAbsolute(folder) && !folder.split('/').includes('..'),
+    'The saved working directory is outside the example project')
   return { patch, cwd: join(paths.project, folder) }
 }
 

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -2966,6 +2967,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 describe('Session upgrade report', () => {
+  it('only warns for clean V0 refusals and fails when cleanup or integrity checks also failed', () => {
+    const job = workflowJob(loadWorkflow('.github/workflows/session-upgrades.yml'), 'report')
+    const source = nodeStepSource(job, 'replay')
+    const reason = 'JsonRpcResponseError -32603 @deepseek-ai/dsh-session-format-v0-to-v1 refuses this format v0 Session: permission/preset 0 data has unexpected member "origin"; source v0 artifact remains unchanged (raw log: /tmp/dsh-upgrade-abc/home/sessions/project/session-1/session.jsonl.zstd)'
+    const evaluate = (second: string) => {
+      runInNewContext(source, {
+        assert, process: { argv: ['node', '-', 'results.json'] }, console: { log: vi.fn() },
+        readFileSync: () => JSON.stringify({ issues: [], results: [
+          { passed: false, name: '0.1.1-rc.1-denied', stage: 'replay', reason },
+          { passed: false, name: '0.1.1-rc.1-permission-pick', stage: 'replay', reason: second },
+        ] }),
+      }, { timeout: 1000 })
+    }
+    expect(() => { evaluate(reason) }).not.toThrow()
+    expect(() => { evaluate(reason + ' / close failed') }).toThrow()
+    expect(() => { evaluate('Operation and cleanup both failed / ' + reason) }).toThrow()
+    expect(() => { evaluate(reason + ' / Resume refusal changed session.jsonl.zstd') }).toThrow()
+  })
+
   it('runs the built PR head without credentials and publishes the HTML report after reader failures', () => {
     const workflow = loadWorkflow('.github/workflows/session-upgrades.yml')
     expect(workflow.permissions).toEqual({ contents: 'read' })
