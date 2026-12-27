@@ -44,7 +44,9 @@ const targetInheritedEventCount = stage.finish(migrationContext)
 
 The alpha edge refuses every event type outside its frozen inventory, including an unknown event marked `ignorable: true`. It also refuses unexpected payload members. `tool/result.meta` and nested PTC `arguments` remain explicit opaque JSON fields and are preserved without Session-sequence interpretation. Unknown content-block `type`, message-source `kind`, assistant finish-reason `kind`, and `turn/end` reason `kind` arms remain owner-opaque JSON while their known arms receive structural validation.
 
-The bounded historical normalizers convert `steering/message` to `user/message`, rename `compact/*` events to `compaction/*`, remove `turn/start.trigger`, convert retired `turn/end` reasons, add current message wrappers and deterministic ids for legacy messages, retry chains, and compaction groups, and remove the obsolete `request/header.header.messagePrefix` duplicate. Retired `request/header-delta`, `mode/set`, and the `request/header` fallback reason refuse migration. No other event, reference, source, or payload fact may change.
+The bounded historical normalizers convert `steering/message` to `user/message`, rename `compact/*` events to `compaction/*`, remove `turn/start.trigger`, convert retired `turn/end` reasons, add current message wrappers and deterministic ids for legacy messages, retry chains, and compaction groups, and remove the obsolete `request/header.header.messagePrefix` duplicate. Retired `request/header-delta`, `mode/set`, and the `request/header` fallback reason refuse migration.
+
+[0.1.1-rc.1](../../../docs/persistence-changes/releases/dsh-v0.1.1-rc.1.md) optionally recorded how the user or application chose a permission preset. [0.1.1-rc.2](../../../docs/persistence-changes/releases/dsh-v0.1.1-rc.2.md) removed that field. The v0 migration accepts `permission/preset.origin` only for `default`, `selection` or `inferred` and omits it from v1. It keeps the selected preset, sandbox mode and approval policy. Other unexpected fields still fail validation. No other event, reference, source or payload fact may change.
 
 -----
 
