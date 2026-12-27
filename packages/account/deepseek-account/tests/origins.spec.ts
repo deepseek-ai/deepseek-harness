@@ -7,7 +7,6 @@ import { Context } from '@deepseek-ai/cordis'
 import AuthorizationService from '@deepseek-ai/dsh-authorization'
 import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
-import { HARNESS_BIZ_API_DOMAIN } from '../src/api-response.ts'
 import { DeepSeekAccount, type Config } from '../src/index.ts'
 
 const cleanups: Array<() => Promise<unknown>> = []
@@ -51,7 +50,7 @@ it('authorizes Harness requests at the Harness origin while account APIs and pag
     'https://platform.deepseek.com/auth-api/v0/users/current',
     'https://platform.deepseek.com/api/v0/users/get_user_summary',
   ])
-  expect((await account.authorize(HARNESS_BIZ_API_DOMAIN, '/api/v0/things', client))?.endpoint).toBe('https://harness.deepseek.com/api/v0/things')
+  expect((await account.authorize('harness', '/api/v0/things', client))?.endpoint).toBe('https://harness.deepseek.com/api/v0/things')
 })
 
 it('keeps private grants and embedded pages on Platform while allowing a Harness origin override', async () => {
@@ -65,7 +64,7 @@ it('keeps private grants and embedded pages on Platform while allowing a Harness
     origin: 'https://private.example', token: 'fixture-token',
     requestHeaders: { 'x-deployment': 'base', 'x-account': 'account' },
   })
-  const authorization = await account.authorize(HARNESS_BIZ_API_DOMAIN, '/api/v0/things', client)
+  const authorization = await account.authorize('harness', '/api/v0/things', client)
   expect(authorization?.endpoint).toBe('https://notifications.example/api/v0/things')
   expect(authorization?.headers).toMatchObject({ 'x-deployment': 'base', 'x-account': 'account', 'x-dsh-auth-token': 'fixture-token' })
 })

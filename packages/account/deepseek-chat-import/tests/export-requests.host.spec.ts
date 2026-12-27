@@ -1,6 +1,5 @@
 /** The two chat-history export requests over the real Host HTTP path, authorized by the account service. */
 import { afterEach, expect, it, vi } from 'vitest'
-import { HARNESS_BIZ_API_DOMAIN } from '@deepseek-ai/dsh-deepseek-account/api-response'
 import { ExportSourceError } from '../src/archive.ts'
 import { harnessExportSource } from '../src/export-requests.ts'
 import { CLIENT } from './helpers/account-source.ts'
@@ -29,7 +28,7 @@ it.each([
   f.answers.export = { bizCode }
   expect(await f.source.open(CLIENT).request(never)).toBe(outcome)
   expect(f.requests).toEqual([{ method: 'GET', url: '/api/v0/chat_history/export', token: 'test-account-token', locale: 'zh-CN' }])
-  expect(f.account.asked).toEqual([{ domain: HARNESS_BIZ_API_DOMAIN, path: '/api/v0/chat_history/export', client: CLIENT }])
+  expect(f.account.asked).toEqual([{ domain: 'harness', path: '/api/v0/chat_history/export', client: CLIENT }])
 })
 
 it.each([

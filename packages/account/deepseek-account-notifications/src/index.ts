@@ -6,8 +6,8 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
-import { HARNESS_BIZ_API_DOMAIN, parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
-import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
+import { parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
+import type { AccountApiResponse, AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import Schema from '@deepseek-ai/schemastery'
@@ -111,7 +111,7 @@ export class DeepSeekAccountNotifications extends TypertRemoteService {
    *   sign-in was removed or replaced before the answer was read.
    */
   private async ask(path: string, client: AccountClientMetadata, body?: JsonValue): Promise<{ readonly data: unknown } | undefined> {
-    const authorization = await this.ctx.deepseekAccount.authorize(HARNESS_BIZ_API_DOMAIN, path, client)
+    const authorization = await this.ctx.deepseekAccount.authorize('harness', path, client)
     if (authorization === undefined) return undefined
     const { revoked } = authorization
     const withdrawn = (): boolean => revoked.aborted || this.unloaded.signal.aborted
@@ -119,7 +119,7 @@ export class DeepSeekAccountNotifications extends TypertRemoteService {
     const init: RequestInit = body === undefined
       ? { method: 'GET', headers: authorization.headers }
       : { method: 'POST', headers: { ...authorization.headers, 'content-type': 'application/json' }, body: JSON.stringify(body) }
-    let answer: Awaited<ReturnType<typeof parseAccountApiResponse>>
+    let answer: AccountApiResponse
     try {
       const response = await fetch(authorization.endpoint, { ...init, redirect: 'error', signal })
       answer = await parseAccountApiResponse(response, signal)

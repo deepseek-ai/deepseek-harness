@@ -17,7 +17,7 @@ getPlatformSession 仅在已存授权的 issuer 与 platformOrigin 一致时导�
 
 对于模型 API 的目标，来源返回可直接发送的 `headers`（含 `x-dsh-auth-token`、`x-client-platform` 和 `x-client-version`），以及仅含 `x-dsh-auth-token` 的 `credentialHeaders`。平台值由 `desktopPlatform` 决定。账号 token 请求不依赖 UI，因此使用 Host 上安装的 `@deepseek-ai/dsh-deepseek-account` 包版本；Platform HTTP 请求则使用 UI 提供的 `client.version`。使用 API 密钥的请求不使用此凭据。
 
-发往 Harness API 的请求不经过这个来源。仅供 Host 使用的 `ctx.deepseekAccount.authorize(domain, path, client)` 为调用方插件自己发送的一个请求授权。`domain` 是 `AccountBizApiDomain`，它只有 `harness` 一个成员，地址为 `harnessOrigin`，由常量 `HARNESS_BIZ_API_DOMAIN` 指名。服务要求授权由 `platformOrigin` 签发，并返回 `endpoint`、含部署请求头、由 `client` 得出的五个客户端请求头和 token 的 `headers`、`reject()` 以及 `revoked` 信号；未登录时返回 `undefined`，路径离开该域的地址时失败。这个 `revoked` 信号在存储的授权被移除或替换时中止，所以迟到的应答不会出现在另一个账号的界面上；模型 API 凭据的信号只在退出登录时中止。
+发往 Harness API 的请求不经过这个来源。仅供 Host 使用的 `ctx.deepseekAccount.authorize(domain, path, client)` 为调用方插件自己发送的一个请求授权。`domain` 是 `AccountBizApiDomain`，它只有 `harness` 一个成员，地址为 `harnessOrigin`，调用方直接传这个字符串字面量，由类型检查。服务要求授权由 `platformOrigin` 签发，并返回 `endpoint`、含部署请求头、由 `client` 得出的五个客户端请求头和 token 的 `headers`、`reject()` 以及 `revoked` 信号；未登录时返回 `undefined`，路径离开该域的地址时失败。这个 `revoked` 信号在存储的授权被移除或替换时中止，所以迟到的应答不会出现在另一个账号的界面上；模型 API 凭据的信号只在退出登录时中止。
 
 ## 概述
 
@@ -42,7 +42,7 @@ getPlatformSession 仅在已存授权的 issuer 与 platformOrigin 一致时导�
 
 `/client-metadata` 为 Host 使用方提供纯函数形式的 Platform 请求头和 Cookie 辅助函数。配置 schema 为 `DeepSeekAccount.Config`；插件入口不导出辅助函数。
 
-`/api-response` 入口导出域名常量 `HARNESS_BIZ_API_DOMAIN` 和 `parseAccountApiResponse(response, signal?)`，后者用来解析 Harness 和 Platform API 应答共用的外壳 `{ code, data: { biz_code, biz_data } }`。它最多读取 64 KiB；HTTP 401 或代码 40003 时返回 `{ rejected: true }`，否则返回业务码和业务数据；其他状态码和不符合外壳的应答按失败处理。[账号通知](../deepseek-account-notifications/README.zh.md)和 [DeepSeek 会话导入](../deepseek-chat-import/README.zh.md)用 `authorize()` 释放的地址和请求头自己发送 Harness API 请求，用这个函数解析响应，并在凭据被拒绝后调用授权的 `reject()`。
+`/api-response` 入口导出 `parseAccountApiResponse(response, signal?)`，用来解析 Platform 账号 API 以及 Harness 的通知和聊天记录 API 应答所用的外壳 `{ code, data: { biz_code, biz_data } }`；结果类型 `AccountApiResponse` 在 `/types` 入口。应答是其他格式的 API 不由它解析，由调用方自己读取响应。它最多读取 64 KiB；HTTP 401 或代码 40003 时返回 `{ rejected: true }`，否则返回业务码和业务数据；其他状态码和不符合外壳的应答按失败处理。[账号通知](../deepseek-account-notifications/README.zh.md)和 [DeepSeek 会话导入](../deepseek-chat-import/README.zh.md)用 `authorize()` 释放的地址和请求头自己发送 Harness API 请求，用这个函数解析响应，并在凭据被拒绝后调用授权的 `reject()`。
 
 `hasRunningAccountTasks()` 通过模型路由在 `ctx.effect()` 内用 `registerRunningTaskReport()` 注册的报告作答；没有报告时视为没有运行中的工作。`llm-deepseek-account` 路由注册一份报告，并负责在退登后取消其运行中的 Agent。
 

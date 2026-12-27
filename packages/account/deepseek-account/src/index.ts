@@ -10,7 +10,6 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
-import { HARNESS_BIZ_API_DOMAIN } from './api-response.ts'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
 import { type AccountBizApiAuthorization, type AccountBizApiDomain, type AccountClientMetadata, type AccountDetails, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
@@ -145,7 +144,7 @@ export class DeepSeekAccount extends TypertRemoteService {
     this.embeddedPageDist = resolved.embeddedPageDist
     this.origin = platformOrigin(resolved.platformOrigin, resolved.allowLoopbackHttp, 'platformOrigin')
     this.bizApiOrigins = {
-      [HARNESS_BIZ_API_DOMAIN]: platformOrigin(resolved.harnessOrigin, resolved.allowLoopbackHttp, 'harnessOrigin'),
+      harness: platformOrigin(resolved.harnessOrigin, resolved.allowLoopbackHttp, 'harnessOrigin'),
     }
     const inference = new URL(resolved.inferenceOrigin)
     if (!['http:', 'https:'].includes(inference.protocol) || inference.username || inference.password

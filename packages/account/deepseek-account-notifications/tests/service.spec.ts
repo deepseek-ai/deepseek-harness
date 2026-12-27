@@ -2,7 +2,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
-import { HARNESS_BIZ_API_DOMAIN } from '@deepseek-ai/dsh-deepseek-account/api-response'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 import DeepSeekAccountNotifications, { type AccountNotificationId } from '../src/index.ts'
 
@@ -64,8 +63,8 @@ it('sends each request to its Harness API path with the released headers and fol
       { 'x-dsh-auth-token': 'test-account-token', 'content-type': 'application/json' }, JSON.stringify({ notification_id: ID, type: 'displayed' })],
   ])
   expect(authorize.mock.calls).toEqual([
-    [HARNESS_BIZ_API_DOMAIN, '/api/v0/users/notifications/list', client],
-    [HARNESS_BIZ_API_DOMAIN, '/api/v0/users/notifications/events', client],
+    ['harness', '/api/v0/users/notifications/list', client],
+    ['harness', '/api/v0/users/notifications/events', client],
   ])
 })
 

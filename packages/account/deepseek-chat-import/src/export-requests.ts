@@ -3,7 +3,7 @@
  * requests of one import all belong to the sign-in that authorized the first.
  */
 import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
-import { HARNESS_BIZ_API_DOMAIN, parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
+import { parseAccountApiResponse } from '@deepseek-ai/dsh-deepseek-account/api-response'
 import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
 import { z } from 'zod'
 import { ExportSourceError } from './archive.ts'
@@ -139,7 +139,7 @@ export function harnessExportSource(account: Pick<DeepSeekAccount, 'authorize'>,
       const withdrawn = (): boolean => pinned?.aborted === true
       const ask = async <T>(path: string, signal: AbortSignal, read: (answer: Answer, loopbackHttp: boolean) => T): Promise<T | null> => {
         if (withdrawn()) return null
-        const authorization = await account.authorize(HARNESS_BIZ_API_DOMAIN, path, client)
+        const authorization = await account.authorize('harness', path, client)
         if (authorization === undefined) return null
         // A later request authorized after the sign-in changed carries another account's token, so it is not sent.
         pinned ??= authorization.revoked

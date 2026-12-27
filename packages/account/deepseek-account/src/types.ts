@@ -110,6 +110,22 @@ export interface AccountBizApiAuthorization {
   readonly revoked: AbortSignal
 }
 
+/**
+ * What one response in the envelope `{ code, data: { biz_code, biz_data } }` says. It describes only the APIs that
+ * answer with this envelope; the caller of an API with another response format reads that response itself.
+ * `rejected` means the destination refused the sign-in the request carried; otherwise the business code and data are
+ * returned unvalidated, because their meaning belongs to the API that answered.
+ */
+export type AccountApiResponse =
+  | { readonly rejected: true }
+  | {
+    readonly rejected: false
+    /** `biz_code` of the answer; zero and the API's documented non-zero codes are all outcomes. */
+    readonly bizCode: number
+    /** `biz_data` of the answer. */
+    readonly bizData: unknown
+  }
+
 /** Host-only credentials for an embedded Platform document; never expose through account RPC. */
 export interface PlatformSession {
   readonly origin: string

@@ -12,13 +12,13 @@ Host 插件取得账号凭据有三种方式。模型 API 的消费方向 `ctx.d
 
 账号服务把账号登录注册为鉴权服务的凭据来源。`ctx.deepseekAuth.registerSource(source)` 接收来源提供的凭据种类 `kind`，以及为一个 endpoint 释放凭据的 `resolve(endpoint)`。每个种类只注册一个来源，第二个会抛出 `DUPLICATE_SOURCE`。API 密钥的来源留在服务内部，因为密钥需要连接里的引用、所有者和请求头名字，注册进来的来源没有这些。每次注册和注销之后发出 `deepseek-auth/sources-changed`，语音 Provider 据此刷新。`@deepseek-ai/dsh-deepseek-auth` 不依赖账号包。`@deepseek-ai/dsh-deepseek-account` 把它作为可选 peer 依赖，并在该服务挂载后注册账号来源；没有它，登录、资料和余额照常工作。这把 [DeepSeek 请求鉴权](2026-11-10-deepseek-request-authentication.zh.md)所记录的两个包之间的依赖方向反了过来；那份记录里的计费顺序、连接和路由规则仍然成立。
 
-鉴权服务面向模型 API：那里的请求可以带 API 密钥，也可以带账号登录，由计费顺序决定用哪一种。发往 Harness API 的请求不经过它：这类 API 只由账号登录鉴权，没有种类可选，也不涉及计费。这类请求由账号服务授权。仅供 Host 使用的 `ctx.deepseekAccount.authorize(domain, path, client)` 返回 endpoint、请求头、`reject()` 和 `revoked` 信号，未登录时返回 `undefined`。`AccountBizApiDomain` 是账号包里的一个封闭类型，只有 `harness` 一个成员；服务把成员映射到它配置的 origin `harnessOrigin`，常量 `HARNESS_BIZ_API_DOMAIN` 供调用方指名这个成员。账号服务不发这类请求，也不读应答：请求的方法、正文、截止时间和响应处理都属于调用该 API 的包。
+鉴权服务面向模型 API：那里的请求可以带 API 密钥，也可以带账号登录，由计费顺序决定用哪一种。发往 Harness API 的请求不经过它：这类 API 只由账号登录鉴权，没有种类可选，也不涉及计费。这类请求由账号服务授权。仅供 Host 使用的 `ctx.deepseekAccount.authorize(domain, path, client)` 返回 endpoint、请求头、`reject()` 和 `revoked` 信号，未登录时返回 `undefined`。`AccountBizApiDomain` 是账号包里的一个封闭类型，只有 `harness` 一个成员；服务把成员映射到它配置的 origin `harnessOrigin`，调用方把成员写成字符串字面量传入，由类型检查。账号服务不发这类请求，也不读应答：请求的方法、正文、截止时间和响应处理都属于调用该 API 的包。
 
 两种释放在检查内容和撤回时机上不同。对模型 API，来源沿用前一份记录里的推理 origin 规则，并发送 Host 自己的客户端身份；它的 `revoked` 信号只在登出时中止，所以再次登录不会结束进行中的模型请求。对 Harness 请求，`authorize()` 要求授权由所配置的 Platform 签发，路径离开该域的 origin 时失败，并发送部署请求头、由 `client` 得出的客户端身份和 token；它的 `revoked` 信号在存储的授权被移除或替换时中止，因为这些请求服务于界面，界面不能显示另一个账号的应答。
 
 账号服务保留登录、登出、存储的授权、资料、余额、内嵌页面的 Platform 会话、设备身份和运行任务报告。它自己发往 Platform origin 的请求没有授权这一步：登录时还没有 token，登出时 token 已被移除，资料和余额在同一个服务里读取授权。内嵌的 Platform 页面仍是唯一拿到原始 token 的消费方，因为页面自己发请求。
 
-通知和聊天记录导出放在各自的包里，由这些包自己发请求。每个包调用 `authorize(HARNESS_BIZ_API_DOMAIN, path, client)`，用释放的 endpoint 和请求头在 `revoked` 信号下发请求，再用 `parseAccountApiResponse` 解析响应；这个函数和上述常量都由账号包从 `api-response` 入口导出。它读取 Harness 和 Platform API 共用的外壳 `{ code, data: { biz_code, biz_data } }`，把正文限制在 64 KiB 以内，返回登录被拒绝（HTTP 401 或代码 40003），或者业务码和业务数据。调用方在被拒绝后调用 `reject()`，并自己解释业务码。聊天记录导出的请求在 `@deepseek-ai/dsh-deepseek-chat-import` 里。通知的请求在 `@deepseek-ai/dsh-deepseek-account-notifications` 里，这是一个 Host 包，向浏览器提供 Remote 命名空间 `accountNotifications`。
+通知和聊天记录导出放在各自的包里，由这些包自己发请求。每个包调用 `authorize('harness', path, client)`，用释放的 endpoint 和请求头在 `revoked` 信号下发请求，再用 `parseAccountApiResponse` 解析响应；这个函数由账号包从 `api-response` 入口导出。它读取外壳 `{ code, data: { biz_code, biz_data } }`，Platform 账号 API 和这两个 Harness 功能都用这种外壳应答；它把正文限制在 64 KiB 以内，返回登录被拒绝（HTTP 401 或代码 40003），或者业务码和业务数据。它是给使用这种外壳的 API 准备的便利函数：`authorize()` 不依赖它，应答是其他格式的 API 由调用方自己读取响应。调用方在被拒绝后调用 `reject()`，并自己解释业务码。聊天记录导出的请求在 `@deepseek-ai/dsh-deepseek-chat-import` 里。通知的请求在 `@deepseek-ai/dsh-deepseek-account-notifications` 里，这是一个 Host 包，向浏览器提供 Remote 命名空间 `accountNotifications`。
 
 ## 考虑过的替代方案
 
@@ -31,6 +31,8 @@ Host 插件取得账号凭据有三种方式。模型 API 的消费方向 `ctx.d
 **由账号服务的方法或导出的函数发请求并返回业务数据。**一次调用就能覆盖请求、外壳、拒绝和 `revoked` 信号。但它会接管属于其他包的请求的方法、正文、截止时间和取消，还会把一种响应格式固定给所有域。`authorize()` 只释放授权；外壳解析函数是另一个导出，API 用这种外壳应答的调用方才使用它。
 
 **把外壳解析函数放在鉴权包，或者单独一个包。**鉴权服务只释放请求头，不认识任何响应格式。单独一个包只装得下一个函数，而这两个 origin 的协议已经由账号包为登录、资料和余额所掌握。
+
+**为域名导出一个常量。**跨包共享一个值，就要在运行时导入账号包，而这个名字在每个调用处已经由 `AccountBizApiDomain` 检查：写成别的字符串编译不过。
 
 **把域作为 origin 参数传入，或作为配置里的名字。**调用方传 origin 的话，可以把 token 指向任意主机。在设置里按名字查找的话，部署可以为 token 增加一个没有任何代码读取的目的地。封闭类型把域列在代码里，每个域对应一个经过校验的 origin 设置。
 

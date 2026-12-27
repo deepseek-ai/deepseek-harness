@@ -9,7 +9,6 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import * as AgentRegistry from '@deepseek-ai/dsh-agent'
-import { HARNESS_BIZ_API_DOMAIN } from '@deepseek-ai/dsh-deepseek-account/api-response'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
@@ -380,6 +379,6 @@ it('imports the export of the signed-in account through the registered account r
     ['/api/v0/chat_history/download', 'test-account-token', CLIENT.locale],
   ])
   expect(api.account.asked.map(asked => [asked.domain, asked.client.version])).toEqual([
-    [HARNESS_BIZ_API_DOMAIN, '1.2.3'], [HARNESS_BIZ_API_DOMAIN, '1.2.3'], [HARNESS_BIZ_API_DOMAIN, '1.2.3'],
+    ['harness', '1.2.3'], ['harness', '1.2.3'], ['harness', '1.2.3'],
   ])
 })

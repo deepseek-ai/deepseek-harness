@@ -8,7 +8,6 @@ import AuthorizationService from '@deepseek-ai/dsh-authorization'
 import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import DeepSeekAuth, { type DeepSeekAuthRequest } from '@deepseek-ai/dsh-deepseek-auth'
-import { HARNESS_BIZ_API_DOMAIN } from '../src/api-response.ts'
 import { DeepSeekAccount } from '../src/index.ts'
 import type { AccountClientMetadata } from '../src/types.ts'
 
@@ -60,7 +59,7 @@ async function mount(config: ConstructorParameters<typeof DeepSeekAccount>[1] = 
 it('authorizes a Harness request: the endpoint, the deployment headers, the requesting UI, and the token', async () => {
   const f = await mount({ requestHeaders: { 'x-deployment': 'shared' }, accountRequestHeaders: { 'x-account-route': 'canary' } })
   await f.signIn()
-  const authorization = await f.account.authorize(HARNESS_BIZ_API_DOMAIN, PATH, client)
+  const authorization = await f.account.authorize('harness', PATH, client)
   expect(authorization?.endpoint).toBe(`${HARNESS}${PATH}`)
   expect(authorization?.headers).toEqual({
     'x-deployment': 'shared', 'x-account-route': 'canary',
@@ -72,7 +71,7 @@ it('authorizes a Harness request: the endpoint, the deployment headers, the requ
 
 it('releases nothing while signed out', async () => {
   const f = await mount()
-  expect(await f.account.authorize(HARNESS_BIZ_API_DOMAIN, PATH, client)).toBeUndefined()
+  expect(await f.account.authorize('harness', PATH, client)).toBeUndefined()
 })
 
 it('keeps the Harness origin out of the model API source', async () => {
@@ -90,38 +89,38 @@ it('refuses a path that would move the request to another host', async () => {
   const f = await mount()
   await f.signIn()
   // Appended to the origin, this path makes the configured host the user name of another host.
-  await expect(f.account.authorize(HARNESS_BIZ_API_DOMAIN, '@other.example.test/api/v0/things', client)).rejects.toThrow('account: protocol')
+  await expect(f.account.authorize('harness', '@other.example.test/api/v0/things', client)).rejects.toThrow('account: protocol')
 })
 
 it('fails for a grant another Platform issued instead of sending it to the Harness API', async () => {
   const f = await mount()
   await f.signIn('other-token', 'https://other-platform.example.test')
-  await expect(f.account.authorize(HARNESS_BIZ_API_DOMAIN, PATH, client)).rejects.toThrow('account: protocol')
+  await expect(f.account.authorize('harness', PATH, client)).rejects.toThrow('account: protocol')
 })
 
 it.each(['replaced', 'removed'] as const)('withdraws a Harness authorization when the sign-in is %s, and a model API credential only at sign-out', async (change) => {
   const f = await mount()
   await f.signIn()
-  const business = await f.account.authorize(HARNESS_BIZ_API_DOMAIN, PATH, client)
+  const business = await f.account.authorize('harness', PATH, client)
   const model = await f.auth.authorize(inference)
   expect([business?.revoked.aborted, model?.revoked?.aborted]).toEqual([false, false])
   if (change === 'replaced') await f.signIn('second-token')
   else await f.account.signOut(client)
   // A replaced sign-in leaves model requests of the first one running; a Harness answer must not reach the next account's UI.
   expect([business?.revoked.aborted, model?.revoked?.aborted]).toEqual([true, change === 'removed'])
-  if (change === 'replaced') expect((await f.account.authorize(HARNESS_BIZ_API_DOMAIN, PATH, client))?.headers['x-dsh-auth-token']).toBe('second-token')
+  if (change === 'replaced') expect((await f.account.authorize('harness', PATH, client))?.headers['x-dsh-auth-token']).toBe('second-token')
 })
 
 it('removes the sign-in a Harness API rejected, unless a newer sign-in replaced it', async () => {
   const f = await mount()
   await f.signIn('first-token')
-  const first = await f.account.authorize(HARNESS_BIZ_API_DOMAIN, PATH, client)
+  const first = await f.account.authorize('harness', PATH, client)
   await f.signIn('second-token')
   await first?.reject()
   expect(await f.ctx.credentials.readRecord(KEY)).toMatchObject({ payload: { token: 'second-token' } })
   const expired = vi.fn()
   f.ctx.on('deepseek-account/session-expired', expired)
-  await (await f.account.authorize(HARNESS_BIZ_API_DOMAIN, PATH, client))?.reject()
+  await (await f.account.authorize('harness', PATH, client))?.reject()
   expect(await f.ctx.credentials.readRecord(KEY)).toBeUndefined()
   expect(expired).toHaveBeenCalledOnce()
 })

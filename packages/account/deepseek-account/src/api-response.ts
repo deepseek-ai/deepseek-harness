@@ -1,37 +1,17 @@
 /**
- * What a package that calls a Harness business API shares with the account service at run time: the name of the
- * Harness domain, and the parser of the responses that the Harness and Platform origins answer with. Their JSON
- * answers share one envelope, `{ code, data: { biz_code, biz_data } }`. The model API under `api.deepseek.com`
- * answers without that envelope and is not parsed here. The caller sends the request itself, with the endpoint and
- * headers `ctx.deepseekAccount.authorize()` released.
+ * Parser of the responses that answer with the envelope `{ code, data: { biz_code, biz_data } }`: the Platform
+ * account APIs and the Harness APIs that use it. An API with another response format is not parsed here; its caller
+ * reads the response itself. The caller sends the request, with the endpoint and headers that
+ * `ctx.deepseekAccount.authorize()` released.
  * @module @deepseek-ai/dsh-deepseek-account/api-response
  */
 import { AccountUnauthorizedError, callerCancelled, parseAnswer } from './protocol.ts'
-import type { AccountBizApiDomain } from './types.ts'
+import type { AccountApiResponse } from './types.ts'
 
 /**
- * The Harness API domain, passed to `ctx.deepseekAccount.authorize()` by every request to that API. Its origin is
- * the account service's `harnessOrigin`.
- */
-export const HARNESS_BIZ_API_DOMAIN = 'harness' satisfies AccountBizApiDomain
-
-/**
- * What one response says. `rejected` means the destination refused the sign-in the request carried; otherwise the
- * business code and data are returned unvalidated, because their meaning belongs to the API that answered.
- */
-export type AccountApiResponse =
-  | { readonly rejected: true }
-  | {
-    readonly rejected: false
-    /** `biz_code` of the answer; zero and the API's documented non-zero codes are all outcomes. */
-    readonly bizCode: number
-    /** `biz_data` of the answer. */
-    readonly bizData: unknown
-  }
-
-/**
- * Parse the response to one request sent with an account authorization. The body is read up to 64 KiB and then
- * released. A failure prints a diagnostic that names the request path and the failure and no response content.
+ * Parse the response of an API that answers with the envelope, to one request sent with an account authorization.
+ * The body is read up to 64 KiB and then released. A failure prints a diagnostic that names the request path and the
+ * failure and no response content.
  * After a `rejected` result the caller invalidates the sign-in with the authorization's `reject()`.
  * @param response - the response; its body is consumed or cancelled.
  * @param signal - the signal the request was sent with; while it is cancelled, as opposed to timed out, a failure
