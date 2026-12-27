@@ -308,7 +308,10 @@ describe.each([
       const created = await files.writeText(target, 'one\r\n', { kind: 'createIfAbsent' })
       expect(created).toEqual({ operation: 'create', version: expect.any(String) as string, before: null, after: 'one\n' })
       expect(await readFile(file('sub/dir/a.txt'), 'utf8')).toBe('one\r\n')
-      if (modesObservable) expect((await stat(file('sub/dir/a.txt'))).mode & 0o777).toBe(0o600)
+      if (modesObservable) {
+        await writeFile(file('reference'), '', { mode: 0o644 })
+        expect((await stat(file('sub/dir/a.txt'))).mode & 0o777).toBe((await stat(file('reference'))).mode & 0o777)
+      }
       expect(await files.stat(target)).toMatchObject({ version: created.version })
 
       await chmod(file('sub/dir/a.txt'), 0o640)

@@ -59,6 +59,8 @@ const target = await files.resolve('notes.txt')
 await files.writeText(target, 'hello\n', { kind: 'createIfAbsent' })
 ```
 
+On POSIX, `writeText` requests mode `0644` for new files. The host's `umask` can restrict this mode. For example, `077` gives `0600`. New files from `writeBytes` use `0600`. Replacements preserve the target's read, write, and execute bits. Moves preserve the source's bits.
+
 Each method returns the `FileSystem` outcome of [`dsh-fs`](../../fs/fs/README.md). Every filesystem failure rejects as an `FsError` with a stable `FS_*` code; a thrown value without such a code is a defect and propagates unchanged. `FileOperationHooks` in `env.hooks` add native publication steps, such as the Windows DACL copy and security-preserving replacement, override the staging names and the no-replace link, and expose checkpoints for tests; an omitted hook uses portable `node:fs/promises` behavior.
 
 Two `env` fields serve a run in an execution host, and a provider in the serving process omits both. `env.limits.maxMessageBytes` bounds the text that a list, read, edit, or load returns, counted at two bytes per UTF-16 unit plus a 4096-byte margin; a larger result fails with `FS_TOO_LARGE`. `env.sandbox` carries the run's mode and `canWrite(path)`: before a move publishes its destination, it asks whether the source may be removed and fails with `FS_SANDBOX_DENIED` otherwise, so a denied source leaves no copy. A publication or removal that the execution host's file guard refuses with code `SANDBOX_DENIED` also fails with `FS_SANDBOX_DENIED` and keeps the guard's message. The `maxTextUnits` option of `fileOperations` bounds, in UTF-16 units, the loaded text plus the patched text of a patch or of a move with hunks; a larger pair fails with `FS_TOO_LARGE`.
