@@ -4,7 +4,7 @@
  * `deps`, prefetch hints, source-map line shifts, entry-import rejection, and `provides`
  * build validation.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { build } from 'tsdown'
@@ -143,7 +143,12 @@ describe('provided module build', () => {
 
   beforeAll(async () => {
     fixtures = mkdtempSync(join(tmpdir(), 'dsh-client-provides-'))
-    written = await buildProvidedFixture(fixtures)
+    // A directory link reproduces the macOS /var alias on every platform.
+    const directory = join(fixtures, 'real')
+    const linked = join(fixtures, 'linked')
+    mkdirSync(directory)
+    symlinkSync(directory, linked, process.platform === 'win32' ? 'junction' : 'dir')
+    written = await buildProvidedFixture(linked)
   })
 
   afterAll(() => { rmSync(fixtures, { recursive: true, force: true }) })
@@ -266,9 +271,20 @@ describe('provides option', () => {
       .toThrow(`tsdown: ${PROVIDER}: provided id "cjs-lib" names a source file the package does not have (src/client/missing.ts)`)
   })
 
-  it.each([
-    ['two ids name one file', { 'a/b': 'src/client/cjs-lib.ts', 'a-b': 'src/client/cjs-lib.ts' }, '"a-b" reuses the file of an earlier id (src/client/cjs-lib.ts)'],
-  ])('fails the build when %s', (_case, provides, message) => {
-    expect(configure({ platform: 'web', immediately: true }, provides)).toThrow(`tsdown: ${PROVIDER}: provided id ${message}`)
+  it.each(['src/client/cjs-lib.ts', './src/client/cjs-lib.ts', 'src/linked/cjs-lib.ts'])(
+    'rejects a second provided id for the same file via %s', (alias) => {
+      const file = 'src/client/cjs-lib.ts'
+      const { directory } = configure({ platform: 'web', immediately: true }, { 'a/b': file })()
+      symlinkSync(join(directory, 'src/client'), join(directory, 'src/linked'), process.platform === 'win32' ? 'junction' : 'dir')
+      const provides = { 'a/b': file, 'a-b': alias }
+      expect(() => clientBundle(directory, ['lib/types/index.js'], { provides })({ env: { DSH_BUILD_FACE: 'client' } }))
+        .toThrow(`tsdown: ${PROVIDER}: provided id "a-b" reuses the file of an earlier id (${alias})`)
+    },
+  )
+
+  it('rejects two provided sources that share one compiled input', () => {
+    const provides = { 'a/b': 'src/client/cjs-lib.ts', 'a-b': 'src/client/cjs-lib.tsx' }
+    expect(configure({ platform: 'web', immediately: true }, provides))
+      .toThrow(`tsdown: ${PROVIDER}: provided id "a-b" reuses the file of an earlier id (src/client/cjs-lib.tsx)`)
   })
 })
