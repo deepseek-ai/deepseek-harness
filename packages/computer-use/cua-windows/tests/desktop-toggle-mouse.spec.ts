@@ -70,7 +70,7 @@ async function releaseAndClose(fixture: Fixture): Promise<void> {
 }
 
 it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
-  'confirms the selected window is restored and foreground before activation returns', async ({ onTestFinished, signal }) => {
+  'reports only confirmed foreground windows and continues after the activation wait expires', async ({ onTestFinished, signal }) => {
     const fixture = fixtureProcess(fixturePath!)
     onTestFinished(() => releaseAndClose(fixture))
     const { state: { window: windowId } } = await fixture.read(Initial)
@@ -86,27 +86,29 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const target = { appHandle, windowId }
     const activate = () => client.request('activate', target, signal)
     const inspect = () => fixture.command('inspect', FixtureState)
-    const ready = { foreground: windowId, minimized: false, visible: true }
+    const shown = { minimized: false, visible: true }
     await client.request('listWindows', { appHandle }, signal)
     expect(await fixture.command('hide', FixtureState)).toMatchObject({ visible: false })
-    expect(await client.request('activate', { appHandle }, signal)).toMatchObject({ dispatched: true, windowId })
-    expect(await inspect()).toMatchObject(ready)
+    expect(await client.request('activate', { appHandle }, signal)).toMatchObject({ dispatched: true })
+    await expect.poll(inspect).toMatchObject(shown)
+    await expect.poll(async () => (await fixture.command('focus', FixtureState)).foreground).toBe(windowId)
     expect(await activate()).toMatchObject({ windowId, foregroundChanged: false })
 
     const sibling = await fixture.command('sibling', FixtureState)
     expect(sibling.foreground).toBe(sibling.window)
-    expect(await activate()).toMatchObject({ windowId, foregroundChanged: true })
-    expect(await inspect()).toMatchObject(ready)
+    expect(await activate()).toMatchObject({ dispatched: true })
     expect(await fixture.command('minimize', FixtureState)).toMatchObject({ minimized: true })
-    expect(await activate()).toMatchObject({ windowId })
-    expect(await inspect()).toMatchObject(ready)
+    expect(await activate()).toMatchObject({ dispatched: true })
+    await expect.poll(inspect).toMatchObject(shown)
 
     await fixture.command('disable', FixtureState)
     await expect(activate()).rejects.toMatchObject({ code: 'FOREGROUND_DENIED' })
     await fixture.command('enable', FixtureState)
-    expect(await activate()).toMatchObject({ windowId })
     expect(await fixture.command('offscreen', z.object({ offscreen: z.boolean() }))).toEqual({ offscreen: true })
-    await expect(activate()).rejects.toMatchObject({ code: 'FOREGROUND_DENIED' })
+    const unconfirmed = await activate()
+    expect(unconfirmed).toMatchObject({ dispatched: true })
+    expect(unconfirmed).not.toHaveProperty('windowId')
+    await expect(client.request('getCapabilities', {}, signal)).resolves.toMatchObject({ sessionLocked: false })
   }, 60_000)
 
 it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(

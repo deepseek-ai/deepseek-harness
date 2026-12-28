@@ -251,37 +251,35 @@ internal static class Windows
             foregroundChanged = before == 0 || after == 0 ? (bool?)null : before != after };
     }
 
-    /// <summary>Returns false if the window was already visible and in front.</summary>
-    internal static async Task<bool> Activate(AppState app, WindowState target, RequestContext context)
+    /// <summary>Wait up to 100 ms for the requested window. A later input checks its own foreground target.</summary>
+    internal static async Task<(bool Requested, bool Confirmed)> Activate(AppState app, WindowState target, RequestContext context)
     {
         RequireControllable(app, target, context);
         var handle = target.Handle;
-        var deadline = context.Elapsed.TotalMilliseconds + context.Config.InputGap.Activate.MaxWaitMs;
-
         bool InFront() => Win32.GetForegroundWindow() == handle && WindowState.IsOnScreen(handle)
             && Win32.MonitorFromWindow(handle, Win32.MONITOR_DEFAULTTONULL) != 0;
 
         RequireActivationTarget(app, target, context);
-        if (InFront()) return false;
+        if (InFront()) return (false, true);
 
         var minimized = Win32.IsIconic(handle);
         if (minimized || !Win32.IsWindowVisible(handle))
         {
             var command = minimized ? Win32.SW_RESTORE : Win32.SW_SHOWNA;
             if (!Win32.ShowWindowAsync(handle, command)) throw ForegroundDenied();
+            RequireActivationTarget(app, target, context);
         }
 
-        RequireActivationTarget(app, target, context);
-        if (Win32.GetForegroundWindow() != handle && !Win32.SetForegroundWindow(handle))
-            RetryForeground(app, target, context);
+        // A pending restore can still activate the window even if Windows refuses this request.
+        if (Win32.GetForegroundWindow() != handle) Win32.SetForegroundWindow(handle);
 
-        // A restored window on another virtual desktop can stay cloaked until activation.
+        var deadline = context.Elapsed.TotalMilliseconds + 100;
         while (true)
         {
             RequireActivationTarget(app, target, context);
-            if (InFront()) return true;
+            if (InFront()) return (true, true);
             var remaining = deadline - context.Elapsed.TotalMilliseconds;
-            if (remaining <= 0) throw ForegroundDenied();
+            if (remaining <= 0) return (true, false);
             var delay = Math.Min(remaining, context.Config.PollIntervalMs);
             await Task.Delay((int)Math.Ceiling(delay), context.Cancellation);
         }
@@ -294,38 +292,8 @@ internal static class Windows
         if (!Win32.IsWindowEnabled(target.Handle)) throw ForegroundDenied();
     }
 
-    private static void RetryForeground(AppState app, WindowState target, RequestContext context)
-    {
-        var foreground = Win32.GetForegroundWindow();
-        if (foreground == 0 || foreground == target.Handle) return;
-        var caller = Win32.GetCurrentThreadId();
-        var front = Win32.GetWindowThreadProcessId(foreground, out _);
-        var owner = Win32.GetWindowThreadProcessId(target.Handle, out _);
-        if (front == 0 || owner == 0 || !Win32.AttachThreadInput(caller, front, true)) return;
-
-        // Both attachments belong to this OS thread. Two windows can share one input queue owner.
-        var attachedOwner = false;
-        try
-        {
-            if (owner != front)
-            {
-                attachedOwner = Win32.AttachThreadInput(caller, owner, true);
-                if (!attachedOwner) return;
-            }
-            RequireActivationTarget(app, target, context);
-            if (Win32.GetForegroundWindow() == foreground) Win32.SetForegroundWindow(target.Handle);
-        }
-        finally
-        {
-            var ownerDetached = !attachedOwner || Win32.AttachThreadInput(caller, owner, false);
-            var frontDetached = Win32.AttachThreadInput(caller, front, false);
-            if (!ownerDetached || !frontDetached)
-                throw new NativeFailure("NATIVE_CLEANUP", "Windows could not detach the input queues after activation. Check the desktop before sending input.");
-        }
-    }
-
     private static NativeFailure ForegroundDenied() => new("FOREGROUND_DENIED",
-        "Could not confirm the target window is visible and in front. Check for an open dialog or focus the target before sending input.");
+        "Windows could not show or enable the target window. Check for an open dialog before sending input.");
 
     internal static void RequireForeground(AppState app, WindowState target, RequestContext context)
     {
