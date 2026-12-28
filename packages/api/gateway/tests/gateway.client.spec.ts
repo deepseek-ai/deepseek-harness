@@ -484,7 +484,7 @@ async function loaderReadinessBench(
     registerGenerationSource: generation.register,
     start,
   }
-  await ctx.plugin((scope: Context) => { scope.provide('connection', connection) })
+  await ctx.use((scope: Context) => { scope.provide('connection', connection) })
   ctx.provide('loader', { await: () => readiness })
   const client = ctx.use({ inject, apply })
   await client
@@ -772,7 +772,7 @@ describe('Client Remote transport readiness', () => {
     await ctx.remote.$mount({ package: '@fixture/probe', descriptors: [directDescriptor()] })
     const { create } = ctx.remote.probe
     let release: ReturnType<typeof create> | undefined
-    await ctx.plugin({
+    await ctx.use({
       inject: ['loader'],
       apply: (scope: Context) => { scope.effect(() => () => { release = create('agent-1', { objective: 'release' }) }) },
     })
@@ -2334,7 +2334,7 @@ describe('Client Typert API', () => {
     })
     const draining = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
-    const dependent = ctx.plugin({
+    const dependent = ctx.use({
       inject: ['remote'],
       apply(scope: Context) {
         scope.effect(() => () => {

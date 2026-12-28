@@ -1404,7 +1404,7 @@ describe('headless runner', () => {
       ctx.provide('agentPresets', {
         presetForSession: () => { calls.push('presetForSession'); return null },
       } as never)
-      await ctx.plugin({ apply, inject, Config }, {
+      await ctx.use({ apply, inject, Config }, {
         permissionMode: 'workspace-write',
         ...adopting ? { sessionId: 'session-exact' } : {},
       })

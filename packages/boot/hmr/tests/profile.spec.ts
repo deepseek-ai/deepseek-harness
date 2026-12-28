@@ -228,18 +228,18 @@ it('releases profile watches and readiness on provider removal without stopping 
   const ctx = new Context()
   ctx.baseUrl = pathToFileURL(profile.dir + '/').href
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Loader)
-  await ctx.plugin(Timer)
+  await ctx.use(Loader)
+  await ctx.use(Timer)
   const unsubscribe = vi.fn()
   ctx.provide('appReady', { onReady: () => unsubscribe })
-  const hmr = await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
+  const hmr = await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
   for (let i = 0; i < 2; i++) {
     const start = watchers.length
     const active = Promise.withResolvers<undefined>()
     const off = ctx.on('internal/status', (fiber) => {
       if (fiber.parent.fiber === hmr && fiber.state === FiberState.ACTIVE) active.resolve(undefined)
     }, { global: true })
-    const provider = await ctx.plugin((host) => { host.provide('profileContext', profile) })
+    const provider = await ctx.use((host) => { host.provide('profileContext', profile) })
     await active.promise
     off()
     const watches = watchers.slice(start)

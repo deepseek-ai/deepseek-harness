@@ -283,7 +283,7 @@ it('does not publish or update Include if root teardown starts while computing t
   await entered.promise
   const shutdown = f.ctx.fiber.dispose()
   release.resolve(undefined)
-  await expect(operation).rejects.toMatchObject({ code: 'INACTIVE_EFFECT' })
+  await expect(operation).rejects.toMatchObject({ code: 'NOT_LIVE' })
   await shutdown
   expect(calls).toEqual([])
   expect(update).not.toHaveBeenCalled()

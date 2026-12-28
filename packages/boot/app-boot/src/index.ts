@@ -12,7 +12,7 @@ import { inspect, parseEnv } from 'node:util'
 import { captureStartupComposition, type StartupCompositionDiagnostic } from './startup-diagnostics.ts'
 export type { StartupCompositionDiagnostic, StartupPluginState, StartupServiceState } from './startup-diagnostics.ts'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
-import { Context, CordisError, type Fiber, type FiberState } from '@deepseek-ai/cordis'
+import { Context, FiberError, type Fiber, type FiberState } from '@deepseek-ai/cordis'
 import Loader, {
   EntryTree, EntryValidationError, formatIssues, relocate, validateOptions, type Entry, type EntryGroup, type EntryOptions,
 } from '@deepseek-ai/cordis-plugin-loader'
@@ -344,7 +344,7 @@ export async function reconcileProfilePatches(
 
 // Root teardown drains HMR, so recomposition must not start or wait for Include work during teardown.
 function assertComposing(ctx: Context): void {
-  if (!ctx.fiber.isLive) throw new CordisError('INACTIVE_EFFECT', 'Profile application is shutting down')
+  if (!ctx.fiber.isLive) throw new FiberError('NOT_LIVE', 'Profile application is shutting down')
 }
 
 async function recompose(
