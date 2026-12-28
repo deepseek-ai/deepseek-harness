@@ -232,12 +232,17 @@ assertActive(): void
 
 ```ts cordis-catalog
 /**
- * Abort signal for this fiber, aborted when the fiber starts unloading.
+ * Abort signal for the current execution of this fiber, or an already-aborted signal when not live.
+ *
+ * It aborts synchronously when the fiber starts unloading.
+ * Abort listeners must not change the fiber's state.
  */
 get signal(): AbortSignal
 ```
 
-此 fiber 的中止信号，在 fiber 开始卸载时中止。
+此 fiber 当前执行的中止信号；不在存活状态时返回已中止的信号。
+
+它会在 fiber 开始卸载时同步中止。中止监听器不得改变 fiber 的状态。
 
 [源码](../../vendor/cordis/src/fiber.ts)
 

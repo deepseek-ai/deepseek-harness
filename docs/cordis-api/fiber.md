@@ -230,12 +230,17 @@ Same as Fiber.assertLive.
 
 ```ts cordis-catalog
 /**
- * Abort signal for this fiber, aborted when the fiber starts unloading.
+ * Abort signal for the current execution of this fiber, or an already-aborted signal when not live.
+ *
+ * It aborts synchronously when the fiber starts unloading.
+ * Abort listeners must not change the fiber's state.
  */
 get signal(): AbortSignal
 ```
 
-Abort signal for this fiber, aborted when the fiber starts unloading.
+Abort signal for the current execution of this fiber, or an already-aborted signal when not live.
+
+It aborts synchronously when the fiber starts unloading. Abort listeners must not change the fiber's state.
 
 [Source](../../vendor/cordis/src/fiber.ts)
 
