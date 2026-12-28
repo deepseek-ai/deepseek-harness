@@ -48,7 +48,7 @@ const Config = z.object(LocalShellConfigFields)
 
 [提供方基类](src/index.ts) 解析工作目录和各项限制。启动进程时依次应用终端环境、`env` 和 `dshEnv`。子进程服务对每个流分别执行内存和 spill 限制。`executeArgv` 将消费游标与按偏移读取、最终结果分开管理。
 
-当 `onExpiry: 'kill'` 时，准备与执行共用一个中止信号。准备期间超时会返回输出为空的超时句柄。调用方在准备期间取消会导致 `execute()` 拒绝。两种情况下都不会在准备完成后启动进程。当策略为 `'none'` 时，执行器不设 deadline，调用方仍可取消。
+当 `onExpiry: 'kill'` 时，准备与执行共用一个中止信号。准备期间超时会返回输出为空的超时句柄。调用方在准备期间取消会导致 `execute()` 拒绝。在这两种情况下，即使准备工作随后完成，执行器也不会启动进程。当策略为 `'none'` 时，执行器不设 deadline，调用方仍可取消。
 
 执行器在结算时记录最先触发停止的原因。即使上游 deadline 使用 `BASH_TIMEOUT`，也按调用方取消处理。`done` 完成后再取消不会改变 `result()`。进程启动失败时，stderr 保留可读取的提示，`result()` 以原始错误拒绝。
 
