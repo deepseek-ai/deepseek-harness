@@ -1,6 +1,6 @@
 /** Agent-scoped raw CUA and persistent program tool registrations. */
 import { extname } from 'node:path'
-import { type Context, type Fiber, FiberState } from '@deepseek-ai/cordis'
+import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createScope, type Scope, type ScopeKey } from '@deepseek-ai/dsh-scope'
 import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
@@ -259,7 +259,7 @@ var cua = connectCua(() => tools.cua);
     let stackTransition: Promise<void> = Promise.resolve()
     let closing = false
     // Cordis drains injected consumers before running the provider's own disposers.
-    const isClosing = () => closing || base.fiber.uid === null || base.fiber.state === FiberState.UNLOADING
+    const isClosing = () => closing || !base.fiber.isLive
     const scheduleReload = (): void => { if (!isClosing()) reload?.() }
     // The preset registry is optional; while none is mounted no Agent runs the configured preset.
     const modeOf = (agent: Agent): 'raw' | 'program' =>
@@ -397,7 +397,7 @@ var cua = connectCua(() => tools.cua);
         })
         return {
           async awaitReady(): Promise<void> {
-            if (runtime.uid !== null) await runtime.await()
+            if (!runtime.isDisposed) await runtime.await()
             await initializer.await()
             await programs?.await()
             if (failedRemoval) throw failedRemoval.error

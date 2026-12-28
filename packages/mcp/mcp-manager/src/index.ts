@@ -125,7 +125,7 @@ export default class McpServerManager extends TypertRemoteService {
       return raw
     })
     this.ctx.on('internal/plugin', (fiber) => {
-      if (fiber === owner && fiber.uid === null) this.stop()
+      if (fiber === owner && fiber.isDisposed) this.stop()
     }, { global: true })
     this.ctx.on('loader/volatile-update', () => { void this.entriesChanged('config reconcile') })
     // The service is visible to dependents only once this fiber is ACTIVE, so

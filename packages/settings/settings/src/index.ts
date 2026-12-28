@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { readFile, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { parse } from 'yaml'
-import { Context, FiberState, Service, resolveConfig, type Fiber } from '@deepseek-ai/cordis'
+import { Context, Service, resolveConfig, type Fiber } from '@deepseek-ai/cordis'
 import type z from '@deepseek-ai/schemastery'
 import { interpolate, type Entry } from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-config-editor'
@@ -281,7 +281,7 @@ export class SettingsForms extends Service {
     this.scheduled = true
     queueMicrotask(() => {
       this.scheduled = false
-      if (this.closed || this.ownerContext.fiber.state !== FiberState.ACTIVE) return
+      if (this.closed || !this.ownerContext.fiber.isReady) return
       try { this.describe() } catch (error) { this.ownerContext.logger.error(error) }
     })
   }
@@ -306,11 +306,11 @@ export class SettingsForms extends Service {
     const descriptors = this.ownerContext.configEditor.configuration().flatMap(({ entry, inherited, override }) => {
       const schema = this.schema(entry)
       if (schema === undefined || entry.fiber === undefined
-        || entry.fiber.runtime === null || entry.fiber.state !== FiberState.ACTIVE) return []
+        || entry.fiber.runtime === null || !entry.fiber.isReady) return []
       const form = volatileForm(schema)
       if (form === undefined) return []
       active.add(entry.id)
-      const raw = JSON.stringify([entry.fiber.uid, schema.toJSON(), entry.options.config ?? {}])
+      const raw = JSON.stringify([entry.fiber.id, schema.toJSON(), entry.options.config ?? {}])
       const autoGenerate = this.presentations.get(entry.fiber.ctx.fiber)?.auto ?? true
       const previous = this.revisions.get(entry.id)
       const revision = previous === undefined ? 0 : previous.revision + Number(previous.raw !== raw)

@@ -2,7 +2,7 @@ import { defineProperty, isNullable } from '@deepseek-ai/cosmokit'
 import type { Dict } from '@deepseek-ai/cosmokit'
 import { Context } from './context.ts'
 import { getTraceable, normalizeServiceName, symbols, withProps } from './utils.ts'
-import { Fiber, FiberState } from './fiber.ts'
+import { Fiber } from './fiber.ts'
 
 declare module './context.ts' {
   interface Context {
@@ -310,7 +310,7 @@ export class ReflectService {
     const key = this.ctx[symbols.isolate][name]
     const impl = key && this.store[key]
     if (!impl) return
-    if (strict && impl.ctx.fiber.state !== FiberState.ACTIVE) return
+    if (strict && !impl.ctx.fiber.isReady) return
     return impl
   }
 
@@ -365,7 +365,7 @@ export class ReflectService {
       }
       this.store[key] = impl
       this.ctx.fiber.provisions.add(impl)
-      if (this.ctx.fiber.state === FiberState.ACTIVE) {
+      if (this.ctx.fiber.isReady) {
         this.notify([name])
       }
       return async () => {

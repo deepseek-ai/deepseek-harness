@@ -17,7 +17,7 @@ A notice is neither body text nor a user message: folding and bottom advancement
 - **Built-in positions.** `turn-error`, `turn-max-tokens`, `turn-tail`, and the `turn-process` control stand at `turn`; `model-retry` stands at `process`. Two placement rules stay with ui-chat's own `assistant-step` Node: its reasoning row joins the step run while its reply row stands outside it, and with the default Replies After Collapse choice every reply row also stays outside the whole-Turn disclosure ([keep every Assistant reply](../../../../packages/client/ui-chat/README.md)).
 - **Mechanism.** `GroupTreeSegments(position)` splits the loaded Turns at the Turns holding a Node at that position. The latest segment starts at the last opening Turn, or at the first loaded Turn when the window holds none. It counts per Turn incrementally without scanning loaded Nodes, and a start move returns only the Turns that entered or left the latest segment. The Chat Builder's `bottomSource` is "the Node is visible and belongs to the latest exchange".
 
-As a result, a notice-woken Turn no longer folds earlier Turns, so no room is reserved; the human's next ordinary message folds the whole exchange through the own-input path.
+As a result, a notice-woken Turn folds no earlier Turns, so no room is reserved; the human's next ordinary message folds the whole exchange through the own-input path.
 
 ## Why mark the opening rather than the notice
 
@@ -41,7 +41,7 @@ The host claims the waking input right after `turn/start`, assembles the system 
 
 ## Consequences
 
-- Notice-woken Turns no longer cause a fold, reserved room, or blank space.
+- Notice-woken Turns cause no fold, reserved room, or blank space.
 - External Definitions place their Chat rows through `groupTree`. Apart from the two `assistant-step` rules, ui-chat names no kind when it groups, folds, or detects Turn inputs, and built-in kinds keep the placement their former kind lists gave them.
 - Under On next message, a long run of notice-woken Turns (up to 31 goal-mode Turns in sampled Sessions) stays expanded until the human types again.
 - When the loaded window holds no opening Turn, every loaded Turn belongs to the latest exchange.

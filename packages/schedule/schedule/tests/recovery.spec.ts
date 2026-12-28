@@ -259,7 +259,7 @@ it('logs startup dispatch admission failure without rejecting initialized storag
   expect(vi.getTimerCount()).toBe(0)
 })
 
-it('does not start dispatch when storage opens after its owner begins unloading', async () => {
+it('does not start dispatch when disposal is requested while storage is opening', async () => {
   const { root, path } = await rootWith({ 'a-good': oldTask })
   const acquired = Promise.withResolvers<{
     ctx: Context

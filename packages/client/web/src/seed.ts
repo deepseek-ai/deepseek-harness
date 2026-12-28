@@ -23,13 +23,15 @@ function platform(id: string, exports: Record<string, unknown>): DshClientModule
 
 /**
  * Supply the shell-linked identities and package-generated manifests through one protocol: Cordis, Zod, and the
- * `staticLinked` client-store. Every other `PLATFORM_MODULES` entry is answered by a Client row of the composition,
- * and the shell imports no React.
+ * `staticLinked` client-store. Cordis answers both its published and its upstream module id with one namespace object,
+ * so bundles importing either name share one module instance. Every other `PLATFORM_MODULES` entry is answered by a
+ * Client row of the composition, and the shell imports no React.
  * @returns Initial module registrations; JavaScript and metadata factories are not evaluated here.
  */
 export function getStaticModules(): readonly DshClientModuleManifest[] {
   return Object.values({
     '@deepseek-ai/cordis': platform('@deepseek-ai/cordis', Cordis),
+    'cordis': platform('cordis', Cordis),
     'zod': platform('zod', Zod),
     '@deepseek-ai/dsh-client-store': compiledModule('@deepseek-ai/dsh-client-store', ClientStore),
   } satisfies Partial<Record<PlatformModule, DshClientModuleManifest>>)

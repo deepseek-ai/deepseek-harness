@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { watchConfig as watchExactConfig } from './watch-config.ts'
-import { Context, FiberState, Inject, Service, type Fiber, type Plugin } from '@deepseek-ai/cordis'
+import { Context, Inject, Service, type Fiber, type Plugin } from '@deepseek-ai/cordis'
 import type { Entry, ModuleLoader, ModuleJob, ResolveResult } from '@deepseek-ai/cordis-plugin-loader'
 import type { Include } from '@deepseek-ai/cordis-plugin-include'
 import { FSWatcher, watch, type ChokidarOptions } from 'chokidar'
@@ -190,7 +190,7 @@ class ReloadModules {
       return [previousFiber, implementation] as const
     })
     for (const [previousFiber, implementation] of implementations) {
-      if (previousFiber.fiber.parent.fiber.uid === null) continue
+      if (previousFiber.fiber.parent.fiber.isDisposed) continue
       if (previousFiber.entry === undefined && callbacks.size > 1) {
         throw new Error('HMR replacement is ambiguous for a plugin instance without a Loader entry')
       }
@@ -655,7 +655,7 @@ class Hmr extends Service {
     const generations = [...reloads].map(([previous, info]) => ({
       ...info, previous,
       fibers: [...info.runtime?.fibers ?? []].map((fiber) => {
-        const entry = fiber.entry?.fiber?.uid === fiber.uid ? fiber.entry : undefined
+        const entry = fiber.entry?.fiber?.id === fiber.id ? fiber.entry : undefined
         const config: unknown = entry === undefined ? fiber.rawConfig : entry.options.config
         return { fiber, entry, config, moduleNamespace: entry?.moduleNamespace }
       }),
@@ -841,7 +841,7 @@ class Hmr extends Service {
       const affectedFibers = new Set(running.map(({ fiber }) => fiber))
       /** The Loader entry whose own fiber runs an affected plugin and starts this fiber directly or through its ancestors. */
       const owner = (fiber: Fiber): Entry | undefined => {
-        for (let current = fiber; current.uid !== 0; current = current.parent.fiber) {
+        for (let current = fiber; current.id !== 0; current = current.parent.fiber) {
           const entry = current.entry
           if (entry?.fiber?.ctx.fiber === current && managed.has(entry) && affectedFibers.has(current)) return entry
         }
@@ -939,7 +939,7 @@ class Hmr extends Service {
     const profile = this.ownerContext.get('profileContext')
     if (profile === undefined) throw new Error('HMR profile reconciliation requires profileContext')
     // Entries this recomposition stops start again, and fail it when they cannot.
-    const running = [...this.ctx.loader.entries()].filter(entry => entry.fiber?.state === FiberState.ACTIVE)
+    const running = [...this.ctx.loader.entries()].filter(entry => entry.fiber?.isReady)
     // Read while the packages are still on disk, so a removed link's target is known in its real spellings.
     const mapped = mappedDirectories(this.ownerContext.get('pluginPackages')?.resolution)
     let comparison: ProfileComparison | undefined

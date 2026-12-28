@@ -1,0 +1,15 @@
+{
+  "writer": {
+    "version": "0.1.5-rc.1",
+    "cli": "sha512-rmNmzQCg3oIc1z8xH7izRSOuy1TNzq+/NILyfM+7e8DKOyV+yBtg47WEsqR2SiIe1ATec3L/rUa1YhIcfQ2XEg==",
+    "session": "sha512-0YBBrzkCbVEJolS/OpD0DZMSozmYxUTZopiG76MXInjOFBW9J4ca1a8WUjJjqelP1nJTmWGKXp92HcvNEny0Dg==",
+    "jsonl": "sha512-/OzAiGuAS6UoiJoQSkoPekFVGB7lNYQp5maN7ZckzQ8oYf1xS5pQPFKptIrgYwd6pZRb2lDlFZhZtBvL0KGHOg==",
+    "cordisVersion": "4.0.2"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/sessions/--private-tmp-dsh-upgrade-qlgtdw-project--/session-5f1af171-0d85-4871-a316-e41d8acf8654/session.v3.jsonl.zstd": "b7ff0f98227723fc8e28d5a12832dd0fe0f63306eaf2019e1915b239dae09367",
+    "project/.agents/skills/reef-survey/SKILL.md": "e46b790d5bc6d9898ff9e905d154d6e0d201681aaa1565a3220ec426972d74a2",
+    "project/note.txt": "b8345e3c6cb4796d6fce6c7948578c6557907600e95b20846b19fe18a8f7accf"
+  }
+}

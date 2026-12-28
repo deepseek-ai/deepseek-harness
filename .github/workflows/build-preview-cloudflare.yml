@@ -26,6 +26,8 @@ permissions:
   pull-requests: write
 
 env:
+  # Resolved against RUNNER_TEMP by scripts/ci-results/results.mjs.
+  DSH_CI_RESULTS_DIR: ci-results
   PRIMARY_NODE_VERSION: '^24.22.3'
   # Cloudflare Pages project receiving the upload. Its preview deployments are
   # the surface the Access application protects; the project's production branch
@@ -245,3 +247,10 @@ jobs:
           message='preview publication failed; see the API Map job, snapshot diff, download, upload, verify, and comment steps'
           echo "::warning::$message"
           echo "$message" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload CI results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: ./.github/actions/ci-results
+        with:
+          job-index: ${{ strategy.job-index || 0 }}

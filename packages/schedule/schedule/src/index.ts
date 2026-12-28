@@ -3,10 +3,9 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import z from '@deepseek-ai/schemastery'
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context, CordisError, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SourceError } from './source-error.ts'
-import { rethrowAfterCleanup } from './cleanup-failure.ts'
 import type { AutomationCandidate } from './source-types.ts'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { RemoteError, TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol'
@@ -246,7 +245,9 @@ export class ScheduleService extends TypertRemoteService {
 
   /** Resolved retention and admission limits shared with the runtime that appends acknowledgments. */
   private readonly limits: ScheduleRuntimeLimits
-  private readonly ready: Promise<Domain<typeof scheduleDomain>>
+  private domain!: Domain<typeof scheduleDomain>
+  private readonly owner: Context['fiber']
+  private readonly ownerSignal: AbortSignal
   private readonly initialized: PromiseLike<unknown>
   private chain: Promise<unknown> = Promise.resolve()
   private notifications: Promise<void> = Promise.resolve()
@@ -257,7 +258,6 @@ export class ScheduleService extends TypertRemoteService {
     readonly settled: Promise<void>
     controller: Context['sessionController'] | undefined
   } | undefined
-  private stopping = false
   /** Whether this Host process already ran the upgrade of stored directory targets with a Workspace registry mounted. */
   private targetsAdopted = false
 
@@ -267,7 +267,10 @@ export class ScheduleService extends TypertRemoteService {
    */
   constructor(ctx: Context, config: Config) {
     super(ctx, 'schedule')
-    const controllerChild = this.controllerChild = ctx.inject(['sessionController'], (webCtx) => {
+    // A traced service call exposes the caller's context, not the Schedule owner.
+    this.owner = ctx.fiber
+    this.ownerSignal = this.owner.signal
+    this.controllerChild = ctx.inject(['sessionController'], (webCtx) => {
       webCtx.effect(() => {
         const controller = webCtx.sessionController
         this.webController = controller
@@ -287,76 +290,7 @@ export class ScheduleService extends TypertRemoteService {
       },
       newSessionIntervalMs: (config.newSessionIntervalSeconds ?? DEFAULT_NEW_SESSION_INTERVAL_SECONDS) * 1_000,
     }
-    this.ready = ctx.storageDomain.open(scheduleDomain).then(async (domain) => {
-      try {
-        for (const [key, task] of domain.table('tasks').entries()) {
-          if (key !== task.record.id) {
-            throw new Error(`schedule: stored task key "${key}" differs from record id "${task.record.id}"`)
-          }
-        }
-      } catch (error: unknown) {
-        // The open failure is the actionable error; a rejecting close must not replace it.
-        try {
-          await domain.close()
-        } catch (closeError: unknown) {
-          ctx.logger.warn(`schedule: closing the domain after an open failure failed: ${String(closeError)}`)
-        }
-        throw error
-      }
-      return domain
-    })
-    this.initialized = ctx.effect(async () => {
-      const domain = await this.ready
-      const cleanup = async () => {
-        this.stopping = true
-        await this.chain // Finish accepted deliveries before stopping their runtime and closing storage.
-        await this.runtime?.dispose()
-        await this.notifications // Each notice contains its own delivery failure.
-        try {
-          await domain.close()
-        } catch (error: unknown) {
-          // A rejected close must not skip the transferred child after its consumers have drained.
-          await rethrowAfterCleanup(error, () => controllerChild.dispose())
-        }
-      }
-      try {
-        ctx.effect(function* () {
-          yield controllerChild.dispose
-          yield cleanup
-        })
-      } catch (error: unknown) {
-        this.stopping = true
-        await rethrowAfterCleanup(error, () => domain.close())
-      }
-      const tasks = domain.table('tasks')
-      const runtime = this.runtime = new ScheduleRuntime(ctx,
-        () => [...tasks.entries()].map(([, task]) => task),
-        work => this.serialize(async () => {
-          await this.upgradeCreationTargets(domain)
-          return await work()
-        }),
-        async (task) => {
-          await tasks.put(task.record.id, scheduleTaskSchema.parse(task))
-          this.emitChanged()
-        },
-        () => { this.emitChanged() },
-        this.limits,
-        async (sessionId) => {
-          const controller = await this.borrowSessionController()
-          if (controller === undefined) throw new Error('schedule: no Session activation provider')
-          const resolved = await controller.resolveAgent(sessionId)
-          if ('error' in resolved) throw resolved.error
-          return resolved.agent
-        },
-        () => this.borrowSessionController(),
-        async (directory) => {
-          const registry = this.ctx.get('workspaceRegistry')
-          return registry === undefined ? undefined : await workspaceOfStoredDirectory(registry, directory)
-        })
-      runtime.requestDrive()
-      // The composite effect owns resource teardown; this effect only joins initialization.
-      return () => undefined
-    })
+    this.initialized = ctx.effect(() => this.initialize(ctx), 'schedule.initialize()')
     // Host tasks outlive their Session's Agent, so archive admission reads the
     // stored rows rather than a live runtime: an idle Session that an active task
     // still targets refuses the archive, and an archiving stop deletes those
@@ -380,6 +314,58 @@ export class ScheduleService extends TypertRemoteService {
         activity()
       }
     }, 'schedule.archiveAdmission()')
+  }
+
+  private async *initialize(ctx: Context) {
+    const domain = await ctx.storageDomain.open(scheduleDomain)
+    try {
+      for (const [key, task] of domain.table('tasks').entries()) {
+        if (key !== task.record.id) {
+          throw new Error(`schedule: stored task key "${key}" differs from record id "${task.record.id}"`)
+        }
+      }
+    } catch (error: unknown) {
+      // The open failure is the actionable error; a rejecting close must not replace it.
+      try {
+        await domain.close()
+      } catch (closeError: unknown) {
+        ctx.logger.warn(`schedule: closing the domain after an open failure failed: ${String(closeError)}`)
+      }
+      throw error
+    }
+    this.domain = domain
+    yield () => domain.close()
+
+    const tasks = domain.table('tasks')
+    const runtime = this.runtime = new ScheduleRuntime(ctx,
+      () => [...tasks.entries()].map(([, task]) => task),
+      work => this.serialize(async () => {
+        await this.upgradeCreationTargets(domain)
+        return await work()
+      }),
+      async (task) => {
+        await tasks.put(task.record.id, scheduleTaskSchema.parse(task))
+        this.emitChanged()
+      },
+      () => { this.emitChanged() },
+      this.limits,
+      async (sessionId) => {
+        const controller = await this.borrowSessionController()
+        if (controller === undefined) throw new Error('schedule: no Session activation provider')
+        const resolved = await controller.resolveAgent(sessionId)
+        if ('error' in resolved) throw resolved.error
+        return resolved.agent
+      },
+      () => this.borrowSessionController(),
+      async (directory) => {
+        const registry = this.ctx.get('workspaceRegistry')
+        return registry === undefined ? undefined : await workspaceOfStoredDirectory(registry, directory)
+      })
+    yield async () => {
+      await runtime.dispose()
+      await this.notifications
+    }
+    runtime.requestDrive()
   }
 
   async [Service.init](): Promise<void> {
@@ -426,9 +412,9 @@ export class ScheduleService extends TypertRemoteService {
    * A receipt write can fail after the inbox is persisted; submission does not retry.
    */
   async submit(id: ScheduleId, candidate: AutomationCandidate): Promise<void> {
-    this.ctx.fiber.assertActive()
+    if (this.ctx.fiber.isDisposed) throw new CordisError('INACTIVE_EFFECT')
     const runtime = this.runtime
-    if (this.stopping || runtime === undefined) {
+    if (this.owner.signal !== this.ownerSignal || runtime === undefined) {
       throw new SourceError('The Schedule runtime is unavailable.', 'SOURCE_TASK_RECEIVER_UNAVAILABLE')
     }
     await runtime.deliverSource(id, candidate)
@@ -704,7 +690,7 @@ export class ScheduleService extends TypertRemoteService {
 
   private async getDomain(): Promise<Domain<typeof scheduleDomain>> {
     await this.initialized
-    return this.ready
+    return this.domain
   }
 
   /**
@@ -900,7 +886,7 @@ export class ScheduleService extends TypertRemoteService {
   }
 
   private serialize<T>(work: () => Promise<T>): Promise<T> {
-    if (this.stopping) return Promise.reject(new SourceError('The Schedule service is stopping.', 'SOURCE_CLOSED'))
+    if (this.owner.signal !== this.ownerSignal) return Promise.reject(new SourceError('The Schedule service is stopping.', 'SOURCE_CLOSED'))
     const pending = this.chain.then(async () => {
       const settled = Promise.withResolvers<void>()
       this.operation = { settled: settled.promise, controller: undefined }
@@ -911,7 +897,8 @@ export class ScheduleService extends TypertRemoteService {
         settled.resolve()
       }
     })
-    this.chain = pending.catch(() => undefined) // Preserve FIFO progress after the caller receives the failure.
+    // Keep the controller child through queued work. Only the caller receives a failed operation.
+    this.chain = this.owner.task(() => pending.catch(() => undefined))
     return pending
   }
 }

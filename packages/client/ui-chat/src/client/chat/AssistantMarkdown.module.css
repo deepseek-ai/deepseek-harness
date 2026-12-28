@@ -16,6 +16,7 @@
 
 .body {
   --dsh-assistant-block-gap: 16px;
+  --dsh-markdown-image-stroke: 0 0 0 0.5px var(--dsw-alias-border-l2);
   display: flex;
   flex-direction: column;
   gap: var(--dsh-assistant-block-gap);

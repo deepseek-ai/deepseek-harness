@@ -12,7 +12,7 @@ Status: implemented
 - **投影注册表一人做三件事。** `SessionProjectionRegistry` 持有每个单元的状态 cell，在每个 `session/event` 上自己跑 `apply`，把状态转成 wire 视图并控制推送，还承载整套 checkpoint 持久化 API（`checkpoint`、`restoreFloor`、`viewCheckpoint`、`restore`、`hydrate`）。状态归属、视图归属、持久化归属混在一个类里。
 - **投影缓存依赖投影注册表。** `SessionProjectionCache` 注入 `sessionProjections`；写出走 `sessionProjections.checkpoint(session)`，冷读走 `viewCheckpoint`、`hydrate`、`restore`。存储层反向依赖计算层，而状态的持久化形式（`stateVersion`/`stateSchema`）声明在投影定义上而不是数据层。
 - **冷读路径有四个入口。** `cachedSnapshot`、`hydratePrepared`、`coldSnapshot`，加注册表自己的 `hydrate`；七个零 I/O 消费方各自调缓存，`session-query` 的冷观察按缓存是否挂载走两条分支之一。
-- **内核状态无法持久化。** 三个内核定义只被 `evaluateState` 懒折叠，不向任何注册表登记，checkpoint 里没有它们的行；[session data service](2026-12-01-session-data-service.zh.md) 明确把“登记、按 key 读、持久化”留给了本次变更。
+- **内核状态无法持久化。** 三个内核定义只被 `evaluateState` 懒折叠，不向任何注册表登记，checkpoint 里没有它们的行；[session data service](2026-12-01-session-data-service.zh.md) 明确把“登记、按 key 读、持久化”列为自身范围之外的工作。
 
 根本缺口是归属：状态是数据的一部分，它的计算、推进与持久化形式应随数据对象走，而不是随消费它的视图层走。
 
@@ -64,7 +64,7 @@ session-projection-cache  → session-data, storage-domain, session   static inj
 
 | 既有记录 | 关系 |
 |---|---|
-| [Session data service](2026-12-01-session-data-service.zh.md) | 把“登记、按 key 读、持久化”留给了本次变更；它预期保留的 `evaluateState` 被删除，因为仅有的生产调用方改用了 `getState`。其余决策不变。 |
+| [Session data service](2026-12-01-session-data-service.zh.md) | 把“登记、按 key 读、持久化”留在自身范围之外；本笔记负责它们。它预期保留的 `evaluateState` 被删除，因为仅有的生产调用方改用了 `getState`。其余决策不变。 |
 | [Session 投影与命令生命周期日志](2026-07-27-session-projection-and-command-log.zh.md) | 单元契约（`init/apply/view`、整值规则、host 为唯一计算点、`asOfSeq`、客户端高 seq 优先）全部保留。持久缓存保留行形式 `(sessionId, key, ver, seq, val)` 与写点；行来源改为 `getStates`，冷读配方改为“`open` 恢复 + `getState` 推进”。 |
 | [投影缓存只读面匹配 lifecycle 身份](2026-09-19-projection-cache-listing-identity-and-cached-rows.zh.md) | 四字段只读身份、五字段 fold 身份与客户端 `cached`/`sequenced` 的区分保留；身份判定留在缓存的两个行读取里，解码移入 State Map。 |
 | [异步投影注册与保留的读者](2026-10-12-session-projection-registration-handles.zh.md) | `ProjectionHandle.stateOf/readerFor/dispose` 保留并转发到 `SessionStateHandle`；“释放后仍可读并推进”由 State Map 的代际承载。 |
@@ -86,7 +86,7 @@ session-projection-cache  → session-data, storage-domain, session   static inj
 
 **删除 predecessor title 回退。** 不采用：Host 重启后 fork 的 Session 的标题来自更早格式代的记录。`acceptLowerFormatVersion: true` 选项保留它，由调用方指明 `['title']`。
 
-**在本次变更声明内核状态持久化。** 不采用：保持 checkpoint 行集与此前一致，现有 checkpoint 断言不动；留作后续。
+**在这里声明内核状态持久化。** 不采用：保持 checkpoint 行集与此前一致，现有 checkpoint 断言不动；留作后续。
 
 **只为当前已注册的 key 写出已释放单元的 checkpoint 行。** 不采用：插件卸载后的写出仍保留该单元的最后状态，由缓存与注册表的测试固定。State Map 保留已释放的一代与其 `stateVersion`；`getStates` 以 `registered: false` 与冻结的 seq 报告它。
 
@@ -102,6 +102,6 @@ session-projection-cache  → session-data, storage-domain, session   static inj
 
 - 投影单元与内核状态走同一条登记、推进与持久化路径；写出记录的 key 集合是每个带 `stateVersion` 的 `sessionData` 注册，今天等于投影单元集合，将来按设计可以超出它。
 - 挂载 `@deepseek-ai/dsh-session-projection` 的组合要先有 `sessionData` provider；每个测试 harness 都挂载一个，[升级指南](../../../../docs/upgrade-guide/v0.2.3-alpha.4/session-state-map/guide.zh.md)列出被删除的门面。
-- 缓存包不再依赖投影包，`session-data-persisted` 以 peer 依赖缓存包；长日志的冷读在行恢复时不付整段折叠，`session-query` 的冷观察只走一条路径。
+- 缓存包不依赖投影包，`session-data-persisted` 以 peer 依赖缓存包；长日志的冷读在行恢复时不付整段折叠，`session-query` 的冷观察只走一条路径。
 - 内核转移抛错只停该 key；其它 key（含投影单元）继续推进。警告文案把 `projection` 改为 `state`。
-- 本次变更之外的后续：内核状态持久化（三个内核注册带 `stateVersion/stateSchema`）、写模式打开时恢复、重命名缓存包、删除已弃用的 `snapshot`/`snapshotData` 与 `stateOf(session, key)`、改写 `eventAt/snapshotEvents` 上的过渡标记。
+- 后续：内核状态持久化（三个内核注册带 `stateVersion/stateSchema`）、写模式打开时恢复、重命名缓存包、删除已弃用的 `snapshot`/`snapshotData` 与 `stateOf(session, key)`、改写 `eventAt/snapshotEvents` 上的过渡标记。

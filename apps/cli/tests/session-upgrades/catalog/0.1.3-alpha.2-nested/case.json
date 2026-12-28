@@ -1,0 +1,15 @@
+{
+  "writer": {
+    "version": "0.1.3-alpha.2",
+    "cli": "sha512-rmf4xgzU9+abvaQ//slyBBhADtPu8fv+SZjxmh4GJwJMZipVa7hNU5m23HgVcB3LNmuGltuQ7jyypuhJ5yU69A==",
+    "session": "sha512-eNPg1gY8Cdo9hjz/L/q63oTP5IISynQW9QAQiWSECcSaCN1b37TAkWc6JxtEvgNolo4O4Btg0EQZq7x6D2OFrw==",
+    "jsonl": "sha512-w/VTOnVrtzkyXV/vPiYGs593Rq8g6BQEjum5PeIG2/VjBP6OEze41GAnjqBLrqn/vN9Uo1KaQOrn6JZhlCe7jQ==",
+    "cordisVersion": "4.0.2"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/sessions/--private-tmp-dsh-upgrade-fl7KQO-project--/3be0ca29-2e78-4fb0-8463-7c98d86989d5/session.v2.jsonl.zstd": "027b8784e6103ac6cbb3012ced703b7652819bfc48dc8757640fa9198473e94b",
+    "home/sessions/--private-tmp-dsh-upgrade-fl7KQO-project--/6a7b7d20-3214-41e1-998a-2d040aae3c83/session.v2.jsonl.zstd": "a4169ff3cbd46006b33ced3f999d777013e31b6522bb5e7a3954c767108595cf",
+    "home/sessions/--private-tmp-dsh-upgrade-fl7KQO-project--/session-9ba0b4a1-87e1-411b-9de2-f1c6dc450390/session.v2.jsonl.zstd": "b36bcbb0edc62133fe033f0974565abda07c58405c1da4634aabd3954b065ffa"
+  }
+}

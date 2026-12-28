@@ -1,6 +1,6 @@
 /** Binds change requests to the Session that created, pushed, or tracked them, and watches the bound ones. */
 
-import { Context, FiberState, Service } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
@@ -267,8 +267,8 @@ export class ForgeSessionService extends Service {
         this.projection = await this.home.sessionProjections.register(forgeChangeRequestsProjection(compiled))
         this.compiled = compiled
       } catch (error: unknown) {
-        // A registration during service disposal fails because the fiber is no longer active.
-        if (this.home.fiber.state === FiberState.ACTIVE) await this.restore(error)
+        // A registration during service disposal fails because the fiber is no longer live.
+        if (this.home.fiber.isLive) await this.restore(error)
         return
       }
       this.refresh((watch) => {

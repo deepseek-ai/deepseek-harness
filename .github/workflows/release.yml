@@ -21,6 +21,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
+  # Resolved against RUNNER_TEMP by scripts/ci-results/results.mjs.
+  DSH_CI_RESULTS_DIR: ci-results
   PRIMARY_NODE_VERSION: '^24.22.3'
   DSH_TELEMETRY_DISABLED: '1'
   # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
@@ -115,10 +117,10 @@ jobs:
         || github.event_name == 'pull_request' && 'ubuntu-24.04'
         || 'dsh-ubuntu-24-04-8core' }}
     steps:
-      # Complete history: the release scripts read tags.
+      # One commit is enough: the release steps read the working tree, not Git history or tags.
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
           clean: true
 
@@ -194,3 +196,10 @@ jobs:
           path: dist/npm/*
           if-no-files-found: error
           retention-days: 7
+
+      - name: Upload CI results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: ./.github/actions/ci-results
+        with:
+          job-index: ${{ strategy.job-index || 0 }}

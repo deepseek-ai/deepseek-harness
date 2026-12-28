@@ -6,7 +6,7 @@
  * @module @deepseek-ai/dsh-sdk-jsonrpc-server/process-events
  */
 
-import { FiberState, type Context, type Fiber } from '@deepseek-ai/cordis'
+import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { Readable } from 'node:stream'
 import type { RuntimeObservation, RuntimeProcessEvent } from './server.ts'
 
@@ -53,8 +53,7 @@ export function observeRuntime(
   input: Readable,
 ): RuntimeObservation {
   let last: RuntimeProcessEvent | undefined
-  const unloading = (): boolean =>
-    runtimeFiber.state === FiberState.UNLOADING || runtimeFiber.state === FiberState.DISPOSED
+  const unloading = (): boolean => !runtimeFiber.isLive
   const observe = (description: string): void => {
     if (!unloading()) last = { description, at: new Date() }
   }

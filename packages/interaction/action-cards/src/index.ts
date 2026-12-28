@@ -1,5 +1,5 @@
 /** Optional action cards below an answer: the switch, card state, user actions and status notices for registered kinds. */
-import { FiberState, Service, type Context, type Volatile } from '@deepseek-ai/cordis'
+import { Service, type Context, type Volatile } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { ZodType } from 'zod'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -40,21 +40,20 @@ const STATUS_CLOSING = 'Continue with the user’s current request.'
 
 /** The fiber fields the stopping check reads. */
 export interface PluginFiber {
-  readonly uid: number | null
-  readonly state: FiberState
+  readonly isLive: boolean
   readonly parent: { readonly fiber: PluginFiber }
 }
 
 /**
- * Whether a plugin must refuse new work: its fiber or an ancestor is disposed or unloading, since a parent's disposal
- * begins before the plugin's own effects run, or the plugin's own drain has begun.
+ * Whether a plugin must refuse new work: its fiber or an ancestor is no longer live, since a parent's unload begins
+ * before the plugin's own effects run, or the plugin's own drain has begun.
  * @param owner - the plugin's fiber.
  * @param draining - whether the plugin's drain effect has started.
  * @returns whether the plugin is stopping.
  */
 export function isPluginStopping(owner: PluginFiber, draining: boolean): boolean {
   for (let fiber = owner; ; fiber = fiber.parent.fiber) {
-    if (fiber.uid === null || fiber.state === FiberState.UNLOADING) return true
+    if (!fiber.isLive) return true
     if (fiber.parent.fiber === fiber) return draining
   }
 }

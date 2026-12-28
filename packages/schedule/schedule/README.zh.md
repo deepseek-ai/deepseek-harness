@@ -180,7 +180,7 @@ v3 写入后，v1 和 v2 程序会拒绝该存储。无效或有歧义的回执�
 
 管理和投递写入共用一个宿主 FIFO。修改在持久化前重新检查取消信号和版本；启用任务时在队列内重查 Session 目标可用性。提交发出 `schedule/changed`、重算定时器，并独立排入通知。投递在创建前保存 `new` 目标预留，排入 `schedule` 消息，等待 Session flush，然后保存回执、已存指令快照及下一个发生时点或结束状态。独立提交可能在崩溃后重复投递。复用目标持有执行槽直到 Agent 空闲；每次新建的目标可以并发运行。立即执行使用同一准入，不移动下一个发生时点。
 
-仅卸载 Session-controller provider 时，不再允许新的操作使用该 provider。首次使用先等待 Schedule 当前 controller 注入的生命周期完成，再读取其绑定；若 provider 缺席，仍然失败，不等待未来安装。已借用它的操作保留该引用，Schedule 的依赖清理等待该操作成功或失败，包括操作实际执行到的 Session flush 和任务写入。此等待不会使 provider context 保持 active，也不保证创建成功。若独立卸载 provider 中断创建，该失败会传回调用方，且不会为这次创建写入投递回执；任务及其预留目标身份仍保留，供后续显式尝试使用。不相关的管理写入及仍在 FIFO 中等待的投递不会延迟该卸载。卸载 Schedule 本身时，先停止接受新工作，排空已进入 FIFO 的工作及已排队通知，尝试关闭存储；即使关闭失败，也尝试释放它对 Session-controller 的依赖。关闭失败仍报告原始错误；若剩余清理也失败，`SOURCE_DISPOSAL_FAILED` 的聚合 cause 保留两项失败。关闭失败不能说明存储已释放。因关闭而被拒绝的时间输入不执行扫描，也不产生调度警告；其他调度失败仍会报告。
+仅卸载 Session-controller provider 时，不再允许新的操作使用该 provider。首次使用先等待 Schedule 当前 controller 注入的生命周期完成，再读取其绑定；若 provider 缺席，仍然失败，不等待未来安装。已借用它的操作保留该引用，Schedule 的依赖清理等待该操作成功或失败，包括操作实际执行到的 Session flush 和任务写入。此等待不会使 provider context 保持 active，也不保证创建成功。若独立卸载 provider 中断创建，该失败会传回调用方，且不会为这次创建写入投递回执；任务及其预留目标身份仍保留，供后续显式尝试使用。不相关的管理写入及仍在 FIFO 中等待的投递不会延迟该卸载。Schedule 在操作进入 FIFO 时将其登记为 fiber task。卸载时先停止接受新工作，等已入队的操作完成后才释放 controller 子插件或停止运行时。Schedule 在关闭存储前排空已排队的通知。Cordis 独立释放子插件，分别报告各项清理失败。关闭失败不能说明存储已释放。因关闭而被拒绝的时间输入不执行扫描，也不产生调度警告；其他调度失败仍会报告。
 
 历史与任务一同保存，只在追加时裁剪。旧历史缺失时保留最新回执，并标记更早记录不可用。历史 Session 日志中的 `schedule/change` 事件保留冻结类型，作为既有记录；Schedule 不解释这些事件、发出相关警告或将它们导入宿主存储。
 
@@ -223,7 +223,7 @@ source、手动与定时投递共用单任务准入：复用目标共用执行�
 
 任务缺失时以 `SOURCE_TASK_UNAVAILABLE` 拒绝，已暂停或结束时以 `SOURCE_TASK_INACTIVE` 拒绝；任务正在执行、处于每目标最小投递间隔内，或正在恢复上一条未完成的收件箱投递时，本次候选以 `SOURCE_TASK_BUSY` 拒绝。任务不会消费或排队该候选。错误直接传播给调用方。恢复持有的是 `lastDelivery` 中的上一条消息，而不是被拒绝的候选。
 
-调用方的 fiber 正在卸载但仍保留 uid 时可以提交。调用方 context 已销毁时，`submit` 返回以 Cordis `INACTIVE_EFFECT` 拒绝的 Promise；Schedule 尚未就绪或正在停止时，以 `SOURCE_TASK_RECEIVER_UNAVAILABLE` 拒绝。runtime 准入可能以 `SOURCE_CLOSED` 拒绝。已进入 FIFO 的工作即使在生产者 context 随后卸载时仍会排空。Schedule 在销毁 runtime 和关闭存储前排空已接受工作。从已停止服务捕获的回调不会重新绑定到替代服务；重新激活的生产者在自己的 effect 中捕获替代服务。
+调用方的 fiber 因重启而卸载期间仍可提交。调用方的 `fiber.isDisposed` 为真时，`submit` 返回以 Cordis `INACTIVE_EFFECT` 拒绝的 Promise；Schedule 尚未就绪或正在停止时，以 `SOURCE_TASK_RECEIVER_UNAVAILABLE` 拒绝。runtime 准入可能以 `SOURCE_CLOSED` 拒绝。已进入 FIFO 的工作即使在生产者 context 随后卸载时仍会排空。Schedule 在销毁 runtime 和关闭存储前排空已接受工作。从已停止服务捕获的回调不会重新绑定到替代服务；重新激活的生产者在自己的 effect 中捕获替代服务。
 
 每个候选的 `JSON.stringify(candidate.text)` 最多可占 10 MiB（10,485,760 个 UTF-8 字节），包括两端引号和 JSON 转义序列。超过此上限时，`submit` 以 `SOURCE_INPUT_TOO_LARGE` 拒绝提交，不截断文本，不向 Session 收件箱添加消息，也不写入投递回执。生产者可设置更小的上限。
 

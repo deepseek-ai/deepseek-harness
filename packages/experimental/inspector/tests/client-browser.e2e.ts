@@ -139,7 +139,7 @@ describe.skipIf(!built)('Inspector built Client in Chromium', () => {
       const model = SDK.TargetManager.TargetManager.instance().models(SDK.DOMModel.DOMModel)[0]
       const host = model.existingDocument().children()[0]
       const root = host.children()[0]
-      const outer = root.children().find(node => node.getAttribute('uid') === ${JSON.stringify(String(outer.uid))})
+      const outer = root.children().find(node => node.getAttribute('uid') === ${JSON.stringify(String(outer.id))})
       const before = outer.children()
       await host.getSubtree(100, true)
       const owned = outer.children()?.[0]
