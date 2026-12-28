@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "Cordis 将 Plugin 类型与命名空间更名为 Component，并不再导出 Plugin。"
+description: "Cordis 将 Plugin 类型与命名空间更名为 Component，IM core 重新导出 Cordis 的 Component 类型。"
 ---
 
 # Cordis Component 类型
@@ -13,8 +13,11 @@ description: "Cordis 将 Plugin 类型与命名空间更名为 Component，并�
 
 受影响的是导入 Cordis 入口类型，或用 `Plugin` / `Plugin.*` 标注插件值的 TypeScript 使用方。
 
+`@deepseek-ai/cordis-plugin-im-core` 现在重新导出 Cordis 的 `Component` 类型，不再重新导出 `@deepseek-ai/satori-element` 的 JSX `Component` 类型。原先从 IM core 包导入 JSX `Component<Props>` 的代码需改为从 `@deepseek-ai/satori-element` 导入。
+
 ## 迁移
 
 1. 将从 `@deepseek-ai/cordis` 导入的类型替换为：`import type { Plugin } from '@deepseek-ai/cordis'` 改为 `import type { Component } from '@deepseek-ai/cordis'`。
 2. 将 `Plugin.Object<Config>` 和 `Plugin.Runtime` 等限定类型改为 `Component.Object<Config>` 和 `Component.Runtime`。
-3. 运行类型检查。无需修改运行时或配置。
+3. 若从 `@deepseek-ai/cordis-plugin-im-core` 导入 JSX `Component` 类型，请改为从 `@deepseek-ai/satori-element` 导入。
+4. 运行类型检查。无需修改运行时或配置。
