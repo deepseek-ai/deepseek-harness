@@ -8,7 +8,6 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import type { BubbleLineFitter } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import type { PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -25,9 +24,6 @@ import { FileReference, FolderReference } from '../../ui-reference/src/client/Fi
 import { en as referenceEn, zh as referenceZh } from '../../ui-reference/src/client/locales.ts'
 import { skillReferenceRule } from '../../ui-skill/src/client/user-text-rules.ts'
 import { SkillReference } from '../../ui-skill/src/client/SkillReference.tsx'
-
-/** jsdom has no ResizeObserver; fitting geometry is covered by the message-actions Web e2e. */
-const inertLineFitter: BubbleLineFitter = { observe: () => () => {}, dispose: () => {} }
 
 afterEach(cleanup)
 
@@ -99,7 +95,7 @@ async function bench() {
   } })
   const mountContent = () => runtime.mount({ inject: ['slots'], apply: (ctx) => {
     ctx.slots.registerFactory({
-      name: 'conversation.chat.user.content', inject: () => ({ lineFitter: inertLineFitter }), scope: 'session', locale: NS,
+      name: 'conversation.chat.user.content', scope: 'session', locale: NS,
       children: { 'conversation.chat.user.images': { kind: 'single', scope: 'session' } },
     }, UserContent)
   } })

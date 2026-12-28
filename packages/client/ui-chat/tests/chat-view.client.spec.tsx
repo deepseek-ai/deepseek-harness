@@ -4767,7 +4767,8 @@ describe('ChatView', () => {
     Object.defineProperty(scroller, 'scrollHeight', { value: 1_400, writable: true })
     act(() => { notify?.() })
     expect(scroller.scrollTop).toBe(200)
-    expect(observe.mock.calls.map(([element]) => element)).toEqual([
+    // Fitted user bubbles observe their own line blocks; follow owns only the flow and the scroller.
+    expect(observe.mock.calls.map(([element]) => element).filter(element => element.closest('[data-message-bubble]') === null)).toEqual([
       view.container.querySelector('[data-chat-flow]'), scroller,
     ])
   })

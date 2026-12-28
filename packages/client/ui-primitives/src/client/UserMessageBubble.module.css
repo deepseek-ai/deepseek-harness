@@ -1,8 +1,7 @@
 .bubble {
-  --user-bubble-radius: calc(var(--dsw-radius-panel) - 1px * var(--dsw-corner-radius-scale, 1));
   max-width: 100%;
   background: var(--dsw-specific-bubble);
-  border-radius: var(--user-bubble-radius);
+  border-radius: calc(var(--dsw-radius-panel) - 1px * var(--dsw-corner-radius-scale, 1));
   padding: 10px 16px;
   font-size: var(--dsh-content-font-size, 14px);
   line-height: calc(22px + var(--dsh-content-font-delta, 0px));
@@ -11,14 +10,18 @@
   word-break: break-word;
 }
 
-/* The fitter clips the unused left part of the surface and moves the lines right by the same amount.
- * Both are paint-only, so the layout box and the wrapping width never change. The base values keep
- * the stacking context and containing block constant when the fitter writes or clears its own. */
+/* A fitted bubble moves its surface into the line block and translates that block right; the outer
+ * rounded clip hides the overflow. A translation is paint-only, so a fit changes neither layout nor the
+ * wrapping width, and restyles only the line block. */
 .fitted {
+  padding: 0;
+  background: none;
   overflow: clip;
-  clip-path: inset(0 round var(--user-bubble-radius));
 }
 
 .lines {
+  padding: 10px 16px;
+  border-radius: inherit;
+  background: var(--dsw-specific-bubble);
   transform: translateX(0);
 }

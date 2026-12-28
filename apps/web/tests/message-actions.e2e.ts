@@ -256,14 +256,14 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
         const range = document.createRange()
         range.selectNodeContents(document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode()!)
         const lines = range.getClientRects()
-        const style = getComputedStyle(element)
+        // The fitted surface is the translated line block; the outer bubble clips it at its right edge.
+        const surface = element.firstElementChild!
+        const style = getComputedStyle(surface)
         const bounds = element.getBoundingClientRect()
         const text = range.getBoundingClientRect()
-        // The fit clips the surface from the left; the inset's fourth length is the clipped width.
-        const clipped = parseFloat(/inset\((?:\S+ ){3}(\S+)/.exec(style.clipPath)?.[1] ?? '0')
         return {
           wrapped: lines[0]!.top !== lines[lines.length - 1]!.top,
-          fitted: Math.abs(bounds.left + clipped + parseFloat(style.paddingLeft) - text.left) < 1
+          fitted: Math.abs(surface.getBoundingClientRect().left + parseFloat(style.paddingLeft) - text.left) < 1
             && Math.abs(bounds.right - parseFloat(style.paddingRight) - text.right) < 1,
           aligned: Math.abs(bounds.right - element.parentElement!.getBoundingClientRect().right) < 1,
         }

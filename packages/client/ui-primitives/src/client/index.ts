@@ -3,8 +3,8 @@
  */
 
 export type { CodeToolbarLabels } from './CodeToolbar.tsx'
-export { createBubbleLineFitter, UserMessageBubble } from './UserMessageBubble.tsx'
-export type { BubbleLineFitter, UserMessageBubbleProps } from './UserMessageBubble.tsx'
+export { UserMessageBubble } from './UserMessageBubble.tsx'
+export type { UserMessageBubbleProps } from './UserMessageBubble.tsx'
 export { StateDot } from './StateDot.tsx'
 export type { StateDotState } from './StateDot.tsx'
 export { DisclosureRow } from './DisclosureRow.tsx'

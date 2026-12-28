@@ -571,7 +571,7 @@ describe('web e2e: resident question composer round trip', () => {
           tops.add(Math.round(rect.top))
         }
       }
-      const style = getComputedStyle(element)
+      const style = getComputedStyle(element.firstElementChild!)
       const bounds = element.getBoundingClientRect()
       return {
         wrapped: tops.size > 2,
