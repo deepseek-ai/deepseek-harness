@@ -11,7 +11,7 @@ import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { startHttpMcpFixture, type HttpMcpFixture } from '../../../packages/mcp/mcp-client/tests/http-fixture.ts'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { connectFreshWorkspaceZh, ZH_BROWSER_LOCALE } from './support.ts'
+import { connectFreshWorkspaceZh, settleResponsiveLayout, ZH_BROWSER_LOCALE } from './support.ts'
 
 const BUNDLE = '@deepseek-ai/dsh-client-ui-connectors'
 const ROW = 'mcp-server-fixture'
@@ -73,6 +73,7 @@ it('opens the new server form from the Connectors section `+` button, adds a rem
   await urlInput.fill(fixture.url)
   for (const width of [1920, 1440, 390]) {
     await page.setViewportSize({ width, height: 900 })
+    await settleResponsiveLayout(page)
     if (!await serverPage.isVisible()) await connectorsSection.getByRole('button', { name: 'fixture', exact: true }).click()
     const geometry = await serverPage.evaluate((element) => {
       const form = element.getBoundingClientRect()
@@ -93,6 +94,7 @@ it('opens the new server form from the Connectors section `+` button, adds a rem
     expect(await editor!.evaluate(element => element.isConnected)).toBe(true)
   }
   await page.setViewportSize({ width: 1440, height: 900 })
+  await settleResponsiveLayout(page)
   const rowButton = connectorsSection.getByRole('button', { name: 'fixture', exact: true })
   await rowButton.waitFor()
   expect(await connectorsSection.locator('[data-enabled] > button').first().textContent()).toBe('fixture')

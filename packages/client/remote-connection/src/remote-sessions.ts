@@ -2,7 +2,7 @@
 import { Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { isDeepStrictEqual } from 'node:util'
-import { FiberState, type Context } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionTrustRequest, PeerScope } from '@deepseek-ai/dsh-client-connection'
 import type { DeviceLogin, LogoutMode } from '@deepseek-ai/dsh-device-hub/types'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -55,14 +55,14 @@ function mergeDevice(previous: DeviceLogin, current: DeviceLogin): DeviceLogin {
  * @param ctx - Remote plugin activation that owns the session Peers.
  * @param auth - signer for this listener's QR and pairing Cookies.
  * @param config - device logout policy and maximum wait for a revoked login to close.
- * @returns the Cookie issuer, or undefined when the activation has stopped.
+ * @returns the Cookie issuer.
  */
 export async function registerRemoteSessions(
   ctx: Context, auth: RemoteBrowserAuth, config: LogoutConfig,
-): Promise<IssueRemoteCookie | undefined> {
+): Promise<IssueRemoteCookie> {
   const active = new Map<string, Login>()
   const owners = new WeakMap<PeerScope, Login>()
-  const stopped = () => ctx.fiber.uid === null || ctx.fiber.state === FiberState.UNLOADING
+  const stopped = () => !ctx.fiber.isLive
   const credentials = await openRemoteCredentials(ctx, auth.realm,
     () => config.logoutRealm ?? ctx.webServer.protocol + String(ctx.webServer.port),
     async (id) => {
@@ -70,7 +70,6 @@ export async function registerRemoteSessions(
       if (login) await close(login)
     },
     id => active.has(id))
-  if (stopped()) { await credentials.close(); return }
   ctx.effect(() => async () => {
     try { await credentials.close() } finally { await Promise.all(Array.from(active.values(), close)) }
   }, 'remote-connection: signed sessions')

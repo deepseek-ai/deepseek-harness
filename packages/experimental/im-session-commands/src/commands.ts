@@ -104,7 +104,7 @@ export class SessionCommands {
     try {
       const domain = await this.ctx.storageDomain.open(imSessionCommandsDomain)
       this.domain = domain
-      if (this.shutdown.signal.aborted || this.ctx.fiber.uid === null) {
+      if (this.shutdown.signal.aborted || this.ctx.fiber.isDisposed) {
         throw new Error('The IM session-commands plugin was disposed before startup finished.')
       }
       await this.prune(domain, Date.now())

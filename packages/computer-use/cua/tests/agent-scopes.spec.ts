@@ -741,7 +741,7 @@ it('keeps a failed initializer removal visible across sandbox reload and replace
   try {
     await ctx.cuaPrograms.release(agent)
     expect(dispose).toHaveBeenCalledTimes(2)
-    expect(ctx.registry.get(NodeRuntime)?.fibers.length).toBe(1)
+    expect(ctx.registry.get(NodeRuntime)?.fibers.size).toBe(1)
     const fresh = await create('cua-restored-sandbox', 'standard')
     expect(ctx.tools.get('cua_run_code', fresh.agent)).toBeDefined()
   } finally { unregister() }

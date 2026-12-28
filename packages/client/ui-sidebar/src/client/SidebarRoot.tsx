@@ -275,7 +275,7 @@ export function SidebarRoot({
       aria-label={drawer ? t('navigation.label') : undefined}
       tabIndex={drawer ? -1 : undefined}
       className={clsx(
-        css.root, !wide && css.collapsed, !wide && animateRail.current && css.railIn,
+        css.root, windowsTitlebar && css.windowsTitlebar, !wide && css.collapsed, !wide && animateRail.current && css.railIn,
         !drawer && collapsed && wide && css.fading,
       )}
       style={wide ? { width: !drawer && collapsed ? lastWideWidth.current : width } : undefined}

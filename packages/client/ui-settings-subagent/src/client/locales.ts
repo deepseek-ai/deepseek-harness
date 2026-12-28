@@ -17,6 +17,7 @@ export type SubagentSettingsLocaleKey =
   | 'subagentModelSelectionTitle'
   | 'subagentDefaultModel' | 'subagentDefaultModelInherit' | 'subagentDefaultModelHint'
   | 'subagentModelSelectionToggle' | 'subagentModelSelectionChoose' | 'subagentModelSelectionAllowed'
+  | 'subagentModelSelectionSelectAll' | 'subagentModelSelectionDeselectAll'
   | 'subagentModelSelectionLoading' | 'subagentModelSelectionLoadFailed' | 'subagentModelSelectionRetry'
   | 'subagentModelSelectionPartial' | 'subagentModelSelectionUnavailable'
   | 'subagentModelSelectionUnavailableGroup' | 'subagentModelSelectionEmpty'
@@ -52,6 +53,8 @@ export const en: Record<SubagentSettingsLocaleKey, string> = {
   subagentModelSelectionToggle: 'Allow agents to choose models for Subagents',
   subagentModelSelectionChoose: 'When enabled, agents can choose a provider, model, and reasoning effort for each Subagent from the authorized models below. Changes apply immediately to every session.',
   subagentModelSelectionAllowed: 'Models agents may choose',
+  subagentModelSelectionSelectAll: 'Select all',
+  subagentModelSelectionDeselectAll: 'Deselect all',
   subagentModelSelectionLoading: 'Loading models…',
   subagentModelSelectionLoadFailed: 'Models could not be loaded',
   subagentModelSelectionRetry: 'Retry',
@@ -59,7 +62,7 @@ export const en: Record<SubagentSettingsLocaleKey, string> = {
   subagentModelSelectionUnavailable: 'Currently unavailable',
   subagentModelSelectionUnavailableGroup: 'Saved but currently unavailable',
   subagentModelSelectionEmpty: 'No model provider currently advertises a model.',
-  subagentModelSelectionRequired: 'Select at least one model before saving.',
+  subagentModelSelectionRequired: 'Default',
   subagentModelSelectionConflict: 'Settings changed elsewhere. Discard your draft and try again.',
   subagentModelSelectionOff: 'Subagents use configured defaults or inherit the parent agent\'s model. Saved model choices are retained.',
 }
@@ -94,6 +97,8 @@ export const zh: Record<SubagentSettingsLocaleKey, string> = {
   subagentModelSelectionToggle: '允许 Agent 为子智能体选择模型',
   subagentModelSelectionChoose: '开启后，Agent 可以从下方授权模型中，为每个子智能体选择提供方、模型和推理强度。修改会立即对所有会话生效。',
   subagentModelSelectionAllowed: 'Agent 可选择的模型',
+  subagentModelSelectionSelectAll: '全选',
+  subagentModelSelectionDeselectAll: '全不选',
   subagentModelSelectionLoading: '正在加载模型…',
   subagentModelSelectionLoadFailed: '无法加载模型',
   subagentModelSelectionRetry: '重试',
@@ -101,7 +106,7 @@ export const zh: Record<SubagentSettingsLocaleKey, string> = {
   subagentModelSelectionUnavailable: '当前不可用',
   subagentModelSelectionUnavailableGroup: '已保存但当前不可用',
   subagentModelSelectionEmpty: '当前没有模型提供方公布模型。',
-  subagentModelSelectionRequired: '保存前请至少选择一个模型。',
+  subagentModelSelectionRequired: '默认',
   subagentModelSelectionConflict: '设置已在其他位置更新。请放弃修改后重试。',
   subagentModelSelectionOff: '关闭后，子智能体使用配置的默认模型或继承父 Agent 的模型。',
 }
@@ -145,6 +150,8 @@ export const ja = {
   'subagentModelSelectionToggle': 'エージェントによるサブエージェントのモデル選択を許可',
   'subagentModelSelectionChoose': '有効にすると、エージェントは以下の許可されたモデルからサブエージェントごとにプロバイダー、モデル、推論強度を選択できます。変更はすべてのセッションに直ちに適用されます。',
   'subagentModelSelectionAllowed': 'エージェントが選択可能なモデル',
+  'subagentModelSelectionSelectAll': 'すべて選択',
+  'subagentModelSelectionDeselectAll': 'すべて解除',
   'subagentModelSelectionLoading': 'モデルを読み込み中…',
   'subagentModelSelectionLoadFailed': 'モデルを読み込めませんでした',
   'subagentModelSelectionRetry': '再試行',
@@ -152,7 +159,7 @@ export const ja = {
   'subagentModelSelectionUnavailable': '現在利用不可',
   'subagentModelSelectionUnavailableGroup': '保存済みだが現在利用不可',
   'subagentModelSelectionEmpty': '現在、モデルを公開しているモデルプロバイダーはありません。',
-  'subagentModelSelectionRequired': '保存する前に少なくとも1つのモデルを選択してください。',
+  'subagentModelSelectionRequired': 'デフォルト',
   'subagentModelSelectionConflict': '設定が別の場所で変更されました。下書きを破棄して再試行してください。',
   'subagentModelSelectionOff': 'サブエージェントは設定済みのデフォルトを使用するか、親エージェントのモデルを継承します。保存済みのモデル選択は保持されます。',
 } satisfies Record<keyof typeof en, string>
@@ -187,6 +194,8 @@ export const es = {
   subagentModelSelectionToggle: 'Permitir a los agentes elegir modelos para Subagentes',
   subagentModelSelectionChoose: 'Cuando está habilitado, los agentes pueden elegir un proveedor, modelo y esfuerzo de razonamiento para cada subagente entre los modelos autorizados a continuación. Los cambios se aplican de inmediato a todas las sesiones.',
   subagentModelSelectionAllowed: 'Los agentes modelos pueden elegir',
+  subagentModelSelectionSelectAll: 'Seleccionar todo',
+  subagentModelSelectionDeselectAll: 'Deseleccionar todo',
   subagentModelSelectionLoading: 'Cargando modelos…',
   subagentModelSelectionLoadFailed: 'No se pudieron cargar los modelos',
   subagentModelSelectionRetry: 'Reintentar',
@@ -194,7 +203,7 @@ export const es = {
   subagentModelSelectionUnavailable: 'Actualmente no disponible',
   subagentModelSelectionUnavailableGroup: 'Guardado pero actualmente no disponible',
   subagentModelSelectionEmpty: 'Ningún proveedor de modelos anuncia actualmente un modelo.',
-  subagentModelSelectionRequired: 'Seleccione al menos un modelo antes de guardar.',
+  subagentModelSelectionRequired: 'Predeterminado',
   subagentModelSelectionConflict: 'La configuración cambió en otros lugares. Descarta tu borrador y vuelve a intentarlo.',
   subagentModelSelectionOff: 'Los subagentes utilizan valores predeterminados configurados o heredan el modelo del agente principal. Las opciones de modelo guardadas se conservan.',
 } satisfies Record<keyof typeof en, string>
@@ -229,6 +238,8 @@ export const fr = {
   subagentModelSelectionToggle: 'Autoriser les agents à choisir des modèles pour les sous-agents',
   subagentModelSelectionChoose: "Lorsque cette option est activée, les agents peuvent choisir un fournisseur, un modèle et un effort de raisonnement pour chaque sous-agent parmi les modèles autorisés ci-dessous. Les modifications s'appliquent immédiatement à toutes les sessions.",
   subagentModelSelectionAllowed: 'Les agents modèles peuvent choisir',
+  subagentModelSelectionSelectAll: 'Tout sélectionner',
+  subagentModelSelectionDeselectAll: 'Tout désélectionner',
   subagentModelSelectionLoading: 'Chargement des modèles…',
   subagentModelSelectionLoadFailed: "Les modèles n'ont pas pu être chargés",
   subagentModelSelectionRetry: 'Réessayer',
@@ -236,7 +247,7 @@ export const fr = {
   subagentModelSelectionUnavailable: 'Actuellement indisponible',
   subagentModelSelectionUnavailableGroup: 'Enregistré mais actuellement indisponible',
   subagentModelSelectionEmpty: "Aucun fournisseur de modèles n'annonce actuellement un modèle.",
-  subagentModelSelectionRequired: 'Sélectionnez au moins un modèle avant de sauvegarder.',
+  subagentModelSelectionRequired: 'Par défaut',
   subagentModelSelectionConflict: 'Paramètres modifiés ailleurs. Supprimez votre brouillon et réessayez.',
   subagentModelSelectionOff: "Les sous-agents utilisent les valeurs par défaut configurées ou héritent du modèle de l'agent parent. Les choix de modèles enregistrés sont conservés.",
 } satisfies Record<keyof typeof en, string>
@@ -271,6 +282,8 @@ export const de = {
   subagentModelSelectionToggle: 'Erlauben Sie Agenten, Modelle für Subagenten auszuwählen',
   subagentModelSelectionChoose: 'Wenn diese Option aktiviert ist, können Agenten aus den unten aufgeführten autorisierten Modellen einen Anbieter, ein Modell und einen Argumentationsaufwand für jeden Subagenten auswählen. Änderungen gelten sofort für alle Sitzungen.',
   subagentModelSelectionAllowed: 'Modelagenten können wählen',
+  subagentModelSelectionSelectAll: 'Alle auswählen',
+  subagentModelSelectionDeselectAll: 'Alle abwählen',
   subagentModelSelectionLoading: 'Modelle werden geladen…',
   subagentModelSelectionLoadFailed: 'Modelle konnten nicht geladen werden',
   subagentModelSelectionRetry: 'Erneut versuchen',
@@ -278,7 +291,7 @@ export const de = {
   subagentModelSelectionUnavailable: 'Derzeit nicht verfügbar',
   subagentModelSelectionUnavailableGroup: 'Gespeichert, aber derzeit nicht verfügbar',
   subagentModelSelectionEmpty: 'Derzeit bewirbt kein Modelanbieter ein Model.',
-  subagentModelSelectionRequired: 'Wählen Sie vor dem Speichern mindestens ein Modell aus.',
+  subagentModelSelectionRequired: 'Standard',
   subagentModelSelectionConflict: 'Einstellungen wurden an anderer Stelle geändert. Verwerfen Sie Ihren Entwurf und versuchen Sie es erneut.',
   subagentModelSelectionOff: 'Subagenten verwenden konfigurierte Standardwerte oder erben das Modell des übergeordneten Agenten. Gespeicherte Modellauswahlen bleiben erhalten.',
 } satisfies Record<keyof typeof en, string>
@@ -313,6 +326,8 @@ export const ru = {
   subagentModelSelectionToggle: 'Разрешить агентам выбирать модели для субагентов',
   subagentModelSelectionChoose: 'Если этот параметр включен, агенты могут выбирать провайдера, модель и уровень рассуждений для каждого субагента из разрешенных моделей, указанных ниже. Изменения сразу применяются ко всем сессиям.',
   subagentModelSelectionAllowed: 'Модели, которые агенты могут выбирать',
+  subagentModelSelectionSelectAll: 'Выбрать все',
+  subagentModelSelectionDeselectAll: 'Отменить выбор всех',
   subagentModelSelectionLoading: 'Загрузка моделей…',
   subagentModelSelectionLoadFailed: 'Не удалось загрузить модели',
   subagentModelSelectionRetry: 'Повторить',
@@ -320,7 +335,7 @@ export const ru = {
   subagentModelSelectionUnavailable: 'Сейчас недоступна',
   subagentModelSelectionUnavailableGroup: 'Сохранены, но сейчас недоступны',
   subagentModelSelectionEmpty: 'Сейчас ни один провайдер не предлагает ни одной модели.',
-  subagentModelSelectionRequired: 'Прежде чем сохранить, выберите хотя бы одну модель.',
+  subagentModelSelectionRequired: 'По умолчанию',
   subagentModelSelectionConflict: 'Настройки изменены в другом месте. Отмените свои изменения и повторите попытку.',
   subagentModelSelectionOff: 'Субагенты используют настроенные значения по умолчанию или наследуют модель родительского агента. Сохраненный выбор моделей не сбрасывается.',
 } satisfies Record<keyof typeof en, string>
@@ -355,6 +370,8 @@ export const pt = {
   subagentModelSelectionToggle: 'Permitir que os agentes escolham modelos para subagentes',
   subagentModelSelectionChoose: 'Quando ativado, os agentes podem escolher um provedor, um modelo e um esforço de raciocínio para cada subagente dentre os modelos autorizados abaixo. As alterações se aplicam imediatamente a todas as sessões.',
   subagentModelSelectionAllowed: 'Os agentes de modelos podem escolher',
+  subagentModelSelectionSelectAll: 'Selecionar tudo',
+  subagentModelSelectionDeselectAll: 'Desmarcar tudo',
   subagentModelSelectionLoading: 'Carregando modelos…',
   subagentModelSelectionLoadFailed: 'Não foi possível carregar os modelos',
   subagentModelSelectionRetry: 'Tentar novamente',
@@ -362,7 +379,7 @@ export const pt = {
   subagentModelSelectionUnavailable: 'Atualmente indisponível',
   subagentModelSelectionUnavailableGroup: 'Salvo, mas atualmente indisponível',
   subagentModelSelectionEmpty: 'Atualmente, nenhum fornecedor de modelos anuncia um modelo.',
-  subagentModelSelectionRequired: 'Selecione pelo menos um modelo antes de salvar.',
+  subagentModelSelectionRequired: 'Padrão',
   subagentModelSelectionConflict: 'Configurações alteradas em outro lugar. Descarte seu rascunho e tente novamente.',
   subagentModelSelectionOff: 'Os subagentes usam padrões configurados ou herdam o modelo do agente pai. As opções de modelo salvas são mantidas.',
 } satisfies Record<keyof typeof en, string>

@@ -17,6 +17,8 @@ permissions:
   contents: read
 
 env:
+  # Resolved against RUNNER_TEMP by scripts/ci-results/results.mjs.
+  DSH_CI_RESULTS_DIR: ci-results
   PRIMARY_NODE_VERSION: '^24.22.3'
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
@@ -51,10 +53,17 @@ jobs:
           node-version: '^24.22.3'
 
       - name: Test production blame scoring
-        run: uv run --python 3.10 --with-requirements .github/review-ownership/requirements.txt python -m unittest discover -s .github/review-ownership -p 'test_*.py'
+        run: uv run --python 3.10 --group test --project python/sdk --with-requirements .github/review-ownership/requirements.txt python scripts/ci-results/run-pytest.py .github/review-ownership
 
       - name: Run complete keyless Python suite
-        run: uv run --python 3.10 --group test --project python/sdk pytest
+        run: uv run --python 3.10 --group test --project python/sdk python scripts/ci-results/run-pytest.py
+
+      - name: Upload CI results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: ./.github/actions/ci-results
+        with:
+          job-index: ${{ strategy.job-index || 0 }}
 
   # The reusable builder owns each published executable, wheel, clean-install,
   # keyless black-box, and trusted real-API path. Pull requests validate the

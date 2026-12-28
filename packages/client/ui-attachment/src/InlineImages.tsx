@@ -1,5 +1,5 @@
 /** Text-height image thumbnails for the end of a one-line row, magnified on hover. @module */
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { ContextMenuBindings } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import {
   DraggableImage, HoverCard, IconRefreshOutlineRegular, ImageLightbox, type FileDragActions,
@@ -13,6 +13,8 @@ import css from './InlineImages.module.css'
 const VISIBLE_IMAGES = 3
 /** Hover dwell before the magnified image opens: long enough to cross a thumbnail without one. */
 const MAGNIFY_DELAY_MS = 200
+/** Height limit of a magnified image, equal to the stylesheet's limit for images of unknown size. */
+const MAGNIFIED_MAX_HEIGHT = 240
 
 /**
  * Name one gallery entry among its siblings.
@@ -51,33 +53,34 @@ function useSeen(target: RefObject<Element | null>): boolean {
   return seen
 }
 
-/** One image's place among the images of its group. */
-interface Place {
-  readonly position: number
-  readonly total: number
+/**
+ * Size a magnified image from its recorded dimensions, so the hover card is placed at its final height
+ * before the image decodes. An image without them sizes itself once it loads.
+ */
+function magnifiedSize(image: StoredImageSpec): CSSProperties | undefined {
+  const { width, height } = 'attachment' in image ? image.attachment : image.preview
+  if (width === undefined || height === undefined) return undefined
+  return { width: width * Math.min(1, MAGNIFIED_MAX_HEIGHT / height), aspectRatio: `${width} / ${height}` }
 }
 
 /**
- * The hover card of one thumbnail: the image, its name, and its place in a group of several.
+ * The hover card of one thumbnail: the image over its name.
  * @param src - the address the thumbnail displays.
  * @param name - the image's display name.
- * @param place - the image's place in its group.
+ * @param size - the image's box when its dimensions are recorded.
  * @param remote - whether the address is on the web, which then loads without a Referer.
  * @returns the card content.
  */
-function magnified(src: string, name: string, { position, total }: Place, remote: boolean): ReactNode {
+function magnified(src: string, name: string, size: CSSProperties | undefined, remote: boolean): ReactNode {
   return (
     <span className={css.magnified}>
-      <img src={src} alt="" referrerPolicy={remote ? 'no-referrer' : undefined} />
-      <span className={css.caption}>
-        <span className={css.name}>{name}</span>
-        {total > 1 && <span className={css.position}>{`${position} / ${total}`}</span>}
-      </span>
+      <img src={src} alt="" style={size} referrerPolicy={remote ? 'no-referrer' : undefined} />
+      <span className={css.caption}>{name}</span>
     </span>
   )
 }
 
-function InlineImage({ image, position, total, load, labels, fileDrag, getTriggerProps }: Omit<InlineImagesProps, 'images'> & Place & {
+function InlineImage({ image, load, labels, fileDrag, getTriggerProps }: Omit<InlineImagesProps, 'images'> & {
   readonly image: StoredImageSpec
 }) {
   const ref = useRef<HTMLSpanElement>(null)
@@ -111,14 +114,14 @@ function InlineImage({ image, position, total, load, labels, fileDrag, getTrigge
             <DraggableImage fileDrag={fileDrag} src={src} alt={name} name={preview?.name ?? attachment?.name ?? 'image'} />
           </button>
         )}
-        content={magnified(src, name, { position, total }, false)} />
+        content={magnified(src, name, magnifiedSize(image), false)} />
       {open && <ImageLightbox src={src} alt={name} labels={labels.lightbox} onClose={close} contextMenuProps={contextMenuProps} />}
     </>
   )
 }
 
 /** A web image's thumbnail, which opens the page the image was found on. */
-function InlineRemoteImage({ remote, position, total, labels, onError }: Place & {
+function InlineRemoteImage({ remote, labels, onError }: {
   readonly remote: RemoteImageSpec
   readonly labels: MessageImageLabels
   readonly onError: (url: string) => void
@@ -127,7 +130,7 @@ function InlineRemoteImage({ remote, position, total, labels, onError }: Place &
   return (
     <HoverCard inline above openDelayMs={MAGNIFY_DELAY_MS}
       anchor={<RemoteImage remote={remote} name={name} className={css.thumbnail} onError={onError} />}
-      content={magnified(remote.url, name, { position, total }, true)} />
+      content={magnified(remote.url, name, undefined, true)} />
   )
 }
 
@@ -135,7 +138,7 @@ function InlineRemoteImage({ remote, position, total, labels, onError }: Place &
 const NONE_FAILED: ReadonlySet<string> = new Set()
 
 /**
- * Render inline thumbnails. Pointing at one shows it magnified with its name and place in the group;
+ * Render inline thumbnails. Pointing at one shows it magnified with its name;
  * activating it opens the original, or for a web image the page it was found on. A web image that fails to load
  * leaves the group, which draws nothing once none of its thumbnails remain. A container of at most 460px
  * keeps the first thumbnail only.
@@ -153,8 +156,8 @@ export function InlineImages({ images, ...services }: InlineImagesProps) {
       {drawn.map(({ image, index }) => (
         <span key={`${imageKey(image)}:${index}`} className={css.item} data-rest={index === 0 ? undefined : ''}>
           {'remote' in image
-            ? <InlineRemoteImage remote={image.remote} position={index + 1} total={images.length} labels={services.labels} onError={fail} />
-            : <InlineImage image={image} position={index + 1} total={images.length} {...services} />}
+            ? <InlineRemoteImage remote={image.remote} labels={services.labels} onError={fail} />
+            : <InlineImage image={image} {...services} />}
         </span>
       ))}
       {images.length > VISIBLE_IMAGES && <span className={css.more} data-layout="wide">{`+${images.length - VISIBLE_IMAGES}`}</span>}

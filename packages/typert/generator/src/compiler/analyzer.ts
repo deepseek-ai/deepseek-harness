@@ -48,6 +48,13 @@ import type {
   WorkspaceModel,
 } from '../model/model.ts'
 
+/**
+ * Module names that `declare module` augments Cordis under: the upstream name and the published name of one package.
+ * The generator runs inside the Host bundle step, before `dsh-official-bundles` is bundled, so it does not import that
+ * package's alias table and lists the `cordis` pair of its `CORDIS_PACKAGE_ALIASES` itself.
+ */
+const CORDIS_MODULE_NAMES: ReadonlySet<string> = new Set(['cordis', '@deepseek-ai/cordis'])
+
 type WithoutId<T> = T extends { readonly id: TypeNodeId } ? Omit<T, 'id'> : never
 
 type TypeNodeInput = WithoutId<TypeNodeModel>
@@ -916,7 +923,7 @@ class FaceAnalyzer {
       for (const statement of sourceFile.statements) {
         if (!ts.isModuleDeclaration(statement)
           || !ts.isStringLiteral(statement.name)
-          || statement.name.text !== '@deepseek-ai/cordis'
+          || !CORDIS_MODULE_NAMES.has(statement.name.text)
           || statement.body === undefined
           || !ts.isModuleBlock(statement.body)) continue
         for (const member of statement.body.statements) {
@@ -3102,7 +3109,7 @@ function sourceFileHasSurface(sourceFile: ts.SourceFile): boolean {
     }
     if (!ts.isModuleDeclaration(statement)
       || !ts.isStringLiteral(statement.name)
-      || statement.name.text !== '@deepseek-ai/cordis'
+      || !CORDIS_MODULE_NAMES.has(statement.name.text)
       || statement.body === undefined
       || !ts.isModuleBlock(statement.body)) continue
     if (statement.body.statements.some(member => ts.isInterfaceDeclaration(member)

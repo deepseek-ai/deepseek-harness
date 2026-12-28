@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/workspace-installation-directory/guide.md
+/:
+  en: 8fdbba5dc3c742b7
+  zh: f8a1a19d17db6c4b
+/iworkspaces-answers-whether-a-folder-is-inside-the-installation-directory:
+  en: 9f07eff4ff426335
+  zh: 49e029167cb0cbbe
+/iworkspaces-answers-whether-a-folder-is-inside-the-installation-directory/change:
+  en: bc7f3c5976d46acd
+  zh: 34e5e35a5482aa27
+/iworkspaces-answers-whether-a-folder-is-inside-the-installation-directory/migration:
+  en: a89d71c0af719d9e
+  zh: ee1a8cc7544270e9

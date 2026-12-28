@@ -261,7 +261,7 @@ interface Workspace {
 
 `follow` 的调用方收到下发给它的那些工作区的默认环境：它的 baseline 和 `replace` 值只保留这些环境，`environment` 帧只在属于其中之一时放行。owner 收到每个工作区，因此收到每个环境。流的某一代第一次下发某个工作区时，该工作区的环境先于它的 `upsert` 到达。`environmentRemoved` 帧只携带 id，发给所有调用方。
 
-`updateEnvironment` 是环境唯一的 Remote 写入。`EnvironmentUpdateRequest`（`environmentId`、`resources`）经 `environments.setResources` 替换资源，返回 `EnvironmentValue`；写入携带的也是 `EnvironmentResource`，所以每项资源都写明 `kind`。控制器把 `EnvironmentUnknownError` 映射为 `workspace/environment-not-found`，把 `EnvironmentResourcesInvalidError` 映射为 `workspace/environment-resources-invalid`，后者的 details 原样带回请求的 `resources`。请求不指明工作区，所以 Host 在 `global` 资源上判定访问权限。在 Client 一侧，`ctx.workspaces.environments` 是已下发环境的可观察源，独立于 `WorkspaceSnapshot`，通过 `defaultEnvironmentId` 与工作区行关联；`ctx.workspaces.updateEnvironment(environmentId, resources)` 执行这次写入，失败时以携带 Host 失败信息的 `WorkspaceCommandError` 拒绝。`checkResources` 回答一份列表里哪些资源现在被 `environments.unavailable` 报告为不可用：`EnvironmentResourcesCheckRequest`（`resources`）返回 `EnvironmentResourcesCheckValue`（`unavailable`），列表是否已存储都可以，Host 同样在 `global` 资源上判定它。`ctx.workspaces.checkResources(resources)` 把每个被检查路径的答案记录到可观察源 `ctx.workspaces.unavailableDirectories`。帧的顺序和 Client 模型的合并规则见[控制器包](../../packages/api/workspace-controller/README.zh.md#environments)。
+`updateEnvironment` 是环境唯一的 Remote 写入。`EnvironmentUpdateRequest`（`environmentId`、`resources`）经 `environments.setResources` 替换资源，返回 `EnvironmentValue`；写入携带的也是 `EnvironmentResource`，所以每项资源都写明 `kind`。控制器把 `EnvironmentUnknownError` 映射为 `workspace/environment-not-found`，把 `EnvironmentResourcesInvalidError` 映射为 `workspace/environment-resources-invalid`，后者的 details 原样带回请求的 `resources`。请求不指明工作区，所以 Host 在 `global` 资源上判定访问权限。在 Client 一侧，`ctx.workspaces.environments` 是已下发环境的可观察源，独立于 `WorkspaceSnapshot`，通过 `defaultEnvironmentId` 与工作区行关联；`ctx.workspaces.updateEnvironment(environmentId, resources)` 执行这次写入，失败时以携带 Host 失败信息的 `WorkspaceCommandError` 拒绝。`checkResources` 回答一份列表里哪些资源现在被 `environments.unavailable` 报告为不可用：`EnvironmentResourcesCheckRequest`（`resources`）返回 `EnvironmentResourcesCheckValue`（`unavailable`），列表是否已存储都可以，Host 同样在 `global` 资源上判定它。配置了 `installationDirectory` 后，`updateEnvironment` 会以 `workspace/installation-directory` 拒绝新加入其内目录的列表，直到请求带上 `acceptInstallationDirectory`；`checkResources` 还会把被检查目录中位于其内的那些作为 `insideInstallationDirectory` 返回。`ctx.workspaces.checkResources(resources)` 把每个被检查路径的答案记录到可观察源 `ctx.workspaces.unavailableDirectories`。帧的顺序和 Client 模型的合并规则见[控制器包](../../packages/api/workspace-controller/README.zh.md#environments)。
 
 ## 会话置顶
 
@@ -559,8 +559,10 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 
 ```ts cordis-catalog
 /**
- * Create or idempotently resolve one Workspace over an existing directory.
- * @param request - directory path to register.
+ * Create or idempotently resolve one Workspace over an existing directory. A directory inside the configured
+ * installation directory that is not yet a Workspace is refused as `workspace/installation-directory` unless the
+ * request accepts it.
+ * @param request - directory path to register, and whether a location inside the installation directory is accepted.
  * @returns the Workspace and whether this call created it.
  */
 @Remote('create') create(request: WorkspaceCreateRequest): Promise<WorkspaceCreateValue>
@@ -588,8 +590,11 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * only kind. An unknown environment is refused as
  * `workspace/environment-not-found`, and a list that is empty, repeats a
  * directory, or names a new entry that is not an existing directory as
- * `workspace/environment-resources-invalid`.
- * @param request - environment identity and the complete new resource list.
+ * `workspace/environment-resources-invalid`. A list that adds a directory
+ * inside the configured installation directory is refused as
+ * `workspace/installation-directory` unless the request accepts it.
+ * @param request - environment identity, the complete new resource list, and whether an added directory inside
+ * the installation directory is accepted.
  * @returns the stored environment after the change.
  */
 @Remote('updateEnvironment') updateEnvironment(request: EnvironmentUpdateRequest): Promise<EnvironmentValue>
@@ -601,8 +606,11 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * caller can ask about the list a refused write named. The request names
  * no Workspace, so the Host decides access on the `global` resource. The
  * Host watches no directory: the answer describes the moment of the call.
+ * With an installation directory configured, the answer also names the
+ * checked directories inside it, so a surface can ask the person before it
+ * adds one.
  * @param request - resources to check.
- * @returns the unavailable ones, in the given order.
+ * @returns the unavailable ones and, with an installation directory, the ones inside it, each in the given order.
  */
 @Remote('checkResources') checkResources(request: EnvironmentResourcesCheckRequest): Promise<EnvironmentResourcesCheckValue>
 

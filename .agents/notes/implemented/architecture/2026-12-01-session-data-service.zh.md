@@ -26,7 +26,7 @@ Status: implemented
 
 `ReadonlySessionData` 是一个 Session 经校验、深冻结的 header、继承的分叉切点、已提交事件日志以及由日志派生的读取。`readEvents(range)` 与 `readonlyView()` 是稳定读法；`eventAt` 与 `snapshotEvents` 仍是过渡读法，只给投影注册表使用。`SessionData` 增加由 `Session` 类驱动的写侧：校验之后的 `append(events)`、把存储尚未收到的事件写出的 `flush()`，以及幂等的 `close()`——释放写句柄而视图保持可读。可写数据由取得它的一方拥有，在拆除时以 `close()` 释放；它在任何 `Session` 被构造之前就已存在，并且可以被持久地写入种子。
 
-数据层的状态计算是[Session 状态归属](2026-12-07-session-state-ownership.zh.md)的 State Map：一个 `SessionStateDefinition<K, S>`——一个 `key`、一个 `init(header, inheritedEventCount)`，以及一个纯函数 `apply(state, event)`（事件不改变状态时返回同一引用）——登记到服务上，经 `getState(key)` 按 key 读取，它对数据的已提交事件做增量折叠。`apply` 是纯转移：事件改变状态时它只分配下一个状态对象，从不冻结该对象。`getState` 返回数据内部持有的引用，不做冻结；调用方必须把返回的状态视为只读。需要不可变内核视图的代码通过 `Session.requestHeader()` 或 `Session.requestContext()` 读取。本次变更交付的是收定义的 `evaluateState(definition)`：按定义对象为键的本地折叠，不涉及登记；State Map 取代了它。
+数据层的状态计算是[Session 状态归属](2026-12-07-session-state-ownership.zh.md)的 State Map：一个 `SessionStateDefinition<K, S>`——一个 `key`、一个 `init(header, inheritedEventCount)`，以及一个纯函数 `apply(state, event)`（事件不改变状态时返回同一引用）——登记到服务上，经 `getState(key)` 按 key 读取，它对数据的已提交事件做增量折叠。`apply` 是纯转移：事件改变状态时它只分配下一个状态对象，从不冻结该对象。`getState` 返回数据内部持有的引用，不做冻结；调用方必须把返回的状态视为只读。需要不可变内核视图的代码通过 `Session.requestHeader()` 或 `Session.requestContext()` 读取。
 
 ### 持久化 provider
 
@@ -78,7 +78,7 @@ surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独�
 - Session Store 通过稳定键读取两项请求状态。
 - 四个私有折叠字段与两段手写循环由两个内核状态定义取代；类保留 `frozenHeader` 与 `frozenContext`，以便把每个新内核状态只冻结一次，随后把同一个对象交给读者。
 - 持久化格式没有任何变化：header、事件、标记与 closers 的写出方式与之前完全相同。
-- 本系列同时携带一个单独评审过的 PR 带来的空种子行为变化，记录在它自己的升级指南中。
+- 本系列同时携带空种子行为变化，记录在它自己的[升级指南](../../../../docs/upgrade-guide/v0.2.3-alpha.3/session-empty-seed/guide.zh.md)中。
 
 ## 相关
 

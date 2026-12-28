@@ -287,11 +287,11 @@ export function apply(ctx: Context, config: Config): void {
         const agentPreset = presets.resolve(args as PresetSelectionRequest)
         const modelRequest = delegationModelRequest(args as DelegationModelRequest)
         const settingsRoute = hasDelegationModelRequest(modelRequest) ? undefined : settingsDefaultRoute(subagentProvider)
+        const parentSelection = parent.model.current()
         const routes = modelSelectionEnabled && hasDelegationModelRequest(modelRequest)
-          ? ctx.get('subagentModelSelection')?.allowedRoutes()
+          ? ctx.get('subagentModelSelection')?.allowedRoutes(parentSelection)
           : undefined
         const modelSelectionPolicy = routes === undefined ? undefined : { routes }
-        const parentSelection = parent.model.current()
         const requiresRoutePreflight = hasDelegationModelRequest(modelRequest)
           || hasConfiguredLlmSelection(config.agentOptions)
           || settingsRoute !== undefined

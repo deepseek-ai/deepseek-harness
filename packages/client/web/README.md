@@ -44,7 +44,7 @@ The boot page uses plain DOM and local CSS, so bundle and plugin-activation fail
 <a id="the-shared-module-table"></a>
 ### The shared module table
 
-`PLATFORM_MODULES` (in `src/platform.ts`) lists the specifiers every dynamic bundle leaves to the module table by default — the shell-seeded Cordis, Zod (`zod`), and static Client library `client/store`; React, React DOM, and TanStack Virtual (`@tanstack/react-virtual`), which the `immediately` row `ui-react` provides; and `ui-slots`, `ui-primitives`, and `ui-dockkit`, whose `immediately` rows answer their names — and together with `PRELOADED_CLIENT_EXTERNALS` (the parser-preloaded runtime row) defines the implicit external baseline every dynamic bundle resolves against. `dsh.client.external` adds only exact non-baseline requests; see [shared modules and the module graph](../AGENTS.md#shared-modules-and-the-module-graph).
+`PLATFORM_MODULES` (in `src/platform.ts`) lists the specifiers every dynamic bundle leaves to the module table by default — the shell-seeded Cordis under both `@deepseek-ai/cordis` and its upstream name `cordis`, which answer one module instance, Zod (`zod`), and static Client library `client/store`; React, React DOM, and TanStack Virtual (`@tanstack/react-virtual`), which the `immediately` row `ui-react` provides; and `ui-slots`, `ui-primitives`, and `ui-dockkit`, whose `immediately` rows answer their names — and together with `PRELOADED_CLIENT_EXTERNALS` (the parser-preloaded runtime row) defines the implicit external baseline every dynamic bundle resolves against. `dsh.client.external` adds only exact non-baseline requests; see [shared modules and the module graph](../AGENTS.md#shared-modules-and-the-module-graph).
 
 Built-in and installed browser plugins in the same page receive the same module instances. Each supplier provides the versions its own `package.json` declares, this package for Cordis and Zod and `ui-react` for the modules it provides; the module table does not negotiate versions per plugin. External plugins that use these modules must target a host that provides the required specifiers and APIs, and keep those imports external when building their client bundle. Inlined dependencies remain private to their bundle; Host code and Workers resolve their dependencies separately.
 
@@ -92,9 +92,9 @@ The boot kernel delegates manifest entry creation to Client Modules so live grap
 | [`src/mount.ts`](src/mount.ts) | `mountClient`: renderer handoff through a `uiRenderer` dependency fiber |
 | [`src/boot-page.ts`](src/boot-page.ts) | Framework-free boot page: spinner, per-entry status, failure rendering |
 | [`src/platform.ts`](src/platform.ts) | `PLATFORM_MODULES` / `PRELOADED_CLIENT_EXTERNALS`: the implicit external baseline |
-| [`src/seed.ts`](src/seed.ts) | Static module table handed to the loader at boot: Cordis, Zod, and `client-store` |
+| [`src/seed.ts`](src/seed.ts) | Static module table handed to the loader at boot: Cordis under both of its names, Zod, and `client-store` |
 | [`src/window-drag/regions.ts`](src/window-drag/regions.ts) | The darwin app-region composition model, and the interactive selector `base.css` subtracts |
-| [`src/base.css`](src/base.css) | Page defaults and native drag regions; inert subtrees neither add nor subtract drag rectangles |
+| [`src/base.css`](src/base.css) | Page defaults and native drag regions. Scroll chaining from nested views stops at the document, so trackpad overscroll neither bounces the page nor navigates history; a zoomed-in page still pans. Inert subtrees neither add nor subtract drag rectangles. |
 | [`src/window-drag/recall.ts`](src/window-drag/recall.ts) | The shell's one window drag-rect watcher (electron/electron#32341): measure the marked rows per frame and pulse the recall mark while they move |
 
 </details>

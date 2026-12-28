@@ -93,7 +93,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       packageRoot: resolve(fileURLToPath(new URL('..', import.meta.url))),
       architecture: nativeHostArchitecture(process.platform, process.arch), logger: ctx.logger,
     })
-    ctx.fiber.assertActive()
+    ctx.fiber.assertLive()
     if (helperPath === undefined) return
   }
   const createChannel: NativeChannelFactory = (owner, native) => createSharedNativeChannel(owner, native, config)

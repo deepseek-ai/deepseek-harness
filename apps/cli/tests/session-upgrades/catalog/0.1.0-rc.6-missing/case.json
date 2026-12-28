@@ -1,0 +1,15 @@
+{
+  "writer": {
+    "version": "0.1.0-rc.6",
+    "cli": "sha512-brpZfED7ieRa2PQ5tUxMhHrM1pb2CmKFVM/f6yMULBDMicahk+Z2OsHgTwTDnoiZm23Ftu9rQz0NN4pflaoJcg==",
+    "session": "sha512-8tu8I6VWC7050GAUXWhcEWQw4pakALQc8TlhKr52m7Y4+kIKeNt3FBgP86PaGPBtpK0p5zUPRQNkFpzZbBdxyw==",
+    "jsonl": "sha512-US9Q4b5CZJPRRqa/M+WESL5VAOLjfYWjdzb3TQ/7zmpR4/+EQWCOFA9CtDSMh4t1oFOQBjz2+YJJcGu59MKHDA==",
+    "cordisVersion": "4.0.1"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/sessions/--private-tmp-dsh-upgrade-obCevu-project--/session-155667e2-7873-4f9b-9b8c-3fb6e2ba38c7/session.jsonl.zstd": "d1ed6f250787a5bc366d26c80d98162cda564283c713b109dba30b46fb8b26c2",
+    "project/note.txt": "b8345e3c6cb4796d6fce6c7948578c6557907600e95b20846b19fe18a8f7accf",
+    "project/result.txt": "dae52a06e6ed952d35b994fca3a7656709fdaa75b75cd3124682ca4661a665d9"
+  }
+}

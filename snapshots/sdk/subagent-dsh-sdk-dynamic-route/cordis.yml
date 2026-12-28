@@ -39,9 +39,10 @@
       name: '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
       config:
         enabled: true
-        allowedModels:
-          - provider: mock
-            model: mock-routed
+        allowParentModel: false
+        defaultModel:
+          provider: mock
+          model: mock-routed
 
     - id: tool-subagent-dsh-sdk
       name: '../../../packages/subagent/subagent-dsh-sdk/tests/fixtures/loader/scoped-tool-subagent.ts'

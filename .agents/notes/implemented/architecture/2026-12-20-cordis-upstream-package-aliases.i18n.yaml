@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-20-cordis-upstream-package-aliases.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-20-cordis-upstream-package-aliases.md
+/agent-note-plugins-depend-on-vendored-cordis-packages-under-their-upstream-names:
+  en: 181c14bc26d28c4d
+  zh: eb673a80d77a7cb6
+/agent-note-plugins-depend-on-vendored-cordis-packages-under-their-upstream-names/problem:
+  en: 67a6407e451af34b
+  zh: 24fce2c8bfe25139
+/agent-note-plugins-depend-on-vendored-cordis-packages-under-their-upstream-names/decision:
+  en: c0e38a63ac605b35
+  zh: b0e54ee123677a1d
+/agent-note-plugins-depend-on-vendored-cordis-packages-under-their-upstream-names/pnpm-and-aliased-peers:
+  en: 0e2c96021c47415d
+  zh: c0169461c388188a
+/agent-note-plugins-depend-on-vendored-cordis-packages-under-their-upstream-names/alternatives-considered:
+  en: 00ca1675127568e5
+  zh: 6ab2596383269279
+/agent-note-plugins-depend-on-vendored-cordis-packages-under-their-upstream-names/consequences:
+  en: 5d1c526dcbae683c
+  zh: c3adfbab07d0fbe7

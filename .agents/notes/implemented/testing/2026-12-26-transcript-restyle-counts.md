@@ -10,11 +10,11 @@ Beside a long transcript, operations that change a few controls took hundreds of
 
 ## Decision
 
-The [transcript restyle benchmark](../../../../benchmarks/transcript-restyle-browser/README.md) states which elements and component stylesheets each of twenty operations beside a synthetic 80-Turn Session needs, judged by what the reader sees change. It checks restyled elements independently of the stylesheets. For `:has()` it compares the stylesheet in Chromium's trace with the components for that operation, so editing a component's selectors does not require copying them into the test.
+The [transcript restyle benchmark](../../../../benchmarks/transcript-restyle-browser/README.md) states which elements and component stylesheets each of 22 operations beside a synthetic 80-Turn Session needs in the Web, macOS and Windows layouts in Chromium, judged by what the reader sees change. It checks restyled elements independently of the stylesheets. For `:has()` it compares the stylesheet in Chromium's trace with the components for that operation, so editing a component's selectors does not require copying them into the test.
 
 What the code still touches without need is recorded in a baseline with its cause, on the terms of the [selector gate](../../../../scripts/verify-css-selectors.ts): more than recorded fails, less passes with a note, one command shortens the record, and nothing adds to it but a reviewed edit. A count that covers a whole area follows the size of the area, because an added button would otherwise fail for a cause that others left there. The statement of what is meant lives in the benchmark's code with reasons, apart from the record, so that a known defect never reads as permission.
 
-The benchmark times nothing. It runs in the serial phase because it needs that phase's browser and opens eight pages at once.
+Collapsing the left Sidebar makes room for window controls on macOS, shifts the title bar menu on Windows and leaves a rail on the Web. Web alone exercises neither desktop invalidation path, so each mode checks the same baseline independently. The benchmark times nothing. It runs one file at a time because it needs a browser and opens eight pages at once. Each layout takes about 100 seconds, so CI checks the Web layout beside the other serial benchmarks and the two desktop layouts in a job of their own. The layouts stay in one file, selected by an environment variable, because shortening the record compares all three in one run.
 
 ## Calibration
 
@@ -42,6 +42,6 @@ A Chromium defect decides on each page load whether a reset of an inherited cust
 
 ## Consequences
 
-CI reports new violations by operation, with the affected area and invalidating selectors or the exact rule. The rule check misses unrelated rules inside a component the operation needs. The sibling-search control inserts the rule into the message actions stylesheet and checks it when the draft grows, not when a message is sent. The serial benchmark phase takes 130 to 150 seconds longer on the calibration machine.
+CI reports new violations by platform and operation, with the affected area and invalidating selectors or the exact rule. The rule check misses unrelated rules inside a component the operation needs. The sibling-search control inserts the rule into the message actions stylesheet and checks it when the draft grows, not when a message is sent.
 
 The statement of what is meant names elements by selectors, so moving a control can require an edit. The check depends on Chromium's trace events and on its invalidation; an upgrade that changes either needs a new record, and one that removes the events fails the benchmark instead of passing it.

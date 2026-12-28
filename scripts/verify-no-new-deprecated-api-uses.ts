@@ -13,6 +13,7 @@ import {
   type InventoryGate,
 } from './baseline-inventory.ts'
 import { TypeScriptProject } from './ts-project.ts'
+import { addSpecifierAliases, isDeclarationName, propertyOf, resolveSymbol } from './ts-symbols.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const GATE = 'verify-no-new-deprecated-api-uses'
@@ -54,29 +55,6 @@ export interface DeprecatedApiUse extends InventoryFinding {
   api: string
   /** SHA-256 of {@link api}; the inventory key for the API, not the syntax. */
   fingerprint: string
-}
-
-/** Read a property from a type after removing undefined and null members. */
-function propertyOf(
-  checker: ts.TypeChecker,
-  type: ts.Type,
-  name: string,
-): ts.Symbol | undefined {
-  return checker.getNonNullableType(type).getProperty(name)
-}
-
-/** Resolve an alias chain to the symbol whose declaration carries the API. */
-function resolveSymbol(symbol: ts.Symbol | undefined, checker: ts.TypeChecker): ts.Symbol | undefined {
-  let current = symbol
-  const visited = new Set<ts.Symbol>()
-  while (current !== undefined && !visited.has(current)) {
-    visited.add(current)
-    if ((current.flags & ts.SymbolFlags.Alias) === 0) return current
-    const next = checker.getAliasedSymbol(current)
-    if (next === current) return current
-    current = next
-  }
-  return undefined
 }
 
 /** Repository-relative path for a first-party source file, excluding repository-external and vendored files. */
@@ -157,45 +135,7 @@ function collectCandidateNames(project: TypeScriptProject, repoRoot: string): Se
     }
     visit(source)
   }
-  const aliases: { from: string; to: string }[] = []
-  for (const source of sources) {
-    for (const statement of source.statements) {
-      if (ts.isImportDeclaration(statement) && statement.importClause !== undefined) {
-        const bindings = statement.importClause.namedBindings
-        if (bindings !== undefined && ts.isNamedImports(bindings)) {
-          for (const element of bindings.elements) {
-            aliases.push({ from: (element.propertyName ?? element.name).text, to: element.name.text })
-          }
-        }
-      }
-      if (ts.isExportDeclaration(statement) && statement.exportClause !== undefined
-        && ts.isNamedExports(statement.exportClause)) {
-        for (const element of statement.exportClause.elements) {
-          aliases.push({ from: (element.propertyName ?? element.name).text, to: element.name.text })
-        }
-      }
-    }
-  }
-  let changed = true
-  while (changed) {
-    changed = false
-    for (const alias of aliases) {
-      if (!names.has(alias.from) || names.has(alias.to)) continue
-      names.add(alias.to)
-      changed = true
-    }
-  }
-  return names
-}
-
-/** Whether an identifier is the declared name of its surrounding declaration rather than a reference. */
-function isDeclarationName(node: ts.Identifier): boolean {
-  const parent = node.parent
-  if (ts.isImportSpecifier(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent)
-    || ts.isExportSpecifier(parent)) return true
-  if (ts.isPropertyAccessExpression(parent) || ts.isQualifiedName(parent)
-    || ts.isShorthandPropertyAssignment(parent)) return false
-  return ts.getNameOfDeclaration(parent as ts.Declaration | ts.Expression) === node
+  return addSpecifierAliases(sources, names)
 }
 
 /** Position-deduplication key for one occurrence across the two compiler faces. */

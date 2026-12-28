@@ -226,7 +226,6 @@ it('reloads real YAML and persists plain values independently of custom update h
   await ctx.loader.await()
   const include = ctx.loader.resolve(rootId).subtree as Include
   const group = include.store.group!.fiber!
-  const groupUid = group.uid
   const entry = [...ctx.loader.entries()].find(entry => entry.options.id === 'consumer')!
   expect(configs[0]!.title.get()).toBe('initial')
   await ctx.plugin(Timer)
@@ -242,7 +241,7 @@ it('reloads real YAML and persists plain values independently of custom update h
   await stopWatching()
   expect(configs).toHaveLength(1)
   expect(include.store.group!.fiber).toBe(group)
-  expect(group.uid).toBe(groupUid)
+  expect(group.isDisposed).toBe(false)
   expect(configs[0]!.title.get()).toBe('file-update')
   await entry.fiber!.update({ title: 'program-update', group: { list: ['item'] } })
   expect(entry.options.config).toEqual({ title: 'program-update', group: { list: ['item'] } })

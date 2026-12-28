@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for 2026-12-27-npm-oidc-publication.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-12-27-npm-oidc-publication.md
+/agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases:
+  en: 6cd8e48895a42826
+  zh: b97187085e765a42
+/agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases/problem:
+  en: 4b2bcda3c4e47788
+  zh: 4c2215f61c9d55ab
+/agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases/decision:
+  en: 41fb474f5d7615df
+  zh: 103a9b5093c741eb
+/agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases/decision/initialization:
+  en: c58bc603f1de4115
+  zh: 82693cac743729db
+/agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases/decision/release:
+  en: a70ab9624c575cf1
+  zh: c1812d9db47242b2
+/agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases/decision/failure-and-repetition:
+  en: 934d872a855609a5
+  zh: 6f92f7ec93b4a550
+/agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases/decision/moving-a-dist-tag:
+  en: c440b1e799d2b284
+  zh: e3350dc4dd61d46a
+/agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases/alternatives-considered:
+  en: b9f959a6caebc192
+  zh: 1d5534595dbaba66
+/agent-note-publish-dsh-and-vendor-through-npm-oidc-initialized-apart-from-releases/consequences:
+  en: 321df2466d4c9627
+  zh: fafa483eecc2c8fe

@@ -343,6 +343,21 @@ describe('plugin lifetime', () => {
     expect(extraRoots(ctx, agent)).toBeUndefined()
   })
 
+  it('returns the directory when access completes after unload', async () => {
+    const { base, repo } = await scratch()
+    const linked = await worktree(repo, base, 'linked')
+    const ctx = await compose(base)
+    const fiber = await ctx.plugin(sandboxPolicyGit)
+    const { agent } = await announced(ctx, repo, 'late-access')
+    ctx.on('working-directory/access', async (_event, next) => {
+      const directory = await next()
+      await fiber.dispose()
+      return directory
+    })
+    await expect(ctx.workingDirectory.set(agent, linked)).resolves.toBe(linked)
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+  })
+
   it.each(['read', 'fail'] as const)('waits for a %s in flight when it unloads, then registers nothing and warns of nothing', async (settle) => {
     const { base, repo } = await scratch()
     const linked = await worktree(repo, base, 'linked')

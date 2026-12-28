@@ -32,7 +32,7 @@ function liveConfig(entry: Entry): LiveConfig {
   const listed = { id: entry.id, patchId: id, name }
   if (entry.subgroup !== undefined || entry.subtree !== undefined) return { ...listed, status: 'tree' }
   const fiber = entry.fiber
-  if (fiber === undefined || fiber.uid === null || entry.disabled) return { ...listed, status: 'inactive' }
+  if (fiber === undefined || fiber.isDisposed || entry.disabled) return { ...listed, status: 'inactive' }
   const config: unknown = fiber.runtime?.Config
   if (config === undefined || config === null) return { ...listed, status: 'absent' }
   if (!isNativeConfigSchema(config)) return { ...listed, status: 'unsupported' }

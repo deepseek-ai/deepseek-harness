@@ -1,0 +1,15 @@
+{
+  "writer": {
+    "version": "0.1.0-rc.8",
+    "cli": "sha512-VQU5NlomrKLRgcXuOf+sxWFvqxPA8q9vMhrKPlPPXiOJEhGlGlAdiyxZvZxkCVI+v0zbhe21cY3/luLyxpSzzA==",
+    "session": "sha512-Qs5Mgn32WPPVB4rKHjsZBgLOkh0TQurUAcc9GaDVudK4dUkpno2HDh++qu/PrwRA3CZ/iwPAoFHCpB3AMMaoLg==",
+    "jsonl": "sha512-T/Lvh76O2tpVw04FAhgLF3Qovq3SrUnzaywIbB+Uw67a2DD63Qg+cJY9WO6Pu/UowPxbpuUOd12c6iPY5x8d7Q==",
+    "cordisVersion": "4.0.1"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/sessions/--private-tmp-dsh-upgrade-ZQvIzi-project--/c9c48dd0-9053-48a6-aaf2-6562fa299354/session.jsonl.zstd": "e2cc62e26df592cb8929aa675d8bed13b294be77b426aa4ac997c5cf5e4d5c39",
+    "home/sessions/--private-tmp-dsh-upgrade-ZQvIzi-project--/session-db57b4a9-9729-452d-a12b-3544186ae3b1/session.jsonl.zstd": "054a5e6a0e783aa5927a5dac13d411814390be1a6b354f6810c9489ae3fdf08e",
+    "project/note.txt": "b8345e3c6cb4796d6fce6c7948578c6557907600e95b20846b19fe18a8f7accf"
+  }
+}

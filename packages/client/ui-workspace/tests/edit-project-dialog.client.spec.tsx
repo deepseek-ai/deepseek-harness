@@ -103,6 +103,8 @@ async function bench(options: BenchOptions = {}) {
     saveProject: vi.fn<EditProjectDialogInjected['saveProject']>(async () => {}),
     // The Host's answer reaches the dialog through the unavailable directories feed, which a case sets.
     checkFolders: vi.fn<EditProjectDialogInjected['checkFolders']>(() => {}),
+    // No folder is inside the Host's installation directory unless a case answers so.
+    insideInstallationDirectory: vi.fn<EditProjectDialogInjected['insideInstallationDirectory']>(async () => false),
   }
   await runtime.declare({ 'shell.overlay': { kind: 'list', scope: 'root' } })
   runtime.slots.register({
@@ -140,11 +142,11 @@ async function bench(options: BenchOptions = {}) {
     runtime, probe, registerFlow, ...writes,
     /** Ask for a Workspace's dialog the way the row menu or another plugin does. */
     ask: (project: WorkspaceView): void => { act(() => { request.set(project.workspaceId) }) },
-    /** Add one folder through the directory flow. */
-    addFolder: (path: string): void => {
+    /** Pick one folder through the directory flow and wait for the Host's answer about it. */
+    addFolder: async (path: string): Promise<void> => {
       probe.path = path
       fireEvent.click(screen.getByRole('button', { name: '添加文件夹' }))
-      fireEvent.click(within(screen.getByTestId('directory-flow')).getByText('probe pick'))
+      await act(async () => { fireEvent.click(within(screen.getByTestId('directory-flow')).getByText('probe pick')) })
     },
   }
 }
@@ -367,7 +369,7 @@ describe('EditProjectDialog', () => {
       expect(folderPaths()).toEqual(['/home/u/notes', '/home/u/docs'])
       expect(within(rows()[0]!).getByText('主目录')).toBeTruthy()
 
-      b.addFolder('/srv/extra')
+      await b.addFolder('/srv/extra')
       expect(folderPaths()).toEqual(['/home/u/notes', '/home/u/docs', '/srv/extra'])
       // Removing the main folder hands its place to the next one.
       fireEvent.click(button('移除 notes'))
@@ -412,14 +414,16 @@ describe('EditProjectDialog', () => {
 
       fireEvent.click(button('添加文件夹'))
       expect(button('添加文件夹').disabled).toBe(true)
-      fireEvent.click(within(screen.getByTestId('directory-flow')).getByText('probe pick'))
+      await act(async () => { fireEvent.click(within(screen.getByTestId('directory-flow')).getByText('probe pick')) })
       expect(screen.queryByTestId('directory-flow')).toBeNull()
       expect(folderRows()).toEqual([['/projects/app', 'app', '/projects'], ['/home/u/work/site', 'site', '~/work']])
       // The added folder joins after the main one, which now carries the mark.
       expect(within(folderList().getAllByRole('listitem')[0]!).getByText('主目录')).toBeTruthy()
-      b.addFolder('/home/u/work/site')
-      b.addFolder('/projects/app')
+      await b.addFolder('/home/u/work/site')
+      await b.addFolder('/projects/app')
       expect(folderPaths()).toEqual(['/projects/app', '/home/u/work/site'])
+      // The Host is asked about a new folder alone, never about one the list already holds.
+      expect(b.insideInstallationDirectory.mock.calls).toStrictEqual([['/home/u/work/site']])
 
       fireEvent.click(button('保存'))
       expect(b.saveProject.mock.calls).toStrictEqual([[alpha, { resources: dirs('/projects/app', '/home/u/work/site') }]])
@@ -438,7 +442,7 @@ describe('EditProjectDialog', () => {
       expect(screen.getByRole('alert').textContent).toBe('no chooser installed')
       expect(folderPaths()).toEqual(['/projects/app'])
       // The next successful pick takes the reason away.
-      b.addFolder('/srv/site')
+      await b.addFolder('/srv/site')
       expect(screen.queryByRole('alert')).toBeNull()
       expect(folderPaths()).toEqual(['/projects/app', '/srv/site'])
     })
@@ -491,7 +495,7 @@ describe('EditProjectDialog', () => {
       // The returning occupant finds no pick in progress, and Add folder starts a new one.
       expect(screen.queryByTestId('directory-flow')).toBeNull()
       expect(button('添加文件夹').disabled).toBe(false)
-      b.addFolder('/srv/site')
+      await b.addFolder('/srv/site')
       expect(folderPaths()).toEqual(['/projects/app', '/srv/site'])
     })
 
@@ -564,8 +568,8 @@ describe('EditProjectDialog', () => {
       it('is marked after the Host refuses a list that adds it, and the reason points at the tag', async () => {
         const b = await bench()
         b.ask(alpha)
-        b.addFolder('/home/u/work/site')
-        // A folder this dialog added is not asked about before the save.
+        await b.addFolder('/home/u/work/site')
+        // The list is not checked again for a folder this dialog added, before the save.
         expect(b.checkFolders.mock.calls).toStrictEqual([[dirs('/projects/app')]])
         b.saveProject.mockRejectedValueOnce(refusal('workspace/environment-resources-invalid'))
         fireEvent.click(button('保存'))
@@ -588,11 +592,103 @@ describe('EditProjectDialog', () => {
         expect(b.checkFolders).not.toHaveBeenCalled()
         expect(screen.queryByText(TAG)).toBeNull()
         // A refused list shows the reason without a tag to point at, and asks nothing.
-        b.addFolder('/home/u/work/site')
+        await b.addFolder('/home/u/work/site')
+        expect(b.insideInstallationDirectory).not.toHaveBeenCalled()
         b.saveProject.mockRejectedValueOnce(refusal('workspace/environment-resources-invalid'))
         fireEvent.click(button('保存'))
         expect((await screen.findByRole('alert')).textContent).toBe('有文件夹不存在或不是文件夹，请移除后重试。')
         expect(b.checkFolders).not.toHaveBeenCalled()
+      })
+    })
+
+    describe('a folder inside the Host’s installation directory', () => {
+      const TITLE = '建议添加其他位置的文件夹'
+      const prompt = () => within(screen.getByRole('dialog', { name: TITLE }))
+      /** The Host's refusal of a list over one folder inside its installation directory. */
+      const withheld = (path: string): Error => Object.assign(new Error('withheld'), {
+        name: 'WorkspaceCommandError', rpcError: { code: 'workspace/installation-directory', message: 'withheld', details: { path } },
+      })
+
+      it('is asked about when it is picked, and joins the list once the person keeps it', async () => {
+        const b = await bench()
+        let answer!: (inside: boolean) => void
+        b.insideInstallationDirectory.mockImplementationOnce(() => new Promise<boolean>((resolve) => { answer = resolve }))
+        b.ask(alpha)
+        fireEvent.click(button('添加文件夹'))
+        fireEvent.click(within(screen.getByTestId('directory-flow')).getByText('probe pick'))
+        // Until the Host answers, the folder is not listed and no second pick starts.
+        expect(folderPaths()).toEqual(['/projects/app'])
+        expect(button('添加文件夹').disabled).toBe(true)
+        await act(async () => { answer(true) })
+        expect(prompt().getByText('所选文件夹位于 DSH 安装目录内。更新 DSH 时会替换整个安装目录，保存在其中的文件可能会丢失。')).toBeTruthy()
+        expect(folderPaths()).toEqual(['/projects/app'])
+
+        fireEvent.click(prompt().getByRole('button', { name: '仍要添加' }))
+        expect(screen.queryByRole('dialog', { name: TITLE })).toBeNull()
+        expect(folderPaths()).toEqual(['/projects/app', '/home/u/work/site'])
+        fireEvent.click(button('保存'))
+        expect(b.saveProject.mock.calls).toStrictEqual([[
+          alpha, { resources: dirs('/projects/app', '/home/u/work/site'), acceptInstallationDirectory: true },
+        ]])
+      })
+
+      it('stays out of the list when the person chooses again or closes the question', async () => {
+        const b = await bench()
+        b.insideInstallationDirectory.mockImplementation(async path => path.startsWith('/installed'))
+        b.ask(alpha)
+        await b.addFolder('/installed/data')
+        fireEvent.click(prompt().getByRole('button', { name: '重新选择' }))
+        expect(screen.queryByRole('dialog', { name: TITLE })).toBeNull()
+        // Choosing again reopens the picker; a folder elsewhere joins without a question.
+        b.probe.path = '/srv/site'
+        await act(async () => { fireEvent.click(within(screen.getByTestId('directory-flow')).getByText('probe pick')) })
+        expect(folderPaths()).toEqual(['/projects/app', '/srv/site'])
+
+        await b.addFolder('/installed/data')
+        fireEvent.click(prompt().getByRole('button', { name: '关闭' }))
+        expect(screen.queryByRole('dialog', { name: TITLE })).toBeNull()
+        expect(screen.queryByTestId('directory-flow')).toBeNull()
+        expect(folderPaths()).toEqual(['/projects/app', '/srv/site'])
+        fireEvent.click(button('保存'))
+        expect(b.saveProject.mock.calls).toStrictEqual([[alpha, { resources: dirs('/projects/app', '/srv/site') }]])
+      })
+
+      it('is accepted in a save only while the list still holds it', async () => {
+        const b = await bench()
+        b.insideInstallationDirectory.mockImplementation(async path => path.startsWith('/installed'))
+        b.ask(alpha)
+        await b.addFolder('/installed/data')
+        fireEvent.click(prompt().getByRole('button', { name: '仍要添加' }))
+        await b.addFolder('/srv/site')
+        fireEvent.click(button('移除 data'))
+        fireEvent.click(button('保存'))
+        expect(b.saveProject.mock.calls).toStrictEqual([[alpha, { resources: dirs('/projects/app', '/srv/site') }]])
+      })
+
+      it('is asked about at the save for a reader who may not ask the Host when picking', async () => {
+        const b = await bench({ refused: ['workspace/checkResources'] })
+        b.ask(alpha)
+        await b.addFolder('/installed/data')
+        expect(folderPaths()).toEqual(['/projects/app', '/installed/data'])
+        b.saveProject.mockRejectedValueOnce(withheld('/installed/data'))
+        fireEvent.click(button('保存'))
+        // No picker picked the folder just now, so Cancel takes the place of choosing again.
+        await waitFor(() => { expect(prompt().getByRole('button', { name: '取消' })).toBeTruthy() })
+        expect(prompt().queryByRole('button', { name: '重新选择' })).toBeNull()
+        expect(screen.queryByRole('alert')).toBeNull()
+        fireEvent.click(prompt().getByRole('button', { name: '取消' }))
+        expect(screen.queryByRole('dialog', { name: TITLE })).toBeNull()
+        expect(b.settleEditProject).not.toHaveBeenCalled()
+        expect(folderPaths()).toEqual(['/projects/app', '/installed/data'])
+
+        b.saveProject.mockRejectedValueOnce(withheld('/installed/data'))
+        fireEvent.click(button('保存'))
+        await waitFor(() => { expect(prompt().getByRole('button', { name: '仍要添加' })).toBeTruthy() })
+        fireEvent.click(prompt().getByRole('button', { name: '仍要添加' }))
+        await waitFor(() => { expect(b.settleEditProject).toHaveBeenCalledTimes(1) })
+        expect(b.saveProject).toHaveBeenLastCalledWith(
+          alpha, { resources: dirs('/projects/app', '/installed/data'), acceptInstallationDirectory: true },
+        )
       })
     })
 

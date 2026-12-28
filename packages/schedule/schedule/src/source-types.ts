@@ -7,10 +7,9 @@ export interface AutomationCandidate {
   readonly text: string
 }
 
-/** Handling-relevant failures from observation submission, task delivery, and cleanup. */
+/** Handling-relevant failures from observation submission and task delivery. */
 export type SourceErrorCode =
   | 'SOURCE_CLOSED'
-  | 'SOURCE_DISPOSAL_FAILED'
   | 'SOURCE_INPUT_TOO_LARGE'
   | 'SOURCE_TASK_RECEIVER_UNAVAILABLE'
   | 'SOURCE_TASK_UNAVAILABLE'

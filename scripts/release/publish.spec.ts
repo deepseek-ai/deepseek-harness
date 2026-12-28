@@ -304,6 +304,16 @@ describe('release publication channels', () => {
     expect(sleep).not.toHaveBeenCalled()
   })
 
+  it('retries when npm lost the credentials of one OIDC exchange', async () => {
+    const fixture = packedRelease(['1.0.6-alpha.1'])
+    registry()
+    vi.mocked(attemptEchoed).mockReturnValueOnce({ status: 1, stdout: '', stderr: 'npm error code ENEEDAUTH' }).mockReturnValueOnce(SUCCESS)
+
+    await publishRelease('vendor', fixture.directory)
+
+    expect(attemptEchoed).toHaveBeenCalledTimes(2)
+  })
+
   it('rejects different bytes already published at the requested version', async () => {
     const fixture = packedRelease(['1.0.6-alpha.1'])
     const entry = fixture.packages[0]!

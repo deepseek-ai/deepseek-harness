@@ -95,37 +95,13 @@
   max-height: 240px;
   margin: 0 auto;
   border-radius: var(--dsw-radius-sm);
-  animation: magnify 140ms ease-out;
-}
-
-@keyframes magnify {
-  from { opacity: 0; transform: scale(0.9); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .magnified img {
-    animation: none;
-  }
 }
 
 .caption {
-  display: flex;
-  gap: 12px;
   padding: 0 4px;
+  overflow: hidden;
   font-size: 12px;
   line-height: 18px;
-}
-
-.name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.position {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary);
-  font-variant-numeric: tabular-nums;
 }

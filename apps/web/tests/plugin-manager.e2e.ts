@@ -18,7 +18,7 @@ import {
 } from './scaffold.ts'
 import {
   ZH_BROWSER_LOCALE, connectFreshWorkspaceZh, experimentalBundleDescription, newEnglishPage, openSettings,
-  PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot,
+  PLUGIN_TOGGLE_SETTLE_MS, saveFailureShot, settleResponsiveLayout,
 } from './support.ts'
 
 const cuaSupported = process.platform === 'darwin' || process.platform === 'win32'
@@ -182,6 +182,7 @@ describe('web e2e: plugin manager', () => {
       expect((await geometry()).width).toBe(scrolling.width)
       const searchHeight = await search.evaluate(element => element.parentElement?.getBoundingClientRect().height)
       await probe.setViewportSize({ width: 390, height: 480 })
+      await settleResponsiveLayout(probe)
       const body = probe.locator('[data-plugin-body]')
       const mobileSearchTop = await searchTop()
       await expect.poll(dividerVisible).toBe(false)
@@ -1402,10 +1403,8 @@ describe('web e2e: plugin manager', () => {
     }
     onTestFinished(async () => {
       if (viewport !== null) await page.setViewportSize(viewport)
-      if (!sidebarCollapsed) {
-        const openSidebar = page.getByRole('button', { name: '打开侧边栏', exact: true })
-        if (await openSidebar.count() > 0) await openSidebar.click()
-      }
+      await settleResponsiveLayout(page)
+      expect(await page.locator('[data-sidebar-collapsed]').count() > 0).toBe(sidebarCollapsed)
       await theme('浅色')
     })
     await theme('深色')

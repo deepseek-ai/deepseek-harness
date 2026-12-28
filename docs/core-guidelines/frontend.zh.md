@@ -41,7 +41,7 @@ const tick = () => { x += 2; el.style.transform = `translateX(${x}px)`; requestA
 
 ### 替代方案
 
-- 尺寸、位置、可见性：clamp()、容器查询单位与 container-type、写在被设置样式元素自身、带键的 :has()、sticky、scroll-snap 代替 JS 计算；选择器范围遵循[带键选择器规则](../defensive-patterns/client-components.zh.md#keyed-selectors)，变量就近声明。
+- 尺寸、位置、可见性：用 clamp()、容器查询单位与 container-type、sticky、scroll-snap 代替 JS 计算。选择器范围和变量继承见 [F.2](#f2)。
 - 动画：逐帧读写布局，或逐帧写样式推进 CSS 动画、滚动与视图时间线能表达的动画时，用 transition、@keyframes、滚动与视图时间线代替 rAF；只动 transform 与 opacity 以便合成。
 - 动效时序：用 CSS 动画配置和可合成的关键帧表达延时、同相、循环和呼吸效果。不要用 Web Animations API 控制这类时序。例如，在设置 `startTime` 之前通过 `getAnimations()` 读取动画状态，可能强制同步重算样式。如果由合成器推进的 CSS 动画无法达到目标，只在界面允许时简化或省略该效果；否则说明限制，不实施这项变更。
 - 确需测量：集中到注入的测量 hook，一次读取、同帧批量提交；ResizeObserver、MutationObserver 仅用于外部变化源，并说明 CSS 为何做不到。
@@ -62,3 +62,43 @@ JS 实时标定指在运行时读取布局结果或逐帧写样式，并据此�
 审查：标记新改动中的实时标定写法：在 useLayoutEffect 中读取布局属性并 setState 或写样式；高频或不必要的 getBoundingClientRect、offsetHeight、scrollHeight 读取；用 ResizeObserver、MutationObserver 处理尺寸或可见性；用 requestAnimationFrame 逐帧读取或写入布局，或逐帧写样式推进 CSS 动画、滚动与视图时间线能表达的动画（CSS 没有对应机制时除外）；影响范围过大的选择器或 CSS 变量。要求作者说明哪些必须精确、哪些可以放宽、浏览器机制为何不行。
 
 拒绝通过 Web Animations API 控制动效时序的方案，即使只有该方案能满足时序要求。对于符合本条的 CSS 动效，在目标浏览器中验证时序，并用性能记录确认动画由合成器推进，不增加逐帧主线程开销。如果多个实例必须同相，在有负载时错开启动和重启，测量相位差并核对是否在容差内。
+
+<a id="f2"></a>
+## F.2：把样式重算限制在交互需要改变的范围内
+
+### 原因
+
+开关侧栏时，可能只有标题需要移动，浏览器却重算了每条消息的样式。可继承变量会传给根本不读取它的后代。选择器也可能查找整棵子树，却不触发其中元素的样式重算。防抖只能改变开销发生的时间，不能缩小影响范围。
+
+### 反例
+
+```css
+html:has([data-sidebar-collapsed]) { --menu-offset: 84px; }
+.composer > * { --column-width: initial; }
+.toolbar [data-slot='model'] { display: none; }
+```
+
+### 示例
+
+```tsx ignore-check
+<button className={css.menu} data-compact={compact || undefined} />
+```
+
+```css
+.menu[data-compact] { margin-inline-start: 84px; }
+.column { max-width: var(--column-width); }
+.editor, .toolbar { --column-width: initial; }
+.modelLabel[hidden] { display: none; }
+```
+
+把已知状态直接标在使用它的元素上。某行的样式依赖前序行时，在组装阶段计算语义关系。折叠会改变关系时，展示层选择对应的关系，只更新受影响行的标记。CSS 按标记决定间距，不必重新推断顺序。
+
+### 替代方案
+
+- 用组件自己的 class 或业务属性精确定位，即使只选直接子元素也不要用通配符。等间距优先用 flex 或 grid 的 `gap`。不要用 `:has()` 反查组件已经知道的状态。
+- 把变量声明在需要它的最小范围。只有本元素读取时，可用 `@property` 声明 `inherits: false`。部分后代需要时，在无关子树有明确标识的根节点重置变量。重置前核对所有使用方，包括其他视图和全屏面板。
+- 不要用 `data-slot`、`data-slot-item` 等渲染器标记定位样式。通过组件接口或已有绑定传递状态，让接收方插件为自己的元素设置样式。`:global()` 只阻止 CSS Modules 改名，不能穿透原生 `@scope`；可继承属性仍能跨作用域传递。
+
+### 检查方式
+
+执行[带键选择器检查](../defensive-patterns/client-components.zh.md#keyed-selectors)。评审时先确定必要范围，再用[对话样式重算基准](../../benchmarks/transcript-restyle-browser/README.zh.md)在 Web、macOS 和 Windows 布局下分别核对重算区域与求值过的规则。为相关插件开启样式隔离后核对视觉结果。不要靠延迟反馈掩盖过度重算。

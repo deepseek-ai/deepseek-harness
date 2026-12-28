@@ -52,6 +52,8 @@ profile 目录包含一个 `package.json`（记录树外插件依赖，以及 pr
 
 ## 开发
 
+用[会话升级样本集](tests/session-upgrades/README.zh.md)和构建出的 CLI 继续由 npm 历史版本录制的对话。
+
 生产运行需要已构建的包与前端产物。请在仓库根目录单独运行 `pnpm run build`，然后使用 `pnpm dsh <args...>` 运行 TypeScript 入口并转发所有参数；模块解析约定以[源码执行参考](reference/README.zh.md#source-execution)为准。
 
 `@deepseek-ai/dsh/profile-boot` 导出向 Desktop Host 提供共享 profile 生命周期。已解析的应用 profile 为运行时包解析指定自己的安装锚点，同时沿用 Harness home patch、代理环境、遥测开关、patch 热重载和有界关闭。

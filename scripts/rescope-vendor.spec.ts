@@ -85,6 +85,8 @@ describe('exactEditState', () => {
 describe('product identifiers', () => {
   it.each([
     'apps/cli/tests/optional-bundle-transitions.e2e.ts',
+    'apps/cli/tests/session-upgrades/mechanisms.ts',
+    'apps/cli/tests/session-upgrades/scenarios.ts',
     'apps/web/tests/agent-preset-selection.e2e.ts',
     'apps/web/tests/creation-recommendations.snapshot.ts',
     'apps/web/tests/creator-persona.e2e.ts',

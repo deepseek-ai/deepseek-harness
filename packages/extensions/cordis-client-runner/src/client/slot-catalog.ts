@@ -1760,7 +1760,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.hero.workspace.directoryFlow\', () => ctx.slots.register(\n      { name: \'conversation.hero.workspace.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:135',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:138',
   },
   {
     key: 'conversation.hero.workspace.mark',
@@ -8101,7 +8101,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.session.row.hover\', () => ctx.slots.register(\n      { name: \'sidebar.session.row.hover\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:220',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:223',
   },
   {
     key: 'sidebar.session.row.leading',
@@ -8162,7 +8162,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.session.row.leading\', () => ctx.slots.register(\n      { name: \'sidebar.session.row.leading\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:206',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:209',
   },
   {
     key: 'sidebar.session.row.trailing',
@@ -8222,7 +8222,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.session.row.trailing\', () => ctx.slots.register(\n      { name: \'sidebar.session.row.trailing\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:215',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:218',
   },
   {
     key: 'sidebar.settings',
@@ -8376,7 +8376,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.workspaces.directoryFlow\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:137',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:140',
   },
   {
     key: 'sidebar.workspaces.header.action',
@@ -8405,7 +8405,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/** Owner share of one action in the header of the sidebar\'s browsing region. */\nexport interface WorkspaceHeaderActionOwnerProps {\n  /**\n   * True while the region\'s directory flow is open or a directory is being adopted. The action disables its control\n   * meanwhile, so one interaction that adds a workspace runs at a time.\n   */\n  busy: boolean\n  /**\n   * Add a workspace for an existing directory of this machine the action obtained by its own means (absolute host\n   * path), as the region does for a directory its own picker returns: the Workspace is created, or found when the\n   * directory already is one, and a new Session opens in it. `busy` is true until the Host answers. One interaction\n   * adds a workspace at a time, so a call is refused while the region\'s directory flow is open or a directory is\n   * being adopted, whether or not `busy` has reached the action yet.\n   * @returns true once the Workspace was added and its Session requested. False in two cases: the Host refused the\n   *   directory, which the region\'s folder-error dialog shows without a retry; or the call was refused and changed\n   *   nothing, because another interaction is in progress or the region is not r /* …truncated — full shape in source */',
+      '/** Owner share of one action in the header of the sidebar\'s browsing region. */\nexport interface WorkspaceHeaderActionOwnerProps {\n  /**\n   * True while the region\'s directory flow is open or a directory is being adopted. The action disables its control\n   * meanwhile, so one interaction that adds a workspace runs at a time.\n   */\n  busy: boolean\n  /**\n   * Add a workspace for an existing directory of this machine the action obtained by its own means (absolute host\n   * path), as the region does for a directory its own picker returns: the Workspace is created, or found when the\n   * directory already is one, and a new Session opens in it. `busy` is true until the Host answers. One interaction\n   * adds a workspace at a time, so a call is refused while the region\'s directory flow is open or a directory is\n   * being adopted, whether or not `busy` has reached the action yet.\n   * A directory inside the Host\'s installation directory first opens the region\'s installation-directory dialog,\n   * with Cancel in place of the retry, and the promise settles once the person answers.\n   * @returns true once the Workspace was added and its Session requested. False in three cases: the person de /* …truncated — full shape in source */',
     ],
     ownerPropsReferences: [],
     standardProps: [
@@ -8434,7 +8434,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    // import { Button, IconFolderOpenOutlineRegular, Tooltip } from \'@deepseek-ai/dsh-client-ui-primitives/client\'\n    const label = \'Add a shared folder\' // Localize in the contributing package.\n    ctx.slots.inject(\'sidebar.workspaces.header.action\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.header.action\', id: \'add-shared-folder\', order: 100 },\n      ({ busy, addWorkspace }) => React.createElement(\n        Tooltip,\n        { label, side: \'bottom\', delayMs: 500, portal: true },\n        React.createElement(\n          Button,\n          {\n            \'aria-label\': label,\n            \'disabled\': busy,\n            \'onClick\': () => { void addWorkspace(\'/srv/shared\') },\n          },\n          React.createElement(IconFolderOpenOutlineRegular, { size: 16 }),\n        ),\n      ),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:180',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:183',
   },
   {
     key: 'sidebar.workspaces.session.menu.item',
@@ -8492,7 +8492,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    const copyLabel = \'Copy session title\' // Localize in the contributing package.\n    ctx.slots.inject(\'sidebar.workspaces.session.menu.item\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.session.menu.item\', id: \'copy-session-title\', order: 500 },\n      ({ displayTitle, useMenuOpenState }) => {\n        const [, setMenuOpen] = useMenuOpenState()\n        return React.createElement(\n          \'button\',\n          {\n            type: \'button\', role: \'menuitem\',\n            onClick: () => { setMenuOpen(false); void navigator.clipboard.writeText(displayTitle) },\n          },\n          copyLabel,\n        )\n      },\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:250',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:253',
   },
   {
     key: 'sidebar.workspaces.session.row.action',
@@ -8553,7 +8553,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.workspaces.session.row.action\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.session.row.action\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:269',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:272',
   },
   {
     key: 'sidechat.conversation',
@@ -8877,7 +8877,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workspace.dialogs.directoryFlow\', () => ctx.slots.register(\n      { name: \'workspace.dialogs.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:196',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:199',
   },
   {
     key: 'workspace.picker.directoryFlow',
@@ -8916,7 +8916,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workspace.picker.directoryFlow\', () => ctx.slots.register(\n      { name: \'workspace.picker.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:188',
+    source: 'packages/client/ui-workspace/src/client/contract/slots.ts:191',
   },
   {
     key: 'workspace.toast',

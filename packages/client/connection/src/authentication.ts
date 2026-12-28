@@ -26,7 +26,7 @@ export class ConnectionAuthentication extends Service {
    */
   register(provider: AuthenticationProvider): () => Promise<void> {
     return this.ctx.effect(() => {
-      if (this.disposed || this.owner.fiber.uid === null) throw new Error('connection: authentication registry is disposed')
+      if (this.disposed || this.owner.fiber.isDisposed) throw new Error('connection: authentication registry is disposed')
       const entry = { provider }
       this.providers.add(entry)
       return () => { this.providers.delete(entry) }
@@ -39,7 +39,7 @@ export class ConnectionAuthentication extends Service {
    * @returns the first live Peer, 401 if no provider accepts, or 503 when verification failed without success.
    */
   authenticate(request: ConnectionTrustRequest): PeerAdmission {
-    if (this.disposed || this.owner.fiber.uid === null || request.signal?.aborted || request.socket?.destroyed) return { rejection: 401 }
+    if (this.disposed || this.owner.fiber.isDisposed || request.signal?.aborted || request.socket?.destroyed) return { rejection: 401 }
     let failed = false
     for (const entry of [...this.providers]) {
       if (!this.providers.has(entry)) continue
@@ -49,7 +49,7 @@ export class ConnectionAuthentication extends Service {
         failed = true
       }
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- verification may reenter and dispose the owner.
-      if (this.disposed || this.owner.fiber.uid === null || request.signal?.aborted || request.socket?.destroyed) return { rejection: 401 }
+      if (this.disposed || this.owner.fiber.isDisposed || request.signal?.aborted || request.socket?.destroyed) return { rejection: 401 }
       if (this.providers.has(entry) && peer !== undefined && !peer.signal.aborted) return { peer }
     }
     return { rejection: failed ? 503 : 401 }

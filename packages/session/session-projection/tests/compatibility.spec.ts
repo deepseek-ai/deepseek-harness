@@ -320,7 +320,7 @@ describe('projection registration compatibility', () => {
     expect(warning).toHaveBeenCalledOnce()
   })
 
-  it('drops an ignored rejection when its plugin unloads before handoff', async () => {
+  it('releases an ignored registration when its plugin unloads during loading', async () => {
     const { ctx, warning, session } = await setup()
     const errorLog = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
     onTestFinished(() => { errorLog.mockRestore() })
@@ -337,6 +337,20 @@ describe('projection registration compatibility', () => {
     expect(ctx.sessionProjections.getProjections(session).values).toEqual({})
     expect(errorLog).not.toHaveBeenCalled()
     expect(warning).not.toHaveBeenCalled()
+  })
+
+  it('drops an ignored rejection when an active plugin unloads before handoff', async () => {
+    const { ctx, warning, session } = await setup()
+    const errorLog = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
+    onTestFinished(() => { errorLog.mockRestore() })
+    const owner = await ctx.plugin({ inject: ['sessionProjections'], apply() {} })
+    void owner.ctx.sessionProjections.register(definition)
+    await owner.dispose()
+    await setImmediate()
+    expect(owner.state).toBe(FiberState.DISPOSED)
+    expect(errorLog).not.toHaveBeenCalled()
+    expect(warning).not.toHaveBeenCalled()
+    expect(ctx.sessionProjections.getProjections(session).values).toEqual({})
   })
 
   it('keeps an observed registration owned when its plugin unloads before handoff', async () => {

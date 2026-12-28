@@ -730,34 +730,20 @@ function operatorLogin(body) {
   return login
 }
 
-function verifyOperatorDescription(current, body, openerId, login) {
+function verifyOperatorDescription(current, body, openerId) {
   if (typeof current?.body !== 'string' || current.lastEditedAt === undefined || current.editor === undefined) {
     throw new Error('GitHub did not return the PR description and edit metadata. Retry Operator verification.')
   }
   if (current.body !== body) throw new Error('The PR description changed during Operator verification. Retry with the current description.')
   if (current.lastEditedAt === null) return
+  const recovery = 'Ask turtle2099 to check the Operator line and save the description again with at least one character changed; GitHub records no edit when a save leaves the text unchanged.'
   if (typeof current.lastEditedAt !== 'string' || !current.lastEditedAt || !current.editor?.id) {
-    throw new Error('GitHub did not identify the latest PR edit. Ask turtle2099 to confirm the Operator by saving the description.')
+    throw new Error(`GitHub did not identify the latest PR description edit. ${recovery}`)
   }
-  if (current.editor.id === openerId) return
-  // Revisions are newest first. An unidentified editor could be a more recent bot edit.
-  const edits = current.userContentEdits?.nodes
-  const unavailable = 'GitHub did not return the PR edit history needed to verify the Operator. Ask turtle2099 to save the description.'
-  if (!Array.isArray(edits)) throw new Error(unavailable)
-  for (const edit of edits) {
-    if (!edit?.editor?.id) throw new Error(unavailable)
-    if (edit.editor.id !== openerId) continue
-    if (typeof edit.diff !== 'string') throw new Error(unavailable)
-    let confirmed
-    try {
-      confirmed = operatorLogin(edit.diff)
-    } catch (error) {
-      throw new Error('The latest turtle2099 revision has no valid Operator. Ask the bot to save a valid declaration.', { cause: error })
-    }
-    if (confirmed !== login) throw new Error('The Operator differs from the latest turtle2099 revision. Ask the bot to confirm the change.')
-    return
-  }
-  throw new Error('No turtle2099 revision in the last ten edits. Ask the bot to confirm the Operator by saving the description.')
+  // GitHub requires the issues permission to read earlier revisions (userContentEdits), and the
+  // workflows' read tokens do not hold it. The check therefore cannot tell whether another
+  // account's edit kept the declaration the bot saved.
+  if (current.editor.id !== openerId) throw new Error(`The latest PR description edit is not by turtle2099. ${recovery}`)
 }
 
 /**
@@ -786,7 +772,6 @@ export async function resolveApprovalPull(event, readApi) {
         repository(owner: $owner, name: $name) {
           pullRequest(number: $number) {
             body lastEditedAt editor { ... on Node { id } }
-            userContentEdits(first: 10) { nodes { diff editor { ... on Node { id } } } }
           }
         }
       }`,
@@ -806,7 +791,7 @@ export async function resolveApprovalPull(event, readApi) {
     || typeof user.login !== 'string' || !LOGIN.test(user.login) || user.login.toLowerCase() !== login) {
     throw new Error('GitHub could not verify the Operator account. Check the declared login and use a different account from turtle2099.')
   }
-  verifyOperatorDescription(response.data.repository?.pullRequest, event.pull_request.body, pull.authorId, login)
+  verifyOperatorDescription(response.data.repository?.pullRequest, event.pull_request.body, pull.authorId)
   authors.add(login)
   return { ...pull, author: user.login, authorId: user.id, authors }
 }
