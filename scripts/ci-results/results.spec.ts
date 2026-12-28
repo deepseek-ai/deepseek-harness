@@ -16,6 +16,7 @@ interface Case {
   line: number | null
   status: string
   retryCount: number | null
+  firstFailure?: unknown
   measurements?: unknown
   attempts?: unknown[]
 }
@@ -82,8 +83,34 @@ describe('Vitest reporter', () => {
       'passed cases.fixture.ts:8 suite > recovers',
       'skipped cases.fixture.ts:9 suite > skipped',
     ])
-    expect(document?.tests?.find(test => test.name === 'suite > recovers')).toMatchObject({ retryCount: 1 })
+    expect(document?.tests?.find(test => test.name === 'suite > recovers')).toMatchObject({
+      retryCount: 1,
+      firstFailure: { errorType: 'AssertionError', assertion: 'toBe', file: `${fixtures}/cases.fixture.ts`, line: 8, column: 55 },
+    })
+    expect(document?.tests?.filter(test => 'firstFailure' in test)).toHaveLength(1)
     expect(document?.tests?.find(test => test.name === 'suite > measures')?.measurements).toMatchObject([{ metric: 'openMs', ms: 900, budgetMs: 550 }])
+  })
+
+  it('packs the first failure of each retried case, including identical names', { timeout: 2 * CHILD_TIMEOUT_MS }, () => {
+    expect(runVitest(['retries']).status).toBe(1)
+    expect(run(['scripts/ci-results/pack.mjs'], { GITHUB_OUTPUT: join(temporary, 'output') }).status).toBe(0)
+    const text = readFileSync(join(results, 'packed/ci-results.json'), 'utf8')
+    const packed = JSON.parse(text) as { documents: Document[] }
+    expect(JSON.stringify(packed.documents)).not.toContain('private')
+    const cases = packed.documents[0]?.tests ?? []
+    const file = `${fixtures}/retries.fixture.ts`
+    expect(cases.map(({ name, status, retryCount, firstFailure }) => [name, status, retryCount, firstFailure])).toEqual([
+      ['same name', 'passed', 2, { errorType: 'TypeError', file, line: 6, column: 28 }],
+      ['same name', 'failed', 2, { errorType: 'AssertionError', assertion: 'toEqual', file, line: 7, column: 32 }],
+      ['unrecognized error', 'failed', 1, { errorType: 'Other' }],
+      ['expected failure', 'passed', null, undefined],
+      ['unexpected pass', 'failed', null, undefined],
+      ['no retry needed', 'passed', 0, undefined],
+      ['test timeout', 'failed', 1, { errorType: 'TimeoutError', assertion: 'testTimeout', file, line: 26, column: 1 }],
+      ['setup > hook timeout', 'failed', 1, { errorType: 'TimeoutError', assertion: 'hookTimeout', file, line: 28, column: 3 }],
+      ['different matcher', 'failed', 1, { errorType: 'AssertionError', file, line: 33, column: 13 }],
+      ['invalid position', 'failed', 1, { errorType: 'Error' }],
+    ])
   })
 
   it('records a failed suite hook, which fails no case', { timeout: CHILD_TIMEOUT_MS }, () => {
