@@ -270,6 +270,44 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
       })).toEqual({ wrapped: true, fitted: true, aligned: true })
     }
 
+    // A chip with a percentage cap, like a quote preview, sizes the bubble at its full length and then
+    // truncates; the fit removes the width it no longer uses.
+    // The replacement text no longer matches the prompt filter, so later steps locate the bubble by a marker.
+    await bubble.evaluate((element) => { element.setAttribute('data-test-chip-bubble', '') })
+    const chipBubble = page.locator('[data-test-chip-bubble]')
+    await chipBubble.evaluate((element) => {
+      const chip = document.createElement('span')
+      chip.dataset.testTruncatedChip = ''
+      chip.textContent = 'Quoted request: '.repeat(20)
+      chip.style.cssText = 'display:inline-flex;max-width:min(80%,300px);overflow:hidden;white-space:nowrap'
+      const lines = element.firstElementChild!
+      const original = document.createElement('template')
+      original.dataset.testOriginalLines = ''
+      original.content.append(...lines.childNodes)
+      lines.replaceChildren(chip, document.createTextNode(' Review it?'))
+      element.append(original)
+    })
+    await expect.poll(() => chipBubble.evaluate((element) => {
+      const chip = element.querySelector('[data-test-truncated-chip]')!.getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(element.firstElementChild!.lastChild!)
+      const text = range.getBoundingClientRect()
+      const surface = element.firstElementChild!
+      const style = getComputedStyle(surface)
+      return {
+        truncated: chip.width <= 300,
+        fitted: Math.abs(surface.getBoundingClientRect().left + parseFloat(style.paddingLeft) - chip.left) < 1
+          && Math.abs(element.getBoundingClientRect().right - parseFloat(style.paddingRight) - text.right) < 1,
+      }
+    })).toEqual({ truncated: true, fitted: true })
+    // Hand the React-owned text nodes back to the line block.
+    await chipBubble.evaluate((element) => {
+      const original = element.querySelector<HTMLTemplateElement>('[data-test-original-lines]')!
+      element.firstElementChild!.replaceChildren(...original.content.childNodes)
+      original.remove()
+      element.removeAttribute('data-test-chip-bubble')
+    })
+
     // Focus-reveal the footers (hover:hover keeps them opacity-hidden until
     // hover/focus-within). Branch renders only under assistant answers — user
     // bubbles carry none — and only a completed transcript tail enables it.
