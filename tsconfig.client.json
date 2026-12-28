@@ -168,6 +168,7 @@
     { "path": "./packages/client/ui-settings-agent-loop" },
     { "path": "./packages/computer-use/cua/tsconfig.client.json" },
     { "path": "./packages/experimental/timeline/tsconfig.client.json" },
+    { "path": "./packages/experimental/auto-review/tsconfig.client.json" },
     { "path": "./packages/client/ui-settings-session-log" },
     { "path": "./packages/client/ui-settings-subagent" },
     { "path": "./packages/client/ui-settings-web-search" },

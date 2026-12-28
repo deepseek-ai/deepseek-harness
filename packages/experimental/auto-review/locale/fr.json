@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Examen des autorisations automatiques",
-    "description": "Ajoute le mode d'accès « Auto review » : avant chaque appel d'outil, un modèle vérifie l'appel par rapport à ce que vous avez demandé ; les appels autorisés s'exécutent immédiatement et les appels refusés attendent votre approbation.",
+    "title": "Mode d’autorisation automatique",
+    "description": "Ajoute le mode automatique, où un modèle évalue automatiquement si les actions de l’agent sont dangereuses avant leur exécution.",
     "detail": "docs/DETAIL.md"
   }
 }

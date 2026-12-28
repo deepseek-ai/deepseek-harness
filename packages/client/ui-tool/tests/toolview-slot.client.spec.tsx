@@ -223,7 +223,8 @@ describe('keyed toolview hole through the real machinery', () => {
     ])
     const view = b.runtime.renderRoot()
 
-    expect(view.getByText('Rejected by Auto review')).toBeTruthy()
+    expect(view.getByText('Clean')).toBeTruthy()
+    expect(view.container.querySelector('[data-state="error"]')).not.toBeNull()
     expect(view.queryByText('Tool execution rejected by user')).toBeNull()
     const row = view.container.querySelector<HTMLElement>('[data-expandable]')
     expect(row).not.toBeNull()
@@ -268,7 +269,7 @@ describe('keyed toolview hole through the real machinery', () => {
     const view = b.runtime.renderRoot()
     expect(view.queryByTestId('external-skill-row')).toBeNull()
     expect(view.queryByTestId('external-cordis-row')).toBeNull()
-    expect(view.getAllByText('Rejected by Auto review')).toHaveLength(2)
+    expect(view.container.querySelectorAll('[data-state="error"]')).toHaveLength(2)
     await b.runtime.dispose()
   })
 

@@ -1,6 +1,7 @@
 # Agent Note: 每次工具调用前的实验性 Auto review
 
 Status: implemented
+Archived: 2026-11-10
 
 [English](2026-08-28-auto-review.md) | 中文
 

@@ -63,18 +63,18 @@ type ProgramCallRowProps = Pick<ToolRowProps, 't'> & {
  * A call with sub-calls is titled by the activity they share, with that activity's icon, or by
  * the generic tool title when they share none; several sub-calls append their count to that
  * title as text ("×3"), and the description follows. A call without sub-calls is titled by its
- * description, or by the generic tool title when it is Auto-denied or the description has not
- * arrived. A failed or interrupted call shows that state last, and an Auto-denied call the denial.
- * Preparation has no disclosure.
+ * description, or by the generic tool title when the description has not arrived. A failed or
+ * interrupted call shows that state last; a call that Auto mode kept from running keeps its
+ * description and shows the failed or stopped state Auto mode left it in. Preparation has no
+ * disclosure.
  * @param props - Program call stage, open state, and the nested rows.
  * @returns The header row with its nested rows while open.
  */
 export function ProgramCallRow({ t, toolName, block, expanded, collapsible, onToggle, children }: ProgramCallRowProps) {
   const model = useMemo(() => toolRowModel(toolName, block), [toolName, block])
-  const { state } = model
-  const denial = model.autoReviewDenial === null ? null : localizeAutoReviewDenial(model.autoReviewDenial, t)
-  // A denied call shows no argument, which includes the description.
-  const description = denial === null ? model.summary : ''
+  // A call Auto mode allowed but did not run is stopped, although its result is an error.
+  const state = model.autoReviewDenial === null ? model.state : localizeAutoReviewDenial(model.autoReviewDenial, t).state
+  const description = model.summary
   const subCallCount = block.subCalls.length
   const activity = useMemo(() => sharedSubCallActivity(block.subCalls), [block.subCalls])
   let icon: ReactNode = PROGRAM_ICON
@@ -87,7 +87,7 @@ export function ProgramCallRow({ t, toolName, block, expanded, collapsible, onTo
   }
   let stateDetail: string | null = null
   if (state === 'error') {
-    stateDetail = denial?.summary ?? t('row.failed')
+    stateDetail = t('row.failed')
   } else if (state === 'stopped') {
     stateDetail = t('row.stopped')
   }

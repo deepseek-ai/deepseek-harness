@@ -18,7 +18,7 @@
   - button "语音输入"
   - button "语音朗读"
   - button "自定义插件索引"
-  - button "自动授权审查"
+  - button "自动权限模式"
   - button "变更请求与工作树"
   - button "连接器"
   - button "展开其余 10 项"

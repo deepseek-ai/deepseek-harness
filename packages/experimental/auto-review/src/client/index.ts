@@ -1,0 +1,57 @@
+/**
+ * Browser half of Auto mode: the Tool-row mark from the `autoReview`
+ * Session projection and the settings section on the bundle's Plugins page.
+ */
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
+import { ReviewBadge, type ReviewBadgeInjected } from './ReviewBadge.tsx'
+import { createReviewedCallLookup } from './review-model.ts'
+import { ReviewSettings, type AutoReviewSettings, type ReviewSettingsInjected } from './ReviewSettings.tsx'
+import { de, en, es, fr, ja, NS, pt, ru, zh, type AutoReviewLocaleKey } from './locales.ts'
+
+declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+  interface LocaleNamespaceMap {
+    /** Auto mode marks and settings. */
+    autoReview: AutoReviewLocaleKey
+  }
+}
+
+/** Bundle package whose Plugins page carries the settings section. */
+const PACKAGE = '@deepseek-ai/dsh-experimental-auto-review'
+/** Host row id of the plugin, which is also its settings namespace. */
+const ROW_ID = 'auto-review'
+
+/** Browser services the mark and settings need. */
+export const inject = ['slots', 'locale', 'configForms']
+
+/**
+ * Register the Auto mode browser contributions.
+ * @param ctx - Client plugin context.
+ */
+export function apply(ctx: Context): void {
+  ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }), 'auto-review: dictionaries')
+  const badge: ReviewBadgeInjected = { reviewedCall: createReviewedCallLookup() }
+  ctx.slots.inject('tool.call.annotation', () => ctx.slots.register({
+    name: 'tool.call.annotation', id: 'auto-review', locale: NS, inject: () => badge,
+  }, ReviewBadge))
+
+  const form = ctx.configForms.get<AutoReviewSettings>(ROW_ID)
+  const settings: ReviewSettingsInjected = {
+    hooks: { settings: form },
+    save: async (value) => {
+      try {
+        return await form.set('safeCalls', value)
+      } catch (_transportFailure) {
+        // A rejected write reaches the page as an unsaved field, the same as a refused one.
+        return false
+      }
+    },
+  }
+  ctx.effect(() => ctx.configForms.whileServed([ROW_ID], () => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+    name: 'plugins.bundle.config', key: PACKAGE, locale: NS, inject: () => settings,
+  }, ReviewSettings))), 'auto-review: settings section')
+}

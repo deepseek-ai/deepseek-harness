@@ -26,6 +26,7 @@ import { APPROVAL_POLICIES, setApprovalPolicy } from '@deepseek-ai/dsh-user-appr
 // Type-only: resolves the required projection service and optional settings/command children.
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-commands'
+import type {} from '@deepseek-ai/dsh-tools'
 import type {
   PermissionCatalog,
   PermissionPresetSetRequest,
@@ -71,13 +72,17 @@ export interface PresetSpec {
  */
 export const CUSTOM_PRESET = 'custom'
 
-/** Canonical identity of the experimental per-call review preset. */
+/** Canonical identity of the experimental per-response review preset. */
 export const AUTO_PRESET = 'auto'
 
+/** Structured error code of a call refused because its Session selects Auto while no Auto integration is registered. */
+const AUTO_PRESET_UNAVAILABLE = 'AUTO_PRESET_UNAVAILABLE'
+
 /**
- * Fixed execution bundle for the live Auto integration. `ask` routes reviewer
- * denials to the user; a stored Auto identity also matches `never`, which a
- * delegated child pins so its reviewer denials stay final.
+ * Fixed execution bundle for the live Auto integration. Reviewer denials are
+ * final under either policy; the approval policy only decides whether a failed
+ * review can ask the user. `ask` lets it ask; a stored Auto identity also
+ * matches `never`, which a delegated child pins so a failed review fails its calls.
  */
 const AUTO_PRESET_SPEC: PresetSpec = {
   sandbox: 'danger-full-access',
@@ -154,7 +159,7 @@ export interface Config {
    * The preset table: name → knob bundle. Defaults to `workspace-write`
    * (workspace-write + ask) and `danger-full-access` (danger-full-access +
    * never). The names `custom` and `auto` are reserved for derived state and
-   * the Auto review integration respectively.
+   * the Auto mode integration respectively.
    */
   presets: Record<string, PresetSpec>
   /**
@@ -262,6 +267,21 @@ export class PermissionPresetService extends TypertRemoteService {
     for (const agent of ctx.agents.list()) {
       this.pinInitialPermission(agent.session)
     }
+
+    // A Session that still selects Auto after its integration left, as during
+    // application shutdown, would otherwise run calls with Full access and no
+    // review. Guards only deny, so no listener order can reopen this.
+    ctx.inject(['tools'], (toolsCtx) => {
+      toolsCtx.effect(() => toolsCtx.tools.guard((execution) => {
+        const agent = execution.agent
+        if (agent === undefined || this.autoAdmit !== undefined) return undefined
+        if (this.permissionState(agent.session).preset !== AUTO_PRESET) return undefined
+        return {
+          reason: 'Auto mode is not available, so this call was not executed.',
+          info: { name: 'AutoPresetUnavailableError', code: AUTO_PRESET_UNAVAILABLE },
+        }
+      }), 'permissionPresets Auto guard')
+    })
 
     // The /permission command: the one write path a web client uses (the
     // popup contribution submits the picked preset as this line). The child

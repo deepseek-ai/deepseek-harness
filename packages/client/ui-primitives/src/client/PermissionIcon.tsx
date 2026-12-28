@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import type { ReactNode } from 'react'
 import { ICON_MEDIUM_STROKE, ICON_REGULAR_STROKE } from './icons/index.tsx'
 import type { IconProps } from './icons/props.ts'
@@ -39,7 +40,21 @@ function AutoReviewArtwork({ size = 16, className, strokeWidth }: PermissionIcon
   return (
     <svg width={size} height={size} className={className} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" strokeWidth={strokeWidth}>
       <path vectorEffect="non-scaling-stroke" d="M6.59624 2.14853C7.50155 1.80917 8.49914 1.80919 9.40444 2.14859L14 4V7.11961C14 11.6089 10.5565 13.5975 8.00035 14.5779C5.44423 13.5975 2 11.6089 2 7.11961V4L6.59624 2.14853Z" stroke="currentColor" strokeLinejoin="round" />
-      <path vectorEffect="non-scaling-stroke" d="M5.75 10.15L8 4.95L10.25 10.15M6.5 8.5H9.5" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M7.71 4.55Q8 4.15 8.29 4.55C8.61 6.16 9.49 7.04 11.1 7.36Q11.5 7.65 11.1 7.94C9.49 8.26 8.61 9.14 8.29 10.75Q8 11.15 7.71 10.75C7.39 9.14 6.51 8.26 4.9 7.94Q4.5 7.65 4.9 7.36C6.51 7.04 7.39 6.16 7.71 4.55Z" fill="currentColor" />
+    </svg>
+  )
+}
+
+function AutoReviewOffArtwork({ size = 16, className, strokeWidth }: PermissionIconArtworkProps): ReactNode {
+  // The clip removes the shield contour beside the slash; a per-instance id keeps each icon's clip its own.
+  const clip = `dsh-permission-off-${useId().replaceAll(':', '')}`
+  return (
+    <svg width={size} height={size} className={className} viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" strokeWidth={strokeWidth}>
+      <clipPath id={clip}>
+        <path d="M1.9 0H16V14.1Z M0 1.9L14.1 16H0Z" />
+      </clipPath>
+      <path vectorEffect="non-scaling-stroke" clipPath={`url(#${clip})`} d="M6.59624 2.14853C7.50155 1.80917 8.49914 1.80919 9.40444 2.14859L14 4V7.11961C14 11.6089 10.5565 13.5975 8.00035 14.5779C5.44423 13.5975 2 11.6089 2 7.11961V4L6.59624 2.14853Z" stroke="currentColor" strokeLinejoin="round" />
+      <path vectorEffect="non-scaling-stroke" d="M2.5 2.5L13.5 13.5" stroke="currentColor" strokeLinecap="round" />
     </svg>
   )
 }
@@ -114,4 +129,24 @@ export function PermissionIconAutoReviewRegular(props: IconProps): ReactNode {
  */
 export function PermissionIconAutoReviewMedium(props: IconProps): ReactNode {
   return <AutoReviewArtwork {...props} strokeWidth={ICON_MEDIUM_STROKE} />
+}
+
+/**
+ * Render the auto-review shield crossed by a diagonal slash, for a review that
+ * did not happen, with a one-pixel stroke. The slash replaces the spark.
+ * @param props - Size and optional class.
+ * @returns The regular decorative permission glyph.
+ */
+export function PermissionIconAutoReviewOffRegular(props: IconProps): ReactNode {
+  return <AutoReviewOffArtwork {...props} strokeWidth={ICON_REGULAR_STROKE} />
+}
+
+/**
+ * Render the auto-review shield crossed by a diagonal slash, for a review that
+ * did not happen, with a 1.3px stroke. The slash replaces the spark.
+ * @param props - Size and optional class.
+ * @returns The medium decorative permission glyph.
+ */
+export function PermissionIconAutoReviewOffMedium(props: IconProps): ReactNode {
+  return <AutoReviewOffArtwork {...props} strokeWidth={ICON_MEDIUM_STROKE} />
 }
