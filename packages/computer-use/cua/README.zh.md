@@ -11,7 +11,7 @@ kind: "package-reference"
 
 ## 概述
 
-通过保留对象检查并操作应用：选择应用、读取辅助功能树、截取显式窗口并派发已授权输入。默认情况下，传统模式、极简模式以及未组合预设的 Agent 使用 `cua_run_code`，其中自动提供 `cua` 对象。内置聊天预设不提供 `cua` 和 `cua_run_code`。持久 PTC 使用显式 bridge 初始化。平台提供方负责原生执行；CUA 负责授权与图像接纳。
+通过保留对象检查并操作应用：选择应用、读取辅助功能树、截取显式窗口并派发已授权输入。默认情况下，传统模式和没有预设的 Agent 使用 `cua_run_code`，其中自动提供 `cua` 对象。聊天和极简模式不提供 `cua` 和 `cua_run_code`。持久 PTC 使用显式 bridge 初始化。平台提供方负责原生执行；CUA 负责授权与图像接纳。
 
 ## 目录
 
@@ -208,7 +208,7 @@ Host 管理权限、原生连接、取消和独立的程序运行时。每个预
 
 #### 模型可见内容
 
-默认配置下，智能体模式在 `run_code` 内提供 `tools.cua`。聊天模式不提供任何 CUA 工具。传统模式、极简模式以及未组合预设的 Agent 使用 `cua_run_code`。工具描述包含“The global cua object is ready to use; retain application and window objects across calls.” 模型指引介绍对象 API。Agent 带历史启动时，提醒会点名受影响的程序工具，并要求模型重新创建对象句柄。运行时关闭已有的持久环境后，该 Agent 下次能直接或通过 PTC SDK 调用该程序时会收到同一条提醒。PTC 指引包含桥接初始化模板：持久模式初始化一次，非持久模式在每次程序开始时初始化。程序绑定 `tools.cua` 用于分派；普通工具在 `cua_run_code` 外调用。调用和观察使用同一套应用与窗口接口，进入正常 Session 历史。Web 卡片显示程序、嵌套调用和截图。平台指引见 [macOS 提供方](../cua-macos/README.zh.md#model-experience)。
+默认配置下，智能体模式在 `run_code` 内提供 `tools.cua`。聊天和极简模式不提供 CUA 工具。传统模式和没有预设的 Agent 使用 `cua_run_code`。工具描述包含“The global cua object is ready to use; retain application and window objects across calls.” 模型指引介绍对象 API。Agent 带历史启动时，提醒会点名受影响的程序工具，并要求模型重新创建对象句柄。运行时关闭已有的持久环境后，该 Agent 下次能直接或通过 PTC SDK 调用该程序时会收到同一条提醒。PTC 指引包含桥接初始化模板：持久模式初始化一次，非持久模式在每次程序开始时初始化。程序绑定 `tools.cua` 用于分派；普通工具在 `cua_run_code` 外调用。调用和观察使用同一套应用与窗口接口，进入正常 Session 历史。Web 卡片显示程序、嵌套调用和截图。平台指引见 [macOS 提供方](../cua-macos/README.zh.md#model-experience)。
 
 #### Token 影响
 

@@ -11,7 +11,7 @@ Providers install the app/window object API with `installCua`; callers connect t
 
 ## Summary
 
-Inspect and operate applications through retained objects: select an application, read its accessibility tree, capture explicit windows, and dispatch authorized input. By default, Agents in Legacy or Minimal mode and Agents without a preset use `cua_run_code` with a preinstalled `cua` object. The built-in Chat preset excludes `cua` and `cua_run_code`. Persistent PTC uses explicit bridge initialization. Platform providers supply native execution; CUA owns consent and image admission.
+Inspect and operate applications through retained objects: select an application, read its accessibility tree, capture explicit windows, and dispatch authorized input. By default, Agents in Legacy mode and Agents without a preset use `cua_run_code` with a preinstalled `cua` object. Chat and Minimal exclude `cua` and `cua_run_code`. Persistent PTC uses explicit bridge initialization. Platform providers supply native execution; CUA owns consent and image admission.
 
 ## Table of Contents
 
@@ -208,7 +208,7 @@ The optional browser contribution mounts the native provider's permission Remote
 
 #### What the model sees
 
-With the default settings, Agent Mode exposes `tools.cua` inside `run_code`. Chat exposes neither CUA tool. Agents in Legacy or Minimal mode and Agents without a preset use `cua_run_code`. Its description includes “The global cua object is ready to use; retain application and window objects across calls.” Model instructions describe the object API. When an Agent starts with history, a reminder names the affected program tool and tells the model to recreate its object handles. After the runtime closes a retained environment, the Agent receives the same reminder the next time it can call the program directly or through the PTC SDK. PTC guidance includes bridge initialization: initialize once in persistent mode, or at the start of every program in non-persistent mode. The program binds `tools.cua` for dispatch; ordinary tools are called outside `cua_run_code`. Calls and observations use the same app/window interface and enter normal Session history. The Web card shows the program, nested calls, and screenshots. Platform guidance is documented by the [macOS provider](../cua-macos/README.md#model-experience).
+With the default settings, Agent Mode exposes `tools.cua` inside `run_code`. Chat and Minimal expose neither CUA tool. Agents in Legacy mode and Agents without a preset use `cua_run_code`. Its description includes “The global cua object is ready to use; retain application and window objects across calls.” Model instructions describe the object API. When an Agent starts with history, a reminder names the affected program tool and tells the model to recreate its object handles. After the runtime closes a retained environment, the Agent receives the same reminder the next time it can call the program directly or through the PTC SDK. PTC guidance includes bridge initialization: initialize once in persistent mode, or at the start of every program in non-persistent mode. The program binds `tools.cua` for dispatch; ordinary tools are called outside `cua_run_code`. Calls and observations use the same app/window interface and enter normal Session history. The Web card shows the program, nested calls, and screenshots. Platform guidance is documented by the [macOS provider](../cua-macos/README.md#model-experience).
 
 #### Token effect
 

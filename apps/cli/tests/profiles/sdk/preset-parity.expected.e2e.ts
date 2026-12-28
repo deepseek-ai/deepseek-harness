@@ -77,13 +77,14 @@ it.for(presets)('exposes the selected native Computer use form in the %s preset'
   ] }], { preset })
   const tools = names(desktop).filter(name => name === 'cua' || name === 'cua_run_code')
   const sdk = desktop.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
+  const enabled = ['standard', 'ptc'].includes(preset)
   if (preset === 'ptc') {
     expect(tools).toEqual([])
     expect(sdk).toMatch(/\bcua\b/)
     expect(sdk).not.toContain('cua_run_code')
   } else {
-    expect(tools).toEqual(preset === 'chat' ? [] : ['cua_run_code'])
+    expect(tools).toEqual(enabled ? ['cua_run_code'] : [])
   }
-  expect(desktop.skills.has('computer-use')).toBe(['standard', 'ptc'].includes(preset))
-  if (preset === 'chat') expect(desktop.sections.map(section => section.name)).not.toContain('computer-use:dsh-cua')
+  expect(desktop.skills.has('computer-use')).toBe(enabled)
+  expect(desktop.sections.some(section => section.name === 'computer-use:dsh-cua')).toBe(enabled)
 })

@@ -111,6 +111,8 @@
         plugins:
           - id: tool-cua
             name: '@deepseek-ai/dsh-tool-cua'
+            config:
+              enabled: true
 
     - id: cua-mcp-computer-use
       name: '@deepseek-ai/dsh-computer-use'

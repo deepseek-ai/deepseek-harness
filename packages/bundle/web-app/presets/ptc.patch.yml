@@ -37,6 +37,7 @@
           - id: tool-cua
             name: '@deepseek-ai/dsh-tool-cua'
             config:
+              enabled: true
               mode: raw
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'

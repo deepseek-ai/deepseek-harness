@@ -19,6 +19,8 @@
         plugins:
           - name: '@deepseek-ai/dsh-tool-registry-native'
           - name: '@deepseek-ai/dsh-tool-cua'
+            config:
+              enabled: true
     - id: cua-standard-selection
       name: '../../../packages/test-support/session-snapshot/tests/fixtures/parent-agent-preset.ts'
       config:

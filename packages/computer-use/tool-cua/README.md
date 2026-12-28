@@ -25,14 +25,16 @@ Enable Computer use for one Agent preset while the Host's native provider is run
 <a id="use-this-package"></a>
 ## Use this package
 
-Add this row to the preset's `config.plugins` list to enable `cua_run_code`. Remove the row or set `disabled: true` on it to disable both forms of Computer use for this preset.
+Add this row to the preset's `config.plugins` list. Omitting the row leaves Computer use off. With the row present, `config.enabled` defaults to `true`. Computer use requires both this setting and the profile switch on the Plugins page. Set it to `false` to turn off the tool, guidance and skill for this preset alone. Toggling the profile switch preserves each preset's setting.
 
 ```yaml
 - id: tool-cua
   name: '@deepseek-ai/dsh-tool-cua'
+  config:
+    enabled: true
 ```
 
-Set [`config.mode`](../../../docs/config-catalog.md#deepseek-aidsh-tool-cua) to `raw` to expose `cua` directly or as `tools.cua` inside `run_code`. Standard, Minimal, Creator and the MCP server use the default `program`. PTC uses `raw`. Chat omits the row and limits native tools to web search and fetch. To enable Computer use in a copy of Chat, also add the selected tool name to the [native registry allowlist](../../core/tool-registry-native/README.md).
+Set [`config.mode`](../../../docs/config-catalog.md#deepseek-aidsh-tool-cua) to `raw` to expose `cua` directly or as `tools.cua` inside `run_code`. Standard, Creator and the MCP server use the default `program`. PTC uses `raw`. Chat and Minimal omit the row. Chat also limits native tools to web search and fetch. To enable Computer use in a copy of Chat, also add the selected tool name to the [native registry allowlist](../../core/tool-registry-native/README.md).
 
 -----
 

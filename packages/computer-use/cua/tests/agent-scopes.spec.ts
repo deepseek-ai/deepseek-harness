@@ -17,7 +17,7 @@ import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { CuaConfig, installCua, type CuaProgramExtension } from '../src/index.ts'
+import { apply, Config, CuaConfig, installCua, type CuaProgramExtension } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const programPrompt = 'Fixture CUA program guidance\n\nAccessibility tree defaults: maxElements=2000, maxDepth=25.\n\nMaximum click holdMs: 5000 ms.'
@@ -141,11 +141,11 @@ it.each([false, true])('warns at provider startup only when user simulation is e
 })
 
 it('gives opted-in presets and uncomposed Agents a program tool without changing the shared runtime', async () => {
-  const { ctx, create } = await setup(['standard', 'ptc', 'minimal', 'custom'])
+  const { ctx, create } = await setup(['standard', 'ptc', 'custom'])
   const shared = { programFormat: 'function-body', retainsState: false }
   ctx.provide('ptcRuntime', shared)
   const mounted = await ctx.use(provider, {})
-  for (const preset of ['standard', 'minimal', 'custom']) {
+  for (const preset of ['standard', 'custom']) {
     const handle = await create(`cua-${preset}`, preset)
     expect(ctx.tools.getAll(handle.agent).map(tool => tool.name)).toContain('cua_run_code')
     expect(ctx.tools.get('cua', handle.agent)).toBeUndefined()
@@ -271,6 +271,43 @@ it.each(['ptc', false] as const)('withdraws calls, guidance and the skill togeth
   expect(ctx.tools.get(name, enabled.agent)).toBeDefined()
   await mounted.dispose()
   expect(await ctx.skills.get('computer-use', { scope: enabled.agent })).toBeUndefined()
+})
+
+it.each(['program', 'raw'] as const)('requires both the Host and preset switches for %s tools', async (mode) => {
+  const { ctx, create } = await setup(['standard'])
+  await ctx.use(SkillRegistry)
+  for (const enabled of [true, false]) {
+    await ctx.use({ inject: ['agentPresets'], async* apply(owner: Context) {
+      yield await owner.agentPresets.register({
+        id: enabled ? 'on' : 'opt-out', plugins: [{ ...programRow, config: { enabled, mode } }],
+      })
+    } })
+  }
+  Object.assign(ctx.loader.builtins, { 'ui-cua': { apply, Config }, 'fixture-cua': provider })
+  const settings = ctx.loader.resolve(await ctx.loader.create({ name: 'cordis:ui-cua', config: { enabled: false } }))
+  await ctx.loader.create({ name: 'cordis:fixture-cua', inject: ['cuaEnabled'] })
+  await ctx.loader.await()
+  const active = await create('explicit-on', 'on')
+  const inactive = await create('explicit-off', 'opt-out')
+  const defaults = await create('implicit-on', 'standard')
+  const toolNames = (agent: Agent) => ctx.tools.getAll(agent).map(tool => tool.name)
+    .filter(name => name === 'cua' || name === 'cua_run_code')
+  const selected = mode === 'raw' ? 'cua' : 'cua_run_code'
+  const check = async (enabled: boolean) => {
+    await expect.poll(() => toolNames(active.agent)).toEqual(enabled ? [selected] : [])
+    expect(toolNames(defaults.agent)).toEqual(enabled ? ['cua_run_code'] : [])
+    expect(toolNames(inactive.agent)).toEqual([])
+    expect(await cuaPrompts(ctx, inactive.agent)).toEqual([])
+    expect(await ctx.skills.get('computer-use', { scope: inactive.agent })).toBeUndefined()
+    expect(await cuaPrompts(ctx, active.agent)).toHaveLength(enabled ? 1 : 0)
+    expect((await ctx.skills.get('computer-use', { scope: active.agent })) !== undefined).toBe(enabled)
+  }
+  await check(false)
+  for (const enabled of [true, false, true]) {
+    await settings.update({ config: { enabled } })
+    await ctx.loader.await()
+    await check(enabled)
+  }
 })
 
 it('does not wait for a missing program runtime when the preset omits CUA', async () => {

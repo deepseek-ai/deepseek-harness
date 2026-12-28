@@ -25,14 +25,16 @@ Host 启用原生提供方后，可以单独为每个 Agent 预设开启电脑�
 <a id="use-this-package"></a>
 ## 使用此包
 
-将以下条目添加到预设的 `config.plugins` 列表即可启用 `cua_run_code`。删除该条目或为它设置 `disabled: true`，即可为这个预设关闭两种电脑操作工具。
+预设的 `config.plugins` 列表没有以下条目时，电脑操作默认关闭。添加条目后，`config.enabled` 默认为 `true`。插件页的电脑操作总开关和该项都开启时，预设才能使用电脑操作。将该项设为 `false` 可单独关闭此预设的工具、指引和技能。切换总开关会保留各预设的配置。
 
 ```yaml
 - id: tool-cua
   name: '@deepseek-ai/dsh-tool-cua'
+  config:
+    enabled: true
 ```
 
-将 [`config.mode`](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-cua) 设为 `raw`，可以直接调用 `cua`，也可以在 `run_code` 中调用 `tools.cua`。标准、极简、创造模式和 MCP 服务器使用默认值 `program`。PTC 使用 `raw`。聊天模式省略该条目，只允许搜索和抓取网页。要在聊天预设的副本中启用电脑操作，还要把选定的工具名加到[原生工具注册表的白名单](../../core/tool-registry-native/README.zh.md)中。
+将 [`config.mode`](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-cua) 设为 `raw`，可以直接调用 `cua`，也可以在 `run_code` 中调用 `tools.cua`。标准模式、创造模式和 MCP 服务器使用默认值 `program`。PTC 使用 `raw`。聊天和极简模式都省略该条目。聊天模式还限制工具只能搜索和抓取网页。要在聊天预设的副本中启用电脑操作，还要把选定的工具名加到[原生工具注册表的白名单](../../core/tool-registry-native/README.zh.md)中。
 
 -----
 

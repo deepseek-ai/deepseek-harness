@@ -15,8 +15,6 @@
               prefix: You are a helpful software engineer assistant.
               complete: true
               includeRuntimeContext: false
-          - id: tool-cua
-            name: '@deepseek-ai/dsh-tool-cua'
           - id: tool-fs
             name: '@deepseek-ai/dsh-tool-fs'
             config:
