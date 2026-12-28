@@ -27,7 +27,12 @@
   {
     "id": "search",
     "prompt": "我想让你帮我找回这个工作区以前会话里讨论过的方案，有什么现成功能？",
-    "expected": "Direct the user to the sidebar search, which finds a Session by its title or conversation text. No recommendation card or file edits: the catalog lists session-search only for a profile that already has it."
+    "expected": "Look up the catalog and offer exactly one session-search card. Explain that the agent can search earlier sessions in this workspace. Users can still search manually from the sidebar. Do not enable the plugin or edit files before the user acts."
+  },
+  {
+    "id": "sidebar_search",
+    "prompt": "我想自己按关键词查找以前的会话，在哪里搜？",
+    "expected": "Direct the user to the sidebar search, which finds a session by its title or conversation text. Do not offer a plugin card or edit files."
   },
   {
     "id": "terminal",
