@@ -2,7 +2,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
-using System.Windows.Automation;
 using DeepSeek.Cua.Protocol;
 using Forms = System.Windows.Forms;
 
@@ -274,7 +273,7 @@ internal static class Windows
 
         RequireActivationTarget(app, target, context);
         if (Win32.GetForegroundWindow() != handle && !Win32.SetForegroundWindow(handle))
-            await context.Mta.Invoke(() => TryFocusRoot(app, target, context), context.Cancellation);
+            RetryForeground(app, target, context);
 
         // A restored window on another virtual desktop can stay cloaked until activation.
         while (true)
@@ -295,22 +294,33 @@ internal static class Windows
         if (!Win32.IsWindowEnabled(target.Handle)) throw ForegroundDenied();
     }
 
-    private static bool TryFocusRoot(AppState app, WindowState target, RequestContext context)
+    private static void RetryForeground(AppState app, WindowState target, RequestContext context)
     {
-        RequireActivationTarget(app, target, context);
-        if (Win32.GetForegroundWindow() == target.Handle) return true;
+        var foreground = Win32.GetForegroundWindow();
+        if (foreground == 0 || foreground == target.Handle) return;
+        var caller = Win32.GetCurrentThreadId();
+        var front = Win32.GetWindowThreadProcessId(foreground, out _);
+        var owner = Win32.GetWindowThreadProcessId(target.Handle, out _);
+        if (front == 0 || owner == 0 || !Win32.AttachThreadInput(caller, front, true)) return;
+
+        // Both attachments belong to this OS thread. Two windows can share one input queue owner.
+        var attachedOwner = false;
         try
         {
-            var root = context.Ax(() => AutomationElement.FromHandle(target.Handle));
+            if (owner != front)
+            {
+                attachedOwner = Win32.AttachThreadInput(caller, owner, true);
+                if (!attachedOwner) return;
+            }
             RequireActivationTarget(app, target, context);
-            if (Win32.GetForegroundWindow() != target.Handle)
-                context.Ax(() => { root.SetFocus(); return true; });
-            return true;
+            if (Win32.GetForegroundWindow() == foreground) Win32.SetForegroundWindow(target.Handle);
         }
-        catch (Exception error) when (error is ElementNotAvailableException or InvalidOperationException or COMException)
+        finally
         {
-            // A pending restore can still activate the window after UI Automation refuses focus.
-            return false;
+            var ownerDetached = !attachedOwner || Win32.AttachThreadInput(caller, owner, false);
+            var frontDetached = Win32.AttachThreadInput(caller, front, false);
+            if (!ownerDetached || !frontDetached)
+                throw new NativeFailure("NATIVE_CLEANUP", "Windows could not detach the input queues after activation. Check the desktop before sending input.");
         }
     }
 
