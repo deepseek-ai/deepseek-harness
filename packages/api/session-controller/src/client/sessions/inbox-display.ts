@@ -154,6 +154,11 @@ export function reconcileInboxDisplay(
   }
 
   // Index current Host queue and admitting rows by rpcId.
+  const rawAdmittingRpcIds = new Set<SessionRequestId>()
+  for (const message of rawAdmitting?.admitting ?? []) {
+    const rpcId = userRpcId(message)
+    if (rpcId !== undefined) rawAdmittingRpcIds.add(rpcId)
+  }
   const nextTurnByRpc = new Map<SessionRequestId, UserMessage>()
   const inChatByRpc = new Map<SessionRequestId, { readonly message: UserMessage; readonly seq: number | undefined }>()
   const settledByRpc = new Map<SessionRequestId, InboxSettlement>()
@@ -205,7 +210,8 @@ export function reconcileInboxDisplay(
     const nextTurn = nextTurnByRpc.get(requestId)
     if (nextTurn !== undefined) {
       const transientIdleEnqueue = baselineSeq === undefined
-        && admittingRank < inboxRank
+        && admittingRank <= inboxRank
+        && !rawAdmittingRpcIds.has(requestId)
         && record.seen === undefined
         && (record.admitted === true || (!record.accepted && record.idleAtStart === true))
       if (!transientIdleEnqueue) {

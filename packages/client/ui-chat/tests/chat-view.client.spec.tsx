@@ -2420,10 +2420,15 @@ describe('ChatView', () => {
   })
 
   it('marks Host-projected admitting rows with data-inbox-admitting and sets batchStart on mid-turn steering admitting rows', () => {
-    const midTurnSteer = {
-      id: 'mid-steer' as never, role: 'user' as const,
-      source: { kind: 'user' as const, rpcId: 'req-mid-steer' as never },
-      content: [{ type: 'text' as const, text: 'mid-turn steer' }],
+    const midTurnSteerA = {
+      id: 'mid-steer-a' as never, role: 'user' as const,
+      source: { kind: 'user' as const, rpcId: 'req-mid-steer-a' as never },
+      content: [{ type: 'text' as const, text: 'mid-turn steer A' }],
+    }
+    const midTurnSteerB = {
+      id: 'mid-steer-b' as never, role: 'user' as const,
+      source: { kind: 'user' as const, rpcId: 'req-mid-steer-b' as never },
+      content: [{ type: 'text' as const, text: 'mid-turn steer B' }],
     }
     const base = chatSnapshotFixture({
       nodes: [userInTurn(1, 'opening', 1), assistant(2, 'working', 1, 1)],
@@ -2443,12 +2448,31 @@ describe('ChatView', () => {
     const snapshot: ChatSnapshot = { ...base, timeline: { ...base.timeline, turns } }
     const h = makeHarness({}, {
       running: true,
-      inbox: testInboxView({ admitting: [midTurnSteer] }),
+      inbox: testInboxView({ admitting: [midTurnSteerA, midTurnSteerB] }),
     }, snapshot)
     const view = render(<h.ChatView {...h.props} />)
-    const row = view.getByText('mid-turn steer').closest('[data-inbox-admitting]')
-    expect(row).not.toBeNull()
-    expect(row?.getAttribute('data-chat-steering-batch')).toBe('start')
+    const rowA = view.getByText('mid-turn steer A').closest('[data-inbox-admitting]')
+    const rowB = view.getByText('mid-turn steer B').closest('[data-inbox-admitting]')
+    expect(rowA?.getAttribute('data-chat-steering-batch')).toBe('start')
+    expect(rowB?.getAttribute('data-chat-steering-batch')).toBeNull()
+
+    // Once A lands as a durable steering node at the tail, remaining B keeps 4px intra-batch spacing.
+    const landedA = { ...steering(3, 'mid-turn steer A', 1), source: midTurnSteerA.source, batchStart: true as const }
+    const afterALanded = chatSnapshotFixture({
+      nodes: [userInTurn(1, 'opening', 1), assistant(2, 'working', 1, 1), landedA],
+      turnTimings: new Map([[1, { startTime: 1_000 }]]),
+    })
+    const turnsAfterA = new Map(afterALanded.timeline.turns)
+    turnsAfterA.set(1, { ...afterALanded.timeline.turns.get(1)!, steps: [step1] })
+    act(() => {
+      h.set({
+        inbox: testInboxView({ admitting: [midTurnSteerB] }),
+        chat: { ...afterALanded, timeline: { ...afterALanded.timeline, turns: turnsAfterA } },
+      })
+    })
+    const remainingB = view.getByText('mid-turn steer B').closest('[data-inbox-admitting]')
+    expect(remainingB).not.toBeNull()
+    expect(remainingB?.getAttribute('data-chat-steering-batch')).toBeNull()
   })
 
   it('keeps ordinary 4px spacing on a remaining opening-batch admitting message after an earlier opening input lands', () => {

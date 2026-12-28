@@ -706,6 +706,27 @@ describe('observed and settled retirement', () => {
     expect(session.getSnapshot()).toMatchObject({ blank: false, promptAttempted: true })
     expect(onEngaged).toHaveBeenCalledOnce()
   })
+
+  it('unhides a held Host next-turn row before firing onRetire when an idle prompt RPC fails', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    await session.open()
+    session.handleRunning(false)
+    let queueInRetire: ReturnType<typeof session.getSnapshot>['inbox']['queue'] = []
+    const onRetire = vi.fn(() => { queueInRetire = session.getSnapshot().inbox.queue })
+    const handle = session.beginSubmission({ mode: 'queue', text: 'held-then-failed', attachments: [], onRetire })
+    const receipt = Promise.withResolvers<Awaited<ReturnType<typeof session.prompt>>>()
+    mock.remote.session.prompt.mockImplementationOnce(() => receipt.promise)
+    const inFlight = session.prompt([{ type: 'text', text: 'held-then-failed' }], 'queue', undefined, handle.requestId)
+    const hostQueued = queuedItem(handle.requestId)
+    session.projections.apply('inbox', inboxOf({ nextTurn: [hostQueued] }), SessionSeq(1))
+    await Promise.resolve()
+    expect(session.getSnapshot().inbox.queue).toEqual([])
+    receipt.resolve(err(new RemoteError('session/agent-busy', '超时', { reason: 'busy' })))
+    expect((await inFlight).ok).toBe(false)
+    expect(onRetire).toHaveBeenCalledExactlyOnceWith({ reason: 'failed' })
+    expect(queueInRetire).toEqual([hostQueued])
+    expect(session.getSnapshot().inbox.queue).toEqual([hostQueued])
+  })
 })
 
 describe('disposal', () => {

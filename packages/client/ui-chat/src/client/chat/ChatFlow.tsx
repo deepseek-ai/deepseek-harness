@@ -100,13 +100,14 @@ export const ChatFlow = memo(function ChatFlow({
   // Only a Turn past its opening step can claim mid-turn steering; multi-input opening batches keep 4px spacing.
   // Admitting messages have entered preStep() and precede the running status;
   // pending steering items wait for the next step boundary after it.
+  const admitsBatchStart = hasProgressed && node?.kind !== 'steering'
   const admittingRows: ReactElement[] = admittingInputs.map((item, index) => (
     isLocalSubmission(item)
       ? <PendingSubmissionBubble key={item.requestId} submission={item} pending={false}
-        batchStart={hasProgressed && index === 0}
+        batchStart={admitsBatchStart && index === 0}
         loadImage={loadImage} renderFactorySlot={renderFactorySlot} t={t} />
       : <PendingSteeringBubble key={item.id} content={item.content} pending={false}
-        batchStart={hasProgressed && index === 0}
+        batchStart={admitsBatchStart && index === 0}
         loadImage={loadImage} renderFactorySlot={renderFactorySlot} t={t} />
   ))
   const pendingRows: ReactElement[] = pendingInputs.map(item => (

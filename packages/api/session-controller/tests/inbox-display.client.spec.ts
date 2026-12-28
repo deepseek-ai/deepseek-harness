@@ -221,20 +221,34 @@ describe('reconcileInboxDisplay', () => {
     expect(returnedToQueue.display.admitting).toEqual([])
 
     // Even if an out-of-order summary bumped `inboxSeq` to 4 ahead of the `admitting` claim frame (leaving `seen` unset),
-    // once `admittingSeq` catches up to `inboxSeq` without containing the message, it retires to QueueDock.
-    const skippedClaimReturn = reconcileInboxDisplay(postAdmittedReceipt.display, {
+    // once the `admitting@3` claim frame arrives (or `admittingSeq` advances past `inboxSeq` without the message), it retires to QueueDock.
+    const outOfOrderClaimReturn = reconcileInboxDisplay(postAdmittedReceipt.display, {
+      local: postAdmittedReceipt.local,
+      inbox: inboxOf({ 'next-turn': [idleHost] }),
+      inboxSeq: 4,
+      admitting: admittingOf({ admitting: [idleHost] }),
+      admittingSeq: 3,
+      durable: EMPTY_DURABLE_USER_INDEX,
+    })
+    expect(outOfOrderClaimReturn.retired).toEqual([
+      { requestId: rid('req-idle'), retirement: { reason: 'observed', attachments: [] } },
+    ])
+    expect(outOfOrderClaimReturn.display.queue).toEqual([idleHost])
+    expect(outOfOrderClaimReturn.display.admitting).toEqual([])
+
+    const pastEnqueueWithoutClaim = reconcileInboxDisplay(postAdmittedReceipt.display, {
       local: postAdmittedReceipt.local,
       inbox: inboxOf({ 'next-turn': [idleHost] }),
       inboxSeq: 4,
       admitting: admittingOf(),
-      admittingSeq: 4,
+      admittingSeq: 5,
       durable: EMPTY_DURABLE_USER_INDEX,
     })
-    expect(skippedClaimReturn.retired).toEqual([
+    expect(pastEnqueueWithoutClaim.retired).toEqual([
       { requestId: rid('req-idle'), retirement: { reason: 'observed', attachments: [] } },
     ])
-    expect(skippedClaimReturn.display.queue).toEqual([idleHost])
-    expect(skippedClaimReturn.display.admitting).toEqual([])
+    expect(pastEnqueueWithoutClaim.display.queue).toEqual([idleHost])
+    expect(pastEnqueueWithoutClaim.display.admitting).toEqual([])
   })
 
   it('retains committed admitting rows for both own and remote tabs until durable user/message arrives', () => {
@@ -564,9 +578,10 @@ describe('reconcileInboxDisplay', () => {
     expect(cachedVsSettled.display.admitting).toEqual([localEcho])
 
     // 2. Newer inbox frame (returnClaims at inboxSeq = 12) arriving ahead of admitting update (admittingSeq = 10):
-    // m1 returned to inbox['next-turn'] at seq 12 and supersedes stale admitting/settled entries from seq <= 10.
+    // m1 returned to inbox['next-turn'] at seq 12 and supersedes stale admitting/settled entries from seq <= 10,
+    // including retiring a local admitted echo whose claim arrived after the out-of-order inbox@12 frame.
     const returnedVsStaleAdmitting = reconcileInboxDisplay(EMPTY_INBOX_DISPLAY, {
-      local: EMPTY_LOCAL,
+      local: localMap([{ echo: localEcho, accepted: true, admitted: true, idleAtStart: true }]),
       inbox: inboxOf({ 'next-turn': [m1] }),
       inboxSeq: 12,
       admitting: admittingOf({
@@ -576,7 +591,24 @@ describe('reconcileInboxDisplay', () => {
       admittingSeq: 10,
       durable: EMPTY_DURABLE_USER_INDEX,
     })
+    expect(returnedVsStaleAdmitting.retired).toEqual([
+      { requestId: rid('req-skew-1'), retirement: { reason: 'observed', attachments: [] } },
+    ])
     expect(returnedVsStaleAdmitting.display.queue).toEqual([m1])
     expect(returnedVsStaleAdmitting.display.admitting).toEqual([])
+
+    // 3. First-time live projection publication emits inbox and empty admitting at the same enqueue seq:
+    // the pre-claim next-turn row stays suppressed in Chat instead of flashing QueueDock.
+    const sameSeqPreClaim = reconcileInboxDisplay(EMPTY_INBOX_DISPLAY, {
+      local: localMap([{ echo: localEcho, accepted: true, admitted: true, idleAtStart: true }]),
+      inbox: inboxOf({ 'next-turn': [m1] }),
+      inboxSeq: 6,
+      admitting: admittingOf({ admitting: [] }),
+      admittingSeq: 6,
+      durable: EMPTY_DURABLE_USER_INDEX,
+    })
+    expect(sameSeqPreClaim.retired).toEqual([])
+    expect(sameSeqPreClaim.display.queue).toEqual([])
+    expect(sameSeqPreClaim.display.admitting).toEqual([localEcho])
   })
 })

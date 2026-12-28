@@ -204,22 +204,11 @@ function foldAdmittingSplice(
   }
 }
 
-/** The Session log stores losslessly serializable messages. Reuse the queue object for wire change detection. */
-function toInboxWireState(state: InboxState): InboxWireState {
-  return state as unknown as InboxWireState
-}
-
-const admittingWireViews = new WeakMap<AdmittingState, AdmittingWireState>()
-
-function toAdmittingWireState(state: AdmittingState): AdmittingWireState {
-  const cached = admittingWireViews.get(state)
-  if (cached !== undefined) return cached
-  const wire: AdmittingWireState = {
-    admitting: JSON.parse(JSON.stringify(state.admitting)) as readonly JsonValue[],
-    settled: state.settled,
-  }
-  admittingWireViews.set(state, wire)
-  return wire
+/** The Session log stores losslessly serializable messages. Reuse the fold view object for wire change detection. */
+function toInboxWireState(state: InboxState): InboxWireState
+function toInboxWireState(state: AdmittingState): AdmittingWireState
+function toInboxWireState(state: InboxState | AdmittingState): InboxWireState | AdmittingWireState {
+  return state as unknown as InboxWireState | AdmittingWireState
 }
 
 /** Reconstruct the queues and claim settlement from the same validated splices. */
@@ -302,7 +291,7 @@ export const admittingProjectionDefinition = {
   },
   wire: {
     viewSchema: admittingWireSchema,
-    view: ({ view }) => toAdmittingWireState(view),
+    view: ({ view }) => toInboxWireState(view),
     summary: false,
   },
   stateVersion: 1,

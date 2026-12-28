@@ -963,6 +963,7 @@ export class Session implements SessionFace {
     const record = this.localSubmissions.get(requestId)
     if (record === undefined || record.accepted) return
     this.localSubmissions.delete(requestId)
+    this.reconcileInbox()
     this.fireRetirement(requestId, { reason: 'failed' })
   }
 

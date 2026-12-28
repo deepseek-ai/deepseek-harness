@@ -20,7 +20,7 @@ import type { PendingSubmissionAttachment, SessionSnapshot } from './snapshot.ts
  * event, Host `inbox['next-turn']` row, or a reconnect baseline past its last
  * projected sequence superseded it (with admitted attachment references in prompt
  * order); `failed` when it was abandoned or rejected before acceptance, canceled
- * in `inbox.settled`, or discarded by `Session.dispose()`.
+ * in `admitting.settled`, or discarded by `Session.dispose()`.
  */
 export type PendingSubmissionRetirement =
   | {
@@ -77,12 +77,12 @@ export interface ISession {
   executionWorkingDirectory(): string | undefined
   /**
    * Register one local submission echo before the caller serializes and sends
-   * the prompt. The echo reconciles against Host `inbox` projections and
-   * `session/follow` history inside the Session inbox reconciler, and enters
-   * `snapshot.inbox` once the Host accepts the prompt: when {@link prompt}
-   * reports the receipt or an Inbox row carrying the request id arrives,
-   * whichever comes first. `queued` echoes retire once observed in
-   * `inbox['next-turn']`; echoes claimed into `inbox.admitting` or `steering`
+   * the prompt. The echo reconciles against Host `inbox` and `admitting`
+   * projections and `session/follow` history inside the Session inbox reconciler,
+   * and enters `snapshot.inbox` once the Host accepts the prompt: when
+   * {@link prompt} reports the receipt or an Inbox row carrying the request id
+   * arrives, whichever comes first. `queued` echoes retire once observed in
+   * `inbox['next-turn']`; echoes claimed into `admitting.admitting` or `steering`
    * persist until their durable `user/message` arrives. Canceled settlements
    * and identified failures retire submissions that have not reached durable
    * admission.
