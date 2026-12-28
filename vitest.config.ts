@@ -207,6 +207,10 @@ const resultsScope = process.argv.some(arg => arg.startsWith('--coverage')) ? 'c
 // project below because CLI flags do not reach them (coverageTestTimeoutOptions
 // owns the rule and its reach).
 const laneTestBudget = coverageTestTimeoutOptions(process.env[COVERAGE_TEST_TIMEOUT_ENV])
+// A case or suite may still opt out with retry: 0. Local runs expose the first failure.
+const ciCaseRetry = process.env.CI === 'true'
+  ? { runner: fileURLToPath(new URL('./scripts/ci-results/spec-runner.ts', import.meta.url)) }
+  : {}
 // Outside CI, forks follow the local worker budget; CI keeps Vitest's own default for its runner.
 const localWorkerBudget = process.env.CI === 'true' ? {} : { maxWorkers: defaultParallelism(process.env, undefined, LOCAL_TEST_PARALLELISM_CAP) }
 
@@ -313,6 +317,7 @@ export default defineConfig({
           // Linux, and Windows. Forked workers avoid that shared thread path.
           pool: 'forks',
           ...laneTestBudget,
+          ...ciCaseRetry,
           setupFiles: [
             './scripts/test-proxy-environment.ts', './scripts/test-dom-environment.ts', './scripts/test-official-listing-guard.ts',
           ],
@@ -333,6 +338,7 @@ export default defineConfig({
           execArgv: [...vitestExecArgv, '--experimental-vm-modules'],
           pool: 'forks',
           ...laneTestBudget,
+          ...ciCaseRetry,
           setupFiles: [
             './scripts/test-proxy-environment.ts', './scripts/test-dom-environment.ts', './scripts/test-official-listing-guard.ts',
           ],

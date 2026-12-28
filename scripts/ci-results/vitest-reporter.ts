@@ -49,26 +49,33 @@ function firstFailure(test: TestCase, error: SerializedError): object {
   return { ...location, errorType: error.name && errorTypes.has(error.name) ? error.name : 'Other' }
 }
 
-function caseRecord(file: string | null, test: TestCase): object {
+function caseRecord(file: string | null, test: TestCase, retry?: TestCase): object {
   const diagnostic = test.diagnostic()
   const result = test.result()
   // Vitest appends errors across retries, including recoveries. it.fails replaces or clears them.
-  const first = (diagnostic?.retryCount ?? 0) > 0 && !test.options.fails ? result.errors?.[0] : undefined
+  // Replayed prerequisites contribute time but only an original failure counts as a retry.
+  const observedRetries = retry && result.state === 'failed' ? 1 : diagnostic?.retryCount ?? null
+  const retryCount = test.options.fails ? null : observedRetries
+  const first = retryCount ? result.errors?.[0] : undefined
   return {
     file,
     name: test.fullName,
     line: test.location?.line ?? null,
     column: test.location?.column ?? null,
-    status: result.state,
-    durationMs: diagnostic?.duration ?? null,
-    // An expected failure can pass after repeated throws without ever recovering.
-    retryCount: test.options.fails ? null : diagnostic?.retryCount ?? null,
+    status: retry?.result().state ?? result.state,
+    durationMs: diagnostic ? diagnostic.duration + (retry?.diagnostic()?.duration ?? 0) : null,
+    retryCount,
     firstFailure: first ? firstFailure(test, first) : undefined,
     measurements: test.meta().measurements,
   }
 }
 
-function moduleRecords(module: TestModule): object[] {
+interface WebReplay {
+  readonly cases: ReadonlyMap<string, TestCase>
+  readonly modules: readonly TestModule[]
+}
+
+function moduleRecords(module: TestModule, replay?: WebReplay, second = false): object[] {
   const file = repositoryFile(module.moduleId)
   // Code outside any case, such as a file that cannot load or a suite hook, fails without a failed case.
   const failures = [
@@ -78,7 +85,12 @@ function moduleRecords(module: TestModule): object[] {
   ].map(({ name, location }) => ({
     file, name, line: location?.line ?? null, column: location?.column ?? null, status: 'failed', durationMs: null, retryCount: null,
   }))
-  return [...[...module.children.allTests()].map(test => caseRecord(file, test)), ...failures]
+  // File and suite errors belong to the attempt that produced them. If collection
+  // changed, preserve any new failures alongside the original unmet expectations.
+  const cases = second
+    ? [...module.children.allTests('failed')].filter(test => !replay?.cases.has(test.id))
+    : [...module.children.allTests()]
+  return [...cases.map(test => caseRecord(file, test, replay?.cases.get(test.id))), ...failures]
 }
 
 /** Records one Vitest process. `scope` names the suite that a root configuration owns. */
@@ -95,12 +107,18 @@ export default class CiVitestReporter implements Reporter {
     this.write = openResults('vitest', { scope: this.scope })
   }
 
-  public onTestRunEnd(modules: readonly TestModule[], errors: readonly SerializedError[], reason: TestRunEndReason): void {
+  public onTestRunEnd(
+    modules: readonly TestModule[], errors: readonly SerializedError[], reason: TestRunEndReason,
+    replay?: WebReplay,
+  ): void {
     this.write?.(() => ({
       // Vitest reports `passed` for a run whose only failures are unhandled errors.
       outcome: errors.length > 0 && reason === 'passed' ? 'failed' : reason,
       unhandledErrors: errors.length,
-      tests: modules.flatMap(moduleRecords),
+      tests: [
+        ...modules.flatMap(module => moduleRecords(module, replay)),
+        ...replay?.modules.flatMap(module => moduleRecords(module, replay, true)) ?? [],
+      ],
     }))
   }
 }

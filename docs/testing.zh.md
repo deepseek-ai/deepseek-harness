@@ -18,7 +18,9 @@ Session fixture 保留 header 与 payload，但省略正文 seq/time envelope；
 
 ## spec 如何被执行
 
-fork 出的 worker 会同时运行多个 spec 文件，coverage gate 会拆成[并发的 partition](../scripts/coverage-partitions.ts)，与同一个 job 中的其它 gate 并排运行，而自托管 runner 共用同一台宿主机和同一个卷。被隔离的只有进程：端口、可预测路径、外部命名空间和继承而来的子进程都不隔离。为每个占用的资源负责到 teardown。只在单独运行时通过的 spec 存在测试缺陷，而非 runner 不稳定。[dsh-ci-test-reliability](../.agents/skills/dsh-ci-test-reliability/SKILL.md) 负责资源分配、状态恢复、同步、[运行日期无关性](../.agents/skills/dsh-ci-test-reliability/SKILL.md#keep-expectations-independent-of-the-run-date)、超时预算、平台差异与 teardown 规则；它的 [flake 诊断流程](../.agents/skills/dsh-ci-test-reliability/references/ci-flake-diagnosis.md)用于归类已经存在的概率性失败。 [fork 意外退出](../scripts/coverage-fork-diagnostics.ts)时会报告 PID、文件、退出码和信号。
+fork 进程和[覆盖率分区](../scripts/coverage-partitions.ts)并发运行。自托管执行机共用宿主机和存储卷。进程隔离不涵盖端口、可预测的路径、外部命名空间和继承的子进程。测试需管理每项资源，直至清理完成。只在单独运行时通过的 spec 存在测试缺陷。参见[隔离规则](../.agents/skills/dsh-ci-test-reliability/SKILL.md)、[日期规则](../.agents/skills/dsh-ci-test-reliability/SKILL.md#keep-expectations-independent-of-the-run-date)、[偶发失败排查流程](../.agents/skills/dsh-ci-test-reliability/references/ci-flake-diagnosis.md)和 [fork 退出诊断](../scripts/coverage-fork-diagnostics.ts)（进程号、文件、退出码和信号）。
+
+CI 默认对失败的 Vitest spec 用例重试一次，预期失败的用例除外。重试时跳过仍算失败。[Web 回放](../scripts/run-web-vitest.ts)会在原分片内用新进程从头重跑一次符合条件的 E2E 文件。只有首轮失败的用例计入重试。报告保留最终状态、重试次数和可获取的首次错误。显式重试次数、快照检查和本地默认值保持不变。
 
 ## 带密钥策略：推理（inference）在这里很便宜
 
