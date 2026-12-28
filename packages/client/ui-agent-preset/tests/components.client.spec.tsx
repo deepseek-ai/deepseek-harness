@@ -175,11 +175,11 @@ function renderLabel(
 }
 
 describe('the new-session chip', () => {
-  it('offers Chat mode and Agent Mode, followed by optional Legacy and custom modes', () => {
-    const actions = renderSeat({ options: [{ id: 'chat' }, { id: 'ptc' }, { id: 'standard' }, { id: 'mine' }] })
+  it('offers Agent Mode and Chat mode, followed by optional Legacy and custom modes', () => {
+    const actions = renderSeat({ options: [{ id: 'ptc' }, { id: 'chat' }, { id: 'standard' }, { id: 'mine' }] })
     fireEvent.click(screen.getByRole('button'))
     const items = screen.getAllByRole('menuitem')
-    expect(items).toEqual(['Chat mode', 'Agent Mode', 'Legacy mode', 'mine']
+    expect(items).toEqual(['Agent Mode', 'Chat mode', 'Legacy mode', 'mine']
       .map(name => screen.getByRole('menuitem', { name: new RegExp('^' + name) })))
     fireEvent.click(screen.getByRole('menuitem', { name: /^Agent Mode/ }))
     expect(actions.select).toHaveBeenCalledWith('ptc')

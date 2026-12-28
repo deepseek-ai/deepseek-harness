@@ -156,7 +156,7 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
     await page.getByRole('button', { name: 'Session mode: Legacy mode', exact: true }).waitFor({ timeout: 15_000 })
     const notice = page.getByRole('note', { name: 'You can switch modes before starting the conversation', exact: true })
     await notice.waitFor({ timeout: 15_000 })
-    expect(await notice.textContent()).toContain('Use Chat mode for questions and web searches. Choose Agent Mode to work on documents, data, or code.')
+    expect(await notice.textContent()).toContain('Choose Agent Mode to write code, draft documents, or analyze data. Use Chat mode for questions and web searches.')
     const settled = scaffold.whenTurnSettled()
     await input.fill(PROMPT)
     await input.press('Enter')

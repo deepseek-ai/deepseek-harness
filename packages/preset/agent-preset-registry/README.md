@@ -47,7 +47,9 @@ Choose an Agent’s tools, prompt sections and skills through declarative preset
 
 The Web definitions come from the `dsh-web-app` bundle, and the [`sdk-preset` profile](../../bundle/sdk-preset/README.md) mounts generated copies of them. Definitions are ordinary plugin rows; the registry neither scans directories nor accepts preset paths. A profile patch may still carry the retired `modeSelectionEnabled` field; the registry declares no such field and neither reads nor rewrites it.
 
-Web and Desktop offer Chat mode and Agent Mode by default. The `list` Remote puts built-ins before custom modes. Each group sorts by `order`, then id. Omit `availability` for an ordinary choice. The picker omits `hidden` declarations and shows `legacy` declarations only with `legacyEnabled`. The roster includes the ids controlled by this switch and the display metadata for historical selections. An unavailable saved choice uses the deployment default, then Agent Mode if offered. If neither is available the Host reports that there is no default.
+Web and Desktop offer Agent Mode and Chat mode by default. The `list` Remote puts built-ins before custom modes. Each group sorts by `order`, then id. Omit `availability` for an ordinary choice. The picker omits `hidden` declarations and shows `legacy` declarations only with `legacyEnabled`. The roster includes the ids controlled by this switch and the display metadata for historical selections.
+
+For new sessions, the registry checks the saved choice and then the deployment default. It resolves each alias before checking visibility. If all configured choices are hidden, it uses Agent Mode when offered. An unknown preferred ID returns `agent-preset/not-found`.
 
 Picker visibility does not restrict explicit selection by id. `select`, `read`, `resolve`, mounting, session recovery and scheduled tasks all treat `cordis` as an alias for `standard` (Legacy) unless the profile declares its own `cordis`. New selections record the resolved id. Existing logs and projections retain their recorded ids. A missing definition still fails.
 

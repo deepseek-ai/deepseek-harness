@@ -98,7 +98,7 @@ dsh --profile web --no-open --host "$(hostname -i | awk '{print $1}')" --public-
 
 ### 按会话的 agent 设置
 
-Web 和 Desktop 新建会话时默认使用智能体模式（`ptc`），也可选择聊天模式（`chat`）。智能体模式可以撰写文档、分析数据或修改代码。开启[自动电脑操作](../../computer-use/cua/README.zh.md)后，agent 还可以操作你授权的应用。
+Web 和 Desktop 新建会话时默认使用智能体模式（`ptc`），也可选择聊天模式（`chat`）。智能体模式可以编写代码、撰写文档或分析数据。开启[自动电脑操作](../../computer-use/cua/README.zh.md)后，agent 还可以操作你授权的应用。
 
 在**设置 → 会话模式**中，可以更改默认模式、查看预设的插件列表或启用传统模式（`standard`）。自定义预设仍可使用。开关控制菜单显示。即使关闭开关，显式选择和恢复会话时仍可使用 `standard` 及其别名 `cordis`。用户自己声明的 `cordis` 优先。
 
@@ -140,7 +140,7 @@ URL 行与浏览器交接都是就绪信号：监督方一观察到该行就发�
 | [`src/public-url.ts`](src/public-url.ts) | 公告根的校验与尾斜杠归一化；供本地导入的叶子模块，不属于包 API |
 | [`src/startup.ts`](src/startup.ts) | `web-startup` 提供方：`--host`、`--port`、`--tls-cert`、`--tls-key`、`--public-url`、`--trusted-host`、`--no-open`、`--help` |
 | [`cordis.patch.yml`](cordis.patch.yml) | Web patch：重述的基础值、Web 宿主行、浏览器名录、preset 注册表 |
-| [`presets/`](presets) | 每个随发行版交付的 preset（`chat`、`ptc`、`standard`、`minimal`）各一条 `@deepseek-ai/dsh-agent-preset` 声明，各自一个补丁文件；修改后用 `pnpm run gen-sdk-preset-patches` 刷新 [`sdk-preset` profile](../sdk-preset/README.zh.md) 交付的拷贝 |
+| [`presets/`](presets) | 每个随发行版交付的 preset（`ptc`、`chat`、`standard`、`minimal`）各一条 `@deepseek-ai/dsh-agent-preset` 声明，各自一个补丁文件；修改后用 `pnpm run gen-sdk-preset-patches` 刷新 [`sdk-preset` profile](../sdk-preset/README.zh.md) 交付的拷贝 |
 | [`tests/web-app.spec.ts`](tests/web-app.spec.ts) | dist index 锚定、公告 URL 发布与警告、bash 变量 |
 | [`tests/startup.spec.ts`](tests/startup.spec.ts) | 在真实 Loader 树上的命令行解析 |
 | [`tests/public-url.spec.ts`](tests/public-url.spec.ts) | 公告根的解析与归一化 |

@@ -301,7 +301,7 @@ describe('web e2e: agent-preset selection', () => {
 
     await compareOrRefreshGolden(MENU_EXPECTED, snapshot, MODE)
     expect(snapshot).toContain('Chat mode')
-    expect(snapshot).toContain('Agent Mode Draft documents, analyze data, and edit code.')
+    expect(snapshot).toContain('Agent Mode Write code, draft documents, and analyze data.')
     expect(snapshot).toContain('With Computer Use enabled, the agent can work in apps you authorize.')
     expect(snapshot).not.toMatch(/Legacy mode|Minimal mode|Creator mode/)
     await page.keyboard.press('Escape')
@@ -802,7 +802,7 @@ it('restores and forks a Creator session as Legacy without offering Legacy to ne
       expect(reused).toEqual({ sessionId: reserved.sessionId, agentPreset: effective })
       expect(agentPresets.composedPreset(agents.get(reused.sessionId)!.ctx)).toBe(effective)
     }
-    expect((await agentPresets.remoteExportList()).presets.map(row => row.id)).toEqual(['chat', 'ptc'])
+    expect((await agentPresets.remoteExportList()).presets.map(row => row.id)).toEqual(['ptc', 'chat'])
     expect(agentPresets.defaultId).toBe('ptc')
   } finally {
     await scaffold.close()

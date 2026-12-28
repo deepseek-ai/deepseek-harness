@@ -1,5 +1,5 @@
 ---
-description: "Choose Chat mode or Agent Mode for a Web or Desktop session, set the default for new tasks, and inspect each mode’s tools and configuration."
+description: "Choose Agent Mode or Chat mode for a Web or Desktop session, set the default for new tasks, and inspect each mode’s tools and configuration."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Choose Chat mode or Agent Mode for a Web or Desktop session, set the default for new tasks, and inspect each mode’s tools and configuration.
+Choose Agent Mode or Chat mode for a Web or Desktop session, set the default for new tasks, and inspect each mode’s tools and configuration.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Choose Chat mode or Agent Mode for a Web or Desktop session, set the default for
 <a id="use-this-package"></a>
 ## Use this package
 
-In **Settings → Session modes**, choose Chat mode for conversation and web search. Agent Mode, the default, can research a topic, organize files, draft documents, analyze data, and edit code. With Computer Use enabled, the agent can also work in apps you authorize. For deployments with no default, the new-task picker shows **Choose a mode** until the user selects one. Select a card to set the new-task default and apply it to the current blank task. The **Show coding view** preference does not change the available modes, staged selection or default.
+In **Settings → Session modes**, Agent Mode appears first and is the default for new tasks. It can write code, draft documents, analyze data and, with Computer Use enabled, work in apps you authorize. Choose Chat mode for conversation and web search. For deployments with no default, the new-task picker shows **Choose a mode** until the user selects one. Select a card to set the new-task default and apply it to the current blank task. The **Show coding view** preference does not change the available modes, staged selection or default.
 
 **Enable legacy mode** adds Legacy to the picker and settings cards. It starts off. When you disable Legacy, the Host chooses the default for new tasks. The shipped profile uses Agent Mode if Legacy was selected. When the switch turns off, the picker drops pending choices governed by the switch. A blank task using one of these modes follows the refreshed default if the Host supplies one. Enabling Legacy preserves the current effective default, including a custom mode. A refused update leaves the saved setting in place and shows an error. Custom modes remain available in their own group.
 
@@ -35,11 +35,11 @@ A Session that already has turns and records no preset, such as an imported Deep
 
 The header label's tooltip gives the preset's name and description after 500ms of hover, and a click or tap pins it. In a title row of 540px or less, such as on a phone, the label shows its glyph without the preset name, so the tooltip is where the name is read; the name stays available to assistive technology.
 
-When the composer offers both built-in modes, Chat mode and Agent Mode, a notice explains their capabilities. Closing it or choosing a mode stores `dsh.agent-preset.composer-notice-dismissed` in the browser’s `localStorage` and dismisses it across sessions. Clicking the notice focuses the editor. That click or the first input hides the notice for that session until reload. It also hides while the menu is open. At a composer width of 460px or less the notice aligns to the start of the row.
+When the composer offers both built-in modes, Agent Mode and Chat mode, a notice explains their capabilities. Closing it or choosing a mode stores `dsh.agent-preset.composer-notice-dismissed` in the browser’s `localStorage` and dismisses it across sessions. Clicking the notice focuses the editor. That click or the first input hides the notice for that session until reload. It also hides while the menu is open. At a composer width of 460px or less the notice aligns to the start of the row.
 
 The header and both pickers can show a session’s current mode even when the menu omits it. Named overrides keep their declared metadata. The Host supplies display metadata keyed by the recorded preset id, including the effective id for localization. In the shipped profile, previous Creator sessions show Legacy, and `minimal` sessions show Minimal.
 
-The cards for Chat mode, Agent Mode, and Legacy mode include a read-only guide with examples. Its tabs retain their own scroll positions. Closing it returns focus to the opening control. The default badge replaces the card’s group badge. Coarse-pointer devices show full descriptions. Other devices clamp them to four lines and show the full text on hover.
+The cards for Agent Mode, Chat mode, and Legacy mode include a read-only guide with examples. Its tabs retain their own scroll positions. Closing it returns focus to the opening control. The default badge replaces the card’s group badge. Coarse-pointer devices show full descriptions. Other devices clamp them to four lines and show the full text on hover.
 
 **Let the agent create a session mode** in Settings and **Let the agent create a plugin** under **Plugins → Add plugin** open a task in Agent Mode. Each action appends an editable prompt to the draft in the current or most recent workspace without submitting it. If neither workspace exists, the app asks the user to choose one. Neither action changes the default. The plugin menu explains when Agent Mode is unavailable. The settings action appears only when Agent Mode is available and the conversation flow is mounted.
 

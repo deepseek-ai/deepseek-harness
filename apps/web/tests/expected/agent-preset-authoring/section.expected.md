@@ -14,6 +14,14 @@
   - heading "内置" [level=3]
   - list:
     - listitem:
+      - 'button "新任务默认: 智能体模式" [disabled] [pressed]':
+        - text: 智能体模式 新任务默认
+        - code: ptc
+        - text: 编写代码、撰写文档、分析数据。开启「自动电脑操作」后，智能体还可以操作你授权的应用。
+      - 'button "模式说明: 智能体模式"': 模式说明
+      - 'button "如何使用: 智能体模式"': 如何使用
+      - 'button "查看配置: 智能体模式"': 查看配置
+    - listitem:
       - 'button "设为新任务默认: 聊天模式"':
         - text: 聊天模式 内置
         - code: chat
@@ -21,13 +29,5 @@
       - 'button "模式说明: 聊天模式"': 模式说明
       - 'button "如何使用: 聊天模式"': 如何使用
       - 'button "查看配置: 聊天模式"': 查看配置
-    - listitem:
-      - 'button "新任务默认: 智能体模式" [disabled] [pressed]':
-        - text: 智能体模式 新任务默认
-        - code: ptc
-        - text: 撰写文档、分析数据、修改代码。开启「自动电脑操作」后，智能体还可以操作你授权的应用。
-      - 'button "模式说明: 智能体模式"': 模式说明
-      - 'button "如何使用: 智能体模式"': 如何使用
-      - 'button "查看配置: 智能体模式"': 查看配置
   - heading "自定义" [level=3]
   - button "让 Agent 创建会话模式"

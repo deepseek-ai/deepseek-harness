@@ -98,7 +98,7 @@ When you launch `dsh --profile web` over SSH, the URL line still prints but the 
 
 ### Per-session agent setup
 
-Web and Desktop offer Chat mode (`chat`) and default to Agent Mode (`ptc`) for new sessions. Use Agent Mode to draft documents, analyze data or edit code. With [Computer Use](../../computer-use/cua/README.md) enabled, the agent can also work in apps you authorize.
+Web and Desktop list Agent Mode (`ptc`) first, followed by Chat mode (`chat`). Agent Mode is the default for new sessions. Use it to write code, draft documents or analyze data. With [Computer Use](../../computer-use/cua/README.md) enabled, the agent can also work in apps you authorize.
 
 In **Settings → Session modes**, change the default, view a preset’s plugin list or enable Legacy mode (`standard`). Custom presets remain available. The switch controls the menu. Explicit selection and session recovery accept `standard` and its alias `cordis` even when the switch is off. A custom `cordis` declaration takes precedence.
 
@@ -140,7 +140,7 @@ The URL line and browser handoff are readiness signals: supervisors RPC as soon 
 | [`src/public-url.ts`](src/public-url.ts) | Advertised-root validation and trailing-slash normalization; a leaf module for local imports, not package API |
 | [`src/startup.ts`](src/startup.ts) | The `web-startup` provider: `--host`, `--port`, `--tls-cert`, `--tls-key`, `--public-url`, `--trusted-host`, `--no-open`, `--help` |
 | [`cordis.patch.yml`](cordis.patch.yml) | The web patch: restated base values, web host rows, browser roster, preset registry |
-| [`presets/`](presets) | One `@deepseek-ai/dsh-agent-preset` declaration per shipped preset (`chat`, `ptc`, `standard`, `minimal`), each its own patch file; after an edit, `pnpm run gen-sdk-preset-patches` refreshes the copies the [`sdk-preset` profile](../sdk-preset/README.md) ships |
+| [`presets/`](presets) | One `@deepseek-ai/dsh-agent-preset` declaration per shipped preset (`ptc`, `chat`, `standard`, `minimal`), each its own patch file; after an edit, `pnpm run gen-sdk-preset-patches` refreshes the copies the [`sdk-preset` profile](../sdk-preset/README.md) ships |
 | [`tests/web-app.spec.ts`](tests/web-app.spec.ts) | Dist index anchoring, advertised-URL publication and warnings, bash variable |
 | [`tests/startup.spec.ts`](tests/startup.spec.ts) | Command-line parsing over a real Loader tree |
 | [`tests/public-url.spec.ts`](tests/public-url.spec.ts) | Advertised-root parsing and normalization |

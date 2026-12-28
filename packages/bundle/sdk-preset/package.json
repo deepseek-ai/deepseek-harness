@@ -26,8 +26,8 @@
   "files": [
     "lib/index.js",
     "cordis.patch.yml",
-    "presets/chat.patch.yml",
     "presets/ptc.patch.yml",
+    "presets/chat.patch.yml",
     "presets/standard.patch.yml",
     "presets/minimal.patch.yml",
     "lib/types/**/*.d.ts",
@@ -40,8 +40,8 @@
     "bundle": {
       "patch": [
         "./cordis.patch.yml",
-        "./presets/chat.patch.yml",
         "./presets/ptc.patch.yml",
+        "./presets/chat.patch.yml",
         "./presets/standard.patch.yml",
         "./presets/minimal.patch.yml"
       ]

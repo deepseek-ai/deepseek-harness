@@ -55,7 +55,7 @@ describe('dsh-sdk-preset bundle', () => {
     for (const rows of declarations) {
       expect(rows.map(row => row.name)).toEqual(['@deepseek-ai/dsh-agent-preset'])
     }
-    expect(declarations.map(rows => (rows[0]!.config as { id: string }).id)).toEqual(['chat', 'ptc', 'standard', 'minimal'])
+    expect(declarations.map(rows => (rows[0]!.config as { id: string }).id)).toEqual(['ptc', 'chat', 'standard', 'minimal'])
     for (const rows of declarations) expect(rows[0]!.config).not.toHaveProperty('availability')
     expect(Object.keys(manifest.dependencies ?? {}).sort()).toEqual([...packages([...read(ownPatch!), ...declarations.flat()])].sort())
   })

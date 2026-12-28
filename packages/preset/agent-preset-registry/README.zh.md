@@ -47,7 +47,9 @@ kind: "package-reference"
 
 Web 内置定义来自 `dsh-web-app` bundle，[`sdk-preset` profile](../../bundle/sdk-preset/README.zh.md) 挂载它们的生成拷贝。定义使用普通插件行；注册表不扫描目录，也不接受 preset 路径。profile patch 仍可能带有已废弃的 `modeSelectionEnabled` 字段；注册表未声明该字段，既不读取也不重写它。
 
-Web 和桌面端默认提供聊天模式和智能体模式。`list` Remote 将内置模式排在自定义模式之前。组内先按 `order` 排序，再按 ID 排序。普通选项省略 `availability`。选择器省略 `hidden` 声明，仅在开启 `legacyEnabled` 时才显示 `legacy` 声明。名单同时提供开关控制的 ID 和历史选择的显示信息。用户保存的模式不可选时，使用部署默认值，其次使用可选的智能体模式。两者都不可用时，Host 报告缺少默认值。
+Web 和桌面端默认提供智能体模式和聊天模式。`list` Remote 将内置模式排在自定义模式之前。组内先按 `order` 排序，再按 ID 排序。普通选项省略 `availability`。选择器省略 `hidden` 声明，仅在开启 `legacyEnabled` 时才显示 `legacy` 声明。名单同时提供开关控制的 ID 和历史选择的显示信息。
+
+新建会话时，注册表依次检查用户保存的选项和部署默认值，每次都先解析别名，再检查可见性。如果已配置的选项全部隐藏且智能体模式可选，则使用智能体模式。首选 ID 未知时返回 `agent-preset/not-found`。
 
 选择器的显示规则不限制显式按 ID 选择。`select`、`read`、`resolve`、挂载、会话恢复和定时任务都将 `cordis` 作为 `standard`（传统模式）的别名，除非用户配置声明了自己的 `cordis`。新选择记录解析后的 ID，已有日志和投影保留原 ID。缺少定义时仍会报错。
 

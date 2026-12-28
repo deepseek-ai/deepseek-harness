@@ -37,8 +37,8 @@
     "lib/startup.js",
     "cordis.patch.yml",
     "cua.patch.yml",
-    "presets/chat.patch.yml",
     "presets/ptc.patch.yml",
+    "presets/chat.patch.yml",
     "presets/standard.patch.yml",
     "presets/minimal.patch.yml",
     "lib/public-url-*.js",
@@ -53,8 +53,8 @@
       "patch": [
         "./cordis.patch.yml",
         "./cua.patch.yml",
-        "./presets/chat.patch.yml",
         "./presets/ptc.patch.yml",
+        "./presets/chat.patch.yml",
         "./presets/standard.patch.yml",
         "./presets/minimal.patch.yml"
       ]

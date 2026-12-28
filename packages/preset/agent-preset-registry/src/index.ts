@@ -96,15 +96,20 @@ export class AgentPresetRegistry extends TypertRemoteService {
     agent.session.append('agent-preset/selected', { agentPreset: composed })
   }
 
-  /** Default preset for a subsequently created session; undefined when the deployment configures none. */
+  /** Default for new sessions. A hidden choice falls back to the profile default, then to an offered Agent Mode. */
   get defaultId(): string | undefined {
-    const configured = this.config.selectedDefault.get() ?? this.config.default
-    if (configured === undefined) return undefined
-    const id = this.canonicalId(configured)
-    if (this.offered(id) && (configured === id || this.definitions.has(id))) return id
-    // Older profiles can pin a hidden deployment default alongside the saved choice.
-    return [this.config.default, 'ptc'].find(candidate =>
-      candidate !== undefined && this.definitions.has(candidate) && this.offered(candidate))
+    const saved = this.config.selectedDefault.get()
+    const deployed = this.config.default
+    const preferred = saved ?? deployed
+    if (preferred === undefined) return undefined
+    for (const candidate of [saved, deployed, 'ptc']) {
+      if (candidate === undefined) continue
+      const id = this.canonicalId(candidate)
+      // Preserve an unknown preferred id for the caller's agent-preset/not-found error.
+      if (id !== preferred && !this.definitions.has(id)) continue
+      if (this.offered(id)) return id
+    }
+    return undefined
   }
 
   private offered(id: string): boolean {
@@ -119,13 +124,14 @@ export class AgentPresetRegistry extends TypertRemoteService {
 
   /** The requested preset, or the default for a caller that names none. */
   private requested(id: string | undefined): string {
-    const wanted = id ?? this.defaultId
+    if (id !== undefined) return this.canonicalId(id)
+    const wanted = this.defaultId
     if (wanted === undefined) {
       throw new RemoteError('agent-preset/no-default', 'No default agent preset is configured. Specify a preset or configure `default`.', {
         available: [...this.definitions.keys()],
       })
     }
-    return this.canonicalId(wanted)
+    return wanted
   }
 
   /**

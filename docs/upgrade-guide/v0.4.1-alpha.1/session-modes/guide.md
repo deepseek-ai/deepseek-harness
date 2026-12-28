@@ -9,18 +9,33 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-Web and Desktop offer Chat (`chat`) and Agent Mode (`ptc`). Agent Mode is the default. It can draft documents, analyze data, write code and, with Computer Use enabled, operate authorized apps. **Settings → General → Show coding view** still controls trajectory and code diffs. Turning it off no longer hides Agent Mode or resets your default.
+Web and Desktop offer Agent Mode (`ptc`) and Chat mode (`chat`). Agent Mode is the default. Write code, draft documents, and analyze data. With Computer Use enabled, the agent can work in apps you authorize. **Settings → General → Show coding view** controls the trajectory and diffs independently of mode selection.
 
-Standard is now Legacy (`standard`), disabled by default. Minimal (`minimal`) is hidden. The built-in Creator preset (`cordis`) is removed. In the shipped Web and Desktop profiles, a saved Standard, Minimal or Creator default resolves to Agent Mode. Available custom defaults still apply.
+Standard becomes Legacy (`standard`), disabled by default. Minimal (`minimal`) is hidden. The built-in Creator preset (`cordis`) is removed. On Web and Desktop, saved Standard, Minimal and Creator defaults now select Agent Mode. Available custom defaults still apply.
 
-Existing Standard and Creator sessions and scheduled tasks use Legacy even when disabled. Existing Minimal sessions keep Minimal. The logs retain their original IDs. A profile that declares its own `cordis` keeps using it.
+Existing Standard and Creator sessions and scheduled tasks use Legacy even with the switch off. Minimal sessions keep Minimal. Logs retain their original IDs. `cordis` resolves to `standard` unless the profile declares its own `cordis`.
 
 ## Migration
 
-1. Choose a default in **Settings → Session modes**. For direct tool calls, turn on **Enable legacy mode**, then select the **Legacy mode** card to make it the default. Turning on the switch alone keeps the current default.
-2. Build menus from `agentPresets/list`. Explicit selection by id stays available for switchable sessions, including `standard` when the UI switch is off. The Host recognizes `cordis` as an alias for `standard` unless your profile declares its own `cordis`. New plugin tasks use `ptc`.
-3. Remove overrides targeting `preset-cordis` from `cordis.patch.yml` and installed bundles. The row no longer exists. Move customizations to `preset-ptc` or insert a custom declaration with a distinct ID. Replace imports of `presets/cordis.patch.yml` from `@deepseek-ai/dsh-web-app` or `@deepseek-ai/dsh-sdk-preset` with `presets/ptc.patch.yml`. In `BuiltInPresetCopyKey`, use `presetAgentName` and `presetAgentDescription` for Agent Mode. Remove references to `presetCordis*` and `presetPtc*`.
-4. Each override replaces the row’s entire `config`. Reapply your changes to the current declarations from `dsh --profile web --dump-default-config`. Keep the new `order` values, Agent Mode’s `tool-registry-ptc`, `tool-cordis` and conditional `tool-plugin-market`, and the Web selection rules. Set `availability: legacy` on `preset-standard` and `availability: hidden` on `preset-minimal`. Omitting these fields makes the presets visible by default. To offer Minimal deliberately, copy its complete config without `availability`.
-5. The `sdk-preset` profile also defaults to `ptc`. In its profile patch, set `default: standard` in the `agent-preset-registry` config for direct tool calls or `default: minimal` for Minimal. The separate `sdk` and `sdk-minimal` profiles keep their settings.
-6. Headless uses `run_code` for new and resumed tasks. Its JSON stream reports the outer call and result. Nested tool calls do not produce individual `tool_result` records. For scripts expecting direct calls, pass [`--patch apps/cli/config/examples/native.patch.yml`](../../../../apps/cli/config/examples/native.patch.yml) from a checkout or apply its two rows in the headless profile. Auto review checks nested tools but cannot review direct Node operations in the program.
-7. Open a new session and verify the selected mode. In the first SDK model request, check for `run_code` in Agent Mode or individual tools in Legacy mode.
+1. Choose a default in **Settings → Session modes**. For direct tool calls, turn on **Enable legacy mode**, then select **Legacy mode**. The switch alone preserves the default.
+2. Build menus from `agentPresets/list`. Switchable sessions still accept explicit IDs, including `standard` with the switch off. New plugin tasks use `ptc`.
+3. Check `cordis.patch.yml` and installed bundles. Remove overrides targeting `preset-cordis`. The Loader warns and skips them because the row is gone. Move Agent Mode customizations to `preset-ptc`. Restore and verify tool restrictions before resuming sessions or schedules. To preserve custom behavior for `cordis`, insert a declaration with a unique row ID. This example allows only `read` and hides the preset from the picker.
+
+   ```yaml
+   - insert:
+       - id: preset-private
+         name: '@deepseek-ai/dsh-agent-preset'
+         config:
+           id: cordis
+           availability: hidden
+           plugins:
+             - name: '@deepseek-ai/dsh-tool-registry-native'
+               config: { allow: [read] }
+             - name: '@deepseek-ai/dsh-tool-fs'
+   ```
+
+4. Imports of `presets/cordis.patch.yml` from published `@deepseek-ai/dsh-web-app` and `@deepseek-ai/dsh-sdk-preset` packages fail. Use `presets/ptc.patch.yml` for Agent Mode. In `BuiltInPresetCopyKey`, use `presetAgentName` and `presetAgentDescription` and remove references to `presetCordis*` and `presetPtc*`.
+5. Overrides replace the entire `config`. Reapply changes to declarations from `dsh --profile web --dump-default-config`. Keep the new `order` values and Agent Mode’s `tool-registry-ptc`, `tool-cordis` and conditional `tool-plugin-market`. Keep `availability: legacy` on `preset-standard` and `availability: hidden` on `preset-minimal`. Omit `availability` to show a preset by default.
+6. `sdk-preset` defaults to `ptc`. For direct calls, set `default: standard` in its `agent-preset-registry` config. Use `default: minimal` for Minimal. `sdk` and `sdk-minimal` are unchanged.
+7. Headless uses `run_code` for new and resumed tasks. Its JSON stream reports the outer call and result. Nested tool calls do not produce individual `tool_result` records. For scripts expecting direct calls, pass [`--patch apps/cli/config/examples/native.patch.yml`](../../../../apps/cli/config/examples/native.patch.yml) from a checkout or apply its two rows in the headless profile. Auto review checks nested tools but cannot review direct Node operations in the program.
+8. Check overrides with `dsh --profile web --dump-config`. Verify the mode in a new session. In the first SDK model request, check for `run_code` in Agent Mode or individual tools in Legacy mode.

@@ -53,7 +53,7 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   composerSeatHint: 'Choose a mode to continue this task',
   composerSeatLabel: 'Session mode: {name}',
   composerNoticeTitle: 'You can switch modes before starting the conversation',
-  composerNoticeBody: 'Use Chat mode for questions and web searches. Choose Agent Mode to work on documents, data, or code.',
+  composerNoticeBody: 'Choose Agent Mode to write code, draft documents, or analyze data. Use Chat mode for questions and web searches.',
   headerHint: 'The mode selected when this task started',
   nav: 'Session modes',
 
@@ -66,7 +66,7 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   presetChatDescription:
     'A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.',
   presetAgentName: 'Agent Mode',
-  presetAgentDescription: 'Draft documents, analyze data, and edit code. With Computer Use enabled, the agent can work in apps you authorize.',
+  presetAgentDescription: 'Write code, draft documents, and analyze data. With Computer Use enabled, the agent can work in apps you authorize.',
   presetMinimalName: 'Minimal mode',
   presetMinimalDescription:
     'The agent uses a terminal and image reading, with context compaction. Useful for testing and comparing its basic performance.',
@@ -104,7 +104,7 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   composerSeatHint: '选择继续本任务的会话模式',
   composerSeatLabel: '会话模式：{name}',
   composerNoticeTitle: '开始对话前可以切换模式',
-  composerNoticeBody: '提问和联网搜索可用「聊天模式」，处理文档、数据或代码请选择「智能体模式」。',
+  composerNoticeBody: '编写代码、撰写文档或分析数据请选择「智能体模式」。提问和联网搜索可用「聊天模式」。',
   headerHint: '本任务开始时选择的会话模式',
   nav: '会话模式',
 
@@ -117,7 +117,7 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   presetChatDescription:
     '接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。',
   presetAgentName: '智能体模式',
-  presetAgentDescription: '撰写文档、分析数据、修改代码。开启「自动电脑操作」后，智能体还可以操作你授权的应用。',
+  presetAgentDescription: '编写代码、撰写文档、分析数据。开启「自动电脑操作」后，智能体还可以操作你授权的应用。',
   presetMinimalName: '极简模式',
   presetMinimalDescription: 'Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。',
 
@@ -160,7 +160,7 @@ export const ja = {
   composerSeatHint: 'このタスクを続けるモードを選択',
   composerSeatLabel: 'セッションモード：{name}',
   'composerNoticeTitle': '会話を始める前にモードを切り替えられます',
-  composerNoticeBody: '質問やウェブ検索にはチャットモード、文書やデータ、コードを扱う作業にはエージェントモードを選びます。',
+  composerNoticeBody: 'コードの作成や文書作成、データ分析にはエージェントモード、質問やウェブ検索にはチャットモードを選びます。',
   headerHint: 'タスク開始時に選んだモード',
   nav: 'セッションモード',
   'setDefault': '新しいタスクの既定に設定',
@@ -171,7 +171,7 @@ export const ja = {
   'presetChatDescription':
     'DeepSeek ウェブ版に近い会話体験です。必要に応じてウェブ検索やリンクの読み取りを行って回答します。ファイルの読み書きやコマンドの実行は行いません。',
   presetAgentName: 'エージェントモード',
-  presetAgentDescription: '文書の作成、データの分析、コードの編集ができます。Computer Use を有効にすると、許可したアプリも操作できます。',
+  presetAgentDescription: 'コードの作成、文書の作成、データの分析ができます。Computer Use を有効にすると、許可したアプリも操作できます。',
   'presetMinimalName': '最小モード',
   'presetMinimalDescription': 'エージェントはターミナルと画像読み取りを使用し、コンテキスト圧縮にも対応します。基本的な性能のテストや比較に役立ちます。',
   'inUse': '新しいタスクの既定',
@@ -203,7 +203,7 @@ export const es = {
   composerSeatHint: 'Elija el modo para continuar la tarea',
   composerSeatLabel: 'Modo de sesión: {name}',
   composerNoticeTitle: 'Puede cambiar de modo antes de iniciar la conversación',
-  composerNoticeBody: 'Use el modo chat para hacer preguntas y buscar en la web. Elija el modo agente para trabajar con documentos, datos o código.',
+  composerNoticeBody: 'Elija el modo agente para escribir código, redactar documentos o analizar datos. Use el modo chat para hacer preguntas y buscar en la web.',
   headerHint: 'Modo elegido al iniciar esta tarea',
   nav: 'Modos de sesión',
 
@@ -216,7 +216,7 @@ export const es = {
   presetChatDescription:
     'Una conversación parecida a la de DeepSeek en la web. El agente busca en la web y lee enlaces cuando hace falta; no lee ni modifica archivos ni ejecuta comandos.',
   presetAgentName: 'Modo agente',
-  presetAgentDescription: 'Redacte documentos, analice datos y edite código. Si activa el uso de la computadora, el agente podrá utilizar las aplicaciones que autorice.',
+  presetAgentDescription: 'Escriba código, redacte documentos y analice datos. Si activa el uso de la computadora, el agente podrá utilizar las aplicaciones que autorice.',
   presetMinimalName: 'modo mínimo',
   presetMinimalDescription:
     'El agente utiliza un terminal y lectura de imágenes, con compactación de contexto. Útil para probar y comparar su rendimiento básico.',
@@ -254,7 +254,7 @@ export const fr = {
   composerSeatHint: 'Choisir le mode pour poursuivre la tâche',
   composerSeatLabel: 'Mode de session : {name}',
   composerNoticeTitle: 'Vous pouvez changer de mode avant de commencer la conversation',
-  composerNoticeBody: 'Utilisez le mode discussion pour poser des questions et faire des recherches en ligne. Choisissez le mode agent pour travailler sur des documents, des données ou du code.',
+  composerNoticeBody: 'Choisissez le mode agent pour écrire du code, rédiger des documents ou analyser des données. Utilisez le mode discussion pour poser des questions et faire des recherches en ligne.',
   headerHint: 'Mode choisi au début de cette tâche',
   nav: 'Modes de session',
 
@@ -267,7 +267,7 @@ export const fr = {
   presetChatDescription:
     "Une conversation proche de celle de DeepSeek sur le web. L'agent recherche sur le web et lit des liens au besoin ; il ne lit ni ne modifie de fichiers et n'exécute aucune commande.",
   presetAgentName: 'Mode agent',
-  presetAgentDescription: 'Rédigez des documents, analysez des données et modifiez du code. Si vous activez l’utilisation de l’ordinateur, l’agent peut utiliser les applications que vous autorisez.',
+  presetAgentDescription: 'Écrivez du code, rédigez des documents et analysez des données. Si vous activez l’utilisation de l’ordinateur, l’agent peut utiliser les applications que vous autorisez.',
   presetMinimalName: 'Mode minimal',
   presetMinimalDescription:
     "L'agent utilise un terminal et une lecture d'image, avec compactage du contexte. Utile pour tester et comparer ses performances de base.",
@@ -305,7 +305,7 @@ export const de = {
   composerSeatHint: 'Modus zum Fortsetzen der Aufgabe wählen',
   composerSeatLabel: 'Sitzungsmodus: {name}',
   composerNoticeTitle: 'Sie können den Modus wechseln, bevor Sie die Unterhaltung beginnen',
-  composerNoticeBody: 'Für Fragen und Websuchen wählen Sie den Chatmodus. Für die Arbeit mit Dokumenten, Daten oder Code wählen Sie den Agentenmodus.',
+  composerNoticeBody: 'Wählen Sie den Agentenmodus, um Code zu schreiben, Dokumente zu erstellen oder Daten zu analysieren. Für Fragen und Websuchen wählen Sie den Chatmodus.',
   headerHint: 'Beim Start der Aufgabe gewählter Modus',
   nav: 'Sitzungsmodi',
 
@@ -318,7 +318,7 @@ export const de = {
   presetChatDescription:
     'Eine Unterhaltung ähnlich wie mit DeepSeek im Web. Der Agent sucht bei Bedarf im Web und liest Links; er liest und ändert keine Dateien und führt keine Befehle aus.',
   presetAgentName: 'Agentenmodus',
-  presetAgentDescription: 'Erstellen Sie Dokumente, analysieren Sie Daten und bearbeiten Sie Code. Bei aktivierter Computernutzung kann der Agent freigegebene Apps bedienen.',
+  presetAgentDescription: 'Schreiben Sie Code, erstellen Sie Dokumente und analysieren Sie Daten. Bei aktivierter Computernutzung kann der Agent freigegebene Apps bedienen.',
   presetMinimalName: 'Minimalmodus',
   presetMinimalDescription:
     'Der Agent verwendet ein Terminal und das Lesen von Bildern mit Kontextkomprimierung. Nützlich zum Testen und Vergleichen der Grundleistung.',
@@ -356,7 +356,7 @@ export const ru = {
   composerSeatHint: 'Выберите режим для продолжения задачи',
   composerSeatLabel: 'Режим сеанса: {name}',
   composerNoticeTitle: 'Перед началом диалога можно сменить режим',
-  composerNoticeBody: 'Для вопросов и поиска в интернете используйте режим чата. Для работы с документами, данными или кодом выберите режим агента.',
+  composerNoticeBody: 'Для написания кода, создания документов и анализа данных выберите режим агента. Для вопросов и поиска в интернете используйте режим чата.',
   headerHint: 'Режим, выбранный в начале задачи',
   nav: 'Режимы сеанса',
 
@@ -369,7 +369,7 @@ export const ru = {
   presetChatDescription:
     'Диалог, близкий к веб-версии DeepSeek. Агент при необходимости ищет в интернете и читает ссылки; он не читает и не изменяет файлы и не выполняет команды.',
   presetAgentName: 'Режим агента',
-  presetAgentDescription: 'Создавайте документы, анализируйте данные и редактируйте код. Если включить Computer Use, агент сможет работать в приложениях, к которым вы разрешите доступ.',
+  presetAgentDescription: 'Пишите код, создавайте документы и анализируйте данные. Если включить Computer Use, агент сможет работать в приложениях, к которым вы разрешите доступ.',
   presetMinimalName: 'Минимальный режим',
   presetMinimalDescription:
     'Агент использует терминал и чтение изображений, а также поддерживает сжатие контекста. Полезно для тестирования и сравнения его базовой производительности.',
@@ -407,7 +407,7 @@ export const pt = {
   composerSeatHint: 'Escolha o modo para continuar esta tarefa',
   composerSeatLabel: 'Modo de sessão: {name}',
   composerNoticeTitle: 'Você pode trocar de modo antes de começar a conversa',
-  composerNoticeBody: 'Use o modo de conversa para perguntas e pesquisas na web. Escolha o modo agente para trabalhar com documentos, dados ou código.',
+  composerNoticeBody: 'Escolha o modo agente para escrever código, criar documentos ou analisar dados. Use o modo de conversa para perguntas e pesquisas na web.',
   headerHint: 'Modo escolhido no início da tarefa',
   nav: 'Modos de sessão',
 
@@ -420,7 +420,7 @@ export const pt = {
   presetChatDescription:
     'Uma conversa parecida com a do DeepSeek na web. O agente pesquisa na web e lê links quando necessário; ele não lê nem altera arquivos e não executa comandos.',
   presetAgentName: 'Modo agente',
-  presetAgentDescription: 'Crie documentos, analise dados e edite código. Se você ativar o uso do computador, o agente poderá usar os aplicativos que você autorizar.',
+  presetAgentDescription: 'Escreva código, crie documentos e analise dados. Se você ativar o uso do computador, o agente poderá usar os aplicativos que você autorizar.',
   presetMinimalName: 'Modo mínimo',
   presetMinimalDescription:
     'O agente utiliza terminal e leitura de imagens, com compactação de contexto. Útil para testar e comparar seu desempenho básico.',

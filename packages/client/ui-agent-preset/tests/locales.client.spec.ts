@@ -23,17 +23,19 @@ describe('preset display copy', () => {
   })
 
   it.each([
-    { language: 'English', name: 'Agent Mode', bundle: en, permission: 'apps you authorize' },
-    { language: 'Chinese', name: '智能体模式', bundle: zh, permission: '你授权的应用' },
-    { language: 'Japanese', name: 'エージェントモード', bundle: ja, permission: '許可' },
-    { language: 'Spanish', name: 'Modo agente', bundle: es, permission: 'aplicaciones que autorice' },
-    { language: 'French', name: 'Mode agent', bundle: fr, permission: 'applications que vous autorisez' },
-    { language: 'German', name: 'Agentenmodus', bundle: de, permission: 'freigegeben' },
-    { language: 'Russian', name: 'Режим агента', bundle: ru, permission: 'к которым вы разрешите доступ' },
-    { language: 'Portuguese', name: 'Modo agente', bundle: pt, permission: 'aplicativos que você autorizar' },
-  ])('shows the Agent Mode name and app permission guidance in $language', ({ name, bundle, permission }) => {
+    { language: 'English', name: 'Agent Mode', bundle: en, opening: 'Write code', permission: 'apps you authorize' },
+    { language: 'Chinese', name: '智能体模式', bundle: zh, opening: '编写代码', permission: '你授权的应用' },
+    { language: 'Japanese', name: 'エージェントモード', bundle: ja, opening: 'コードの作成', permission: '許可' },
+    { language: 'Spanish', name: 'Modo agente', bundle: es, opening: 'Escriba código', permission: 'aplicaciones que autorice' },
+    { language: 'French', name: 'Mode agent', bundle: fr, opening: 'Écrivez du code', permission: 'applications que vous autorisez' },
+    { language: 'German', name: 'Agentenmodus', bundle: de, opening: 'Schreiben Sie Code', permission: 'freigegeben' },
+    { language: 'Russian', name: 'Режим агента', bundle: ru, opening: 'Пишите код', permission: 'к которым вы разрешите доступ' },
+    { language: 'Portuguese', name: 'Modo agente', bundle: pt, opening: 'Escreva código', permission: 'aplicativos que você autorizar' },
+  ])('shows the Agent Mode name and app permission guidance in $language', ({ name, bundle, opening, permission }) => {
     const display = presetDisplayText({ id: 'ptc' }, translate(bundle))
     expect(display.name).toBe(name)
+    expect(display.description?.startsWith(opening)).toBe(true)
+    expect(bundle.guideAgentIntro.startsWith(opening)).toBe(true)
     expect(display.description).toContain(permission)
     expect(bundle.guideAgentExplanation).toContain(permission)
   })

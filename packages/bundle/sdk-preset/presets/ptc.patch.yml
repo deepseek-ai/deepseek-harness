@@ -4,7 +4,7 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: ptc
-        order: 2
+        order: 1
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'

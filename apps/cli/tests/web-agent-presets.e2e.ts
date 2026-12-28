@@ -305,12 +305,12 @@ describe('the shipped Web composition', () => {
     }
   })
 
-  it('offers Chat mode and Agent Mode by default and retains hidden definitions for existing Sessions', async () => {
+  it('offers Agent Mode before Chat mode and retains hidden definitions for existing Sessions', async () => {
     const listed = await ctx.agentPresets.list()
 
-    expect(listed.map(preset => preset.id)).toEqual(['chat', 'ptc', 'standard', 'minimal'])
+    expect(listed.map(preset => preset.id)).toEqual(['ptc', 'chat', 'standard', 'minimal'])
     const roster = await ctx.agentPresets.remoteExportList()
-    expect(roster.presets.map(row => row.id)).toEqual(['chat', 'ptc'])
+    expect(roster.presets.map(row => row.id)).toEqual(['ptc', 'chat'])
     expect(roster.legacyEnabled).toBe(false)
     expect(listed.every(preset => !('path' in preset))).toBe(true)
     expect(ctx.agentPresets.defaultId).toBe('ptc')
@@ -1437,6 +1437,46 @@ describe('the default preset as a user setting', () => {
     }
 
     expect(ctx.agentPresets.defaultId).toBe('ptc')
+  })
+})
+
+describe('Creator preset migration', () => {
+  it('warns about overrides of the removed row and applies subsequent overrides', () => {
+    const warnings: string[] = []
+    const entries = composeEntries([
+      loadOverlayPatches('dsh-test', BASE_PATCH), webPatches('dsh-test'),
+      [{ id: 'preset-cordis', disabled: true }, { id: 'preset-chat', disabled: true }],
+    ], warning => warnings.push(warning))
+    expect(warnings).toEqual(['patch: entry "preset-cordis" not found'])
+    expect(entries.find(row => row.id === 'preset-chat')?.disabled).toBe(true)
+    expect(entries.some(row => row.id === 'preset-standard' && !row.disabled)).toBe(true)
+  })
+
+  it('uses a hidden profile declaration for stored cordis sessions and respects its tool limits', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'dsh-preset-migration-'))
+    onTestFinished(() => rm(home, { recursive: true, force: true }))
+    const profile = await bootWeb(home, [{ insert: [{
+      id: 'preset-private', name: '@deepseek-ai/dsh-agent-preset',
+      config: {
+        id: 'cordis', availability: 'hidden',
+        plugins: [
+          { name: '@deepseek-ai/dsh-tool-registry-native', config: { allow: ['read'] } },
+          { name: '@deepseek-ai/dsh-tool-fs' },
+        ],
+      },
+    }] }])
+    onTestFinished(() => profile.fiber.dispose())
+    const handle = await profile.agents.create({
+      sessionId: brandString<SessionId>('preset-private'),
+      meta: { agentPreset: 'cordis' },
+      setup: async (scope, agent) => {
+        await profile.agentPresets.mount(scope, profile.agentPresets.presetForSession(agent.session) ?? undefined)
+      },
+    })
+    onTestFinished(() => handle.dispose())
+    expect(profile.agentPresets.composedPreset(handle.agent.ctx)).toBe('cordis')
+    expect(await toolNames(profile, handle.agent)).toEqual(['read'])
+    expect((await profile.agentPresets.remoteExportList()).presets.map(row => row.id)).not.toContain('cordis')
   })
 })
 
