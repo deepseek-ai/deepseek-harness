@@ -63,7 +63,7 @@ it('uses the provider-owned Peer for HTTP and streams, then closes only its scop
   const config = join(root, 'cordis.yml')
   await writeFile(config, rows.map(row => `- ${JSON.stringify({ ...row, name: `cordis:${row.name}` })}`).join('\n') + '\n')
   ctx.baseUrl = pathToFileURL(root).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   Object.assign(ctx.loader.builtins, {
     include: Include, credentials: LocalCredentials, webserver: WebServer,
     connection: Connection, registry: TypertRegistry, access: RemoteAccess,

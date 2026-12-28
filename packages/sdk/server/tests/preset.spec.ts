@@ -35,13 +35,13 @@ async function runtime(root: string, roster?: { default: string; declared: reado
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(JsonlSessionPersistence, { root })
+  await ctx.use(AgentLoop, {})
   if (roster !== undefined) {
-    await ctx.plugin(Loader)
-    await ctx.plugin(AgentPresets, { default: roster.default })
+    await ctx.use(Loader)
+    await ctx.use(AgentPresets, { default: roster.default })
     for (const id of roster.declared) {
-      await ctx.plugin({
+      await ctx.use({
         inject: ['agentPresets'],
         async* apply(child: Context) { yield await child.agentPresets.register({ id, plugins: [] }) },
       })

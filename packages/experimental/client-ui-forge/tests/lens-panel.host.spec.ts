@@ -39,8 +39,8 @@ async function open(repo: string, config: Parameters<typeof bench>[1] = {}): Pro
 }
 
 /** Register `lens` from its own plugin fiber, as a third-party plugin does. */
-async function provideLens(ctx: Context, lens: ForgeLens): Promise<ReturnType<Context['plugin']>> {
-  const fiber = ctx.plugin({ inject: ['forgePanel'], apply(child: Context) { child.forgePanel.registerLens(lens) } })
+async function provideLens(ctx: Context, lens: ForgeLens): Promise<ReturnType<Context['use']>> {
+  const fiber = ctx.use({ inject: ['forgePanel'], apply(child: Context) { child.forgePanel.registerLens(lens) } })
   await fiber
   return fiber
 }

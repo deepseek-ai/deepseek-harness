@@ -71,7 +71,7 @@ afterEach(async () => { await ctx.fiber.dispose() })
 async function mount(config: Partial<Config> = {}): Promise<OfficeKit> {
   const outputDirectory = await mkdtemp(join(tmpdir(), 'dsh-office-kit-editor-outputs-'))
   onTestFinished(() => rm(outputDirectory, { recursive: true, force: true }))
-  await ctx.plugin(OfficeKit, { ...config, outputDirectory })
+  await ctx.use(OfficeKit, { ...config, outputDirectory })
   return ctx.officeKit
 }
 

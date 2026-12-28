@@ -38,7 +38,7 @@ it('requires process IDs only on macOS permission diagnostics', () => {
 it('mounts the Host marker without installing native or browser services', async () => {
   const ctx = new Context()
   try {
-    await ctx.plugin(Cua)
+    await ctx.use(Cua)
     expect(ctx.get('cuaAccess')).toBeUndefined()
     expect(ctx.get('computerUse')).toBeUndefined()
   } finally { await ctx.fiber.dispose() }

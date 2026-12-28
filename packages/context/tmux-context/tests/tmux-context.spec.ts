@@ -98,15 +98,15 @@ async function mount(
   withBash = false,
 ): Promise<{ ctx: Context; bash: FakeBash | undefined }> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   let bash: FakeBash | undefined
   if (withBash) {
-    await ctx.plugin(FakeBash)
+    await ctx.use(FakeBash)
     bash = ctx.shell as FakeBash
   }
-  await ctx.plugin(tmuxContext, config)
+  await ctx.use(tmuxContext, config)
   return { ctx, bash }
 }
 
@@ -184,8 +184,8 @@ describe('tmux-context injection', () => {
       await ctx.fiber.dispose()
     })
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, {})
-    await ctx.plugin(FakeBash)
+    await ctx.use(AgentLoop, {})
+    await ctx.use(FakeBash)
     const bash = ctx.shell as FakeBash
     const adapter = new MockAdapter([textResponse('ready')])
     ctx.llm.registerAdapter(['mock'], adapter)
@@ -199,7 +199,7 @@ describe('tmux-context injection', () => {
       }
       return handle
     })
-    const fiber = ctx.plugin(tmuxContext, {})
+    const fiber = ctx.use(tmuxContext, {})
     await entered.promise
     const preparing = Promise.withResolvers<undefined>()
     ctx.on('agent/pre-step', (_payload, next) => {

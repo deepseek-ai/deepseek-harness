@@ -34,7 +34,7 @@ describe('exec host styles', () => {
   it('binds each entry once to the Session selection, leaving explicit and independent entries unchanged', async () => {
     const fixtureCtx = new Context()
     onTestFinished(() => fixtureCtx.fiber.dispose())
-    await fixtureCtx.plugin(MemorySessionDataService)
+    await fixtureCtx.use(MemorySessionDataService)
     const session = await createUnpublishedSession(fixtureCtx, { id: brandString<SessionId>('root') })
     const target = { id: brandString<ToolHostId>('build'), cwd: '/srv' }
     // Keyed by the Session interface, which is what an Agent carries; the store's class only creates them.

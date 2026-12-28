@@ -194,7 +194,7 @@ export class Loader extends EntryTree {
       entry.parent.tree.commit({ id: entry.options.id, group: entry.parent, options: entry.options, legacy })
     })
 
-    ctx.plugin(isolate)
+    ctx.use(isolate)
   }
 
   commit(_change: EntryChange) {

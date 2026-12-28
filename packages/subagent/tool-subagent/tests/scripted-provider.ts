@@ -103,7 +103,7 @@ class ScriptedSubagentProvider implements SubagentProvider {
  * @returns the fixture plugin's disposable fiber.
  */
 export function mountScriptedProvider(ctx: Context, config: Config) {
-  return ctx.plugin({
+  return ctx.use({
     name: 'scripted-subagent-provider',
     inject: ['subagents'],
     apply(pluginCtx: Context): void {

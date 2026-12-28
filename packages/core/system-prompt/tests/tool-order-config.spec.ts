@@ -11,8 +11,8 @@ import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 async function boot(config: { toolOrder?: string[] }) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   const live = await liveConfig(ctx, SystemPrompt, config)
   ctx.systemPrompt.tools(() => ({
     schemas: ['alpha', 'beta', 'gamma'].map(name => ({ name, description: `${name} tool`, parameters: {} })),

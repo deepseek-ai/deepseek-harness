@@ -19,7 +19,7 @@ const helperPath = process.env.DSH_CUA_DESKTOP_TEST_HELPER
 async function connect() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(LocalSubprocessRuntime)
   const config = { ...Config({}), helperPath: helperPath!, cwd: process.cwd() }
   const runtime = new WindowsNativeRuntime(ctx, 25, process.platform === 'win32' ? 'pipe' : 'stdio')
   onTestFinished(() => runtime.dispose())

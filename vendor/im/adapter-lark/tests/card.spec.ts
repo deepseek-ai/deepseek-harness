@@ -35,7 +35,7 @@ afterEach(async () => {
 async function mount(config: CardModeConfig = {}) {
   const mode = createCardMode(config)
   const result = await mountFakeAdapter({ modes: { card: mode } })
-  await result.ctx.plugin(Markdown)
+  await result.ctx.use(Markdown)
   mounted.push({ dispose: () => result.ctx.fiber.dispose() })
   return { ...result, mode }
 }

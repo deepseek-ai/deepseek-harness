@@ -10,7 +10,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-workspace'
 
 /**
- * The gate as a plugin for `ctx.plugin(...)`: it loads once the Agent
+ * The gate as a plugin for `ctx.use(...)`: it loads once the Agent
  * registry, Session store, and Workspace registry are available and unwinds
  * with the plugin's fiber. A late waking delivery to an archived Session — a
  * subagent settlement, a queued follow-up — proposes a step the gate rejects,

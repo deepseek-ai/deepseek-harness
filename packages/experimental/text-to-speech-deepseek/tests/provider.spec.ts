@@ -59,19 +59,19 @@ interface Setup {
 async function host(setup: Setup) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(TextToSpeech, { defaultProvider: id })
+  await ctx.use(TextToSpeech, { defaultProvider: id })
   const stored = new Map(Object.entries(setup.stored ?? {}))
   const read = <T>(value: T): Promise<T> => setup.storeFailure === undefined ? Promise.resolve(value) : Promise.reject(setup.storeFailure)
   ctx.provide('credentials', {
     resolve: (ref: string) => read(stored.has(ref) ? { value: stored.get(ref) } : undefined),
     describe: (ref: string) => read({ configured: (stored.get(ref)?.length ?? 0) > 0 }),
   } as never)
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(DeepSeekAuth)
   const { account: source } = setup
   if (source !== undefined) ctx.effect(() => ctx.deepseekAuth.registerSource(source), 'test: account source')
   ctx.deepseekAuth.connect('account', 'deepseek-account', setup.accountConnection ?? (() => ({ baseURL: setup.baseURL })))
   ctx.deepseekAuth.connect('api-key', 'deepseek-official', () => ({ baseURL: setup.baseURL, reference: KEY }))
-  const fiber = ctx.plugin(Provider, setup.config ?? {})
+  const fiber = ctx.use(Provider, setup.config ?? {})
   await fiber
   const tts = ctx.get('textToSpeech')!
   const state = (): SynthesisAvailability | undefined => tts.snapshot().providers.find(row => row.id === id)?.availability

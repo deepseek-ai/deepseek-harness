@@ -114,8 +114,8 @@ async function loopHarness(): Promise<LoopHarness> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
   ctx.sessions.registerMessageProjection(imageOffloadProjection)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(TokenMeter)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(TokenMeter)
   const adapter = new TextAdapter()
   ctx.llm.registerAdapter([MODEL], adapter)
   const compact = new GatedCompactionEngine(ctx, { auto: false })
@@ -421,7 +421,7 @@ describe('compactNow transaction and failure classification', () => {
   let fixtureCtx!: Context
   beforeEach(async () => {
     fixtureCtx = new Context()
-    await fixtureCtx.plugin(MemorySessionDataService)
+    await fixtureCtx.use(MemorySessionDataService)
   })
   afterEach(async () => {
     await fixtureCtx.fiber.dispose()

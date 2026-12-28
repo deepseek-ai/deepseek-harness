@@ -28,9 +28,9 @@ const INPUT = createUserMessage({
 async function harness(options: AgentOptions = INITIAL) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   const projection = await ctx.sessionProjections.register(modelSelectionProjectionDefinition)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('model-selection') })
   const model = new AgentModel(() => projection.stateOf(session), session, options)
@@ -113,7 +113,7 @@ describe('Session model selection', () => {
     }
     const restoredCtx = new Context()
     onTestFinished(() => restoredCtx.fiber.dispose())
-    await restoredCtx.plugin(MemorySessionDataService)
+    await restoredCtx.use(MemorySessionDataService)
     const restored = await createUnpublishedSession(restoredCtx, { id: brandString<SessionId>('restored'), seed: h.session.snapshotEvents() })
     const projection = await h.ctx.sessionProjections.register(modelSelectionProjectionDefinition)
     const restoredModel = new AgentModel(() => projection.stateOf(restored), restored, {})

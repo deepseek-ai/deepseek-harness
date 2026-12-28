@@ -44,9 +44,9 @@ let directory: string | undefined
 let nextId = 0
 /** The local working directory of every Session, which is the boot's temporary directory. */
 let LOCAL = '/local/project'
-let plugin: ReturnType<Context['plugin']> | undefined
+let plugin: ReturnType<Context['use']> | undefined
 /** The root plugin's fiber of the latest boot. */
-let rootPlugin: ReturnType<Context['plugin']> | undefined
+let rootPlugin: ReturnType<Context['use']> | undefined
 
 afterEach(async () => {
   await context?.fiber.dispose()
@@ -74,23 +74,23 @@ async function boot(config: Partial<ExecHostPolicy.Config> = {}, root: 'native' 
   const ctx = new Context()
   context = ctx
   // Sessions are entered in a store, so their appended events are published as an Agent loop's are.
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
   LOCAL = directory
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(ExecHostRegistry)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '' })
+  await ctx.use(ToolRuntime)
+  await ctx.use(AgentRegistry)
+  await ctx.use(ExecHostRegistry)
   registerInProcessExecHost(ctx, 'build', 'Build box')
-  await ctx.plugin(LocalFileSystem, { cwd: directory })
-  await ctx.plugin(WorkingDirectory, { defaultDirectory: directory })
-  if (root === 'native') await (rootPlugin = ctx.plugin(NativeRoot))
+  await ctx.use(LocalFileSystem, { cwd: directory })
+  await ctx.use(WorkingDirectory, { defaultDirectory: directory })
+  if (root === 'native') await (rootPlugin = ctx.use(NativeRoot))
   if (root === 'ptc') {
-    await ctx.plugin(FakeRuntime)
-    await (rootPlugin = ctx.plugin(PtcRoot, PtcRoot.Config({})))
+    await ctx.use(FakeRuntime)
+    await (rootPlugin = ctx.use(PtcRoot, PtcRoot.Config({})))
   }
-  plugin = ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config(config))
+  plugin = ctx.use(ExecHostPolicy, ExecHostPolicy.Config(config))
   await plugin
   return ctx
 }
@@ -113,7 +113,7 @@ async function agent(ctx: Context, seed?: readonly SessionEvent[], hosts?: reado
 
 /** An Agent around a Session in this context, for a composition with no Agent registry. */
 function agentFor(ctx: Context, session: Agent['session']): Agent {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   return {
     id: session.id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(),
     inbox: unsupportedInbox(),
@@ -489,7 +489,7 @@ describe('switch style root', () => {
     // Without the plugin, the prompt context no longer names a host.
     expect(await contextText(ctx, owner)).toBe('')
     // The plugin mounts again in the same scope.
-    await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({}))
+    await ctx.use(ExecHostPolicy, ExecHostPolicy.Config({}))
     expect(ctx.tools.get('change_host')).toBeDefined()
     expect(await contextText(ctx, owner)).toMatch(/^Tool calls run on host "build"/)
   })
@@ -521,7 +521,7 @@ describe('roots', () => {
     owner.session.append('workspace-root/change', { cwd: LOCAL, host: { id: 'build', cwd: '/' } })
     await rootPlugin!.dispose()
     expect(() => ctx.tools.get(RUN_CODE_NAME, owner)).toThrow('selected tool registry is unavailable')
-    await ctx.plugin(PtcRoot, PtcRoot.Config({}))
+    await ctx.use(PtcRoot, PtcRoot.Config({}))
     const entry = ctx.tools.get(RUN_CODE_NAME, owner)!
     expect(entry.origin?.name).toBe(RUN_CODE_NAME)
     const exec = { name: RUN_CODE_NAME, callId: ToolCallId('reloaded'), arguments: {}, signal: new AbortController().signal, agent: owner }
@@ -537,7 +537,7 @@ describe('roots', () => {
     await rootPlugin!.dispose()
     const refused = await call(ctx, 'change_host', { host: 'build' }, owner)
     expect(refused.isError && refused.error.info).toMatchObject({ code: 'TOOL_REGISTRY_UNAVAILABLE' })
-    await ctx.plugin(NativeRoot)
+    await ctx.use(NativeRoot)
     const bound = probe(ctx, 'bound_probe', 'bound')
     await call(ctx, 'change_host', { host: 'build' }, owner)
     await call(ctx, 'bound_probe', {}, owner)
@@ -552,7 +552,7 @@ describe('roots', () => {
     const ctx = await boot({}, 'none')
     const owner = await agent(ctx)
     expect(() => ctx.tools.getAll(owner)).toThrow('selected tool registry is unavailable')
-    await ctx.plugin(NativeRoot)
+    await ctx.use(NativeRoot)
     const bound = probe(ctx, 'bound_probe', 'bound')
     await call(ctx, 'change_host', { host: 'build', cwd: directory }, owner)
     await call(ctx, 'bound_probe', {}, owner)
@@ -620,10 +620,10 @@ describe('with the worktree plugin', () => {
    */
   async function bootWithWorktree(root: 'native' | 'ptc' = 'native'): Promise<Context> {
     const ctx = await boot({}, root)
-    await ctx.plugin(LocalSubprocess)
-    await ctx.plugin(LocalSandbox)
-    await ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
-    await ctx.plugin(WorktreeService)
+    await ctx.use(LocalSubprocess)
+    await ctx.use(LocalSandbox)
+    await ctx.use(SandboxPolicy, { mode: 'danger-full-access' })
+    await ctx.use(WorktreeService)
     return ctx
   }
 
@@ -844,7 +844,7 @@ describe('a Session\'s allowed hosts', () => {
     }))
     expect(ctx.tools.get('change_host', single)).toBeDefined()
     dispose()
-    await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({}))
+    await ctx.use(ExecHostPolicy, ExecHostPolicy.Config({}))
     expect(ctx.tools.get('change_host', single)).toBeUndefined()
     expect(ctx.tools.get('change_host', several)).toBeDefined()
   })
@@ -933,7 +933,7 @@ describe('a Session\'s allowed hosts', () => {
     const runtime = new FakeRuntime(ctx)
     const runs = vi.fn(() => Promise.resolve({ output: [] }))
     runtime.behavior = runs
-    await ctx.plugin(Object.assign((owner: Context) => {
+    await ctx.use(Object.assign((owner: Context) => {
       owner.tools.include(new PtcToolRegistry(owner, { name: 'nested_code', description: 'Run a nested program.', runtime }))
     }, { inject: ['tools'] }))
     const remote = await remoteOnly(ctx)
@@ -1049,16 +1049,16 @@ describe('a Session\'s allowed hosts', () => {
     directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policy-')))
     const ctx = new Context()
     context = ctx
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(ExecHostRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: directory })
-    await ctx.plugin(WorkingDirectory, { defaultDirectory: directory })
-    await ctx.plugin(NativeRoot)
-    await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({}))
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { personaPrefix: '' })
+    await ctx.use(ToolRuntime)
+    await ctx.use(ExecHostRegistry)
+    await ctx.use(LocalFileSystem, { cwd: directory })
+    await ctx.use(WorkingDirectory, { defaultDirectory: directory })
+    await ctx.use(NativeRoot)
+    await ctx.use(ExecHostPolicy, ExecHostPolicy.Config({}))
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('no-agent-registry') })
     const build = await buildHost()
     ctx.execHostPolicy.setAllowedHosts(session, [build])
@@ -1072,16 +1072,16 @@ describe('a Session\'s allowed hosts', () => {
     directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-policy-')))
     const ctx = new Context()
     context = ctx
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(ExecHostRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: directory })
-    await ctx.plugin(WorkingDirectory, { defaultDirectory: directory })
-    await ctx.plugin(NativeRoot)
-    await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({ style: 'prefix' }))
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { personaPrefix: '' })
+    await ctx.use(ToolRuntime)
+    await ctx.use(ExecHostRegistry)
+    await ctx.use(LocalFileSystem, { cwd: directory })
+    await ctx.use(WorkingDirectory, { defaultDirectory: directory })
+    await ctx.use(NativeRoot)
+    await ctx.use(ExecHostPolicy, ExecHostPolicy.Config({ style: 'prefix' }))
     registerInProcessExecHost(ctx, 'build', 'Build box')
     probe(ctx, 'bound_probe', 'bound')
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('no-agent-prefix') })

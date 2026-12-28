@@ -356,7 +356,7 @@ async function benchFiber(
   readonly start: ReturnType<typeof vi.fn<ConnectionHandle['start']>>
 }> {
   const ctx = new Context()
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(TypertRegistry)
   const rpc = carrier === 'web'
     ? { call }
     : { call, open }
@@ -373,7 +373,7 @@ async function benchFiber(
     registerGenerationSource: generation.register,
     start,
   } satisfies ConnectionHandle)
-  const client = ctx.plugin({ inject, apply })
+  const client = ctx.use({ inject, apply })
   await client
   return { ctx, client, generation, start }
 }
@@ -466,7 +466,7 @@ async function loaderReadinessBench(
   readonly stop: ReturnType<typeof vi.fn<() => void>>
 }> {
   const ctx = new Context()
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(TypertRegistry)
   const generation = new GenerationHarness()
   const stop = vi.fn<() => void>()
   const start = vi.fn<ConnectionHandle['start']>(() => ({ stop }))
@@ -483,7 +483,7 @@ async function loaderReadinessBench(
     start,
   } satisfies ConnectionHandle)
   ctx.provide('loader', { await: () => readiness })
-  const client = ctx.plugin({ inject, apply })
+  const client = ctx.use({ inject, apply })
   await client
   return { client, start, stop }
 }
@@ -611,7 +611,7 @@ describe('Client Remote transport readiness', () => {
 
   it('reports Host facts as plain reads and keeps them through Connection withdrawal', async () => {
     const ctx = new Context()
-    await ctx.plugin(TypertRegistry)
+    await ctx.use(TypertRegistry)
     const generation = new GenerationHarness()
     const live: { snapshot: ConnectionGeneration | undefined } = { snapshot: undefined }
     const handle: ConnectionHandle = {
@@ -629,7 +629,7 @@ describe('Client Remote transport readiness', () => {
       start: () => ({ stop: () => {} }),
     }
     const withdraw = ctx.provide('connection', handle)
-    const client = ctx.plugin({ inject, apply })
+    const client = ctx.use({ inject, apply })
     await client
     const remote = ctx.remote
 
@@ -675,11 +675,11 @@ describe('Client Remote transport readiness', () => {
       const reset = vi.fn()
       ctx.on('connection/reset', reset)
       try {
-        await ctx.plugin(TypertRegistry)
-        await ctx.plugin({ inject: [], apply: applyConnection }, connectionConfig({
+        await ctx.use(TypertRegistry)
+        await ctx.use({ inject: [], apply: applyConnection }, connectionConfig({
           backoffBaseMs: 10, backoffMaxMs: 10, generationReadyTimeoutMs: 100,
         }))
-        await ctx.plugin({ inject, apply })
+        await ctx.use({ inject, apply })
         await vi.advanceTimersByTimeAsync(0)
         const connection = ctx.get('connection') as ConnectionHandle
         expect(FakeWebSocket.sockets).toHaveLength(1)
@@ -783,7 +783,7 @@ describe('Client Typert API', () => {
     const ctx = await bench(call)
     const businessProbe = { owner: 'host business service' }
     const disposeBusinessProbe = ctx.provide('probe', businessProbe)
-    const assembly = ctx.plugin(Object.assign(
+    const assembly = ctx.use(Object.assign(
       (scope: Context) => scope.remote.$mount({ package: '@fixture/probe', descriptors: [directDescriptor()] }),
       { inject: ['remote'] },
     ))
@@ -881,7 +881,7 @@ describe('Client Typert API', () => {
       identity: candidate => 'fixtureId' in candidate ? (candidate as Context & { fixtureId?: string }).fixtureId : undefined,
       resolve: id => id === 'agent-2' ? agentCtx : undefined,
     })
-    const assembly = ctx.plugin(Object.assign(
+    const assembly = ctx.use(Object.assign(
       (scope: Context) => scope.remote.$mount({ package: '@fixture/probe', descriptors: [directDescriptor()] }),
       { inject: ['remote'] },
     ))
@@ -912,7 +912,7 @@ describe('Client Typert API', () => {
       identity: candidate => 'fixtureId' in candidate ? (candidate as Context & { fixtureId?: string }).fixtureId : undefined,
       resolve: id => id === 'agent-2' ? agentCtx : undefined,
     })
-    const assembly = ctx.plugin(Object.assign(
+    const assembly = ctx.use(Object.assign(
       (scope: Context) => scope.remote.$mount({ package: '@fixture/probe', descriptors: [contextDescriptor()] }),
       { inject: ['remote'] },
     ))
@@ -1507,7 +1507,7 @@ describe('Client Typert API', () => {
   it('owns each $on subscription in the calling fiber', async () => {
     const { ctx, client, carrier } = await eventBench()
     const seen: string[] = []
-    const subscriber = ctx.plugin(Object.assign(
+    const subscriber = ctx.use(Object.assign(
       (scope: Context) => { scope.remote.$on('fixture/changed', (namespace) => { seen.push(namespace) }) },
       { inject: ['remote'] },
     ))
@@ -2159,9 +2159,9 @@ describe('Client Typert API', () => {
     })
     const ctx = new Context()
     try {
-      await ctx.plugin(TypertRegistry)
-      await ctx.plugin({ inject: [], apply: applyConnection }, connectionConfig())
-      await ctx.plugin({ inject, apply })
+      await ctx.use(TypertRegistry)
+      await ctx.use({ inject: [], apply: applyConnection }, connectionConfig())
+      await ctx.use({ inject, apply })
       const connection = ctx.get('connection')
       if (connection === undefined) throw new Error('injected Connection service is unavailable')
 
@@ -2353,7 +2353,7 @@ describe('Client Typert API', () => {
   it('publishes a namespace only after every contributed method is installed', async () => {
     const ctx = await bench(vi.fn<ConnectionHandle['rpc']['call']>())
     let visible: string[] | undefined
-    const consumer = ctx.plugin({
+    const consumer = ctx.use({
       inject: ['remote:probe'],
       apply(scope) {
         const namespace = probeNamespace(scope)

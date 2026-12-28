@@ -75,7 +75,7 @@ function fakeClientModuleHost(rows: Map<string, string>, options: FakeHostOption
 async function mount(clientModuleHost: FakeHost) {
   const ctx = new Context()
   ctx.provide('clientModules', clientModuleHost)
-  const fiber = ctx.plugin(
+  const fiber = ctx.use(
     { inject: [...inject], Config, apply },
     { pollIntervalMs: POLL_MS },
   )

@@ -134,7 +134,7 @@ export async function messageFixture(
   }
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   const session = await createUnpublishedSession(fixtureCtx, { id, header })
   return { session, ...appendMessageFixture(session) }
 }
@@ -359,10 +359,10 @@ export async function setupHarness(
   const root = await mkdtemp(join(tmpdir(), 'dsh-message-feedback-test-'))
   const ctx = new Context()
   try {
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(TestPersistence)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(TestPersistence)
     const persistence = ctx.sessionPersistence as TestPersistence
     const sessionController = new TestSessionController(ctx, persistence)
     // The service resolves a cold id through this service, exactly as the Web
@@ -375,7 +375,7 @@ export async function setupHarness(
         persistence.persist(session)
       })
     }
-    const feedbackFiber = await ctx.plugin(MessageFeedbackService, { maxNoteBytes })
+    const feedbackFiber = await ctx.use(MessageFeedbackService, { maxNoteBytes })
     return {
       ctx,
       persistence,

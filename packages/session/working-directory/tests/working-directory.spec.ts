@@ -15,8 +15,8 @@ async function fixture(config?: (root: string) => WorkingDirectoryConfig) {
   const ctx = new Context()
   try {
     await mountAgentLoopTestDependencies(ctx, { systemPrompt: { includeRuntimeContext: false } })
-    await ctx.plugin(LocalFileSystem, { cwd: root })
-    const directoryFiber = ctx.plugin(WorkingDirectory, config?.(root) ?? {})
+    await ctx.use(LocalFileSystem, { cwd: root })
+    const directoryFiber = ctx.use(WorkingDirectory, config?.(root) ?? {})
     await directoryFiber
     const harness = await mountAgentLoopTestHarness(ctx)
     const agent = await harness.create(brandString<SessionId>('directory-owner'), {}, { cwd: root })

@@ -147,11 +147,11 @@ export interface TencentMeetingHost {
  */
 export async function createHost(skills: Partial<UpstreamSkillsConfig> = {}): Promise<TencentMeetingHost> {
   const ctx = new Context()
-  await ctx.plugin(SkillRegistry)
-  await ctx.plugin(ScriptedSubprocess)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
+  await ctx.use(SkillRegistry)
+  await ctx.use(ScriptedSubprocess)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
   const host: TencentMeetingHost = {
     ctx, subprocess: ctx.subprocess as ScriptedSubprocess, binDir: await createBinDir(),
     skillsDir: await mkdtemp(join(tmpdir(), 'dsh-tencent-meeting-skills-')), pages: [], withdrawn: 0,
@@ -162,7 +162,7 @@ export async function createHost(skills: Partial<UpstreamSkillsConfig> = {}): Pr
       return () => { host.withdrawn += 1 }
     },
   })
-  await ctx.plugin(CliAccounts, { commandTimeoutMs: 5_000 })
-  await ctx.plugin(UpstreamSkills, skills)
+  await ctx.use(CliAccounts, { commandTimeoutMs: 5_000 })
+  await ctx.use(UpstreamSkills, skills)
   return host
 }

@@ -59,7 +59,7 @@ describe('liveshare host activation', () => {
     ctx.provide('connection', connection(paths))
     ctx.provide('webServer', { port: 3092 })
 
-    await ctx.plugin(ShareHost, config)
+    await ctx.use(ShareHost, config)
 
     expect(ShareHost.inject).toEqual(['connection'])
     // Share management is the Remote service; only the sign-in and credential routes stay same-origin.
@@ -82,7 +82,7 @@ describe('liveshare host activation', () => {
     ctx.provide('connection', connection(paths))
     ctx.provide('webServer', { port: 3092 })
 
-    await ctx.plugin(ShareHost, config)
+    await ctx.use(ShareHost, config)
 
     // The owner surface is served; the listener installs nothing for a deployment with no shares or forks,
     // and the prompt gate refuses a resumed child it cannot limit rather than driving it unconstrained.

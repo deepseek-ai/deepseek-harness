@@ -85,20 +85,20 @@ beforeEach(async ({ onTestFinished }) => {
   mkdirSync(deploymentRoot)
   writeFileSync(join(root, 'file.txt'), 'original\n')
   provideWorkingDirectoryFixture(ctx, root)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: deploymentRoot })
-  await ctx.plugin(SandboxedFileSystem, { cwd: deploymentRoot })
-  await ctx.plugin(FsObservationPolicy)
-  await ctx.plugin(ToolFs)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: deploymentRoot })
+  await ctx.use(SandboxedFileSystem, { cwd: deploymentRoot })
+  await ctx.use(FsObservationPolicy)
+  await ctx.use(ToolFs)
   if (!(ctx.fs instanceof SandboxedFileSystem)) throw new Error('the fixture requires the sandboxed filesystem')
   backend = ctx.fs
   const key = await standInAgent(brandString<SessionId>('liveshare-policy-session'), root)
   let minted: Scope | undefined
-  await ctx.plugin(Object.assign(
+  await ctx.use(Object.assign(
     (inner: Context) => { minted = createScope(inner, key) },
     { inject: ['tools', 'fs', 'systemPrompt'] },
   ))

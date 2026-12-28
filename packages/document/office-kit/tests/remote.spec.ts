@@ -51,7 +51,7 @@ beforeEach(async () => {
   ctx.provide('fs', { resolve: vi.fn().mockResolvedValue(target), stat: fileInfo, processPath, readBytes: read } as never)
   authorize = vi.fn<WorkspaceFiles['readBytes']>().mockResolvedValue({ ...wireSource, eof: false, data: rawSource.data.subarray(0, 1) })
   metadata = vi.fn<WorkspaceFiles['stat']>().mockResolvedValue(source)
-  await ctx.plugin(OfficeKit, { outputDirectory })
+  await ctx.use(OfficeKit, { outputDirectory })
   generation = ctx.officeKit.generation
   render = vi.spyOn(ctx.officeKit, 'convert').mockImplementation(async (request, signal) => {
     const loaded = await request.source.read(signal!, 4)
@@ -238,7 +238,7 @@ it.each([{ absolutePath: '/workspace/replaced.docx' }, { version: 'v2' }])('refu
 it.each(['workspaceFiles', 'fs'] as const)('reports unavailable file access when %s is absent', async (missing) => {
   const independent = new Context()
   try {
-    await independent.plugin(OfficeKit, { outputDirectory })
+    await independent.use(OfficeKit, { outputDirectory })
     if (missing === 'workspaceFiles') independent.provide('fs', {} as never)
     else independent.provide('workspaceFiles', {} as never)
     expect(independent.get(missing)).toBeUndefined()

@@ -93,7 +93,7 @@ async function boot(): Promise<{ ctx: Context; local: string; remote: string; st
   const ctx = new Context()
   context = ctx
   ctx.baseUrl = pathToFileURL(root).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   Object.assign(ctx.loader.builtins, {
     'session-data': PersistedSessionDataService, 'session-projection': SessionProjectionRegistry, 'system-prompt': SystemPrompt,

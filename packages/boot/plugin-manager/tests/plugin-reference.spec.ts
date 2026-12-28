@@ -241,7 +241,7 @@ describe('plugin reference expansion', () => {
 describe('plugin reference installation', () => {
   it('expands entering steps outside other listeners, passes rejections through, and stops after disposal', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const id = SessionId('plugin-reference')
     const session: SessionInterface = await createUnpublishedSession(ctx, {
       id, header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false },

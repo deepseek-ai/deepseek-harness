@@ -27,7 +27,7 @@ export async function createBenchmarkSessionController(ctx: Context, config: Con
       mediaTypes: ['image/png'],
     },
   } as never)
-  if (ctx.get('llm') === undefined) await ctx.plugin(LlmRuntime)
+  if (ctx.get('llm') === undefined) await ctx.use(LlmRuntime)
   // These workers do not perform filesystem API operations or deliver Remote events.
   if (ctx.get('fs') === undefined) {
     const fs: Pick<Context['fs'], 'resolve'> = {
@@ -40,7 +40,7 @@ export async function createBenchmarkSessionController(ctx: Context, config: Con
     ctx.provide('typertGateway', gateway as Context['typertGateway'])
   }
   let controller: BenchmarkSessionController | undefined
-  await ctx.plugin({
+  await ctx.use({
     inject: SessionController.inject,
     apply: async (owner: Context) => {
       controller = new BenchmarkSessionController(owner, config)

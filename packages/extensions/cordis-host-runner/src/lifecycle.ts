@@ -25,7 +25,7 @@ export async function startHostHalf(
   reportGuardFailure: (error: Error) => void,
 ): Promise<Fiber> {
   await group.await()
-  const fiber = group.ctx.plugin(guardedPlugin(plugin, reportGuardFailure))
+  const fiber = group.ctx.use(guardedPlugin(plugin, reportGuardFailure))
   try {
     await fiber.await()
   } catch (error) {

@@ -43,19 +43,19 @@ async function boot(config: Partial<ExecHostPolicy.Config> = {}): Promise<Contex
   const ctx = new Context()
   context = ctx
   // Sessions are entered in a store, so their appended events are published as an Agent loop's are.
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
   LOCAL = directory
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(ExecHostRegistry)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '' })
+  await ctx.use(ToolRuntime)
+  await ctx.use(AgentRegistry)
+  await ctx.use(ExecHostRegistry)
   registerInProcessExecHost(ctx, 'build', 'Build box')
-  await ctx.plugin(LocalFileSystem, { cwd: directory })
-  await ctx.plugin(WorkingDirectory, { defaultDirectory: directory })
-  await ctx.plugin(NativeRoot)
-  await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config(config))
+  await ctx.use(LocalFileSystem, { cwd: directory })
+  await ctx.use(WorkingDirectory, { defaultDirectory: directory })
+  await ctx.use(NativeRoot)
+  await ctx.use(ExecHostPolicy, ExecHostPolicy.Config(config))
   return ctx
 }
 

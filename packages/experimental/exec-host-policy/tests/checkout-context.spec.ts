@@ -205,7 +205,7 @@ async function boot(): Promise<Booted> {
   const ctx = new Context()
   context = ctx
   ctx.baseUrl = pathToFileURL(root).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   Object.assign(ctx.loader.builtins, modules)
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(file).href } })

@@ -51,7 +51,7 @@ export async function composeProfile(
   const baseFile = join(home, 'cordis.yml')
   await writeFile(baseFile, stringifyEntryYaml([...files.rows ?? [], { id: NS, name: ADAPTER }]))
   ctx.baseUrl = pathToFileURL(home).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   ctx.loader.internal = sourceModules(new Map<string, unknown>([[ADAPTER, LlmPiAi], [PROVIDER, ProviderRow]]))
   // The profile runtime keeps a patch file it finds, so the stored patch is written before the profile mounts.

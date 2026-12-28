@@ -31,8 +31,8 @@ function restoreLog(
 async function replayContext(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   await ctx.sessionProjections.register(teamProjectionDefinition)
   return ctx
 }
@@ -505,9 +505,9 @@ describe('Agent Teams projection events', () => {
     it('drives live agentTeam publications per Session through the projection registry', async () => {
       const ctx = new Context()
       onTestFinished(() => ctx.fiber.dispose())
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.use(SessionStore)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
       await ctx.sessionProjections.register(teamProjectionDefinition)
       const published: Array<{ session: SessionId; key: string; value: unknown }> = []
       ctx.sessionProjections.onChanged((session, key, value) => {

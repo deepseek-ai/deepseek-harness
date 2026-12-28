@@ -29,10 +29,10 @@ afterAll(() => {
 
 async function setup(config: Parameters<typeof LocalBashExecutor.Config>[0] = {}) {
   const ctx = new Context()
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(LocalSubprocessRuntime)
   ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
   // A short kill grace via the REAL config path, so escalation tests stay fast.
-  await ctx.plugin(LocalBashExecutor, { graceMs: 200, ...config })
+  await ctx.use(LocalBashExecutor, { graceMs: 200, ...config })
   const bash = ctx.shell as LocalBashExecutor
   return { ctx, bash }
 }
@@ -459,9 +459,9 @@ describe('LocalBashExecutor.start (background process handles)', () => {
 describe('process lifecycle ownership (the subprocess service, not the executor)', () => {
   it('a background process survives executor-fiber disposal and dies with the subprocess service', async () => {
     const ctx = new Context()
-    const managerFiber = await ctx.plugin(LocalSubprocessRuntime)
+    const managerFiber = await ctx.use(LocalSubprocessRuntime)
     ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-    const executorFiber = await ctx.plugin(LocalBashExecutor, { graceMs: 200 })
+    const executorFiber = await ctx.use(LocalBashExecutor, { graceMs: 200 })
     const bash = ctx.shell as LocalBashExecutor
 
     // The child prints its own pid ($$ = the detached bash group leader) so
@@ -486,9 +486,9 @@ describe('process lifecycle ownership (the subprocess service, not the executor)
 
   it('service disposal escalates to SIGKILL for TERM-trapping children and settles handles', async () => {
     const ctx = new Context()
-    const managerFiber = await ctx.plugin(LocalSubprocessRuntime)
+    const managerFiber = await ctx.use(LocalSubprocessRuntime)
     ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-    await ctx.plugin(LocalBashExecutor, { graceMs: 200 })
+    await ctx.use(LocalBashExecutor, { graceMs: 200 })
     const bash = ctx.shell as LocalBashExecutor
 
     const finished = (await start(bash, bash.resolve({ command: 'echo done' })))
@@ -533,7 +533,7 @@ describe('cancellation against a hanging backend', () => {
   it('a caller abort before the deadline stays the first cause when the process outlives the deadline', async () => {
     const ctx = new Context()
     const subprocess = new HangingSubprocessRuntime(ctx)
-    await ctx.plugin(LocalBashExecutor)
+    await ctx.use(LocalBashExecutor)
     const controller = new AbortController()
     const ex = (await ctx.shell.execute(ctx.shell.resolve({ command: 'sleep 30', timeoutMs: 20, signal: controller.signal })))
     controller.abort()

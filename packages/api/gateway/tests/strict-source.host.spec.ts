@@ -40,9 +40,9 @@ class ItemsService extends Service {
 async function setup() {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
-  await ctx.plugin(TypertGateway)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
+  await ctx.use(TypertGateway)
   const service = new ItemsService(ctx)
   return { ctx, service }
 }
@@ -69,7 +69,7 @@ it('allows limited source fallback without recovering erased object constraints'
 
 it('refuses source fallback after the strict definition owner unloads', async () => {
   const { ctx, service } = await setup()
-  const owner = ctx.plugin({ inject: ['typert'], apply(ctx) { ctx.typert.register(contribution) } })
+  const owner = ctx.use({ inject: ['typert'], apply(ctx) { ctx.typert.register(contribution) } })
   await owner
   expect(ctx.typert.local.get('items/read')).toBe(contribution.invocations[0])
   await owner.dispose()

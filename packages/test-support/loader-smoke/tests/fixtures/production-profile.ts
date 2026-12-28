@@ -106,7 +106,7 @@ export async function bootProductionProfile(options: ProductionProfileOptions): 
     readProfilePatches(options.binName, profileContext, profile, console.warn),
     async (ctx) => {
       ctx.provide('profileContext', profileContext)
-      await ctx.plugin(PluginPackages, { resolution })
+      await ctx.use(PluginPackages, { resolution })
       await options.prepare?.(ctx)
     },
   )

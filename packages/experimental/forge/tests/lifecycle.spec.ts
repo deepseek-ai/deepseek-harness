@@ -110,7 +110,7 @@ it('immediately polls existing watches only for the provider being registered', 
 
 it('does not announce provider withdrawal after its registry has stopped', async () => {
   ctx = new Context()
-  const service = ctx.plugin(ForgeService)
+  const service = ctx.use(ForgeService)
   await service
   const observer = vi.fn()
   ctx.on('forge/providers-changed', observer)

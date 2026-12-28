@@ -17,13 +17,13 @@ import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 export async function fsHarness(fsCwd: string, persona = ''): Promise<Context> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx, { systemPrompt: { personaPrefix: persona } })
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(LlmDeepSeek)
-  await ctx.plugin(LocalFileSystem, { cwd: fsCwd })
-  await ctx.plugin(WorkingDirectory, { defaultDirectory: fsCwd })
-  await ctx.plugin(FsPolicy)
-  await ctx.plugin(ToolFs)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(LlmDeepSeek)
+  await ctx.use(LocalFileSystem, { cwd: fsCwd })
+  await ctx.use(WorkingDirectory, { defaultDirectory: fsCwd })
+  await ctx.use(FsPolicy)
+  await ctx.use(ToolFs)
   return ctx
 }
 

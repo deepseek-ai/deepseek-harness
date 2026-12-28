@@ -37,9 +37,9 @@ const hmrRoots: string[] = []
 async function bootHmr(dir: string, root: string[] = [], usePolling?: boolean): Promise<Context> {
   const ctx = new Context()
   ctx.baseUrl = pathToFileURL(dir).href + '/'
-  await ctx.plugin(Loader)
-  await ctx.plugin(Timer)
-  await ctx.plugin(Hmr, {
+  await ctx.use(Loader)
+  await ctx.use(Timer)
+  await ctx.use(Hmr, {
     root,
     ignored: [],
     debounce: 0,
@@ -385,7 +385,7 @@ describe('HMR exact config paths', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-patch-disposed-'))
     hmrRoots.push(dir)
     const root = new Context()
-    const fiber = root.plugin(() => {})
+    const fiber = root.use(() => {})
     await fiber
     const ctx = fiber.ctx
     await fiber.dispose()

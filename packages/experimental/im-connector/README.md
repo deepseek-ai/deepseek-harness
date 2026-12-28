@@ -50,7 +50,7 @@ export function apply(ctx: Context): void {
 }
 ```
 
-Each enabled bot of the platform runs as `ctx.plugin(platform.adapter, platform.adapterConfig(bot, options, secret))` in the registering plugin's context. A platform id is unique among active registrations.
+Each enabled bot of the platform runs as `ctx.use(platform.adapter, platform.adapterConfig(bot, options, secret))` in the registering plugin's context. A platform id is unique among active registrations.
 
 Two hooks are optional. `provision(session)` creates a platform application through a conversation with the human and returns its credentials, the creator's user id and any options it learnt; `session` carries the resolved options, the bot's label, an abort signal and the `notify` / `prompt` callbacks of [authorization flows](../../credentials/authorization/README.md). `check(bot, options, secret, signal)` reports whether the application is set up to run its bot. [`@deepseek-ai/dsh-im-connector-lark`](../im-connector-lark/README.md) and [`@deepseek-ai/dsh-im-connector-qq`](../im-connector-qq/README.md) implement both. A third optional hook, `userAvatar(bot, userId)`, derives the image URL of a platform user as the application sees them without a request; the QQ platform implements it.
 

@@ -59,15 +59,15 @@ const booted: Harness[] = []
 async function mount(pool?: MemoryMediaPool): Promise<Harness> {
   const base = await boot({ withoutStart: true, ...pool === undefined ? {} : { pool } })
   const ctx = base.ctx
-  await ctx.plugin(Satori)
-  await ctx.plugin(MemoryCredentials)
+  await ctx.use(Satori)
+  await ctx.use(MemoryCredentials)
   ctx.provide('attachments', { saveImages: async () => [] } as never)
-  await ctx.plugin(ImService, Config({ retryIntervalMs: 60_000 }))
-  const fiber = await ctx.plugin(ImConnector)
+  await ctx.use(ImService, Config({ retryIntervalMs: 60_000 }))
+  const fiber = await ctx.use(ImConnector)
   const harness: Harness = {
     base, ctx, connector: ctx.imConnector, fiber,
     async register(platform) {
-      const fiber = ctx.plugin({
+      const fiber = ctx.use({
         name: 'fake-platform', inject: ['imConnector'],
         apply: (child: Context) => { child.effect(() => child.imConnector.registerPlatform(platform)) },
       })
@@ -116,7 +116,7 @@ describe('bots', () => {
     expect(seen.at(-1)).toBe('running')
     const before = seen.length
     // A login of a bot the connector does not run is not its change.
-    await harness.ctx.plugin(FakeAdapter, { id: 'other:1', selfId: 'other', modes: { text: createTextMode() } })
+    await harness.ctx.use(FakeAdapter, { id: 'other:1', selfId: 'other', modes: { text: createTextMode() } })
     expect(seen).toHaveLength(before)
     fakeBot(harness, bot.satoriId)!.status = Status.RECONNECT
     expect(seen).toHaveLength(before + 1)
@@ -281,7 +281,7 @@ describe('platforms', () => {
 describe('states', () => {
   it('reports a conflict when another plugin already mounts the same Satori id', async () => {
     const harness = await mount()
-    await harness.ctx.plugin(FakeAdapter, { id: 'fake:app1', modes: { text: createTextMode() } })
+    await harness.ctx.use(FakeAdapter, { id: 'fake:app1', modes: { text: createTextMode() } })
     await harness.register(fakePlatform())
     const bot = await harness.connector.create(input())
     expect(harness.connector.state(bot.id)).toEqual({ kind: 'conflict' })
@@ -542,7 +542,7 @@ describe('lifecycle', () => {
     // Another plugin took the rule id of the first bot while the connector was stopped.
     harness.ctx.im.sources.provide({ id: botSourceId(refused.id), bot: 'other:bot' })
     const error = vi.spyOn(harness.ctx.logger, 'error')
-    await harness.ctx.plugin(ImConnector)
+    await harness.ctx.use(ImConnector)
     expect(error).toHaveBeenCalledWith('im-connector: the admission rule of bot %s was refused: %s', refused.id, expect.any(String))
     expect(harness.ctx.im.sources.get(botSourceId(kept.id))).toBeDefined()
     expect(harness.ctx.imConnector.list().map(bot => bot.id)).toEqual([refused.id, kept.id])

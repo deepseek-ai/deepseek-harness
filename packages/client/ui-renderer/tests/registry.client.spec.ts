@@ -45,7 +45,7 @@ interface Bench {
 
 async function boot(): Promise<Bench> {
   const ctx = new Context()
-  const fiber = ctx.plugin(SlotRegistry)
+  const fiber = ctx.use(SlotRegistry)
   await fiber
   // Service accessor (ctx.get reads the reflect store, which Service-class
   // plugins do not write; the accessor is the product path).
@@ -250,9 +250,9 @@ describe('registering package', () => {
     const b = await boot()
     const host = captureHost(b)
     let parent!: Context, nested!: Context
-    const owner = b.ctx.plugin({ inject: ['slots'], apply(ctx: Context) {
+    const owner = b.ctx.use({ inject: ['slots'], apply(ctx: Context) {
       parent = ctx
-      ctx.plugin({ name: 'local-factory-helper', inject: ['slots'], apply(child: Context) { nested = child } })
+      ctx.use({ name: 'local-factory-helper', inject: ['slots'], apply(child: Context) { nested = child } })
     } })
     await owner.await()
     Object.assign(parent.fiber, { entry: { options: { name: '@acme/tree' } } })
@@ -269,9 +269,9 @@ describe('registering package', () => {
     const b = await boot()
     b.erased.register({ name: 'root', children: { 't.rows': { kind: 'list', scope: 'root' } } }, C)
     let outer: Context | undefined, inner: Context | undefined
-    await b.ctx.plugin({ inject: ['slots'], apply: (ctx: Context) => {
+    await b.ctx.use({ inject: ['slots'], apply: (ctx: Context) => {
       outer = ctx
-      ctx.plugin({ inject: ['slots'], apply: (child: Context) => { inner = child } })
+      ctx.use({ inject: ['slots'], apply: (child: Context) => { inner = child } })
     } })
     Object.assign(outer!.fiber, { entry: { options: { name: '@acme/dsh-rows' } } })
     inner!.slots.register({ name: 't.rows', id: 'nested' }, C)
@@ -411,7 +411,7 @@ describe('declaration injection', () => {
     active.erased.register({
       name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } },
     }, C)
-    const activeFiber = active.ctx.plugin({
+    const activeFiber = active.ctx.use({
       name: 'active-injection',
       inject: ['slots'],
       apply: (ctx: Context) => { ctx.slots.inject('t.host', () => ctx.slots.register({ name: 't.host' }, C)) },
@@ -423,7 +423,7 @@ describe('declaration injection', () => {
 
     const waiting = await boot()
     const setup = vi.fn(() => waiting.erased.register({ name: 't.host' }, C))
-    const waitingFiber = waiting.ctx.plugin({
+    const waitingFiber = waiting.ctx.use({
       name: 'waiting-injection',
       inject: ['slots'],
       apply: (ctx: Context) => { ctx.slots.inject('t.host', setup) },
@@ -534,7 +534,7 @@ describe('declaration injection', () => {
     let release = (): void => {}
     const blocked = new Promise<void>((resolve) => { release = resolve })
     const pauseUnload = vi.fn(async () => { await blocked })
-    const contributor = bench.ctx.plugin({
+    const contributor = bench.ctx.use({
       name: 'unloading-injection',
       inject: ['slots'],
       apply: (ctx: Context) => {
@@ -560,7 +560,7 @@ describe('declaration injection', () => {
     }, C)
     const componentA = (): null => null
     const componentB = (): null => null
-    const mount = (name: string, component: FC<object>) => bench.ctx.plugin({
+    const mount = (name: string, component: FC<object>) => bench.ctx.use({
       name,
       inject: ['slots'],
       apply: (ctx: Context) => { ctx.slots.inject('t.host', () => ctx.slots.register({ name: 't.host' }, component)) },
@@ -698,7 +698,7 @@ describe('host face', () => {
     }
     const changed = vi.fn()
     host.scopeRevision.subscribe(changed)
-    const owner = bench.ctx.plugin({
+    const owner = bench.ctx.use({
       name: 'session-scope-owner',
       inject: ['slots'],
       apply: (ctx: Context) => { ctx.slots.installScope('session', adapter) },
@@ -944,7 +944,7 @@ describe('entry-unload cascade', () => {
     bench.erased.register({
       name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } },
     }, C)
-    const fiber = bench.ctx.plugin({
+    const fiber = bench.ctx.use({
       name: 'occupant',
       inject: ['slots'],
       apply: (pluginCtx: Context) => {

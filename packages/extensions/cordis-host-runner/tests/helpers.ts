@@ -58,12 +58,12 @@ interface Harness {
  */
 export async function setup(config?: Config): Promise<Harness> {
   const ctx = new Context()
-  await ctx.plugin(Timer)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRegistry)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(Timer)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRegistry)
+  await ctx.use(NativeToolRegistry)
   const gateway: Gateway = { events: [] }
   ctx.on('cordis/request-run', (request) => {
     gateway.events.push(['cordis/request-run', request])
@@ -106,7 +106,7 @@ export async function setup(config?: Config): Promise<Harness> {
   for (const name of ['cordis/request-run-resolved', 'cordis/dynamic-package', 'cordis/dynamic-retract'] as const) {
     ctx.on(name, (payload: unknown) => { gateway.events.push([name, payload]) })
   }
-  await ctx.plugin(DynamicCordisRunnerService, config)
+  await ctx.use(DynamicCordisRunnerService, config)
   const runner = ctx.dynamicCordisRunner
   return { ctx, runner, gateway }
 }

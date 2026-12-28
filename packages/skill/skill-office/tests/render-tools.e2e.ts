@@ -81,7 +81,7 @@ it.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime)('keeps Office skills and th
       const events = await sessionEvents(cwd)
       const officeCtx = new Context()
       try {
-        await officeCtx.plugin(MemorySessionDataService)
+        await officeCtx.use(MemorySessionDataService)
         await expectNoRenderContext(officeCtx, events)
       } finally {
         await officeCtx.fiber.dispose()

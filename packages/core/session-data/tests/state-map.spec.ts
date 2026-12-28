@@ -26,7 +26,7 @@ function counting(key: string, start = 0): SessionStateRegistration<string, numb
 async function memoryContext(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   return ctx
 }
 

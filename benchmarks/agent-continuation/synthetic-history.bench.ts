@@ -17,7 +17,7 @@ for (const [name, generate] of [
 ] as const) {
   it(name + ' seed preserves a protected head when the next prompt replaces it', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     onTestFinished(() => ctx.fiber.dispose())
     const events = parseSessionLog(await generate(ctx))
     expect(events.slice(0, 4).map(event => event.type)).toEqual(['turn/start', 'step/start', 'system/message', 'user/message'])

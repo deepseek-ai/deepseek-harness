@@ -21,12 +21,12 @@ import type { FsTarget } from '@deepseek-ai/dsh-fs'
 let dir: string
 let ctx: Context
 let fs: LocalFileSystem
-let fiber: Awaited<ReturnType<Context['plugin']>>
+let fiber: Awaited<ReturnType<Context['use']>>
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'dsh-fs-'))
   ctx = new Context()
-  fiber = await ctx.plugin(LocalFileSystem, { cwd: dir })
+  fiber = await ctx.use(LocalFileSystem, { cwd: dir })
   fs = ctx.fs as LocalFileSystem
 })
 afterEach(async () => {
@@ -47,14 +47,14 @@ async function versionOf(target: FsTarget): Promise<FsVersion> {
 
 async function remountWithDiffLimit(diffBasisMaxBytes: number): Promise<void> {
   await fiber.dispose()
-  fiber = await ctx.plugin(LocalFileSystem, { cwd: dir, diffBasisMaxBytes })
+  fiber = await ctx.use(LocalFileSystem, { cwd: dir, diffBasisMaxBytes })
   fs = ctx.fs as LocalFileSystem
 }
 
 describe('registration', () => {
   it('registers LocalFileSystem as ctx.fs with a default cwd', async () => {
     const bare = new Context()
-    const bareFiber = await bare.plugin(LocalFileSystem)
+    const bareFiber = await bare.use(LocalFileSystem)
     expect((bare.fs as LocalFileSystem).config.cwd).toBe(process.cwd())
     expect((bare.fs as LocalFileSystem).config.diffBasisMaxBytes).toBe(10 * 1024 * 1024)
     await bareFiber.dispose()
@@ -72,13 +72,13 @@ describe('registration', () => {
       bufferConstants.MAX_STRING_LENGTH,
     )
     const valid = new Context()
-    const validFiber = await valid.plugin(LocalFileSystem, { diffBasisMaxBytes: maxDiffBasisBytes })
+    const validFiber = await valid.use(LocalFileSystem, { diffBasisMaxBytes: maxDiffBasisBytes })
     expect((valid.fs as LocalFileSystem).config.diffBasisMaxBytes).toBe(maxDiffBasisBytes)
     await validFiber.dispose()
 
     for (const diffBasisMaxBytes of [0, -1, 1.5, maxDiffBasisBytes + 1, Number.MAX_SAFE_INTEGER + 1]) {
       const invalid = new Context()
-      await expect(invalid.plugin(LocalFileSystem, { diffBasisMaxBytes })).rejects.toThrow(
+      await expect(invalid.use(LocalFileSystem, { diffBasisMaxBytes })).rejects.toThrow(
         `fs-local: diffBasisMaxBytes must be a positive safe integer no greater than ${maxDiffBasisBytes}`,
       )
       await invalid.fiber.dispose()
@@ -276,7 +276,7 @@ describe('metadata cancellation', () => {
     try {
       const { LocalFileSystem: IsolatedLocalFileSystem } = await import('../src/index.ts')
       isolatedCtx = new Context()
-      await isolatedCtx.plugin(IsolatedLocalFileSystem, { cwd: dir })
+      await isolatedCtx.use(IsolatedLocalFileSystem, { cwd: dir })
       const isolatedFs = isolatedCtx.fs as InstanceType<typeof IsolatedLocalFileSystem>
       const target = await isolatedFs.resolve('slow.txt')
       const statController = new AbortController()
@@ -985,7 +985,7 @@ describe('symlink targetKey identity', () => {
 describe('HMR / disposal', () => {
   it('disposing the fiber withdraws ctx.fs', async () => {
     const local = new Context()
-    const localFiber = await local.plugin(LocalFileSystem, { cwd: dir })
+    const localFiber = await local.use(LocalFileSystem, { cwd: dir })
     expect(local.fs).toBeDefined()
     await localFiber.dispose()
     expect(local.fs).toBeUndefined()

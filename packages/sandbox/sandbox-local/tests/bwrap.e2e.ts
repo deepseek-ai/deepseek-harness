@@ -40,7 +40,7 @@ async function tempDir(base: string): Promise<string> {
 
 async function provider(): Promise<LocalSandboxProvider> {
   ctx = new Context()
-  await ctx.plugin(LocalSandboxProvider, {})
+  await ctx.use(LocalSandboxProvider, {})
   return ctx.sandbox as LocalSandboxProvider
 }
 

@@ -142,7 +142,7 @@ describe('LocalSpillStore service', () => {
   // (cleanupPeriodDays: 0) keeps them from scanning/sweeping the real tmpdir.
   it('registers as ctx.spillStore and saves under the configured root', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSpillStore, { root, cleanupPeriodDays: 0 })
+    await ctx.use(LocalSpillStore, { root, cleanupPeriodDays: 0 })
     const ref = await ctx.spillStore.saveText(request())
     expect(dirname(ref.locator)).toBe(sessionDir(root, 'sess-1'))
     expect(readFileSync(ref.locator, 'utf8')).toBe('the full body')
@@ -152,13 +152,13 @@ describe('LocalSpillStore service', () => {
 
   it('resolves a relative configured root to absolute', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSpillStore, { root: '.', cleanupPeriodDays: 0 })
+    await ctx.use(LocalSpillStore, { root: '.', cleanupPeriodDays: 0 })
     expect(isAbsolute((ctx.spillStore as LocalSpillStore).root)).toBe(true)
   })
 
   it('falls back to the private root when none is configured', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSpillStore, { cleanupPeriodDays: 0 })
+    await ctx.use(LocalSpillStore, { cleanupPeriodDays: 0 })
     expect((ctx.spillStore as LocalSpillStore).root).toBe(privateRoot())
   })
 
@@ -166,14 +166,14 @@ describe('LocalSpillStore service', () => {
     const ctx = new Context()
     // A file (not a dir) as the root makes mkdir under it fail — a real storage error.
     const filePath = (await saveTextFile({ root, sessionId: 's', suggestedName: 'f', content: 'x' })).path
-    await ctx.plugin(LocalSpillStore, { root: filePath, cleanupPeriodDays: 0 })
+    await ctx.use(LocalSpillStore, { root: filePath, cleanupPeriodDays: 0 })
     await expect(ctx.spillStore.saveText(request())).rejects.toThrow()
   })
 
   it('rejects a negative or fractional cleanupPeriodDays at load', async () => {
-    await expect(new Context().plugin(LocalSpillStore, { root, cleanupPeriodDays: -1 }))
+    await expect(new Context().use(LocalSpillStore, { root, cleanupPeriodDays: -1 }))
       .rejects.toThrow()
-    await expect(new Context().plugin(LocalSpillStore, { root, cleanupPeriodDays: 1.5 }))
+    await expect(new Context().use(LocalSpillStore, { root, cleanupPeriodDays: 1.5 }))
       .rejects.toThrow()
   })
 
@@ -186,7 +186,7 @@ describe('LocalSpillStore service', () => {
       protected override defaultRootsBase(): string { return emptyBase }
     }
     try {
-      const fiber = await ctx.plugin(Isolated, { root })
+      const fiber = await ctx.use(Isolated, { root })
       const store = ctx.spillStore as LocalSpillStore
       await fiber.dispose()
       expect(store.config.cleanupPeriodDays).toBe(30)
@@ -203,7 +203,7 @@ describe('LocalSpillStore service', () => {
       protected override async gatherRoots(): Promise<SweepRoot[]> { return [] }
     }
     const ctx = new Context()
-    const fiber = await ctx.plugin(Exposed, { root, cleanupPeriodDays: 30 })
+    const fiber = await ctx.use(Exposed, { root, cleanupPeriodDays: 30 })
     const store = ctx.spillStore as Exposed
     await fiber.dispose()
     expect(store.base()).toBe(tmpdir())
@@ -219,7 +219,7 @@ describe('LocalSpillStore service', () => {
     class Discovering extends LocalSpillStore {
       protected override async gatherRoots(): Promise<SweepRoot[]> { return [{ path: this.root, pruneWhenEmpty: false }] }
     }
-    const fiber = await ctx.plugin(Discovering, { root: filePath, cleanupPeriodDays: 30 })
+    const fiber = await ctx.use(Discovering, { root: filePath, cleanupPeriodDays: 30 })
     await fiber.dispose()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('skipped unsafe root'))
   })
@@ -244,7 +244,7 @@ async function runSweep(roots: SweepRoot[], cleanupPeriodDays = 30): Promise<voi
   SweptStore.sweepRoots = roots
   SweptStore.barrier = undefined
   const ctx = new Context()
-  const fiber = await ctx.plugin(SweptStore, { root, cleanupPeriodDays })
+  const fiber = await ctx.use(SweptStore, { root, cleanupPeriodDays })
   // Disposal awaits the fiber-owned sweep, so after this the sweep has run.
   await fiber.dispose()
 }
@@ -422,7 +422,7 @@ describe('startup cleanup sweep', () => {
     }
     try {
       const ctx = new Context()
-      const fiber = await ctx.plugin(Discovering, { root, cleanupPeriodDays: 30 })
+      const fiber = await ctx.use(Discovering, { root, cleanupPeriodDays: 30 })
       await fiber.dispose()
       expect(existsSync(priorOld)).toBe(false)
       expect(existsSync(cfgOld)).toBe(false)
@@ -449,7 +449,7 @@ describe('startup cleanup sweep', () => {
     }
     try {
       const ctx = new Context()
-      const fiber = await ctx.plugin(Discovering, { root: activeDefault, cleanupPeriodDays: 30 })
+      const fiber = await ctx.use(Discovering, { root: activeDefault, cleanupPeriodDays: 30 })
       await fiber.dispose()
       expect(existsSync(old)).toBe(false)
       // Active root survives even though its name matches the discovered shape.
@@ -511,7 +511,7 @@ describe('startup cleanup sweep', () => {
     SweptStore.barrier = new Promise<void>((resolve) => { release = resolve })
 
     const ctx = new Context()
-    const fiber = await ctx.plugin(SweptStore, { root, cleanupPeriodDays: 30 })
+    const fiber = await ctx.use(SweptStore, { root, cleanupPeriodDays: 30 })
     // Activation returned while the sweep is still parked: service is usable and
     // the old file is untouched so far.
     expect(existsSync(old)).toBe(true)

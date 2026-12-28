@@ -19,7 +19,7 @@ export const WHALE_ARTWORK: WhaleArtwork = {
   activeOpacity: 0.65,
   fontSize: 7,
   phrases: [
-    '// Everything is a plugin', 'ctx.plugin(Agent)', 'await agent.run()',
+    '// Everything is a plugin', 'ctx.use(Agent)', 'await agent.run()',
     'ctx.on("turn/end", next)', 'const tools = ctx.tools', 'await session.append(event)',
     'return next()', 'ctx.effect(() => dispose)', 'const { skills } = ctx',
     'yield tool.result', 'type Context = Harness', 'MCP.connect()',

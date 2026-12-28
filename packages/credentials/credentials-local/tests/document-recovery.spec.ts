@@ -84,7 +84,7 @@ describe('rejected document', () => {
   it('fails boot with the same typed rejection', async () => {
     const path = join(await tempDir(), '.credentials.yaml')
     await writeFile(path, 'version: 1\nrefs:\n  1key: value\n', { mode: 0o600 })
-    const failure: unknown = await new Context().plugin(LocalCredentialProvider, { path, watch: false })
+    const failure: unknown = await new Context().use(LocalCredentialProvider, { path, watch: false })
       .then(() => undefined, (error: unknown) => error)
     expect(failure).toBeInstanceOf(CredentialsDocumentError)
     expect(credentialsDocumentFailureOf(failure)).toEqual({ path, issue: { kind: 'entry', section: 'refs', line: 3, column: 3 } })
@@ -247,7 +247,7 @@ describe('resetCredentialsDocument', () => {
     expect(await readFile(backup!, 'utf8')).toBe(text)
     if (process.platform !== 'win32') expect((await stat(backup!)).mode & 0o777).toBe(0o600)
     const ctx = new Context()
-    const fiber = ctx.plugin(LocalCredentialProvider, { path, watch: false })
+    const fiber = ctx.use(LocalCredentialProvider, { path, watch: false })
     cleanups.push(async () => { await fiber.dispose() })
     await fiber
     expect(await ctx.credentials.describe(credentialRef('DSH_CRED_RECOVERY_TEST'))).toMatchObject({ configured: false })

@@ -56,9 +56,9 @@ async function seed(root: string): Promise<void> {
   const ctx = new Context()
   const memory = new Context()
   try {
-    await memory.plugin(MemorySessionDataService)
+    await memory.use(MemorySessionDataService)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'zstd' })
     const handle = await ctx.sessionPersistence.create({
       version: SESSION_FORMAT_VERSION, id: PARENT_ID, createdAt: TIME_ZERO, cwd: '/bench', isSeeded: false,
     }, {})
@@ -87,8 +87,8 @@ async function measure(root: string, scenario: string): Promise<ContinuationRepo
   let toolCalls = 0
   try {
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'zstd' })
+    await ctx.use(AgentLoop, {})
     ctx.effect(() => ctx.llm.registerAdapter(['bench'], adapter))
     ctx.effect(() => ctx.tools.register(defineContentToolFixture({
       name: 'bench_tool', description: 'Read a bounded synthetic module.',

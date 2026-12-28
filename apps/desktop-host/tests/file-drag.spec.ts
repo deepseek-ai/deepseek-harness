@@ -16,9 +16,9 @@ async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'dsh-host-drag-'))
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(LocalFileSystem, { cwd: root })
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
   const id = brandString<SessionId>('file-drag-test')
   await createLiveSession(ctx, { id, meta: { cwd: root, origin: 'subagent' } })
   // The workspace file service resolves a live Session's root; its own tests cover that resolution.

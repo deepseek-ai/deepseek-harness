@@ -369,7 +369,7 @@ describe('SidechatControl.fork', () => {
     root.provide('sessions', { list: createSnapshotStore({ ids: [SOURCE], byId: { [SOURCE]: { id: SOURCE, title: 'Plan' } } }) })
     root.provide('sidebarRight', { mounted: createSnapshotStore<SessionId | undefined>(MAIN), openResourceIn: (...args: unknown[]) => { opened.push(args) } })
     let control: SidechatControl | undefined
-    const fiber = root.plugin({ inject: ['remote', 'sessions', 'sidebarRight'], apply: (scope: Context) => {
+    const fiber = root.use({ inject: ['remote', 'sessions', 'sidebarRight'], apply: (scope: Context) => {
       control = new SidechatControl(scope, translate)
       scope.effect(() => () => { control?.dispose() })
     } })

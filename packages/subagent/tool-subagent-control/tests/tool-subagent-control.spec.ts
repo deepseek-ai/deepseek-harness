@@ -70,14 +70,14 @@ async function setupWith(adapter: MockAdapter | GatedAdapter, park = true) {
   await mountAgentLoopTestDependencies(ctx)
   const root = mkdtempSync(join(tmpdir(), 'dsh-tool-subagent-control-'))
   roots.push(root)
-  await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(TestSessionQuery)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(JsonlSessionPersistence, { root })
+  await ctx.use(TestSessionQuery)
+  await ctx.use(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
-  await ctx.plugin(SubagentFork, { providerName: 'fork' })
-  const controlFiber = await ctx.plugin(tool)
+  await ctx.use(SubagentRuntime)
+  await ctx.use(SubagentSpawn, { providerName: 'spawn' })
+  await ctx.use(SubagentFork, { providerName: 'fork' })
+  const controlFiber = await ctx.use(tool)
   ctx.llm.registerAdapter(['mock'], adapter)
   const parent = await createTestAgent(ctx, brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
   if (park) parkParent(ctx, parent)
@@ -238,7 +238,7 @@ describe('dsh-tool-subagent-control', () => {
 
   it('asks a delegated agent to report with send_message only while Team mode is off', async () => {
     const { ctx, parent } = await setup([])
-    await ctx.plugin(TeamService)
+    await ctx.use(TeamService)
     const { agent: child } = await ctx.agents.create({
       sessionId: brandString<SessionId>('team-child'),
       meta: { origin: 'subagent', parentSession: parent.id },
@@ -259,7 +259,7 @@ describe('dsh-tool-subagent-control', () => {
   it('keeps collaboration instructions when controls are mounted in an agent scope', async () => {
     const { ctx, parent, controlFiber } = await setup([])
     await controlFiber.dispose()
-    await parent.ctx.plugin(tool)
+    await parent.ctx.use(tool)
     const context = renderContextSnapshot(await ctx.systemPrompt.assemble({ agent: parent, scope: parent }))
     expect(context).toContain('To message other agents')
     expect(context).toContain('Use list_agents')
@@ -495,10 +495,10 @@ describe('dsh-tool-subagent-control', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(AgentLoop, {})
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    const fiber = await ctx.plugin(tool, config)
+    await ctx.use(SubagentRuntime)
+    const fiber = await ctx.use(tool, config)
     const parent = await createTestAgent(ctx, brandString<SessionId>('hmr-parent'), { provider: 'mock', model: 'mock' })
     const { agent: child } = await ctx.agents.create({
       sessionId: brandString<SessionId>('hmr-child'),
@@ -519,7 +519,7 @@ describe('dsh-tool-subagent-control', () => {
     await fiber.dispose()
     for (const name of names) expect(ctx.tools.get(name)).toBeUndefined()
     expect(await communication()).not.toContain('You are a subagent delegated by agent')
-    const reloaded = await ctx.plugin(tool)
+    const reloaded = await ctx.use(tool)
     expect(await communication()).toContain('You are a subagent delegated by agent')
     for (const name of ['send_message', 'interrupt_agent', 'list_agents', 'wait_agent']) {
       expect(ctx.tools.getAll().filter(schema => schema.name === name)).toHaveLength(1)

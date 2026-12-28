@@ -18,7 +18,7 @@ async function fixture(): Promise<Context> {
   }
   new Remote()
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'tool.call.toolview': { kind: 'keyed', scope: 'session' },
   } } as never, () => null)
@@ -42,7 +42,7 @@ const provider = (name: 'macos' | 'windows' | 'mcp', enabled: boolean) => ({
 it('registers the cua toolview and removes it with the plugin', async () => {
   const ctx = await fixture()
   try {
-    const fiber = ctx.plugin({ inject: ['remote', 'slots', 'locale'], apply: registerCuaActionRows })
+    const fiber = ctx.use({ inject: ['remote', 'slots', 'locale'], apply: registerCuaActionRows })
     await fiber
     const entry = ctx.slots.entries('tool.call.toolview').find(candidate => candidate.options.key === 'cua')
     expect(entry?.component).toBe(CuaActionRow)
@@ -60,8 +60,8 @@ it('follows the enabled native provider for the keyboard notation and keeps the 
   try {
     const list = vi.fn<Context['remote']['pluginInventory']['list']>()
       .mockResolvedValue({ ok: true, value: { entries: [provider('mcp', true), provider('windows', false), provider('macos', true)] } })
-    await ctx.plugin((scope) => { scope.provide('remote:pluginInventory', { list }) })
-    const fiber = ctx.plugin({ inject: ['remote', 'slots', 'locale'], apply: registerCuaActionRows })
+    await ctx.use((scope) => { scope.provide('remote:pluginInventory', { list }) })
+    const fiber = ctx.use({ inject: ['remote', 'slots', 'locale'], apply: registerCuaActionRows })
     await fiber
     const host = hostOf(ctx)
     await vi.waitFor(() => { expect(host.getSnapshot().platform).toBe('macos') })
@@ -92,8 +92,8 @@ it('uses plain key names when no native provider is enabled', async () => {
   try {
     const list = vi.fn<Context['remote']['pluginInventory']['list']>()
       .mockResolvedValue({ ok: true, value: { entries: [provider('mcp', true), provider('macos', false)] } })
-    await ctx.plugin((scope) => { scope.provide('remote:pluginInventory', { list }) })
-    await ctx.plugin({ inject: ['remote', 'slots', 'locale'], apply: registerCuaActionRows })
+    await ctx.use((scope) => { scope.provide('remote:pluginInventory', { list }) })
+    await ctx.use({ inject: ['remote', 'slots', 'locale'], apply: registerCuaActionRows })
     await vi.waitFor(() => { expect(list).toHaveBeenCalledOnce() })
     await Promise.resolve()
     expect(hostOf(ctx).getSnapshot()).toEqual({ platform: null })

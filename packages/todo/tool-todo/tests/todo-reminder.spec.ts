@@ -58,8 +58,8 @@ async function loopHarness(reminder?: ToolTodo.ReminderConfig): Promise<Context>
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(ToolTodo, { allowParallelInProgress: true, ...reminder ? { reminder } : {} })
+  await ctx.use(AgentLoop, {})
+  await ctx.use(ToolTodo, { allowParallelInProgress: true, ...reminder ? { reminder } : {} })
   ctx.tools.register(defineContentToolFixture({
     name: 'probe',
     description: 'Continue the test task.',
@@ -72,13 +72,13 @@ async function loopHarness(reminder?: ToolTodo.ReminderConfig): Promise<Context>
 async function directHarness(reminder?: ToolTodo.ReminderConfig): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(ToolTodo, { allowParallelInProgress: true, ...reminder ? { reminder } : {} })
+  await ctx.use(AgentRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(ToolTodo, { allowParallelInProgress: true, ...reminder ? { reminder } : {} })
   return ctx
 }
 
@@ -496,12 +496,12 @@ describe('Todo update reminder scheduling', () => {
   it('removes its reminder listeners on disposal', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    const fiber = await ctx.plugin(ToolTodo, {
+    await ctx.use(AgentRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    const fiber = await ctx.use(ToolTodo, {
       allowParallelInProgress: true,
       reminder: { enabled: true, intervalSteps: 1 },
     })

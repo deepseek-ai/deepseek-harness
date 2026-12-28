@@ -48,7 +48,7 @@ describe('snapshot workspace parent', () => {
   it('allows the allocated workspace but denies sibling writes and cleans the complete tree', async () => {
     const base = await mkdtemp(join(outsideTempWorkspaceParent(), 'dsh-snapshot-parent-'))
     const ctx = new Context()
-    const fibers: Awaited<ReturnType<Context['plugin']>>[] = []
+    const fibers: Awaited<ReturnType<Context['use']>>[] = []
     try {
       const temporary = join(base, '_temp')
       await mkdir(temporary)
@@ -58,10 +58,10 @@ describe('snapshot workspace parent', () => {
       assertWorkspaceOutsideTemp(workspace)
       expect(dirname(workspace)).toBe(canonicalPath(base))
       expect((await stat(workspace)).dev).toBe((await stat(temporary)).dev)
-      fibers.push(await ctx.plugin(PersistedSessionDataService))
-      fibers.push(await ctx.plugin(SessionProjectionRegistry))
-      fibers.push(await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace }))
-      fibers.push(await ctx.plugin(SandboxedFileSystem, { cwd: workspace }))
+      fibers.push(await ctx.use(PersistedSessionDataService))
+      fibers.push(await ctx.use(SessionProjectionRegistry))
+      fibers.push(await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace }))
+      fibers.push(await ctx.use(SandboxedFileSystem, { cwd: workspace }))
       const inside = join(workspace, 'inside.txt')
       await ctx.fs.writeText(await ctx.fs.resolve(inside), 'inside')
       expect(await readFile(inside, 'utf8')).toBe('inside')

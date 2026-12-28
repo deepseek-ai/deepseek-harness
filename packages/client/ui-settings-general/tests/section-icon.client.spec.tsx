@@ -45,7 +45,7 @@ it('renders a contributed section icon and restores the default after its plugin
     else Object.defineProperty(Element.prototype, 'scrollIntoView', descriptor)
   })
   const c = await start()
-  const plugin = c.ctx.plugin(contribution)
+  const plugin = c.ctx.use(contribution)
   await act(async () => { await plugin })
   fireEvent.click(screen.getByRole('button', { name: 'Account menu' }))
   fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }))
@@ -65,7 +65,7 @@ it('renders a contributed section icon and restores the default after its plugin
   expect(icon.getAttribute('data-active')).toBe('true')
   expect(row.getAttribute('aria-current')).toBe('true')
 
-  const replacement = c.ctx.plugin({
+  const replacement = c.ctx.use({
     name: 'test-settings-icon-replacement', inject: ['slots'],
     apply(ctx) {
       ctx.slots.inject('settings.section.icon', () => ctx.slots.register({

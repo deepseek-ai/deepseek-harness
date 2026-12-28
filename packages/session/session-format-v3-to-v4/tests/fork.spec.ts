@@ -52,7 +52,7 @@ describe('V4 fork results', () => {
   let fixtureCtx: Context
   beforeEach(async () => {
     fixtureCtx = new Context()
-    await fixtureCtx.plugin(MemorySessionDataService)
+    await fixtureCtx.use(MemorySessionDataService)
   })
   afterEach(async () => {
     await fixtureCtx.fiber.dispose()

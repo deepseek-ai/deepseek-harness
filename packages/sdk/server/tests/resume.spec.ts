@@ -34,8 +34,8 @@ async function runtime(root: string, persistence = true, reasoning?: LlmModelRea
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
-  if (persistence) await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, {})
+  if (persistence) await ctx.use(JsonlSessionPersistence, { root })
+  await ctx.use(AgentLoop, {})
   const adapter = new MockAdapter([textResponse('remembered')], reasoning)
   ctx.llm.registerAdapter(['mock'], adapter)
   const events: SessionEventNotification[] = []
@@ -66,10 +66,10 @@ class UnusedShell extends ShellExecutor {
 
 async function withPermissions(root: string) {
   const result = await initialized(root)
-  await result.ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: root })
-  await result.ctx.plugin(UnusedShell)
-  await result.ctx.plugin(ApprovalService, { policy: 'never' })
-  await result.ctx.plugin(PermissionPresetService)
+  await result.ctx.use(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: root })
+  await result.ctx.use(UnusedShell)
+  await result.ctx.use(ApprovalService, { policy: 'never' })
+  await result.ctx.use(PermissionPresetService)
   return result
 }
 
@@ -120,10 +120,10 @@ describe('SDK persisted session resume', () => {
     const open = vi.spyOn(ctx.sessionPersistence, 'open')
     await expect(server.resume({ sessionId: 'saved', permissionMode: 'danger-full-access' }))
       .rejects.toThrow('requires the permission-presets service')
-    await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: root })
-    await ctx.plugin(UnusedShell)
-    await ctx.plugin(ApprovalService, { policy: 'never' })
-    await ctx.plugin(PermissionPresetService)
+    await ctx.use(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: root })
+    await ctx.use(UnusedShell)
+    await ctx.use(ApprovalService, { policy: 'never' })
+    await ctx.use(PermissionPresetService)
     await expect(server.resume({ sessionId: 'saved', permissionMode: 'unknown' })).rejects.toThrow('unknown preset')
     expect(open).not.toHaveBeenCalled()
     expect(ctx.agents.list()).toHaveLength(0)
@@ -337,8 +337,8 @@ describe('SDK persisted session resume', () => {
   it('leaves the first prompt queued when a resumed goal round is rejected', async () => {
     const root = await storageRoot()
     const { ctx, server, adapter } = await initialized(root)
-    await ctx.plugin(GoalService)
-    await ctx.plugin(GoalRoundDriver)
+    await ctx.use(GoalService)
+    await ctx.use(GoalRoundDriver)
     const sessionId = brandString<SessionId>('interrupted-goal')
     const goal = {
       id: GoalId('saved-goal'),
@@ -353,7 +353,7 @@ describe('SDK persisted session resume', () => {
     })
     const memoryCtx = new Context()
     onTestFinished(() => memoryCtx.fiber.dispose())
-    await memoryCtx.plugin(MemorySessionDataService)
+    await memoryCtx.use(MemorySessionDataService)
     const prepared = await createUnpublishedSession(memoryCtx, { id: sessionId, meta: { cwd: root } })
     const stored = await ctx.sessionPersistence.create(prepared.header)
     try {

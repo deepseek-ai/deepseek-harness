@@ -185,13 +185,13 @@ export class BriefProvider extends FakeProvider {
 /** Boot a context with only the forge service. */
 export async function forgeContext(config: Config = {}): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(ForgeService, config)
+  await ctx.use(ForgeService, config)
   return ctx
 }
 
 /** Register `provider` from its own plugin fiber, returning that fiber. */
 export async function provide(ctx: Context, provider: ForgeProvider): Promise<Fiber> {
-  const fiber = ctx.plugin({
+  const fiber = ctx.use({
     inject: ['forge'],
     apply(child: Context) {
       child.forge.register(provider)

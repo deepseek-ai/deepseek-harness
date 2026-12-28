@@ -19,11 +19,11 @@ afterEach(async () => {
 
 async function backend(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
   const root = await mkdtemp(join(tmpdir(), 'dsh-llm-retry-jsonl-'))
   dirs.push(root)
-  await ctx.plugin(JsonlSessionPersistence, { root })
+  await ctx.use(JsonlSessionPersistence, { root })
   return ctx
 }
 

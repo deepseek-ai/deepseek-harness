@@ -146,11 +146,11 @@ The reflection layer backing the context proxy (`ctx.get`, `ctx.provide`, ...).
 ### ctx.registry
 
 ```ts cordis-catalog
-/** The plugin registry. Its methods are mixed onto `ctx` (`ctx.plugin`, `ctx.inject`). */
+/** The plugin registry. Its methods are mixed onto `ctx` (`ctx.use`, `ctx.inject`). */
 registry: RegistryService
 ```
 
-The plugin registry. Its methods are mixed onto `ctx` (`ctx.plugin`, `ctx.inject`).
+The plugin registry. Its methods are mixed onto `ctx` (`ctx.use`, `ctx.inject`).
 
 [Source](../../vendor/cordis/src/context.ts)
 

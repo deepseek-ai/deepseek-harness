@@ -8,7 +8,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 async function mount(config: Partial<Config> = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PluginRegistryProbe, PluginRegistryProbe.Config(config))
+  await ctx.use(PluginRegistryProbe, PluginRegistryProbe.Config(config))
   return { ctx, probe: ctx.pluginRegistryProbe }
 }
 

@@ -21,9 +21,9 @@ const entry = {
 it('does not publish a service until a provider is loaded', async () => {
   const ctx = context()
   applyHost()
-  await ctx.plugin({ apply }).await()
+  await ctx.use({ apply }).await()
   expect(ctx.get('commandUi')).toBeUndefined()
-  const provider = ctx.plugin(TestProvider)
+  const provider = ctx.use(TestProvider)
   await provider.await()
   expect(ctx.commandUi).toBeInstanceOf(TestProvider)
   await provider.dispose()
@@ -33,9 +33,9 @@ it('does not publish a service until a provider is loaded', async () => {
 it('releases both names with the consumer, without affecting another provider', async () => {
   const ctx = context()
   const other = context()
-  await ctx.plugin(TestProvider).await()
-  await other.plugin(TestProvider).await()
-  const consumer = ctx.plugin({
+  await ctx.use(TestProvider).await()
+  await other.use(TestProvider).await()
+  const consumer = ctx.use({
     inject: ['commandUi'],
     apply(scope: Context) {
       scope.commandUi.register(entry)

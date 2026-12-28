@@ -103,7 +103,7 @@ interface Stored {
 
 /** One in-memory `sessionData` provider; each harness creates its own ids on it. */
 const dataCtx = new Context()
-await dataCtx.plugin(MemorySessionDataService)
+await dataCtx.use(MemorySessionDataService)
 afterAll(() => dataCtx.fiber.dispose())
 
 function harness(overrides: Partial<DeepseekChatImportDependencies> = {}) {

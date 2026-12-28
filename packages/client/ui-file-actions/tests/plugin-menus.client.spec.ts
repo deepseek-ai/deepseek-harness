@@ -29,7 +29,7 @@ it('contributes file and image operations without open-in-app and withdraws them
   }
   const desktopFiles = { open: vi.fn() }
   runtime.remote.provideNamespaces({ workspaceFiles, desktopFiles })
-  const fiber = ctx.plugin({ apply })
+  const fiber = ctx.use({ apply })
   await fiber.await()
   try {
     await vi.waitFor(() => { expect(registerLocale).toHaveBeenCalledOnce() })

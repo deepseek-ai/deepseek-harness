@@ -57,7 +57,7 @@ async function bench(prepare?: () => void) {
   let reference = runtime.sessions.retain(sessionId())
   await reference.ready
   const hub = new InputHub(runtime.ctx, makeTranslate(zh, {}))
-  await runtime.ctx.plugin(ConversationController, {
+  await runtime.ctx.use(ConversationController, {
     input: hub,
     blocks: new ComposerBlockRegistry(),
     maxConcurrentFileUploads: createSnapshotStore(2),

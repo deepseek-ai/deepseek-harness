@@ -1264,7 +1264,7 @@ describe('Typert Remote streams', () => {
     })
     await invalidRequestRejected
 
-    const staleFiber = ctx.plugin(() => {})
+    const staleFiber = ctx.use(() => {})
     await staleFiber
     selected = staleFiber.ctx
     await staleFiber.dispose()
@@ -1547,7 +1547,7 @@ describe('Typert Remote streams', () => {
     const source = new RemoteEventSourceProbe()
     const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
     const signalAgent = ctx.extend()
-    const contextFiber = ctx.plugin(() => {})
+    const contextFiber = ctx.use(() => {})
     await contextFiber
     const contextAgent = contextFiber.ctx
     const client = await openEventClient(ctx, 'events-cancel')
@@ -1689,16 +1689,16 @@ async function setup(
   roots.push(ctx)
   if (ready !== undefined) ctx.provide('appReady', ready)
   if (transport) {
-    await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+    await ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
     provideBrowserCredentials(ctx)
   }
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
-  await ctx.plugin(TypertGatewayService, gatewayConfig)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
+  await ctx.use(TypertGatewayService, gatewayConfig)
   if (transport) {
-    await ctx.plugin({ inject: [...connectionInject], apply: applyConnection })
+    await ctx.use({ inject: [...connectionInject], apply: applyConnection })
   }
-  await ctx.plugin(FeedService)
+  await ctx.use(FeedService)
   ctx.typert.register({
     package: '@fixture/feed',
     face: 'host',

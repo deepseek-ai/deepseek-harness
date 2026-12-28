@@ -75,7 +75,7 @@ async function agentWithSession(
     },
   } as Agent & { session: Session }
   let scoped!: Context
-  await ctx.plugin(Object.assign((inner: Context) => { scoped = createScope(inner, agent).ctx }, {
+  await ctx.use(Object.assign((inner: Context) => { scoped = createScope(inner, agent).ctx }, {
     inject: ['tools'],
   }))
   ;(agent as { ctx?: Context }).ctx = scoped
@@ -110,18 +110,18 @@ function foldPlanMode(events: readonly SessionEvent[], end = events.length): boo
 }
 
 async function mountProjectionSeam(ctx: Context): Promise<void> {
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
 }
 
 async function setup(config: PlanModeConfig = PLAN_CONFIG): Promise<Context> {
   const ctx = new Context()
   await mountProjectionSeam(ctx)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(PlanModeController, config)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(PlanModeController, config)
   return ctx
 }
 
@@ -228,7 +228,7 @@ describe('resolveConfig', () => {
 
 async function memoryContext(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   onTestFinished(() => ctx.fiber.dispose())
   return ctx
 }
@@ -255,10 +255,10 @@ describe('foldPlanMode', () => {
 describe('ctx.planMode: get/set', () => {
   it('does not activate without the required projection registry', async () => {
     const ctx = new Context()
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(PlanModeController, PLAN_CONFIG)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(PlanModeController, PLAN_CONFIG)
     expect(ctx.get('planMode')).toBeUndefined()
   })
 
@@ -354,10 +354,10 @@ describe('the boundary flush', () => {
   it('removes the pre-step flush when the plugin fiber is disposed', async () => {
     const ctx = new Context()
     await mountProjectionSeam(ctx)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    const fiber = await ctx.plugin(PlanModeController, PLAN_CONFIG)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    const fiber = await ctx.use(PlanModeController, PLAN_CONFIG)
     const agent = await agentWithSession(ctx)
     openTurn(agent.session)
     ctx.planMode.set(agent, true)
@@ -539,11 +539,11 @@ describe('the soft layer', () => {
     }
     const ctx = new Context()
     await mountProjectionSeam(ctx)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(PtcToolRegistry)
-    await ctx.plugin(FakeRuntime)
-    await ctx.plugin(PlanModeController, PLAN_CONFIG)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(PtcToolRegistry)
+    await ctx.use(FakeRuntime)
+    await ctx.use(PlanModeController, PLAN_CONFIG)
     registerNamedTools(ctx, ['read', 'write'])
     const agent = await agentWithSession(ctx, 'agent-1', { active: true })
     const assembly = await assembleFor(ctx, agent)
@@ -564,11 +564,11 @@ describe('the soft layer', () => {
     }
     const withPlanMode = new Context()
     await mountProjectionSeam(withPlanMode)
-    await withPlanMode.plugin(SystemPrompt)
-    await withPlanMode.plugin(ToolRuntime)
-    await withPlanMode.plugin(PtcToolRegistry)
-    await withPlanMode.plugin(FakeRuntime)
-    await withPlanMode.plugin(PlanModeController, PLAN_CONFIG)
+    await withPlanMode.use(SystemPrompt)
+    await withPlanMode.use(ToolRuntime)
+    await withPlanMode.use(PtcToolRegistry)
+    await withPlanMode.use(FakeRuntime)
+    await withPlanMode.use(PlanModeController, PLAN_CONFIG)
     registerNamedTools(withPlanMode, ['read', 'write'])
     const agent = await agentWithSession(withPlanMode)
     const defaultSdk = (await assembleFor(withPlanMode, agent)).sections.find(section => section.name === 'tools:sdk')?.text ?? ''
@@ -581,12 +581,12 @@ describe('the soft layer', () => {
     expect(leftSdk).toBe(planSdk)
 
     const bare = new Context()
-    await bare.plugin(PersistedSessionDataService)
-    await bare.plugin(SessionProjectionRegistry)
-    await bare.plugin(SystemPrompt)
-    await bare.plugin(ToolRuntime)
-    await bare.plugin(PtcToolRegistry)
-    await bare.plugin(FakeRuntime)
+    await bare.use(PersistedSessionDataService)
+    await bare.use(SessionProjectionRegistry)
+    await bare.use(SystemPrompt)
+    await bare.use(ToolRuntime)
+    await bare.use(PtcToolRegistry)
+    await bare.use(FakeRuntime)
     registerNamedTools(bare, ['read', 'write'])
     const bareSdk = (await assembleFor(bare, agent)).sections.find(section => section.name === 'tools:sdk')?.text ?? ''
     expect(bareSdk).not.toContain('exit_plan_mode:')
@@ -622,7 +622,7 @@ describe('/plan', () => {
     expect(bare.get('commands')).toBeUndefined()
 
     const ctx = await setup()
-    await ctx.plugin(CommandRuntime)
+    await ctx.use(CommandRuntime)
     // The `ctx.inject` child mounts asynchronously once `commands` resolves.
     await new Promise(resolve => setImmediate(resolve))
     const plainAgent = await agentWithSession(ctx, 'plain-plan-command')
@@ -664,7 +664,7 @@ describe('/plan', () => {
 
   it('leaves active plan mode, cancels a pending entry, and treats inactive exit as idempotent', async () => {
     const ctx = await setup()
-    await ctx.plugin(CommandRuntime)
+    await ctx.use(CommandRuntime)
     await new Promise(resolve => setImmediate(resolve))
     const signal = new AbortController().signal
 
@@ -702,7 +702,7 @@ describe('/plan', () => {
 
   it('idle sessions get the immediate-commit copy on both /plan and /plan off', async () => {
     const ctx = await setup()
-    await ctx.plugin(CommandRuntime)
+    await ctx.use(CommandRuntime)
     await new Promise(resolve => setImmediate(resolve))
     const signal = new AbortController().signal
     const agent = await agentWithSession(ctx, 'idle-plan-command')
@@ -716,7 +716,7 @@ describe('/plan', () => {
 
   it('steers mixed attachments with or without text and refuses them on /plan off', async () => {
     const ctx = await setup()
-    await ctx.plugin(CommandRuntime)
+    await ctx.use(CommandRuntime)
     await new Promise(resolve => setImmediate(resolve))
     let saved = 0
     const saveImage = (input: { mediaType: string }) => {
@@ -799,11 +799,11 @@ describe('/plan', () => {
   it('removes the contributed command when the plan-mode plugin is disposed', async () => {
     const ctx = new Context()
     await mountProjectionSeam(ctx)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(CommandRuntime)
-    const fiber = await ctx.plugin(PlanModeController, PLAN_CONFIG)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(CommandRuntime)
+    const fiber = await ctx.use(PlanModeController, PLAN_CONFIG)
     await new Promise(resolve => setImmediate(resolve))
     const agent = await agentWithSession(ctx)
     expect(ctx.commands.list(agent).map(command => command.name)).toEqual(['plan'])
@@ -817,7 +817,7 @@ describe('/plan', () => {
 describe('exit_plan_mode', () => {
   async function setupWithReview(answer?: { selected: string[]; custom?: string }) {
     const ctx = await setup()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const asked: AskUserQuestionRequest[] = []
     if (answer !== undefined) {
       registerQuestionAnswerer(ctx, {
@@ -952,13 +952,13 @@ describe('exit_plan_mode', () => {
   it('offers the exit tool to Agents that exist when the service loads', async () => {
     const ctx = new Context()
     await mountProjectionSeam(ctx)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const planning = await agentWithSession(ctx, 'loaded-planning', { active: true })
     const left = await agentWithSession(ctx, 'loaded-left', { logged: [true, false] })
     const never = await agentWithSession(ctx, 'loaded-never')
-    await ctx.plugin(PlanModeController, PLAN_CONFIG)
+    await ctx.use(PlanModeController, PLAN_CONFIG)
     const planningAssembly = await assembleFor(ctx, planning)
     expect(planningAssembly.tools.map(tool => tool.name)).toContain(EXIT_PLAN_MODE)
     expect(planningAssembly.sections.find(section => section.name === 'plan:policy')?.text).toBe(`The following instructions apply only while plan mode is active.\n\n${TEST_PLAN_SECTION}`)
@@ -998,7 +998,7 @@ describe('exit_plan_mode', () => {
 
   it('rejects review from a subagent with consumer-neutral guidance', async () => {
     const ctx = await setup()
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     const ask = vi.fn(async () => ({ answers: [{ id: 'plan-review', selected: ['Approve'] }] }))
     registerQuestionAnswerer(ctx, { ask })
     const root = await agentWithSession(ctx, 'review-root')
@@ -1050,13 +1050,13 @@ describe('exit_plan_mode', () => {
     }
     const ctx = new Context()
     await mountProjectionSeam(ctx)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(PtcToolRegistry)
-    await ctx.plugin(ExitRuntime)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(PtcToolRegistry)
+    await ctx.use(ExitRuntime)
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PlanModeController, PLAN_CONFIG)
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(PlanModeController, PLAN_CONFIG)
+    await ctx.use(UserQuestionService)
     const asked: AskUserQuestionRequest[] = []
     registerQuestionAnswerer(ctx, {
       ask: (request) => {
@@ -1242,11 +1242,11 @@ describe('exit_plan_mode', () => {
   it('fails the call when the plugin is disposed while the review awaits (no phantom exit)', async () => {
     const ctx = new Context()
     await mountProjectionSeam(ctx)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    const fiber = await ctx.plugin(PlanModeController, PLAN_CONFIG)
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    const fiber = await ctx.use(PlanModeController, PLAN_CONFIG)
+    await ctx.use(UserQuestionService)
     let answer!: (value: { answers: { id: string; selected: string[] }[] }) => void
     registerQuestionAnswerer(ctx, {
       ask: () => new Promise((resolve) => { answer = resolve }),
@@ -1309,10 +1309,10 @@ describe('HMR disposal', () => {
   it('unregisters the service, listeners, prompt section, and exit tool with the plugin fiber', async () => {
     const ctx = new Context()
     await mountProjectionSeam(ctx)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    const fiber = await ctx.plugin(PlanModeController, PLAN_CONFIG)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    const fiber = await ctx.use(PlanModeController, PLAN_CONFIG)
     const agent = await agentWithSession(ctx, 'disposed-recovery')
     openTurn(agent.session)
     ctx.planMode.set(agent, true)

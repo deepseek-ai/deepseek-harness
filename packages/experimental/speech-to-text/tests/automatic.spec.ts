@@ -40,7 +40,7 @@ it('rejects an automatic preference without an order and reserves the automatic 
     .toThrow('reserved')
   const ctx = new Context()
   try {
-    await ctx.plugin(SpeechToText, { defaultProvider: 'local', autoOrder: ['local'] })
+    await ctx.use(SpeechToText, { defaultProvider: 'local', autoOrder: ['local'] })
     expect(() => ctx.get('speechToText')!.register(provider('auto', ['auto']).value)).toThrow('reserved')
   } finally { await ctx.fiber.dispose() }
 })
@@ -137,7 +137,7 @@ it('falls back to automatic detection for a saved hint no registered provider li
 it('requires every provider to accept automatic language detection', async () => {
   const ctx = new Context()
   try {
-    await ctx.plugin(SpeechToText, { defaultProvider: 'local', autoOrder: ['local'] })
+    await ctx.use(SpeechToText, { defaultProvider: 'local', autoOrder: ['local'] })
     expect(() => ctx.get('speechToText')!.register(provider('local', ['zh']).value)).toThrow('must accept the language hint `auto`')
   } finally { await ctx.fiber.dispose() }
 })

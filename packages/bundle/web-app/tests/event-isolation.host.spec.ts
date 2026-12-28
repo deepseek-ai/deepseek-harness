@@ -13,8 +13,8 @@ it.each(['main', 'isolated'] as const)('publishes only %s entry URLs and explici
   onTestFinished(async () => {
     try { await ctx.fiber.dispose() } finally { log.mockRestore() }
   })
-  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 }).await()
-  await isolated.plugin(WebServer, { host: '127.0.0.1', port: 0 }).await()
+  await ctx.use(WebServer, { host: '127.0.0.1', port: 0 }).await()
+  await isolated.use(WebServer, { host: '127.0.0.1', port: 0 }).await()
   ctx.on('webserver/entry-url', function (this: unknown, baseUrl, entries) {
     expect(this).toBeInstanceOf(WebServer)
     entries.push({ label: 'global', url: `${baseUrl}/global`, open: false })
@@ -27,7 +27,7 @@ it.each(['main', 'isolated'] as const)('publishes only %s entry URLs and explici
   })
   const target = selected === 'main' ? ctx : isolated
   const origin = target.webServer.getOrigin()
-  await target.plugin(WebApp, { printUrl: true, openBrowser: false, surfaceContext: false }).await()
+  await target.use(WebApp, { printUrl: true, openBrowser: false, surfaceContext: false }).await()
   expect(log.mock.calls).toEqual([[`global: ${origin}/global`], [`${selected}: ${origin}/${selected}`]])
 })
 
@@ -35,9 +35,9 @@ it('keeps main Connection source checks away from an isolated anonymous webhook 
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const isolated = ctx.isolate('webServer')
-  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 }).await()
-  await isolated.plugin(WebServer, { host: '127.0.0.1', port: 0 }).await()
-  await ctx.plugin(Connection).await()
+  await ctx.use(WebServer, { host: '127.0.0.1', port: 0 }).await()
+  await isolated.use(WebServer, { host: '127.0.0.1', port: 0 }).await()
+  await ctx.use(Connection).await()
   const mainHandler = vi.fn<(req: IncomingMessage, res: ServerResponse) => void>((_req, res) => { res.end('main') })
   const webhookHandler = vi.fn<(req: IncomingMessage, res: ServerResponse) => void>((req, res) => { res.end(req.headers.host) })
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/github', auth: 'anonymous', handler: mainHandler }))

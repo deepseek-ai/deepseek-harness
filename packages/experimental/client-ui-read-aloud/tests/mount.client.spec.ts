@@ -54,7 +54,7 @@ async function fixture(plan: () => Promise<unknown>, fail = false) {
   const sample = vi.fn((_request: object, _signal: AbortSignal) => audio())
   ctx.provide('remote:readAloud', { plan, synthesize, configure, sample })
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'conversation.chat.assistant-actions': { kind: 'list', scope: 'session' },
     'conversation.input.overlay': { kind: 'list', scope: 'session' },
@@ -91,7 +91,7 @@ it('registers the control, the notice, and the bundle details, and reads through
   hostApply()
   const b = await fixture(async () => ({ ok: true, value: PLAN }))
   try {
-    await b.ctx.plugin({ inject: [...inject], apply: ctx => mountReadAloud(ctx, REMOTE) })
+    await b.ctx.use({ inject: [...inject], apply: ctx => mountReadAloud(ctx, REMOTE) })
     expect(b.ctx.slots.entries('conversation.chat.assistant-actions').find(entry => entry.component === ReadAloudAction))
       .toMatchObject({ options: { id: 'read-aloud', order: 20 }, locale: 'read-aloud' })
     expect(b.ctx.slots.entries('plugins.bundle.config').find(entry => entry.component === ReadAloudSettings))
@@ -116,7 +116,7 @@ it('turns a refused plan into a notice the Session can retire', async () => {
   const error = Object.assign(new Error('gone'), { isDSHRemoteError: true, code: 'readAloud/message-not-found', details: {} })
   const b = await fixture(async () => ({ ok: false, error }))
   try {
-    await b.ctx.plugin({ inject: [...inject], apply: ctx => mountReadAloud(ctx, REMOTE) })
+    await b.ctx.use({ inject: [...inject], apply: ctx => mountReadAloud(ctx, REMOTE) })
     const { action, notice } = b.faces()
     action.toggle(messageId)
     await vi.waitFor(() => { expect(action.hooks.reader.getSnapshot().notice).toMatchObject({ kind: 'failed', seq: 1 }) })
@@ -131,7 +131,7 @@ it('turns a refused plan into a notice the Session can retire', async () => {
 it('saves the voice and plays the audition through the mounted Remote', async () => {
   const b = await fixture(async () => ({ ok: true, value: PLAN }))
   try {
-    await b.ctx.plugin({ inject: [...inject], apply: ctx => mountReadAloud(ctx, REMOTE) })
+    await b.ctx.use({ inject: [...inject], apply: ctx => mountReadAloud(ctx, REMOTE) })
     const { action, settings } = b.faces()
     // Every rendering of the details receives the same verbs.
     expect(b.faces().settings).toBe(settings)
@@ -161,12 +161,12 @@ it('saves the voice and plays the audition through the mounted Remote', async ()
 it('follows the account sign-in entry and opens it only while present', async () => {
   const b = await fixture(async () => ({ ok: true, value: PLAN }))
   try {
-    await b.ctx.plugin({ inject: [...inject], apply: ctx => mountReadAloud(ctx, REMOTE) })
+    await b.ctx.use({ inject: [...inject], apply: ctx => mountReadAloud(ctx, REMOTE) })
     const { settings } = b.faces()
     expect(settings.hooks.accountSignIn.getSnapshot()).toBe(false)
     expect(() => { settings.signIn() }).not.toThrow()
     const open = vi.fn()
-    const account = b.ctx.plugin({ apply: (ctx: Context) => { ctx.provide('accountSignIn', { open } as never) } })
+    const account = b.ctx.use({ apply: (ctx: Context) => { ctx.provide('accountSignIn', { open } as never) } })
     await account
     await vi.waitFor(() => { expect(settings.hooks.accountSignIn.getSnapshot()).toBe(true) })
     settings.signIn()
@@ -181,7 +181,7 @@ it('follows the account sign-in entry and opens it only while present', async ()
 it('stops the reading and withdraws its Remote and slot entries on disposal', async () => {
   const b = await fixture(async () => ({ ok: true, value: PLAN }))
   try {
-    const fiber = b.ctx.plugin({ inject: [...inject], apply: ctx => mountReadAloud(ctx, REMOTE) })
+    const fiber = b.ctx.use({ inject: [...inject], apply: ctx => mountReadAloud(ctx, REMOTE) })
     await fiber
     const { action } = b.faces()
     action.toggle(messageId)
@@ -200,7 +200,7 @@ it('stops the reading and withdraws its Remote and slot entries on disposal', as
 it('withdraws the Remote when its UI cannot register', async () => {
   const b = await fixture(async () => ({ ok: true, value: PLAN }), true)
   try {
-    await expect(b.ctx.plugin({ inject: [...inject], apply: ctx => mountReadAloud(ctx, REMOTE) })).rejects.toThrow('slot failed')
+    await expect(b.ctx.use({ inject: [...inject], apply: ctx => mountReadAloud(ctx, REMOTE) })).rejects.toThrow('slot failed')
     expect(b.unmount).toHaveBeenCalledOnce()
   } finally {
     await b.ctx.fiber.dispose()

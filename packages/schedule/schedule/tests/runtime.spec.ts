@@ -799,7 +799,7 @@ describe('Schedule dispatch failures and concurrent changes', () => {
       },
     }
     const transaction = vi.spyOn(serial, 'transact')
-    const owner = await test.ctx.plugin({ name: 'schedule-time-owner', inject: ['agents'], apply() {} })
+    const owner = await test.ctx.use({ name: 'schedule-time-owner', inject: ['agents'], apply() {} })
     const ctx = owner.ctx
     const runtime = new ScheduleRuntime(ctx, () => [], serial.transact, async () => {}, () => {}, LIMITS,
       test.resolveAgent, () => ctx.get('sessionController'), async () => undefined)

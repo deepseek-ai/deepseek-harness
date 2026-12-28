@@ -23,23 +23,23 @@ export const contribution = (tool: string): PresetDefinition => ({ id: tool, plu
 export async function harness(options: { live?: boolean } = {}): Promise<Context> {
   const ctx = new Context()
   ctx.baseUrl = new URL('./fixtures/', import.meta.url).href
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.group = Group
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '' })
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, {})
   if (options.live) liveRegistries.set(ctx, await liveConfig(ctx, AgentPresets, { default: 'standard' }))
-  else await ctx.plugin(AgentPresets, { default: 'standard' })
+  else await ctx.use(AgentPresets, { default: 'standard' })
   return ctx
 }
 export async function declare(ctx: Context, config: PresetDefinition) {
-  return await ctx.plugin({
+  return await ctx.use({
     inject: ['agentPresets'],
     async* apply(child: Context) { yield await child.agentPresets.register(config) },
   })

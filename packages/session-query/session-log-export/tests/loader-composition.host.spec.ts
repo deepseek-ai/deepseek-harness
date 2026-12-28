@@ -40,7 +40,7 @@ describe('session-log-download real Loader composition', () => {
     context.provide('connection', {
       fetch: { register: () => () => Promise.resolve() },
     } as never)
-    await context.plugin(Loader)
+    await context.use(Loader)
     context.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
       ['@deepseek-ai/dsh-session-store', SessionStore],
@@ -59,7 +59,7 @@ describe('session-log-download real Loader composition', () => {
       config: { path: pathToFileURL(configPath).href },
     })
     await context.loader.await()
-    await context.plugin(MemorySessionDataService)
+    await context.use(MemorySessionDataService)
 
     const session = await createLiveSession(context, {
       id: brandString<SessionId>('loader-session-export'),

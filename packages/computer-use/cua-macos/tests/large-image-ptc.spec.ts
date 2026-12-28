@@ -83,7 +83,7 @@ it.skipIf(process.platform === 'win32')('delivers a valid PNG larger than 4 MiB 
     `- name: 'cordis:${name}'`, ...configs[name] === undefined ? [] : [`  config: ${JSON.stringify(configs[name])}`],
   ]).join('\n') + '\n')
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   Object.assign(context.loader.builtins, modules, { include: Include })
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await context.loader.await()

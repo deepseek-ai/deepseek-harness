@@ -42,12 +42,12 @@ describe('subagent timing projection', () => {
 
   it('waits for the session projection registry and releases its projections on unload', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
+    await ctx.use(SessionStore)
     await mountWorkingDirectoryFixture(ctx)
-    const pending = ctx.plugin(SubagentRuntime)
+    const pending = ctx.use(SubagentRuntime)
     expect(ctx.get('subagents')).toBeUndefined()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     const serviceFiber = await pending
 
     const before = ctx.sessionProjections.getProjections(await createLiveSession(ctx, { id: SessionId('subagent-timing-before-unload') })).values

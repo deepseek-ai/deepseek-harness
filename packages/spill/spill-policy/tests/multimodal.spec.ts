@@ -77,17 +77,17 @@ async function setup(content: JsonValue[], maxInlineTokens: number, mode: 'nativ
   onTestFinished(async () => {
     try { await ctx.fiber.dispose() } finally { await rm(root, { recursive: true, force: true }) }
   })
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
-  const fsFiber = await ctx.plugin(FileSystem, { cwd: root })
-  await ctx.plugin(TestAttachments, root)
-  await ctx.plugin(LocalSpillStore, { root: join(root, 'spill'), cleanupPeriodDays: 0 })
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
+  const fsFiber = await ctx.use(FileSystem, { cwd: root })
+  await ctx.use(TestAttachments, root)
+  await ctx.use(LocalSpillStore, { root: join(root, 'spill'), cleanupPeriodDays: 0 })
+  await ctx.use(LlmRuntime)
   ctx.llm.registerAdapter(['vision'], new VisionAdapter())
-  await ctx.plugin(SpillPolicy, { maxInlineTokens })
+  await ctx.use(SpillPolicy, { maxInlineTokens })
   ctx.tools.register(createMcpToolDefinition(ctx, {
     name: 'inspect', rawName: 'inspect', description: 'Return text and screenshots',
     inputSchema: { type: 'object' }, call: async () => ({ content }),
@@ -226,7 +226,7 @@ describe('multimodal spill', () => {
         return { output: [], value: 'complete' }
       }
     }
-    await ctx.plugin(BindingRuntime)
+    await ctx.use(BindingRuntime)
     const result = await execute('run_code')
     expect(result.isError).toBe(false)
     if (failure) {

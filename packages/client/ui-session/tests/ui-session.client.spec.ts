@@ -363,7 +363,7 @@ describe('UiSession bindings', () => {
     const bindStoreScope = vi.fn()
     ctx.provide('slots', { bindStoreScope } as never)
     let service: UiSession | undefined
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       apply(scope: Context) { service = new UiSession(scope, bench.sessions) },
     })
     await fiber.await()
@@ -683,7 +683,7 @@ describe('ui-session apply', () => {
     new StaticRemoteAccess(ctx)
     apply(ctx)
     const dispose = vi.fn()
-    const caller = ctx.plugin({
+    const caller = ctx.use({
       inject: ['uiSession'],
       apply: (callerCtx: Context) => { callerCtx.uiSession.whenAccess(sessionId('s1'), 'session/fork', () => dispose) },
     })

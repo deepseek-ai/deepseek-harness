@@ -102,7 +102,7 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
         listeners.add(listener)
         return () => { listeners.delete(listener) }
       } })
-      await owner.plugin(app.PluginPackages, { resolution })
+      await owner.use(app.PluginPackages, { resolution })
       cmdline.provideCmdline(owner, { args: ['--no-open', '--port', '0'], exit: (code) => { throw new Error(`Web command exited ${String(code)}`) } })
     })
     ready = true

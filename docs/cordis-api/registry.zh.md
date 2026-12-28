@@ -13,7 +13,7 @@
 /**
  * Run a callback once the requested services are available.
  *
- * Shorthand for `ctx.plugin({ inject, apply: callback })`: the callback
+ * Shorthand for `ctx.use({ inject, apply: callback })`: the callback
  * is unloaded and re-run whenever a required service changes.
  *
  * @param deps — required services, as an array or a name → config map.
@@ -25,12 +25,35 @@ inject(deps: Inject, callback: Plugin.Function<void>): Fiber & PromiseLike<Fiber
 
 请求的服务可用后，运行回调。
 
-这是 `ctx.plugin({ inject, apply: callback })` 的简写形式：每当某个必需服务发生变化时，系统都会卸载并重新运行该回调。
+这是 `ctx.use({ inject, apply: callback })` 的简写形式：每当某个必需服务发生变化时，系统都会卸载并重新运行该回调。
 
 - `deps`：必需服务，形式可以是数组，也可以是从名称到配置的映射。
 - `callback`：以 `(ctx, config)` 调用的插件主体。
 
 **返回** fiber；对其执行 await 会在加载完成后结束等待。
+
+[源码](../../vendor/cordis/src/registry.ts)
+
+### ctx.use(plugin, ...args)
+
+```ts cordis-catalog
+/**
+ * Load a plugin in the current context.
+ *
+ * @param plugin — a function, class, or `{ apply }` object plugin.
+ * @param args — the plugin config, validated against its `Config` schema.
+ * @returns the fiber; awaiting it settles once loading finished
+ * (rejecting on config or startup errors).
+ */
+use<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & PromiseLike<Fiber>
+```
+
+在当前上下文中加载插件。
+
+- `plugin`：函数、类或 `{ apply }` 对象形式的插件。
+- `args`：插件配置，会根据其 `Config` schema 进行校验。
+
+**返回** fiber；对其执行 await 会在加载完成后结束等待（如果发生配置错误或启动错误，则会被拒绝）。
 
 [源码](../../vendor/cordis/src/registry.ts)
 
@@ -44,6 +67,7 @@ inject(deps: Inject, callback: Plugin.Function<void>): Fiber & PromiseLike<Fiber
  * @param args — the plugin config, validated against its `Config` schema.
  * @returns the fiber; awaiting it settles once loading finished
  * (rejecting on config or startup errors).
+ * @deprecated Use {@linkcode Context.use} instead.
  */
 plugin<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & PromiseLike<Fiber>
 ```

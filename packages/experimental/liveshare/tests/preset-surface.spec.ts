@@ -103,11 +103,11 @@ async function presetFixture(preset: PresetName, tier: Tier): Promise<PresetFixt
   const scopes: Scope[] = []
   resources.push({ ctx, scopes, tree })
   provideWorkingDirectoryFixture(ctx, root)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(LocalFileSystem, { cwd: root })
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(LocalFileSystem, { cwd: root })
   ctx.provide('subprocess', {} as never)
   // The Web composition mounts the attachment store, which makes tool-fs's read_image available.
   ctx.provide('attachments', {} as never)
@@ -117,22 +117,22 @@ async function presetFixture(preset: PresetName, tier: Tier): Promise<PresetFixt
   }
   const sessionId = brandString<SessionId>('shared')
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'workspace-write', workspaceRoot: root, sessionId }) } as never)
-  if (preset !== 'ptc') await ctx.plugin(NativeToolRegistry)
+  if (preset !== 'ptc') await ctx.use(NativeToolRegistry)
   const presetKey = { id: `${preset}-preset` }
   let presetScope!: Scope
-  await ctx.plugin(Object.assign(
+  await ctx.use(Object.assign(
     (inner: Context) => { presetScope = createScope(inner, presetKey) },
     { inject: ['tools', 'systemPrompt', 'fs', 'workingDirectory'] },
   ))
   scopes.push(presetScope)
   if (preset === 'minimal') {
-    await presetScope.ctx.plugin(ToolFs, { read: false, readImage: true, write: false, edit: false })
+    await presetScope.ctx.use(ToolFs, { read: false, readImage: true, write: false, edit: false })
   } else if (preset !== 'chat') {
-    await presetScope.ctx.plugin(ToolFs)
-    await presetScope.ctx.plugin(ToolFsSearch, { sampleOverCapGlobResults: false })
+    await presetScope.ctx.use(ToolFs)
+    await presetScope.ctx.use(ToolFsSearch, { sampleOverCapGlobResults: false })
   }
   if (preset !== 'minimal') {
-    await presetScope.ctx.plugin(ToolWeb, { fetch: true, searchTimeoutMs: 60000 })
+    await presetScope.ctx.use(ToolWeb, { fetch: true, searchTimeoutMs: 60000 })
   }
   if (preset !== 'chat') {
     // The shell presets compose tool-bash or its platform pair; the shared surface refuses it to viewer turns.
@@ -157,7 +157,7 @@ async function presetFixture(preset: PresetName, tier: Tier): Promise<PresetFixt
   }
   const key = await standInAgent(ctx, sessionId, root)
   let agentScope!: Scope
-  await presetScope.ctx.plugin(Object.assign(
+  await presetScope.ctx.use(Object.assign(
     (inner: Context) => { agentScope = createScope(inner, key, { parent: presetKey }) },
     { inject: ['tools', 'fs', 'systemPrompt'] },
   ))

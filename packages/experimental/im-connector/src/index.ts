@@ -479,7 +479,7 @@ export class ImConnector extends Service {
     }
     entry.state = { kind: 'starting' }
     this.changed()
-    const fiber = registration.ctx.plugin(registration.platform.adapter, config)
+    const fiber = registration.ctx.use(registration.platform.adapter, config)
     entry.run = { fiber, revision: entry.revision, registration }
     try {
       await fiber.await()

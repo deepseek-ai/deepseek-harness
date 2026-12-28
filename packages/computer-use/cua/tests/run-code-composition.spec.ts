@@ -135,7 +135,7 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
   const configPath = join(directory, 'cordis.yml')
   await writeFile(configPath, JSON.stringify(entries, null, 2) + '\n')
   ctx.baseUrl = pathToFileURL(directory).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   Object.assign(ctx.loader.builtins, modules, { include: Include })
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
@@ -243,7 +243,7 @@ it.each(['direct', 'binding'] as const)('reacquires CUA handles in a fork throug
   const { agent: child } = await ctx.agents.createFromData(data, {
     setup: async (owner) => {
       if (entry === 'direct') await ctx.agentPresets.mount(owner, 'standard')
-      else await owner.plugin(PtcToolRegistry)
+      else await owner.use(PtcToolRegistry)
     },
   })
   model.toolName = entry === 'binding' ? 'run_code' : 'cua_run_code'
@@ -287,7 +287,7 @@ it('merges cuaPrograms extensions into cua_run_code and reloads on extension cha
   ])
   const tab = { id: '1', browserId: 'fixture-edge' }
   const initialTool = ctx.tools.get('cua_run_code', agent)
-  const extensionPlugin = await ctx.plugin({
+  const extensionPlugin = await ctx.use({
     inject: ['cuaPrograms'],
     apply(owner: Context) {
       owner.effect(() => owner.cuaPrograms.registerExtension({
@@ -353,7 +353,7 @@ it.each(['before', 'after'])('keeps an extension when the first owner unregister
 it('applies pre-registered extensions on first mount and skips reload after disposal', async () => {
   const { ctx } = await setup([])
   let disposeExt: (() => void) | undefined
-  await ctx.plugin({
+  await ctx.use({
     inject: ['cuaPrograms'],
     apply(owner: Context) {
       disposeExt = owner.cuaPrograms.registerExtension({
@@ -699,7 +699,7 @@ it.each([
   const program = (code: string) => tool === 'run_code'
     ? `await tools.cua_run_code({ code: ${JSON.stringify(code)}, description: "Use the fixture" })` : code
   const f = await setup([program(holdProgram)], 'macos', undefined, true, true)
-  if (tool === 'run_code') await f.agent.ctx.plugin(PtcToolRegistry)
+  if (tool === 'run_code') await f.agent.ctx.use(PtcToolRegistry)
   f.model.toolName = tool
   const removePolicy = f.ctx.on('tools/post-execute', async (exec, _result, next) => exec.name === tool
     ? { kind: 'block', feedback: [{ type: 'text', text: 'Policy rejected output' }], info: { name: 'HookError', code: 'HOOK_BLOCKED' } }
@@ -761,7 +761,7 @@ it.each([
 it('cleans up a rejected nested program even when its enclosing run_code handles the failure', async () => {
   const f = await setup([`try { await tools.cua_run_code({ code: ${JSON.stringify(holdProgram)}, description: "Hold W" }) } catch { inspect("handled") }`],
     'macos', undefined, true, true)
-  await f.agent.ctx.plugin(PtcToolRegistry)
+  await f.agent.ctx.use(PtcToolRegistry)
   f.model.toolName = 'run_code'
   f.ctx.on('tools/post-execute', async (exec, _result, next) => exec.name === 'cua_run_code' && exec.parent
     ? { kind: 'block', feedback: [{ type: 'text', text: 'Nested policy refusal' }] } : next())
@@ -1091,7 +1091,7 @@ it('waits and reports cleanup refusal when user stop arrives as the program retu
 
 it('emits only the final outer reminder for a nested CUA program', async () => {
   const f = await setup([`await tools.cua_run_code({ code: ${JSON.stringify(holdProgram)}, description: "Hold W" })`], 'macos', undefined, true, true)
-  await f.agent.ctx.plugin(PtcToolRegistry)
+  await f.agent.ctx.use(PtcToolRegistry)
   f.model.toolName = 'run_code'
   await f.run()
   expect(reminders(f.agent)).toHaveLength(1)

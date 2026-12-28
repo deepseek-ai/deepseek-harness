@@ -128,10 +128,10 @@ function sessionsPerProject(): number[] {
 }
 
 async function mountStorage(ctx: Context, root: string): Promise<void> {
-  await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'zstd' })
-  await ctx.plugin(Storage)
-  await ctx.plugin(StorageJson, { root: join(root, 'storages') })
-  await ctx.plugin(StorageDomain, { backend: 'json' })
+  await ctx.use(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'zstd' })
+  await ctx.use(Storage)
+  await ctx.use(StorageJson, { root: join(root, 'storages') })
+  await ctx.use(StorageDomain, { backend: 'json' })
 }
 
 /** Write header-only Session logs, group them into Workspaces once, then remove the missing project directories. */
@@ -164,7 +164,7 @@ async function seed(root: string): Promise<SeedReport> {
   try {
     await mountStorage(ctx, root)
     takeCalls()
-    await ctx.plugin(WorkspaceRegistry)
+    await ctx.use(WorkspaceRegistry)
     calls = takeCalls()
     workspaces = ctx.workspaceRegistry.list().length
   } finally {
@@ -179,7 +179,7 @@ async function seed(root: string): Promise<SeedReport> {
 async function measureList(root: string): Promise<ListReport> {
   const ctx = new Context()
   try {
-    await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'zstd' })
+    await ctx.use(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'zstd' })
     takeCalls()
     const started = performance.now()
     const cpuStarted = cpuMs()
@@ -199,7 +199,7 @@ async function measureBoot(root: string): Promise<BootReport> {
     takeCalls()
     const started = performance.now()
     const cpuStarted = cpuMs()
-    await ctx.plugin(WorkspaceRegistry)
+    await ctx.use(WorkspaceRegistry)
     const bootMs = performance.now() - started
     const bootCpuMs = cpuMs() - cpuStarted
     const calls = takeCalls()

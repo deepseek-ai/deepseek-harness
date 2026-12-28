@@ -135,7 +135,7 @@ async function boot(origin: string) {
     await writeFile(join(directory, 'package.json'), JSON.stringify({ name, version: '0.1.3-alpha.1', type: 'module' }))
   }
   ctx.baseUrl = pathToFileURL(home).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   ctx.loader.internal = sourceModuleLoader(async (name) => {
     const found = modules.get(name)

@@ -24,7 +24,7 @@ declare module '@deepseek-ai/cordis' {
 describe('Cordis std namespace (U5)', () => {
   it('exposes std:timer and requires std:timer injection for its helpers', async () => {
     const root = new Context()
-    await root.plugin(Timer)
+    await root.use(Timer)
     expect(root.std.timer).toBeInstanceOf(Timer)
     expect(root.get('timer')).toBeUndefined()
     await root.inject(['std:timer'], (ctx) => {
@@ -32,20 +32,20 @@ describe('Cordis std namespace (U5)', () => {
       expect(ctx.timeout).toBeTypeOf('function')
       ctx.timeout(() => {}, 1000)()
     })
-    await root.plugin((ctx) => {
+    await root.use((ctx) => {
       expect(() => ctx.timeout).toThrow('cannot get property "std:timer" without inject')
     })
   })
 
   it('exposes std services through ctx.std with the same inject checks', async () => {
     const root = new Context()
-    await root.plugin(Foo)
+    await root.use(Foo)
     expect(root.std.foo).toBeInstanceOf(Foo)
     await root.inject(['std:foo'], (ctx) => {
       expect(ctx.std.foo.hello()).toBe('foo')
       expect('foo' in ctx.std).toBe(true)
     })
-    await root.plugin((ctx) => {
+    await root.use((ctx) => {
       expect(() => ctx.std.foo).toThrow('cannot get property "std:foo" without inject')
       expect(() => (ctx.std as { qux?: unknown }).qux).toThrow('cannot get property "std:qux" without inject')
       expect('qux' in ctx.std).toBe(false)
@@ -95,9 +95,9 @@ describe('Cordis std namespace (U5)', () => {
     }
 
     const root = new Context()
-    await root.plugin(Foo)
-    await root.plugin(Baz)
-    await root.plugin(Qux)
+    await root.use(Foo)
+    await root.use(Baz)
+    await root.use(Qux)
     await root.inject(['baz', 'qux'], (ctx) => {
       const view = ctx as Context & { baz: Baz; qux: Qux }
       expect(view.baz.probe()).toBe('foo')

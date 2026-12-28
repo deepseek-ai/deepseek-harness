@@ -47,10 +47,10 @@ afterEach(async () => {
 
 async function harness(): Promise<{ ctx: Context; remote: TestSessionRemote; attach: (session: Session) => Promise<void> }> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   return {
     ctx,
     remote: await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' }),
@@ -112,12 +112,12 @@ async function resumeHarness(): Promise<{ ctx: Context; memoryCtx: Context; remo
   const ctx = new Context()
   ownedContexts.add(ctx)
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root })
+  await ctx.use(JsonlSessionPersistence, { root })
   const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: root })
   await mountAgentLoopTestHarness(ctx)
   const memoryCtx = new Context()
   ownedContexts.add(memoryCtx)
-  await memoryCtx.plugin(MemorySessionDataService)
+  await memoryCtx.use(MemorySessionDataService)
   return { ctx, memoryCtx, remote, cwd: root }
 }
 

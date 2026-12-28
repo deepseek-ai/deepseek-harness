@@ -15,8 +15,8 @@ async function setup(value: JsonValue = { answer: 42 }, config: Partial<Config> 
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(TypertRegistry)
-  const feature = ctx.plugin(SessionToolResults, config)
+  await ctx.use(TypertRegistry)
+  const feature = ctx.use(SessionToolResults, config)
   await feature
   const results = ctx.get('sessionToolResults') as SessionToolResults
   ctx.effect(() => ctx.tools.register(defineTool({
@@ -26,7 +26,7 @@ async function setup(value: JsonValue = { answer: 42 }, config: Partial<Config> 
   })))
   await mountAgentLoopTestHarness(ctx)
   let agent!: Agent
-  const owner = ctx.plugin({ inject: ['agents'], async apply(inner: Context) {
+  const owner = ctx.use({ inject: ['agents'], async apply(inner: Context) {
     agent = await createTestAgent(inner, brandString<SessionId>('live-values'))
   } })
   await owner
@@ -215,7 +215,7 @@ it('unloads the Trajectory service without retaining values across a remount', a
   expect(ctx.get('sessionToolResults')).toBeUndefined()
   expect(ctx.sessions.get(agent.id)).toBe(agent.session)
   const missed = await execute()
-  await ctx.plugin(SessionToolResults)
+  await ctx.use(SessionToolResults)
   const abort = new AbortController()
   const remounted = ctx.get('sessionToolResults') as SessionToolResults
   const restored = remounted.watch({ sessionId: agent.id, seq: event.seq }, abort.signal)[Symbol.asyncIterator]()

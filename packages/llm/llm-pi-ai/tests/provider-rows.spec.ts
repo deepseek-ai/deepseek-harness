@@ -24,13 +24,13 @@ afterEach(async () => {
 async function runtime(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   return ctx
 }
 
 /** The adapter and provider rows as Loader entries, so each has a place in the entry list. */
 async function loaded(ctx: Context, providers: Record<string, LlmPiAi.PiAiProviderProfile> = {}) {
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins['pi-ai'] = LlmPiAi
   ctx.loader.builtins['pi-ai-provider'] = ProviderRow
   ctx.loader.builtins['group'] = Group
@@ -62,9 +62,9 @@ const gateway = { api: 'openai-completions', baseURL: 'https://acme.test/v1', mo
 describe('a provider row', () => {
   it('waits for the adapter row, then registers its route and withdraws it when the row is disposed', async () => {
     const ctx = await runtime()
-    const row = ctx.plugin(ProviderRow, { provider: 'acme', ...gateway })
+    const row = ctx.use(ProviderRow, { provider: 'acme', ...gateway })
     expect(ctx.llm.listProviders()).toEqual([])
-    await ctx.plugin(LlmPiAi, { providers: { openai: {} } })
+    await ctx.use(LlmPiAi, { providers: { openai: {} } })
     await row
     expect(names(ctx)).toEqual(['openai=openai', 'acme=acme'])
     // A row mounted outside a Loader entry has no id, so the directory addresses its route as it does a dict entry.
@@ -78,27 +78,27 @@ describe('a provider row', () => {
 
   it('fails alone when its profile cannot be served, leaving the other routes registered', async () => {
     const ctx = await runtime()
-    await ctx.plugin(LlmPiAi, { providers: { openai: {} } })
-    await expect(ctx.plugin(ProviderRow, { provider: 'broken', baseURL: '' })).rejects.toThrow('provider "broken" has an empty baseURL')
-    await expect(ctx.plugin(ProviderRow, { provider: 'anthropic', models: 'oops' })).rejects.toThrow()
+    await ctx.use(LlmPiAi, { providers: { openai: {} } })
+    await expect(ctx.use(ProviderRow, { provider: 'broken', baseURL: '' })).rejects.toThrow('provider "broken" has an empty baseURL')
+    await expect(ctx.use(ProviderRow, { provider: 'anthropic', models: 'oops' })).rejects.toThrow()
     expect(names(ctx)).toEqual(['openai=openai'])
   })
 
   it('fails alone when another adapter owns its route, and the adapter keeps no trace of it', async () => {
     const ctx = await runtime()
-    await ctx.plugin(LlmPiAi, { providers: { openai: {} } })
+    await ctx.use(LlmPiAi, { providers: { openai: {} } })
     ctx.llm.registerAdapter(['anthropic'], new StubAdapter())
-    await expect(ctx.plugin(ProviderRow, { provider: 'anthropic' })).rejects.toThrow('an adapter for provider "anthropic" is already registered')
+    await expect(ctx.use(ProviderRow, { provider: 'anthropic' })).rejects.toThrow('an adapter for provider "anthropic" is already registered')
     expect(names(ctx).toSorted()).toEqual(['anthropic=anthropic', 'openai=openai'])
     // A later row still registers: the refused one left the route set as it was.
-    await ctx.plugin(ProviderRow, { provider: 'deepseek' })
+    await ctx.use(ProviderRow, { provider: 'deepseek' })
     expect(names(ctx).toSorted()).toEqual(['anthropic=anthropic', 'deepseek=deepseek', 'openai=openai'])
   })
 
   it('keeps unknown config keys as profile fields, so a removed field is still refused', async () => {
     const ctx = await runtime()
-    await ctx.plugin(LlmPiAi)
-    await expect(ctx.plugin(ProviderRow, { provider: 'openai', maxRetries: 2 })).rejects.toThrow(/removed.*agent recovery/i)
+    await ctx.use(LlmPiAi)
+    await expect(ctx.use(ProviderRow, { provider: 'openai', maxRetries: 2 })).rejects.toThrow(/removed.*agent recovery/i)
   })
 
   it('applies a changed profile field in place and checks a changed profile before it is stored', async () => {
@@ -215,12 +215,12 @@ describe('one route that several declarations name', () => {
   it('serves a row of the entry list before a plugin mounted outside it, and the later of two such plugins', async () => {
     const ctx = await runtime()
     const { row, remove } = await loaded(ctx)
-    const outside = await ctx.plugin(ProviderRow, { provider: 'openai', displayName: 'Outside' })
+    const outside = await ctx.use(ProviderRow, { provider: 'openai', displayName: 'Outside' })
     expect(names(ctx)).toEqual(['openai=Outside'])
     const listed = await row('listed', 'openai', { displayName: 'Listed' })
     expect(names(ctx)).toEqual(['openai=Listed'])
     await remove(listed.id)
-    const later = await ctx.plugin(ProviderRow, { provider: 'openai', displayName: 'Later' })
+    const later = await ctx.use(ProviderRow, { provider: 'openai', displayName: 'Later' })
     expect(names(ctx)).toEqual(['openai=Later'])
     await later.dispose()
     expect(names(ctx)).toEqual(['openai=Outside'])
@@ -230,8 +230,8 @@ describe('one route that several declarations name', () => {
 
   it('replaces the dict entry with a plugin mounted outside the entry list when the adapter is mounted so too', async () => {
     const ctx = await runtime()
-    await ctx.plugin(LlmPiAi, { providers: { openai: { displayName: 'Dict' } } })
-    const outside = await ctx.plugin(ProviderRow, { provider: 'openai', displayName: 'Outside' })
+    await ctx.use(LlmPiAi, { providers: { openai: { displayName: 'Dict' } } })
+    const outside = await ctx.use(ProviderRow, { provider: 'openai', displayName: 'Outside' })
     expect(names(ctx)).toEqual(['openai=Outside'])
     await outside.dispose()
     expect(names(ctx)).toEqual(['openai=Dict'])
@@ -273,7 +273,7 @@ describe('the provider registry', () => {
     contexts.push(ctx)
     const published: PiAiRowRoutes[] = []
     let refuse = false
-    const owner = await ctx.plugin({
+    const owner = await ctx.use({
       name: 'owner',
       apply(owned: Context) {
         new PiAiProviderRegistry(owned, (routes) => {
@@ -283,7 +283,7 @@ describe('the provider registry', () => {
       },
     })
     let handle!: PiAiProviderRegistration
-    const caller = await ctx.plugin({
+    const caller = await ctx.use({
       name: 'caller',
       inject: ['piAiProviders'],
       apply(calling: Context) { handle = calling.piAiProviders.register('openai', { displayName: 'One' }) },

@@ -21,7 +21,7 @@ const SURFACE = { surfaceOp: 'append' as const }
 
 async function memoryContext(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   onTestFinished(() => ctx.fiber.dispose())
   return ctx
 }

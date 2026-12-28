@@ -18,7 +18,7 @@ const sandboxUsable = await (async () => {
   if (process.platform !== 'darwin' && process.platform !== 'linux') return false
   const probe = new Context()
   try {
-    await probe.plugin(LocalSandbox)
+    await probe.use(LocalSandbox)
     await probe.sandbox.confine([process.execPath, '--version'], { mode: 'read-only', workspaceRoot: process.cwd() })
     return true
   } catch (error: unknown) {
@@ -37,8 +37,8 @@ async function mounted(
 ): Promise<{ ctx: Context; base: string; repo: string }> {
   const { base, repo } = await scratch(process.cwd())
   const ctx = await compose(base, additionalWritableRoots(base))
-  await ctx.plugin(LocalSandbox)
-  await ctx.plugin(sandboxPolicyGit)
+  await ctx.use(LocalSandbox)
+  await ctx.use(sandboxPolicyGit)
   return { ctx, base, repo }
 }
 

@@ -6,8 +6,8 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 describe('PwshLocalExecutor.program', () => {
   it('identifies the configured PowerShell executable', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(PwshLocalExecutor, { pwshPath: '/custom/pwsh' })
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(PwshLocalExecutor, { pwshPath: '/custom/pwsh' })
     try {
       expect(ctx.shell.program).toEqual({ dialect: 'pwsh', executable: '/custom/pwsh' })
     } finally {

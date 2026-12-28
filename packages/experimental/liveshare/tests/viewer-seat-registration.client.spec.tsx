@@ -189,7 +189,7 @@ describe('viewer seat registration', () => {
 describe('single-slot shadow rank', () => {
   it('pins the shipped-rank failure the viewer seats must not repeat', async () => {
     const ctx = new Context()
-    const fiber = ctx.plugin(SlotRegistry)
+    const fiber = ctx.use(SlotRegistry)
     await fiber.await()
     const slots = ctx.get('slots') as SlotRegistry
     slots.register({

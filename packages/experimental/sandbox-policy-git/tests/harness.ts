@@ -74,7 +74,7 @@ export async function worktree(repo: string, base: string, name: string): Promis
 export async function filesystem(base: string): Promise<FileSystem> {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalFileSystem, { cwd: base })
+  await ctx.use(LocalFileSystem, { cwd: base })
   return ctx.fs
 }
 
@@ -86,14 +86,14 @@ export async function filesystem(base: string): Promise<FileSystem> {
 export async function compose(base: string, additionalWritableRoots: string[] = []): Promise<Context> {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(LocalFileSystem, { cwd: base })
-  await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: base, additionalWritableRoots })
-  await ctx.plugin(WorkingDirectoryService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(LocalFileSystem, { cwd: base })
+  await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: base, additionalWritableRoots })
+  await ctx.use(WorkingDirectoryService)
   return ctx
 }
 
@@ -105,7 +105,7 @@ export async function compose(base: string, additionalWritableRoots: string[] = 
 export async function agentIn(
   ctx: Context, cwd: string, name: string, detached = false,
 ): Promise<{ agent: Agent; register: () => ReturnType<typeof registerTestAgent> }> {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const id = brandString<SessionId>(name)
   const session = detached
     ? await createUnpublishedSession(ctx, {

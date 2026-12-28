@@ -44,11 +44,11 @@ async function setup(interactions: ConnectionHandle['interactions'], allowed: bo
     state: { getSnapshot: () => undefined, subscribe: () => () => {} },
     reconnect: () => {}, registerGenerationSource: () => () => {}, start: () => ({ stop: () => {} }), rpc: { open, call },
   } satisfies ConnectionHandle)
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(gateway)
+  await ctx.use(TypertRegistry)
+  await ctx.use(gateway)
   ctx.provide('resources', new ResourceRegistry(ctx))
   new StaticRemoteAccess(ctx, typeof allowed === 'boolean' ? () => allowed : allowed)
-  const fiber = ctx.plugin({ inject, apply })
+  const fiber = ctx.use({ inject, apply })
   await fiber
   return { ctx, fiber, open, call, ended, finish: () => { finish() }, nextSource }
 }
@@ -201,12 +201,12 @@ it('cancels a browser detail report when the collector is unloaded', async () =>
     cancelled.resolve(undefined)
     return { ok: false, error: { code: 'gateway/forbidden', message: 'Refused', details: {} } }
   })
-  const collector = ctx.plugin((scope) => { scope.provide('deviceInfo', { getClientInfo: () => ipadInfo }) })
+  const collector = ctx.use((scope) => { scope.provide('deviceInfo', { getClientInfo: () => ipadInfo }) })
   const signal = await started.promise
   await collector.dispose()
   await cancelled.promise
   const replacement = vi.fn(() => ipadInfo)
-  await ctx.plugin((scope) => { scope.provide('deviceInfo', { getClientInfo: replacement }) })
+  await ctx.use((scope) => { scope.provide('deviceInfo', { getClientInfo: replacement }) })
   expect(signal.aborted).toBe(true)
   expect(replacement).not.toHaveBeenCalled()
   expect(warn).not.toHaveBeenCalled()
@@ -272,7 +272,7 @@ it('switches collectors on a live presence stream and lets a newly mounted plugi
   const previous = ctx.deviceRecognition
   nextSource.resolve('enterprise')
   await vi.waitFor(() => { expect(ctx.get('deviceRecognition')?.source).toBe('enterprise') })
-  await ctx.plugin({
+  await ctx.use({
     inject: ['deviceRecognition'],
     async apply(scope: Context) {
       const request = scope.deviceRecognition

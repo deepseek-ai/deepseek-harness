@@ -597,11 +597,11 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
     yield registerComposerBar()
   })
 
-  ctx.plugin(ConversationController, {
+  ctx.use(ConversationController, {
     input: inputHub,
     blocks: composerBlocks,
     maxConcurrentFileUploads: fileUploadLimit,
   })
-  ctx.plugin(todoDockEntry)
-  ctx.plugin(queueDockEntry)
+  ctx.use(todoDockEntry)
+  ctx.use(queueDockEntry)
 }

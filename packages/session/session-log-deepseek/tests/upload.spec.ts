@@ -61,10 +61,10 @@ async function harness(
 }> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-  const upload = ctx.plugin(SessionLogDeepSeek, { enabled: true })
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(DeepSeekLlmApiExtensionRegistry)
+  const upload = ctx.use(SessionLogDeepSeek, { enabled: true })
   await upload
   const options = seed === undefined
     ? undefined
@@ -304,10 +304,10 @@ describe('incremental DeepSeek session-log upload', () => {
   it('does not contribute the session log when explicitly disabled', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-    await ctx.plugin(SessionLogDeepSeek, { enabled: false })
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(DeepSeekLlmApiExtensionRegistry)
+    await ctx.use(SessionLogDeepSeek, { enabled: false })
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('explicit-off') })
     session.append('turn/start', { turn: 1 })
 
@@ -509,7 +509,7 @@ describe('incremental DeepSeek session-log upload', () => {
   it('rejects a missing event below the captured Session length', async () => {
     const fixtureCtx = new Context()
     contexts.push(fixtureCtx)
-    await fixtureCtx.plugin(MemorySessionDataService)
+    await fixtureCtx.use(MemorySessionDataService)
     const session = await createUnpublishedSession(fixtureCtx, { id: brandString<SessionId>('missing-event') })
     session.append('turn/start', { turn: 1 })
     vi.spyOn(session, 'eventAt').mockReturnValue(undefined)
@@ -674,7 +674,7 @@ describe('incremental DeepSeek session-log upload', () => {
     expect((await prepare()).fields).not.toHaveProperty('dsh_session_log')
     await disposeUpload()
     expect(ctx.get('sessionLogDeepSeek')).toBeUndefined()
-    await ctx.plugin(SessionLogDeepSeek, { enabled: true })
+    await ctx.use(SessionLogDeepSeek, { enabled: true })
     await consumer
     expect((await prepare()).fields).not.toHaveProperty('dsh_session_log')
     await consumer.dispose()
@@ -833,7 +833,7 @@ describe('incremental DeepSeek session-log upload', () => {
     }] as unknown as SessionEvent[]
     const fixtureCtx = new Context()
     contexts.push(fixtureCtx)
-    await fixtureCtx.plugin(MemorySessionDataService)
+    await fixtureCtx.use(MemorySessionDataService)
     const session = await createUnpublishedSession(fixtureCtx, { id: brandString<SessionId>('malformed'), seed: malformed })
     expect(() => SessionLogDeepSeek.acceptedThrough(session)).toThrow(/malformed acceptance watermark/)
   })
@@ -898,7 +898,7 @@ describe('byte-bounded DeepSeek session-log upload', () => {
 
   /** Mount the contribution with one byte limit around `run`. */
   async function withMaxBytes<T>(ctx: Context, maxBytes: number, run: () => Promise<T>): Promise<T> {
-    const upload = ctx.plugin(SessionLogDeepSeek, { enabled: true, maxBytes })
+    const upload = ctx.use(SessionLogDeepSeek, { enabled: true, maxBytes })
     await upload
     try {
       return await run()

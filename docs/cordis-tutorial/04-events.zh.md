@@ -37,7 +37,7 @@ export class StatsService extends Service {
 export const name = 'stats'
 
 export function apply(ctx: Context) {
-  ctx.plugin(StatsService)
+  ctx.use(StatsService)
 }
 ```
 

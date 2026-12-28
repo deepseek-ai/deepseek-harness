@@ -43,7 +43,7 @@ async function setup(): Promise<{
     },
   }
   ctx.reflect.provide('typertGateway', gateway)
-  const fiber = ctx.plugin({ inject: [...inject], apply })
+  const fiber = ctx.use({ inject: [...inject], apply })
   await fiber
   return { ctx, gateway, fiber }
 }

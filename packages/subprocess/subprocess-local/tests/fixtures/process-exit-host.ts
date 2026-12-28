@@ -29,7 +29,7 @@ async function waitForFile(path: string): Promise<void> {
 
 const listenersBefore = new Set(process.listeners('exit'))
 const ctx = new Context()
-const fiber = await ctx.plugin(LocalSubprocessRuntime)
+const fiber = await ctx.use(LocalSubprocessRuntime)
 const ownedListeners = process.listeners('exit').filter(listener => !listenersBefore.has(listener))
 // Independent process-lifetime listeners may be installed after this provider.
 const unrelatedListener = (): void => {}

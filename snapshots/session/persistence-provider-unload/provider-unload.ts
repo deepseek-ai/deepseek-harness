@@ -17,7 +17,7 @@ export async function apply(ctx: Context): Promise<void> {
   const release = Promise.withResolvers<void>()
   let live: Session | undefined
   let triggered = false
-  await ctx.plugin({
+  await ctx.use({
     name: 'snapshot-persistence-consumer',
     inject: ['sessionPersistence'],
     apply(consumer: Context) {

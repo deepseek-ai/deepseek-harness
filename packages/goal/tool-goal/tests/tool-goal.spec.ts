@@ -66,10 +66,10 @@ interface StubAgent {
 
 const isolatedInboxCtx = new Context()
 afterAll(async () => { await isolatedInboxCtx.fiber.dispose() })
-await isolatedInboxCtx.plugin(SessionStore)
-await isolatedInboxCtx.plugin(PersistedSessionDataService)
-await isolatedInboxCtx.plugin(SessionProjectionRegistry)
-await isolatedInboxCtx.plugin(AgentRegistry)
+await isolatedInboxCtx.use(SessionStore)
+await isolatedInboxCtx.use(PersistedSessionDataService)
+await isolatedInboxCtx.use(SessionProjectionRegistry)
+await isolatedInboxCtx.use(AgentRegistry)
 
 /** Build one registry-compatible live agent whose injections enter its test Inbox. */
 async function stubAgent(rawId: string, supplied?: SessionInterface, suppliedCtx?: Context): Promise<StubAgent> {
@@ -134,20 +134,20 @@ function closeTurn(stub: StubAgent, turn: number): void {
 /** Mount every service the goal tools inject, without the tools. */
 async function services(): Promise<Context> {
   const ctx = testContext()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(GoalService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(AgentRegistry)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(GoalService)
   return ctx
 }
 
 async function harness(config: toolGoal.Config = {}) {
   const ctx = await services()
-  const fiber = await ctx.plugin(toolGoal, config)
+  const fiber = await ctx.use(toolGoal, config)
   const root = await stubAgent(`goal-tool-root-${Math.random()}`, undefined, ctx)
   await registerTestAgent(ctx, root.agent)
   return { ctx, fiber, root }
@@ -240,7 +240,7 @@ describe('goal tool registration and presentation', () => {
       const registration = this.register(definition)
       return delivered.promise.then(() => registration)
     })
-    const fiber = ctx.plugin(toolGoal, {})
+    const fiber = ctx.use(toolGoal, {})
     await vi.waitFor(async () => { expect(await hasTurnProjection(ctx)).toBe(true) })
     expect(fiber.state).toBe(FiberState.LOADING)
     expect(await hasGoalContributions(ctx)).toBe(false)
@@ -266,7 +266,7 @@ describe('goal tool registration and presentation', () => {
       disposal = fiber.dispose()
       return registration
     })
-    const fiber = ctx.plugin(toolGoal, {})
+    const fiber = ctx.use(toolGoal, {})
     await vi.waitFor(() => { expect(disposal).toBeDefined() })
     await disposal
     expect(fiber.state).toBe(FiberState.DISPOSED)
@@ -281,7 +281,7 @@ describe('goal tool registration and presentation', () => {
       key: 'goalToolTurn', stateVersion: 2, stateSchema: z.null(), init: () => null, apply: () => null,
     })
     const errors = captureErrors(ctx)
-    const fiber = ctx.plugin(toolGoal, {})
+    const fiber = ctx.use(toolGoal, {})
     const message = 'session state key "goalToolTurn" is already registered at stateVersion 2'
     await expect(fiber).rejects.toThrow(message)
     expect(fiber.state).toBe(FiberState.FAILED)
@@ -330,7 +330,7 @@ describe('goal tool registration and presentation', () => {
 
   it('activates through the Loader only after its projection, and unloads every contribution', async () => {
     const ctx = await services()
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.builtins['tool-goal'] = toolGoal
     const id = await ctx.loader.create({ name: 'cordis:tool-goal', config: { blockedAfterConsecutiveRounds: 4 } })
     await ctx.loader.await()
@@ -496,7 +496,7 @@ describe('goal tool execution authority', () => {
     const { ctx, root, fiber } = await harness()
     await fiber.dispose()
     openTurn(root, { kind: 'user' })
-    await ctx.plugin(toolGoal, {})
+    await ctx.use(toolGoal, {})
     const result = await execute(ctx, 'create_goal', { objective: 'accepted before tool load' }, root.agent)
     expect(resultGoal(result)).toMatchObject({ objective: 'accepted before tool load' })
   })
@@ -516,7 +516,7 @@ describe('goal tool execution authority', () => {
 
   it('authorizes a restored Session from its checkpoint and suffix without reading its history', async () => {
     const ctx = await services()
-    await ctx.plugin(toolGoal, {})
+    await ctx.use(toolGoal, {})
     const rootId = brandString<SessionId>(`goal-tool-recorded-${Math.random()}`)
     const events: SessionEvent[] = []
     ctx.on('session/event', (session: Session, event: SessionEvent) => {

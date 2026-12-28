@@ -66,11 +66,11 @@ async function uploadHarness(
 }> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(CommandRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(CommandRuntime)
   const session = await createLiveSession(ctx, {
     id: SESSION,
     ...(seed === undefined ? {} : { seed, inheritedEventCount: SessionLogOffset(seed.length) }),
@@ -434,7 +434,7 @@ describe('Session file uploads', () => {
         owner.effect(() => owner.fileUploads.registerAgentResolver(resolveAgent), 'test: Agent resolver')
       },
     }
-    const first = ctx.plugin(resolverOwner)
+    const first = ctx.use(resolverOwner)
     await first
     expect(() => { ctx.fileUploads.registerAgentResolver(resolveAgent) }).toThrow('already registered')
     await expect(uploads.uploadStream({
@@ -443,7 +443,7 @@ describe('Session file uploads', () => {
     })).resolves.toMatchObject({ file: { bytes: 1 } })
     expect(resolveAgent).toHaveBeenCalledWith(SESSION)
     await first.dispose()
-    const second = ctx.plugin(resolverOwner)
+    const second = ctx.use(resolverOwner)
     await second
     expect(second.state).toBe(FiberState.ACTIVE)
     await second.dispose()
@@ -568,7 +568,7 @@ describe('Session file uploads', () => {
   it('does not reuse inherited acceptance when a copied message is reinserted in the child', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const ancestor = await createUnpublishedSession(ctx, { id: brandString<SessionId>('ancestor') })
     const message = createUserMessage({ content: [{ type: 'text', text: 'parent input' }], source: USER_SOURCE })
     ancestor.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })

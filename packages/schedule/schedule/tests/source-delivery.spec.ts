@@ -139,7 +139,7 @@ it('admits an earlier declared consumer only after Schedule becomes ready', asyn
   let consumer: Fiber | undefined
   const test = await harness({
     onContext: (ctx) => {
-      consumer = ctx.plugin({
+      consumer = ctx.use({
         name: 'source-consumer-ordering',
         inject: ['schedule'],
         apply(ctx: Context) { submit = candidate => ctx.schedule.submit(ID, candidate) },
@@ -358,7 +358,7 @@ it('recovers the last queued identity without delivering the newly refused sourc
   test.resolve.mockResolvedValue({ agent: { ...test.agent, inbox, followup, whenIdle: () => idle.promise } })
   vi.setSystemTime(Date.now() + 60_000)
   try {
-    await test.ctx.plugin(ScheduleService)
+    await test.ctx.use(ScheduleService)
     await expect(test.ctx.schedule.submit(ID, { text: 'current candidate must not be delivered' })).rejects.toMatchObject(
       rejected('SOURCE_TASK_BUSY'),
     )
@@ -521,7 +521,7 @@ it('deletes a task only after an accepted source delivery commits its receipt', 
 it('refuses an unloaded caller while its accepted submission still completes in the runtime FIFO', async () => {
   const test = await setup()
   let scoped: ScheduleService | undefined
-  const consumer = await test.ctx.plugin({
+  const consumer = await test.ctx.use({
     inject: ['schedule'],
     apply(ctx: Context) { scoped = ctx.schedule },
   })
@@ -551,7 +551,7 @@ it('delivers an observation while the caller is unloading during restart', async
   const entered = Promise.withResolvers<undefined>()
   const release = releaseGate()
   let scoped: ScheduleService | undefined
-  const consumer = await test.ctx.plugin({
+  const consumer = await test.ctx.use({
     inject: ['schedule'],
     apply(ctx: Context) {
       scoped = ctx.schedule
@@ -578,7 +578,7 @@ it.each(['restart', 'replace'])('refuses a captured stopped service after %s', a
   const immediate = test.submit(INPUT)
   await expect(immediate).rejects.toMatchObject({ code: 'SOURCE_TASK_RECEIVER_UNAVAILABLE' })
   await stopping
-  if (mode === 'replace') await test.ctx.plugin(ScheduleService)
+  if (mode === 'replace') await test.ctx.use(ScheduleService)
   await expect(test.submit(INPUT)).rejects.toMatchObject({ code: 'SOURCE_TASK_RECEIVER_UNAVAILABLE' })
   expect(test.agent.followup).not.toHaveBeenCalled()
   await test.ctx.schedule.submit(ID, { text: INPUT })
@@ -602,7 +602,7 @@ it('unloads an unused provider before releasing an unrelated FIFO write or its q
       if (blocking) { entered.resolve(undefined); await release.promise }
     } }),
   })
-  const provider = await test.ctx.plugin({
+  const provider = await test.ctx.use({
     apply(ctx: Context) { ctx.provide('sessionController', { resolveAgent: test.resolve, create: test.createSession } as never) },
   })
   blocking = true
@@ -740,7 +740,7 @@ it.each([
       return { agent }
     })
     test.flush.mockImplementation(async () => { await pause('flush'); receiptReady = true })
-    const provider = await test.ctx.plugin({
+    const provider = await test.ctx.use({
       apply(ctx: Context) {
         ctx.effect(function* () {
           yield () => { providerClosed = true; receiptAtClose = taskTable(test.ctx).get(ID)?.lastDelivery !== undefined }
@@ -830,7 +830,7 @@ it.each([false, true])('retires the native controller child after accepted work 
   if (child === undefined || child.runtime === null) throw new Error('Schedule did not own its controller child')
   const callback = child.runtime.callback
   const nativeDispose = child.dispose
-  const provider = await test.ctx.plugin({
+  const provider = await test.ctx.use({
     apply(ctx: Context) { ctx.provide('sessionController', { resolveAgent: test.resolve, create: test.createSession } as never) },
   })
   await child.await()

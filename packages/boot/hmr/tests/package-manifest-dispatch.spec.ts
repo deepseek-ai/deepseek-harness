@@ -59,11 +59,11 @@ async function fixture(source = plugin('a'), options: { lateHmr?: boolean; packa
   const trace: string[] = []
   ctx.baseUrl = pathToFileURL(join(root, 'app')).href + '/'
   ctx.provide('manifestTrace', trace)
-  await ctx.plugin(Loader)
-  await ctx.plugin(Timer)
+  await ctx.use(Loader)
+  await ctx.use(Timer)
   const startHmr = async () => {
     const start = watchers.length
-    const fiber = (await ctx.plugin(Hmr, { root: ['../plugins'], ignored: [], debounce: 0 })).ctx.fiber
+    const fiber = (await ctx.use(Hmr, { root: ['../plugins'], ignored: [], debounce: 0 })).ctx.fiber
     return { fiber, watcher: watchers.slice(start).at(-1)! }
   }
   const initialHmr = options.lateHmr ? undefined : await startHmr()
@@ -577,7 +577,7 @@ it('restores shared entries and a programmatic instance when split replacements 
   const f = await sharedEntryFixture('default')
   const firstNamespace = f.entry.moduleNamespace
   const secondNamespace = f.second.moduleNamespace
-  const programmatic = (await f.ctx.plugin(f.firstPlugin)).ctx.fiber
+  const programmatic = (await f.ctx.use(f.firstPlugin)).ctx.fiber
   expect(programmatic.entry).toBeUndefined()
   expect(liveFibers(f.ctx.registry.get(f.firstPlugin))).toHaveLength(3)
   file(join(f.pkg, 'a.mjs'), plugin('a-split'))

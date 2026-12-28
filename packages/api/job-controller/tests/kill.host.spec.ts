@@ -53,14 +53,14 @@ async function harness(): Promise<{
   controller: JobController
 }> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(LocalJobRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(LocalJobRegistry)
   ctx.jobs.attachController('kill-test')
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(JobController, {})
+  await ctx.use(TypertRegistry)
+  await ctx.use(JobController, {})
   const session = await createLiveSession(ctx, { id: SessionId('kill-harness-agent') })
   const agent = await registerAgent(ctx, session)
   return { ctx, session, agent, controller: ctx.jobController }

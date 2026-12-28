@@ -15,7 +15,7 @@ describe('ui-workspace host', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     let received: Config | undefined
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       Config,
       apply: (_ctx: Context, config: Config) => { received = config; apply() },
     }, { recentViewLimit: 4 })

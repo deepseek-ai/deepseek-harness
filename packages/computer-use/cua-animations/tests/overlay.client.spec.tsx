@@ -16,8 +16,8 @@ afterEach(() => {
 it('waits for the preview slot and follows its withdrawal, redeclaration and plugin disposal', async () => {
   const ctx = new Context()
   try {
-    await ctx.plugin(SlotRegistry)
-    const plugin = ctx.plugin(client)
+    await ctx.use(SlotRegistry)
+    const plugin = ctx.use(client)
     await plugin
     const declare = () => ctx.slots.register({ name: 'root', children: {
       'app-cast.overlay': { kind: 'keyed', scope: 'root' },

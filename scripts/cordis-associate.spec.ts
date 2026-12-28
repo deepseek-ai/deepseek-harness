@@ -66,7 +66,7 @@ describe('Cordis associated services (U5 + P19)', () => {
     const root = new Context()
     root.provide('foo:bar', 3)
     root.provide('foo:baz', function (this: Foo) { return this })
-    await root.plugin(Foo)
+    await root.use(Foo)
 
     const rootView = asAssoc(root)
     expect(rootView.foo).toBeInstanceOf(Foo)
@@ -107,10 +107,10 @@ describe('Cordis associated services (U5 + P19)', () => {
     }
 
     const root = new Context()
-    await root.plugin(Foo)
-    await root.plugin(FooBar)
-    await root.plugin(Baz)
-    await root.plugin(Qux)
+    await root.use(Foo)
+    await root.use(FooBar)
+    await root.use(Baz)
+    await root.use(Qux)
 
     const rootView = asAssoc(root)
     expect(rootView.baz.probe()).toBe('bar')
@@ -135,8 +135,8 @@ describe('Cordis associated services (U5 + P19)', () => {
     }
 
     const root = new Context()
-    await root.plugin(SessionHost)
-    await root.plugin(Bar)
+    await root.use(SessionHost)
+    await root.use(Bar)
 
     await root.inject(['session', 'bar'], (ctx) => {
       expect(asAssoc(ctx).session.answer()).toBe(42)
@@ -153,9 +153,9 @@ describe('Cordis associated services (U5 + P19)', () => {
     })
 
     try {
-      await root.plugin(Foo)
+      await root.use(Foo)
       // New colon provider, legacy dot consumer.
-      await root.plugin(FooBar)
+      await root.use(FooBar)
 
       let observedFromDotInject = ''
       let observedMeta = ''
@@ -175,12 +175,12 @@ describe('Cordis associated services (U5 + P19)', () => {
 
       // Legacy dot Service & provide, new colon consumer.
       const legacyScope = root.isolate('foo.bar')
-      await legacyScope.plugin((ctx) => { new FooBar(ctx, 'foo.bar') })
+      await legacyScope.use((ctx) => { new FooBar(ctx, 'foo.bar') })
       expect(Reflect.get(legacyScope.get('foo:bar') as object, symbols.original))
         .not.toBe(Reflect.get(root.get('foo:bar') as object, symbols.original))
 
       const mixedRoot = new Context()
-      await mixedRoot.plugin(Foo)
+      await mixedRoot.use(Foo)
       mixedRoot.provide('foo.legacy', 99)
       let observedFromColon = 0
       await mixedRoot.inject(['foo', 'foo:legacy'], (ctx) => {
@@ -202,8 +202,8 @@ describe('Cordis associated services (U5 + P19)', () => {
         }
         answer(): string { return 'ok' }
       }
-      await mixedRoot.plugin(LegacySession)
-      await mixedRoot.plugin(LegacyMixin)
+      await mixedRoot.use(LegacySession)
+      await mixedRoot.use(LegacyMixin)
       await mixedRoot.inject(['session', 'legacyMixin'], (ctx) => {
         expect(asAssoc(ctx).session.legacyAnswer()).toBe('ok')
       })
@@ -234,7 +234,7 @@ describe('Cordis associated services (U5 + P19)', () => {
 
   it('normalizes legacy dot keys in Loader entry inject, isolate, and intercept (P19)', async () => {
     const root = new Context()
-    await root.plugin(Loader)
+    await root.use(Loader)
 
     const seen: { value?: number | undefined; meta?: string | undefined } = {}
     root.loader.builtins['provider'] = {

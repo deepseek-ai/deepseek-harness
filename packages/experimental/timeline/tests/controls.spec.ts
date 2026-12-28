@@ -112,7 +112,7 @@ describe('durable asynchronous work requests', () => {
       expect(JSON.stringify(read.content)).toContain('Recovery checks')
       await expect(f.edit({ ...request, intent: 'resume' })).rejects.toThrow('identity')
       await f.plugin.dispose()
-      const loaded = await f.ctx.plugin(Timeline, { intervalMs: 86400000, rollupFactors: [] })
+      const loaded = await f.ctx.use(Timeline, { intervalMs: 86400000, rollupFactors: [] })
       try {
         expect(f.view().annotations).toEqual([saved])
         expect(await f.edit(request)).toMatchObject({ dispatch: false })
@@ -259,7 +259,7 @@ describe('durable asynchronous work requests', () => {
       expect(f.view().annotations).toHaveLength(0)
       put.mockRestore()
       await f.plugin.dispose()
-      await f.ctx.plugin(Timeline, { intervalMs: 86400000, rollupFactors: [] })
+      await f.ctx.use(Timeline, { intervalMs: 86400000, rollupFactors: [] })
       await f.edit(request)
       expect(JSON.stringify((await f.call('timeline_read', { annotation: request.id })).content)).toContain(
         'Verify recovery',

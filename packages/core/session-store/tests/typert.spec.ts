@@ -11,10 +11,10 @@ describe('Session Typert provider', () => {
   it('contributes live Session lookup in either service load order', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    const sessionFiber = ctx.plugin(SessionStore)
+    const sessionFiber = ctx.use(SessionStore)
     await sessionFiber
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(TypertRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(TypertRegistry)
     const session = (await fixtureLive(ctx, brandString<SessionId>('remote-session')))
 
     const lookup = ctx.typert.lookups.get('session')

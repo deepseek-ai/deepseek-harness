@@ -68,7 +68,7 @@ async function fixture() {
   async function mount() {
     const context = new Context()
     contexts.push(context)
-    await context.plugin(persistence, { root, compression: 'none' })
+    await context.use(persistence, { root, compression: 'none' })
     return context.sessionPersistence
   }
   return { root, id, path, bytes, store, launch, mount }

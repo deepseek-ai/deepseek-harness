@@ -36,6 +36,6 @@ export async function apply(ctx: Context): Promise<void> {
       })
     }
   }
-  await ctx.plugin(GuardedSubprocess)
-  await ctx.plugin(PendingSandbox)
+  await ctx.use(GuardedSubprocess)
+  await ctx.use(PendingSandbox)
 }

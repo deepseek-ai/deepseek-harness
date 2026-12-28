@@ -49,8 +49,8 @@ async function measure(): Promise<void> {
       }
     }
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true, tools: { mode: 'native' } })
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(search, { sampleOverCapGlobResults: true })
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(search, { sampleOverCapGlobResults: true })
     const harness = await mountAgentLoopTestHarness(ctx)
     const agent = await harness.create(brandString<SessionId>('native-glob-perf'), {}, { cwd: root })
     const samplesMs: number[] = []

@@ -44,13 +44,13 @@ class CommandsFixture extends TypertRemoteService {
 async function harness(mode: 'view' | 'write' = 'view') {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
   let intercepted: GatewayRpc | undefined
   ctx.provide('connection', {
     rpc: { intercept: (_path: string, _claims: unknown, handler: GatewayRpc) => { intercepted = handler; return () => {} } },
   } as never)
-  await ctx.plugin(TypertGateway, {})
+  await ctx.use(TypertGateway, {})
   const rpc: GatewayRpc = (endpoint, payload, signal, peer) => {
     if (intercepted === undefined) throw new Error('Gateway interceptor was not registered')
     return intercepted(endpoint, payload, signal, peer)
@@ -65,8 +65,8 @@ async function harness(mode: 'view' | 'write' = 'view') {
   }]
   const describeSettings = vi.fn(() => namespaces)
   ctx.provide('settings', { writable: true, describe: describeSettings } as never)
-  await ctx.plugin(SettingsController)
-  await ctx.plugin(CommandsFixture)
+  await ctx.use(SettingsController)
+  await ctx.use(CommandsFixture)
   const commands = ctx.get('commandsFixture') as CommandsFixture
   const share: ForkShareState = { shareId: 'share',
     sessionIds: ['shared-source'], sessionMode: mode, allowsFork: mode !== 'view', viewerAdmitted: true, stopped: false }

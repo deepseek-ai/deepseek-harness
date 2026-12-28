@@ -26,11 +26,11 @@ afterEach(async () => {
 async function mount(options: { root?: boolean; toolOrder?: string[] } = {}): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, options.toolOrder === undefined ? {} : { toolOrder: options.toolOrder })
-  await ctx.plugin(ToolRuntime)
-  if (options.root !== false) await ctx.plugin(NativeRoot)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, options.toolOrder === undefined ? {} : { toolOrder: options.toolOrder })
+  await ctx.use(ToolRuntime)
+  if (options.root !== false) await ctx.use(NativeRoot)
   return ctx
 }
 
@@ -39,7 +39,7 @@ async function agentScope(ctx: Context, id: string, parent?: object): Promise<{ 
   const agent = { id: brandString<SessionId>(id) } as Agent
   if (parent !== undefined) bindScopeParent(agent, parent)
   let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, agent) }, { inject: ['tools', 'systemPrompt'] }))
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, agent) }, { inject: ['tools', 'systemPrompt'] }))
   return { scope, agent }
 }
 
@@ -47,7 +47,7 @@ async function agentScope(ctx: Context, id: string, parent?: object): Promise<{ 
 async function presetScope(ctx: Context): Promise<{ scope: Scope; key: object }> {
   const key = {}
   let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['tools', 'systemPrompt'] }))
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['tools', 'systemPrompt'] }))
   return { scope, key }
 }
 

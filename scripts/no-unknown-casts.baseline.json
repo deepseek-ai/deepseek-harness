@@ -116,7 +116,7 @@
   },
   "packages/acp/acp/tests/mcp.spec.ts": {
     "675c87b795fc26ac67070e7d49a9cd0750861386e09c8af8c5b212df146148dc": 1,
-    "c8143cf470138c1cff63fe1eed254de749779427c65ed0e635df999c1926ce92": 1
+    "5999cc81026878fd4359f179d7900edb89e9cebdb02e770b9e26299babaf61ac": 1
   },
   "packages/acp/acp/tests/updates.spec.ts": {
     "1236c44ff3e9bddee9e26949567c68ea48623c4dbaa594e70dcb32b4fb8e2973": 1,
@@ -1061,7 +1061,7 @@
   },
   "packages/extensions/cordis-client-runner/tests/runner.client.spec.ts": {
     "463dd61bf42165d77fd5d1d62cf689b2d41531528254cd4865f01f4fa1d96092": 1,
-    "b19c313a0c91feef6d6d499bdd790e6e78107d1504f24b13a36bc508a9b700d5": 1,
+    "1aaf3f9024ea046abad786b06f0959331ef5f1b8b58176ae5d8e5411b1525247": 1,
     "d470f11b9753557d36e52dcc1e2ce1157944fe476c3cc0d430cf9575d7bc5305": 1,
     "d513598748767304a49e495ac89be92ab699e22deb9d57e25d3cc8b1d6d19b29": 1,
     "e9ed591c66dcf1bd6eac4a95f1cd595cc54f32eb88c0dc366aa81d1c2c28f947": 1

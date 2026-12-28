@@ -22,7 +22,7 @@ function context() {
 
 async function runtimeContext() {
   const ctx = context()
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   return ctx
 }
 
@@ -157,13 +157,13 @@ describe('volatile Loader updates', () => {
       configs.push(config)
     } }, {})
     await update(consumer, { title: 'pending' })
-    const provider = await ctx.plugin({ apply(owner: Context) { owner.provide('volatileTestProvider', {}) } })
+    const provider = await ctx.use({ apply(owner: Context) { owner.provide('volatileTestProvider', {}) } })
     await consumer.await()
     expect(configs[0]!.title.get()).toBe('pending')
     await update(consumer, { title: 'live' })
     await provider.dispose()
     const before = configs[0]!.title
-    await ctx.plugin({ apply(owner: Context) { owner.provide('volatileTestProvider', {}) } })
+    await ctx.use({ apply(owner: Context) { owner.provide('volatileTestProvider', {}) } })
     await consumer.await()
     expect(configs).toHaveLength(2)
     expect(configs[1]!.title.get()).toBe('live')
@@ -210,7 +210,7 @@ it('reloads real YAML and persists plain values independently of custom update h
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
   ctx.baseUrl = pathToFileURL(root).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   const configs: ReturnType<typeof Config>[] = []
   ctx.loader.builtins.include = Include
   ctx.loader.builtins.group = Group
@@ -228,9 +228,9 @@ it('reloads real YAML and persists plain values independently of custom update h
   const group = include.store.group!.fiber!
   const entry = [...ctx.loader.entries()].find(entry => entry.options.id === 'consumer')!
   expect(configs[0]!.title.get()).toBe('initial')
-  await ctx.plugin(Timer)
+  await ctx.use(Timer)
   // An exact-file config watch mirrors the HMR root-watch Include path, which packages/boot/hmr covers with a mocked watcher.
-  await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
+  await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
   const stopWatching = await ctx.hmr.watchConfig(filename, async () => {
     await include.refresh()
     await ctx.loader.await()
@@ -255,7 +255,7 @@ it('reloads real YAML and persists plain values independently of custom update h
   expect(updates).toHaveBeenCalledTimes(2)
   const restored = context()
   restored.baseUrl = ctx.baseUrl
-  await restored.plugin(Loader)
+  await restored.use(Loader)
   restored.loader.builtins.include = Include
   restored.loader.builtins.group = Group
   restored.loader.builtins['volatile-test'] = consumer
@@ -272,7 +272,7 @@ it('updates volatile children through Group and Include custom updates and saves
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
   ctx.baseUrl = pathToFileURL(root).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   ctx.loader.builtins.group = Group
   const configs: ReturnType<typeof Config>[] = []
@@ -492,7 +492,7 @@ it.each([false, true])('retains raw expression edits for dependency restoration 
   const ctx = await runtimeContext()
   const schema = z.object({ value: volatile ? z.string().volatile() : z.string() })
   const values: unknown[] = []
-  const provide = (a: string, b: string) => ctx.plugin({ apply(owner: Context) { owner.provide('volatileExpressionSource', { a, b }) } })
+  const provide = (a: string, b: string) => ctx.use({ apply(owner: Context) { owner.provide('volatileExpressionSource', { a, b }) } })
   const provider = await provide('same', 'same')
   const fiber = await mountEntry(ctx, { Config: schema, inject: ['volatileExpressionSource'], apply(_owner: Context, config: ReturnType<typeof schema>) {
     values.push(typeof config.value === 'string' ? config.value : config.value.get())

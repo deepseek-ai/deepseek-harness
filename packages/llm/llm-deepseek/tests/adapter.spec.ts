@@ -469,21 +469,21 @@ describe('Cordis provider composition', () => {
     const http = await endpoint()
     const { ctx, home } = await context()
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(Messages, { baseURL: http.url })
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(Messages, { baseURL: http.url })
     const model = 'deepseek-flash'
     const price = () => ctx.llm.imageRequestPricing('deepseek-official', model)!
     const dummy = { attachmentId: brandString<AttachmentId>(`sha256:${'a'.repeat(64)}`), width: 1, height: 1, bytes: 3, mediaType: 'image/png' as const }
     expect(price().priceImages([{ type: 'image', attachment: dummy }])[0]?.text).toBeDefined()
-    await ctx.plugin(LocalAttachments, { dshHome: home })
+    await ctx.use(LocalAttachments, { dshHome: home })
     const attachment = await ctx.attachments.saveImage({ data: await readFile(new URL('fixtures/red.png', import.meta.url)), mediaType: 'image/png' })
     expect(price().priceImages([{ type: 'image', attachment }])[0]?.text).not.toContain('/mounted/image.png')
     class MappedFiles extends Service {
       constructor(context: Context) { super(context, 'fs') }
       processPathFromHostPath(_path: string) { return '/mounted/image.png' }
     }
-    await ctx.plugin(MappedFiles)
+    await ctx.use(MappedFiles)
     const message = user()
     await chunks(ctx.llm.stream(options({ model, messages: [{ ...message, content: [...message.content, { type: 'image', attachment }] }] })))
     expect(JSON.stringify(http.requests[0]?.body)).toContain('/mounted/image.png')
@@ -498,7 +498,7 @@ describe('Cordis provider composition', () => {
     const template = await readFile(new URL('fixtures/cordis.yml', import.meta.url), 'utf8')
     await writeFile(join(home, 'cordis.yml'), template.replaceAll('{{endpoint}}', JSON.stringify(http.url)).replaceAll('{{credentials}}', JSON.stringify(join(home, '.credentials.yaml'))))
     ctx.baseUrl = pathToFileURL(home).href + '/'
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
       ['@deepseek-ai/dsh-llm', LlmRuntime], ['@deepseek-ai/dsh-llm-deepseek-api-key', Messages], ['@deepseek-ai/dsh-llm-deepseek-account', AccountProvider],
@@ -790,9 +790,9 @@ describe('Cordis provider composition', () => {
     const { ctx } = await context()
     vi.stubEnv('DEEPSEEK_BASE_URL', http.url)
     vi.stubEnv('DEEPSEEK_API_KEY', 'env-key')
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    const fiber = ctx.plugin(Messages)
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    const fiber = ctx.use(Messages)
     await fiber
     await chunks(ctx.llm.stream(options()))
     expect(http.requests[0]?.headers['x-api-key']).toBe('env-key')
@@ -818,13 +818,13 @@ it.each([
   const { ctx } = await context()
   // The stand-in releases the credential by exact destination; the real service owns origin validation in its own suite.
   registerAccountSource(ctx, { token: url => url === 'https://api.deepseek.com' ? 'account-token' : undefined })
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-  await ctx.plugin(SessionLogDeepSeek, { enabled: false })
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(expected === 'account-token' ? AccountProvider : Messages, { baseURL })
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(DeepSeekLlmApiExtensionRegistry)
+  await ctx.use(SessionLogDeepSeek, { enabled: false })
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(expected === 'account-token' ? AccountProvider : Messages, { baseURL })
   const parent = await createLiveSession(ctx, { id: brandString<SessionId>('credential-endpoint-parent') })
   const child = await createLiveSession(ctx, { id: brandString<SessionId>('credential-endpoint-subagent'), meta: { origin: 'subagent', parentSession: parent.id } })
   const request = vi.fn<typeof fetch>((_input, init) => {
@@ -845,7 +845,7 @@ it.each([
 
 it('keeps the route credential when a registered header reuses its name', async () => {
   const { ctx } = await context()
-  await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
+  await ctx.use(DeepSeekLlmApiExtensionRegistry)
   const name = 'x-deepseek-harness-test-credential'
   ctx.deepseekLlmApiExtensions.registerHeader(name, { value: () => 'plugin-value' })
 

@@ -62,7 +62,7 @@ async function bench(runtime: 'web' | 'desktop' = 'desktop', platform: ShortcutP
   const controls = createWorkspaceShortcutControls()
   const reportForkFailure = vi.fn()
   const markSession = vi.fn()
-  const fiber = ctx.plugin((scoped) => {
+  const fiber = ctx.use((scoped) => {
     installWorkspaceShortcuts(scoped, navigation, controls,
       (id) => { void navigation.archiveSession(id) }, reportForkFailure, markSession)
   })

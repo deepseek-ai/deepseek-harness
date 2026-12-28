@@ -123,7 +123,7 @@ async function loadComposition(
   const context = new Context()
   compositions.push({ context, root })
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-host-webserver', HttpServer],
@@ -282,7 +282,7 @@ describe('real Loader composition', () => {
     expect((await request(server.port, '/public')).status).toBe(200)
     expect(reached).toEqual([undefined])
     const seen: WebAuthRequest[] = []
-    const listener = ctx.plugin({ apply(scope: Context) {
+    const listener = ctx.use({ apply(scope: Context) {
       scope.on('webserver/authorize', (incoming, policy) => {
         seen.push(incoming)
         if (policy === 'anonymous') return { kind: 'allow' }
@@ -478,7 +478,7 @@ describe('real Loader composition', () => {
       calls.push('resource')
       return new Response('resource')
     } })
-    const middleware = ctx.plugin({ apply(scope: Context) {
+    const middleware = ctx.use({ apply(scope: Context) {
       scope.on('webserver/request', async (req, res, next) => {
         calls.push('before')
         if (req.url === '/exchange') {

@@ -13,7 +13,7 @@ function root(): Context {
 describe('Fiber configuration access', () => {
   it('keeps raw and running references unchanged while resolving valid or invalid candidates', async () => {
     const ctx = root()
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     const Config = z.object({ value: z.number().min(0).volatile() })
     const applied = vi.fn()
     ctx.loader.builtins.consumer = { Config, apply: applied }
@@ -38,7 +38,7 @@ describe('Fiber configuration access', () => {
     const ctx = root()
     const initial = { value: 1 }
     const apply = vi.fn()
-    const wrapper = ctx.plugin(apply, initial)
+    const wrapper = ctx.use(apply, initial)
     await wrapper
     const fiber = wrapper.ctx.fiber
     const hook = vi.fn((target: Fiber, next: () => unknown) => {
@@ -63,7 +63,7 @@ describe('Fiber configuration access', () => {
     const ctx = root()
     const initial = { value: 1 }
     const apply = vi.fn()
-    const wrapper = ctx.plugin(apply, initial)
+    const wrapper = ctx.use(apply, initial)
     await wrapper
     const raw = { value: 2 }
     await wrapper.update(raw)
@@ -79,7 +79,7 @@ describe('Fiber configuration access', () => {
   it('retains a pending raw update until its injection is available', async () => {
     const ctx = root()
     const apply = vi.fn()
-    const wrapper = ctx.plugin({ inject: ['configAccessTest'], apply }, { value: 1 })
+    const wrapper = ctx.use({ inject: ['configAccessTest'], apply }, { value: 1 })
     const raw = { value: 2 }
     await wrapper.ctx.fiber.update(raw)
     expect(wrapper.rawConfig).toBe(raw)

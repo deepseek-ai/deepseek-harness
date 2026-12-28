@@ -12,7 +12,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 it('collects displayed images from native results, inspect output and PTC additional context', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('displayed-images') })
   const image: ImageBlock = { type: 'image', attachment: {
     attachmentId: brandString<AttachmentId>(`sha256:${'a'.repeat(64)}`), mediaType: 'image/png', bytes: 64, width: 8, height: 4,
@@ -39,7 +39,7 @@ it('collects displayed images from native results, inspect output and PTC additi
 it.each([undefined, 2])('rejects a native render with JSON indentation %s', async (indent) => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('native-render') })
   session.append('tool/call', {
     turn: 1, step: 1, callId: brandString<ToolCallId>('render'), name: 'document_render',
@@ -54,7 +54,7 @@ it.each([undefined, 2])('rejects a native render with JSON indentation %s', asyn
 it('rejects a PTC render even without a model-visible PTC result', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('ptc-render') })
   session.append('tool/ptc-dispatch', {
     rootCallId: brandString<ToolCallId>('program'), parentCallId: brandString<ToolCallId>('program'), subCallId: brandString<ToolCallId>('program:1'),
@@ -70,7 +70,7 @@ it('rejects a PTC render even without a model-visible PTC result', async () => {
 it.each(['document_convert', 'document_recalculate'])('accepts %s and quoted render instructions without a render call', async (name) => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('pdf-conversion') })
   session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: 'For visual inspection use document_render.' }], source: { kind: 'user' },

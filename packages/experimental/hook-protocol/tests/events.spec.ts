@@ -14,7 +14,7 @@ describe('hook/* session events', () => {
   let ctx: Context
   beforeEach(async () => {
     ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
   })
   afterEach(() => ctx.fiber.dispose())
 

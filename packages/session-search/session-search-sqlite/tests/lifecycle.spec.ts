@@ -216,7 +216,7 @@ describe('configuration and request validation', () => {
     await expect(s.mount({ defaultFields: ['tool-result'] })).rejects.toMatchObject({ code: 'SESSION_SEARCH_INVALID_CONFIG' })
     await expect(s.mount({ defaultLimit: 50, maxLimit: 10 })).rejects.toMatchObject({ code: 'SESSION_SEARCH_INVALID_CONFIG' })
     await expect(s.mount({ candidateLimit: 10, candidateDepth: 5 })).rejects.toMatchObject({ code: 'SESSION_SEARCH_INVALID_CONFIG' })
-    await expect(new Context().plugin(SqliteSessionSearch, { maxLimit: 0 })).rejects.toThrow()
+    await expect(new Context().use(SqliteSessionSearch, { maxLimit: 0 })).rejects.toThrow()
   })
 
   it('rejects malformed requests before touching the index', async () => {

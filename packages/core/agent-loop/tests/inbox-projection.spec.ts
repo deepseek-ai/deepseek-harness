@@ -12,7 +12,7 @@ import { inboxProjectionDefinition as projection, type InboxProjectionState } fr
 async function memoryFixtureContext(): Promise<Context> {
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   return fixtureCtx
 }
 
@@ -74,7 +74,7 @@ interface EventRow {
 // Parameterized rows carry committed fixture events, so the tables are built once when this module loads.
 // This builder only mints those independent memory logs and is released before any test runs.
 const rowsCtx = new Context()
-await rowsCtx.plugin(MemorySessionDataService)
+await rowsCtx.use(MemorySessionDataService)
 const transitionRows: TransitionRow[] = [
   {
     name: 'insert into next-turn extends the queue and leaves the claim alone',
@@ -213,9 +213,9 @@ describe('inbox settlement replay', () => {
   it.each([1, 2])('rebuilds queues and claims from inbox checkpoint version %s', async (version) => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     await ctx.sessionProjections.register(projection)
     const { session, message } = await claimedInput(ctx)
     session.append('turn/end', { turn: 1, reason: { kind: 'interrupted' } })

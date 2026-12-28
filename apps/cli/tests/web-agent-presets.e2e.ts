@@ -228,7 +228,7 @@ async function bootWeb(
       installAnchor: INSTALL_ANCHOR, home, cwd: home,
       startedBundles: profileBundles ?? ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'],
       overlayPaths: [], telemetryDisabledEnv: '1' })
-    await bootCtx.plugin(PluginPackages, { resolution })
+    await bootCtx.use(PluginPackages, { resolution })
     bootCtx.provide('connection', {
       fetch: { register: () => () => {} },
       rpc: { intercept: () => () => {} },

@@ -86,10 +86,10 @@ function samePath(actual: string, expected: string): boolean {
 
 async function setup(config: Parameters<typeof PwshLocalExecutor.Config>[0] = {}) {
   const ctx = createContext()
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(LocalSubprocessRuntime)
   ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
   // A short kill grace via the REAL config path, so escalation tests stay fast.
-  await ctx.plugin(PwshLocalExecutor, { graceMs: 200, ...config })
+  await ctx.use(PwshLocalExecutor, { graceMs: 200, ...config })
   const bash = ctx.shell as PwshLocalExecutor
   return { ctx, bash }
 }
@@ -233,7 +233,7 @@ describe('spawn construction (pure, every platform)', () => {
   it('runs every command as ONE argv element under the UTF-8 encoding preamble', async () => {
     const ctx = createContext()
     const subprocess = new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    await ctx.use(PwshLocalExecutor)
     await run(ctx.shell, ctx.shell.resolve({ command: 'Write-Output 你好' }))
     expect(subprocess.specs).toHaveLength(1)
     const { argv } = subprocess.specs[0]!
@@ -247,7 +247,7 @@ describe('spawn construction (pure, every platform)', () => {
   it('reports both unread stderr and an asynchronous provider rejection exactly once', async () => {
     const ctx = createContext()
     const subprocess = new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    await ctx.use(PwshLocalExecutor)
     subprocess.stderrText = 'target stderr'
     subprocess.done = Promise.reject(new Error('provider lost the direct outcome'))
 
@@ -264,7 +264,7 @@ describe('spawn construction (pure, every platform)', () => {
   it('settles an unprintable provider rejection instead of rejecting done', async () => {
     const ctx = createContext()
     const subprocess = new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    await ctx.use(PwshLocalExecutor)
     const providerError = new Error('unprintable provider error')
     Object.defineProperty(providerError, Symbol.toPrimitive, {
       value: () => { throw new Error('provider formatting must not escape') },
@@ -281,7 +281,7 @@ describe('spawn construction (pure, every platform)', () => {
   it('treats a rejection after its own abort as the aborted outcome, not a provider failure', async () => {
     const ctx = createContext()
     const subprocess = new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    await ctx.use(PwshLocalExecutor)
     const rejected = Promise.withResolvers<SubprocessOutcome>()
     subprocess.done = rejected.promise
     const controller = new AbortController()
@@ -299,7 +299,7 @@ describe('spawn construction (pure, every platform)', () => {
   it('treats a rejection after kill() as the killed outcome, not a provider failure', async () => {
     const ctx = createContext()
     const subprocess = new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    await ctx.use(PwshLocalExecutor)
     const rejected = Promise.withResolvers<SubprocessOutcome>()
     subprocess.done = rejected.promise
     const ex = (await start(ctx.shell, ctx.shell.resolve({ command: 'Write-Output maybe-ran' })))
@@ -314,7 +314,7 @@ describe('spawn construction (pure, every platform)', () => {
   it('preserves an explicit kill stamp and maps an aborted direct outcome to killed', async () => {
     const ctx = createContext()
     const subprocess = new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    await ctx.use(PwshLocalExecutor)
 
     const killedOutcome = Promise.withResolvers<SubprocessOutcome>()
     subprocess.done = killedOutcome.promise
@@ -365,7 +365,7 @@ describe('background spawn failure (fake backend, every platform)', () => {
   it('serves the note as the whole observed stderr stream and folds it into one consuming delta', async () => {
     const ctx = createContext()
     new RejectingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    await ctx.use(PwshLocalExecutor)
     const proc = (await ctx.shell.execute(ctx.shell.resolve({ command: 'Write-Output hi', onExpiry: 'none' })))
     await expect(proc.done).resolves.toBeUndefined()
     expect(proc.status).toBe('killed')
@@ -405,7 +405,7 @@ describe('cancellation against a hanging backend (fake backend, every platform)'
   async function bench() {
     const ctx = createContext()
     const subprocess = new HangingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    await ctx.use(PwshLocalExecutor)
     return { ctx, subprocess }
   }
 
@@ -744,9 +744,9 @@ describe.skipIf(!hasPwsh)('execute() projections under none policy', () => {
 describe.skipIf(!hasPwsh)('process lifecycle ownership (the subprocess service, not the executor)', () => {
   it('a background process survives executor-fiber disposal and dies with the subprocess service', async ({ task }) => {
     const ctx = createContext()
-    const managerFiber = await ctx.plugin(LocalSubprocessRuntime)
+    const managerFiber = await ctx.use(LocalSubprocessRuntime)
     ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-    const executorFiber = await ctx.plugin(PwshLocalExecutor, { graceMs: 200 })
+    const executorFiber = await ctx.use(PwshLocalExecutor, { graceMs: 200 })
     const bash = ctx.shell as PwshLocalExecutor
 
     // The child prints its own pid so the test can probe liveness through the
@@ -776,9 +776,9 @@ describe.skipIf(!hasPwsh)('process lifecycle ownership (the subprocess service, 
 
   it('service disposal settles running handles and leaves settled ones untouched', async () => {
     const ctx = createContext()
-    const managerFiber = await ctx.plugin(LocalSubprocessRuntime)
+    const managerFiber = await ctx.use(LocalSubprocessRuntime)
     ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-    await ctx.plugin(PwshLocalExecutor, { graceMs: 200 })
+    await ctx.use(PwshLocalExecutor, { graceMs: 200 })
     const bash = ctx.shell as PwshLocalExecutor
 
     const finished = (await start(bash, bash.resolve({ command: 'Write-Output done' })))

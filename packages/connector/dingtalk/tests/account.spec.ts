@@ -60,7 +60,7 @@ afterEach(async () => {
 
 /** Load the plugin, which starts its check; without `skillsDir` that check first downloads the skills. */
 const mount = async (config: { skillsDir?: string } = { skillsDir }): Promise<void> => {
-  await ctx.plugin(Dingtalk, { ...CONFIG, binDir, ...config })
+  await ctx.use(Dingtalk, { ...CONFIG, binDir, ...config })
   account = host.pages[0]!.source
 }
 /** Load the plugin and wait for its check to settle. */

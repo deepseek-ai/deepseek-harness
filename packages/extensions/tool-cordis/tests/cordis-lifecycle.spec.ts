@@ -128,7 +128,7 @@ describe('Cordis effect ownership', () => {
       pendingObserved = true
     })
 
-    const fiber = await ctx.plugin({
+    const fiber = await ctx.use({
       name: 'state-probe',
       apply(inner) {
         expect(inner.fiber.state).toBe(FiberState.LOADING)
@@ -151,7 +151,7 @@ describe('Cordis effect ownership', () => {
       fiber.inject['lateInject'] = {}
     })
 
-    const fiber = await ctx.plugin({
+    const fiber = await ctx.use({
       name: 'loader-shaped',
       apply() {
         applyCalls += 1
@@ -171,7 +171,7 @@ describe('Cordis child publication ownership', () => {
       if (fiber.name === plugin.name) throw new Error('publication failed')
     })
 
-    expect(() => { ctx.plugin(plugin) }).toThrow(expect.objectContaining({
+    expect(() => { ctx.use(plugin) }).toThrow(expect.objectContaining({
       errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('publication failed') })]),
     }))
     expect(ctx.registry.has(plugin)).toBe(false)
@@ -190,7 +190,7 @@ describe('Cordis child publication ownership', () => {
     ctx.on('internal/plugin', (fiber) => {
       if (fiber.name === 'contained-teardown' && fiber.isDisposed) observed.push('disposed')
     })
-    const child = await ctx.plugin({ name: 'contained-teardown', apply() {} })
+    const child = await ctx.use({ name: 'contained-teardown', apply() {} })
 
     await expect(child.dispose()).resolves.toBeUndefined()
     expect(observed).toEqual(['disposed'])
@@ -219,11 +219,11 @@ describe('Cordis child publication ownership', () => {
       childDisposal = Promise.resolve(fiber.dispose())
     })
 
-    const ownerMount = ctx.plugin({
+    const ownerMount = ctx.use({
       name: 'loading-owner',
       apply(inner) {
         ownerFiber = inner.fiber
-        inner.plugin({ name: 'loading-child', apply() {} })
+        inner.use({ name: 'loading-child', apply() {} })
       },
     })
 
@@ -242,7 +242,7 @@ describe('Cordis child publication ownership', () => {
   it('disposes an unpublished child without activating it when its parent stops during internal/plugin', async () => {
     const ctx = new Context()
     let ownerCtx!: Context
-    const owner = await ctx.plugin({
+    const owner = await ctx.use({
       name: 'owner',
       apply(inner) {
         ownerCtx = inner
@@ -258,7 +258,7 @@ describe('Cordis child publication ownership', () => {
       parentDisposal = owner.dispose()
     })
 
-    const child = ownerCtx.plugin({
+    const child = ownerCtx.use({
       name: 'child',
       apply() {
         childApplyCalls += 1

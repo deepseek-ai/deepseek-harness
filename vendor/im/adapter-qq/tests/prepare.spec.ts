@@ -42,8 +42,8 @@ interface Answer {
 async function mount(answer: (call: Call) => Answer = () => ({ body: { file_info: 'FILE_INFO', ttl: 3600 } })) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
+  await ctx.use(Http)
+  await ctx.use(Satori)
   const calls: Call[] = []
     // Contextual typing gives the hook the http package's own request init (undici), so the stub stays exact.
   ctx.on('http/fetch', async (url, init) => {
@@ -62,7 +62,7 @@ async function mount(answer: (call: Call) => Answer = () => ({ body: { file_info
     return new Response(result.body === undefined ? null : JSON.stringify(result.body), { status: result.status ?? 200 })
   })
   const config: QQConfig = Config({ appId: '102106848', secret: 'secret', transport: 'none' } as QQConfig)
-  await ctx.plugin(QQBot, config)
+  await ctx.use(QQBot, config)
   const bot = ctx.bots[0] as QQBot
   return { ctx, bot, calls }
 }

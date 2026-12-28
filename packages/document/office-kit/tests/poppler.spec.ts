@@ -223,10 +223,10 @@ afterEach(async () => {
 })
 
 async function mount(options: { config?: Partial<Config>; subprocess?: boolean } = {}): Promise<OfficeKit> {
-  if (options.subprocess !== false) await ctx.plugin(FakeSubprocess)
+  if (options.subprocess !== false) await ctx.use(FakeSubprocess)
   const outputDirectory = await mkdtemp(join(tmpdir(), 'dsh-office-kit-outputs-'))
   onTestFinished(() => rm(outputDirectory, { recursive: true, force: true }))
-  await ctx.plugin(OfficeKit, { outputDirectory, ...options.config })
+  await ctx.use(OfficeKit, { outputDirectory, ...options.config })
   return ctx.officeKit
 }
 

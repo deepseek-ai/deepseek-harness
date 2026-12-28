@@ -251,7 +251,7 @@ describe('official recommendations', () => {
     expect(f.manager.setBundleEnabled).toHaveBeenCalledOnce()
     expect(await f.ctx.actionCards.act(f.agent, cardId, 'enable')).toEqual({ status: 'refused', reason: 'unavailable' })
     // Reloaded, a retry that finds the plugin on records this card's own change, not one made elsewhere.
-    await f.ctx.plugin(PluginRecommendations)
+    await f.ctx.use(PluginRecommendations)
     f.manager.listBundles.mockResolvedValue([{ ...bundle, enabled: true }])
     expect(await f.ctx.actionCards.act(f.agent, cardId, 'enable')).toEqual({ status: 'settled', decision: { cardId, action: ACTION, phase: 'enabled' } })
     expect(f.manager.setBundleEnabled).toHaveBeenCalledOnce()

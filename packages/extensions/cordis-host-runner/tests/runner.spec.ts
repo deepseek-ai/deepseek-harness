@@ -32,9 +32,9 @@ type Runner = Awaited<ReturnType<typeof setup>>['runner']
 it('routes source RPC inspect replies by agentId without resolving an Agent', async () => {
   const { ctx } = await setup()
   try {
-    await ctx.plugin(TypertRegistry)
-    await ctx.plugin(RemoteAccessService)
-    await ctx.plugin(TypertGateway)
+    await ctx.use(TypertRegistry)
+    await ctx.use(RemoteAccessService)
+    await ctx.use(TypertGateway)
     const resolve = vi.fn(() => { throw new Error('Client replies must not resolve an Agent') })
     ctx.typert.lookups.register('agent', {
       parameter: 'agent', wire: 'agentId', resource: 'session',

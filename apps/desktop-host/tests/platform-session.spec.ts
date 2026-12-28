@@ -38,7 +38,7 @@ it('clears removed credentials and publishes the replacement provider session', 
   let delivered = Promise.withResolvers<undefined>()
   installPlatformSessionPublisher(ctx, (session) => { sessions.push(session); delivered.resolve(undefined) })
   try {
-    const first = await ctx.plugin(Account)
+    const first = await ctx.use(Account)
     await delivered.promise
     expect(ctx.deepseekAccount).toBeInstanceOf(Account)
     if (!(ctx.deepseekAccount instanceof Account)) throw new Error('missing account fixture')
@@ -47,7 +47,7 @@ it('clears removed credentials and publishes the replacement provider session', 
     await first.dispose()
     expect(sessions.at(-1)).toBeNull()
     delivered = Promise.withResolvers<undefined>()
-    await ctx.plugin((scope) => {
+    await ctx.use((scope) => {
       const replacement = new Account(scope)
       replacement.read = async () => ({ origin: 'https://platform.example', userId: null, token: 'replacement' })
     })
@@ -63,7 +63,7 @@ it.each([false, true])('clears credentials when the account stream ends (failure
   const cleared = Promise.withResolvers<undefined>()
   installPlatformSessionPublisher(ctx, (session) => { if (session === null) cleared.resolve(undefined) })
   try {
-    await ctx.plugin(Account)
+    await ctx.use(Account)
     const account = ctx.get('deepseekAccount')
     expect(account).toBeInstanceOf(Account)
     if (!(account instanceof Account)) throw new Error('missing account fixture')
@@ -84,7 +84,7 @@ it('suppresses a credential read that completes during provider disposal', async
   const sessions: (PlatformSession | null)[] = []
   installPlatformSessionPublisher(ctx, (session) => { sessions.push(session); if (session === null) cleared.resolve(undefined) })
   try {
-    const provider = await ctx.plugin((scope) => {
+    const provider = await ctx.use((scope) => {
       const account = new Account(scope)
       account.read = () => pending.promise
     })

@@ -64,7 +64,7 @@ async function boot(): Promise<{ ctx: Context; file: string; directory: string }
   ].join('\n') + '\n')
   ctx = new Context()
   ctx.baseUrl = pathToFileURL(directory).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   Object.assign(ctx.loader.builtins, {
     registry: ExecHostRegistry, subprocess: LocalSubprocess, sandbox: LocalSandbox,
@@ -203,7 +203,7 @@ describe('SSH configuration provider through Loader', () => {
 
   it('skips registered handles and reconsiders them only when discovery reloads', async () => {
     const { ctx, file } = await boot()
-    const explicit = await ctx.plugin(SshExecHost, SshExecHost.Config({
+    const explicit = await ctx.use(SshExecHost, SshExecHost.Config({
       host: 'build', displayName: 'Explicit build', ssh: ['/nonexistent/explicit-ssh'],
     }))
     const discovery = await contribute(ctx, { file, ssh: shared })
@@ -223,7 +223,7 @@ describe('SSH configuration provider through Loader', () => {
 
   it('preserves registered execution hosts when discovery unloads and matches by handle', async () => {
     const { ctx, file } = await boot()
-    await ctx.plugin(SshExecHost, SshExecHost.Config({ host: 'build', displayName: 'Explicit' }))
+    await ctx.use(SshExecHost, SshExecHost.Config({ host: 'build', displayName: 'Explicit' }))
     const discovery = await contribute(ctx, { file, handlePrefix: 'work-', ssh: shared })
     expect(ctx.execHosts.list().map(execHost => execHost.handle)).toEqual(['ssh-build', 'work-build', 'work-test'])
     const fiber = ctx.loader.resolve(discovery).fiber!
@@ -235,7 +235,7 @@ describe('SSH configuration provider through Loader', () => {
   it('leaves collisions introduced after discovery to the registry', async () => {
     const { ctx, file } = await boot()
     await contribute(ctx, { file, ssh: shared })
-    await expect(ctx.plugin(SshExecHost, SshExecHost.Config({ host: 'build' }))).rejects.toThrow('already registered')
+    await expect(ctx.use(SshExecHost, SshExecHost.Config({ host: 'build' }))).rejects.toThrow('already registered')
     expect(ctx.execHosts.get(ctx.execHosts.handle('ssh-build')).displayName).toBe('build')
   })
 
@@ -363,7 +363,7 @@ describe('SSH configuration changes through Loader', () => {
 
   it('leaves handles registered by other providers across changes, and takes over a released one at the next change', async () => {
     const { ctx, file } = await boot()
-    const explicit = await ctx.plugin(SshExecHost, SshExecHost.Config({ host: 'build', displayName: 'Explicit build' }))
+    const explicit = await ctx.use(SshExecHost, SshExecHost.Config({ host: 'build', displayName: 'Explicit build' }))
     await contribute(ctx, { file, debounceMs: 10, ssh: shared })
     await change(file, 'Host build test extra\n', listed(ctx, ['ssh-build', 'ssh-test', 'ssh-extra']))
     expect(ctx.execHosts.get(ctx.execHosts.handle('ssh-build')).displayName).toBe('Explicit build')

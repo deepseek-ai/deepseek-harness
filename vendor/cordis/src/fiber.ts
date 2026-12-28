@@ -214,7 +214,7 @@ const INACTIVE = '__INACTIVE__'
  * Runtime instance of one plugin application.
  *
  * A fiber tracks dependency state, raw and effective config, lifecycle effects, and
- * cleanup for the plugin context returned by `ctx.plugin()`.
+ * cleanup for the plugin context returned by `ctx.use()`.
  */
 export class Fiber {
   /** Unique registry id preserved across restarts and disposal; 0 for the root fiber. */
@@ -251,7 +251,7 @@ export class Fiber {
   private _release: (() => void) | undefined
 
   /**
-   * Create a fiber. Plugin authors normally obtain fibers from `ctx.plugin()`
+   * Create a fiber. Plugin authors normally obtain fibers from `ctx.use()`
    * rather than constructing them directly.
    *
    * @param parent — the context the plugin was loaded from.
@@ -315,7 +315,7 @@ export class Fiber {
           // A pending fiber has no execution to unload, so refresh its state here.
           this._updateState(() => {})
         }
-      }, 'ctx.plugin()')
+      }, 'ctx.use()')
 
       try {
         // Publish only after the parent owns a fully assigned disposer. A
