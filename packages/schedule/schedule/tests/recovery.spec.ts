@@ -272,7 +272,7 @@ it('does not start dispatch when disposal is requested while storage is opening'
     backend: new JsonStorageBackend(root), onContext: ctx => contexts.push(ctx),
     beforeService: async (ctx, facility) => {
       const launch = vi.spyOn(ctx.agents, 'withoutInitiator')
-      const install = vi.spyOn(ctx, 'plugin')
+      const install = vi.spyOn(ctx, 'use')
       const open = facility.open.bind(facility)
       vi.spyOn(facility, 'open').mockImplementationOnce(async (spec) => {
         const domain = await open(spec)
