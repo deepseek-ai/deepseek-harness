@@ -120,7 +120,7 @@ function ModelRetryItem({ node, active, inFlight, failed, grouped, inspect, t }:
   const status = t('message.retry.status', { label, retry: node.retry, maximum, seconds })
   const title = t('message.retry.title', { label, retry: node.retry, maximum })
   const remaining = t('message.retry.countdown', { seconds })
-  // The composer's Continue button is unavailable while the chain runs, so the row names the cause only.
+  // The chain may still recover on its own, so the row names the cause without a next step.
   const failure = failureCopy(node.failure.code, node.failure.message, t)
   return (
     <div className={grouped ? css.retryBesideGroups : undefined} data-retry-row data-inspect-scope
@@ -170,11 +170,13 @@ function TurnErrorItem({ node, t }: {
               onClick={() => { setOpen(value => !value) }}>
               {t('message.failureDetails')}<IconChevronDownOutlineRegular size={12} aria-hidden="true" />
             </button>
-            <div id={diagnosticId} className={css.failureDiagnostic} hidden={!open}>{failure.diagnostic}</div>
+            <div id={diagnosticId} className={css.failureDiagnostic} hidden={!open}>
+              {node.code !== undefined && <div>{node.code}</div>}
+              {failure.diagnostic}
+            </div>
           </>
         )}
       </div>
-      {node.code !== undefined && node.code !== 'INTERRUPTED' && <code className={css.turnErrorCode}>{node.code}</code>}
     </div>
   )
 }

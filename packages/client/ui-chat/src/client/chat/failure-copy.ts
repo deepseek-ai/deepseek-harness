@@ -15,9 +15,8 @@ interface FailureRule {
 const internal: FailureRule = { cause: 'internal', action: 'report', diagnostic: true }
 
 /**
- * Copy of each failure code a Turn can end with. The `continue*` and `checkNetwork` actions name the
- * composer's Continue button, so only codes in the Host's continuation list use them. The choice follows
- * the code alone: a Turn that no user message started shows the same copy although it offers no button.
+ * Copy of each failure code a Turn can end with. No action names the composer's Continue button: the Host
+ * offers it for its own list of codes and only in Turns a user started, so "try again" covers both cases.
  */
 export const FAILURE_RULES: ReadonlyMap<string, FailureRule> = new Map(Object.entries<FailureRule>({
   MISSING_CREDENTIAL: { cause: 'missingCredential', action: 'addKey', diagnostic: false },
@@ -29,12 +28,12 @@ export const FAILURE_RULES: ReadonlyMap<string, FailureRule> = new Map(Object.en
   ACCOUNT_QUOTA: { cause: 'accountQuota', action: 'topUpAccount', diagnostic: false },
 
   TRANSPORT: { cause: 'transport', action: 'checkNetwork', diagnostic: true },
-  TIMEOUT: { cause: 'timeout', action: 'continueLater', diagnostic: true },
-  STREAM_CLOSED: { cause: 'streamClosed', action: 'continue', diagnostic: false },
-  RATE_LIMIT: { cause: 'rateLimit', action: 'continueAfterPause', diagnostic: true },
-  SERVER: { cause: 'server', action: 'continueLater', diagnostic: true },
-  EMPTY_RESPONSE: { cause: 'emptyResponse', action: 'continue', diagnostic: false },
-  INVALID_TOOL_ARGUMENTS: { cause: 'invalidToolArguments', action: 'continue', diagnostic: true },
+  TIMEOUT: { cause: 'timeout', action: 'retryLater', diagnostic: true },
+  STREAM_CLOSED: { cause: 'streamClosed', action: 'retry', diagnostic: false },
+  RATE_LIMIT: { cause: 'rateLimit', action: 'retryAfterPause', diagnostic: true },
+  SERVER: { cause: 'server', action: 'retryLater', diagnostic: true },
+  EMPTY_RESPONSE: { cause: 'emptyResponse', action: 'retry', diagnostic: false },
+  INVALID_TOOL_ARGUMENTS: { cause: 'invalidToolArguments', action: 'retry', diagnostic: true },
   MALFORMED_RESPONSE: { cause: 'unreadableResponse', action: 'resendOrCheckAddress', diagnostic: true },
   INVALID_RESPONSE: { cause: 'unreadableResponse', action: 'resendOrCheckAddress', diagnostic: true },
   PI_AI_ERROR: { cause: 'providerError', action: 'resendOrChooseModel', diagnostic: true },

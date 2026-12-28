@@ -1,6 +1,4 @@
 /** Which localized copy each stable failure code receives. */
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { LLM_FAILURE_CODES } from '@deepseek-ai/dsh-llm/src/error.ts'
 import { describe, expect, it } from 'vitest'
@@ -16,28 +14,11 @@ const OUTSIDE_TURNS = [
   'REGISTRATION_DISPOSED', 'UNSTORABLE_PROVIDER_ID',
 ]
 
-/**
- * Failure codes the Host lets a user continue. A Client test cannot import the Host module that owns
- * the list, so the codes are read from its source text.
- */
-function continuableCodes(): string[] {
-  const source = readFileSync(fileURLToPath(new URL('../../../api/session-controller/src/continuation.ts', import.meta.url)), 'utf8')
-  const list = /CONTINUABLE_FAILURES[^[]*\[([^\]]*)\]/u.exec(source)?.[1] ?? ''
-  return Array.from(list.matchAll(/'([A-Z_]+)'/gu), match => match[1] ?? '')
-}
-
 describe('failure copy', () => {
   it('classifies every built-in failure code as reaching a Turn or not', () => {
     const classified = [...FAILURE_RULES.keys(), ...OUTSIDE_TURNS]
     expect(Object.keys(LLM_FAILURE_CODES).filter(code => !classified.includes(code))).toEqual([])
     expect(OUTSIDE_TURNS.filter(code => FAILURE_RULES.has(code))).toEqual([])
-  })
-
-  it('names the Continue button exactly for the codes the Host can continue', () => {
-    const continuable = continuableCodes()
-    expect(continuable).not.toEqual([])
-    const naming = [...FAILURE_RULES.keys()].filter(code => failureCopy(code, '', inChinese).message.includes('\u25B6'))
-    expect(naming.toSorted()).toEqual(continuable.toSorted())
   })
 
   it('states the cause and the next step', () => {
@@ -47,7 +28,7 @@ describe('failure copy', () => {
     })
     expect(failureCopy('RATE_LIMIT', '429 slow down', makeTranslate(en))).toEqual({
       cause: 'Too many requests',
-      message: 'Too many requests. Wait a moment, then select \u25B6\uFE0E to continue.',
+      message: 'Too many requests. Wait a moment, then try again.',
       diagnostic: '429 slow down',
     })
   })
@@ -83,11 +64,15 @@ describe('failure copy', () => {
     expect(failureCopy('SERVER', '', inChinese)).not.toHaveProperty('diagnostic')
   })
 
-  it.each(Object.entries({ zh, en, ja, es, fr, de, ru, pt }))('keeps the status and Continue glyph in %s', (_locale, dictionary) => {
+  it.each(Object.entries({ zh, en, ja, es, fr, de, ru, pt }))('fills the HTTP status and joins the next step in %s', (_locale, dictionary) => {
+    const { cause, message } = failureCopy('HTTP_404', '', makeTranslate(dictionary))
+    expect(cause).toContain('HTTP 404')
+    expect(message).toContain(cause)
+    expect(message).toContain(dictionary['message.failureAction.checkAddressAndModel'])
+  })
+
+  it.each(Object.entries({ zh, en, ja, es, fr, de, ru, pt }))('never names the Continue button in %s', (_locale, dictionary) => {
     const t = makeTranslate(dictionary)
-    expect(failureCopy('HTTP_404', '', t).cause).toContain('HTTP 404')
-    for (const code of ['TRANSPORT', 'TIMEOUT', 'RATE_LIMIT', 'EMPTY_RESPONSE']) {
-      expect(failureCopy(code, '', t).message).toContain('\u25B6\uFE0E')
-    }
+    expect([...FAILURE_RULES.keys()].filter(code => failureCopy(code, '', t).message.includes('\u25B6'))).toEqual([])
   })
 })

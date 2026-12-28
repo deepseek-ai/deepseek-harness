@@ -263,7 +263,7 @@
 
 .turnErrorRow {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
+  grid-template-columns: 10px minmax(0, 1fr);
   gap: 8px;
   align-items: start;
   padding: 2px 0;
@@ -330,11 +330,6 @@
   font: var(--dsw-font-markdown-code-block-small);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-}
-
-.turnErrorCode {
-  color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-markdown-code-block-small);
 }
 
 .maxTokensTitle {

@@ -16,9 +16,8 @@
 - status: Retried model request (2/2) · {{duration}}
 - button "Retried model request (2/2) {{duration}}"
 - status:
-  - text: This turn failedThe model service had a temporary error. Wait a while, then select ▶︎ to continue.
+  - text: This turn failedThe model service had a temporary error. Try again later.
   - button "Details"
-  - code: SERVER
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
