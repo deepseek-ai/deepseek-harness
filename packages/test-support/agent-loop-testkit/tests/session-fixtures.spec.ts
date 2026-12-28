@@ -479,13 +479,13 @@ describe('createLiveSession', () => {
     const ctx = track(new Context())
     await ctx.plugin(SessionStore)
     await ctx.plugin(MemorySessionDataService)
-    const mountedFibers = ctx.registry.get(MemorySessionDataService)?.fibers.length
+    const mountedFibers = ctx.registry.get(MemorySessionDataService)?.fibers.size
     expect(mountedFibers).toBe(1)
 
     const session = await createLiveSession(ctx, { id: id('live-existing-provider') })
 
     expect(Object.getPrototypeOf(ctx.get('sessionData'))).toBe(MemorySessionDataService.prototype)
-    expect(ctx.registry.get(MemorySessionDataService)?.fibers.length).toBe(mountedFibers)
+    expect(ctx.registry.get(MemorySessionDataService)?.fibers.size).toBe(mountedFibers)
     expect(ctx.sessions.get(session.id)).toBe(session)
   })
 
@@ -520,7 +520,7 @@ describe('createLiveSession', () => {
       .rejects.toThrow('createLiveSession requires ctx.sessionData; mount MemorySessionDataService in the calling test setup')
 
     expect(ctx.get('sessionData')).toBeUndefined()
-    expect(ctx.registry.get(MemorySessionDataService)?.fibers ?? []).toEqual([])
+    expect(ctx.registry.get(MemorySessionDataService)?.fibers.size ?? 0).toBe(0)
     expect(ctx.sessions.list()).toEqual([])
   })
 
@@ -646,7 +646,7 @@ describe('createLiveSession', () => {
     expect(store.list()).toEqual([])
   })
 
-  it('waits for provider creation on owner unload and releases the acquired data without entering it', async () => {
+  it('publishes for an owner disposed during loading and releases the Session when it unloads', async () => {
     const ctx = await storeContext()
     const sessionId = id('live-unload-during-create')
     const entered = Promise.withResolvers<undefined>()
@@ -664,17 +664,15 @@ describe('createLiveSession', () => {
     ctx.on('session/created', session => events.push(`created:${session.id}`))
     ctx.on('session/event', (_session, event) => events.push(`event:${event.type}`))
     const ownerStarted = Promise.withResolvers<Context>()
-    const failure = Promise.withResolvers<unknown>()
+    const published = Promise.withResolvers<undefined>()
 
     const loading = ctx.plugin({
       name: 'pending-live-fixture-owner',
+      inject: ['sessions'],
       async apply(owner: Context) {
         ownerStarted.resolve(owner)
-        try {
-          await createLiveSession(owner, { id: sessionId })
-        } catch (error: unknown) {
-          failure.resolve(error)
-        }
+        await createLiveSession(owner, { id: sessionId })
+        published.resolve(undefined)
       },
     })
     const owner = await ownerStarted.promise
@@ -688,14 +686,13 @@ describe('createLiveSession', () => {
     expect(disposalFinished).toBe(false)
 
     release.resolve(undefined)
-    const error = await failure.promise
-    expect(error).toBeInstanceOf(Error)
-    if (error instanceof Error) expect(error.message).toContain('unloaded before publication')
+    // A disposal requested during loading leaves the owner live until loading finishes, so publication proceeds.
+    await published.promise
     await disposing
     await loading
     expect(create).toHaveBeenCalledTimes(1)
     expect(close).toHaveBeenCalledTimes(1)
-    expect(events).toEqual([])
+    expect(events).toEqual([`created:${sessionId}`])
     expect(ctx.sessions.get(sessionId)).toBeUndefined()
     expect(ctx.sessions.list()).toEqual([])
   })

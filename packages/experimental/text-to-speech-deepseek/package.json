@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-text-to-speech-deepseek",
   "description": "DeepSeek speech synthesis through the /v1/tools/tts API, authenticated by the DeepSeek account or API key",
-  "version": "0.4.0-alpha.1",
+  "version": "0.4.1-alpha.1",
   "publishConfig": {
     "access": "public"
   },
@@ -47,7 +47,6 @@
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-credentials": "workspace:*",
     "@deepseek-ai/dsh-deepseek-auth": "workspace:*",
-    "@deepseek-ai/dsh-text-to-speech": "workspace:*",
-    "@deepseek-ai/dsh-deepseek-account": "workspace:*"
+    "@deepseek-ai/dsh-text-to-speech": "workspace:*"
   }
 }

@@ -234,7 +234,7 @@ describe('web e2e: a git workspace turn ends with its changed files', () => {
       const row = requiredElement(list.querySelector('button'), 'row')
       const path = requiredElement(row.children[0] as HTMLElement | undefined, 'path')
       return {
-        radius: getComputedStyle(element).borderRadius,
+        radius: (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(getComputedStyle(element)),
         headerHeight: header.getBoundingClientRect().height,
         headerPadding: getComputedStyle(header).padding,
         tileSize: `${tile.getBoundingClientRect().width}x${tile.getBoundingClientRect().height}`,
@@ -251,7 +251,7 @@ describe('web e2e: a git workspace turn ends with its changed files', () => {
       }
     })
     expect(geometry).toEqual({
-      radius: '16px',
+      radius: '12px',
       headerHeight: 60,
       headerPadding: '8px 10px',
       tileSize: '40x40',

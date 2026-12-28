@@ -299,26 +299,56 @@ describe('continuable child presets', () => {
     expect(system).not.toContain('Deployment persona.')
   })
 
-  it('restores a fork from its own later preset selection', async () => {
+  it.each([
+    { preset: undefined, child: 'reviewing', tool: 'reviewing_only' },
+    { preset: 'reviewing', child: 'coding', tool: 'preset_only' },
+  ])('restores the $child preset selected by a fork before the first turn', async ({ preset, child, tool }) => {
     const { ctx, parent, adapter } = await setup()
     parkParent(ctx, parent)
+    if (preset !== undefined) await ctx.agentPresets.select(parent, preset)
     const stopSelecting = ctx.on('agent/created', async ({ agent, source }) => {
       if (source === 'startup' && agent.session.header.parentSession === parent.id) {
-        await ctx.agentPresets.select(agent, 'reviewing')
+        await ctx.agentPresets.select(agent, child)
       }
     })
     const started = await ctx.subagents.startActivation(startSpec(parent, undefined, 'fork'))
     const created = await settled(ctx, started.childId)
     stopSelecting()
-    expect(created.meta.isSeeded).toBe(false)
-    expect(created.inheritedEventCount).toBe(0)
-    expect(created.events.findIndex(event => event.type === 'agent-preset/selected'))
-      .toBeGreaterThan(created.events.findIndex(event => event.type === 'subagent/descriptor'))
+    expect(created.meta.isSeeded).toBe(preset !== undefined)
+    expect(created.inheritedEventCount).toBe(preset === undefined ? 0 : 1)
+    const own = created.events.slice(created.inheritedEventCount)
+    expect(own.findIndex(event => event.type === 'agent-preset/selected'))
+      .toBeGreaterThan(own.findIndex(event => event.type === 'subagent/descriptor'))
 
     await continueChild(ctx, started.childId)
     await settled(ctx, started.childId)
     expect(adapter.requests.map(request => request.tools?.map(tool => tool.name)))
-      .toEqual([['reviewing_only'], ['reviewing_only']])
+      .toEqual([[tool], [tool]])
+  })
+
+  it('locks the inherited preset on a first-step fork and restores it on resume', async () => {
+    const { ctx, parent, adapter } = await setup(['hang', textResponse('done'), textResponse('continued')])
+    parent.followup(createUserMessage({ content: [{ type: 'text', text: 'delegate' }], source: { kind: 'user' } }))
+    await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
+    const cut = (await parent.session.readEvents()).find(event => event.type === 'step/start')?.seq
+    let selectionError: unknown
+    const stopSelecting = ctx.on('agent/created', async ({ agent, source }) => {
+      if (source === 'startup' && agent.session.header.parentSession === parent.id) {
+        selectionError = await ctx.agentPresets.select(agent, 'reviewing').catch((error: unknown) => error)
+      }
+    })
+    const started = await ctx.subagents.startActivation(startSpec(parent, undefined, 'fork'))
+    const created = await settled(ctx, started.childId)
+    stopSelecting()
+    expect(selectionError).toMatchObject({ code: 'agent-preset/locked' })
+    expect(created.meta.isSeeded).toBe(true)
+    expect(created.inheritedEventCount).toBe(cut)
+    expect(created.events.slice(cut).some(event => event.type === 'agent-preset/selected')).toBe(false)
+
+    await continueChild(ctx, started.childId)
+    await settled(ctx, started.childId)
+    expect(adapter.requests.slice(1).map(request => request.tools?.map(tool => tool.name)))
+      .toEqual([['preset_only'], ['preset_only']])
   })
 
   it('rejects a retired preset on resume even while the creator still retains its generation', async () => {

@@ -22,6 +22,9 @@
 }
 
 .frame {
+  /* The slot consumes the column width. The rail and its marks use fixed widths. */
+  --dsh-chat-content-width: initial;
+  --dsh-composer-card-max-width: initial;
   /* The band a reader actually sees: the scrollport minus the sticky composer
      stack covering its floor. ConversationRoot publishes both measurements on
      the scrollport; the fallbacks carry the first paint before its observer
@@ -99,7 +102,8 @@
   height: 10px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   cursor: pointer;
 }
@@ -110,7 +114,8 @@
   left: 0;
   width: 20px;
   height: 2px;
-  border-radius: 2px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-border-l4);
   content: '';
   transform: translateY(-50%) scaleX(0.6);
@@ -155,6 +160,7 @@
   inset: 0 auto 0 0;
   width: 20px;
   border-radius: inherit;
+  corner-shape: inherit;
   outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   /* The scroller clips the left edge; keep the marker's ring inside it. */
   outline-offset: -1px;

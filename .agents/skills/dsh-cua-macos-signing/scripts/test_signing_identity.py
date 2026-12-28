@@ -173,6 +173,8 @@ class DevelopmentSigningTests(unittest.TestCase):
             operation.assert_called_once_with(directory)
             if action == "setup":
                 self.assertEqual(json.loads(output.getvalue()), {"identity": "ABC123", "keychain": str(identity.keychain)})
+            else:
+                self.assertIn("unset DSH_CUA_SIGNING_IDENTITY and DSH_CUA_SIGNING_KEYCHAIN", output.getvalue())
 
     def test_missing_setup_leaves_builds_unconfigured(self):
         self.fake([self.login])

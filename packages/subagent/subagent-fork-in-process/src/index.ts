@@ -1,7 +1,5 @@
 /**
- * The in-process fork provider: a continuable provider whose children start
- * with the parent's completed turns. The subagent
- * manager selects and forks that history.
+ * In-process provider whose children inherit the parent's completed steps.
  * @module @deepseek-ai/dsh-subagent-fork-in-process
  */
 

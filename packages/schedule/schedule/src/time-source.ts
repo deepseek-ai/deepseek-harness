@@ -19,6 +19,9 @@ export class TimeSource {
     private readonly reportFailure: (error: unknown) => void,
   ) {}
 
+  /** Whether the runtime has stopped accepting new work. */
+  get isClosing(): boolean { return this.closing !== undefined }
+
   /** Request a time signal without waiting for its callback; requests during a callback coalesce into one next signal. */
   request(): void {
     if (this.closing !== undefined) return

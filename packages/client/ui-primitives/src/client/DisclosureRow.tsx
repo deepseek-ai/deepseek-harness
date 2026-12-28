@@ -67,6 +67,11 @@ export const DisclosureRow = memo(function DisclosureRow({
     event.stopPropagation()
     onToggle()
   }
+  const toggleFromRow = (event: MouseEvent<HTMLDivElement>) => {
+    const selection = event.currentTarget.ownerDocument.getSelection()
+    if (event.detail > 0 && selection?.isCollapsed === false && event.currentTarget.contains(selection.anchorNode)) return
+    onToggle()
+  }
   const toggleFromKeyboard = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!rowExpands || (event.key !== 'Enter' && event.key !== ' ')) return
     event.preventDefault()
@@ -94,7 +99,7 @@ export const DisclosureRow = memo(function DisclosureRow({
           role={rowExpands ? 'button' : undefined}
           tabIndex={rowExpands ? 0 : undefined}
           aria-expanded={rowExpands ? open : undefined}
-          onClick={rowExpands ? onToggle : undefined}
+          onClick={rowExpands ? toggleFromRow : undefined}
           onKeyDown={rowExpands ? toggleFromKeyboard : undefined}
         >
           {expandable && !rowExpands ? (

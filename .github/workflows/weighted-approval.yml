@@ -15,7 +15,8 @@ concurrency:
   # Skipped events use a run-specific group so they cannot replace queued delegation updates.
   group: >-
     weighted-approval-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' ||
-    (github.event.action == 'edited' && github.event.changes.base.ref == null))) ||
+    (github.event.action == 'edited' && github.event.changes.base.ref == null &&
+    (github.event.changes.body == null || (github.event.pull_request.user.login != 'turtle2099' && github.event.pull_request.user.id != 324794412))))) ||
     (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') ||
     (github.event_name == 'issue_comment' && (!github.event.issue.pull_request || github.event.issue.state != 'open' ||
     github.event.comment.user.id == 345756341 ||
@@ -26,14 +27,15 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
   reconcile-delegations:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.state == 'open') &&
-      (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null) &&
+      (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null ||
+        (github.event.changes.body != null && (github.event.pull_request.user.login == 'turtle2099' || github.event.pull_request.user.id == 324794412))) &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
       (github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&
         github.event.comment.user.id != 345756341 &&

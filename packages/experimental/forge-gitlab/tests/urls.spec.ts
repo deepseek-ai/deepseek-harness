@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   checkedProject, encodedPath, isSegment, mergeRequestPath, parseIssueUrl, parseMergeRequestUrl, parseRemoteUrl, repositoryOf,
 } from '../src/urls.ts'
-import { app, merge } from './fixtures.ts'
+import { app, invalidArgument, merge } from './fixtures.ts'
 
 describe('GitLab remote URLs', () => {
   it.each([
@@ -64,7 +64,7 @@ describe('GitLab request paths', () => {
     [merge(0), 'forge-gitlab: invalid merge request number 0'],
     [merge(1.5), 'forge-gitlab: invalid merge request number 1.5'],
   ])('refuses a reference that cannot be inlined', (ref, message) => {
-    expect(() => checkedProject(ref)).toThrow(message)
+    expect(() => checkedProject(ref)).toThrow(expect.objectContaining(invalidArgument(message)))
   })
 
   it('encodes each path segment and checks segments', () => {

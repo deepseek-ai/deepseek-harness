@@ -25,7 +25,7 @@ Add Auto review to a Web or headless profile. Web exposes it through the current
 <a id="use-this-package"></a>
 ## Use this package
 
-Auto review defaults to the primary model. To change the review model or reasoning effort, set `config.model` or `config.reasoningEffort` for [`auxiliary-model-auto-review`](../../llm/auxiliary-model/README.md) in your profile’s `cordis.patch.yml`. Choose a reviewer you trust with the working directory, retained history and pending action. Its decision can authorize Full access.
+The [`auto-review` slot](../../llm/auxiliary-model/README.md) defaults to the primary model. To change the review model or reasoning effort, open the **Settings** tab of **Auto authorization review** in **Plugins**. Choose a reviewer you trust with the working directory, retained history and pending action. Its decision can authorize Full access.
 
 ### Install into a profile
 

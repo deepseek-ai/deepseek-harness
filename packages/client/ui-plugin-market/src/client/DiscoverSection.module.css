@@ -343,7 +343,7 @@
 
 .facts code {
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-bg-module-platform);
   box-decoration-break: clone;
   font-family: var(--ds-font-family-code);

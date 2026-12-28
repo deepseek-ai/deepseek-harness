@@ -12,6 +12,10 @@ on:
         description: '在 Windows 发布机上为 npm 包签名'
         type: boolean
         default: false
+      skip-signing-ref-check:
+        description: '允许从 master 和匹配的 dsh-v* tag 以外的 ref 签名'
+        type: boolean
+        default: false
     outputs:
       artifact-id:
         description: '包含 win-x64 helper ZIP 的产物编号'
@@ -28,8 +32,8 @@ permissions:
   actions: read
 
 env:
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
   package:
@@ -66,11 +70,13 @@ jobs:
       - name: Validate Windows signing source
         id: validate-signing-source
         if: inputs.sign
+        env:
+          SKIP_SIGNING_REF_CHECK: ${{ inputs.skip-signing-ref-check }}
         run: |
-          node -e 'const { GITHUB_EVENT_NAME, GITHUB_REF } = process.env;
+          node -e 'const { GITHUB_EVENT_NAME, GITHUB_REF, SKIP_SIGNING_REF_CHECK } = process.env;
           const version = JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version;
-          if (GITHUB_EVENT_NAME !== "workflow_dispatch" || (GITHUB_REF !== "refs/heads/master" && GITHUB_REF !== "refs/tags/dsh-v" + version))
-            throw Error("Windows npm signing requires a manual release from master or a matching dsh-v* tag");'
+          if (GITHUB_EVENT_NAME !== "workflow_dispatch" || (SKIP_SIGNING_REF_CHECK !== "true" && GITHUB_REF !== "refs/heads/master" && GITHUB_REF !== "refs/tags/dsh-v" + version))
+            throw Error("Windows npm signing requires a manual release from master or a matching dsh-v* tag, or the skip-windows-signing-ref-check input");'
       - name: Configure the signing runner's writable .NET directory
         if: inputs.sign
         run: '"DOTNET_INSTALL_DIR=$env:RUNNER_TOOL_CACHE/dotnet" >> $env:GITHUB_ENV'
@@ -79,10 +85,13 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Record Windows CUA helper build inputs
         id: build-inputs
+        env:
+          INCLUDE_APP_CAST: ${{ inputs.sign }}
         run: |
           $sdk = (& dotnet --version).Trim()
           if ($LASTEXITCODE -ne 0 -or !$sdk) { throw 'Cannot determine .NET SDK version' }
-          $keyBytes = [Text.Encoding]::UTF8.GetBytes("$env:GITHUB_SHA`n$sdk`nwin-x64")
+          $scope = if ($env:INCLUDE_APP_CAST -eq 'true') { 'win-x64+app-cast' } else { 'win-x64' }
+          $keyBytes = [Text.Encoding]::UTF8.GetBytes("$env:GITHUB_SHA`n$sdk`n$scope")
           $buildKey = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($keyBytes)).ToLowerInvariant()
           "build-key=$buildKey" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-node@v7.0.0
@@ -120,23 +129,44 @@ jobs:
           --self-contained true
           --no-restore
           --output dist/cua-helper-win-x64
+      - name: Build Windows app-cast helper
+        if: inputs.sign && steps.retained.outputs.artifact-id == ''
+        run: >-
+          node --input-type=module -e
+          "import { execFileSync } from 'node:child_process';
+          import { nativeBuildEnvironment } from './apps/desktop/scripts/native-package-builds.mjs';
+          execFileSync(process.execPath, ['packages/computer-use/app-cast/native/build.mjs', '--arch', 'x64', '--output-directory', 'dist/cua-helper-win-x64'], { env: nativeBuildEnvironment('x64'), stdio: 'inherit' })"
       - name: Sign and verify Windows CUA helper
         if: inputs.sign && steps.retained.outputs.artifact-id == ''
         id: signing
         run: node --import tsx/esm scripts/cua-helper/sign-windows.ts
       # Standalone helper zip contract: flat root with cua-helper.json,
-      # dsh-cua-windows.exe, and its runtime files. Installed providers place
-      # the same payload under native/bin/win-x64.
+      # dsh-cua-windows.exe, its runtime files, and (for signed npm builds)
+      # the win32-x64 app-cast helper files. Installed providers place the
+      # same payload under native/bin/win-x64.
       - name: Add helper metadata
         if: steps.retained.outputs.artifact-id == ''
         env:
           CUA_BUILD_KEY: ${{ steps.build-inputs.outputs.build-key }}
+          INCLUDE_APP_CAST: ${{ inputs.sign }}
           SIGNED: ${{ steps.signing.outcome == 'success' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $directory = (Resolve-Path 'dist/cua-helper-win-x64').Path
           $exe = Join-Path $directory 'dsh-cua-windows.exe'
           if (-not (Test-Path $exe -PathType Leaf)) { throw "helper executable is missing: $exe" }
+          if ($env:INCLUDE_APP_CAST -eq 'true') {
+            $castExe = Join-Path $directory 'dsh-app-cast-helper.exe'
+            $castLicense = Join-Path $directory 'dsh-app-cast-helper.LICENSE'
+            $castRecordPath = Join-Path $directory 'dsh-app-cast-helper.json'
+            foreach ($required in $castExe, $castLicense, $castRecordPath) {
+              if (-not (Test-Path $required -PathType Leaf)) { throw "app-cast helper file is missing: $required" }
+            }
+            $castRecord = Get-Content $castRecordPath -Raw | ConvertFrom-Json
+            $castRecord.sha256 = (Get-FileHash $castExe -Algorithm SHA256).Hash.ToLowerInvariant()
+            $castJson = $castRecord | ConvertTo-Json -Compress
+            Set-Content -Path $castRecordPath -Value "$castJson`n" -NoNewline -Encoding utf8NoBOM
+          }
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           $files = [ordered]@{}
           Get-ChildItem $directory -Recurse -File | Sort-Object FullName | ForEach-Object {
@@ -161,12 +191,18 @@ jobs:
           Set-Content -Path (Join-Path $directory 'cua-helper.json') -Value "$json`n" -NoNewline -Encoding utf8NoBOM
       - name: Archive publish output
         if: steps.retained.outputs.artifact-id == ''
+        env:
+          INCLUDE_APP_CAST: ${{ inputs.sign }}
         run: |
           $zipPath = 'dist/cua-helper-win-x64.zip'
           Compress-Archive -Path dist/cua-helper-win-x64/* -DestinationPath $zipPath
+          $requiredEntries = @('dsh-cua-windows.exe', 'cua-helper.json')
+          if ($env:INCLUDE_APP_CAST -eq 'true') {
+            $requiredEntries += 'dsh-app-cast-helper.exe', 'dsh-app-cast-helper.LICENSE', 'dsh-app-cast-helper.json'
+          }
           $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $zipPath).Path)
           try {
-            foreach ($name in 'dsh-cua-windows.exe', 'cua-helper.json') {
+            foreach ($name in $requiredEntries) {
               if (-not $zip.GetEntry($name)) { throw "Missing root entry in helper ZIP: $name" }
             }
           } finally { $zip.Dispose() }

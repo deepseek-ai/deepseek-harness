@@ -259,7 +259,7 @@ describe('file tools on a non-local exec host', () => {
     observed.length = 0
     const large = await callIn(ctx, 'read', { file_path: 'large.txt' }, target, agent)
     expect(large).toMatchObject({ isError: false, value: { path: path.join(dir, 'large.txt'), lines: [{ number: 1, text: '0123456789' }] } })
-    expect(ops).toEqual(['readRegular', 'read'])
+    expect(ops).toEqual(['readRegular', 'byteRange'])
     expect(observed).toEqual([{ displayPath: path.join(dir, 'large.txt'), kind: 'present', version: expect.any(String) as string }])
   })
 })

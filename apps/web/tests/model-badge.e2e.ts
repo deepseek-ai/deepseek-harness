@@ -95,7 +95,7 @@ describe.skipIf(MODE === 'record')('web e2e: catalog model badges', () => {
     const trigger = page.getByRole('button', { name: /^选择模型/ })
     const menu = page.locator('[data-model-menu]')
     const summary = menu.getByRole('menuitem', { name: /^智能体团队协作/ })
-    const toggle = menu.getByRole('switch', { name: '开启智能体团队协作' })
+    const toggle = menu.getByRole('switch', { name: '开启智能体团队协作', disabled: false })
     const effort = menu.getByRole('menuitem', { name: /^推理等级/ })
     await trigger.click()
     await menu.getByRole('menuitem', { name: /^模型/ }).click()

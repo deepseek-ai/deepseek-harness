@@ -18,6 +18,8 @@ permissions:
   contents: read
 
 env:
+  # Resolved against RUNNER_TEMP by scripts/ci-results/results.mjs.
+  DSH_CI_RESULTS_DIR: ci-results
   PRIMARY_NODE_VERSION: '^24.22.3'
   # Projected source links target the public repository, whose history can
   # differ from this workflow's source repository. This stays on master rather
@@ -29,8 +31,8 @@ env:
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
   DSH_TELEMETRY_DISABLED: '1'
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
   build:
@@ -76,6 +78,13 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: website/.dist
+
+      - name: Upload CI results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: ./.github/actions/ci-results
+        with:
+          job-index: ${{ strategy.job-index || 0 }}
 
   deploy:
     needs: build

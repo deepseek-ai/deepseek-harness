@@ -199,7 +199,7 @@ describe('share reader access policy', () => {
     const { decide } = await fixture()
     for (const action of GLOBAL_ACTIONS) expect(decide(action, GLOBAL)).toEqual(ALLOW)
     for (const action of ['settings/describe', 'goals/get', 'session/events', 'session/follow', 'session/create',
-      'session/search', 'event:api-session/status'] as const) {
+      'session/searchStream', 'event:api-session/status'] as const) {
       expect(decide(action, GLOBAL)).toEqual(deny('liveshare/read-only'))
     }
   })
@@ -480,7 +480,7 @@ describe('viewer page startup contract', () => {
 
   it('keeps the owner’s own surfaces refused and out of the reader’s snapshot', async () => {
     const { decide, grants } = await fixture()
-    const ownerOnly = ['account/watch', 'account/getNotifications', 'account/getNotificationContent', 'account/reportNotificationEvent',
+    const ownerOnly = ['account/watch', 'accountNotifications/getNotifications', 'accountNotifications/getNotificationContent', 'accountNotifications/reportNotificationEvent',
       'settings/describe',
       'credentials/describe', 'pluginManager/listPlugins', 'schedule/catalog', 'schedule/create',
       'schedule/deliveryLimits', 'schedule/deleteInactive', 'schedule/edit', 'schedule/history',

@@ -7,38 +7,48 @@
   overflow-wrap: anywhere;
   font: var(--dsw-font-markdown-base);
   color: var(--dsw-alias-label-primary);
+  /* CJK typography: opening punctuation trimmed at line starts and strict
+     line-start and line-end prohibitions. The shell's inherited
+     text-autospace already spaces ideographs from Latin letters and digits. */
+  text-spacing-trim: trim-start;
+  line-break: strict;
   /* Stacked rows of an image paragraph sit twice the half gap apart; the paragraph gap is the
      distance between blocks that the image rules below preserve. */
   --dsl-markdown-image-half-gap: 8px;
-  --dsl-markdown-paragraph-gap: 16px;
+  --dsl-markdown-paragraph-gap: 12px;
 }
 
 .markdown strong {
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .markdown h1 {
   font: var(--dsw-font-markdown-h1);
+  font-weight: 500;
   margin: 32px 0 16px;
 }
 
 .markdown h2 {
   font: var(--dsw-font-markdown-h2);
+  font-weight: 500;
   margin: 32px 0 16px;
 }
 
 .markdown h3 {
   font: var(--dsw-font-markdown-h3);
+  font-weight: 500;
   margin: 32px 0 16px;
 }
 
 .markdown h4 {
   font: var(--dsw-font-markdown-h4);
+  font-weight: 500;
   margin: 16px 0;
 }
 
 .markdown :where(h5, h6) {
   font: var(--dsw-font-markdown-base-strong);
+  font-weight: 500;
   margin: 16px 0;
 }
 
@@ -47,7 +57,7 @@
 }
 
 .markdown p {
-  margin: 16px 0;
+  margin: var(--dsl-markdown-paragraph-gap) 0;
 }
 
 /* Tighten h4–h6 against a following list (design: 8px gap). */
@@ -63,14 +73,17 @@
 
 .markdown a,
 .markdown .fileLink {
-  /* deepsuite markdown.css uses brand-text (blue in newDesign); this sheet
-     keeps design-platform brand-text as near-black, so links use the
-     dedicated link alias instead. */
-  color: var(--dsw-alias-link);
+  /* Links keep the surrounding text color; a thin underline marks them in
+     both light and dark themes without using the brand link blue. */
+  color: inherit;
   font-weight: 500;
   transition: box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
   position: relative;
-  text-decoration: none;
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-color: var(--dsw-alias-label-dimmed);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
   /* Transparent hit-area padding; literal zero-alpha only (no painted color). */
   border-left: 3px solid rgb(255 255 255 / 0);
   border-right: 3px solid rgb(255 255 255 / 0);
@@ -78,20 +91,13 @@
   border-bottom: 2px solid rgb(255 255 255 / 0);
   margin-left: -3px;
   margin-right: -3px;
+  -webkit-user-drag: none;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .markdown a:focus {
   outline: none;
-  text-decoration: underline dotted var(--dsw-alias-link);
-  text-underline-offset: 3px;
-}
-
-@media (hover: hover) {
-  .markdown a:hover {
-    outline: none;
-    text-decoration: underline dotted var(--dsw-alias-link);
-    text-underline-offset: 3px;
-  }
 }
 
 .markdown a:focus-visible,
@@ -100,7 +106,9 @@
 }
 
 /* Inline icon boxes follow the text middle, preserving their internal whitespace.
-   Separate the link from preceding prose more than the icon from its label. */
+   Separate the link from preceding prose more than the icon from its label.
+   The SVG is atomic inline content, so the link underline does not paint
+   beneath it. */
 .linkIcon {
   flex: none;
   width: 1.1em;
@@ -115,30 +123,44 @@
 
 .markdown :where(ul, ol) {
   margin: 16px 0;
-  padding-left: 18px;
+  padding-left: 24px;
+}
+
+/* Inline-start padding sits between the outside marker and the item text. */
+.markdown li {
+  padding-inline-start: 4px;
 }
 
 .markdown li:not(:first-child) {
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
-.markdown li > :where(ul, ol) {
+/* Loose lists wrap item text in paragraphs; items sit further apart than the
+   paragraphs inside one item so each item still reads as one group. */
+.markdown :is(ul, ol)[data-loose] > li:not(:first-child) {
+  margin-top: 12px;
+}
+
+/* Nested ordered lists change numbering style by level. */
+.markdown ol ol {
+  list-style-type: lower-alpha;
+}
+
+.markdown ol ol ol {
+  list-style-type: lower-roman;
+}
+
+/* A tight item's text is a bare text node, so its nested list is the first
+   element child; the :first-child form outranks the reset below and keeps
+   the same gap as between sibling items. */
+.markdown li > :is(ul, ol),
+.markdown li > :is(ul, ol):first-child {
   margin-top: 4px;
 }
 
 .markdown li::marker {
   line-height: 24px;
   color: var(--dsw-alias-label-secondary);
-}
-
-/* Nested ol under ul/ol: markers inside (models sometimes emit this shape). */
-.markdown :where(ul, ol) ol {
-  list-style-position: inside;
-  padding-left: 0;
-}
-
-.markdown :where(ul, ol) ol li p {
-  display: inline;
 }
 
 .markdown li > p {
@@ -163,9 +185,24 @@
 }
 
 .markdown blockquote {
-  border-left: 2px solid var(--dsw-alias-label-caption);
+  position: relative;
+  color: var(--dsw-alias-label-secondary);
   margin: 16px 0 0;
-  padding-left: 14px;
+  padding-left: 16px;
+}
+
+/* The bar spans the glyphs rather than the line boxes: it is inset by the half-leading at the top and
+   bottom, and its ends are round. */
+.markdown blockquote::before {
+  content: '';
+  position: absolute;
+  top: calc((1lh - 1em) / 2);
+  bottom: calc((1lh - 1em) / 2);
+  left: 0;
+  width: 3px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-markdown-quote-bar);
 }
 
 .markdown pre {
@@ -174,17 +211,20 @@
   overflow: auto;
 }
 
+/* Inline code wraps with the prose; each line fragment keeps its own
+   padding and rounded corners. */
 .markdown :not(pre) > code {
-  display: inline-flex;
-  align-items: center;
+  display: inline;
   box-sizing: border-box;
+  box-decoration-break: clone;
   font: var(--dsw-font-markdown-code);
   font-family: var(--ds-font-family-code);
   font-size: 0.875em !important;
   background-color: var(--dsw-alias-markdown-inline-code);
-  border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-sm);
-  padding: 0 5px;
+  /* Inline boxes paint only the font's content area; block padding extends
+     the fill to about 18px without changing the 24px line box. */
+  padding: 2px 5px;
 }
 
 .markdown :where(h1, h2, h3, h4, h5, h6) code {
@@ -316,6 +356,7 @@
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-base);
   object-fit: contain;
+  box-shadow: var(--dsh-markdown-image-stroke, none);
 }
 
 /* Inline file mention: the same link language this sheet gives anchors (and
@@ -332,6 +373,8 @@
   color: var(--dsw-alias-link);
   text-decoration: none;
   cursor: pointer;
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 .fileLink {
@@ -341,6 +384,9 @@
 
 .fileMention:focus {
   outline: none;
+}
+
+.fileMention:focus:not([data-ref-chip="browser-tab"]) {
   text-decoration: underline dotted var(--dsw-alias-link);
   text-underline-offset: 3px;
 }
@@ -351,6 +397,18 @@
     text-decoration: underline dotted var(--dsw-alias-link);
     text-underline-offset: 3px;
   }
+}
+
+/* Markdown file mentions follow the surrounding text color and underline
+   treatment; user-text reference chips keep the resting blue above. */
+.markdown .fileMention {
+  color: inherit;
+  font-weight: 500;
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-color: var(--dsw-alias-label-dimmed);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
 }
 
 .compact {
@@ -365,7 +423,7 @@
 .compact :is(h1, h2, h3, h4, h5, h6) {
   margin: 8px 0 4px;
   font: inherit;
-  font-weight: 600;
+  font-weight: 500;
   color: inherit;
 }
 
@@ -388,6 +446,7 @@
 
 .compact blockquote {
   padding-left: 8px;
+  color: inherit;
 }
 
 .compact hr {
@@ -396,21 +455,13 @@
 
 .compact a,
 .compact .fileMention {
-  font-weight: inherit;
+  font-weight: 400;
   color: inherit;
-  text-decoration: underline dotted;
-}
-
-.compact a:focus,
-.compact .fileMention:focus {
-  text-decoration-color: currentColor;
-}
-
-@media (hover: hover) {
-  .compact a:hover,
-  .compact .fileMention:hover {
-    text-decoration-color: currentColor;
-  }
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-color: var(--dsw-alias-label-dimmed);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
 }
 
 .compact :not(pre) > code {
@@ -501,10 +552,9 @@
   margin-block: calc(-1 * var(--dsl-markdown-image-half-gap));
 }
 .markdown p > .imageButton { margin-block: var(--dsl-markdown-image-margin, 0px); }
-/* Blocks in a list item sit 8px apart in the body variant, blocks in a blockquote 16px; the
-   compensation rules below read the gap of the element's own container. */
+/* Blocks in a list item sit 8px apart in the body variant; the compensation rules below read the
+   gap of the element's own container. */
 .markdown:not(.compact) li > * { --dsl-markdown-paragraph-gap: 8px; }
-.markdown:not(.compact) blockquote > * { --dsl-markdown-paragraph-gap: 16px; }
 /* The base rules force a container's first and last paragraph margins to 0. */
 .markdown p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton))):first-child {
   margin-top: calc(-1 * var(--dsl-markdown-image-half-gap)) !important;
@@ -553,14 +603,13 @@
    would collapse with margins outside them: it would lengthen a blockquote's bar, and a second
    negative margin across two list items would be lost. On the side where an image paragraph starts
    or ends the container, 1px of padding keeps the margin inside, and the paragraph's margin grows by
-   that 1px, so the container edge meets the images; the other side keeps its ordinary collapsing.
-   Inline paragraphs of nested ordered lists have no block margins and need no padding. */
+   that 1px, so the container edge meets the images; the other side keeps its ordinary collapsing. */
 .markdown blockquote:has(> p:first-child > .imageButton ~ .imageButton):not(:has(> p:first-child > :not(.imageButton))),
-.markdown li:not(:where(ul, ol) ol li):has(> p:first-child > .imageButton ~ .imageButton):not(:has(> p:first-child > :not(.imageButton))) {
+.markdown li:has(> p:first-child > .imageButton ~ .imageButton):not(:has(> p:first-child > :not(.imageButton))) {
   padding-top: 1px;
 }
 .markdown blockquote:has(> p:last-child > .imageButton ~ .imageButton):not(:has(> p:last-child > :not(.imageButton))),
-.markdown li:not(:where(ul, ol) ol li):has(> p:last-child > .imageButton ~ .imageButton):not(:has(> p:last-child > :not(.imageButton))) {
+.markdown li:has(> p:last-child > .imageButton ~ .imageButton):not(:has(> p:last-child > :not(.imageButton))) {
   padding-bottom: 1px;
 }
 .markdown :is(blockquote, li) > p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton))):first-child {
@@ -568,12 +617,6 @@
 }
 .markdown :is(blockquote, li) > p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton))):last-child {
   margin-bottom: calc(-1 * var(--dsl-markdown-image-half-gap) - 1px) !important;
-}
-/* Paragraphs inside nested ordered lists render inline, where block margins do not apply; they keep the plain inline layout. */
-.markdown :where(ul, ol) ol li p > .imageButton { margin-block: 0; }
-.markdown :where(ul, ol) ol li p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton)))::before,
-.markdown :where(ul, ol) ol li p:has(> .imageButton ~ .imageButton):not(:has(> :not(.imageButton)))::after {
-  content: none;
 }
 .previewName {
   display: block;

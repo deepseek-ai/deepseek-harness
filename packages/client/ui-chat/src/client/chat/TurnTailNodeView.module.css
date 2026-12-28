@@ -2,11 +2,26 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Only participating groups share spacing. An action card opts in through its body. */
+.root:has(> [data-slot] > [data-slot-item] [data-turn-card]):not(:has(
+  > [data-slot] > [data-slot-item] > :not([data-turn-card], [data-action-card]),
+  > [data-slot] > [data-slot-item] > [data-action-card] > :not([data-turn-card])
+)) {
+  gap: 10px;
+  --turn-card-offset: 0px;
+  --turn-actions-offset: 10px;
+}
+
+/* Empty slot items produce no boxes. Keep the first group's own offset from prose. */
+.root > [data-slot] > [data-slot-item]:not(:empty) ~ [data-slot-item] > [data-turn-card]:not([data-plan-artifacts], [data-after-changes]) {
+  margin-top: var(--turn-card-offset, 4px);
 }
 
 .actions {
-  /* With tail content, this adds to the root gap; without it, the Chat flow's
-     preceding-item offset supplies the other 16px. */
-  margin-top: 4px;
+  margin-top: var(--turn-actions-offset, 4px);
   margin-left: -6px;
 }

@@ -36,6 +36,9 @@
       "path": "../../account/deepseek-account"
     },
     {
+      "path": "../../account/deepseek-account-notifications"
+    },
+    {
       "path": "../ui-renderer"
     }
   ]

@@ -9,7 +9,7 @@ import { AgentRegistry } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import * as persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import * as fork from '../src/index.ts'
@@ -30,7 +30,7 @@ async function fixture(script: ConstructorParameters<typeof MockAdapter>[0] = [t
   await ctx.plugin(fork, { providerName: 'fork' })
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = await ctx.agentLoop.create(SessionId('source'), { provider: 'mock', model: 'mock' })
+  const parent = await createTestAgent(ctx, SessionId('source'), { provider: 'mock', model: 'mock' })
   parent.followup(createUserMessage({ content: [{ type: 'text', text: 'parent history' }], source: { kind: 'user' } }))
   await parent.whenIdle()
   await ctx.sessions.flush(parent.session)
@@ -83,15 +83,19 @@ it('transfers delegated creation to its owner', async () => {
   await stored.close()
 })
 
-it('takes the completed parent prefix from the live log without including its in-flight turn', async () => {
+it('forks the live log before the open step of the next turn', async () => {
   const { ctx, parent, adapter } = await fixture([textResponse('parent reply'), 'hang', textResponse('child reply')])
-  const selected = parent.session.snapshotEvents()
   parent.followup(createUserMessage({ content: [{ type: 'text', text: 'parent in-flight prompt' }], source: { kind: 'user' } }))
   await vi.waitFor(() => { expect(adapter.requests).toHaveLength(2) })
+  const live = parent.session.snapshotEvents()
+  const selected = live.slice(0, live.findLast(event => event.type === 'step/start')?.seq)
+  const reading = vi.spyOn(parent.session, 'readEvents')
+  onTestFinished(() => { reading.mockRestore() })
   const flushing = vi.spyOn(ctx.sessions, 'flush')
   const opening = vi.spyOn(ctx.sessionPersistence, 'open')
   const run = await startTestActivation(ctx, 'fork', { parent, prompt: [{ type: 'text', text: 'child task' }] })
   try {
+    expect(reading).not.toHaveBeenCalled()
     expect(flushing).not.toHaveBeenCalledWith(parent.session)
     expect(opening).not.toHaveBeenCalledWith(parent.id, expect.anything(), expect.anything())
     expect((await run.result).stopReason).toBe('completed')

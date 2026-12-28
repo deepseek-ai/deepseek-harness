@@ -22,17 +22,9 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { valid, validRange } from 'semver'
 import { releaseFamily } from './families.ts'
+import { isTransientFailure } from './npm-errors.ts'
 import { attempt, attemptEchoed, capture, isEntry } from './process.ts'
 import { packedIdentity, readPublishOrder, type PackedIdentity } from './tarball.ts'
-
-/**
- * Registry codes that answer a write which did not settle, rather than a
- * rejection of what was sent. `E409 Failed to save packument` is the one this
- * sequence actually hits: publishing several packages in a row can outrun the
- * registry's own processing. A rejected payload (`E403` over an existing
- * version, a malformed manifest) never clears on a retry and must surface.
- */
-const TRANSIENT_PUBLISH_CODES = ['E409', 'E429', 'E500', 'E502', 'E503', 'E504', 'ETIMEDOUT', 'ECONNRESET', 'EAI_AGAIN'] as const
 
 /** How many times one tarball's publish is attempted before the run fails. */
 const PUBLISH_ATTEMPTS = 4
@@ -49,15 +41,6 @@ const PUBLISH_SPACING_MS = 2_000
 type RegistryState =
   | { readonly kind: 'absent' }
   | { readonly kind: 'present'; readonly integrity: string }
-
-/**
- * Whether a failed publish is worth another attempt.
- * @param output - combined npm output.
- * @returns True when the registry reported a write it did not commit.
- */
-function isTransientFailure(output: string): boolean {
-  return TRANSIENT_PUBLISH_CODES.some(code => output.includes(`code ${code}`))
-}
 
 /**
  * The subresource integrity string npm records for a tarball.
@@ -157,7 +140,9 @@ async function publishTarball(
       console.log(`release publish: ${name}@${version} landed despite a reported failure, continuing`)
       return
     }
-    if (tries === PUBLISH_ATTEMPTS || !isTransientFailure(output)) {
+    // ENEEDAUTH: one OIDC token exchange failed, and npm went on without credentials instead of reporting it.
+    // The workflow has already verified that npm accepts it for every package.
+    if (tries === PUBLISH_ATTEMPTS || !(isTransientFailure(output) || output.includes('code ENEEDAUTH'))) {
       throw new Error(`npm publish ${name}@${version} failed:\n${output}`)
     }
     const backoff = PUBLISH_SPACING_MS * 2 ** (tries - 1)

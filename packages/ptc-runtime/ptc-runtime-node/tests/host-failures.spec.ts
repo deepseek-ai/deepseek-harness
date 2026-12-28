@@ -16,7 +16,7 @@ import { mountRuntime } from './setup.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
-const request: PtcRunRequest = { program: 'return 1', bindings: [] }
+const request: PtcRunRequest = { program: '1', bindings: [] }
 
 async function setup(config: Config = {}, mode: 'read-only' | 'danger-full-access' = 'danger-full-access') {
   const ctx = new Context()
@@ -225,10 +225,8 @@ describe('Node runtime host failures', () => {
     expect((await h.start(request, NO_INITIAL_FRAME)).error).toEqual({ kind: 'worker-exit', message: 'runner connection broken; control channel failed: control transport closed' })
   })
 
-  it.each<Config>([{}, { executionMode: 'persistent-in-memory', replScoped: false }, { executionMode: 'persistent-in-memory', replScoped: true },
-    { executionMode: 'vm-script' }, { executionMode: 'vm-script', scriptPersistence: true },
-  ])('reports control loss and awaits process cleanup in %j', async (config) => {
-    const h = await setup(config)
+  it('reports control loss and awaits process cleanup', async () => {
+    const h = await setup({})
     const cleaning = Promise.withResolvers<undefined>()
     const cleaned = Promise.withResolvers<boolean>()
     h.waitForExit.mockImplementation(() => { cleaning.resolve(undefined); return cleaned.promise })

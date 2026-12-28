@@ -174,6 +174,8 @@ export interface SidebarPanelActionsOwnerProps {
  * boundary. Business data and actions arrive through the region's own inject.
  */
 export interface SidebarSectionOwnerProps {
+  /** Whether the sidebar is closed, including a drawer that retains its wide layout. */
+  collapsed: boolean
   /** Shell fold-state output: wide renders the full browser, rail the icon column. */
   wide: boolean
   /** Ensure the sidebar is visible; safe to call while already expanded. */
@@ -185,7 +187,8 @@ export interface SectionScroller {
   /**
    * Ref callback for the occupant's own vertical scroller. While bound, wheel scrolling over
    * the sidebar viewport moves the navigation away first and then continues into this element;
-   * scrolling up returns this element to its top before the navigation reappears.
+   * scrolling up returns this element to its top before the navigation reappears. The sidebar
+   * sets `data-sidebar-scrollbar-quiet` on this element while the pointer is outside the column.
    */
   readonly bindScrollerRef: RefCallback<HTMLElement>
 }

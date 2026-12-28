@@ -1,0 +1,18 @@
+{
+  "writer": {
+    "version": "0.4.0-rc.1",
+    "cli": "sha512-Z255EeeCHrUA7b/4Wp2nR0NvlpqN/rG2Yd3Axci4/7ddnvGd/gsjLcnGjVSIEDp07eav5ZRci3g16hSOmHbJfQ==",
+    "session": "sha512-ryuRF5Clivz/cAuu/m64hKikZQ7FjigvLtgdajV8D93sqanM23ZVUCmxK4wkvIaeapooDiRk18+pn1wOP44eDw==",
+    "jsonl": "sha512-+AJb5SYFg8uqaXfvHE6oYoYTLbjCBl8bKNH++a4tuzZK30h/clFcnwQzNAX/+7+sVoMhDQtTn9hBCOlQX4hd2w==",
+    "cordisVersion": "4.3.0"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/attachments/v1/file-objects/da/dae52a06e6ed952d35b994fca3a7656709fdaa75b75cd3124682ca4661a665d9": "dae52a06e6ed952d35b994fca3a7656709fdaa75b75cd3124682ca4661a665d9",
+    "home/attachments/v1/files/da/dae52a06e6ed952d35b994fca3a7656709fdaa75b75cd3124682ca4661a665d9/note.txt": "dae52a06e6ed952d35b994fca3a7656709fdaa75b75cd3124682ca4661a665d9",
+    "home/attachments/v1/objects/b1/b1ff9c8ea3a780bad09b346c423d2d0e46815926879b18e841d928376a946640": "b1ff9c8ea3a780bad09b346c423d2d0e46815926879b18e841d928376a946640",
+    "home/sessions/--private-tmp-dsh-upgrade-If6M9i-project--/im-e3527868fa07cd8a8b0389ccf8d1e351/session.v4.jsonl.zstd": "9be6177749b4645ce05dd6d4ae1bae5adce2459bf27c08ab994a71a93cea9583",
+    "project/.dsh/im/b543775c/1.2-note.txt": "dae52a06e6ed952d35b994fca3a7656709fdaa75b75cd3124682ca4661a665d9",
+    "project/note.txt": "b8345e3c6cb4796d6fce6c7948578c6557907600e95b20846b19fe18a8f7accf"
+  }
+}

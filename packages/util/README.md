@@ -49,6 +49,8 @@ Each package provides one primitive or one data set; open a package page for how
 | [`workspace-path/`](workspace-path/README.md) | Provides browser-safe Workspace path and display helpers |
 | [`text-search/`](text-search/README.md) | Filters and ranks in-memory search lists: names fuzzily, longer text as substrings, in every language a value carries |
 | [`code-language/`](code-language/README.md) | Maps a filename suffix to the syntax-highlighting language that the Code preview, diff review, and the read card render |
+| [`text-detection/`](text-detection/README.md) | Decides whether file content is text or binary by Git's rule and decodes text as strict UTF-8 |
+| [`text-secrets/`](text-secrets/README.md) | Recognizes credentials in text by their published formats |
 | [`output-retention/`](output-retention/README.md) | Bounds model-facing output and reports exact omission metadata |
 | [`time/`](time/README.md) | Parses strict instants, local calendars, and caller-reported IANA zones, and holds a millisecond span |
 | [`timeout/`](timeout/README.md) | Deadline arithmetic, signal fusion, and timeout-versus-cancel classification |

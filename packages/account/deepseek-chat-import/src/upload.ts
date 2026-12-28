@@ -9,7 +9,7 @@
 
 import { z } from 'zod'
 import { downloadAccountExport } from './account-export.ts'
-import type { AccountExportSource } from './account-export.ts'
+import type { AccountExportSource } from './export-requests.ts'
 import { ExportSourceError } from './archive.ts'
 import type { DeepseekChatImportWorkspace } from './importer.ts'
 import { stageBody } from './staged-archive.ts'
@@ -65,7 +65,7 @@ export interface UploadRouteHandler {
 export interface AccountRouteHandler extends UploadRouteHandler {
   /**
    * Read the account service mounted now.
-   * @returns its export operations, or undefined when the composition has no account service.
+   * @returns its export requests, or undefined when the composition has no account service.
    */
   account(): AccountExportSource | undefined
   /** Wait between two reads of the export task, in milliseconds. */

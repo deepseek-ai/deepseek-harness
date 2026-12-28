@@ -29,7 +29,7 @@ export interface DynamicCordisClosureEnv {
 }
 
 const TIMER_REDIRECT
-  = 'browser timer globals are unavailable in dynamic packages. Declare inject: [\'timer\'] on the returned plugin, '
+  = 'browser timer globals are unavailable in dynamic packages. Declare inject: [\'std:timer\'] on the returned plugin, '
     + 'query Client Service.listService for the exact API, and close over that plugin ctx. In React, create timers '
     + 'from an event handler or React.useEffect and return callback-form disposers from the effect cleanup.'
 

@@ -488,6 +488,34 @@ describe('WorkspaceController', () => {
     unsubscribe()
   })
 
+  it('sends an accepted installation directory with the list, and asks the Host whether one folder is inside it', async ({ mock, start }) => {
+    const { remote, client } = await gatewayClient(mock, start)
+    const controller = new WorkspaceController(client.ctx, new ClientWorkspaceModel(remote.workspace))
+    const resources = dirs('/work/kept', '/installed/data')
+    mock.remote.workspace.updateEnvironment.mockResolvedValue({ ok: true, value: { environment: environment('kept', { resources }) } })
+    await controller.updateEnvironment(eid('kept'), resources, { acceptInstallationDirectory: true })
+    await controller.updateEnvironment(eid('kept'), resources, {})
+    expect(mock.log.requests('workspace/updateEnvironment')).toEqual([
+      { environmentId: 'kept', resources, acceptInstallationDirectory: true },
+      { environmentId: 'kept', resources },
+    ])
+
+    mock.remote.workspace.checkResources.mockResolvedValueOnce({
+      ok: true, value: { unavailable: dirs('/installed/data'), insideInstallationDirectory: dirs('/installed/data') },
+    })
+    await expect(controller.insideInstallationDirectory('/installed/data')).resolves.toBe(true)
+    expect(mock.log.requests('workspace/checkResources')).toEqual([{ resources: dirs('/installed/data') }])
+    // The same check records the folder's availability.
+    expect([...controller.unavailableDirectories.getSnapshot()]).toEqual(['/installed/data'])
+    // Outside it, on a Host without an installation directory, and without an answer, the folder is not inside.
+    mock.remote.workspace.checkResources.mockResolvedValueOnce({ ok: true, value: { unavailable: [], insideInstallationDirectory: [] } })
+    await expect(controller.insideInstallationDirectory('/work/kept')).resolves.toBe(false)
+    mock.remote.workspace.checkResources.mockResolvedValueOnce({ ok: true, value: { unavailable: [] } })
+    await expect(controller.insideInstallationDirectory('/installed/data')).resolves.toBe(false)
+    mock.remote.workspace.checkResources.mockResolvedValueOnce(err(new RemoteError('gateway/internal', 'wire down', {})))
+    await expect(controller.insideInstallationDirectory('/installed/data')).resolves.toBe(false)
+  })
+
   it('maps a refused resource replacement to the command facade error', async ({ mock, start }) => {
     const { remote, client } = await gatewayClient(mock, start)
     const model = new ClientWorkspaceModel(remote.workspace)

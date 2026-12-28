@@ -521,9 +521,9 @@ describe('web e2e: shipped right Sidebar', () => {
         const appearance = await action.evaluate((node) => {
           const style = getComputedStyle(node)
           const box = node.getBoundingClientRect()
-          return { width: box.width, height: box.height, radius: style.borderRadius, fill: style.backgroundColor }
+          return { width: box.width, height: box.height, radius: (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(style), fill: style.backgroundColor }
         })
-        expect(appearance).toMatchObject({ width: 28, height: 28, radius: '8px' })
+        expect(appearance).toMatchObject({ width: 28, height: 28, radius: '6px' })
         expect(appearance.fill).not.toBe('rgba(0, 0, 0, 0)')
         if (hoverFill === undefined) hoverFill = appearance.fill
         else expect(appearance.fill).toBe(hoverFill)
@@ -953,29 +953,18 @@ describe('web e2e: shipped right Sidebar', () => {
     }, 60_000)
 
     it('CONTROL: the host endpoint answers when called directly, bypassing the wire', async () => {
-      const files = (scaffold.ctx as {
-        get(name: string): {
-          read(
-            scope: { sessionId: string; workspaceRoot: string },
-            path: string,
-            range: object,
-            signal: AbortSignal,
-          ): Promise<{ text: string; eof: boolean }>
-        } | undefined
-      }).get('workspaceFiles')
-      if (files === undefined) throw new Error('host endpoint is not provided')
+      const files = scaffold.ctx.workspaceFiles
       const agent = scaffold.ctx.agents.list()[0]
       if (agent === undefined) throw new Error('no Agent to read for')
-      const scope = {
-        sessionId: agent.session.id,
-        workspaceRoot: agent.session.header.cwd ?? scaffold.workspaceCwd,
-      }
+      const scope = await files.scopeOf(agent.session.id)
+      if (scope === undefined) throw new Error('no workspace file scope')
+      const sample = join(agent.session.header.cwd ?? scaffold.workspaceCwd, SAMPLE_NAME)
 
       // Raced against a timer so a hang reports a verdict instead of stalling
       // the suite: this case exists to tell host logic apart from the wire.
       // A page is the file's lines joined by `\n`, without the final terminator.
       const verdict = await Promise.race([
-        files.read(scope, SAMPLE_NAME, {}, new AbortController().signal)
+        files.read(scope, { path: sample }, {}, new AbortController().signal)
           .then(value => ({ kind: 'settled' as const, text: value.text, eof: value.eof }))
           .catch((error: unknown) => ({ kind: 'threw' as const, text: String(error), eof: false })),
         new Promise<{ kind: 'hung'; text: string; eof: boolean }>((resolve) => {
@@ -1714,13 +1703,13 @@ describe('web e2e: shipped right Sidebar', () => {
         const fileEntry = guide.locator('[data-sidebar-right-guide-entry="files"]')
         const terminalEntry = guide.locator('[data-sidebar-right-guide-entry="terminal"]')
         for (const entry of [fileEntry, terminalEntry]) {
-          expect(await entry.evaluate(node => getComputedStyle(node).borderRadius)).toBe('20px')
+          expect(await entry.evaluate(node => (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(getComputedStyle(node)))).toBe('14px')
         }
         expect(await terminalEntry.evaluate(node => getComputedStyle(node).overflow)).toBe('hidden')
         const terminalActions = terminalEntry.getByRole('button')
         const terminalButtons = await terminalActions.all()
         for (const [index, action] of terminalButtons.entries()) {
-          expect(await action.evaluate(node => getComputedStyle(node).borderRadius)).toBe(index === 0 ? '0px' : '4px')
+          expect(await action.evaluate(node => (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(getComputedStyle(node)))).toBe(index === 0 ? '0px' : '3px')
           await action.hover()
           expect(await action.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
         }

@@ -7,12 +7,11 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import { credentialRef, credentialRefConfigured, normalizeApiKey, resolveCredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { ApiKeyRejection } from '@deepseek-ai/dsh-credentials'
-import type {} from '@deepseek-ai/dsh-deepseek-account'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
 import type {
-  DeepSeekAuthCandidate, DeepSeekAuthConnection, DeepSeekAuthKind, DeepSeekAuthRequest, DeepSeekAuthUnresolved,
-  DeepSeekAuthorization,
+  DeepSeekAuthCandidate, DeepSeekAuthConnection, DeepSeekAuthCredential, DeepSeekAuthKind, DeepSeekAuthRequest,
+  DeepSeekAuthSource, DeepSeekAuthUnresolved, DeepSeekAuthorization,
 } from './types.ts'
 
 export type * from './types.ts'
@@ -37,6 +36,8 @@ const DEEPSEEK_BASE_URL_ENV = 'DEEPSEEK_BASE_URL'
 export type DeepSeekAuthErrorCode =
   /** A second connection of one kind; one model route plugin owns each kind's deployment. */
   | 'DUPLICATE_CONNECTION'
+  /** A second source of one kind; the API-key source is built in, so `api-key` is always taken. */
+  | 'DUPLICATE_SOURCE'
   /** The configured API key is blank or cannot travel in an HTTP header. */
   | 'INVALID_CREDENTIAL'
   /** The connection of the kind an operation reached does not resolve. */
@@ -86,10 +87,31 @@ class DeploymentError extends Error {
 /** `ctx.deepseekAuth`: the two DeepSeek credential kinds behind one request-authorization operation. */
 export class DeepSeekAuth extends Service {
   private readonly connections = new Map<DeepSeekAuthKind, { route: string; connection: () => DeepSeekAuthConnection }>()
+  private readonly sources = new Map<DeepSeekAuthKind, DeepSeekAuthSource>()
 
-  /** @param ctx - Host context; the credentials service and the account service are read when mounted. */
+  /** @param ctx - Host context; the credentials service is read when mounted. */
   constructor(ctx: Context) {
     super(ctx, 'deepseekAuth')
+  }
+
+  /**
+   * Register the provider of one credential kind. Call it from within `ctx.effect()`. The API-key source is built
+   * into this service, so only another kind can be registered. `deepseek-auth/sources-changed` fires after the
+   * registration and after its disposal.
+   * @param source - the kind it provides and how it releases a credential for an endpoint.
+   * @returns the disposer removing the source.
+   * @throws {DeepSeekAuthError} code `DUPLICATE_SOURCE` when the kind already has a source.
+   */
+  registerSource(source: DeepSeekAuthSource): () => void {
+    if (source.kind === 'api-key' || this.sources.has(source.kind)) {
+      throw new DeepSeekAuthError(`deepseek-auth: the ${source.kind} source is already registered`, 'DUPLICATE_SOURCE')
+    }
+    this.sources.set(source.kind, source)
+    this.ctx.emit('deepseek-auth/sources-changed')
+    return () => {
+      this.sources.delete(source.kind)
+      this.ctx.emit('deepseek-auth/sources-changed')
+    }
   }
 
   /**
@@ -169,6 +191,7 @@ export class DeepSeekAuth extends Service {
 
   /** Bind one kind to the request's destination; empty when the kind does not serve an absolute destination. */
   private candidate(kind: DeepSeekAuthKind, request: DeepSeekAuthRequest): (DeepSeekAuthCandidate | DeepSeekAuthUnresolved)[] {
+    const { destination } = request
     let connection: DeepSeekAuthConnection
     try { connection = request.connections?.[kind] ?? this.connections.get(kind)?.connection() ?? this.unconnected(kind) }
     catch (error: unknown) {
@@ -178,14 +201,14 @@ export class DeepSeekAuth extends Service {
     let endpoint: string
     try {
       const deployment = new URL(connection.baseURL)
-      if ('path' in request.destination) endpoint = `${deployment.origin}${request.destination.path}`
+      if ('path' in destination) endpoint = `${deployment.origin}${destination.path}`
       else {
-        const destination = new URL(request.destination.url)
-        if (destination.origin !== deployment.origin || destination.username !== '' || destination.password !== '') return []
-        endpoint = request.destination.url
+        const absolute = new URL(destination.url)
+        if (absolute.origin !== deployment.origin || absolute.username !== '' || absolute.password !== '') return []
+        endpoint = destination.url
       }
     } catch (error: unknown) { return [{ kind, unresolved: 'connection', error }] }
-    return [kind === 'api-key' ? this.apiKey(connection, endpoint, request) : this.account(endpoint)]
+    return [kind === 'api-key' ? this.apiKey(connection, endpoint, request) : this.sourced(kind, endpoint)]
   }
 
   /** The connection of a kind no model route plugin connected. */
@@ -225,18 +248,21 @@ export class DeepSeekAuth extends Service {
     }
   }
 
-  /** The account sign-in the account service releases for the endpoint; absent without that service. */
-  private account(endpoint: string): DeepSeekAuthCandidate {
-    const { ctx } = this
+  /**
+   * The credential the registered source of a kind releases for the endpoint. The source is read when the candidate
+   * is asked, so a candidate listed before its source registered still resolves; it is absent without a source.
+   */
+  private sourced(kind: DeepSeekAuthKind, endpoint: string): DeepSeekAuthCandidate {
+    const release = (): Promise<DeepSeekAuthCredential | undefined> | undefined => this.sources.get(kind)?.resolve(endpoint)
     return {
-      kind: 'account', endpoint,
-      configured: async () => (await ctx.get('deepseekAccount')?.resolveRequestCredential(endpoint)) !== undefined,
+      kind, endpoint,
+      configured: async () => (await release()) !== undefined,
       resolve: async (signal) => {
         signal?.throwIfAborted()
-        const credential = await ctx.get('deepseekAccount')?.resolveRequestCredential(endpoint)
+        const credential = await release()
         if (credential === undefined) return undefined
         const { headers, credentialHeaders, revoked } = credential
-        return { kind: 'account', endpoint, headers, credentialHeaders, revoked, reject: () => credential.reject() }
+        return { kind, endpoint, headers, credentialHeaders, revoked, reject: () => credential.reject() }
       },
     }
   }

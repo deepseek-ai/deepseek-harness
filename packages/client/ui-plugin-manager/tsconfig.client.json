@@ -43,7 +43,7 @@
       "path": "../ui-conversation/tsconfig.client.json"
     },
     {
-      "path": "../ui-input-trigger"
+      "path": "../input-trigger"
     },
     {
       "path": "../modules/tsconfig.client.json"

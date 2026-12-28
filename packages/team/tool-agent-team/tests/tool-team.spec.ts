@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { type ToolCallId, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -90,7 +90,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0], enabl
   const fiber = await ctx.plugin(toolTeam)
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const lead = await ctx.agentLoop.create(brandString<SessionId>('tool-team-lead'), { provider: 'mock', model: 'mock' })
+  const lead = await createTestAgent(ctx, brandString<SessionId>('tool-team-lead'), { provider: 'mock', model: 'mock' })
   if (enabled) await ctx.agentTeams.setEnabled(lead, true)
   return { ctx, lead, fiber, adapter }
 }

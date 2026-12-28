@@ -19,12 +19,12 @@ import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { InputTriggerService } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import { InputTriggerService } from '@deepseek-ai/dsh-client-input-trigger/client'
 import { RemoteError, TestRemote, TestSessions } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionFixture } from '@deepseek-ai/dsh-client-test-runtime'
 import type { InjectParams } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
-import type { ClientSessionContext, InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type { ClientSessionContext, InputTriggerSource } from '@deepseek-ai/dsh-client-input-trigger/client'
 import { apply, inject } from '../src/client/index.ts'
 import { SkillRow as SkillToolRow } from '../src/client/SkillRow.tsx'
 import { SkillReference, type SkillReferenceInjected } from '../src/client/SkillReference.tsx'
@@ -521,6 +521,26 @@ describe('reference preview', () => {
     first.openSkill('review')
     expect(openReference).toHaveBeenCalledTimes(2)
     expect(b.openResource).toHaveBeenCalledTimes(2)
+  })
+
+  it('declines previewing Host-local skill paths while a Session targets a remote execution host', async () => {
+    const list = vi.fn(listOk(rows))
+    const b = await bench(list)
+    const entry = b.presentation.slots.entries('conversation.user.text.node').find(row => row.options.key === 'skill')
+    if (entry?.inject === undefined) throw new Error('Skill reference injector was not registered')
+    const injectReference = entry.inject as (
+      ...params: InjectParams<'conversation.user.text.node', undefined>
+    ) => Pick<SkillReferenceInjected, 'openSkill'>
+    await b.sessions.setProjection(sid('first'), 'workingDirectoryHost', { id: 'build', cwd: '/remote' })
+    expect(b.source.openReference!(proj('first'), { ref: '/review' })).toBe(false)
+    injectReference(sid('first')).openSkill('review')
+    expect(list).not.toHaveBeenCalled()
+    expect(b.openResource).not.toHaveBeenCalled()
+
+    await b.sessions.setProjection(sid('first'), 'workingDirectoryHost', null)
+    expect(b.source.openReference!(proj('first'), { ref: '/review' })).toBe(true)
+    await b.source.candidates(proj('first'), req(''))
+    expect(b.openResource).toHaveBeenCalledExactlyOnceWith('dsh-resource://file/session/first//skills/review/SKILL.md')
   })
 
   it('finishes the first click after a shared warm fetch and reloads after reconnect', async () => {

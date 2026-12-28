@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset, type SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
@@ -17,7 +17,7 @@ import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-a
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
 import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import TeamService from '../src/index.ts'
+import TeamService, { type Config } from '../src/index.ts'
 import type { TeamId, TeamTaskId } from '../src/types.ts'
 import { teamProjectionDefinition } from '../src/projection.ts'
 import type { TeamProjectionState } from '../src/projection.ts'
@@ -53,7 +53,7 @@ function durable(agent: Agent): TeamProjectionState {
 
 async function setup(
   script: ConstructorParameters<typeof MockAdapter>[0],
-  config: ConstructorParameters<typeof TeamService>[1] = {},
+  config: Config = {},
   enabled = true,
 ) {
   const ctx = new Context()
@@ -71,7 +71,7 @@ async function setup(
   const teamFiber = await ctx.plugin(TeamService, config)
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const lead = await ctx.agentLoop.create(brandString<SessionId>('team-root'), { provider: 'mock', model: 'mock' })
+  const lead = await createTestAgent(ctx, brandString<SessionId>('team-root'), { provider: 'mock', model: 'mock' })
   if (enabled) await ctx.agentTeams.setEnabled(lead, true)
   return { ctx, lead, adapter, storageRoot, teamFiber }
 }
@@ -405,6 +405,9 @@ describe('Tree-owned task boards', () => {
     }
     const direct = new DirectTeamService(ctx)
     await direct.initialize()
+    const next = await ctx.agents.create({ sessionId: brandString<SessionId>('direct-root') })
+    expect(direct.isEnabled(next.agent)).toBe(false)
+    await next.dispose()
     expect(direct.isEnabled(lead)).toBe(false)
     await direct.setEnabled(lead, true)
     const [first, second] = await Promise.all([
@@ -852,7 +855,7 @@ describe('Task-board persistence', () => {
       agentOptions: { provider: 'mock', model: 'mock' },
       setup: (_ctx, agent) => { bindSubagentActivation(ctx, agent, lead, [lead.id, alpha.id]) },
     })).agent
-    const unrelated = await ctx.agentLoop.create(brandString<SessionId>('unrelated'), { provider: 'mock', model: 'mock' })
+    const unrelated = await createTestAgent(ctx, brandString<SessionId>('unrelated'), { provider: 'mock', model: 'mock' })
     const unbound = (await ctx.agents.create({
       sessionId: brandString<SessionId>('unbound-subagent'),
       meta: { origin: 'subagent', parentSession: lead.id },

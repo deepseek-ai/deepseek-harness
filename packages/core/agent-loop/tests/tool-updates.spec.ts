@@ -1,4 +1,5 @@
 /** The loop logs tool changes, captures each step's tools, and executes only the tools a step declared. */
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -36,7 +37,7 @@ async function harness(adapter: MockAdapter) {
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('tool-updates'), { provider: 'mock', model: 'model' })
+  const agent = await createTestAgent(ctx, brandString<SessionId>('tool-updates'), { provider: 'mock', model: 'model' })
   return { ctx, agent }
 }
 
@@ -300,7 +301,7 @@ describe('tool order changes', () => {
     await ctx.plugin(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
     for (const name of ['alpha', 'beta', 'gamma']) tool(ctx, name)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('tool-order'), { provider: 'mock', model: 'model' })
+    const agent = await createTestAgent(ctx, brandString<SessionId>('tool-order'), { provider: 'mock', model: 'model' })
 
     await send(agent, 'first')
     await prompt.update({ toolOrder: ['gamma', '<unlisted-tools>'] })

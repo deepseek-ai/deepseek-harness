@@ -170,7 +170,7 @@ export class ImService extends Service implements ImApi {
     let warnTimer: ReturnType<typeof setTimeout> | undefined
     let offSend: (() => void) | undefined
     const checkActive = (): void => {
-      if (this.closing || ctx.fiber.uid === null) {
+      if (this.closing || ctx.fiber.isDisposed) {
         throw new Error('The IM service was disposed before startup finished.')
       }
     }

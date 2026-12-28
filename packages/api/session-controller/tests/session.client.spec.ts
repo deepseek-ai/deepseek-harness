@@ -1069,7 +1069,8 @@ describe('prompt and cancel errors', () => {
   it('sends the complete image reference and decodes the gateway response', async ({ mock, start }) => {
     const session = await sessionBench(mock, start, SID)
     const attachment = { attachmentId: brandString<AttachmentId>('attachment-1'), mediaType: 'image/png' as const,
-      bytes: 1, width: 1, height: 1, name: 'picture.png', originalDimensions: { width: 2, height: 2 } }
+      bytes: 1, width: 1, height: 1, name: 'picture.png', originalDimensions: { width: 2, height: 2 },
+      coordinateSpace: { width: 4, height: 6 } }
     const result = await session.readAttachment(attachment)
     expect(result).toEqual({
       ok: true,

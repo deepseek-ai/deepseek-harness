@@ -13,7 +13,9 @@ import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import type { DshBundleManifest, DshPackageManifest } from '@deepseek-ai/dsh-package-manifest'
-import { INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
+import {
+  INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES, cordisPackageAlias,
+} from '@deepseek-ai/dsh-official-bundles'
 import { migrateCuaBundle } from './migrate-cua.ts'
 import { assertBundlePlatform } from './bundle-platform.ts'
 import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugin-compatibility.ts'
@@ -21,6 +23,7 @@ import { readProfileVersionExemptions } from './profile-compatibility.ts'
 import { loadOverlayPatches } from './index.ts'
 import { realModuleDirectory } from './profile-resolution/legacy-links.ts'
 import { barePackageName } from './profile-resolution/resolver.ts'
+import { isGroupRow } from './group-row.ts'
 
 /** Directory under the Harness home holding every profile. */
 export const PROFILES_DIR = 'profiles'
@@ -447,9 +450,7 @@ function insertedPackageNames(patches: readonly PatchOptions[]): Set<string> {
     const name = typeof entry?.name === 'string' ? barePackageName(entry.name) : undefined
     if (name !== undefined) names.add(name)
     const config: unknown = entry?.config
-    // The group plugin mounts its configuration as rows with or without the `group` marker.
-    const group = entry?.group || entry?.name === 'cordis:group' || entry?.name === '@deepseek-ai/cordis-plugin-group'
-    const rows = group ? config : (config as { plugins?: unknown } | null | undefined)?.plugins
+    const rows = isGroupRow(entry) ? config : (config as { plugins?: unknown } | null | undefined)?.plugins
     if (Array.isArray(rows)) rows.forEach(visit)
   }
   for (const patch of patches) patch.insert?.forEach(visit)
@@ -459,33 +460,43 @@ function insertedPackageNames(patches: readonly PatchOptions[]): Set<string> {
 /**
  * Bind each plugin package name that the bundle layers insert as rows to the first layer that inserts it and declares
  * the package as its own dependency. A name the bundle does not declare, or declares only as a peer or a development
- * dependency, is not bound by that bundle: its directory does not say which copy the row uses. No package is looked
- * up, except to describe two layers that bind the same name and declare different ranges for it.
+ * dependency, is not bound by that bundle: its directory does not say which copy the row uses. The two names of an
+ * aliased Cordis package pair are one plugin: a row naming either binds to the layer declaring either, under the name
+ * that layer declares. No package is looked up, except to describe two layers that bind the same plugin and declare
+ * different ranges for it.
  */
 function mergeBundlePlugins(profile: Profile): { plugins: BundlePlugin[]; warnings: string[] } {
-  const selected = new Map<string, { layer: ProfileLayer; range: string }>()
+  const selected = new Map<string, { layer: ProfileLayer; name: string; range: string }>()
   const warnings: string[] = []
   for (const layer of profile.layers) {
     const manifest = readPackageManifest(join(layer.packageDir, 'package.json'))
     const declared = { ...manifest.optionalDependencies, ...manifest.dependencies }
-    for (const name of insertedPackageNames(layer.patches)) {
+    for (const row of insertedPackageNames(layer.patches)) {
+      const alias = cordisPackageAlias(row)
+      const name = Object.hasOwn(declared, row) || alias === undefined || !Object.hasOwn(declared, alias) ? row : alias
       const range = Object.hasOwn(declared, name) ? declared[name] : undefined
       if (range === undefined) continue
-      const first = selected.get(name)
-      if (first === undefined) selected.set(name, { layer, range })
-      // Bundles that declare the same range are taken to reach the same copy, without reading the disk.
-      else if (first.range !== range) warnings.push(...bundlePluginConflict(name, first.layer, layer))
+      // Both names of an aliased pair select one binding; other names key themselves.
+      const key = alias === undefined || row.startsWith('@deepseek-ai/') ? row : alias
+      const first = selected.get(key)
+      if (first === undefined) selected.set(key, { layer, name, range })
+      // Bundles that declare the same name and range are taken to reach the same copy, without reading the disk.
+      else if (first.name !== name || first.range !== range) {
+        warnings.push(...bundlePluginConflict(row, { layer: first.layer, name: first.name }, { layer, name }))
+      }
     }
   }
   return {
-    plugins: Array.from(selected, ([name, { layer }]) => Object.freeze({ name, bundleDir: layer.packageDir })),
+    plugins: Array.from(selected.values(), ({ layer, name }) => Object.freeze({ name, bundleDir: layer.packageDir })),
     warnings,
   }
 }
 
-/** Describe two layers that bind one name and reach different copies of the package; none when they agree. */
-function bundlePluginConflict(name: string, first: ProfileLayer, later: ProfileLayer): string[] {
-  const copy = (layer: ProfileLayer): string | undefined => {
+/** Describe two layers that bind one plugin and reach different copies of the package; none when they agree. */
+function bundlePluginConflict(
+  row: string, first: { layer: ProfileLayer; name: string }, later: { layer: ProfileLayer; name: string },
+): string[] {
+  const copy = ({ layer, name }: { layer: ProfileLayer; name: string }): string | undefined => {
     const dir = packageDirFromAnchor(join(layer.packageDir, 'package.json'), name)
     return dir === undefined ? undefined : realModuleDirectory(dir)
   }
@@ -494,9 +505,9 @@ function bundlePluginConflict(name: string, first: ProfileLayer, later: ProfileL
   if (kept === undefined || other === undefined || kept === other) return []
   const version = (dir: string): string => String(readPackageManifest(join(dir, 'package.json')).version)
   return [
-    `bundle ${JSON.stringify(later.packageName)} resolves plugin ${JSON.stringify(name)} to ${other} (version ${version(other)}), `
-    + `but bundle ${JSON.stringify(first.packageName)} already resolved it to ${kept} (version ${version(kept)}); `
-    + `every ${JSON.stringify(name)} row loads ${kept}`,
+    `bundle ${JSON.stringify(later.layer.packageName)} resolves plugin ${JSON.stringify(row)} to ${other} (version ${version(other)}), `
+    + `but bundle ${JSON.stringify(first.layer.packageName)} already resolved it to ${kept} (version ${version(kept)}); `
+    + `every ${JSON.stringify(row)} row loads ${kept}`,
   ]
 }
 
@@ -579,14 +590,21 @@ function dependencyClosure(
   versions?: Map<string, string | undefined>,
 ): Map<string, string> {
   const links = new Map<string, string>()
-  const visited = new Set(reserved)
+  // Both names of an aliased Cordis package pair denote one package, so the first name reached reserves the other.
+  const visited = new Set<string>()
+  const visit = (name: string): void => {
+    visited.add(name)
+    const alias = cordisPackageAlias(name)
+    if (alias !== undefined) visited.add(alias)
+  }
+  reserved.forEach(visit)
   for (const anchor of anchors) {
     const canonicalAnchor = join(realModuleDirectory(dirname(anchor)), basename(anchor))
     const manifest = readPackageManifest(canonicalAnchor)
     /* v8 ignore next -- an installable package manifest always declares its name */
     if (manifest.name === undefined) continue
     if (!visited.has(manifest.name)) {
-      visited.add(manifest.name)
+      visit(manifest.name)
       links.set(manifest.name, dirname(canonicalAnchor))
       declarers?.set(manifest.name, canonicalAnchor)
       versions?.set(manifest.name, manifest.version)
@@ -600,7 +618,7 @@ function dependencyClosure(
         const dir = packageDirFromAnchor(next.anchor, dep)
         // A declared-but-uninstalled dependency cannot be loader-visible.
         if (dir === undefined) continue
-        visited.add(dep)
+        visit(dep)
         links.set(dep, dir)
         declarers?.set(dep, next.anchor)
         const manifestPath = join(realModuleDirectory(dir), 'package.json')

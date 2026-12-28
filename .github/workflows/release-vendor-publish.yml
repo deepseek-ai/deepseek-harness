@@ -3,11 +3,24 @@
 # publication must always be an explicit, reviewed act from a vendor-* tag, and
 # it must never appear as a PR check. It repacks the current tree before
 # publishing so the bytes uploaded are exactly what this dispatch produced.
+#
+# npm trusted publishing (OIDC) works as in release-publish.yml. npm grants it per
+# file name, so the vendored packages are initialized by this file, not by that one.
 name: Release publish (vendor)
 
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'oidc-init-and-release：先初始化还没用 OIDC 发布过的包，再发布；oidc-init：只初始化，可提前跑；release：只发布，有未初始化的包就不发布'
+        type: choice
+        options: [oidc-init-and-release, oidc-init, release]
+        default: oidc-init-and-release
+      oidc-packages:
+        description: '仅初始化时有效：只处理这些包（逗号分隔，已初始化的也会重做），留空处理所有未初始化的包'
+        type: string
+        required: false
+        default: ''
       dist-tag:
         description: Optional unused npm channel. Leave empty for latest (stable) or next (prerelease).
         required: false
@@ -20,13 +33,109 @@ permissions:
 env:
   PRIMARY_NODE_VERSION: '^24.22.3'
   DSH_TELEMETRY_DISABLED: '1'
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
+  # Building runs beside the oidc jobs; only publish waits for them. When a release fails here, initialize the
+  # packages in another run, then re-run the failed jobs: publish uses the tarballs already packed.
+  oidc-check:
+    name: Check npm OIDC setup
+    runs-on: ubuntu-24.04
+    outputs:
+      pending: ${{ steps.check.outputs.pending }}
+      missing: ${{ steps.check.outputs.missing }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - id: check
+        env:
+          MODE: ${{ inputs.mode }}
+          OIDC_PACKAGES: ${{ inputs.oidc-packages }}
+        run: |
+          if [[ "$MODE" == release ]]; then
+            pnpm run release:oidc check --family vendor --require-ready
+          else
+            pnpm run release:oidc check --family vendor --packages "$OIDC_PACKAGES"
+          fi
+      # `release:oidc trust` downloads this list while the run waits for approval.
+      - if: inputs.mode != 'release' && steps.check.outputs.pending != '0'
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: oidc-pending
+          path: oidc-pending.json
+          # A re-run of this job replaces the list of the earlier attempt.
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # OIDC cannot create a package name, so this job uses a stage-only token: npm
+  # makes an empty placeholder public and holds the upload itself for approval.
+  oidc-stage:
+    name: Create missing npm packages
+    needs: oidc-check
+    if: inputs.mode != 'release' && needs.oidc-check.outputs.missing != '0'
+    runs-on: ubuntu-24.04
+    environment: npm-stage
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          registry-url: https://registry.npmjs.org
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_STAGE_TOKEN }}
+          OIDC_PACKAGES: ${{ inputs.oidc-packages }}
+        run: pnpm run release:oidc stage --family vendor --packages "$OIDC_PACKAGES"
+
+  # Approve only after `release:oidc trust` finished locally. One publish within
+  # 48 hours makes each package's trust permanent.
+  oidc-activate:
+    # `release:oidc trust` finds the waiting run by this job name.
+    name: Activate npm OIDC
+    needs: [oidc-check, oidc-stage]
+    if: >-
+      ${{ !cancelled() && inputs.mode != 'release' && needs.oidc-check.result == 'success' && needs.oidc-check.outputs.pending > 0
+      && (needs.oidc-stage.result == 'success' || needs.oidc-stage.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - env:
+          OIDC_PACKAGES: ${{ inputs.oidc-packages }}
+        run: pnpm run release:oidc activate --family vendor --packages "$OIDC_PACKAGES"
+
   pack:
     name: Pack npm tarballs
-    runs-on: ubuntu-24.04
+    if: inputs.mode != 'oidc-init'
+    # The Host aggregate check needs more memory than a standard runner has.
+    runs-on: dsh-ubuntu-24-04-8core
     steps:
       # Complete history: the release scripts read tags.
       - uses: actions/checkout@v7.0.1
@@ -85,14 +194,21 @@ jobs:
 
   publish:
     name: Publish to npm
-    needs: pack
+    needs: [pack, oidc-check, oidc-stage, oidc-activate]
+    # The oidc jobs may be skipped, which would skip this job by default, but must not have failed.
+    # The npm-publish environment also admits branches for oidc-activate; releases still come only from tags.
+    if: >-
+      ${{ !cancelled() && needs.pack.result == 'success' && startsWith(github.ref, 'refs/tags/vendor-')
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-24.04
     environment: npm-publish
     concurrency:
       group: Release-publish
+      queue: max
       cancel-in-progress: false
     permissions:
       contents: read
+      id-token: write
     steps:
       # Checkout and install carry the release scripts only; no build step.
       - uses: actions/checkout@v7.0.1
@@ -106,7 +222,6 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
-          registry-url: https://registry.npmjs.org
 
       - name: Install (immutable, no package scripts)
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -116,9 +231,13 @@ jobs:
           name: vendor-npm-tarballs
           path: dist/npm-vendor
 
+      # No npm token is available here, so a package that OIDC does not cover
+      # cannot be published another way. Check all of them before the first one.
+      - name: Verify npm accepts OIDC for every package
+        run: pnpm run release:oidc verify --family vendor
+
       - name: Publish tarballs
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
           RELEASE_DIST_TAG: ${{ inputs.dist-tag }}
         run: |
           args=()

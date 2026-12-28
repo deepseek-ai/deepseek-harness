@@ -147,8 +147,8 @@ describe('Web sidecar resolution', () => {
       path: join(REPO_ROOT, 'snapshots/web/fresh-round-trip/system-prompt.expected.md'),
       owned: false,
     })
-    expect(resolveWebSidecar(fixtureDir, 'session/ptc-turn', 'tool-schemas.expected.json')).toEqual({
-      path: join(REPO_ROOT, 'snapshots/session/ptc-turn/tool-schemas.expected.json'),
+    expect(resolveWebSidecar(fixtureDir, 'session/ptc-turn-scoped', 'tool-schemas.expected.json')).toEqual({
+      path: join(REPO_ROOT, 'snapshots/session/ptc-turn-scoped/tool-schemas.expected.json'),
       owned: false,
     })
   })

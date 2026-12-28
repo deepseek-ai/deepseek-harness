@@ -337,7 +337,7 @@ it('removes a running bundle after its plugin stops and then publishes', async (
   // The bundle's private mappings go once its plugin stopped; the package's own name goes after pnpm removed it.
   expect(published).toHaveBeenCalledTimes(2)
   expect(trace).toEqual(['start:sibling', 'start:addon:1', 'stop:addon:1', 'publish', 'pnpm:remove', 'publish'])
-  expect(previous?.uid).toBeNull()
+  expect(previous?.isDisposed).toBe(true)
   expect(existsSync(bundleDir)).toBe(false)
   expect(ctx.pluginPackages.packageOf('addon', parentURL)).toBeUndefined()
   expect(ctx.pluginPackages.packageOf('addon-plugin', parentURL)).toBeUndefined()
@@ -395,7 +395,7 @@ it('reports the load error when a reinstalled version fails to load', async () =
   const result = await manager.installBundle('addon@2', { enabled: true })
   expect(result).toMatchObject({ application: 'failed', changed: true, error: { code: 'operation-error',
     diagnostic: expect.stringMatching(/failed to import: .*'missing-lib'/u) as string } })
-  expect(entry()?.fiber?.uid).toBeFalsy()
+  expect(entry()?.fiber?.isDisposed).not.toBe(false)
   expect(ctx.get('addonVersion')).toBeUndefined()
 })
 

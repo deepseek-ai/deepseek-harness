@@ -17,6 +17,7 @@ import type {
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import { abbreviateHomePath, pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
 import type { DirectoryFlowOwnerProps, EditProjectDialogProps } from './contract/slots.ts'
+import { InstallationDirectoryDialog } from './InstallationDirectoryDialog.tsx'
 import css from './EditProjectDialog.module.css'
 
 const ROOT = /^(?:[/\\]|[A-Za-z]:[/\\])$/
@@ -40,6 +41,20 @@ function failureOf(reason: unknown): ShownError {
   if (code === 'workspace/environment-resources-invalid') return { kind: 'foldersInvalid' }
   if (code === 'workspace/not-found' || code === 'workspace/environment-not-found') return { kind: 'gone' }
   return { kind: 'saveFailed' }
+}
+
+/** A folder that waits for the person's answer, because it lies inside the Host's installation directory. */
+interface WithheldFolder {
+  readonly path: string
+  /** Whether the directory flow just picked it, so that Choose again can reopen the flow; false for one a save was refused over. */
+  readonly picked: boolean
+}
+
+/** The folder the Host refused a save over because it lies inside its installation directory, when that is the refusal. */
+function withheldFolderOf(reason: unknown): string | undefined {
+  if (!(reason instanceof Error) || reason.name !== 'WorkspaceCommandError') return undefined
+  const { rpcError } = reason as WorkspaceCommandError
+  return rpcError.code === 'workspace/installation-directory' ? rpcError.details.path : undefined
 }
 
 /**
@@ -135,6 +150,29 @@ function FolderRow({ path, home, main, sole, editable, unavailable, busy, onMake
   )
 }
 
+/** The installation-directory dialog of one withheld folder. */
+function WithheldFolderPrompt({ folder, flowAvailable, onProceed, onChooseAgain, onDecline, t }: {
+  readonly folder: WithheldFolder
+  readonly flowAvailable: boolean
+  readonly onProceed: (folder: WithheldFolder) => void
+  readonly onChooseAgain: () => void
+  readonly onDecline: () => void
+  readonly t: Translate
+}) {
+  const proceed = useCallback((): void => { onProceed(folder) }, [folder, onProceed])
+  return (
+    <InstallationDirectoryDialog
+      t={t}
+      title={t('installationDirectory.folderTitle')}
+      chooseAgain={folder.picked}
+      flowAvailable={flowAvailable}
+      onProceed={proceed}
+      onChooseAgain={onChooseAgain}
+      onDecline={onDecline}
+    />
+  )
+}
+
 type ProjectFormProps = EditProjectDialogProps & {
   /** The listed Workspace being edited. */
   readonly project: WorkspaceView
@@ -143,7 +181,7 @@ type ProjectFormProps = EditProjectDialogProps & {
 /** The name field and the folder list of one Workspace, with the save that writes what changed. */
 function ProjectForm({
   project, useEnvironments, useHostInfo, useDirectoryFlow, useUnavailableDirectories, useRemoteAccess, renderSlot,
-  saveProject, settleEditProject, checkFolders, t,
+  saveProject, settleEditProject, checkFolders, insideInstallationDirectory, t,
 }: ProjectFormProps) {
   const savedResources = useEnvironments(list => list.find(row => row.environmentId === project.defaultEnvironmentId)?.resources)
   const home = useHostInfo(info => info.home)
@@ -183,6 +221,11 @@ function ProjectForm({
   }, [checkFolders, listedFolders, mayCheckFolders])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<ShownError | null>(null)
+  // The Host is asked about a picked folder before it is listed, and the picker stays closed meanwhile.
+  const [askingHost, setAskingHost] = useState(false)
+  const [withheld, setWithheld] = useState<WithheldFolder | null>(null)
+  // Folders inside the installation directory that the person kept; a save that lists one of them says so.
+  const [accepted, setAccepted] = useState<ReadonlySet<string>>(() => new Set<string>())
   const composing = useRef(false)
   const foldersLabelId = useId()
   const trimmed = draft.trim()
@@ -194,7 +237,7 @@ function ProjectForm({
   const close = useCallback((): void => {
     if (!saving) settleEditProject()
   }, [saving, settleEditProject])
-  const save = useCallback((): void => {
+  const saveWith = useCallback((kept: ReadonlySet<string>): void => {
     if (blocked) return
     if (!titleChanged && !foldersChanged) {
       settleEditProject()
@@ -205,14 +248,22 @@ function ProjectForm({
     saveProject(project, {
       ...titleChanged ? { title: trimmed } : {},
       ...foldersChanged ? { resources: folders } : {},
+      ...foldersChanged && folders.some(folder => kept.has(folder.path)) ? { acceptInstallationDirectory: true } : {},
     }).then(settleEditProject, (reason: unknown) => {
-      const failure = failureOf(reason)
       setSaving(false)
+      // The Host was not asked about this folder when it was picked, so the person is asked now.
+      const refusedOver = withheldFolderOf(reason)
+      if (refusedOver !== undefined) {
+        setWithheld({ path: refusedOver, picked: false })
+        return
+      }
+      const failure = failureOf(reason)
       setError(failure)
       // A refused list names a folder the Host does not have: the check marks which, also one this dialog added.
       if (failure.kind === 'foldersInvalid' && mayCheckFolders) checkFolders(folders)
     })
   }, [blocked, checkFolders, folders, foldersChanged, mayCheckFolders, project, saveProject, settleEditProject, titleChanged, trimmed])
+  const save = useCallback((): void => { saveWith(accepted) }, [accepted, saveWith])
 
   const selectName = useCallback((event: FocusEvent<HTMLInputElement>): void => { event.target.select() }, [])
   const changeName = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
@@ -239,12 +290,40 @@ function ProjectForm({
     changeFolders(folders.filter(other => other.path !== path))
   }, [changeFolders, folders])
   const openFlow = useCallback((): void => { setFlowOpen(true) }, [])
+  // A folder picked twice is listed once. The Add folder entry adds a directory, so it names the kind.
+  const listFolder = useCallback((path: string): void => {
+    setEditedFolders((edited) => {
+      const list = edited ?? listedFolders
+      return list.some(other => other.path === path) ? edited : [...list, { kind: 'dir', path }]
+    })
+  }, [listedFolders])
   const addPicked = useCallback((path: string): void => {
     setFlowOpen(false)
     setError(null)
-    // A folder picked twice is listed once. The Add folder entry adds a directory, so it names the kind.
-    if (!folders.some(other => other.path === path)) setEditedFolders([...folders, { kind: 'dir', path }])
-  }, [folders])
+    // A reader who may not ask the Host lists the folder, and a save the Host refuses over it asks then.
+    if (!mayCheckFolders || folders.some(other => other.path === path)) {
+      listFolder(path)
+      return
+    }
+    setAskingHost(true)
+    void insideInstallationDirectory(path).then((inside) => {
+      setAskingHost(false)
+      if (inside) setWithheld({ path, picked: true })
+      else listFolder(path)
+    })
+  }, [folders, insideInstallationDirectory, listFolder, mayCheckFolders])
+  const keepWithheld = useCallback((folder: WithheldFolder): void => {
+    const kept = new Set(accepted).add(folder.path)
+    setAccepted(kept)
+    setWithheld(null)
+    if (folder.picked) listFolder(folder.path)
+    else saveWith(kept)
+  }, [accepted, listFolder, saveWith])
+  const dropWithheld = useCallback((): void => { setWithheld(null) }, [])
+  const chooseAgain = useCallback((): void => {
+    setWithheld(null)
+    setFlowOpen(true)
+  }, [])
   const cancelFlow = useCallback((): void => { setFlowOpen(false) }, [])
   const failFlow = useCallback((message: string): void => {
     setFlowOpen(false)
@@ -301,7 +380,7 @@ function ProjectForm({
             ))}
           </ul>
           {foldersEditable && flowAvailable && (
-            <button type="button" className={css.addFolder} disabled={saving || flowOpen} onClick={openFlow}>
+            <button type="button" className={css.addFolder} disabled={saving || flowOpen || askingHost} onClick={openFlow}>
               <IconPlusOutlineRegular size={14} />
               {t('project.folder.add')}
             </button>
@@ -313,6 +392,16 @@ function ProjectForm({
         )}
       </Modal>
       {renderSlot('workspace.dialogs.directoryFlow', flowOwner)}
+      {withheld !== null && (
+        <WithheldFolderPrompt
+          folder={withheld}
+          flowAvailable={flowAvailable}
+          onProceed={keepWithheld}
+          onChooseAgain={chooseAgain}
+          onDecline={dropWithheld}
+          t={t}
+        />
+      )}
     </>
   )
 }

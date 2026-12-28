@@ -74,7 +74,9 @@ kind: "package-reference"
 
 ### 选择子级 LLM
 
-设置 `modelSelection: true` 后，该实例公开可选的 `provider`、`model` 和 `reasoning_effort` 字段；未设置的实例拒绝选择字段。在每个工具作用域的一个实例上设置 `modelDiscovery: true`，以注册 `list_subagent_models`；该选项独立于 `modelSelection`，默认关闭。同一作用域的第二个发现工具所有者会注册失败。发现工具随其所属插件实例存续，在委派提供方缺席时仍然可用，并在该实例卸载时移除。Web 与 Desktop preset 为 spawn 启用发现和路由字段，为 fork 保持两者关闭。允许模型选择的委派工具在显式选择路由时、发现工具在每次调用时读取 Host 的 `/model-selection-settings` 服务，因此设置编辑会对所有运行中、已恢复和子 Session 的下一次调用生效。启用时，发现和显式选择允许其精确路由列表。设置关闭或未挂载时，两个工具在每次调用时都会读取父 Agent 的 `agent.model.current()`，只允许该 provider/model 组合及其支持的推理强度。即使父 Agent 还没用新选的模型发出请求，选择也已生效。启用但路由列表为空、格式无效或重复时，读取该设置的每次调用都会抛出错误码为 `INVALID_MODEL_SELECTION_SETTINGS` 的 `SubagentError`。普通委派和关闭模型选择的工具不读取路由列表；Host 设置关闭时也不读取该列表。Session 不记录授权；忽略早期的 `subagent/model-selection-policy` 事件。路由字段要求后端公布 `agentOptions`；进程内 Spawn、Fork 和 DSH SDK 满足条件，ACP、Codex 和 Claude Code 会使挂载失败。
+设置 `modelSelection: true` 后，该实例公开可选的 `provider`、`model` 和 `reasoning_effort` 字段；未设置的实例拒绝选择字段。在每个工具作用域的一个实例上设置 `modelDiscovery: true`，以注册 `list_subagent_models`；该选项独立于 `modelSelection`，默认关闭。同一作用域的第二个发现工具所有者会注册失败。发现工具随其所属插件实例存续，在委派提供方缺席时仍然可用，并在该实例卸载时移除。Web 与 Desktop preset 为 spawn 启用发现和路由字段，为 fork 保持两者关闭。允许模型选择的委派工具在显式选择路由时、发现工具在每次调用时读取 Host 的 `/model-selection-settings` 服务，因此设置编辑会对所有运行中、已恢复和子 Session 的下一次调用生效。启用时，发现和显式选择共用同一组授权路由。设置关闭或未挂载时，两个工具在每次调用时都会读取父 Agent 的 `agent.model.current()`，只允许该 provider/model 组合及其支持的推理强度。即使父 Agent 还没用新选的模型发出请求，选择也已生效。启用后，若手动路由格式无效、重复，或旧配置的路由列表为空，读取该设置的每次调用都会抛出错误码为 `INVALID_MODEL_SELECTION_SETTINGS` 的 `SubagentError`。普通委派和关闭模型选择的工具不读取路由列表；Host 设置关闭时也不读取该列表。Session 不记录授权；忽略早期的 `subagent/model-selection-policy` 事件。路由字段要求后端公布 `agentOptions`；进程内 Spawn、Fork 和 DSH SDK 满足条件，ACP、Codex 和 Claude Code 会使挂载失败。
+
+Host 从 `allowedModels` 读取手动勾选的提供方和模型组合。配置中有 `allowParentModel` 时，Host 在每次调用时还会授权默认模型。默认模型固定时，`true` 允许额外选择父 Agent 当前的模型，`false` 关闭此选项。没有固定默认模型时，父模型就是默认项，无论该值如何都可选。重合的路由只计一次。未设置 `allowParentModel` 的旧配置保留原来的显式授权列表，直到用户在模型选择开启时保存一次。
 
 同一 Host 设置中可选的 `defaultModel` 路由，会在允许模型选择的委派工具收到不含路由字段的调用时取代对父 Agent 的继承，无论显式选择是否启用；工具配置或提供方自有的路由默认值优先于它，未设置 `modelSelection` 的工具忽略它。与未指定强度的显式 provider/model 组合一样，它使用所选模型的默认强度。每次调用时都会读取该路由，因此编辑会在下一次委派时生效；模型不会被告知默认路由是哪一个，`provider` 参数描述保留其省略字段时的措辞。清除用户设置的值后，如果组合设置了部署的 `defaultModel`，则恢复为该值。
 
@@ -104,7 +106,7 @@ kind: "package-reference"
 
 ### 随上下文变化的措辞
 
-工具描述源自 `provider.inheritsParentContext`：全新子 agent 得到「it does not see this conversation」措辞，fork 子 agent 得到「it does not see the current in-flight turn」措辞，因此模型既不会复述、也不会省略并不存在的上下文。
+工具根据 `provider.inheritsParentContext` 生成描述。全新子 agent 需要完整、独立的任务说明。当后续分析或审查需要用到已完成步骤的内容，包括本轮先前的工具结果时，工具描述建议使用 fork。`prompt` 参数提示父级补充子级所需的当前步骤中的新指令或上下文。
 
 ### 源码地图
 

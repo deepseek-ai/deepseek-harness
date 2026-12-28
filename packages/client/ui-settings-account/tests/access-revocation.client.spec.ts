@@ -80,7 +80,6 @@ it('withdraws every account surface and the account stream on revocation, and re
       models: { initializeDefaultModel: async () => ({ ok: true, value: undefined }) },
       account: {
         getProfile: async () => ({ ok: true, value: null }), getBalance: async () => ({ ok: true, value: null }),
-        getNotifications: async () => ({ ok: true, value: null }),
       },
       $stream: () => {
         const abort = new AbortController()
@@ -169,7 +168,6 @@ it('drops reads a revoked grant started, and the next grant shows no account sec
       models: { initializeDefaultModel: async () => ({ ok: true, value: undefined }) },
       account: {
         getProfile: async () => await profile.promise, getBalance: async () => ({ ok: true, value: null }),
-        getNotifications: async () => ({ ok: true, value: null }),
       },
       $stream: () => {
         const abort = new AbortController()
@@ -230,7 +228,6 @@ function revocationHarness(scripts: StreamScript[]) {
   const lifetime: (() => void)[] = []
   let operations: AccountSectionInjected | undefined
   const getProfile = vi.fn(async () => ({ ok: true, value: null }))
-  const getNotifications = vi.fn(async () => ({ ok: true, value: null }))
   const startSignIn = vi.fn<() => Promise<{ ok: false }>>()
   const ctx = {
     on: () => () => {}, provide: () => {}, emit: () => {}, parallel: async () => [],
@@ -268,7 +265,7 @@ function revocationHarness(scripts: StreamScript[]) {
       $on: () => () => {},
       models: { initializeDefaultModel: async () => ({ ok: true, value: undefined }) },
       account: {
-        getProfile, getBalance: async () => ({ ok: true, value: null }), getNotifications, startSignIn,
+        getProfile, getBalance: async () => ({ ok: true, value: null }), startSignIn,
       },
       $stream: () => {
         const abort = new AbortController()
@@ -290,7 +287,7 @@ function revocationHarness(scripts: StreamScript[]) {
   }
   apply(ctx as never)
   return {
-    guards, registered, accepted, getProfile, getNotifications, startSignIn,
+    guards, registered, accepted, getProfile, startSignIn,
     operations: () => operations!,
     dispose: () => { revoke(guards); for (const dispose of lifetime.reverse()) dispose() },
   }
@@ -306,7 +303,6 @@ it('ignores a frame the stream delivered just before the revocation', async () =
     expect(b.operations().hooks.account.getSnapshot().view).toBeUndefined()
     expect(b.registered.get('settings.section') ?? 0).toBe(0)
     expect(b.getProfile).not.toHaveBeenCalled()
-    expect(b.getNotifications).not.toHaveBeenCalled()
   } finally {
     b.dispose()
   }

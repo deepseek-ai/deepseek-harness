@@ -120,19 +120,38 @@ describe('sandbox isolation and Node-API traps', () => {
     expect(running(harness.runner, AGENT_A)).toEqual([{ id: 'probe-1', running: false }])
   })
 
-  it('lets a host half schedule through the cordis timer service (inject: [\'timer\'])', async () => {
+  it('lets a host half schedule through the cordis timer service (inject: [\'std:timer\'])', async () => {
     const harness = await setup()
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})
     const id = await mount(harness, `
       return {
         name: 'ticker',
-        inject: ['timer'],
+        inject: ['std:timer'],
         apply(ctx) {
           ctx.setTimeout(() => console.log('tick'), 10)
         },
       }
     `)
     await new Promise(resolve => setTimeout(resolve, 50))
+    expect(log).toHaveBeenCalledWith(`[cordis:${id}]`, 'tick')
+    vi.restoreAllMocks()
+  })
+
+  it('lets a host half reach the timer service as ctx.std.timer after injecting std:timer', async () => {
+    const harness = await setup()
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const id = await mount(harness, `
+      return {
+        name: 'std-ticker',
+        inject: ['std:timer'],
+        apply(ctx) {
+          console.log('declared', 'timer' in ctx.std)
+          ctx.std.timer.timeout(() => console.log('tick'), 10)
+        },
+      }
+    `)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(log).toHaveBeenCalledWith(`[cordis:${id}]`, 'declared', true)
     expect(log).toHaveBeenCalledWith(`[cordis:${id}]`, 'tick')
     vi.restoreAllMocks()
   })

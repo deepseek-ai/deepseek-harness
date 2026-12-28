@@ -31,7 +31,7 @@ Run `dsh --profile web` for browser chat, model and settings management, and ses
 
 Start the GUI, open your browser, and start talking to the agent. The flags fine-tune the invocation.
 
-[Agent Teams UI](../../client/ui-agent-team/README.md) loads with this bundle. Enable it per Session in the model and reasoning menu; shared tasks open below the member tree from the Subagent control.
+[Agent Teams UI](../../client/ui-agent-team/README.md) loads with this bundle. The model and reasoning menu sets Team mode for the current tree and the default for new root Sessions. The Subagent control opens shared tasks below the member tree.
 
 ### Starting the Web GUI
 

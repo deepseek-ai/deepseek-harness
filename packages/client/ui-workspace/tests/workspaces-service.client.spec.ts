@@ -178,7 +178,7 @@ class FakeSessions implements ISessions {
   declare readonly retainInfo: ISessions['retainInfo']
   declare readonly searchResultLimit: ISessions['searchResultLimit']
   declare readonly refresh: ISessions['refresh']
-  declare readonly search: ISessions['search']
+  declare readonly searchStream: ISessions['searchStream']
   declare readonly scope: ISessions['scope']
   declare readonly scopeOf: ISessions['scopeOf']
   declare readonly sessionOf: ISessions['sessionOf']
@@ -216,6 +216,7 @@ class FakeWorkspaces implements IWorkspaces {
   declare readonly create: IWorkspaces['create']
   declare readonly updateEnvironment: IWorkspaces['updateEnvironment']
   declare readonly checkResources: IWorkspaces['checkResources']
+  readonly insideInstallationDirectory = vi.fn<IWorkspaces['insideInstallationDirectory']>(async () => false)
   declare readonly rename: IWorkspaces['rename']
   declare readonly delete: IWorkspaces['delete']
   declare readonly insertBefore: IWorkspaces['insertBefore']

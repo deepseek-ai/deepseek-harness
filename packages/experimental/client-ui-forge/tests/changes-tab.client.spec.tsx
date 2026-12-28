@@ -249,6 +249,7 @@ async function settle(): Promise<void> {
 type Faces = { -readonly [K in Exclude<keyof ChangesTabInjected, 'keyedHooks' | 'hooks' | 'viewedFiles' | 'changeActions'>]: ReturnType<typeof vi.fn<ChangesTabInjected[K]>> }
 
 interface MountOptions {
+  remote?: boolean
   readonly translate?: typeof t
   readonly source?: ChangesSource
   readonly state?: ForgePanelState | null
@@ -380,6 +381,8 @@ function mount(options: MountOptions = {}) {
       },
     }),
     sessionId: SESSION,
+    useSession: selector => selector({ cwd: '/work/repo' } as never),
+    useProjection: (key: string) => options.remote && key === 'workingDirectoryHost' ? { id: 'build', cwd: '/remote' } : undefined,
     useStore: hookOf(store),
     actions: store.actions,
     usePanel,
@@ -1403,6 +1406,13 @@ describe('ChangesTab actions', () => {
     await settle()
     expect(within(document.body).queryByRole('menu')).toBeNull()
     expect(m.section('src/app.ts')).toBe(section)
+  })
+
+  it('omits the sidebar action for a local diff when the Session runs remotely', async () => {
+    const m = mount({ remote: true })
+    await settle()
+    expect(menu(m, 'src/app.ts')).toEqual([en['diff.copyPath']])
+    expect(m.tabActions.openResource).not.toHaveBeenCalled()
   })
 
   it('copies paths and opens a local file in the sidebar', async () => {

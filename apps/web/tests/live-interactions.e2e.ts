@@ -226,8 +226,8 @@ describe('web e2e: live-turn interactions (cancel / error / retry)', () => {
     expect(await page.locator('[data-streaming="true"]:not([inert] *)').count()).toBe(0)
     const errorStatus = page.getByRole('status').filter({ hasText: 'This turn failed' })
     await errorStatus.waitFor({ timeout: 10_000 })
-    expect(await errorStatus.textContent()).toContain('API key is invalid')
-    expect(await errorStatus.textContent()).toContain('AUTH')
+    expect(await errorStatus.textContent()).toContain('The API key is invalid or lacks permission')
+    expect(await errorStatus.textContent()).not.toContain('AUTH')
     expect(await page.locator('body').textContent()).not.toContain('sk-preview-secret')
     const snapshot = await captureStableAria(page, '[class*="centerCol"]', scaffold!.workspaceCwd)
     await compareOrRefreshGolden(ERROR_EXPECTED, snapshot, MODE)
@@ -241,20 +241,23 @@ describe('web e2e: live-turn interactions (cancel / error / retry)', () => {
     expect(tripwire.warnings).toEqual([])
   }, 120_000)
 
-  it.skipIf(MODE === 'record').each(['QUOTA', 'ACCOUNT_QUOTA'])(
-    'retains a %s failure after its Web notice expires and history reloads', async (code) => {
+  it.skipIf(MODE === 'record').each([
+    ['QUOTA', 'The API balance or quota is used up'],
+    ['ACCOUNT_QUOTA', 'Your DeepSeek account has no balance available'],
+  ])(
+    'retains a %s failure after its Web notice expires and history reloads', async (code, cause) => {
       await launch(() => ({
         patches: [{ at: 0, entry: { kind: 'throw', chunks: [], message: 'Provider quota exhausted', code } }],
       }))
       onTestFailed(() => saveFailureShot(page, `web-e2e-quota-${code}`))
       const { settled } = await sendPrompt()
       await settled
-      const notice = page.getByRole('alert').filter({ hasText: 'Request quota exhausted.' })
+      const notice = page.getByRole('alert').filter({ hasText: cause })
       await notice.waitFor({ timeout: 10_000 })
       expect(await page.getByRole('dialog').count()).toBe(0)
-      const failure = page.getByRole('status').filter({ hasText: code })
+      const failure = page.getByRole('status').filter({ hasText: cause })
       await failure.waitFor({ timeout: 10_000 })
-      expect(await failure.textContent()).toContain('Request quota exhausted.')
+      expect(await failure.textContent()).not.toContain(code)
       await notice.waitFor({ state: 'hidden', timeout: 10_000 })
       expect(await failure.isVisible()).toBe(true)
       const expected = fileURLToPath(new URL(`./expected/quota-notice/${code.toLowerCase()}.expected.md`, import.meta.url))

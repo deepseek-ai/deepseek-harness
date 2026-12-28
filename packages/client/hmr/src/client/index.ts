@@ -1,7 +1,7 @@
 /** Remote-stream transport for page-owned client entry reconciliation, rebuilt code replacement, and synced configuration. */
 import type { Context } from '@deepseek-ai/cordis'
 import {
-  RemoteSnapshotStream, RemoteStreamCarrierError, type ClientRemote, type RemoteStreamCarrierFailure,
+  RemoteSnapshotStream, RemoteStreamCarrierError, type RemoteStreamCarrierFailure,
 } from '@deepseek-ai/dsh-api-gateway/client'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-client-modules/client'
@@ -38,9 +38,6 @@ async function *reconnectWhileReloading(open: () => AsyncIterable<PluginsEventFr
   }
 }
 
-/** The generated `pluginEvents` client method this plugin calls. */
-type PluginEventsNamespace = Pick<ClientRemote['pluginEvents'], 'follow'>
-
 /** Receivers of one followed stream. */
 interface PluginEventSinks {
   /** A generation's complete graph. */
@@ -60,7 +57,7 @@ interface PluginEventSinks {
 function followPluginEvents(ctx: Context, sinks: PluginEventSinks): () => Promise<void> {
   // `$mount` registered the namespace as its own service; only this plugin mounts it, so it is read by name rather
   // than through a declared injection.
-  const namespace = ctx.get('remote:pluginEvents') as PluginEventsNamespace | undefined
+  const namespace = ctx.get('remote:pluginEvents')
   if (namespace === undefined) throw new Error('client-hmr: the mounted pluginEvents namespace is not registered')
   const stream = ctx.remote.$stream<PluginsEventFrame>({
     name: 'Plugin events',

@@ -32,12 +32,14 @@ function operationGuidance(treeAdvice: string, systemInput: boolean): string {
     ['drag', 'Omitting useSystemInput or passing false directs the drag to the window without asking for mouse control. System input requires an unobscured foreground target, presses the requested keyboard modifiers, and releases the mouse button before those modifiers, including on cancellation.'],
     ['click', 'With useSystemInput: true, the app must be in front and the click point unobscured. The system pointer moves to that point. Requested modifier keys are held for the click and released even on cancellation.'],
   ]) : undefined
-  return `${PLATFORM_GUIDANCE}
+  return `${catalog.replace(/^- ([\w.]+)\(.*$/gm, (entry, method: string) => {
+    const detail = methodDetails.get(method)
+    return [entry, detail, systemDetails?.get(method)].filter(Boolean).join(' ')
+  })}
 
-${catalog.replace(/^- ([\w.]+)\(.*$/gm, (entry, method: string) => {
-  const detail = methodDetails.get(method)
-  return [entry, detail, systemDetails?.get(method)].filter(Boolean).join(' ')
-})}`
+## Platform rules
+
+${PLATFORM_GUIDANCE}`
 }
 
 const treeAdvice = {

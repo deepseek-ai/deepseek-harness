@@ -47,12 +47,11 @@ import { watchWindowActivity } from '../src/recent-activity.ts'
 import { StateResult } from '@deepseek-ai/dsh-cua/protocol'
 import * as NativeProvider from '../src/index.ts'
 import { NativeError, NativeClient, type NativePrepare } from '@deepseek-ai/dsh-cua/native-client'
-import type { NativeBuildSpec } from '../src/native-build.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const native = vi.hoisted(() => ({
   connect: vi.fn<typeof import('../src/shared-native.ts')['createSharedNativeChannel']>(),
-  prepare: vi.fn<(spec: NativeBuildSpec) => Promise<string>>(),
+  prepare: vi.fn<typeof import('../src/native-build.ts')['resolveNativeExecutable']>(),
   architecture: vi.fn(() => 'arm64' as const),
   cleanup: vi.fn<NativeClient['requestCleanup']>(),
   request: vi.fn<NativeClient['request']>(), dispose: vi.fn(), instances: [] as Array<{ disposed: boolean; dispose: () => Promise<void> }>,
@@ -62,7 +61,7 @@ vi.mock('../src/shared-native.ts', () => ({ createSharedNativeChannel: native.co
 vi.mock('../src/native-build.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/native-build.ts')>(),
   nativeHostArchitecture: native.architecture,
-  prepareNativeExecutable: native.prepare,
+  resolveNativeExecutable: native.prepare,
 }))
 vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
   ...await importOriginal<typeof import('@deepseek-ai/dsh-cua/native-client')>(),
@@ -112,8 +111,10 @@ const config = {
   inputGap: NativeProvider.Config({}).inputGap,
   requireSystemInputApproval: true, approvalTimeoutMs: 30_000,
   agentPreset: false, offerSkill: false, simulateUserInput: false,
+  progressiveDisclosure: true,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
-  helperPath: resolve('fixture-helper'), sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,
+  sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000,
+  helperPath: resolve('fixture-helper'), timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,
   graceMs: 10, textEventIntervalMs: 8, maxClickHoldMs: 7000, maxElements: 64, maxDepth: 8, dragDurationMs: 200, dragSteps: 10,
 } satisfies Omit<NativeProvider.Config, 'allowedApps'>
 
@@ -149,22 +150,11 @@ it('resolves input gap overrides independently for each macOS action', () => {
   }
 })
 
-it('defaults to ad-hoc signing and requires a keychain path for certificate signing', () => {
-  expect(NativeProvider.Config({}).sourceSigning).toBe('ad-hoc')
-  expect(NativeProvider.Config({}).requireSystemInputApproval).toBe(true)
-  expect(NativeProvider.Config({ sourceSigning: 'ad-hoc' }).sourceSigning).toBe('ad-hoc')
-  for (const sourceSigning of [{ identity: 'Apple Development: Example', keychain: '/keychains/custom.keychain-db' }, { identity: 'ABC123', keychain: '/keychains/custom.keychain-db' }]) {
-    expect(NativeProvider.Config({ sourceSigning }).sourceSigning).toEqual(sourceSigning)
-  }
-  for (const sourceSigning of ['local-identity', 'developer-id', {}, { identity: 'Example' }, { identity: '' }, { identity: ' ' }, { identity: 'Example', keychain: 'relative' }, ...['-', '--help', '-Example', ' Example'].map(identity => ({ identity, keychain: '/keychains/custom.keychain-db' }))]) {
-    expect(() => NativeProvider.Config({ sourceSigning } as never)).toThrow()
-  }
-})
-
-it('projects shared controls and macOS signing without adding signing to the shared schema', async () => {
+it('keeps the existing signing and timeout fields in the profile schema', async () => {
   const project = await createConfigProjector()
   const projected = project(NativeProvider.Config, 'cua-macos')
-  for (const field of ['sourceSigning', 'permissionPollIntervalMs', 'agentPreset', 'helperPath']) {
+  expect(NativeProvider.Config({})).toMatchObject({ sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, requireSystemInputApproval: true })
+  for (const field of ['sourceSigning', 'buildTimeoutMs', 'permissionPollIntervalMs', 'agentPreset', 'helperPath']) {
     expect(projected.schema.anyOf?.[0]).toHaveProperty(`properties.${field}`)
   }
   expect(CuaConfig({})).toMatchObject({ maxElements: 2000, maxDepth: 25 })
@@ -175,8 +165,8 @@ it('projects shared controls and macOS signing without adding signing to the sha
   expect(() => NativeProvider.Config({ maxDepth: 513 })).toThrow()
   expect(CuaConfig({})).not.toHaveProperty('sourceSigning')
   expect(CuaConfig.dict).not.toHaveProperty('sourceSigning')
-  expect(NativeProvider.Config({ sourceSigning: 'ad-hoc', timeoutMs: 1234 })).toMatchObject({
-    agentPreset: 'ptc', sourceSigning: 'ad-hoc', permissionPollIntervalMs: 1000, timeoutMs: 1234,
+  expect(NativeProvider.Config({ timeoutMs: 1234 })).toMatchObject({
+    agentPreset: 'ptc', permissionPollIntervalMs: 1000, timeoutMs: 1234,
   })
 })
 
@@ -198,8 +188,7 @@ const imageMetadata = { pixelWidth: 1, pixelHeight: 1, bounds: { x: 2, y: 3, wid
 
 /** Node runtime program formats each PTC case runs under; `complete` renders a statement producing the program value. */
 const PTC_MODES = [
-  { mode: 'per-call', config: { executionMode: 'per-call' }, complete: (expression: string) => `return ${expression};` },
-  { mode: 'scoped REPL', config: { executionMode: 'persistent-in-memory', replScoped: true }, complete: (expression: string) => `${expression};` },
+  { mode: 'scoped REPL', config: {}, complete: (expression: string) => `${expression};` },
 ] as const satisfies readonly { mode: string; config: NodeRuntimeConfig; complete: (expression: string) => string }[]
 type PtcMode = typeof PTC_MODES[number]
 
@@ -1226,22 +1215,38 @@ it.each([
   }
 })
 
-it('prepares the selected native component before registering CUA and creates no helper until a tool call', async () => {
+it('resolves the selected executable without spawning a process and creates no helper until a tool call', async () => {
   const f = await setup()
   await f.provider.dispose()
+  const spawn = vi.fn(() => { throw new Error('unexpected subprocess during activation') })
+  Object.assign(f.ctx.subprocess, { spawn })
   native.prepare.mockReset().mockResolvedValue(resolve('prepared-helper'))
-  await NativeProvider.apply(f.ctx, { ...automaticConfig, allowedApps: [] })
+  const legacy = { buildTimeoutMs: 1, sourceSigning: { identity: 'Example', keychain: '/unavailable/keychain' } }
+  const settings = NativeProvider.Config({ ...automaticConfig, ...legacy, allowedApps: [] })
+  expect(settings).toMatchObject(legacy)
+  await NativeProvider.apply(f.ctx, settings)
   expect(native.prepare).toHaveBeenCalledTimes(1)
-  expect(native.prepare.mock.calls[0]![0].sourceSigning).toBe('ad-hoc')
+  expect(Object.keys(native.prepare.mock.calls[0]![0]).sort()).toEqual(['architecture', 'logger', 'packageRoot'])
+  expect(spawn).not.toHaveBeenCalled()
   expect(native.instances).toHaveLength(0)
   // The companion launcher opens a connection only when a Host starts a companion.
   expect(f.ctx.get('cuaCompanionLauncher')).toBeDefined()
   await f.execute()
   expect(native.instances).toHaveLength(1)
-  const signal = native.prepare.mock.calls[0]![0].signal
   await f.ctx.fiber.dispose()
-  expect(signal.aborted).toBe(true)
   expect(f.ctx.get('cuaCompanionLauncher')).toBeUndefined()
+})
+
+it('boots without a provider, tool or companion when the local helper was explicitly skipped', async () => {
+  const f = await setup()
+  await f.provider.dispose()
+  native.prepare.mockReset().mockResolvedValue(undefined)
+  const provider = await f.ctx.plugin(NativeProvider, automaticConfig)
+  expect(provider.state).toBe(FiberState.ACTIVE)
+  expect(f.ctx.get('cuaCompanionLauncher')).toBeUndefined()
+  expect(f.ctx.get('cuaAccess')).toBeUndefined()
+  expect(f.ctx.tools.getAll().some(tool => tool.name === 'cua')).toBe(false)
+  expect(native.instances).toHaveLength(0)
 })
 
 it('adds an installation-owned bridge URL when persistent PTC is available', async () => {
@@ -1252,11 +1257,11 @@ it('adds an installation-owned bridge URL when persistent PTC is available', asy
   await f.ctx.plugin(FileSystem)
   await f.ctx.plugin(Sandbox)
   await f.ctx.plugin(SandboxPolicy)
-  await f.ctx.plugin(NodeRuntime, { executionMode: 'persistent-in-memory' })
+  await f.ctx.plugin(NodeRuntime, {})
   expect(await text()).toContain(new URL('../../cua/lib/bridge.js', import.meta.url).href)
 })
 
-it('keeps Cordis loading until preparation succeeds and reports preparation failure through the fiber', async () => {
+it('keeps Cordis loading until lookup settles and reports a missing helper through the fiber', async () => {
   const f = await setup()
   await f.provider.dispose()
   const ready: PromiseWithResolvers<string> = Promise.withResolvers()
@@ -1270,15 +1275,15 @@ it('keeps Cordis loading until preparation succeeds and reports preparation fail
   await entered.promise
   expect(provider.state).toBe(FiberState.LOADING)
   expect(f.ctx.tools.getAll().some(tool => tool.name === 'cua')).toBe(false)
-  const failed = expect(provider.await()).rejects.toThrow('compiler unavailable')
-  ready.reject(new Error('compiler unavailable'))
+  const failed = expect(provider.await()).rejects.toThrow('helper unavailable')
+  ready.reject(new Error('helper unavailable'))
   await failed
   expect(provider.state).toBe(FiberState.FAILED)
   expect(f.ctx.tools.getAll().some(tool => tool.name === 'cua')).toBe(false)
   expect(native.instances).toHaveLength(0)
 })
 
-it('waits for canceled preparation and never publishes its late success', async () => {
+it('does not install a late lookup result on a disposed context', async () => {
   const f = await setup()
   await f.provider.dispose()
   const ready = Promise.withResolvers<string>()
@@ -1286,19 +1291,9 @@ it('waits for canceled preparation and never publishes its late success', async 
   native.prepare.mockReset().mockReturnValue(ready.promise)
   const starting = Promise.resolve(NativeProvider.apply(f.ctx, { ...automaticConfig, allowedApps: [] }))
   const failed = expect(starting).rejects.toThrow()
-  const signal = native.prepare.mock.calls[0]![0].signal
-  const aborted = new Promise<void>((resolve) => {
-    signal.addEventListener('abort', () => { resolve() }, { once: true })
-  })
-  let closed = false
-  const closing = f.ctx.fiber.dispose().then(() => { closed = true })
-  try {
-    await aborted
-    expect(closed).toBe(false)
-  } finally {
-    ready.resolve(resolve('late-helper'))
-    await Promise.all([closing, failed])
-  }
+  await f.ctx.fiber.dispose()
+  ready.resolve(resolve('late-helper'))
+  await failed
   expect(native.instances).toHaveLength(0)
 })
 
@@ -1411,7 +1406,7 @@ it('serves permission queries while a switch change drains the previous tool con
   expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: true })
 })
 
-it('saves the switch in the profile while a home patch configures native signing', async () => {
+it('saves the switch without rewriting a home patch with legacy signing settings', async () => {
   const f = await permissionProfile([], { agentPreset: false, sourceSigning: 'ad-hoc', helperPath: config.helperPath })
   const homePatch = join(f.profile.home, 'cordis.patch.yml')
   const initialHome = await readFile(homePatch, 'utf8')
@@ -1421,6 +1416,7 @@ it('saves the switch in the profile while a home patch configures native signing
     expect((await f.execute('getCapabilities')).value).toMatchObject({ systemInput: !blocked })
     const saved = await readFile(f.profile.patchPath, 'utf8')
     expect(saved).toContain('id: ui-cua')
+    expect(saved).not.toContain('helperPath')
     expect(saved).not.toContain('sourceSigning')
     expect(await readFile(homePatch, 'utf8')).toBe(initialHome)
   }

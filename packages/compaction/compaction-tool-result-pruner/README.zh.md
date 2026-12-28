@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-compaction-tool-result-pruner` 防止超大工具输出填满上下文窗口。压缩触发条件满足后，它会把超出预算的文本替换为长度受限的头部、简短的「middle pruned」标记与长度受限的尾部；未达到压力阈值的对话保持不变。完整原始结果仍保留在会话日志中，可供精确回放与检查。修剪不发起模型调用，并可能充分缓解 token 压力，使压缩跳过摘要。字符预算只能近似 token 用量；token meter 负责判定压力是否得到缓解。
+`dsh-compaction-tool-result-pruner` 在请求放不进上下文窗口后缩短超大工具输出。提供方以过长为由拒绝请求后，或回复在为放进窗口而调低的输出上限处停止后，compaction-basic 会让它在生成摘要前把超出预算的文本替换为长度受限的头部、简短的「middle pruned」标记与长度受限的尾部；在此之前对话保持不变。完整原始结果仍保留在会话日志中，可供精确回放与检查。修剪不发起模型调用。字符预算只能近似 token 用量。
 
 ## 目录
 
@@ -37,7 +37,7 @@ kind: "package-reference"
 - name: '@deepseek-ai/dsh-compaction-basic'
 ```
 
-有了这些配置行，超大工具结果会在压缩过程中自动被修剪。你可以通过检查后续请求是否显示修剪后的结果来确认成功；完整原始内容仍保留在会话日志中。
+有了这些配置行，超大工具结果会在溢出恢复中自动被修剪。你可以检查会话日志里是否为每个被修剪的结果记录了一条 `compaction/prune` 事件来确认成功；完整原始内容仍保留在会话日志中。
 
 ### 什么会被修剪
 
@@ -57,7 +57,7 @@ kind: "package-reference"
 
 ### 修剪何时运行
 
-修剪只在压缩触发条件满足后运行：`dsh-compaction-basic` 在压力或溢出确认后、选择要压缩的内容之前调用它。低于压力时不会修剪任何内容，修剪本身也不发起模型调用。
+修剪只在溢出恢复中运行：提供方以过长为由拒绝请求后，或回复在调低的输出上限处停止后，`dsh-compaction-basic` 在选择要压缩的内容之前调用它。步骤边界和模型切换时的压缩不修剪任何内容，修剪本身也不发起模型调用。
 
 -----
 
@@ -98,10 +98,10 @@ kind: "package-reference"
 
 当包级约定不够用时阅读以下页面；它们从消费后端逐步进入共享 seam 与定价服务。
 
-- [压缩基础后端](../compaction-basic/README.zh.md)——在压缩前修剪超大工具输出的后端。
+- [压缩基础后端](../compaction-basic/README.zh.md)——在溢出恢复中修剪超大工具输出的后端。
 - [压缩 seam](../compaction/README.zh.md)——本包接入的压缩约定。
 - [压缩子系统参考](../../../docs/subsystems/compaction.zh.md)——压缩词汇、结果与服务行为。
-- [Token meter](../../llm/token-meter/README.zh.md)——判定修剪是否缓解压力的测量服务。
+- [Token meter](../../llm/token-meter/README.zh.md)——为修剪后的对话定价的测量服务。
 - [生成配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-compaction-tool-result-pruner)——每个受支持配置字段及其源声明。
 
 -----
@@ -113,15 +113,15 @@ kind: "package-reference"
 
 #### 模型看到的内容
 
-一旦满足压缩触发条件，后续请求看到的将是保留的头部、`\n\n[... tool result middle pruned ...]\n\n` 和保留的尾部，而非被移除的文本。富内容块保持原有顺序。模型不会看到原文的第二份副本。
+溢出恢复执行剪枝后，后续请求看到的将是保留的头部、`\n\n[... tool result middle pruned ...]\n\n` 和保留的尾部，而非被移除的文本。富内容块保持原有顺序。模型不会看到原文的第二份副本。
 
 #### Token 影响
 
-每个已改写工具结果最多包含 `thresholdChars` 个文本码点。剪枝本身不会发起模型调用；重新测量的请求低于压力阈值时，compaction-basic 会跳过摘要，否则摘要器会读取已剪枝的表层。摘要请求在其模型上放不下时，会按 compaction-basic 更小的 `summaryToolResultLimits` 再次截短结果后重发，只改这一次请求。
+每个已改写工具结果最多包含 `thresholdChars` 个文本码点。剪枝本身不会发起模型调用；同一次溢出恢复的摘要器会读取已剪枝的表层。摘要请求在其模型上放不下时，会按 compaction-basic 更小的 `summaryToolResultLimits` 再次截短结果后重发，只改这一次请求。
 
 #### KV Cache 影响
 
-替换较早的结果会使从第一个改变的 token 起的复用失效。当其路由、envelope 与之前的历史保持一致时，已剪枝前缀可以复用。
+替换较早的结果会使从第一个改变的 token 起的复用失效，因此 compaction-basic 只在溢出恢复中调用修剪器。当其路由、envelope 与之前的历史保持一致时，已剪枝前缀可以复用。
 
 ## 已知限制与延期工作
 
@@ -130,7 +130,7 @@ kind: "package-reference"
 
 这些限制说明修剪何时不合适，或何时需要特别注意；它们是当前包约束。
 
-- **字符预算不是 token 预算**——不同提供方的 token 密度各异，因此 `ctx.tokenMeter` 仍负责判定修剪是否缓解了请求压力。
+- **字符预算不是 token 预算**——不同提供方的 token 密度各异，因此字符预算之内的结果按 token 计仍可能很大。
 - **剪枝只基于语法**——它保留开头与结尾，不解释中间哪些行在语义上重要。
 - **字素簇可能被拆分**——按码点切片可保护代理项对，但不会执行考虑区域设置的字素簇分割。
 

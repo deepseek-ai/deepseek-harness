@@ -145,16 +145,16 @@ export const ru = {
   'delete.action': 'Удалить',
   'delete.pending': 'Удаление…',
   'delete.label': 'Удалить задачу автоматизации: {title}',
-  'list.open': 'Открыть сведения о задаче автоматизации: {title}',
+  'list.open': 'Открыть подробности задачи автоматизации: {title}',
   'trigger.one': '{count} задача автоматизации',
-  'trigger.other': '{count} задачи автоматизации',
+  'trigger.other': 'Задач автоматизации: {count}',
   'list.aria': 'Включённые задачи автоматизации',
   'list.nextRun': 'Следующий запуск',
-  'frequency.once': 'Однажды',
-  'frequency.every': 'Каждый {value} {unit}',
+  'frequency.once': 'Один раз',
+  'frequency.every': 'Раз в {value} {unit}',
   ...frequencyRu,
-  'mark.aria': '{count} задачи автоматизации',
-  'hover.more': '{count} подробнее',
+  'mark.aria': 'Задач автоматизации: {count}',
+  'hover.more': 'Ещё задач: {count}',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */

@@ -1,3 +1,4 @@
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -36,12 +37,12 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('compaction: a long session compa
     // Reasoning tokens require a larger generation cap than the retained checkpoint.
     ctx = await codingHarness(workdir, {
       personaPrefix: SYSTEM_PROMPT,
-      // The explicit output cap leaves an 8,000-token message budget.
+      // The headroom puts the trigger at 4,000 tokens of the 15,000-token window.
       modelContextWindow: 15_000,
       modelMaxTokens: 7_000,
       compact: {
         thresholdRatio: 0.5,
-        headroomTokens: 4_000,
+        headroomTokens: 11_000,
         quoteTokens: 400,
         summarizationProvider: '',
         summarizationModel: '',
@@ -50,7 +51,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('compaction: a long session compa
       persistenceRoot: join(workdir, '.sessions'),
     })
     expect(ctx.get('compaction'), 'the compaction service is active before model requests').toBeDefined()
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('e2e-compaction'), { provider: 'deepseek-official', model: 'deepseek-v4-flash' }, { cwd: workdir })
+    const agent = await createTestAgent(ctx, brandString<SessionId>('e2e-compaction'), { provider: 'deepseek-official', model: 'deepseek-v4-flash' }, { cwd: workdir })
 
     // Completed read turns cannot collapse into one retained parallel tool group.
     for (let i = 1; i <= 4; i++) {

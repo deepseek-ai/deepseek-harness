@@ -25,15 +25,15 @@ export interface OpenInAppActionInjected extends OpenTargetReporter {
 export type OpenInAppActionProps =
   PropsLocale<typeof NS>
   & InjectFace<OpenInAppActionInjected>
-  & { absolutePath: string }
+  & { absolutePath: string; hostId?: string }
 
 /**
  * Adapt the installed directory catalog to the shared opening control.
- * @param props - displayed directory, installed catalog, launch operations, and the announcement seat.
- * @returns the shared control, or null without an eligible application.
+ * @param props - displayed directory, optional execution host, installed catalog, launch operations, and the announcement seat.
+ * @returns the shared control, or null for a non-local host or without an eligible application.
  */
 export function OpenInAppAction(props: OpenInAppActionProps): React.JSX.Element | null {
-  const { absolutePath, useOpenInAppApps, useOpenInAppChoice, t, launch, choose } = props
+  const { absolutePath, hostId, useOpenInAppApps, useOpenInAppChoice, t, launch, choose } = props
   const available = useOpenInAppApps(apps => apps)
   const choice = useOpenInAppChoice(id => id)
   const operation = props.useOpenInAppLaunch(value => value)
@@ -51,7 +51,7 @@ export function OpenInAppAction(props: OpenInAppActionProps): React.JSX.Element 
     if (outcome.kind === 'opened' && gesture.kind === 'application') choose(id)
     return outcome
   }, [absolutePath, choose, launch, preferred])
-  if (preferred === undefined) return null
+  if (hostId !== undefined || preferred === undefined) return null
   return (
     <OpenTargetButton
       key={absolutePath} kind="directory" applications={apps} defaultId={preferred.id} failed={false} t={t}

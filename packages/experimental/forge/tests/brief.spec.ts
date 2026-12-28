@@ -42,7 +42,7 @@ function briefs(
   context: Context, target: ChangeRequestRef = ref(1), known?: ChangeRequestKnownState,
 ): { updates: ChangeRequestBriefUpdate[]; unwatch: () => void } {
   const updates: ChangeRequestBriefUpdate[] = []
-  const unwatch = context.forge.watchBrief(target, (update) => { updates.push(update) }, known)
+  const unwatch = context.forge.status.watchBrief(target, (update) => { updates.push(update) }, known)
   return { updates, unwatch }
 }
 
@@ -50,7 +50,7 @@ function snapshots(
   context: Context, target: ChangeRequestRef = ref(1), options?: ChangeRequestWatchOptions,
 ): { updates: ChangeRequestUpdate[]; unwatch: () => void } {
   const updates: ChangeRequestUpdate[] = []
-  const unwatch = context.forge.watch(target, (update) => { updates.push(update) }, options)
+  const unwatch = context.forge.status.watch(target, (update) => { updates.push(update) }, options)
   return { updates, unwatch }
 }
 
@@ -82,7 +82,7 @@ describe('forge brief watch', () => {
     expect(provider.briefFetches).toEqual([[ref(1)]])
     expect(provider.fetches).toEqual([])
     expect(updates).toEqual([{ key, fetchedAt: START, brief: brief(snapshot(ref(1))) }])
-    expect(context.forge.latest(ref(1))).toBeUndefined()
+    expect(context.forge.status.latest(ref(1))).toBeUndefined()
     await vi.advanceTimersByTimeAsync(5_000)
     expect(provider.briefFetches).toEqual([[ref(1)], [ref(1)]])
   })
@@ -97,7 +97,7 @@ describe('forge brief watch', () => {
 
     expect(provider.fetches).toEqual([[ref(1)]])
     expect(updates).toEqual([{ key, fetchedAt: START, brief: snapshot(ref(1)) }])
-    expect(context.forge.latest(ref(1))).toEqual({ key, fetchedAt: START, snapshot: snapshot(ref(1)) })
+    expect(context.forge.status.latest(ref(1))).toEqual({ key, fetchedAt: START, snapshot: snapshot(ref(1)) })
   })
 
   it('reads the snapshot while a snapshot watcher remains, delivers its brief, and reads the brief again once it left', async () => {
@@ -123,7 +123,7 @@ describe('forge brief watch', () => {
     expect(provider.fetches).toHaveLength(2)
     expect(provider.briefFetches).toHaveLength(2)
     expect(list.updates.at(-1)).toEqual({ key, fetchedAt: START + 2_000, brief: brief(running) })
-    expect(context.forge.latest(ref(1))).toEqual({ key, fetchedAt: START + 1_000, snapshot: running })
+    expect(context.forge.status.latest(ref(1))).toEqual({ key, fetchedAt: START + 1_000, snapshot: running })
   })
 
   it('reads at once for a later snapshot watcher only when the latest result is older than its maxAgeMs', async () => {
@@ -156,7 +156,7 @@ describe('forge brief watch', () => {
     const waiting = snapshots(context)
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.fetches).toHaveLength(1)
-    expect(context.forge.latest(ref(1))).toEqual({ key, fetchedAt: START, snapshot: snapshot(ref(1)) })
+    expect(context.forge.status.latest(ref(1))).toEqual({ key, fetchedAt: START, snapshot: snapshot(ref(1)) })
     waiting.unwatch()
 
     const fresh = snapshots(context, ref(1), { maxAgeMs: 1_000 })
@@ -209,7 +209,7 @@ describe('forge brief watch', () => {
 
     await vi.advanceTimersByTimeAsync(60_000)
     expect(provider.briefFetches.flat()).not.toContainEqual(ref(1))
-    context.forge.refresh(ref(1))
+    context.forge.status.refresh(ref(1))
     await vi.advanceTimersByTimeAsync(0)
     expect(provider.briefFetches.at(-1)).toEqual([ref(1)])
   })
@@ -238,7 +238,7 @@ describe('forge brief watch', () => {
 
     expect(list.updates.at(-1)).toEqual({ key, fetchedAt: START + 5_000, failure: missing })
     expect(panel.updates).toHaveLength(1)
-    expect(context.forge.latest(ref(1))).toEqual({ key, fetchedAt: START, snapshot: snapshot(ref(1)) })
+    expect(context.forge.status.latest(ref(1))).toEqual({ key, fetchedAt: START, snapshot: snapshot(ref(1)) })
     await vi.advanceTimersByTimeAsync(1_999)
     expect(provider.briefFetches).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(1)
@@ -255,7 +255,7 @@ describe('forge brief watch', () => {
 
     expect(panel.updates).toEqual([{ key, fetchedAt: START, failure: missing }])
     expect(list.updates).toEqual([{ key, fetchedAt: START, failure: missing }])
-    expect(context.forge.latest(ref(1))).toEqual({ key, fetchedAt: START, failure: missing })
+    expect(context.forge.status.latest(ref(1))).toEqual({ key, fetchedAt: START, failure: missing })
   })
 
   it('reports a brief read that names no result for a change request, and one that rejects', async () => {
@@ -284,8 +284,8 @@ describe('forge brief watch', () => {
     const failure = { code: 'unavailable', message: 'no provider is registered for "fake"' }
     expect(list.updates.at(-1)).toEqual({ key, fetchedAt: START, failure })
     expect(panel.updates.at(-1)).toEqual({ key: changeRequestKey(ref(2)), fetchedAt: START, failure })
-    expect(ctx.forge.latest(ref(1))).toBeUndefined()
-    expect(ctx.forge.latest(ref(2))).toEqual({ key: changeRequestKey(ref(2)), fetchedAt: START, failure })
+    expect(ctx.forge.status.latest(ref(1))).toBeUndefined()
+    expect(ctx.forge.status.latest(ref(2))).toEqual({ key: changeRequestKey(ref(2)), fetchedAt: START, failure })
   })
 
   it('keeps polling until the last watcher of either kind left', async () => {
@@ -303,13 +303,13 @@ describe('forge brief watch', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(provider.fetches).toHaveLength(2)
     expect(provider.briefFetches).toEqual([])
-    expect(context.forge.latest(ref(1))).toBeUndefined()
+    expect(context.forge.status.latest(ref(1))).toBeUndefined()
   })
 
   it('skips a brief listener that throws', async () => {
     const provider = briefProvider(1)
     const context = await setup(provider)
-    context.forge.watchBrief(ref(1), () => { throw new Error('listener failed') })
+    context.forge.status.watchBrief(ref(1), () => { throw new Error('listener failed') })
     const list = briefs(context)
 
     await vi.advanceTimersByTimeAsync(0)
@@ -321,9 +321,9 @@ describe('forge brief watch', () => {
     const provider = briefProvider(1)
     const context = await setup(provider)
     const fiber = context.plugin({
-      inject: ['forge'],
+      inject: ['forge', 'forge:status'],
       apply(child: Context) {
-        child.forge.watchBrief(ref(1), () => {})
+        child.forge.status.watchBrief(ref(1), () => {})
       },
     })
     await fiber

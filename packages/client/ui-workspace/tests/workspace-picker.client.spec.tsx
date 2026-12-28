@@ -2,10 +2,10 @@
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
-  EnvironmentId, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
+  EnvironmentId, WorkspaceCreateRequest, WorkspaceId, WorkspaceSnapshot, WorkspaceView,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { allowAllAccess, bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -133,6 +133,22 @@ function mount(
 
 function chooseAdd(): void {
   fireEvent.click(screen.getByRole('menuitem', { name: '添加工作区…' }))
+}
+
+/** The failure the Workspace service throws while the Host withholds a directory inside its installation directory. */
+function installationDirectoryRefusal(path: string): Error {
+  return Object.assign(new Error('withheld'), {
+    name: 'WorkspaceCreateError',
+    rpcError: { code: 'workspace/installation-directory', message: 'withheld', details: { path } },
+  })
+}
+
+/** A Host that creates a Workspace inside its installation directory only for a request that accepts the location. */
+function withholdingHost(created: WorkspaceView) {
+  return vi.fn(async (input: WorkspaceCreateRequest) => {
+    if (input.acceptInstallationDirectory !== true) throw installationDirectoryRefusal(input.path)
+    return created
+  })
 }
 
 describe('WorkspacePicker', () => {
@@ -388,6 +404,53 @@ describe('WorkspacePicker', () => {
     act(() => { b.probe.owner!.onError('no chooser installed') })
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('asks before adding a workspace inside the installation directory, and adds it once the person accepts', async () => {
+    const created = workspace('installed-project')
+    const b = mount([workspace('alpha', 'Alpha')], withholdingHost(created))
+    chooseAdd()
+    await act(async () => { b.probe.owner!.onPicked('/installed/project') })
+    const dialog = await screen.findByRole('dialog', { name: '建议在其他位置添加工作区' })
+    expect(dialog.textContent).toContain('所选文件夹位于 DSH 安装目录内。更新 DSH 时会替换整个安装目录，保存在其中的文件可能会丢失。')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(b.createWorkspace.mock.calls).toEqual([[{ path: '/installed/project' }]])
+    expect(b.onPick).not.toHaveBeenCalled()
+    // The adoption waits on the answer: the flow is closed, and the menu actions stay disabled.
+    expect(b.probe.owner!.open).toBe(false)
+    expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: 'Alpha' }).disabled).toBe(true)
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '仍要添加' })) })
+    await waitFor(() => { expect(b.onPick).toHaveBeenCalledWith(created.workspaceId) })
+    expect(b.createWorkspace).toHaveBeenLastCalledWith({ path: '/installed/project', acceptInstallationDirectory: true })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: 'Alpha' }).disabled).toBe(false) })
+  })
+
+  it('reopens the directory flow from the installation-directory dialog without adding the workspace', async () => {
+    const b = mount([workspace('alpha', 'Alpha')], withholdingHost(workspace('installed-project')))
+    chooseAdd()
+    await act(async () => { b.probe.owner!.onPicked('/installed/project') })
+    const retry = await screen.findByRole('button', { name: '重新选择' })
+    await act(async () => { fireEvent.click(retry) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(b.probe.owner!.open).toBe(true)
+    await waitFor(() => { expect(b.probe.owner!.busy).toBe(false) })
+    expect(b.createWorkspace).toHaveBeenCalledTimes(1)
+    expect(b.onPick).not.toHaveBeenCalled()
+  })
+
+  it('adds nothing when the installation-directory dialog is closed', async () => {
+    const b = mount([workspace('alpha', 'Alpha')], withholdingHost(workspace('installed-project')))
+    chooseAdd()
+    await act(async () => { b.probe.owner!.onPicked('/installed/project') })
+    const dialog = await screen.findByRole('dialog', { name: '建议在其他位置添加工作区' })
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '关闭' })) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(b.probe.owner!.open).toBe(false)
+    await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>('menuitem', { name: 'Alpha' }).disabled).toBe(false) })
+    expect(b.createWorkspace).toHaveBeenCalledTimes(1)
+    expect(b.onPick).not.toHaveBeenCalled()
   })
 
   it('waits to show its menu until an optional anchor is available', () => {

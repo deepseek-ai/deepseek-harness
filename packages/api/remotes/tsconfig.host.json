@@ -11,6 +11,7 @@
     "src/types.ts"
   ],
   "references": [
+    { "path": "../../llm/auxiliary-model" },
     {
       "path": "../../../vendor/cordis"
     },
@@ -94,6 +95,9 @@
     },
     {
       "path": "../../account/deepseek-account"
+    },
+    {
+      "path": "../../account/deepseek-account-notifications"
     },
     {
       "path": "../../web/web"

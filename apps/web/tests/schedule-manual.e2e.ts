@@ -254,12 +254,14 @@ it('creates from a paused empty state, selects the task, and saves an inline edi
     const manager = page.getByTestId('task-manager-page')
     const createStyles = await manager.getByRole('group', { name: '创建', exact: true }).getByRole('button').evaluateAll(buttons => buttons.map((button) => {
       const style = getComputedStyle(button)
-      return { height: style.height, topLeft: style.borderTopLeftRadius, bottomLeft: style.borderBottomLeftRadius,
-        topRight: style.borderTopRightRadius, bottomRight: style.borderBottomRightRadius }
+      const ordinary = (value: string): string =>
+        `${Math.round(parseFloat(value) / Number(style.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`
+      return { height: style.height, topLeft: ordinary(style.borderTopLeftRadius), bottomLeft: ordinary(style.borderBottomLeftRadius),
+        topRight: ordinary(style.borderTopRightRadius), bottomRight: ordinary(style.borderBottomRightRadius) }
     }))
     expect(createStyles).toEqual([
-      { height: '32px', topLeft: '12px', bottomLeft: '12px', topRight: '0px', bottomRight: '0px' },
-      { height: '32px', topLeft: '0px', bottomLeft: '0px', topRight: '12px', bottomRight: '12px' },
+      { height: '32px', topLeft: '9px', bottomLeft: '9px', topRight: '0px', bottomRight: '0px' },
+      { height: '32px', topLeft: '0px', bottomLeft: '0px', topRight: '9px', bottomRight: '9px' },
     ])
     await manager.getByRole('button', { name: '已暂停', exact: true }).click()
     await manager.getByRole('heading', { name: '没有已暂停的自动化任务', exact: true }).waitFor()

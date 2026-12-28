@@ -30,7 +30,7 @@ import { createTextStore } from '../src/client/store.ts'
 import type { TextStore } from '../src/client/store.ts'
 import type { DocumentPreviewProps } from '../src/client/document/contract.ts'
 import type { CodeViewerInput } from '@deepseek-ai/dsh-client-ui-code-viewer/client'
-import { CodeViewer } from '@deepseek-ai/dsh-client-ui-code-viewer/src/client/CodeViewer.tsx'
+import { LazyCodeViewer } from '@deepseek-ai/dsh-client-ui-code-viewer/src/client/LazyCodeViewer.tsx'
 import { TextBody } from '../src/client/text/TextBody.tsx'
 import { textBodyDefinition } from '../src/client/text/index.ts'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
@@ -48,10 +48,10 @@ const emptyFindShortcut: <T>(select: (value: undefined) => T) => T = select => s
 const lightColorScheme: <T>(select: (value: 'light') => T) => T = select => select('light')
 const echoTranslate = (key: string): string => key
 
-/** Factory renderer mounting the real `CodeViewer` for `code.viewer` occurrences without keyboard or theme services. */
+/** Factory renderer mounting the real `LazyCodeViewer` for `code.viewer` occurrences without keyboard or theme services. */
 export const codeViewerFactory: PropsRenderFactories['renderFactorySlot'] = (name, input) => {
   if (name !== 'code.viewer') return createElement('div', { 'data-navigator-factory': name })
-  return createElement(CodeViewer, {
+  return createElement(LazyCodeViewer, {
     ...(input as CodeViewerInput),
     registerEditor: noopRegisterEditor,
     useFindShortcut: emptyFindShortcut,
@@ -168,6 +168,7 @@ export function harness(
   script: Record<number, RemoteResult<WorkspaceFileText>> = {},
   tabId = TAB_ID,
   address = ADDRESS,
+  host?: { id: string; cwd: string },
 ): Harness {
   const instance = createTextStore().create()
   const pages: Record<number, RemoteResult<WorkspaceFileText>> = { ...script }
@@ -217,7 +218,7 @@ export function harness(
     addResource: face.addResource, setResources: face.setResources,
     useDirectoryPreviews: (select: (registered: boolean) => unknown) => select(browser.registered),
     useSession,
-    useProjection: (key: string) => key === 'workingDirectory' ? browser.directory : undefined,
+    useProjection: (key: string) => key === 'workingDirectory' ? browser.directory : host,
     useDocumentPreviews: () => definitions,
     renderSlot,
     renderFactorySlot: (key: string) => createElement('div', { 'data-navigator-factory': key }),

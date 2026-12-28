@@ -77,7 +77,7 @@ interface SessionPersistenceCreateOptions {
 ```
 
 - With `parentSource`, `endSeq` is the inherited prefix length. `inheritedEventCount`, when also passed, must equal it.
-- A backend that shares the source's stored prefix waits for an open writer of the source to store its accepted events, rejects a missing source and a source with fewer than `endSeq` stored events, and links the prefix. SQLite does this today.
+- A backend that shares the source's stored prefix waits for an open writer of the source to store its accepted events, rejects a missing source and a source with fewer than `endSeq` stored events, and links the prefix. SQLite does this.
 - A backend that copies applies the same wait and the same two rejections, then reads the source's first `endSeq` stored events as a read open does and writes them before the continuation.
 - Stored formats do not change.
 
@@ -125,7 +125,7 @@ A pure function in the Session Controller resolves `ForkCut` over the source's s
 
 #### Feature callers
 
-- **`session.fork`:** an omitted `atSeq` selects `latest-completed-turn` and a numeric `atSeq` selects `exact`. Its `allowMigration` check stays before the call. The request no longer accepts `origin`; the field is removed from `SessionForkRequest` and from the Client `sessions.fork` options.
+- **`session.fork`:** an omitted `atSeq` selects `latest-completed-turn` and a numeric `atSeq` selects `exact`. Its `allowMigration` check stays before the call. The request accepts no `origin` field; `SessionForkRequest` and the Client `sessions.fork` options omit it.
 - **`sidechat.fork`:** `plan(source)` refuses `side` and `subagent` sources and returns `latest-started`, `{ origin: 'side', parentSession }`, a `beforePresetMount` that cancels inherited input and records the initial title, and an `afterPresetMount` that clears the inherited todo list, plan mode, and goal. Both hooks read inherited state from the child `Agent` they receive, whose log holds the inherited prefix, not from the source's events. Title numbering and the record on the source stay in `client-ui-sidechat`.
 
 ### A cut before a named message
@@ -184,7 +184,7 @@ Steps 2 and 3 are independent of each other.
 
 **Persistence builds the `forked` closers, or stores the cut and lets a higher layer append them.** Rejected. The closers and their model-facing wording belong to `@deepseek-ai/dsh-session`. Appending them in a second write leaves a stored child with an open turn, which a write open would close as `interrupted`.
 
-**A separate `@deepseek-ai/dsh-session-fork` package for cut resolution.** Rejected for now. Its only caller would be `forkSession`. The cut rules read `agent/inbox/spliced`, which `@deepseek-ai/dsh-agent` declares, so the package would depend on the Agent package it was meant to stay independent of. A package becomes worthwhile when a second caller needs the same rules without the Session Controller; the fork subagent is the candidate, and its bounded cut is not one of the four.
+**A separate `@deepseek-ai/dsh-session-fork` package for cut resolution.** Rejected. Its only caller would be `forkSession`. The cut rules read `agent/inbox/spliced`, which `@deepseek-ai/dsh-agent` declares, so the package would depend on the Agent package it was meant to stay independent of. A package becomes worthwhile when a second caller needs the same rules without the Session Controller; the fork subagent is the candidate, and its bounded cut is not one of the four.
 
 **Drop the whole enclosing turn when `message-before` names a steering message.** Rejected. A steering message that starts step `k > 1` is admitted after steps `1 .. k - 1` and their tool results are complete in the log. Cutting at step `k - 1`'s `step/end` keeps that work and closes the turn as `forked`.
 

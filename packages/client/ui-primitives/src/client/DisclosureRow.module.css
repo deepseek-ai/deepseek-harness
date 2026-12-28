@@ -17,6 +17,8 @@
   display: flex;
   align-items: center;
   min-width: 0;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .header[data-has-accessory] {
@@ -35,6 +37,8 @@
   align-items: center;
   height: calc(24px + var(--dsh-content-font-delta, 0px));
   min-width: 0;
+  -webkit-user-select: text;
+  user-select: text;
   color: var(--dsw-alias-label-tertiary);
   transition: color 100ms ease;
 }

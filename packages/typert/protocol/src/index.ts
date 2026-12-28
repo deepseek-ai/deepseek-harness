@@ -7,11 +7,25 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import type {
+  RemoteInvocation,
   RemoteWireArgs,
   TypertContextMap,
+  TypertRegistryContract,
   TypertResourceReader,
   TypertResourceReaders,
 } from './types.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    typert: TypertRegistryContract
+    /**
+     * The Remote call this Context was derived for, or `undefined` on a
+     * Context no Remote call derived. A Service method reads it as
+     * `this.ctx.invocation`.
+     */
+    readonly invocation: RemoteInvocation | undefined
+  }
+}
 
 export { RemoteError, remoteErrorOf } from './remote-error.ts'
 export { TYPERT_OWNED_VALUE, isTypertOwnedValue, typertOwnedValue } from './owned-value.ts'

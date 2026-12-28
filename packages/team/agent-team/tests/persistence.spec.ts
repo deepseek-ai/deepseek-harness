@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { checkpointRowsOf, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, checkpointRowsOf, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SubagentService from '@deepseek-ai/dsh-subagent'
@@ -13,7 +13,7 @@ import * as SubagentSpawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import TeamService from '../src/index.ts'
+import TeamService, { type Config } from '../src/index.ts'
 import type { TeamId, TeamMessageId, TeamTaskId } from '../src/types.ts'
 import { teamProjectionDefinition } from '../src/projection.ts'
 import type { TeamMemberSnapshot } from '../src/index.ts'
@@ -70,7 +70,7 @@ async function stack(
   backend: PersistenceMount,
   root: string,
   script: ConstructorParameters<typeof MockAdapter>[0],
-  config: ConstructorParameters<typeof TeamService>[1] = {},
+  config: Config = {},
 ) {
   const ctx = new Context()
   contexts.add(ctx)
@@ -98,7 +98,7 @@ for (const backend of backends) {
       roots.push(storageRoot)
       const id = brandString<SessionId>('configured-resume')
       const first = await stack(backend, storageRoot, [], { defaultEnabled: enabled === true })
-      const lead = await first.ctx.agentLoop.create(id, { provider: 'mock', model: 'mock' })
+      const lead = await createTestAgent(first.ctx, id, { provider: 'mock', model: 'mock' })
       lead.session.append('session/title', { title: 'Saved session', messageSeqs: [], source: { kind: 'user' } })
       await first.ctx.sessions.flush(lead.session)
       if (enabled === false) {
@@ -119,7 +119,7 @@ for (const backend of backends) {
       roots.push(storageRoot)
       const id = brandString<SessionId>('saved-mode')
       const first = await stack(backend, storageRoot, [])
-      const lead = await first.ctx.agentLoop.create(id, { provider: 'mock', model: 'mock' })
+      const lead = await createTestAgent(first.ctx, id, { provider: 'mock', model: 'mock' })
       expect(first.ctx.agentTeams.isEnabled(lead)).toBe(false)
       await first.ctx.agentTeams.setEnabled(lead, true)
       const task = await first.ctx.agentTeams.createTask(lead, { subject: 'saved', description: 'retained while off' })
@@ -144,7 +144,7 @@ for (const backend of backends) {
       const rootId = brandString<SessionId>(`${backend.name.toLowerCase()}-restart-root`)
 
       const first = await stack(backend, storageRoot, [textResponse('initial teammate answer')])
-      const firstLead = await first.ctx.agentLoop.create(rootId, { provider: 'mock', model: 'mock' })
+      const firstLead = await createTestAgent(first.ctx, rootId, { provider: 'mock', model: 'mock' })
       const started = await first.ctx.subagents.startActivation({
         provider: 'spawn',
         label: 'restart worker',
@@ -187,7 +187,7 @@ for (const backend of backends) {
       const childId = brandString<SessionId>('historical-worker')
 
       const first = await stack(backend, storageRoot, [])
-      const firstLead = await first.ctx.agentLoop.create(rootId, { provider: 'mock', model: 'mock' })
+      const firstLead = await createTestAgent(first.ctx, rootId, { provider: 'mock', model: 'mock' })
       const historical: TeamMemberSnapshot = {
         id: childId,
         name: 'mail-worker',

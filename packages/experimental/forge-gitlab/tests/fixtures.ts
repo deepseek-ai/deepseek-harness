@@ -1,4 +1,4 @@
-import type { ChangeRequestRef, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
+import type { ChangeRequestRef, ForgeError, ForgeRepository } from '@deepseek-ai/dsh-experimental-forge'
 import type { GlabOutput, GlabRunner } from '../src/glab.ts'
 
 /** Host the provider tests serve. */
@@ -69,4 +69,13 @@ export function pathOf(args: readonly string[]): string {
 /** The parsed JSON body a call sent on stdin. */
 export function sent(call: GlabCall | undefined): { readonly query: string; readonly variables: Record<string, unknown> } {
   return JSON.parse(call?.input ?? '{}') as { readonly query: string; readonly variables: Record<string, unknown> }
+}
+
+/**
+ * The fields of the `ForgeError` a provider throws for an argument it refuses.
+ * @param message - the error's message.
+ * @returns the fields for `expect.objectContaining`.
+ */
+export function invalidArgument(message: string): Pick<ForgeError, 'name' | 'code' | 'message'> {
+  return { name: 'ForgeError', code: 'FORGE_INVALID_ARGUMENT', message }
 }

@@ -7,12 +7,12 @@ import { en, zh } from '@deepseek-ai/dsh-client-ui-conversation/src/client/local
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { statusLine } from '@deepseek-ai/dsh-tool-jobs/src/render.ts'
-import { presentation } from '@deepseek-ai/dsh-tool-session-query/src/presentation.ts'
 import { renderList, renderRead, renderSpawn } from '@deepseek-ai/dsh-tool-terminal/src/render.ts'
 import { formatSpillNotice } from '@deepseek-ai/dsh-spill-policy/notice'
 import { detailBadge, detailJson, detailList, detailRecord, inspectionItems, nonempty } from '../src/client/tool/models/detail-model-shared.ts'
 import { detailsCardModel } from '../src/client/tool/models/details-card-model.ts'
-import type { SpillLocator } from '@deepseek-ai/dsh-spill'
+import { SESSION_QUERY_OUTPUT } from './session-query-output.ts'
+import type { SpillLocator } from '@deepseek-ai/dsh-spill/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 
@@ -110,9 +110,36 @@ describe('control detail adapters', () => {
     expect(detailsCardModel(output('wait_agent', JSON.stringify(value)), translate, 'zh-CN')?.summary).toBe(summary)
   })
 
+  it('counts recorded subagents while keeping the root in the agent list', () => {
+    const translate = makeTranslate(zh, commonZh)
+    const agents = [
+      { name: 'lead', status: 'inactive', description: 'root agent' },
+      { name: 'review', status: 'running' },
+      { name: 'review/ui', status: 'inactive' },
+      { name: 'docs', status: 'inactive' },
+      { name: 'old-id', status: 'unavailable' },
+    ]
+    const text = 'Subagent capacity: running=1, limit=8\nlead [inactive] — root agent\nreview [running]\nreview/ui [inactive]\ndocs [inactive]\nold-id [unavailable]'
+    expect(translate('tool.title.listAgents')).toBe('查看智能体')
+    for (const result of [text, JSON.stringify({ running: 1, limit: 8, agents })]) {
+      const model = detailsCardModel(output('list_agents', result), translate, 'zh-CN')
+      expect(model?.summary).toBe('4 个子智能体')
+      expect(model?.items).toHaveLength(5)
+      expect(model?.items[0]).toMatchObject({ title: 'root agent', subtitle: 'lead' })
+    }
+  })
+
+  it('distinguishes a root-only result, an empty list, and historical rows without a root marker', () => {
+    for (const text of ['lead [running] — root agent', '(no subagents)', '[]']) {
+      expect(details('list_agents', text)?.summary).toBe('0 subagents')
+    }
+    expect(details('list_agents', '[{"name":"lead"},{"name":"check"}]')?.summary).toBe('1 subagent')
+    expect(details('list_agents', '[{"name":"check","description":"lead"},{"name":"review"}]')?.summary).toBe('2 agents')
+  })
+
   it('uses producer wording for agent, job, terminal, and LSP lists', () => {
     const agents = details('list_agents', 'lead [running] — root agent\nreviewer/checker [inactive] — Check tests\nold-id [unavailable]')
-    expect(agents?.summary).toBe('3 agents')
+    expect(agents?.summary).toBe('2 subagents')
     expect(agents?.items).toEqual([
       { title: 'root agent', subtitle: 'lead', badge: { label: 'Running', tone: 'info' }, fields: [] },
       { title: 'Check tests', subtitle: 'reviewer/checker', badge: { label: 'Inactive', tone: 'warning' }, fields: [] },
@@ -243,9 +270,6 @@ describe('control detail adapters', () => {
 })
 
 describe('inspection detail adapters', () => {
-  const sessionRecord = (id: string, live: boolean, persisted: boolean) => ({
-    header: { id: id as never, createdAt: 1_000, parentSession: undefined }, live, persisted,
-  })
 
   it('accepts Cordis inspection results', () => {
     expect(details('cordis_inspect', '{"providers":[{"name":"Service","status":"ready"}]}')?.summary).toBe('1 inspect providers')
@@ -258,51 +282,48 @@ describe('inspection detail adapters', () => {
     expect(details('cordis_inspect_self', '{"mode":"host","value":1}', { pluginId: 'plugin-1' })?.summary).toBe('plugin-1')
   })
 
-  it('uses the session-query producer presentation for searches, reads, and traces', () => {
-    const session = sessionRecord('s1', true, true)
-    const hit = { ...session, bestMatch: { sessionId: 's1' as never, seq: 2, type: 'user/message', time: 2_000, surface: 'current', snippet: 'needle' } }
-    const title = { text: 'Session one' }
-    const titles = new Map([
-      ['s1' as never, title], ['s2' as never, { text: 'Child' }], ['s3' as never, { text: 'Grandchild' }],
-    ]) as Parameters<typeof presentation.formatSessionSearch>[1]
-    const sessionSearch = presentation.formatSessionSearch({ items: [hit as never], capped: true }, titles, new Set())
+  it('reads the session-query producer text for searches, reads, and traces', () => {
+    const sessionSearch = SESSION_QUERY_OUTPUT.sessionSearchCapped
     expect(details('session_search', sessionSearch)?.items[0]).toMatchObject({ title: 'Session one', subtitle: 's1', description: 'needle' })
-    const eventSearch = presentation.formatEventSearch(
-      's1' as never, title,
-      { items: [{ sessionId: 's1' as never, seq: 2 as never, type: 'tool/call', time: 2_000, surface: 'current', snippet: 'needle' }], capped: false },
-    )
-    expect(details('session_event_search', eventSearch)?.items[0]?.title).toBe('needle')
-    const trace = presentation.formatSessionTrace(
-      { target: session as never, ancestors: [], descendants: [], complete: true, root: session as never } as never,
-      [], false, [{ record: sessionRecord('s2', true, true) as never, descendants: [{ record: sessionRecord('s3', true, true) as never, descendants: [] }] }], titles,
-    )
-    const traceItems = details('session_trace', trace)?.items
+    expect(details('session_search', sessionSearch)?.items[0]?.fields).toContainEqual({ label: 'Match', value: 'seq 2 | response | 1970-01-01T00:00:02.000Z' })
+    const recordedSession = sessionSearch.replace('   Match:', '   Best match:')
+    expect(details('session_search', recordedSession)?.items[0]?.fields).toContainEqual({ label: 'Best match', value: 'seq 2 | response | 1970-01-01T00:00:02.000Z' })
+    const eventItems = details('session_event_search', SESSION_QUERY_OUTPUT.eventSearch)?.items
+    expect(eventItems?.[0]).toMatchObject({ title: 'needle', subtitle: 'tool-call · #2' })
+    expect(eventItems?.[0]?.fields).toHaveLength(1)
+    expect(eventItems?.[1]).toMatchObject({ title: 'Session one', subtitle: 'title' })
+    const recorded = 'Session s1 — Session one\n\n1. seq 2 | tool/call | current | 1970-01-01T00:00:02.000Z\n   Snippet: needle'
+    const legacy = details('session_event_search', recorded)?.items[0]
+    expect(legacy).toMatchObject({ title: 'needle', subtitle: 'tool/call · #2' })
+    expect(legacy?.fields).toHaveLength(2)
+    const traceItems = details('session_trace', SESSION_QUERY_OUTPUT.sessionTrace)?.items
     expect(traceItems).toHaveLength(3)
     expect(traceItems?.[0]).toMatchObject({ title: 'Session one', subtitle: 's1' })
     expect(traceItems?.[2]?.lines).toEqual([
       's2 — Child | 1970-01-01T00:00:01.000Z | live, persisted',
       '  s3 — Grandchild | 1970-01-01T00:00:01.000Z | live, persisted',
     ])
-    const eventTrace = presentation.formatEventTrace(
-      's1' as never, title,
-      {
-        session: { id: 's1' as never, createdAt: 1_000 } as never,
-        target: { sessionId: 's1' as never, seq: 2 as never, type: 'tool/call', time: 2_000, surface: 'current' },
-        replacementChain: [], replacedEventSeqs: [], sourceEventSeqs: [], derivedEventSeqs: [],
-      },
-    )
-    expect(details('session_event_trace', eventTrace)?.items[0]?.fields).toContainEqual({ label: 'Target event', value: 'seq 2 | tool/call | current | 1970-01-01T00:00:02.000Z' })
-    const event = { seq: 2, time: 2_000, type: 'tool/call', data: { name: 'x' } }
-    const eventRead = presentation.formatEventRead(
-      's1' as never, title,
-      {
-        session: {} as never, inheritedEventCount: 0 as never, target: event as never,
-        events: [event as never], startSeq: 2 as never, endSeq: 2 as never,
-      },
-    )
-    expect(details('session_event_read', eventRead)?.items[0]?.title).toBe('tool/call')
+    expect(details('session_event_trace', SESSION_QUERY_OUTPUT.eventTrace)?.items[0]?.fields).toContainEqual({ label: 'Target event', value: 'seq 2 | tool/call | current | 1970-01-01T00:00:02.000Z' })
+    expect(details('session_event_read', SESSION_QUERY_OUTPUT.eventRead)?.items[0]?.title).toBe('tool/call')
     expect(details('session_search', 'No prior session matches found.')?.summary).toBe('0 matches')
     expect(details('session_event_search', 'Session s1 — Session one\n\nNo prior event matches found.')?.summary).toBe('0 matches')
+  })
+
+  it('keeps search notes out of excerpts and shows them as captions', () => {
+    // The coverage note follows the last result; it is a caption, not part of the excerpt.
+    const partial = details('session_search', SESSION_QUERY_OUTPUT.sessionSearchIncomplete)
+    expect(partial?.items[0]?.description).toBe('grep needle log | head')
+    expect(partial?.caption).toBe('Some session history is not searchable')
+    const both = details('session_search', SESSION_QUERY_OUTPUT.sessionSearchCappedIncomplete)
+    expect(both?.caption).toBe('Result limit reached; narrow the search for more · Some session history is not searchable')
+    expect(details('session_search', SESSION_QUERY_OUTPUT.sessionSearchEmptyIncomplete))
+      .toMatchObject({ summary: '0 matches', caption: 'Some session history is not searchable' })
+    // An excerpt holding ` | ` stays one excerpt below its own result line.
+    const item = details('session_event_search', SESSION_QUERY_OUTPUT.eventSearchIncomplete)?.items[0]
+    expect(item).toMatchObject({ title: 'grep needle log | head', subtitle: 'tool-call · #2' })
+    expect(item?.fields).toHaveLength(1)
+    expect(details('session_event_search', SESSION_QUERY_OUTPUT.eventSearchEmptyIncomplete))
+      .toMatchObject({ summary: '0 matches', caption: 'Some session history is not searchable' })
   })
 
   it('retains generic output for malformed or spilled inspection results', () => {

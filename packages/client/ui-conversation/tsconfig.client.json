@@ -46,6 +46,12 @@
       "path": "../store"
     },
     {
+      "path": "../input-trigger"
+    },
+    {
+      "path": "../commands"
+    },
+    {
       "path": "../ui-layout"
     },
     {

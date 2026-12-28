@@ -97,7 +97,7 @@ export function ScheduleTurnCard(props: ScheduleTurnCardProps) {
   const matched = selectScheduleTasks(props)
   if (matched === null) return null
   return (
-    <div className={css.list}>
+    <div className={css.list} data-turn-card>
       <CurrentScheduleCards
         created={matched.created}
         openTaskDetail={props.openTaskDetail}

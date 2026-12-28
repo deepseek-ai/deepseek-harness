@@ -5,7 +5,7 @@
  */
 
 import type { Branded } from '@deepseek-ai/dsh-brand'
-import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import type { LocalizedText } from '@deepseek-ai/dsh-package-manifest'
 import type { MessageId, ToolCallId, ProviderRequestId, ProviderTraceId, ReasoningEffortId } from './brand.ts'
 import type { Message, UserMessage } from './message.ts'
@@ -35,14 +35,18 @@ export type {
   AssistantMessage,
   DeveloperMessage,
   AssistantProviderMetadata,
+  ContextFormed,
   Message,
   MessageSource,
   MessageSourceMap,
   ModelMessageSource,
+  SystemMessage,
   ToolMessageSource,
   ToolResultMessage,
   UserMessage,
 } from './message.ts'
+export type { AssistantStreamRecord } from './assistant-stream.ts'
+export type { LlmCallConfig, LlmCallConfigAdapterDefaults } from './call-config.ts'
 
 /** Serializable provider or transport failure facts; policy decides whether they are retryable. */
 export interface LlmFailure {
@@ -165,7 +169,11 @@ export type ContentBlock = ContentBlockMap[ContentBlockType]
 export interface FinishReasonMap {
   'stop': { kind: 'stop' }
   'tool-calls': { kind: 'tool-calls' }
-  'max-tokens': { kind: 'max-tokens' }
+  /**
+   * The response reached its output cap. `maxTokens` is the cap the adapter received when `LlmRuntime`
+   * lowered it below the request's `maxTokens` to fit the context window; absent when it sent the request's cap.
+   */
+  'max-tokens': { kind: 'max-tokens'; maxTokens?: number }
   'aborted': { kind: 'aborted'; failure: LlmFailure }
   'error': { kind: 'error'; failure: LlmFailure }
 }

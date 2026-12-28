@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconAgentPresetOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 // Type-only: pulls the ui-conversation SlotMap merge (the header actions).
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PresetDisplaySource } from '@deepseek-ai/dsh-agent-preset-registry/types'
@@ -78,10 +78,14 @@ export function AgentPresetLabel({
   } else if (rosterFailed && sessionLabel?.preset === preset && sessionLabel.source !== null) {
     text = presetDisplayText(sessionLabel.source, t)
   }
+  const name = text?.name ?? preset
   return (
-    <span className={css.label} title={text?.description ?? t('headerHint')}>
-      <IconAgentPresetOutlineRegular size={14} className={css.icon} />
-      {text?.name ?? preset}
-    </span>
+    // The label is no control, so a tap pins the bubble: touch has no hover to read it by.
+    <Tooltip label={`${name}\n${text?.description ?? t('headerHint')}`} side="bottom" delayMs={500} maxWidth={300} portal openOnClick>
+      <span className={css.label}>
+        <IconAgentPresetOutlineRegular size={14} className={css.icon} />
+        <span className={css.name}>{name}</span>
+      </span>
+    </Tooltip>
   )
 }

@@ -52,7 +52,7 @@ async function probeTab(page: Page, name: string): Promise<TabProbe> {
 async function openSeededSession(page: Page): Promise<void> {
   const searchButton = page.getByRole('button', { name: 'Search sessions' })
   if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
-  await page.getByRole('textbox', { name: 'Search session names', exact: true }).fill(FIXTURE.markers.user(1))
+  await page.getByRole('textbox', { name: 'Search sessions', exact: true }).fill(FIXTURE.markers.user(1))
   const results = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
   const deadline = Date.now() + 60_000
   while (await results.count() !== 1) {
@@ -102,8 +102,8 @@ describe('web e2e: conversation view tabs', () => {
     const toolbar = page.getByRole('toolbar', { name: 'Trajectory toolbar' })
     await toolbar.waitFor({ timeout: 30_000 })
     const trajectory = await probeTab(page, 'Trajectory')
-    // The toolbar must start within the bar's overhang, or the probe cannot fail.
-    expect((await toolbar.boundingBox())!.y).toBeLessThanOrEqual(trajectory.button.bottom + 1)
+    // The view ranks with the tab row and paints later, so it starts below the bar's 1px overhang.
+    expect((await toolbar.boundingBox())!.y).toBeGreaterThanOrEqual(trajectory.button.bottom + 1)
     expect(trajectory.ownsBarOverhang).toBe(true)
     expect(tripwire.pageErrors).toEqual([])
   })

@@ -125,6 +125,8 @@ async function bootWeb(
     // Fixed Session IDs must stay inside this boot's temporary profile root.
     { id: 'session-persistence-jsonl', config: { root: join(profileHome, 'sessions') } },
     { id: 'attachment-local', config: { dshHome: profileHome } },
+    // The session search index defaults to a file under the real $DSH_HOME cache.
+    { id: 'session-search-sqlite', config: { indexPath: join(profileHome, 'cache', 'session-search', 'index.sqlite'), warmup: false } },
     // Host rows with side effects outside this process: a bound port, a served
     // asset tree, a telemetry exporter. `api-gateway` and `directory-picker`
     // stay ENABLED on purpose — the api-proxy is the host row that injects

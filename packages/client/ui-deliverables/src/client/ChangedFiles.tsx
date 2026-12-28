@@ -65,7 +65,7 @@ export function ChangedFiles({ changes, openReview, t, sessionId, useChangesDiff
       </span>
     </span>
   </button>
-  return <div ref={cardRef} className={css.card} data-changed-files data-single={singleFile !== undefined || undefined}>
+  return <div ref={cardRef} className={css.card} data-changed-files data-turn-card data-single={singleFile !== undefined || undefined}>
     {singleFile === undefined ? header : <>
       <HoverCard variant="preview" widthAnchorRef={cardRef} openDelayMs={500} anchor={header}
         content={<ChangedFilePreview sessionId={sessionId} seq={changes.seq} index={0}

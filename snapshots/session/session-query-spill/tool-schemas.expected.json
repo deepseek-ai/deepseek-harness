@@ -338,7 +338,7 @@
     },
     {
       "name": "session_event_search",
-      "description": "Search prior events in one authorized session; the current session excludes the step performing this call.",
+      "description": "Search titles, prompts, responses, thinking, and tool activity in one authorized session; the current session excludes the step performing this call.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -348,7 +348,22 @@
           },
           "query": {
             "type": "string",
-            "description": "Literal full-text query over the target session."
+            "description": "Full-text query over the target session. Every word must appear in the text, ignoring case; quote words to match them as one phrase."
+          },
+          "fields": {
+            "type": "array",
+            "description": "Fields to search: session titles, user prompts, assistant responses, assistant thinking, tool calls, or tool results. Omit for the default fields. A field this deployment does not index is skipped; asking only for unindexed fields is an error that lists the indexed ones.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "title",
+                "prompt",
+                "response",
+                "thinking",
+                "tool-call",
+                "tool-result"
+              ]
+            }
           },
           "seq_from": {
             "type": "integer",
@@ -365,25 +380,6 @@
           "time_to": {
             "type": "string",
             "description": "Inclusive timezone-qualified ISO 8601 event-time upper bound."
-          },
-          "event_types": {
-            "type": "array",
-            "description": "Event types to include.",
-            "items": {
-              "type": "string"
-            }
-          },
-          "surfaces": {
-            "type": "array",
-            "description": "Event surfaces to include.",
-            "items": {
-              "type": "string",
-              "enum": [
-                "current",
-                "shadowed",
-                "log-only"
-              ]
-            }
           }
         },
         "required": [
@@ -413,13 +409,13 @@
     },
     {
       "name": "session_search",
-      "description": "Search prior sessions in the caller workspace and return the strongest matching event from each session.",
+      "description": "Search titles, prompts, responses, thinking, and tool activity of prior sessions in the caller workspace and return one representative match per session.",
       "parameters": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string",
-            "description": "Literal full-text query over prior session history."
+            "description": "Full-text query over prior session history. Every word must appear in the text, ignoring case; quote words to match them as one phrase."
           },
           "session_ids": {
             "type": "array",
@@ -447,14 +443,18 @@
             "type": "boolean",
             "description": "Include sessions with no parent in the parent filter."
           },
-          "availability": {
+          "fields": {
             "type": "array",
-            "description": "Require at least one selected source availability.",
+            "description": "Fields to search: session titles, user prompts, assistant responses, assistant thinking, tool calls, or tool results. Omit for the default fields. A field this deployment does not index is skipped; asking only for unindexed fields is an error that lists the indexed ones.",
             "items": {
               "type": "string",
               "enum": [
-                "live",
-                "persisted"
+                "title",
+                "prompt",
+                "response",
+                "thinking",
+                "tool-call",
+                "tool-result"
               ]
             }
           },
@@ -473,25 +473,6 @@
           "event_time_to": {
             "type": "string",
             "description": "Inclusive timezone-qualified ISO 8601 event-time upper bound."
-          },
-          "event_types": {
-            "type": "array",
-            "description": "Event types to include.",
-            "items": {
-              "type": "string"
-            }
-          },
-          "event_surfaces": {
-            "type": "array",
-            "description": "Event surfaces to include.",
-            "items": {
-              "type": "string",
-              "enum": [
-                "current",
-                "shadowed",
-                "log-only"
-              ]
-            }
           }
         },
         "required": [
@@ -555,7 +536,7 @@
     },
     {
       "name": "subagent_fork",
-      "description": "Delegate a task to a subagent that inherits this conversation: a child agent seeded with all completed turns so far (it does not see the current in-flight turn). Use this when the subtask builds on this conversation's context — a follow-up analysis, a review, a continuation — without consuming this conversation's context for the work itself. You receive its result, not its intermediate steps. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.",
+      "description": "Delegate a task to a subagent that inherits this conversation through the last completed step, including earlier tool results in this turn. Use it for follow-up analysis, review, or other work that needs this context. This tool starts an independently managed subagent and immediately returns its name. If you are still online when it finishes, the runtime automatically delivers its completion notice. The notice includes the final answer unless the child sent you a message just before finishing. Use `send_message` to steer it while running or continue its conversation after it finishes.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -569,7 +550,7 @@
           },
           "prompt": {
             "type": "string",
-            "description": "The task for the subagent. It already sees this conversation's completed turns, so build on them freely and state only what is new."
+            "description": "The task for the subagent. Include any new instructions or context from the current step that it needs."
           }
         },
         "required": [

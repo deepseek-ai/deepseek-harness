@@ -21,10 +21,12 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 env:
+  # Resolved against RUNNER_TEMP by scripts/ci-results/results.mjs.
+  DSH_CI_RESULTS_DIR: ci-results
   PRIMARY_NODE_VERSION: '^24.22.3'
   DSH_TELEMETRY_DISABLED: '1'
-  # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 jobs:
   dependencies:
@@ -100,6 +102,8 @@ jobs:
   pack:
     name: Pack npm tarballs
     # Persistent runners accept only trusted, credential-free rehearsals.
+    # Outside pull requests the build also runs the Host aggregate check, which
+    # needs more memory than a standard runner has.
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
         && github.repository == 'deepseek-harness/deepseek-harness'
@@ -110,12 +114,13 @@ jobs:
             && github.event.pull_request.head.repo.fork == false
             && github.event.pull_request.user.login != 'dependabot[bot]'))
         && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
-        || 'ubuntu-24.04' }}
+        || github.event_name == 'pull_request' && 'ubuntu-24.04'
+        || 'dsh-ubuntu-24-04-8core' }}
     steps:
-      # Complete history: the release scripts read tags.
+      # One commit is enough: the release steps read the working tree, not Git history or tags.
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
           clean: true
 
@@ -191,3 +196,10 @@ jobs:
           path: dist/npm/*
           if-no-files-found: error
           retention-days: 7
+
+      - name: Upload CI results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: ./.github/actions/ci-results
+        with:
+          job-index: ${{ strategy.job-index || 0 }}

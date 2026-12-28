@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import { RemoteError, stubConfigForm, type StubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { SubagentLimitsCardController, type SubagentLimitsSettings } from '../src/client/subagent-limits-card-controller.ts'
@@ -115,6 +115,7 @@ describe('SubagentModelSelectionCardController', () => {
       expect(host.mutate).toHaveBeenCalledWith([
         { op: 'set', path: ['enabled'], value: true },
         { op: 'set', path: ['allowedModels'], value: [{ provider: 'alpha', model: 'fast' }] },
+        { op: 'set', path: ['allowParentModel'], value: false },
       ], 3)
     })
 
@@ -124,6 +125,186 @@ describe('SubagentModelSelectionCardController', () => {
       saving: false,
       failed: false,
     })
+  })
+
+  it('stages only the available models of one provider in one update and saves exact routes', async () => {
+    const host = stubConfigForm<SubagentModelSelectionSettings>()
+    acceptWrites(host)
+    const alpha = { provider: 'alpha', model: 'fast' }
+    const beta = { provider: 'beta', model: 'fast' }
+    const retired = { provider: 'alpha', model: 'old' }
+    const fast = { id: 'fast', name: 'Fast' }
+    const catalog = modelsApi({ groups: [
+      { id: 'alpha', name: 'API', models: [fast, { id: 'deep', name: 'Deep' }] },
+      { id: 'beta', name: 'API', models: [fast] },
+    ] })
+    const controller = new SubagentModelSelectionCardController(host.scope, catalog.ctx)
+    const face = controller.inject()
+    const store = face.hooks.subagentModelSelectionCard
+    host.publish({
+      status: 'ready', writable: true, revision: 7, user: {},
+      value: { enabled: true, allowParentModel: false, allowedModels: [alpha, beta, retired], defaultModel: beta },
+    })
+    await vi.waitFor(() => { expect(store.getSnapshot().catalogStatus).toBe('ready') })
+    const selected = () => store.getSnapshot().candidates.filter(row => row.selected).map(row => row.key)
+    const changed = vi.fn()
+    const unsubscribe = store.subscribe(changed)
+    try {
+      face.setProviderModels('alpha', true)
+      expect(selected()).toEqual(['alpha\0fast', 'alpha\0deep', 'beta\0fast', 'alpha\0old'])
+      face.setProviderModels('alpha', true)
+      expect(changed).toHaveBeenCalledOnce()
+      face.setProviderModels('alpha', false)
+      expect(changed).toHaveBeenCalledTimes(2)
+      expect(selected()).toEqual(['beta\0fast', 'alpha\0old'])
+      expect(store.getSnapshot().defaultKey).toBe('beta\0fast')
+      expect(host.mutate).not.toHaveBeenCalled()
+      face.save()
+      await vi.waitFor(() => { expect(store.getSnapshot().dirty).toBe(false) })
+      expect(host.mutate).toHaveBeenCalledWith([
+        { op: 'set', path: ['enabled'], value: true },
+        { op: 'set', path: ['allowedModels'], value: [beta, retired] },
+        { op: 'set', path: ['allowParentModel'], value: false },
+      ], 7)
+    } finally {
+      unsubscribe()
+      controller.dispose()
+    }
+  })
+
+  it('offers a single explicit save for enabled legacy permissions without editing another model', async () => {
+    const host = stubConfigForm<SubagentModelSelectionSettings>()
+    const value = {
+      enabled: true, allowedModels: [{ provider: 'alpha', model: 'fast' }],
+      defaultModel: { provider: 'alpha', model: 'deep' },
+    }
+    host.publish({ status: 'ready', writable: true, revision: 18, value })
+    const catalog = modelsApi({ groups: [{
+      id: 'alpha', name: 'Alpha', models: [{ id: 'fast', name: 'Fast' }, { id: 'deep', name: 'Deep' }],
+    }] })
+    const controller = new SubagentModelSelectionCardController(host.scope, catalog.ctx)
+    onTestFinished(() => { controller.dispose() })
+    const face = controller.inject()
+    const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
+    await vi.waitFor(() => { expect(state().catalogStatus).toBe('ready') })
+    expect(state().candidates.map(row => row.selected)).toEqual([true, true])
+    expect(state().dirty).toBe(true)
+    expect(host.mutate).not.toHaveBeenCalled()
+    face.save()
+    await vi.waitFor(() => { expect(state().saving).toBe(false) })
+    expect(host.mutate.mock.calls[0]?.[1]).toBe(18)
+    expect(state()).toMatchObject({ dirty: true, failed: true })
+    face.setProviderModels('alpha', true)
+    face.toggleEnabled()
+    face.toggleEnabled()
+    expect(state().dirty).toBe(true)
+    acceptWrites(host)
+    face.save()
+    await vi.waitFor(() => { expect(state().saving).toBe(false) })
+    expect(host.scope.getSnapshot().value).toEqual({ ...value, allowParentModel: false })
+    expect(state()).toMatchObject({ dirty: false, failed: false })
+    face.save()
+    expect(host.mutate).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps manual grants separate while the lock moves between parent and fixed models', async () => {
+    const host = stubConfigForm<SubagentModelSelectionSettings>()
+    acceptWrites(host)
+    const fast = { provider: 'alpha', model: 'fast' }
+    const deep = { provider: 'alpha', model: 'deep' }
+    const catalog = modelsApi({ groups: [{
+      id: 'alpha', name: 'Alpha', models: [{ id: 'fast', name: 'Fast' }, { id: 'deep', name: 'Deep' }],
+    }] })
+    host.publish({ status: 'ready', writable: true, revision: 4, user: {}, value: { enabled: true, allowParentModel: false, allowedModels: [fast] } })
+    const controller = new SubagentModelSelectionCardController(host.scope, catalog.ctx)
+    const face = controller.inject()
+    const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
+    const selected = () => state().candidates.filter(row => row.selected).map(row => row.model)
+    await vi.waitFor(() => { expect(state().catalogStatus).toBe('ready') })
+    face.toggleParentModel()
+    expect(state()).toMatchObject({ dirty: false, allowParentModel: true })
+    face.selectDefault('alpha\0fast')
+    expect(state().allowParentModel).toBe(false)
+    face.toggleModel('alpha\0fast')
+    face.setProviderModels('alpha', false)
+    expect(selected()).toEqual(['fast'])
+    face.toggleParentModel()
+    face.selectDefault('alpha\0deep')
+    expect(selected()).toEqual(['fast', 'deep'])
+    face.setProviderModels('alpha', true)
+    face.save()
+    await vi.waitFor(() => { expect(state().dirty).toBe(false) })
+    expect(host.scope.getSnapshot().value).toEqual({
+      enabled: true, allowedModels: [fast], allowParentModel: true, defaultModel: deep,
+    })
+    face.selectDefault(undefined)
+    expect(selected()).toEqual(['fast'])
+    face.selectDefault('alpha\0fast')
+    expect(state().allowParentModel).toBe(true)
+    face.discard()
+    expect(state().defaultKey).toBe('alpha\0deep')
+    face.toggleParentModel()
+    face.setProviderModels('alpha', false)
+    expect(selected()).toEqual(['deep'])
+    expect(state()).toMatchObject({ invalid: false, allowParentModel: false })
+    face.save()
+    await vi.waitFor(() => { expect(state().dirty).toBe(false) })
+    expect(host.scope.getSnapshot().value).toEqual({
+      enabled: true, allowedModels: [], allowParentModel: false, defaultModel: deep,
+    })
+    face.selectDefault(undefined)
+    face.save()
+    await vi.waitFor(() => { expect(state().dirty).toBe(false) })
+    expect(state().allowParentModel).toBe(true)
+    expect(host.scope.getSnapshot().value?.allowParentModel).toBe(false)
+    face.selectDefault('alpha\0deep')
+    expect(state().allowParentModel).toBe(false)
+    controller.dispose()
+  })
+
+  it('holds the parent selection while a save is pending and accepts the next edit after it settles', async () => {
+    const host = stubConfigForm<SubagentModelSelectionSettings>()
+    const value = { enabled: true, allowParentModel: false, defaultModel: { provider: 'alpha', model: 'fast' }, allowedModels: [] }
+    host.publish({ status: 'ready', writable: true, revision: 1, value })
+    const gate = Promise.withResolvers<boolean>()
+    host.mutate.mockReturnValueOnce(gate.promise)
+    const controller = new SubagentModelSelectionCardController(host.scope, modelsApi().ctx)
+    onTestFinished(() => { controller.dispose() })
+    const face = controller.inject()
+    const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
+    face.toggleParentModel()
+    face.save()
+    try {
+      expect(host.mutate).toHaveBeenCalledOnce()
+      face.toggleParentModel()
+      expect(state()).toMatchObject({ saving: true, allowParentModel: true })
+      host.publish({ revision: 2, value: { ...value, allowParentModel: true } })
+      expect(state().saving).toBe(true)
+    } finally {
+      gate.resolve(true)
+      await gate.promise
+    }
+    expect(state()).toMatchObject({ saving: false, dirty: false, failed: false })
+    face.toggleParentModel()
+    expect(state()).toMatchObject({ allowParentModel: false, dirty: true })
+  })
+
+  it('detects a parent-only draft conflict when another editor saves first', () => {
+    const host = stubConfigForm<SubagentModelSelectionSettings>()
+    const value = { enabled: true, allowParentModel: false, defaultModel: { provider: 'alpha', model: 'fast' }, allowedModels: [] }
+    host.publish({ status: 'ready', writable: true, revision: 1, value })
+    const controller = new SubagentModelSelectionCardController(host.scope, modelsApi().ctx)
+    const face = controller.inject()
+    face.toggleParentModel()
+    host.publish({ revision: 2, value: { ...value, allowParentModel: false } })
+    expect(face.hooks.subagentModelSelectionCard.getSnapshot()).toMatchObject({
+      allowParentModel: true, conflicted: true, dirty: true,
+    })
+    face.save()
+    expect(host.mutate).not.toHaveBeenCalled()
+    face.discard()
+    expect(face.hooks.subagentModelSelectionCard.getSnapshot().allowParentModel).toBe(false)
+    controller.dispose()
   })
 
   it('loads the catalog while disabled and saves or clears the default route', async () => {
@@ -200,6 +381,7 @@ describe('SubagentModelSelectionCardController', () => {
     const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
     await vi.waitFor(() => { expect(state().catalogStatus).toBe('ready') })
     expect(state().defaultKey).toBe('legacy\0old')
+    expect(state().candidates).toContainEqual(expect.objectContaining({ key: 'legacy\0old', available: false, selected: true }))
     expect(state().defaultCandidates.map(({ key, available, selected }) => ({ key, available, selected }))).toEqual([
       { key: 'alpha\0fast', available: true, selected: false },
       { key: 'legacy\0old', available: false, selected: true },
@@ -215,7 +397,7 @@ describe('SubagentModelSelectionCardController', () => {
     expect(state().dirty).toBe(false)
   })
 
-  it('starts an empty draft when a ready test scope has no decoded value', () => {
+  it('allows saving with only the inherited default when a ready scope has no decoded value', () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
     const controller = new SubagentModelSelectionCardController(host.scope, modelsApi().ctx)
     host.publish({ status: 'ready', writable: true, revision: 0, value: undefined })
@@ -224,7 +406,7 @@ describe('SubagentModelSelectionCardController', () => {
     face.toggleEnabled()
 
     expect(face.hooks.subagentModelSelectionCard.getSnapshot()).toMatchObject({
-      enabled: true, dirty: true, invalid: true,
+      enabled: true, dirty: true, invalid: false, allowParentModel: true,
     })
   })
 
@@ -263,7 +445,7 @@ describe('SubagentModelSelectionCardController', () => {
     const controller = new SubagentModelSelectionCardController(host.scope, models.ctx)
     host.publish({
       status: 'ready', writable: true, revision: 5,
-      value: { enabled: true, allowedModels: [{ provider: 'alpha', model: 'fast' }] }, user: {},
+      value: { enabled: true, allowParentModel: false, allowedModels: [{ provider: 'alpha', model: 'fast' }] }, user: {},
     })
     const face = controller.inject()
     const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
@@ -273,7 +455,7 @@ describe('SubagentModelSelectionCardController', () => {
     face.toggleModel('missing')
     expect(state().dirty).toBe(false)
     face.toggleModel('alpha\0fast')
-    expect(state()).toMatchObject({ dirty: true, invalid: true })
+    expect(state()).toMatchObject({ dirty: true, invalid: false, allowParentModel: true })
     face.discard()
     expect(state()).toMatchObject({ dirty: false, invalid: false, enabled: true })
 
@@ -288,7 +470,7 @@ describe('SubagentModelSelectionCardController', () => {
     acceptWrites(host)
     host.publish({
       status: 'ready', writable: true, revision: 5,
-      value: { enabled: true, allowedModels: [{ provider: 'alpha', model: 'fast' }] }, user: {},
+      value: { enabled: true, allowParentModel: false, allowedModels: [{ provider: 'alpha', model: 'fast' }] }, user: {},
     })
     const models = modelsApi({
       groups: [{ id: 'alpha', name: 'Alpha API', models: [{ id: 'fast', name: 'Fast' }] }],
@@ -343,7 +525,7 @@ describe('SubagentModelSelectionCardController', () => {
 
     host.publish({
       revision: 5,
-      value: { enabled: true, allowedModels: [{ provider: 'other', model: 'new' }] },
+      value: { enabled: true, allowParentModel: false, allowedModels: [{ provider: 'other', model: 'new' }] },
     })
     expect(face.hooks.subagentModelSelectionCard.getSnapshot()).toMatchObject({
       conflicted: true, failed: false, dirty: true,
@@ -375,7 +557,7 @@ describe('SubagentModelSelectionCardController', () => {
 
     host.publish({
       revision: 5,
-      value: { enabled: true, allowedModels: [{ provider: 'alpha', model: 'fast' }] },
+      value: { enabled: true, allowParentModel: false, allowedModels: [{ provider: 'alpha', model: 'fast' }] },
     })
 
     expect(face.hooks.subagentModelSelectionCard.getSnapshot()).toMatchObject({
@@ -426,6 +608,7 @@ describe('SubagentModelSelectionCardController', () => {
       expect(host.mutate).toHaveBeenCalledWith([
         { op: 'set', path: ['enabled'], value: true },
         { op: 'set', path: ['allowedModels'], value: [{ provider: 'alpha', model: 'fast' }] },
+        { op: 'set', path: ['allowParentModel'], value: false },
       ], 2)
     })
   })
@@ -448,7 +631,7 @@ describe('SubagentModelSelectionCardController', () => {
     controller.resetConnection()
     host.publish({
       revision: 4,
-      value: { enabled: true, allowedModels: [{ provider: 'other', model: 'new' }] },
+      value: { enabled: true, allowParentModel: false, allowedModels: [{ provider: 'other', model: 'new' }] },
     })
 
     expect(face.hooks.subagentModelSelectionCard.getSnapshot()).toMatchObject({
@@ -463,7 +646,7 @@ describe('SubagentModelSelectionCardController', () => {
     const host = stubConfigForm<SubagentModelSelectionSettings>()
     host.publish({
       status: 'ready', writable: true, revision: 1,
-      value: { enabled: true, allowedModels: [] }, user: {},
+      value: { enabled: true, allowParentModel: false, allowedModels: [] }, user: {},
     })
     const models = vi.fn()
       .mockResolvedValueOnce({
@@ -520,6 +703,7 @@ describe('SubagentModelSelectionCardController', () => {
     face.save()
     expect(face.hooks.subagentModelSelectionCard.getSnapshot().saving).toBe(true)
     face.toggleEnabled()
+    face.toggleParentModel()
     face.toggleModel('alpha\0fast')
     face.save()
     face.discard()
@@ -570,12 +754,13 @@ describe('SubagentModelSelectionCardController', () => {
     expect(host.mutate).not.toHaveBeenCalled()
 
     controller.dispose()
+    face.setProviderModels('alpha', true)
     controller.refreshCatalog()
     controller.resetConnection()
     face.toggleEnabled()
     face.retryCatalog()
     face.save()
-    host.publish({ value: { enabled: true, allowedModels: [{ provider: 'alpha', model: 'fast' }] } })
+    host.publish({ value: { enabled: true, allowParentModel: false, allowedModels: [{ provider: 'alpha', model: 'fast' }] } })
     expect(host.mutate).not.toHaveBeenCalled()
     expect(face.hooks.subagentModelSelectionCard.getSnapshot().enabled).toBe(false)
   })
@@ -645,6 +830,7 @@ describe('shared Subagent card actions', () => {
     expect(models.mutate).toHaveBeenCalledWith([
       { op: 'set', path: ['enabled'], value: true },
       { op: 'set', path: ['allowedModels'], value: [{ provider: 'alpha', model: 'fast' }] },
+      { op: 'set', path: ['allowParentModel'], value: false },
     ], 5)
   })
 

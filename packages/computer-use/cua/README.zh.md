@@ -31,13 +31,13 @@ kind: "package-reference"
 
 挂载 [macOS 提供方](../cua-macos/README.zh.md)或 [Windows 提供方](../cua-windows/README.zh.md)以启用对应平台的原生操作。外部 PTC 宿主从 `@deepseek-ai/dsh-cua/bridge` 导入 `connectCua`，并提供当前 `tools.cua` 绑定。源码组合与原生组件准备由提供方负责。
 
-`cua_run_code` 为每个 agent（智能体）在独立的持久 Node 环境中按 scoped REPL 语句运行 TypeScript。程序开始前即可使用全局 `cua` 对象；`tools` 中只有 `cua`。其他普通工具在程序外直接调用。使用顶层 `await`，通过 `inspect(...values)` 展示选中的文字和截图；顶层 `return` 无效。工具接受与 `run_code` 相同的超时和沙箱控制参数。运行时重启会自动重建 `cua`，但其他变量和已选择的应用对象需要重新创建。
+`cua_run_code` 为每个 agent（智能体）在独立的持久 Node 环境中按 scoped REPL 语句运行 TypeScript。程序开始时即可使用全局 `cua` 对象。`tools` 包含 `cua` 和 CUA 扩展注册的私有工具。其他普通工具在程序外直接调用。使用顶层 `await`，通过 `inspect(...values)` 展示选中的文字和截图；顶层 `return` 无效。工具接受与 `run_code` 相同的超时和沙箱控制参数。运行时重启会自动重建 `cua`，但其他变量和已选择的应用对象需要重新创建。
 
-通过提供方的 `standaloneRunCode.runtime` 配置运行时资源和启动设置，通过 `standaloneRunCode.executor` 配置程序调用上限。运行时固定使用 `persistent-in-memory`，在其中设置 `executionMode` 或 `scriptPersistence` 会被拒绝；设置 `replScoped: false` 时改用 Node 的 REPL 求值器，不再使用 scoped REPL。这些设置不改变 profile 的共享 PTC 运行时。
+通过提供方的 `standaloneRunCode.runtime` 配置运行时资源和启动设置，通过 `standaloneRunCode.executor` 配置程序调用上限。在其中设置 `disableNodeApi` 会被拒绝。这些设置不改变 profile 的共享 PTC 运行时。
 
 原始 `cua` 的注册使用基础 CUA 服务和 preset 选择，不依赖私有 Node 运行时，也不依赖仅供程序工具使用的 `workingDirectory`。只有程序工具所需的服务可用时，提供方才会为其他 Agent 注册 `cua_run_code`。[聊天预设](../../bundle/web-app/presets/chat.patch.yml)只允许 `web_search` 和 `web_fetch`，因此模型无法调用 `cua` 或 `cua_run_code`。只有创建使用程序形态的 Agent 时，才会等待私有运行时启动并报告其失败。修正无效设置后，显式重载已失败的插件；补齐缺失依赖会使等待中的插件继续启动。`agentPreset: false` 全局注册原始 `cua`，不创建私有运行时。
 
-`cua` 在创建环境时安装一次。不要覆盖这个全局对象。需要重建损坏的环境时，在 `cua_run_code` 中执行 `process.exit(0)`；该次工具调用会因进程退出而返回失败。下一次调用启动新环境并恢复 `cua`。请重新创建其他变量，并重新选择应用和窗口。
+环境初始化时，CUA 会安装一次 `globalThis.cua`。扩展的初始化语句可以替换这个对象。模型编写的程序应直接使用初始化后的对象，不要覆盖它。需要重建损坏的环境时，在 `cua_run_code` 中执行 `process.exit(0)`；该次工具调用会因进程退出而返回失败。下一次调用启动新环境并恢复 `cua`。请重新创建其他变量，并重新选择应用和窗口。
 
 每次调用 `cua.getApp(selector)` 都会先读取提供方的当前能力，再选择应用。它会获取授权、按需在后台启动已停止的应用，不读取辅助功能树。在 macOS 上，`cua.listApps()` 返回每个运行进程的数字 `pid`。应用 ID 优先使用 bundle ID，没有 bundle ID 时使用 PID 字符串。遇到同名或相同 bundle ID 的多个进程，把 `String(row.pid)` 传给 `cua.getApp()` 即可选中对应进程。应用发现统一使用带有 `identity: string | null` 的 `CuaAppInfo`；将非 null 的 identity 原样传给 `getApp`，可区分相同 ID 的应用。`findApps("")` 和 `findApps(null)` 列出发现范围内的全部应用，不受 `maxAppMatches` 限制，响应大小和时间限制仍然有效。`cua.getState()` 返回 `{ apps: await cua.listApps(), browsers: [] }`。Windows 返回提供方给出的应用 ID，不提供 PID。`app.launch()` 请求新实例并返回 `ActionResult`；当前 App 对象保持原选择，启动后的应用和窗口通过发现接口取得。`app.activate()`、`app.getWindows()` 和 `app.getWindow(windowId)` 操作选定的应用；`getWindow` 返回对象时不发送原生请求；窗口校验遵循各提供方的规则。进行任何截图或指针输入前，必须选择应用及其一个窗口。元素操作前须显式读取 `app.getAccessibilityTree()` 或 `window.getAccessibilityTree()`。AX 读取失败时仍可截图。读取应用或窗口时，可以单独传入 `maxElements` 或 `maxDepth`。省略的参数使用当前平台配置。在单个 API 实例内，门面按应用句柄保存一份当前辅助功能快照，该句柄的所有应用对象和窗口对象共享它，包括重复选择；每次新读取都会使上一份快照失效。元素操作使用最新快照 ID，因此调用方应使用最新树中的元素 ID，不应假定旧 ID 仍指向同一控件。元素 ID 是不透明字符串。macOS 和 Windows 共用的原始 `getState` 结果可返回 `hasUnreadableElements: true`，表示本次树中有未能读到的元素。其他情况下可省略该字段。节点数或深度达到上限时，由 `truncated` 单独标记。
 
@@ -130,6 +130,8 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
     offerSkill: false
 ```
 
+默认情况下 `progressiveDisclosure` 为 `true`：当挂载了 skill 注册表（`skills`）、Agent 可见 `skill` 工具（直接调用或在 `run_code` 内通过 `tools.skill` 调用），且 `computer-use` 解析为本提供方的模型可调用 skill 时，系统提示词仅保留简短的加载指引，提示先调用 `skill({ name: "computer-use" })` 按需获取完整 API 参考、bridge 初始化与平台规则（其中 `offerSkill` 独立控制是否将行为规范一并纳入该 skill）。在提供方配置中将 `progressiveDisclosure` 设为 `false` 即可恢复在系统提示词中全量内联。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -137,7 +139,7 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 
 声明 `systemInput: true` 的提供方必须支持上述六个方法的显式系统输入，包括系统点击和拖动期间的键盘修饰键。共通层使用 `requireSystemInputApproval` 控制会话授权，校验参数并拒绝子任务请求系统输入，再调用提供方。授权通过后，先尝试隐式激活目标应用再派发操作，若自动激活失败，则保留会话授权并以包含激活失败详情的 `SYSTEM_INPUT_APPROVED` 结束该次调用而不发送输入，让 Agent 先排查失败原因并复核窗口状态后再重试。未声明此能力的提供方拒绝该选项，不接收新增原生参数。
 
-权限响应标识所属平台，并且只报告该平台能够观察到的状态。共享页面显示这些观察结果支持的控件。平台尚未确认时显示通用观察和输入项，不提供系统操作。原生提供方共用编译锁和编译进程清理逻辑。macOS 提供方在锁内等待编译完成，再读取签名应用的构建回执。
+权限响应标识所属平台，并且只报告该平台能够观察到的状态。共享页面显示这些观察结果支持的控件。平台尚未确认时显示通用观察和输入项，不提供系统操作。原生提供方使用预先构建的辅助程序。如果[源码构建](../../../docs/development.zh.md#cua-helper-build)显式跳过了辅助程序且未设置 `helperPath`，提供方会发出警告，不注册服务和工具。
 
 <details>
 <summary>共享执行与平台职责</summary>
@@ -158,7 +160,7 @@ Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作�
 
 每条记录保留原授权键，并可保存 `attributes`：从带提供方前缀的属性名到值列表的映射，其中包含保留的 `cua.id` 列表，记录已匹配的授权 ID；原生结果不能提供 `cua.id`。[application-identity.ts](src/application-identity.ts) 计算关联分组。句柄绑定到选择时确定的记录，依次优先已保存拒绝、已保存授权，然后是决定所属会话的拒绝、最后是该会话的授权。清除已保存决定会在同一次存储事务中更新组内全部成员。同一 Agent 属性重叠的并发选择会等待先前的决定。同一对话的多个 Agent 同时首次选择已设为“始终允许”的应用时，共用一条会话授权。
 
-权限 Remote 还通过 `ptcConfiguration()` 和 `enablePersistentPtc()` 提供共享 PTC 运行时的配置接口。查询读取现有执行器和可编辑的 profile 条目。显式写入从 Node 提供方的 `resolvePersistentExecution` 辅助函数获取执行设置，再用 `configEditor.edit()` 保留其他字段并按正常 Loader 规则重载；已是持久化模式的执行器保持不变。CUA 将 Node 提供方声明为 peer 依赖，使这些设置与已安装的提供方版本一致。此设置独立于系统权限和应用授权。
+权限 Remote 还通过 `ptcConfiguration()` 和 `enablePersistentPtc()` 提供共享 PTC 运行时的持久化状态查询。查询读取 `ptcRuntime?.retainsState` 并返回 `{ persistent }`；`enablePersistentPtc()` 在共享运行时已持久化时直接成功，否则拒绝，不支持动态开启持久化。此设置独立于系统权限和应用授权。
 
 提供方将准备好的 helper、连接工厂、指引回调和启动能力传给 [installCua](src/index.ts)。[NativeClient](src/native-client.ts) 负责请求关联、字节上限、取消确认和失败处理。平台连接器负责启动和连接清理。其带类型的启动失败在请求写入和连接关闭时保留错误码及诊断。共享执行器为每个 Agent 保留一个连接，并在销毁时等待进行中的图像写入。提供方可通过 `windowRead` 获取窗口读取所用的授权连接，并在读取成功后接收原生回复。平台读取 helper 缓存的窗口活动时，会在查询前后核对应用授权，无须等待正在执行的桌面操作。
 
@@ -170,7 +172,9 @@ Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作�
 
 `agentPreset` 默认为 `ptc`。提供方为使用匹配预设的 Agent 注册原始 `cua` 和 PTC 指引，为其他 Agent 注册 `cua_run_code` 及其指引，包括 SDK、headless 和 ACP 等没有预设注册表的 profile 中的 Agent。每个 Agent 的根注册表决定模型可以调用哪些工具。基础注册的所有者使用 `agent/created`、`agent-preset/selected` 事件、可选 preset 注册表的加载与卸载和 Agent 自有作用域，也处理提供方加载前已存在的 Agent。它按身份同步替换每组工具及提示词：注册原始定义，或引入私有程序注册表；程序服务不可用时只撤回程序注册表，保留原始工具的注册。preset 选择或注册表变化后，某个 Agent 的更新失败时只记录警告，不影响其他 Agent 的更新。Agent 销毁会移除其注册并释放保留环境，提供方卸载还会释放专用 CUA 运行时。设置 `agentPreset: false` 可改为全局注册原始 `cua` 工具；没有 preset 的 Host 挂载 PTC 根注册表时，需要这项设置才能提供 `tools.cua`。Host 负责权限、本机连接和取消；preset 定义保持不变。
 
-`cua_run_code` 是一个私有 [PTC 工具注册表](../../core/tool-registry-ptc/README.zh.md)的条目，每个程序模式 Agent 的作用域都引入该注册表，注册表使用 CUA 提供方持有的一个隔离 Node 运行时。每个 Agent 通过自己的 `stateOwner` 选择独立的保留进程。CUA 在该运行时注册环境初始化程序，为每个新进程安装一次 `cua`，包括临时提权执行。初始化程序的所属作用域只依赖运行时，程序工具的依赖重载时仍保留这项注册。先销毁程序工具并等待其执行结束，再注销初始化程序并关闭运行时。该注册表唯一的绑定是私有 `cua` 操作工具，并保留嵌套策略检查、guard、日志、取消和截图交付。私有工具不会出现在模型可直接调用的工具列表中。该运行时存在期间，提供方发布 `ctx.cuaPrograms`：`release(agent)` 就是运行时对该 Agent 的 owner release，因此其程序进程退出，仍在运行的程序以中止失败，下一次程序在新进程中由初始化程序重新创建 `cua`，应用授权和本机连接则保留；释放结算之前运行时会拒绝该 Agent 的程序，因此由调用方把它们挡在后面；`screenshotRequestTarget(image)` 返回已配置的 `screenshotTarget` 为某张已存储截图选定的请求图片目标，使在模型请求之外转发截图的宿主交付程序观察到的那一版。
+`cua_run_code` 是一个私有 [PTC 工具注册表](../../core/tool-registry-ptc/README.zh.md)的条目，每个程序模式 Agent 的作用域都引入该注册表，注册表使用 CUA 提供方持有的一个隔离 Node 运行时。每个 Agent 通过自己的 `stateOwner` 选择独立的保留进程。CUA 在该运行时注册环境初始化程序，为每个新进程安装一次 `cua`（包括临时提权执行），并附加 `cuaPrograms.registerExtension` 注册的工具绑定与初始化语句；扩展变化时重建运行时栈。初始化程序的所属作用域只依赖运行时，程序工具的依赖重载时仍保留这项注册。先销毁程序工具并等待其执行结束，再注销初始化程序并关闭运行时。该注册表绑定私有 `cua` 操作工具及已注册的扩展，并保留嵌套策略检查、guard、日志、取消和截图交付。私有工具不会出现在模型可直接调用的工具列表中。程序模式启用期间，提供方发布 `ctx.cuaPrograms`：`release(agent)` 就是运行时对该 Agent 的 owner release，因此其程序进程退出，仍在运行的程序以中止失败，下一次程序在新进程中由初始化程序重新创建 `cua`，应用授权和本机连接则保留；释放结算之前运行时会拒绝该 Agent 的程序，因此由调用方把它们挡在后面；`screenshotRequestTarget(image)` 返回已配置的 `screenshotTarget` 为某张已存储截图选定的请求图片目标，使在模型请求之外转发截图的宿主交付程序观察到的那一版；`registerExtension(extension)` 注册私有工具绑定与初始化语句直至释放。
+
+每个注销函数只移除本次扩展注册，重复调用无效。同一扩展对象的多次注册共用一个工具和初始化器。首次注册和最后一次注销时，运行时会重载。扩展变更时，程序模式的 Agent 会等最新运行时就绪后再完成创建。重载失败时，提供方记录错误，创建该模式的 Agent 和调用 `release(agent)` 都会报错。重载或卸载沙箱时，若移除初始化器失败，恢复沙箱后程序工具仍不可用。程序模式的 Agent 创建和 `release(agent)` 都会报告该错误，直到下一次扩展变更或提供方卸载时重试清理成功。提供方开始卸载后停止重载。`workingDirectory` 不可用期间，`release(agent)` 仍能重置持久进程。卸载沙箱或 CUA 提供方期间，已取得 `cuaPrograms` 的调用方仍可调用 `release(agent)`，并等待该 Agent 的进程退出。
 
 [操作 schema](src/protocol.ts) 定义模型参数，以及 Host 补充的请求字段。[原生观察](src/native-observation.ts) 解析窗口回复的私有字段，更新坐标记录后返回公开结果。原生实现在执行时检查目标身份、窗口几何、资源上限和操作系统访问条件。授权存储独立于原生协议保存持久许可。
 
@@ -218,7 +222,7 @@ Host 插件可通过 `emit` 事件 `cua/operation-submit` 观察 CUA 的操作�
 
 #### 模型可见内容
 
-原生提供方的 `offerSkill` 为 `true` 且已挂载 skill 注册表时，[`dsh-tool-skill`](../../skill/tool-skill/README.zh.md) 会在会话的 skill 目录中列出 `computer-use`。简介要求模型在调用任何 CUA 工具前读完整份规则，包括查询可用能力之前。无法读取时，模型应停止使用 CUA。调用 `skill(computer-use)` 会返回[随包提供的规则](assets/computer-use.md)，用户自己的消息中出现 `/computer-use` 时会注入同一份规则。规则说明如何在后台操作、何时切换焦点或申请系统输入、如何处理失败、何时请求确认，以及如何保护隐私和汇报结果。
+原生提供方的 `offerSkill` 为 `true` 且已挂载 skill 注册表时，[`dsh-tool-skill`](../../skill/tool-skill/README.zh.md) 会在会话的 skill 目录中列出 `computer-use`。简介要求模型在调用任何 CUA 工具前读完整份规则，包括查询可用能力之前。无法读取时，模型应停止使用 CUA。调用 `skill(computer-use)` 会返回[随包提供的规则](assets/computer-use.md)，用户自己的消息中出现 `/computer-use` 时会注入同一份规则。规则说明如何在后台操作、何时切换焦点或申请系统输入、如何处理失败、何时请求确认，以及如何保护隐私和汇报结果。当 `progressiveDisclosure` 为 `true`（默认）且当前作用域可用 `skill` 工具时，提供方会按 Agent 作用域（或 `agentPreset: false` 时在全局）通过 `computer-use` 动态披露完整 API 参考、PTC bridge 初始化代码与平台规则，不再内联到系统提示词——当 `offerSkill` 为 `true` 时与行为规范拼接，当 `offerSkill` 为 `false` 时则以仅含 API 的模型可调用 skill（`userInvocable: false`）形式提供。若 `progressiveDisclosure` 为 `false`、未挂载 `skills`、当前作用域缺少 `skill` 工具，或同名 skill 覆盖 `computer-use` / 禁用模型调用，系统提示词会自动回退为全量内联 CUA 指引。
 
 ##### 目录描述（原文）
 

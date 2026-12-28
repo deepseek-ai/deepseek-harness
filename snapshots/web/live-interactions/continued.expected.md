@@ -19,8 +19,8 @@
 - status: Retried model request (2/2) · {{duration}}
 - button "Retried model request (2/2) {{duration}}"
 - status:
-  - text: This turn failedupstream 503
-  - code: SERVER
+  - text: This turn failedThe model service had a temporary error. Try again later.
+  - button "Details"
 - text: plan Plan mode on. Use /plan off to leave. plan Plan mode off. Requested to continue generation
 - status: Completed
 - button "Completed in {{duration}}"

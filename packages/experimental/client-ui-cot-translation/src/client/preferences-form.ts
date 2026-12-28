@@ -7,6 +7,8 @@ import { LANGUAGE_PREFERENCE_PATTERN, PROVIDER_PREFERENCES, type CotTranslationP
 /** Current drafts and the shared form status. */
 export interface TranslationFormState extends SettingsFormShell {
   provider: SettingsFieldState
+  /** Service in use until the Host accepts a change. */
+  savedProvider: CotTranslationPreferences['provider'] | undefined
   targetLanguage: SettingsFieldState
 }
 
@@ -35,6 +37,7 @@ export class TranslationPreferencesForm {
         ? { kind: 'set', value: text.trim() } : undefined,
     }])
     this.state = this.form.bind(() => ({ ...this.form.shell(), provider: this.form.field('provider'),
+      savedProvider: scope.getSnapshot().value?.provider,
       targetLanguage: this.form.field('targetLanguage') }))
   }
 

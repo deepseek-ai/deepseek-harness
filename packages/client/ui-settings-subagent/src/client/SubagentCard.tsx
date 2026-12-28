@@ -43,8 +43,9 @@ export function SubagentCard(props: SubagentCardProps) {
           <section className={css.section} aria-labelledby={`${headingId}-models`}>
             <h3 className={css.heading} id={`${headingId}-models`}>{t('subagentModelSelectionTitle')}</h3>
             <SubagentModelSelectionFields t={t} state={{ ...models, saving: state.saving }}
-              toggleEnabled={props.toggleEnabled} toggleModel={props.toggleModel} retryCatalog={props.retryCatalog}
-              selectDefault={props.selectDefault} />
+              toggleEnabled={props.toggleEnabled} toggleParentModel={props.toggleParentModel}
+              toggleModel={props.toggleModel} setProviderModels={props.setProviderModels}
+              retryCatalog={props.retryCatalog} selectDefault={props.selectDefault} />
           </section>
         )
         : null}

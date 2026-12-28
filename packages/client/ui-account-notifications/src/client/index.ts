@@ -15,7 +15,7 @@ export type { AccountNotificationsInjected, AccountNotificationsProps } from './
 const ABSENT_POLL_INTERVAL_MS = 600_000
 
 /** Services used for notification lifecycle and presentation. */
-export const inject = ['slots', 'locale', 'remote', 'remote:account', 'accountUi']
+export const inject = ['slots', 'locale', 'remote', 'remote:accountNotifications', 'accountUi']
 
 /**
  * @param ctx - client plugin context sharing the account owner's existing state stream.
@@ -29,17 +29,17 @@ export function apply(ctx: Context, config: SyncedConfig<AccountNotificationsCon
     locale: ctx.locale.getSnapshot().active,
     pollIntervalMs: () => config.notificationPollIntervalMs.get() ?? ABSENT_POLL_INTERVAL_MS,
     read: async (locale) => {
-      const result = await ctx.remote.account.getNotifications(ctx.accountUi.clientMetadata(locale))
+      const result = await ctx.remote.accountNotifications.getNotifications(ctx.accountUi.clientMetadata(locale))
       if (!result.ok) throw new Error('account notification read failed')
       return result.value
     },
     readContent: async (id, locale) => {
-      const result = await ctx.remote.account.getNotificationContent(id, ctx.accountUi.clientMetadata(locale))
+      const result = await ctx.remote.accountNotifications.getNotificationContent(id, ctx.accountUi.clientMetadata(locale))
       if (!result.ok) throw new Error('account notification content read failed')
       return result.value
     },
     reportEvent: async (id, event) => {
-      const result = await ctx.remote.account.reportNotificationEvent(id, event,
+      const result = await ctx.remote.accountNotifications.reportNotificationEvent(id, event,
         ctx.accountUi.clientMetadata(ctx.locale.getSnapshot().active))
       if (!result.ok) throw new Error('account notification event report failed')
       return result.value

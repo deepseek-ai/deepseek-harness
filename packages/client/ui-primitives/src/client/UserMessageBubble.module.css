@@ -22,6 +22,7 @@
 .lines {
   padding: 10px 16px;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--dsw-specific-bubble);
   transform: translateX(0);
 }

@@ -1,5 +1,6 @@
 /** The changed-files card, shown only while the Host serves the turn's summary, and explicitly declared files for a closing turn. */
-import { resolveWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
+import { resolveWorkingDirectory, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import type {} from '@deepseek-ai/dsh-working-directory/types'
 import { useCallback, useEffect, useState } from 'react'
 import type { TurnTailOwnerProps } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { Button, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -100,7 +101,11 @@ export function Deliverables({
   const { getTriggerProps } = useContextMenu()
   const [expanded, setExpanded] = useState(false)
   const showCodeDiff = useShowCodeDiff(value => value)
-  const cwd = resolveWorkingDirectory(useProjection('workingDirectory'), useSession(s => s.cwd))
+  const projectedCwd = useProjection('workingDirectory')
+  const execHost = useProjection('workingDirectoryHost') ?? undefined
+  const hostId = execHost?.id
+  const sessionCwd = useSession(s => s.cwd)
+  const cwd = execHost?.cwd ?? resolveWorkingDirectory(projectedCwd, sessionCwd)
   const states = usePresentedOpen(value => value)
   const host = usePresentedHost(value => value)
   const announced = showCodeDiff ? matched.changes : null
@@ -124,6 +129,7 @@ export function Deliverables({
       useChangesDiff={useChangesDiff} loadChangesDiff={loadChangesDiff} openChangesReview={openChangesReview} />}
     {matched.presented.length > 0 && <div
       className={css.root}
+      data-turn-card
       data-after-changes={changes !== null || undefined}
     >
       {host === 'error' && <div className={css.hostStatus}>
@@ -135,10 +141,17 @@ export function Deliverables({
         {presented.map(file => <PresentedFileRow key={`${file.seq}:${file.index}`} file={file} cwd={cwd}
           phase={states[presentedFileUrl(sessionId, file.seq, file.index)]}
           host={host === 'error' ? null : host} t={t} openFile={openFile}
-          contextMenuProps={getTriggerProps({ kind: 'file', value: { sessionId, path: file.path } })}
+          contextMenuProps={getTriggerProps({
+            kind: 'file',
+            value: {
+              sessionId,
+              path: resolveWorkspacePath(cwd, file.path),
+              ...(hostId === undefined ? {} : { hostId }),
+            },
+          })}
           actions={renderSlot('deliverables.file.actions', {
             actionUrl: presentedFileUrl(sessionId, file.seq, file.index),
-            available: host !== null && host !== 'error' && host.available,
+            available: hostId === undefined && host !== null && host !== 'error' && host.available,
             pending: states[presentedFileUrl(sessionId, file.seq, file.index)] === 'opening'
               || states[presentedFileUrl(sessionId, file.seq, file.index)] === 'revealing',
             onAction: (action, application) => openPresented(sessionId, file.seq, file.index, action, application),

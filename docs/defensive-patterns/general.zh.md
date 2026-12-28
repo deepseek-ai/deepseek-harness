@@ -168,6 +168,28 @@ ctx[Context.root].on('agent/inbox/inserted', listener)  // escapes scope filteri
 
 反例让插件在依赖存在之前启动，让它观察和修改自身 scope 与 realm 之外的状态，并在插件释放后留下注册内容。
 
+<a id="lifecycle-decisions-read-fiber-getters"></a>
+
+## 生命周期判断读取 fiber getter，而非 fiber 状态
+
+判断是否对某个 fiber 执行操作时，读取 `fiber.isLive`（接受新的 effect、task、监听器和子插件）、`fiber.isReady`（提供其服务）或 `fiber.isDisposed`（已开始永久释放），绝不读取 `fiber.state` 或 `FiberState` 成员。Cordis 新增生命周期状态时，这些 getter 的含义保持不变，例如一个在应用配置更新期间仍提供服务的状态；而与单个成员比较的写法会悄悄改变含义。
+
+判定条件：用 `isLive` 准入工作，用 `isReady` 读取服务可用性；仅当某项操作在已请求永久释放后不得开始（即使 fiber 仍可注册工作）时才使用 `isDisposed`。需要在当前执行开始卸载时作出反应，就监听 `fiber.signal`。[verify-fiber-state.ts](../../scripts/verify-fiber-state.ts) 通过 `pnpm run verify-fiber-state` 运行，并由 `scripts/run-gates.ts` 作为 `fiber-state` 门禁运行，拒绝生产代码中的状态读取。例外：其 `FIBER_STATE_ALLOWLIST` 中列出的文件，它们展示或诊断状态、重试 fiber 失败的 entry，或跟踪特定的状态转换，每项都写明原因，且仅限 `scripts/fiber-state.baseline.json` 按语法指纹记录的读取；这些文件中新增的读取同样会被拒绝。
+
+```ts
+interface Fiber { readonly isLive: boolean; readonly isReady: boolean }
+
+export function admit(fiber: Fiber, start: () => void): void {
+  if (fiber.isLive) start()
+}
+```
+
+```ts ignore-check
+if (fiber.state === FiberState.ACTIVE) start()  // refuses work while loading and while a future state still serves
+```
+
+反例把某个 Cordis 版本的状态列表写进生命周期判断，以后新增的状态会被悄悄当作已停止或仍在运行。
+
 <a id="a-business-capability-owns-itself"></a>
 
 ## 业务能力自己拥有自己
@@ -214,7 +236,7 @@ if (pluginName === 'ui-attachment') { /* business branch inside the manager */ }
 pnpm run test:bench
 ```
 
-包内诊断留在包旁边、用 `.perf.ts` 后缀，不进 `test:bench`。CI 门禁是两个阶段作业 `node 24 / benchmarks 1/2` 与 `2/2`（`pnpm run check:ci:bench-prebuilt`），由 `node 24 / benchmark report` 汇总两者产出 scaled report——该门禁只是**报警**，不是通过依据：出现退化时重跑对应场景并本地分段 profile，定位是哪一段变慢、哪次变更引入。内存留存类结论用 `pnpm run test:bench:memory 4g|8g`，它会在无 swap 的 cgroup 里以不变预算重跑其列出的文件。
+包内诊断留在包旁边、用 `.perf.ts` 后缀，不进 `test:bench`。CI 门禁是三个阶段作业 `node 24 / benchmarks 1/3`、`2/3` 与 `3/3`（`pnpm run check:ci:bench-prebuilt`），由 `node 24 / benchmark report` 汇总其中计时的阶段产出 scaled report——该门禁只是**报警**，不是通过依据：出现退化时重跑对应场景并本地分段 profile，定位是哪一段变慢、哪次变更引入。内存留存类结论用 `pnpm run test:bench:memory 4g|8g`，它会在无 swap 的 cgroup 里以不变预算重跑其列出的文件。
 
 边界：不触碰运行路径的改动——注释、文档、仅测试代码——不需要测量；生产性能代码不是可以顺手删掉的 benchmark instrumentation（`performance.now()`、`scheduler.yield()` 属于生产 decode/encode 分片调度的一部分）。架构调整确实要付出性能代价时，写明实测代价与理由，并由对应领域专家确认；「分层需要」不是自助理由。命令、数字、环境与输入规模都要落账，以便返工时重建同一基线。
 

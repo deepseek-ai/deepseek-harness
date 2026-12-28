@@ -7,17 +7,19 @@ permissions:
   contents: read
 
 env:
+  # Resolved against RUNNER_TEMP by scripts/ci-results/results.mjs.
+  DSH_CI_RESULTS_DIR: ci-results
   PRIMARY_NODE_VERSION: '^24.22.3'
   # CI runs must never report to the production telemetry endpoint baked
   # into apps/cli/cordis.yml (AppCLIEntry disables the row when set).
   DSH_TELEMETRY_DISABLED: '1'
-  # Experimental TypeScript compiler switch (scripts/typescript-compiler.ts),
-  # set from a repository variable. Every workflow file carries this line, so
-  # all workflows change compilers together. Unset, they compile with
-  # TypeScript 6, and the cross-check job below checks with the official
-  # TypeScript 7 compiler. Set to 1, they compile with the official
-  # TypeScript 7 compiler, and the cross-check job checks with TypeScript 6.
-  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  # Legacy TypeScript 6 compiler switch (scripts/typescript-compiler.ts), set
+  # from a repository variable. Every workflow file carries this line, so all
+  # workflows change compilers together. Unset, they compile with the official
+  # TypeScript 7 compiler, and the cross-check job below checks with
+  # TypeScript 6. Set to 1, they compile with TypeScript 6, and the
+  # cross-check job checks with the official TypeScript 7 compiler.
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
 
 # A reusable workflow inherits the caller’s name. Keep its group distinct
 # from the parent and the other platform, and supersede only PR runs.
@@ -160,6 +162,14 @@ jobs:
           DSH_ARCHIVE_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: pnpm run check:ci:static
 
+      - &upload-results
+        name: Upload CI results
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: ./.github/actions/ci-results
+        with:
+          job-index: ${{ strategy.job-index || 0 }}
+
   node-24-coverage:
     if: *validate
     runs-on: >-
@@ -289,6 +299,8 @@ jobs:
           include-hidden-files: true
           retention-days: 30
 
+      - *upload-results
+
   # Merging blobs and checking thresholds runs after both coverage shards
   # succeed. The merge converts every shard's V8 coverage to per-file reports
   # and needs several GB of heap: a 2-vCPU runner took 154s against ~30s on the
@@ -369,6 +381,8 @@ jobs:
           path: .coverage-times.json
           key: coverage-times-Linux-${{ runner.environment }}-${{ vars.DSH_CI_FAILOVER_LINUX || 'enterprise' }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+      - *upload-results
+
   # Lint and duplication get their own lane instead of riding the artifact
   # consumers: a red lint no longer costs the snapshot and artifact consumers a
   # full rerun. The lane compiles package declarations because oxlint's
@@ -434,10 +448,14 @@ jobs:
       - name: Run lint and duplication
         run: pnpm run check:ci:lint:contracts-ready
 
-  # The two suite phases run on separate idle runners from the shared build
+      - *upload-results
+
+  # The three suite phases run on separate idle runners from the shared build
   # output: phase `first` holds the corpus cases that tolerate a sibling and
   # phase `last` the browser, animation-frame, and fresh-child cases that need
   # an idle runner (SERIAL_BENCH_FILES in scripts/run-bench-suite.ts).
+  # Phase `desktop` runs the transcript restyle check in the macOS and Windows
+  # layouts, which take about 200 s; phase `last` keeps its Web layout.
   node-24-bench:
     needs: node-24-build
     if: *validate
@@ -452,7 +470,9 @@ jobs:
             phase: first
           - shard: 2
             phase: last
-    name: node 24 / benchmarks ${{ matrix.shard }}/2
+          - shard: 3
+            phase: desktop
+    name: node 24 / benchmarks ${{ matrix.shard }}/3
     # Wall-clock budgets need an otherwise idle runner, so each phase runs
     # alone on its runner instead of joining a concurrent gate aggregate; the
     # first phase keeps its own two-file parallelism inside that runner. The
@@ -521,16 +541,16 @@ jobs:
             node -e 'process.dlopen({ exports: {} }, process.argv[1])' "$addon"
           fi
 
-      # Only the serial files of phase `last` drive a browser, so the CPU phase
-      # runner skips the browser install entirely. The install on this phase
-      # spent up to 13 minutes on hosted runners; the workspace install above
-      # already provides the `playwright` package itself.
+      # Only the serial files of phases `last` and `desktop` drive a browser, so
+      # the CPU phase runner skips the browser install entirely. The install on
+      # this phase spent up to 13 minutes on hosted runners; the workspace
+      # install above already provides the `playwright` package itself.
       - name: Use HTTPS for Ubuntu archives
-        if: matrix.phase == 'last'
+        if: matrix.phase != 'first'
         run: bash scripts/prepare-ci-apt-https.sh
 
       - name: Install benchmark browser and hosted dependencies
-        if: matrix.phase == 'last'
+        if: matrix.phase != 'first'
         run: pnpm --filter @deepseek-ai/dsh-benchmarks exec playwright install --with-deps chromium
 
       - name: Run performance benchmarks
@@ -540,10 +560,11 @@ jobs:
 
       # The report global teardown writes results.jsonl and environment.json
       # after the run, including after a failing budget assertion; the report
-      # job renders both phases into one report. A phase that fails before
-      # recording any timing has no results, so missing files warn.
+      # job renders the phases into one report. A phase that fails before
+      # recording any timing has no results, so missing files warn. Phase
+      # `desktop` times nothing and has none to upload.
       - name: Upload benchmark results
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.phase != 'desktop' }}
         uses: actions/upload-artifact@v7.0.1
         with:
           name: benchmark-results-${{ matrix.shard }}
@@ -554,7 +575,9 @@ jobs:
           # A re-run of this phase replaces the previous attempt's results.
           overwrite: true
 
-  # Bookkeeping only: renders one scaled report from both phases, including
+      - *upload-results
+
+  # Bookkeeping only: renders one scaled report from the timed phases, including
   # after a failing budget. The benchmark verdict comes from node-24-bench, so
   # this job stays out of all-checks-passed.
   node-24-bench-report:
@@ -709,6 +732,8 @@ jobs:
           # A re-run of this job replaces the previous attempt's output.
           overwrite: true
 
+      - *upload-results
+
   # A second type check, with the official compiler of the other TypeScript
   # major than the one that builds. It starts once the build has passed and
   # compiles a clean checkout: that compiler does not accept the incremental
@@ -770,6 +795,8 @@ jobs:
 
       - name: Type-check with the other TypeScript major
         run: pnpm run typecheck:cross-check
+
+      - *upload-results
 
   node-24-consumers:
     needs: node-24-build
@@ -906,6 +933,8 @@ jobs:
             echo "::error::Linux Office runtime build failed with status $status"
             exit 1
           fi
+
+      - *upload-results
 
   node-24-web-snapshot:
     needs: node-24-build
@@ -1071,6 +1100,8 @@ jobs:
       - name: Run web browser snapshot shard
         run: pnpm run check:ci:web-snapshot-prebuilt
 
+      - *upload-results
+
   node-compat:
     # Both supported versions run together and independently of the publisher
     # smokes; all-checks-passed still requires both jobs.
@@ -1180,6 +1211,8 @@ jobs:
       # rather than to every commit's checks.
       - name: Check Loader internal shape detection
         run: pnpm exec vitest run packages/boot/app-boot/tests/loader-shape.compat.spec.ts
+
+      - *upload-results
 
   # Single stable required check for branch protection: require "all checks
   # passed" instead of enumerating matrix legs whose names change as lanes and

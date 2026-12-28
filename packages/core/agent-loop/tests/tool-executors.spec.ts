@@ -1,4 +1,5 @@
 /** Scoped root registry selection and lifetime through the real Agent loop. */
+import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -106,9 +107,9 @@ it('shares the registry and selects an independent root through the preset scope
   const presetKey = { preset: 'sdk' }
   const preset = await scoped(ctx, presetKey)
   preset.ctx.tools.setRoot(independent('sdk_eval', trace))
-  const sdk = await ctx.agentLoop.create(brandString<SessionId>('sdk'), { provider: 'mock', model: 'mock' })
+  const sdk = await createTestAgent(ctx, brandString<SessionId>('sdk'), { provider: 'mock', model: 'mock' })
   bindScopeParent(sdk, presetKey)
-  const native = await ctx.agentLoop.create(brandString<SessionId>('native'), { provider: 'mock', model: 'mock' })
+  const native = await createTestAgent(ctx, brandString<SessionId>('native'), { provider: 'mock', model: 'mock' })
   expect(ctx.tools).toBeInstanceOf(ToolsService)
   expect('registerExecutor' in ctx.tools).toBe(false)
   expect('setExecutor' in ctx.tools).toBe(false)
@@ -149,7 +150,7 @@ it('dispatches through the root selected at dispatch, which runs only entries th
   const presetRoot = new NativeToolRegistry.NativeToolRegistry()
   presetRoot.register(evaluator('preset'))
   preset.ctx.tools.setRoot(presetRoot)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('changing'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, brandString<SessionId>('changing'), { provider: 'mock', model: 'mock' })
   bindScopeParent(agent, presetKey)
   whileResponding.push(() => {
     const nearer = new NativeToolRegistry.NativeToolRegistry()
@@ -178,7 +179,7 @@ it('fails a step whose selected root is unavailable before admitting model-visib
   const ctx = await setup(adapter)
   const key = { preset: 'unloaded' }
   const scope = await scoped(ctx, key)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('unloaded'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, brandString<SessionId>('unloaded'), { provider: 'mock', model: 'mock' })
   bindScopeParent(agent, key)
   scope.ctx.tools.setRoot(independent('unloaded_eval', []))()
   expect(() => ToolStep.capture(ctx.tools, agent)).toThrow(expect.objectContaining({ code: 'TOOL_REGISTRY_UNAVAILABLE' }) as Error)
@@ -195,7 +196,7 @@ it('rejects new batches after unload while an accepted batch settles on its orig
   const ctx = await setup()
   const key = { preset: 'temporary' }
   const scope = await scoped(ctx, key)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('temporary'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, brandString<SessionId>('temporary'), { provider: 'mock', model: 'mock' })
   bindScopeParent(agent, key)
   const entered = Promise.withResolvers<undefined>()
   const release = Promise.withResolvers<undefined>()
@@ -318,7 +319,7 @@ it.each([undefined, 1, 6])('hands ctx.tools raw calls, the step declarations, an
     { type: 'finish', reason: { kind: 'tool-calls' } },
   ], textResponse('done')])
   const ctx = await setup(adapter, maxParallelToolCalls)
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('raw-batch'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, brandString<SessionId>('raw-batch'), { provider: 'mock', model: 'mock' })
   const root = independent('custom', [])
   agent.ctx.tools.setRoot(root)
   const execute = vi.spyOn(ToolsService.prototype, 'execute')
@@ -338,7 +339,7 @@ it.each([undefined, 1, 6])('hands ctx.tools raw calls, the step declarations, an
 
 it('keeps Agent scope without a model step and logs raw calls only with a logging step', async () => {
   const ctx = await setup()
-  const agent = await ctx.agentLoop.create(brandString<SessionId>('batch-scope'), { provider: 'mock', model: 'mock' })
+  const agent = await createTestAgent(ctx, brandString<SessionId>('batch-scope'), { provider: 'mock', model: 'mock' })
   agent.ctx.tools.restrict({ deny: ['echo'] })
   const input = {
     calls: [{ type: 'tool-call', id: brandString<ToolCallId>('scoped'), name: 'echo', arguments: '{ }' }],

@@ -9,7 +9,9 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Choose a shared default model and reasoning effort in your profile’s `cordis.patch.yml`. Session titles, model translation and Timeline reports default to the shared auxiliary model. Auto review defaults to the primary model. You can override the model and reasoning effort for each task independently.
+Choose the shared default model and reasoning effort under **Settings → Models**. Set task overrides on the corresponding page in **Plugins**. Titles, translation and Timeline reports default to the shared auxiliary model. Auto review defaults to the primary model. Tasks cannot reference one another.
+
+Auxiliary requests can send user content to a different provider and incur charges. Select **Use primary model** to keep a task with the current conversation’s provider. Bing and Google use their own translation services. These choices leave the primary model unchanged. See [auxiliary models and session log uploads](../../../docs/user/guide/providers.md#auxiliary-models).
 
 ## Table of Contents
 
@@ -57,7 +59,7 @@ An explicit task `reasoningEffort` applies to every model source. If unsupported
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Declare a task at activation with `AuxiliaryModel.bindSlot(ctx, { id, label, defaultModel, defaultEffort })`. The `lowest` policy uses the selected model’s lowest supported effort. The `inherit` policy permits the shared effort. Matching declarations share a single listing until their last owner unloads. Conflicting declarations fail.
+Declare a task at activation with `AuxiliaryModel.bindSlot(ctx, { id, label, defaultModel, defaultEffort })`. The `lowest` policy uses the selected model’s lowest supported effort. The `inherit` policy permits the shared effort. Controls appear on the declaring bundle’s Settings tab. Pass `'builtin'` as the third argument for a hidden or standalone plugin. Matching declarations share a single listing until their last owner unloads. Conflicting declarations fail.
 
 A third-party bundle supplies its own preference row with `name: '@deepseek-ai/dsh-auxiliary-model/slot'`. Its ID must be `auxiliary-model-` followed by the declared task ID. Profile overrides apply only while that row is active. For a plugin mounted by the Loader, resolving a task with a missing or disabled preference row emits a warning and uses the declared defaults.
 
@@ -71,7 +73,7 @@ The caller supplies the primary provider and model directly or through a lazy re
 ## Further Exploration
 
 - [LLM service](../llm/README.md) — model discovery, preparation, and streaming.
-- [Model configuration](../../../docs/user/guide/providers.md) — provider setup and model selection.
+- [Live configuration forms](../../../docs/cookbook/adding-a-settings-card.md) — persistence and live configuration updates.
 - [LLM capability family](../README.md) — provider adapters and related services.
 
 <a id="model-experience"></a>

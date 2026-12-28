@@ -4,7 +4,7 @@
 
 ## 概述
 
-[session-corpus.bench.ts](session-corpus.bench.ts) 在合成语料上测量 Web Host 的 Session 列表、内容搜索和 fork；语料中每个 Session 的长度都不短于一份实测本地 DSH 语料在同一分位上的长度。搜索和 fork 用例分别运行在独立的 1,000 个 Session 语料上；列表用例运行 3,000 个 Session，这是在标准托管 CI 上让该文件五分钟内完成的最大数量。内容搜索模拟通过 `openAt: first-search` 启用该功能的部署；已发布的 profile 默认禁用它。[workspace-startup.bench.ts](workspace-startup.bench.ts) 在 5,300 个只有 header 的 Session 上测量 Workspace 注册表启动。所有用例均不使用网络服务、录制的 Session 或浏览器。
+[session-corpus.bench.ts](session-corpus.bench.ts) 在合成语料上测量 Web Host 的 Session 列表、内容搜索和 fork；语料中每个 Session 的长度都不短于一份实测本地 DSH 语料在同一分位上的长度。搜索和 fork 用例分别运行在独立的 1,000 个 Session 语料上；列表用例运行 3,000 个 Session，这是在标准托管 CI 上让该文件五分钟内完成的最大数量。内容搜索运行在关闭预热的 `session-search-sqlite` 索引上，因此第一次查询才开始建立索引。[workspace-startup.bench.ts](workspace-startup.bench.ts) 在 5,300 个只有 header 的 Session 上测量 Workspace 注册表启动。所有用例均不使用网络服务、录制的 Session 或浏览器。
 
 ## 目录
 
@@ -29,7 +29,7 @@
 | 用例 | 语料 | 计时终点 |
 |---|---|---|
 | 列表 | 3,000 个 Session | Host 启动；首次和重复的 `session.list`，每次都返回全部 Session 及其缓存投影 |
-| 内容搜索 | 1,000 个 Session | 构建内存索引的首次 `session.search`；在已构建索引上的第二次查询 |
+| 内容搜索 | 1,000 个 Session | 首次 `session.searchStream`，用等待时间内已建立的部分索引作答；后台建立直到搜索覆盖全部语料；在完整索引上的第二次查询 |
 | Fork | 1,000 个 Session | 十个长度分层、p99 Session 和最长 Session 的 `session.fork` 返回 |
 | Workspace 启动 | 760 个项目目录中的 5,300 个只有 header 的 Session，其中 30 个目录已删除 | 冷 `sessionPersistence.list()` 和 Workspace 注册表启动，各在一个新进程中 |
 

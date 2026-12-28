@@ -23,7 +23,7 @@ async function registerUi(ctx: Context, lifetime: AbortController): Promise<void
   let readTask: Promise<RemoteResult<CotTranslationSnapshot>> | undefined
   let updating: Promise<void> | undefined
   let revision = 0, lastReadRevision = -1, acceptedRevision = -1
-  const isDisposed = (): boolean => lifetime.signal.aborted || ctx.fiber.uid === null
+  const isDisposed = (): boolean => lifetime.signal.aborted || ctx.fiber.isDisposed
   ctx.effect(() => async () => {
     lifetime.abort()
     await Promise.allSettled([readTask, updating])
@@ -116,7 +116,7 @@ async function registerUi(ctx: Context, lifetime: AbortController): Promise<void
 export async function mountTranslation(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const lifetime = new AbortController()
   // Effect cleanup waits for pending setup; uid clearance cancels its query first.
-  ctx.on('internal/plugin', (fiber) => { if (fiber === ctx.fiber && fiber.uid === null) lifetime.abort() })
+  ctx.on('internal/plugin', (fiber) => { if (fiber === ctx.fiber && fiber.isDisposed) lifetime.abort() })
   ctx.effect(() => () => { lifetime.abort() }, 'cot-translation: query cancellation')
   const unmountRemote = await ctx.remote.$mount(contribution)
   const ui = ctx.inject(['remote:cotTranslation', ...inject.slice(1)], child => registerUi(child, lifetime))

@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/session-search/session-search-sqlite/README.md
+/:
+  en: ce45d352de754b7b
+  zh: 5fa2ce18356e7aa0
+/deepseek-ai-dsh-session-search-sqlite:
+  en: 6d7ed1a2625cb62f
+  zh: 7ea1ca4e5ae7de0a
+/deepseek-ai-dsh-session-search-sqlite/summary:
+  en: aeada484ae2d655a
+  zh: 56a751fcaa932986
+/deepseek-ai-dsh-session-search-sqlite/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: ee57fe62786d9e81
+/deepseek-ai-dsh-session-search-sqlite/use-this-package:
+  en: add7e87256478e76
+  zh: 033339e54a92bc6c
+/deepseek-ai-dsh-session-search-sqlite/use-this-package/minimal-configuration:
+  en: d77c5b00d13649fb
+  zh: 366dc1a38de49adf
+/deepseek-ai-dsh-session-search-sqlite/use-this-package/write-queries:
+  en: d5ff7e6fa78e6943
+  zh: c279acc69678b4ea
+/deepseek-ai-dsh-session-search-sqlite/understand-the-implementation:
+  en: 02ae043cbbf66949
+  zh: 73275eb355648a95
+/deepseek-ai-dsh-session-search-sqlite/further-exploration:
+  en: d756d7940c8ff533
+  zh: 4fd14666b5e39a58
+/deepseek-ai-dsh-session-search-sqlite/model-experience:
+  en: e4216c643cfb2ad0
+  zh: 76546e2050900d6e
+/deepseek-ai-dsh-session-search-sqlite/model-experience/kv-cache-effect:
+  en: ae8864ab29e778b1
+  zh: c7eedca159378f8c
+/deepseek-ai-dsh-session-search-sqlite/known-limitations-and-deferred-work:
+  en: d0f4e68d2d484e29
+  zh: ae2855d75c5fafe4
+/deepseek-ai-dsh-session-search-sqlite/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

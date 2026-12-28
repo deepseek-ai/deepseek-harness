@@ -182,11 +182,7 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: dictionaries')
   const shortcutControls = createWorkspaceShortcutControls()
 
-  const searchSessions: WorkspaceBrowserInjected['searchSessions'] = async (query, signal) => {
-    const result = await sessions.search(query, signal)
-    if (!result.ok) throw new Error(result.error.message)
-    return result.value
-  }
+  const searchSessions: WorkspaceBrowserInjected['searchSessions'] = (request, signal) => sessions.searchStream(request, signal)
 
   // Stable per-surface occupancy sources (the renderer's hook cache keys by
   // source identity): true while the surface's directory-flow hole is filled.
@@ -344,10 +340,13 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     },
     settleEditProject: () => { editProjectRequest.set(null) },
     checkFolders: (resources) => { void workspaces.checkResources(resources) },
+    insideInstallationDirectory: path => workspaces.insideInstallationDirectory(path),
     saveProject: async ({ workspaceId, defaultEnvironmentId }, change) => {
       if (change.title !== undefined) await workspaces.rename(workspaceId, change.title)
       if (change.resources === undefined) return
-      await workspaces.updateEnvironment(defaultEnvironmentId, change.resources)
+      if (change.acceptInstallationDirectory === true) {
+        await workspaces.updateEnvironment(defaultEnvironmentId, change.resources, { acceptInstallationDirectory: true })
+      } else await workspaces.updateEnvironment(defaultEnvironmentId, change.resources)
       // A blank Session stays in the folder it was created in, so the New Session page moves to the main folder.
       uiWorkspace.realignBlank(workspaceId)
     },
@@ -424,7 +423,9 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     closeAddWorkspace: shortcutControls.closeAdd,
     setDirectoryBusy: shortcutControls.directoryBusy,
     hooks: { workspaceActionRequest, contextMenuOpener: ctx.contextMenus.opener, directoryFlow: browserFlowSource, hostInfo,
-      headerActionCount, workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog },
+      headerActionCount,
+      searchRetryMs: config.searchRetryMs, searchRetryMaxMs: config.searchRetryMaxMs,
+      workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog },
   })
   const pickerInjected = (directoryFlow: HostObservable<boolean>) => (): WorkspacePickerInjected => ({
     createWorkspace: input => workspaces.create(input),

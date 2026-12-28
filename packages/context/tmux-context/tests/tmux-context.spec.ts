@@ -10,7 +10,7 @@ import { ShellExecutor } from '@deepseek-ai/dsh-shell'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import * as tmuxContext from '@deepseek-ai/dsh-tmux-context'
 import type { Config } from '@deepseek-ai/dsh-tmux-context'
-import { MemorySessionDataService, createUnpublishedSession, unsupportedModel, mountAgentLoopTestDependencies, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createTestAgent, MemorySessionDataService, createUnpublishedSession, unsupportedModel, mountAgentLoopTestDependencies, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -189,7 +189,7 @@ describe('tmux-context injection', () => {
     const bash = ctx.shell as FakeBash
     const adapter = new MockAdapter([textResponse('ready')])
     ctx.llm.registerAdapter(['mock'], adapter)
-    const agent = await ctx.agentLoop.create(brandString<SessionId>('initial-tmux'), { provider: 'mock', model: 'mock' })
+    const agent = await createTestAgent(ctx, brandString<SessionId>('initial-tmux'), { provider: 'mock', model: 'mock' })
     const register = ctx.sessionProjections.register.bind(ctx.sessionProjections)
     vi.spyOn(ctx.sessionProjections, 'register').mockImplementation(async (definition) => {
       const handle = await register(definition)
@@ -220,10 +220,11 @@ describe('tmux-context injection', () => {
     }
     await agent.whenIdle()
 
-    expect(bash.commands).toHaveLength(outcome === 'ready' ? 1 : 0)
-    expect(contextTexts(agent.session)).toHaveLength(outcome === 'ready' ? 1 : 0)
-    expect(adapter.requests).toHaveLength(outcome === 'ready' ? 1 : 0)
-    if (outcome === 'ready') {
+    const completesRequest = outcome === 'ready' || outcome === 'disposed'
+    expect(bash.commands).toHaveLength(completesRequest ? 1 : 0)
+    expect(contextTexts(agent.session)).toHaveLength(completesRequest ? 1 : 0)
+    expect(adapter.requests).toHaveLength(completesRequest ? 1 : 0)
+    if (completesRequest) {
       expect(adapter.requests[0]?.messages.flatMap(message => message.content)).toContainEqual({
         type: 'text', text: contextTexts(agent.session)[0],
       })

@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { scheduler } from 'node:timers/promises'
 import { createHash, randomBytes } from 'node:crypto'
+import { zstdDecompressSync } from 'node:zlib'
 import pLimit, { type LimitFunction } from 'p-limit'
 import {
   SessionPersistence, SessionFormatUnsupportedError,
@@ -48,7 +49,7 @@ import {
   type JsonlCompression,
 } from './format.ts'
 import {
-  compressZstdFrame, createZstdFrameDecoder, decompressZstdFrame, decompressZstdPrefix, scanZstdFrames,
+  compressZstdFrame, createZstdFrameDecoder, decompressZstdPrefix, scanZstdFrames,
 } from './zstd.ts'
 import { DURABLE_MKDIR_STAGING_PREFIX, ensureDurableDirectoryWin32, publishNewFileWin32 } from './win32.ts'
 import { verifyCurrentGenerationInWorker } from './migration-verifier.ts'
@@ -391,6 +392,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
       for (const path of this.listedHeaders.keys()) {
         if (dirname(path) === dir) this.listedHeaders.delete(path)
       }
+      this.notifyFlushed(id)
     },
     reportResidue: (path, error) => {
       this.ctx.logger.warn(`${name}: deleted session residue "${path}" remains until a later listing removes it: ${String(error)}`)
@@ -404,7 +406,9 @@ export class JsonlSessionPersistence extends SessionPersistence {
    */
   constructor(ctx: Context, public config: Config,
     private readonly tracker = new JsonlBackendTracker('session-persistence-jsonl')) {
-    super(ctx)
+    // Resolve once so later process.cwd() changes cannot split one backend across roots.
+    const root = resolve(config.root)
+    super(ctx, { kind: 'jsonl', root })
     /* v8 ignore next 5 -- generated catalog and Session source share one build-time version owner. */
     if (sessionFormatCatalog.currentVersion !== SESSION_FORMAT_VERSION) {
       throw new Error(
@@ -412,8 +416,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
         + `does not match Session v${SESSION_FORMAT_VERSION}`,
       )
     }
-    // Resolve once so later process.cwd() changes cannot split one backend across roots.
-    this.root = resolve(config.root)
+    this.root = root
     this.compression = config.compression ?? DEFAULT_COMPRESSION
     this.listLimit = pLimit(config.listConcurrency ?? DEFAULT_LIST_CONCURRENCY)
     this.generationFormat = {
@@ -1003,6 +1006,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
       revision: fileRevision(identity),
     }
     this.memoizeStoredLog(id, published)
+    this.notifyFlushed(id)
     return published
   }
 
@@ -1160,6 +1164,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
       await this.materialize(header, inheritedEventCount, events)
       this.tracker.materialized(header.id)
     }
+    this.notifyFlushed(header.id)
   }
 
   /**
@@ -1172,6 +1177,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
     await this.ensureRootEncoding()
     await this.materialize(header, inheritedEventCount, [])
     this.tracker.materialized(header.id)
+    this.notifyFlushed(header.id)
   }
 
   /**
@@ -1783,7 +1789,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
         try {
           const first = scanZstdFrames(content, 1).frames[0]
           if (first === undefined) continue
-          const plaintext = await decompressZstdFrame(content.subarray(first.start, first.end))
+          const plaintext = zstdDecompressSync(content.subarray(first.start, first.end))
           signal?.throwIfAborted()
           assertZstdHeaderFrame(plaintext)
           return plaintext.subarray(0, -1).toString('utf8')
@@ -2120,11 +2126,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // Keep this generator synchronous so thenable disposers are registered as functions, not awaited.
   ctx.effect(function* () {
     const tracker = new JsonlBackendTracker(name)
+    let persistence: JsonlSessionPersistence | undefined
+    // Disposers run in reverse: the service, then handles, whose final writes may notify, then this drain.
+    yield () => { persistence?.drainFlushed() }
     yield tracker.install(ctx)
     service = ctx.plugin({
       name: 'session-persistence-jsonl-service',
       apply(serviceCtx: Context) {
-        new JsonlSessionPersistence(serviceCtx, config, tracker)
+        persistence = new JsonlSessionPersistence(serviceCtx, config, tracker)
       },
     })
     yield service.dispose

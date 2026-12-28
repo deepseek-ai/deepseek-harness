@@ -101,19 +101,19 @@ declare module './context.ts' {
      *
      * @param name — the event name to listen for.
      * @param listener — called with the dispatch arguments.
-     * @param options — listener options; a boolean is shorthand for `prepend`.
+     * @param options — listener options.
      * @returns a disposer removing the listener; `true` if it was still registered.
      */
-    on<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): () => boolean
+    on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): () => boolean
     /**
      * Same as `on()`, but the listener disposes itself after its first call.
      *
      * @param name — the event name to listen for.
      * @param listener — called at most once with the dispatch arguments.
-     * @param options — listener options; a boolean is shorthand for `prepend`.
+     * @param options — listener options.
      * @returns a disposer removing the listener; `true` if it was still registered.
      */
-    once<K extends keyof Events>(name: K, listener: Events[K], options?: boolean | EventOptions): () => boolean
+    once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): () => boolean
     /* eslint-enable max-len */
   }
 }
@@ -341,20 +341,16 @@ export class EventsService {
    * Register an event listener owned by the current fiber.
    *
    * The listener is removed automatically when the fiber unloads. Throws
-   * `CordisError('INACTIVE_EFFECT')` if the fiber is already disposed.
+   * `CordisError('INACTIVE_EFFECT')` if the fiber is not live.
    *
    * @param name — the event name to listen for.
    * @param listener — called with the dispatch arguments.
-   * @param options — listener options; a boolean is shorthand for `prepend`.
+   * @param options — listener options.
    * @returns a disposer removing the listener; `true` if it was still registered.
    */
-  on(name: string | symbol, listener: (...args: any) => any, options?: boolean | EventOptions) {
-    if (typeof options !== 'object') {
-      options = { prepend: options }
-    }
-
+  on(name: string | symbol, listener: (...args: any) => any, options: EventOptions = {}) {
     // handle special events
-    this.ctx.fiber.assertActive()
+    this.ctx.fiber.assertLive()
     listener = this.ctx.reflect.bind(listener)
     const result = this.bail(this.ctx, 'internal/listener', name, listener, options)
     if (result) return result
@@ -368,10 +364,10 @@ export class EventsService {
    *
    * @param name — the event name to listen for.
    * @param listener — called at most once with the dispatch arguments.
-   * @param options — listener options; a boolean is shorthand for `prepend`.
+   * @param options — listener options.
    * @returns a disposer removing the listener; `true` if it was still registered.
    */
-  once(name: string | symbol, listener: (...args: any) => any, options?: boolean | EventOptions) {
+  once(name: string | symbol, listener: (...args: any) => any, options?: EventOptions) {
     const dispose = this.on(name, function (...args: any[]) {
       dispose()
       return listener.apply(this, args)
@@ -390,7 +386,7 @@ export class EventsService {
  */
 export interface Events {
   [key: symbol]: (...args: any[]) => any
-  /** A plugin fiber was created or its uid was cleared on disposal. */
+  /** A plugin fiber was created or started permanent disposal. */
   'internal/plugin'(fiber: Fiber): void
   /** A fiber changed lifecycle state; receives the fiber and its previous state. */
   'internal/status'(fiber: Fiber, oldValue: FiberState): void

@@ -12,8 +12,9 @@ import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 // Type-only: the forwarded `plugin-manager/changed` declaration.
 import type {} from '@deepseek-ai/dsh-plugin-manager/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { InputTriggerServiceContract, InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
-import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
+import type { InputTriggerServiceContract, InputTriggerSource } from '@deepseek-ai/dsh-client-input-trigger/client'
+import { fileAddressFor, listedWorkingDirectory } from '@deepseek-ai/dsh-util-workspace-path'
+import type {} from '@deepseek-ai/dsh-working-directory/types'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -175,7 +176,9 @@ export function apply(ctx: ClientContext): void {
     },
     openReference(session, { ref }) {
       if (sessions.subagentAddress(session.sessionId) !== undefined) return false
-      const cwd = sessions.list.getSnapshot().byId[session.sessionId]?.cwd
+      if (sessions.binding(session.sessionId)?.session.projections.faceOf('workingDirectoryHost').getSnapshot() != null) return false
+      const list = sessions.list.getSnapshot()
+      const cwd = listedWorkingDirectory(list, session.sessionId)
       const open = (catalog: readonly SkillEntry[]): boolean => {
         const path = catalog.find(skill => `/${skill.name}` === ref)?.path
         if (path === undefined) return false

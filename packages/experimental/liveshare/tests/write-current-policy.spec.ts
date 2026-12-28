@@ -156,7 +156,7 @@ function intentBarrier() {
     entered.resolve(undefined)
     await released.promise
     return next()
-  }, true)
+  }, { prepend: true })
   return { entered: entered.promise, release: () => { released.resolve(undefined) }, dispose }
 }
 

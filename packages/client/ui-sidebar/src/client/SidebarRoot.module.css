@@ -20,7 +20,7 @@
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
   /* The sidebar is elevated above the conversation surface, so a revealed
-     scrollbar uses the l2 pair. .quietBars hides it without changing layout. */
+     scrollbar uses the l2 pair. The scroller owns its own fade. */
   --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
@@ -39,13 +39,13 @@
 }
 
 /* The brand stays in the sidebar; fixed caption controls survive zero-width collapse. */
-:global([data-windows-titlebar]) .root .logoRow {
+.root.windowsTitlebar .logoRow {
   height: 40px;
   margin: 0;
   padding: 0;
 }
 
-:global([data-windows-titlebar]) .toggle {
+.windowsTitlebar .toggle {
   position: fixed;
   top: calc((var(--dsh-windows-titlebar-height) - 28px) / 2);
   left: 12px;
@@ -53,45 +53,41 @@
   -webkit-app-region: no-drag;
 }
 
-:global([data-windows-titlebar]) .root.collapsed .logoRow {
+.root.windowsTitlebar.collapsed .logoRow {
   height: 0;
 }
 
-:global([data-windows-titlebar]) .root:not(.collapsed) .brand {
+.root.windowsTitlebar:not(.collapsed) .brand {
   padding-left: 8px;
 }
 
-:global([data-windows-titlebar]) .brandIdentity {
+.windowsTitlebar .brandIdentity {
   transform: translateY(1px);
 }
 
-:global([data-windows-titlebar]) .brandMark {
+.windowsTitlebar .brandMark {
   transform: translateX(1px);
 }
 
-:global([data-windows-titlebar]) .brandName {
+.windowsTitlebar .brandName {
   font-weight: 400;
 }
 
-:global([data-windows-titlebar]) .root.collapsed {
+.root.windowsTitlebar.collapsed {
   padding: 0;
 }
 
-:global([data-windows-titlebar]) .root:not(.collapsed) .newSessionRow {
+.root.windowsTitlebar:not(.collapsed) .newSessionRow {
   margin-top: 6px;
 }
 
-:global([data-windows-titlebar]) .collapsed .panelList,
-:global([data-windows-titlebar]) .collapsed .regionArea,
-:global([data-windows-titlebar]) .collapsed .footArea {
+.windowsTitlebar.collapsed .panelList,
+.windowsTitlebar.collapsed .regionArea,
+.windowsTitlebar.collapsed .footArea {
   display: none;
 }
 
-:global(html[data-windows-titlebar]:has([data-sidebar-collapsed='true'])) {
-  --dsh-windows-menu-start: 84px;
-}
-
-:global([data-windows-titlebar]) .collapsed .newSession {
+.windowsTitlebar.collapsed .newSession {
   position: fixed;
   top: calc((var(--dsh-windows-titlebar-height) - 28px) / 2);
   left: 48px;
@@ -102,43 +98,21 @@
   -webkit-app-region: no-drag;
 }
 
-:global([data-windows-titlebar]) .railIn .iconButton,
-:global([data-windows-titlebar]) .railIn .newSession {
+.windowsTitlebar.railIn .iconButton,
+.windowsTitlebar.railIn .newSession {
   animation: none;
 }
 
-:global([data-windows-titlebar]) .collapsed .toggle,
-:global([data-windows-titlebar]) .collapsed .newSession {
+.windowsTitlebar.collapsed .toggle,
+.windowsTitlebar.collapsed .newSession {
   width: 28px;
   height: 28px;
   border-radius: var(--dsw-radius-sm);
   color: var(--dsw-alias-label-secondary);
 }
 
-:global([data-windows-titlebar]) .collapsed .toggle .panelIcon {
+.windowsTitlebar.collapsed .toggle .panelIcon {
   display: inline;
-}
-
-/* Scrollbars in the column are a pointer affordance: the shell adds this
-   class whenever the pointer is not inside (SidebarRoot.tsx tracks it),
-   and rebinding ui-theme's indirection pair to `transparent` takes the thumb
-   out of every scroll region nested under it — the workspace browser's
-   session list. `transparent` rather than `display: none` on the bar:
-   the reservation (`scrollbar-gutter: stable` on the list) stays in force, so
-   revealing the thumb never reflows a row. Rebinding contract and the two
-   rendering paths it reaches: ui-theme's README.
-   The thumb stays drawn for 500ms after the pointer leaves, then fades out
-   linearly over 200ms; an eased or shorter fade of this pale thumb completes
-   most of its change in a few frames and reads as a cut. Only the quiet state
-   carries the transition, so a reveal is immediate and a pointer that returns
-   during the delay sees no change. The collapse rule's `transition: width`
-   below replaces this one, so a leave during collapse or expand hides at once. */
-.root.quietBars {
-  --dsh-scrollbar-thumb: transparent;
-  --dsh-scrollbar-thumb-hover: transparent;
-  transition:
-    --dsh-scrollbar-thumb 200ms linear 500ms,
-    --dsh-scrollbar-thumb-hover 200ms linear 500ms;
 }
 
 /* The width follows the frame's track easing, which its owner props report. */
@@ -909,10 +883,5 @@
   .railIn .regionArea {
     transition: none;
     animation: none;
-  }
-
-  /* The delay is not motion: keep it and drop only the fade. */
-  .root.quietBars {
-    transition-duration: 0s;
   }
 }

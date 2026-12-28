@@ -319,9 +319,10 @@ describe('web e2e: Markdown tables wrap before scrolling inside the message colu
     await sweep()
     await settleAt(1680)
     const { tables: [fill, listed] } = await readStop(page, 1680, [FILL_MARKER, LISTED_MARKER])
+    // The item's content edge: its inline-start padding separates the marker from the text.
     const item = await page.locator('li', { hasText: LISTED_MARKER }).evaluate((element) => {
       const { left, right } = element.getBoundingClientRect()
-      return { left, right }
+      return { left: left + Number.parseFloat(getComputedStyle(element).paddingLeft), right }
     })
     expect(item.left).toBeGreaterThan(fill!.tableLeft + 8)
     expect(withinProse(listed!, item)).toBe(true)
