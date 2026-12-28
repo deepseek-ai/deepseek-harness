@@ -1,8 +1,8 @@
 /** Which localized copy each stable failure code receives. */
-import { continuationProjectionDefinition } from '@deepseek-ai/dsh-api-session-controller/src/continuation.ts'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { LLM_FAILURE_CODES } from '@deepseek-ai/dsh-llm/src/error.ts'
-import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import { describe, expect, it } from 'vitest'
 import { FAILURE_RULES, failureCopy } from '../src/client/chat/failure-copy.ts'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locale.ts'
@@ -16,17 +16,14 @@ const OUTSIDE_TURNS = [
   'REGISTRATION_DISPOSED', 'UNSTORABLE_PROVIDER_ID',
 ]
 
-/** Whether the Host lets a user continue a Turn that ended with `code`. */
-function continuable(code: string): boolean {
-  const events = [
-    { type: 'user/message', seq: 1, surfaceOp: 'append', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'go' }] } },
-    { type: 'assistant/attempt', seq: 2, data: {} },
-    { type: 'turn/end', seq: 3, data: { reason: { kind: 'error', error: { code, message: '' } } } },
-  ]
-  return events.reduce(
-    (state, event) => continuationProjectionDefinition.apply(state, event as never as SessionEvent),
-    continuationProjectionDefinition.init(),
-  ).ending !== null
+/**
+ * Failure codes the Host lets a user continue. A Client test cannot import the Host module that owns
+ * the list, so the codes are read from its source text.
+ */
+function continuableCodes(): string[] {
+  const source = readFileSync(fileURLToPath(new URL('../../../api/session-controller/src/continuation.ts', import.meta.url)), 'utf8')
+  const list = /CONTINUABLE_FAILURES[^[]*\[([^\]]*)\]/u.exec(source)?.[1] ?? ''
+  return Array.from(list.matchAll(/'([A-Z_]+)'/gu), match => match[1] ?? '')
 }
 
 describe('failure copy', () => {
@@ -37,9 +34,10 @@ describe('failure copy', () => {
   })
 
   it('names the Continue button exactly for the codes the Host can continue', () => {
+    const continuable = continuableCodes()
+    expect(continuable).not.toEqual([])
     const naming = [...FAILURE_RULES.keys()].filter(code => failureCopy(code, '', inChinese).message.includes('\u25B6'))
-    expect(naming).toEqual([...FAILURE_RULES.keys()].filter(continuable))
-    expect(naming).toHaveLength(7)
+    expect(naming.toSorted()).toEqual(continuable.toSorted())
   })
 
   it('states the cause and the next step', () => {
