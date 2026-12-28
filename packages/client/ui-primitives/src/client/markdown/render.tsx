@@ -502,8 +502,10 @@ function listItemLoose(item: Md.ListItem): boolean {
 
 function renderList(node: Md.List, key: Key, context: MarkdownRenderContext): ReactNode {
   const loose = listLoose(node)
-  const properties: { start?: number; className?: string } = {}
+  const properties: { start?: number; className?: string; 'data-loose'?: '' } = {}
   if (typeof node.start === 'number' && node.start !== 1) properties.start = node.start
+  // Styles key loose-item spacing on this marker; CSS cannot read looseness from the items cheaply.
+  if (loose) properties['data-loose'] = ''
   if (node.children.some(item => typeof item.checked === 'boolean')) {
     properties.className = 'contains-task-list'
   }

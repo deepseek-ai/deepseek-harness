@@ -92,6 +92,30 @@ describe('SubagentModelSelectionConfig', () => {
     await ctx.fiber.dispose()
   })
 
+  it('adds the live default and the optional parent without turning them into manual grants', async () => {
+    const ctx = ownContext(new Context())
+    const settings = await liveConfig(ctx, SubagentModelSelectionConfig)
+    const parent = { provider: 'beta', model: 'parent' }
+    const fixed = { provider: 'alpha', model: 'standard' }
+    const routes = () => ctx.subagentModelSelection.allowedRoutes(parent)
+
+    await settings.update({ enabled: true, allowedModels: ALLOWED_MODELS, defaultModel: fixed })
+    expect(routes()).toEqual(ALLOWED_MODELS)
+    await settings.update({ allowParentModel: false })
+    expect(routes()).toEqual([...ALLOWED_MODELS, fixed])
+    await settings.update({ allowParentModel: true })
+    expect(routes()).toEqual([...ALLOWED_MODELS, fixed, parent])
+    await settings.update({ allowedModels: [parent, fixed] })
+    expect(routes()).toEqual([parent, fixed])
+    await settings.update({ allowedModels: [], allowParentModel: false })
+    expect(routes()).toEqual([fixed])
+    await settings.update({ defaultModel: undefined })
+    expect(routes()).toEqual([parent])
+    expect(ctx.subagentModelSelection.allowedRoutes()).toEqual([])
+    await settings.update({ enabled: false })
+    expect(routes()).toBeUndefined()
+  })
+
   it('defaults off and reads the current user layer at each call', async () => {
     const ctx = ownContext(new Context())
     selectionConfigs.set(ctx, await liveConfig(ctx, SubagentModelSelectionConfig))
