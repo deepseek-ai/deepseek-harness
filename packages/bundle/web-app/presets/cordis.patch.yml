@@ -1,4 +1,0 @@
-# The v0.2.2-rc.1 subagent-interrupt-default upgrade guide links to this path.
-# For that release, see the matching tag. Current Creator sessions resume with
-# standard.patch.yml. Use ptc.patch.yml to configure new Agent Mode sessions.
-[]
