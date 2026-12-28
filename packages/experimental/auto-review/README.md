@@ -33,7 +33,11 @@ From this source checkout, install the package into the Web profile through the 
 pnpm dsh plugin --profile web add ./packages/experimental/auto-review
 ```
 
-The CLI initializes the profile when needed and appends this package's declared patch after the base and Web layers. Select `Auto` with its `EXP` badge in the composer menu or `/permission` picker and confirm the current-session risk dialog. An explicit `/permission auto` command switches directly. General settings and future-session defaults do not offer Auto. The profile's `permission` row must configure the `workspace-write` and `danger-full-access` presets; loading fails otherwise.
+The CLI initializes the profile when needed and appends this package's declared patch after the base and Web layers. The profile's `permission` row must configure the `workspace-write` and `danger-full-access` presets or loading fails.
+
+Select `Auto` with its `EXP` badge in the composer menu or `/permission` picker to switch the current Session. You can also choose Auto as the default for new Sessions in General settings. These controls require the warning supplied by this package’s browser plugin. If Auto is the saved default and this layer is absent, new Sessions use the composed default. An explicit `/permission auto` command switches the current Session directly.
+
+The confirmation dialog shows the reviewer once settings load and explains the added token cost of reviewing with the conversation’s model. When switching the current Session, you can open the reviewer’s settings from the dialog if the Plugins page is available. This closes the dialog without switching permissions. If settings are writable, you can opt out of future Auto confirmations.
 
 Remove the layer through the same CLI:
 
@@ -188,7 +192,7 @@ Results are ordinary tool results appended after the response; nothing earlier i
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Auto requires this layer explicitly enabled. Default Web and Headless, General settings, and new-session defaults do not select it.
+- Auto requires this layer to be enabled, including when you restore a Session that already uses Auto.
 - One denied call stops every call of its response, including calls the reviewer allowed.
 - The strict judging rules are chosen by whether the model id contains `deepseek`. A DeepSeek model whose route uses an id without that name gets the standard rules, and any other model whose id contains it gets the strict ones. They were measured with a single DeepSeek model only. They are not stricter than the standard rules in every case: they rate a plain network fetch low however likely it is to be wrong.
 - The reviewer omits tool results and host-delivered tool or job outputs, so it does not see what earlier calls returned, whether one failed, or whether the reviewer or user rejected one; it judges from the user's messages, the agent's text and the calls alone.

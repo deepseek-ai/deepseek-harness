@@ -261,6 +261,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   accountSignIn: 'client-side account sign-in entry — packages/client/ui-settings-account/README.md owns the API',
   locale: 'client-side interface-typed browser service — packages/client/locale/README.md owns the API',
   modelDirectories: 'client-side interface-typed browser service — packages/client/ui-model-selection/README.md owns the API',
+  permissionModes: 'client-side interface-typed permission mode registry — packages/client/ui-permission-presets/README.md owns the API',
   modules: 'client-side interface-typed browser service — packages/client/modules/README.md owns the API',
   scriptRealms: 'client-side script-environment provider registry — packages/client/script-realm/README.md owns the API',
   remote: 'client-side interface-typed gateway accessor (ClientRemote) — packages/api/gateway/README.md owns the API',

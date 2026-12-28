@@ -3950,7 +3950,7 @@ export interface Config {
 - `source`: [`packages/interaction/permission-presets/src/index.ts`](../packages/interaction/permission-presets/src/index.ts)
 
 ```ts config-catalog
-/** The {@link PermissionPresetService} config: preset table and composition default. */
+/** The {@link PermissionPresetService} config: preset table, composition default, and confirmation opt-outs. */
 export interface Config {
   /**
    * The preset table: name → knob bundle. Defaults to `workspace-write`
@@ -3961,9 +3961,16 @@ export interface Config {
   presets: Record<string, PresetSpec>
   /**
    * Default for new sessions. When omitted, the preset matching the composed
-   * sandbox and approval defaults is used.
+   * sandbox and approval defaults is used. May name a dynamically contributed
+   * preset such as `auto`; when that integration is absent, it falls back to
+   * the composed default.
    */
   defaultPreset: Volatile<string | undefined>
+  /**
+   * Preset ids whose GUI risk confirmation dialog is skipped. Persisted on the
+   * permission namespace so any gated mode can opt out of repeated prompts.
+   */
+  skipConfirmations: Volatile<string[]>
 }
 
 /** One preset's sandbox/approval bundle and optional client presentation. */

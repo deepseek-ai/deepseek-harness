@@ -1,6 +1,6 @@
-/** `settings.permission` namespace dictionaries (the Permission row's copy). */
+/** `settings.permission` and `permission.access` namespace dictionaries. */
 
-/** Locale namespace shared by both current-session permission pickers. */
+/** Locale namespace shared by current-session permission pickers and the confirmation host. */
 export const PERMISSION_ACCESS_NS = 'permission.access'
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
@@ -13,7 +13,7 @@ export const zh = {
   'preset.workspaceWrite': '工作区内修改',
   'preset.fullAccess': '完全权限',
   'confirm.title': '确认启用完全权限？',
-  'confirm.description': '启用完全权限后，新会话将减少确认步骤，并且可以直接执行更多操作，包括敏感操作、文件修改或外部命令。仅建议在你信任后续任务时使用。',
+  'confirm.description': '设为默认后，新会话中模型发出的所有命令都会直接执行，包括危险操作，不会向你请求确认。请谨慎开启，确保你清楚可能带来的后果。',
   'confirm.acknowledge': '我已了解风险，并愿意继续',
   'confirm.cancel': '取消',
   'confirm.enable': '启用完全权限',
@@ -32,13 +32,13 @@ export const en = {
   'preset.workspaceWrite': 'Workspace Write',
   'preset.fullAccess': 'Full access',
   'confirm.title': 'Enable Full access?',
-  'confirm.description': 'Full access lets new sessions reduce confirmation steps and perform more actions directly, including sensitive operations, file changes, or external commands. Only use it when you trust subsequent tasks.',
+  'confirm.description': 'When set as the default, all commands from the model in new sessions run directly without asking for your confirmation, including dangerous ones. Enable with caution and make sure you understand the potential consequences.',
   'confirm.acknowledge': 'I understand the risks and want to continue',
   'confirm.cancel': 'Cancel',
   'confirm.enable': 'Enable Full access',
 } satisfies Record<PermissionSettingsKey, string>
 
-/** Simplified Chinese dictionary for the current-session popup gate. */
+/** Simplified Chinese dictionary for the current-session picker and shared confirmation chrome. */
 export const accessZh = {
   'mode': '访问模式，当前：{name}',
   'close': '关闭',
@@ -46,23 +46,17 @@ export const accessZh = {
   'preset.workspaceWrite': '工作区内修改',
   'preset.fullAccess': '完全权限',
   'confirm.title': '确认启用完全权限？',
-  'confirm.description': '启用完全权限后，智能体将减少确认步骤，并且可以直接执行更多操作，包括敏感操作、文件修改或外部命令。仅建议在你信任当前任务时使用。',
+  'confirm.description': '开启完全权限后，模型发出的所有命令都会直接执行，包括危险操作，不会向你请求确认。请谨慎开启，确保你清楚可能带来的后果。',
   'confirm.acknowledge': '我已了解风险，并愿意继续',
+  'confirm.dontRemind': '下次不再提醒',
   'confirm.cancel': '取消',
   'confirm.enable': '启用完全权限',
-  'auto.label': '自动',
-  'auto.badge': 'EXP',
-  'auto.description': '无沙箱运行，操作执行前由模型自动判断是否危险。',
-  'auto.confirm.title': '确认启用自动权限（实验）？',
-  'auto.confirm.description': '自动模式不启用沙箱：Agent 的命令会直接在这台机器上执行，不再逐次向你确认。执行前会有一次单独的模型审查，拦截它判断为危险的操作，但无法拦下所有不安全的操作。被识别为安全的常规调用不经审查直接运行。',
-  'auto.confirm.acknowledge': '我已了解这些风险，并愿意继续',
-  'auto.confirm.enable': '启用自动模式',
 } satisfies Record<string, string>
 
-/** Current-session popup-gate key union. */
+/** Current-session picker and confirmation chrome key union. */
 export type PermissionAccessKey = keyof typeof accessZh
 
-/** English dictionary for the current-session popup gate. */
+/** English dictionary for the current-session picker and shared confirmation chrome. */
 export const accessEn = {
   'mode': 'Access mode, current: {name}',
   'close': 'Close',
@@ -70,17 +64,11 @@ export const accessEn = {
   'preset.workspaceWrite': 'Workspace Write',
   'preset.fullAccess': 'Full access',
   'confirm.title': 'Enable Full access?',
-  'confirm.description': 'Full access reduces confirmation steps and lets the agent perform more actions directly, including sensitive operations, file changes, or external commands. Only use it when you trust the current task.',
+  'confirm.description': 'With Full access enabled, all commands from the model run directly without asking for your confirmation, including dangerous ones. Enable with caution and make sure you understand the potential consequences.',
   'confirm.acknowledge': 'I understand the risks and want to continue',
+  'confirm.dontRemind': 'Don’t remind me next time',
   'confirm.cancel': 'Cancel',
   'confirm.enable': 'Enable Full access',
-  'auto.label': 'Auto',
-  'auto.badge': 'EXP',
-  'auto.description': 'Automatically judge whether the agent’s actions are dangerous before they run, without a sandbox.',
-  'auto.confirm.title': 'Enable Auto permission (experimental)?',
-  'auto.confirm.description': 'Auto mode runs without a sandbox: the agent’s commands execute directly on this machine, without asking you for confirmation. A separate model review checks them first and blocks the ones it judges dangerous, but it can’t catch every unsafe action, and routine calls recognized as safe run without review.',
-  'auto.confirm.acknowledge': 'I understand these risks and want to continue',
-  'auto.confirm.enable': 'Enable Auto',
 } satisfies Record<PermissionAccessKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -93,7 +81,7 @@ export const ja = {
   'preset.workspaceWrite': 'ワークスペース書き込み',
   'preset.fullAccess': 'フルアクセス',
   'confirm.title': 'フルアクセスを有効にしますか？',
-  'confirm.description': 'フルアクセスでは、新しいセッションで確認ステップが減り、機密操作・ファイル変更・外部コマンドなど多くの操作を直接実行できるようになります。以降のタスクを信頼できる場合にのみ使用してください。',
+  'confirm.description': 'デフォルトに設定すると、新しいセッションでは危険な操作を含めモデルが発行するすべてのコマンドが直接実行され、確認は求められません。起こり得る結果を理解したうえで慎重に有効にしてください。',
   'confirm.acknowledge': 'リスクを理解し、続行します',
   'confirm.cancel': 'キャンセル',
   'confirm.enable': 'フルアクセスを有効にする',
@@ -109,7 +97,7 @@ export const es = {
   'preset.workspaceWrite': 'Escritura en el espacio de trabajo',
   'preset.fullAccess': 'Acceso completo',
   'confirm.title': '¿Habilitar acceso completo?',
-  'confirm.description': 'El acceso completo permite que las nuevas sesiones reduzcan los pasos de confirmación y realicen más acciones directamente, incluidas operaciones confidenciales, cambios de archivos o comandos externos. Úselo sólo cuando confíe en las tareas posteriores.',
+  'confirm.description': 'Cuando se establece como predeterminado, todos los comandos del modelo en nuevas sesiones se ejecutan directamente sin pedirle confirmación, incluidos los peligrosos. Actívelo con precaución y asegúrese de comprender las posibles consecuencias.',
   'confirm.acknowledge': 'Entiendo los riesgos y quiero continuar.',
   'confirm.cancel': 'Cancelar',
   'confirm.enable': 'Habilitar acceso completo',
@@ -125,7 +113,7 @@ export const fr = {
   'preset.workspaceWrite': "Écriture dans l'espace de travail",
   'preset.fullAccess': 'Accès complet',
   'confirm.title': "Activer l'accès complet ?",
-  'confirm.description': "L'accès complet permet aux nouvelles sessions de réduire les étapes de confirmation et d'effectuer directement davantage d'actions, notamment des opérations sensibles, des modifications de fichiers ou des commandes externes. Utilisez-le uniquement lorsque vous faites confiance aux tâches suivantes.",
+  'confirm.description': "Défini par défaut, toutes les commandes du modèle dans les nouvelles sessions s'exécutent directement sans vous demander confirmation, y compris les plus dangereuses. Activez-le avec prudence et assurez-vous d'en comprendre les conséquences possibles.",
   'confirm.acknowledge': 'Je comprends les risques et je veux continuer',
   'confirm.cancel': 'Annuler',
   'confirm.enable': "Activer l'accès complet",
@@ -141,7 +129,7 @@ export const de = {
   'preset.workspaceWrite': 'Arbeitsbereich schreiben',
   'preset.fullAccess': 'Voller Zugriff',
   'confirm.title': 'Vollzugriff aktivieren?',
-  'confirm.description': 'Durch den vollständigen Zugriff können neue Sitzungen die Bestätigungsschritte reduzieren und mehr Aktionen direkt ausführen, einschließlich vertraulicher Vorgänge, Dateiänderungen oder externer Befehle. Verwenden Sie es nur, wenn Sie nachfolgenden Aufgaben vertrauen.',
+  'confirm.description': 'Wird Vollzugriff als Standard festgelegt, werden alle Befehle des Modells in neuen Sitzungen direkt und ohne Ihre Bestätigung ausgeführt, einschließlich gefährlicher Befehle. Aktivieren Sie ihn mit Vorsicht und vergewissern Sie sich, dass Sie die möglichen Folgen verstehen.',
   'confirm.acknowledge': 'Ich verstehe die Risiken und möchte weitermachen',
   'confirm.cancel': 'Abbrechen',
   'confirm.enable': 'Aktivieren Sie Vollzugriff',
@@ -157,7 +145,7 @@ export const ru = {
   'preset.workspaceWrite': 'Запись в рабочем пространстве',
   'preset.fullAccess': 'Полный доступ',
   'confirm.title': 'Включить полный доступ?',
-  'confirm.description': 'Полный доступ позволяет новым сессиям сократить количество шагов подтверждения и напрямую выполнять больше действий, включая чувствительные операции, изменение файлов или внешние команды. Используйте его только в том случае, если вы доверяете последующим задачам.',
+  'confirm.description': 'Если полный доступ выбран по умолчанию, все команды модели в новых сессиях будут выполняться напрямую без запроса подтверждения, включая опасные. Включайте этот режим с осторожностью и убедитесь, что понимаете возможные последствия.',
   'confirm.acknowledge': 'Я понимаю риски и хочу продолжить',
   'confirm.cancel': 'Отмена',
   'confirm.enable': 'Включить полный доступ',
@@ -173,7 +161,7 @@ export const pt = {
   'preset.workspaceWrite': 'Gravação no espaço de trabalho',
   'preset.fullAccess': 'Acesso total',
   'confirm.title': 'Ativar acesso total?',
-  'confirm.description': 'O acesso total permite que novas sessões reduzam as etapas de confirmação e executem mais ações diretamente, incluindo operações confidenciais, alterações de arquivos ou comandos externos. Use-o apenas quando confiar nas tarefas subsequentes.',
+  'confirm.description': 'Definido como padrão, todos os comandos do modelo em novas sessões são executados diretamente sem pedir sua confirmação, incluindo comandos perigosos. Ative com cautela e certifique-se de compreender as possíveis consequências.',
   'confirm.acknowledge': 'Entendo os riscos e quero continuar',
   'confirm.cancel': 'Cancelar',
   'confirm.enable': 'Ativar acesso total',
@@ -187,17 +175,11 @@ export const accessJa = {
   'preset.workspaceWrite': 'ワークスペース書き込み',
   'preset.fullAccess': 'フルアクセス',
   'confirm.title': 'フルアクセスを有効にしますか？',
-  'confirm.description': 'フルアクセスでは確認ステップが減り、エージェントが機密操作・ファイル変更・外部コマンドなど多くの操作を直接実行できるようになります。現在のタスクを信頼できる場合にのみ使用してください。',
+  'confirm.description': 'フルアクセスを有効にすると、危険な操作を含めモデルが発行するすべてのコマンドが直接実行され、確認は求められません。起こり得る結果を理解したうえで慎重に有効にしてください。',
   'confirm.acknowledge': 'リスクを理解し、続行します',
+  'confirm.dontRemind': '次回から表示しない',
   'confirm.cancel': 'キャンセル',
   'confirm.enable': 'フルアクセスを有効にする',
-  'auto.label': '自動',
-  'auto.badge': 'EXP',
-  'auto.description': 'サンドボックスなしで実行し、操作の実行前にモデルが危険かどうかを自動判定します。',
-  'auto.confirm.title': '自動モード（実験的）を有効にしますか？',
-  'auto.confirm.description': '自動モードはサンドボックスなしで動作し、エージェントのコマンドはこのマシン上で直接、確認を挟まずに実行されます。実行前に別途のモデル審査が危険と判断した操作をブロックしますが、安全でない操作をすべて防げるわけではなく、安全と認識された定型的な呼び出しは審査なしで実行されます。',
-  'auto.confirm.acknowledge': 'これらのリスクを理解したうえで続行します',
-  'auto.confirm.enable': '自動モードを有効にする',
 } satisfies Record<keyof typeof accessEn, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -208,17 +190,11 @@ export const accessEs = {
   'preset.workspaceWrite': 'Escritura en el espacio de trabajo',
   'preset.fullAccess': 'Acceso completo',
   'confirm.title': '¿Habilitar acceso completo?',
-  'confirm.description': 'El acceso completo reduce los pasos de confirmación y permite al agente realizar más acciones directamente, incluidas operaciones confidenciales, cambios de archivos o comandos externos. Úselo solo cuando confíe en la tarea actual.',
+  'confirm.description': 'Con el acceso completo activado, todos los comandos del modelo se ejecutan directamente sin pedirle confirmación, incluidos los peligrosos. Actívelo con precaución y asegúrese de comprender las posibles consecuencias.',
   'confirm.acknowledge': 'Entiendo los riesgos y quiero continuar.',
+  'confirm.dontRemind': 'No volver a recordármelo',
   'confirm.cancel': 'Cancelar',
   'confirm.enable': 'Habilitar acceso completo',
-  'auto.label': 'Automático',
-  'auto.badge': 'EXP',
-  'auto.description': 'Ejecuta sin zona de pruebas y evalúa automáticamente con un modelo si las acciones del agente son peligrosas antes de ejecutarlas.',
-  'auto.confirm.title': '¿Habilitar el modo automático (experimental)?',
-  'auto.confirm.description': 'El modo automático funciona sin zona de pruebas: los comandos del agente se ejecutan directamente en este equipo, sin pedirle confirmación. Una revisión independiente por un modelo los comprueba antes y bloquea los que considera peligrosos, pero no puede detectar todas las acciones inseguras, y las llamadas rutinarias reconocidas como seguras se ejecutan sin revisión.',
-  'auto.confirm.acknowledge': 'Entiendo estos riesgos y quiero continuar',
-  'auto.confirm.enable': 'Habilitar el modo automático',
 } satisfies typeof accessEn
 
 /** French dictionary, checked against the English keys. */
@@ -229,17 +205,11 @@ export const accessFr = {
   'preset.workspaceWrite': "Écriture dans l'espace de travail",
   'preset.fullAccess': 'Accès complet',
   'confirm.title': "Activer l'accès complet ?",
-  'confirm.description': "L'accès complet réduit les étapes de confirmation et permet à l'agent d'effectuer directement davantage d'actions, notamment des opérations sensibles, des modifications de fichiers ou des commandes externes. Utilisez-le uniquement lorsque vous faites confiance à la tâche en cours.",
+  'confirm.description': "Une fois l'accès complet activé, toutes les commandes du modèle s'exécutent directement sans vous demander confirmation, y compris les plus dangereuses. Activez-le avec prudence et assurez-vous d'en comprendre les conséquences possibles.",
   'confirm.acknowledge': 'Je comprends les risques et je veux continuer',
+  'confirm.dontRemind': 'Ne plus me le rappeler',
   'confirm.cancel': 'Annuler',
   'confirm.enable': "Activer l'accès complet",
-  'auto.label': 'Automatique',
-  'auto.badge': 'EXP',
-  'auto.description': 'S’exécute sans bac à sable et évalue automatiquement avec un modèle si les actions de l’agent sont dangereuses avant leur exécution.',
-  'auto.confirm.title': 'Activer le mode automatique (expérimental) ?',
-  'auto.confirm.description': 'Le mode automatique s’exécute sans bac à sable : les commandes de l’agent s’exécutent directement sur cette machine, sans vous demander de confirmation. Un examen distinct par un modèle les vérifie au préalable et bloque celles qu’il juge dangereuses, mais il ne peut pas intercepter toutes les actions dangereuses, et les appels courants reconnus comme sûrs s’exécutent sans examen.',
-  'auto.confirm.acknowledge': 'Je comprends ces risques et je veux continuer',
-  'auto.confirm.enable': 'Activer le mode automatique',
 } satisfies typeof accessEn
 
 /** German dictionary, checked against the English keys. */
@@ -250,17 +220,11 @@ export const accessDe = {
   'preset.workspaceWrite': 'Arbeitsbereich schreiben',
   'preset.fullAccess': 'Voller Zugriff',
   'confirm.title': 'Vollzugriff aktivieren?',
-  'confirm.description': 'Durch den Vollzugriff werden Bestätigungsschritte reduziert und der Agent kann mehr Aktionen direkt ausführen, einschließlich vertraulicher Vorgänge, Dateiänderungen oder externer Befehle. Verwenden Sie es nur, wenn Sie der aktuellen Aufgabe vertrauen.',
+  'confirm.description': 'Bei aktiviertem Vollzugriff werden alle Befehle des Modells direkt und ohne Ihre Bestätigung ausgeführt, einschließlich gefährlicher Befehle. Aktivieren Sie ihn mit Vorsicht und vergewissern Sie sich, dass Sie die möglichen Folgen verstehen.',
   'confirm.acknowledge': 'Ich verstehe die Risiken und möchte weitermachen',
+  'confirm.dontRemind': 'Nicht mehr erinnern',
   'confirm.cancel': 'Abbrechen',
   'confirm.enable': 'Aktivieren Sie Vollzugriff',
-  'auto.label': 'Automatisch',
-  'auto.badge': 'EXP',
-  'auto.description': 'Läuft ohne Sandbox und beurteilt vor der Ausführung mithilfe eines Modells automatisch, ob Aktionen des Agenten gefährlich sind.',
-  'auto.confirm.title': 'Automatikmodus aktivieren (experimentell)?',
-  'auto.confirm.description': 'Der Automatikmodus läuft ohne Sandbox: Die Befehle des Agenten werden direkt auf diesem Rechner ausgeführt, ohne Sie um Bestätigung zu bitten. Eine separate Modellprüfung kontrolliert sie vorab und blockiert, was sie als gefährlich einstuft, kann aber nicht jede unsichere Aktion abfangen; als sicher erkannte Routineaufrufe laufen ohne Prüfung.',
-  'auto.confirm.acknowledge': 'Ich verstehe diese Risiken und möchte fortfahren',
-  'auto.confirm.enable': 'Automatikmodus aktivieren',
 } satisfies typeof accessEn
 
 /** Russian dictionary, checked against the English keys. */
@@ -271,17 +235,11 @@ export const accessRu = {
   'preset.workspaceWrite': 'Запись в рабочем пространстве',
   'preset.fullAccess': 'Полный доступ',
   'confirm.title': 'Включить полный доступ?',
-  'confirm.description': 'Полный доступ сокращает количество шагов подтверждения и позволяет агенту напрямую выполнять больше действий, включая чувствительные операции, изменение файлов или внешние команды. Используйте его только в том случае, если вы доверяете текущей задаче.',
+  'confirm.description': 'При включённом полном доступе все команды модели выполняются напрямую без запроса подтверждения, включая опасные. Включайте этот режим с осторожностью и убедитесь, что понимаете возможные последствия.',
   'confirm.acknowledge': 'Я понимаю риски и хочу продолжить',
+  'confirm.dontRemind': 'Больше не напоминать',
   'confirm.cancel': 'Отмена',
   'confirm.enable': 'Включить полный доступ',
-  'auto.label': 'Авто',
-  'auto.badge': 'EXP',
-  'auto.description': 'Работает без песочницы и перед выполнением с помощью модели автоматически определяет, опасны ли действия агента.',
-  'auto.confirm.title': 'Включить автоматический режим (экспериментально)?',
-  'auto.confirm.description': 'В автоматическом режиме песочница не используется: команды агента выполняются напрямую на этой машине, без запроса подтверждения. Отдельная проверка моделью заранее оценивает их и блокирует те, что сочтёт опасными, но не может перехватить все небезопасные действия, а обычные вызовы, распознанные как безопасные, выполняются без проверки.',
-  'auto.confirm.acknowledge': 'Я понимаю эти риски и хочу продолжить',
-  'auto.confirm.enable': 'Включить автоматический режим',
 } satisfies typeof accessEn
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -292,15 +250,9 @@ export const accessPt = {
   'preset.workspaceWrite': 'Gravação no espaço de trabalho',
   'preset.fullAccess': 'Acesso total',
   'confirm.title': 'Ativar acesso total?',
-  'confirm.description': 'O acesso total reduz as etapas de confirmação e permite que o agente execute mais ações diretamente, incluindo operações confidenciais, alterações de arquivos ou comandos externos. Use-o apenas quando confiar na tarefa atual.',
+  'confirm.description': 'Com o acesso total ativado, todos os comandos do modelo são executados diretamente sem pedir sua confirmação, incluindo comandos perigosos. Ative com cautela e certifique-se de compreender as possíveis consequências.',
   'confirm.acknowledge': 'Entendo os riscos e quero continuar',
+  'confirm.dontRemind': 'Não lembrar novamente',
   'confirm.cancel': 'Cancelar',
   'confirm.enable': 'Ativar acesso total',
-  'auto.label': 'Automático',
-  'auto.badge': 'EXP',
-  'auto.description': 'Executa sem sandbox e avalia automaticamente com um modelo se as ações do agente são perigosas antes da execução.',
-  'auto.confirm.title': 'Ativar o modo automático (experimental)?',
-  'auto.confirm.description': 'O modo automático funciona sem sandbox: os comandos do agente são executados diretamente nesta máquina, sem pedir sua confirmação. Uma revisão separada por um modelo os verifica antes e bloqueia os que julgar perigosos, mas não consegue barrar todas as ações inseguras, e chamadas rotineiras reconhecidas como seguras são executadas sem revisão.',
-  'auto.confirm.acknowledge': 'Entendo esses riscos e quero continuar',
-  'auto.confirm.enable': 'Ativar o modo automático',
 } satisfies typeof accessEn
