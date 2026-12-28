@@ -107,16 +107,19 @@ describe('fileOperation', () => {
     expect(await readFile(file, 'utf8')).toBe('one')
   })
 
-  it.skipIf(process.platform === 'win32')('respects a restrictive umask on new text files', async (context) => {
+  it.skipIf(process.platform === 'win32').for([
+    { name: 'text', content: 'private', createMode: 0o644, mask: 0o077, expected: 0o600 },
+    { name: 'binary', content: Uint8Array.of(0xff), createMode: 0o600, mask: 0o200, expected: 0o400 },
+  ] as const)('respects a restrictive umask on new $name files', async ({ content, createMode, mask, expected }, context) => {
     const dir = await testDirectory(context)
-    const file = path.join(dir, 'private.txt')
-    const open = (target: string, flags: string, mode: number) => fs.open(target, flags, mode & ~0o077)
+    const file = path.join(dir, 'private')
+    const open = (target: string, flags: string, mode: number) => fs.open(target, flags, mode & ~mask)
     const machineFs = Object.assign({ ...fs }, { open })
     await fileOperation(
-      { op: 'write', path: file, display: file, content: 'private', options: { createMode: 0o644 }, basisMaxBytes: 0 },
+      { op: 'write', path: file, display: file, content, options: { createMode }, basisMaxBytes: 0 },
       { ...machine(dir), fs: machineFs },
     )
-    expect((await fs.stat(file)).mode & 0o777).toBe(0o600)
+    expect((await fs.stat(file)).mode & 0o777).toBe(expected)
   })
 
   it('rejects an empty old_string before matching', async (context) => {

@@ -771,7 +771,11 @@ describe('writeBytes', () => {
     const outcome = await fs.writeBytes(await fs.resolve('blob.bin'), BINARY, { createMode: 0o600 })
     expect(outcome.operation).toBe('create')
     expect(new Uint8Array(await readFile(join(dir, 'blob.bin')))).toEqual(BINARY)
-    if (process.platform !== 'win32') expect((await stat(join(dir, 'blob.bin'))).mode & 0o777).toBe(0o600)
+    if (process.platform !== 'win32') {
+      const reference = join(dir, 'reference')
+      await writeFile(reference, '', { mode: 0o600 })
+      expect((await stat(join(dir, 'blob.bin'))).mode & 0o777).toBe((await stat(reference)).mode & 0o777)
+    }
   })
 
   it('creates missing parent directories', async () => {
