@@ -213,7 +213,7 @@ test('a channel closes with the scope that opened it, and an explicit close ends
     await gone.await()
     await gone.dispose()
     opening.resolve({ tx: 'tx', rx: 'rx-3' })
-    await expect(late).rejects.toThrow('inactive')
+    await expect(late).rejects.toThrow('fiber is not live')
     expect(forwarder.methods.close.mock.calls).toEqual([[rx], ['rx-2'], ['rx-3']])
   } finally { await f.dispose() }
 })
