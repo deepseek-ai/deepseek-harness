@@ -313,6 +313,44 @@ it('does not judge entries when root teardown starts during the final Loader wai
   await shutdown
 })
 
+it('does not judge activation or announce a reload when root teardown starts while reading failures', async () => {
+  const f = await fixture()
+  quiet(f.ctx)
+  // An entry whose import fails keeps the judgment importing it again.
+  await f.ctx.loader.create({ name: 'late-plugin' })
+  await f.ctx.loader.await()
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = include.update.bind(include)
+  let waits: number | undefined
+  vi.spyOn(include, 'update').mockImplementationOnce(async (...args) => {
+    await update(...args)
+    waits = 0
+  })
+  const settle = f.ctx.loader.await.bind(f.ctx.loader)
+  const wait = vi.spyOn(f.ctx.loader, 'await').mockImplementation(async () => {
+    if (waits !== undefined) waits++
+    await settle()
+  })
+  onTestFinished(() => { wait.mockRestore() })
+  let shutdown: Promise<void> | undefined
+  const tree = f.ctx.loader
+  const load = tree.import.bind(tree)
+  const importing = vi.spyOn(tree, 'import').mockImplementation(async (...args): Promise<unknown> => {
+    // The judgment re-imports the failed entry after the final Loader wait.
+    if (waits === 2) shutdown ??= f.ctx.fiber.dispose()
+    const loaded: unknown = await load(...args)
+    return loaded
+  })
+  onTestFinished(() => { importing.mockRestore() })
+  const reloaded = vi.fn()
+  f.ctx.on('app-boot/config-reload', reloaded)
+  addon(f.dir, '2')
+  await expect(f.reconcile()).rejects.toMatchObject({ code: 'NOT_LIVE' })
+  expect(shutdown).toBeDefined()
+  await shutdown
+  expect(reloaded).not.toHaveBeenCalled()
+})
+
 it('abandons restoring stopped rows without a warning when root teardown starts during the restore', async () => {
   const f = await fixture()
   const warn = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})

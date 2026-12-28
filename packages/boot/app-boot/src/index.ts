@@ -451,6 +451,8 @@ async function recompose(
     // Entries unloading for shutdown would be judged as failures, so the judgment runs only after a completed wait.
     await settle(composing)
     const failures = await inactiveEntries(ctx)
+    // Reading failures can wait; entries that started unloading meanwhile are not failures of this recomposition.
+    assertComposing(composing)
     const introduced = failures.filter((failure) => {
       if (requiredIds.includes(failure.id)) return true
       // An entry waiting for a service starts once a provider appears.
@@ -478,7 +480,9 @@ async function recompose(
         assertComposing(composing)
         // A restored row is a new Loader entry with the id of the one that ran.
         const ran = new Set(running.map(row => row.options.id))
-        for (const failure of await inactiveEntries(ctx)) {
+        const failures = await inactiveEntries(ctx)
+        assertComposing(composing)
+        for (const failure of failures) {
           if (ran.has(failure.id)) ctx.logger.warn(`${binName}: ${reloadDiagnostic(failure)}`)
         }
       } catch (error) {
