@@ -17,6 +17,7 @@
 	<Compile Include="../entry/PatternActions.cs" Link="PatternActions.cs" />
     <Compile Include="../entry/ApplicationAuthorization.cs" Link="ApplicationAuthorization.cs" />
     <Compile Include="../entry/ApplicationIcons.cs" Link="ApplicationIcons.cs" />
+    <Compile Include="../entry/CaptureFrames.cs" Link="CaptureFrames.cs" />
     <Compile Include="../entry/GlobalUsings.cs" Link="GlobalUsings.cs" />
     <Compile Include="../entry/NativeConfig.cs" Link="NativeConfig.cs" />
     <Compile Include="../entry/NotificationCleanup.cs" Link="NotificationCleanup.cs" />

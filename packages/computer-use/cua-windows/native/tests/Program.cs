@@ -120,6 +120,7 @@ foreach (var invalid in new[] { "null", "false", "0", "-1", "1.5", "2147483648",
 }
 handshakeConfig["inputGap"] = validGap;
 await ActivityChecks.Run(Check);
+await CaptureFrameChecks.Run(Check, ReadConfig());
 NotificationChecks.Run(Check);
 await NotificationCleanupChecks.Run(Check);
 AccessibilityTraversalChecks.Run(Check);
