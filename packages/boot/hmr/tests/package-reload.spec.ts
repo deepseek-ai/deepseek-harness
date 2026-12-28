@@ -359,6 +359,50 @@ it('stops reading failures without judging activation when root teardown starts 
   expect(reloaded).not.toHaveBeenCalled()
 })
 
+it('does not judge activation when root teardown starts as a re-import settles', async () => {
+  const f = await fixture()
+  quiet(f.ctx)
+  // An entry whose import fails keeps the judgment importing it again.
+  await f.ctx.loader.create({ name: 'late-plugin' })
+  await f.ctx.loader.await()
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = include.update.bind(include)
+  let waits: number | undefined
+  vi.spyOn(include, 'update').mockImplementationOnce(async (...args) => {
+    await update(...args)
+    waits = 0
+  })
+  const settle = f.ctx.loader.await.bind(f.ctx.loader)
+  const wait = vi.spyOn(f.ctx.loader, 'await').mockImplementation(async () => {
+    if (waits !== undefined) waits++
+    await settle()
+  })
+  onTestFinished(() => { wait.mockRestore() })
+  let shutdown: Promise<void> | undefined
+  const tree = f.ctx.loader
+  const load = tree.import.bind(tree)
+  const importing = vi.spyOn(tree, 'import').mockImplementation(async (...args): Promise<unknown> => {
+    try {
+      const loaded: unknown = await load(...args)
+      return loaded
+    } finally {
+      // Teardown starts in the turn the re-import after the final Loader wait settles.
+      if (waits === 2 && shutdown === undefined) queueMicrotask(() => { shutdown = f.ctx.fiber.dispose() })
+    }
+  })
+  onTestFinished(() => { importing.mockRestore() })
+  const reloaded = vi.fn()
+  f.ctx.on('app-boot/config-reload', reloaded)
+  addon(f.dir, '2')
+  try {
+    await expect(f.reconcile()).rejects.toMatchObject({ code: 'NOT_LIVE' })
+    expect(shutdown).toBeDefined()
+  } finally {
+    await shutdown
+  }
+  expect(reloaded).not.toHaveBeenCalled()
+})
+
 it('abandons restoring stopped rows without a warning when root teardown starts during the restore', async () => {
   const f = await fixture()
   const warn = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})

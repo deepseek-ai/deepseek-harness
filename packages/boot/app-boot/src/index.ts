@@ -358,33 +358,41 @@ function shuttingDown(): FiberError {
   return new FiberError('NOT_LIVE', 'Profile application is shutting down')
 }
 
+/** Throw `NOT_LIVE` once a recomposition's root lifetime has started unloading. */
+function assertNotShuttingDown(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw shuttingDown()
+}
+
 function assertComposing({ signal }: Composition): void {
-  if (signal.aborted) throw shuttingDown()
+  assertNotShuttingDown(signal)
 }
 
 /**
- * Wait for `pending`, or stop waiting with `NOT_LIVE` once `signal` aborts.
- * @param pending Work the caller waits for.
+ * Start `operation` and wait for it, or stop with `NOT_LIVE` once `signal` aborts: before starting, while waiting, or
+ * in the same turn as the operation settles.
+ * @param operation Work the caller starts and waits for.
  * @param signal Root lifetime of a recomposition; without it the wait is not interruptible.
- * @returns The settled value of `pending`.
+ * @returns The settled value of `operation`.
  */
-async function unlessShuttingDown<T>(pending: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (signal === undefined) return pending
-  if (signal.aborted) throw shuttingDown()
+async function unlessShuttingDown<T>(operation: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  assertNotShuttingDown(signal)
+  if (signal === undefined) return operation()
   const stopped = Promise.withResolvers<never>()
   const abort = (): void => { stopped.reject(shuttingDown()) }
   signal.addEventListener('abort', abort, { once: true })
+  let result: T
   try {
-    return await Promise.race([pending, stopped.promise])
+    result = await Promise.race([operation(), stopped.promise])
   } finally {
     signal.removeEventListener('abort', abort)
   }
+  assertNotShuttingDown(signal)
+  return result
 }
 
 /** Wait until the Loader settles, or stop waiting with `NOT_LIVE` once root teardown starts. */
 async function settle(composing: Composition): Promise<void> {
-  await unlessShuttingDown(composing.ctx.loader.await(), composing.signal)
-  assertComposing(composing)
+  await unlessShuttingDown(() => composing.ctx.loader.await(), composing.signal)
 }
 
 async function recompose(
@@ -464,6 +472,7 @@ async function recompose(
     await settle(composing)
     // Entries that start unloading while failures are read are not failures of this recomposition.
     const failures = await inactiveEntries(ctx, true, composing.signal)
+    assertComposing(composing)
     const introduced = failures.filter((failure) => {
       if (requiredIds.includes(failure.id)) return true
       // An entry waiting for a service starts once a provider appears.
@@ -491,7 +500,9 @@ async function recompose(
         assertComposing(composing)
         // A restored row is a new Loader entry with the id of the one that ran.
         const ran = new Set(running.map(row => row.options.id))
-        for (const failure of await inactiveEntries(ctx, true, composing.signal)) {
+        const failures = await inactiveEntries(ctx, true, composing.signal)
+        assertComposing(composing)
+        for (const failure of failures) {
           if (ran.has(failure.id)) ctx.logger.warn(`${binName}: ${reloadDiagnostic(failure)}`)
         }
       } catch (error) {
@@ -1250,12 +1261,13 @@ function rejectedOptions(ctx: Context): InactiveEntry[] {
  * duplicate Loader notifications through the next process rejection checkpoint.
  * An entry whose import failed reports the error importing it raises now; without
  * `importNow` nothing is imported and the entry reports a failed import without the import error.
- * With a recomposition's `signal`, each wait stops with `NOT_LIVE` once it aborts.
+ * With a recomposition's `signal`, reading stops with `NOT_LIVE` before each entry and each wait once it aborts.
  */
 async function inactiveEntries(ctx: Context, importNow = true, signal?: AbortSignal): Promise<InactiveEntry[]> {
   const failures: InactiveEntry[] = []
   const rejectionReasons: unknown[] = []
   for (const entry of ctx.loader.entries()) {
+    assertNotShuttingDown(signal)
     try {
       if (entry.disabled) continue
     } catch (error) {
@@ -1265,7 +1277,7 @@ async function inactiveEntries(ctx: Context, importNow = true, signal?: AbortSig
     const fiber = entry.fiber
     // An entry whose import failed has no fiber, or keeps the disposed fiber of its previous activation.
     if (fiber === undefined || fiber.isDisposed) {
-      const failure = importNow ? await unlessShuttingDown(importFailure(entry), signal) : undefined
+      const failure = importNow ? await unlessShuttingDown(() => importFailure(entry), signal) : undefined
       if (failure !== undefined) {
         failures.push({ ...identify(entry), outcome: { kind: 'failed', error: failure.error, phase: 'failed to import' } })
       } else {
@@ -1297,7 +1309,7 @@ async function inactiveEntries(ctx: Context, importNow = true, signal?: AbortSig
     }
   }
   failures.push(...rejectedOptions(ctx))
-  if (rejectionReasons.length > 0) await unlessShuttingDown(observeLoaderRejectionCheckpoint(rejectionReasons), signal)
+  if (rejectionReasons.length > 0) await unlessShuttingDown(() => observeLoaderRejectionCheckpoint(rejectionReasons), signal)
   return failures
 }
 
