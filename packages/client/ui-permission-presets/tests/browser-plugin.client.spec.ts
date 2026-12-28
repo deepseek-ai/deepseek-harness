@@ -47,7 +47,7 @@ const CATALOG: PermissionCatalog = {
 
 async function bench() {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('en')
   ctx.provide('locale', locale)
@@ -82,7 +82,7 @@ async function bench() {
       'conversation.input.permission': { kind: 'single', scope: 'session' },
     },
   } as never, () => null)
-  await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
   let decoration: CommandDecoration | undefined
   const dismissed: string[] = []
   // The production dismissal path drives this controller; the plugin's own
@@ -121,7 +121,7 @@ async function bench() {
   ctx.provide('sessions', {
     binding: (id: SessionId) => (values.has(id) ? { sessionId: id, session: session(id) } : undefined),
   })
-  const fiber = ctx.plugin({ inject: [...inject], apply })
+  const fiber = ctx.use({ inject: [...inject], apply })
   await fiber.await()
   await vi.waitFor(() => { expect(catalogCalls).toBe(1) })
   return {

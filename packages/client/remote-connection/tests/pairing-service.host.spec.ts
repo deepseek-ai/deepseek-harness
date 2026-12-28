@@ -70,15 +70,15 @@ async function mounted(
       return next ?? current
     }
   }
-  await ctx.plugin(SharedCredentials)
+  await ctx.use(SharedCredentials)
   const tls = root === undefined ? undefined : await materializeTlsFixture(root)
-  await ctx.plugin(WebServer, {
+  await ctx.use(WebServer, {
     host: '127.0.0.1', port: 0,
     ...tls === undefined ? {} : { tls: { certFile: tls.certFile, keyFile: tls.keyFile } },
   })
   ctx.provide('webApp', { getAdvertisedUrl: () => advertisedUrl })
-  await ctx.plugin(Connection, { trustedHosts: ['pair.test', 'other.test', '192.0.2.40'] })
-  const token = withToken ? ctx.plugin(Token, { cookieMaxAgeDays: 30 }) : undefined
+  await ctx.use(Connection, { trustedHosts: ['pair.test', 'other.test', '192.0.2.40'] })
+  const token = withToken ? ctx.use(Token, { cookieMaxAgeDays: 30 }) : undefined
   await token?.await()
   const routes: (WebRoute | WebResourceRoute)[] = []
   const register = ctx.webServer.register.bind(ctx.webServer)
@@ -87,7 +87,7 @@ async function mounted(
     routes.push(route)
     return () => { routes.splice(routes.indexOf(route), 1); dispose() }
   })
-  const fiber = ctx.plugin(RemoteConnection, config)
+  const fiber = ctx.use(RemoteConnection, config)
   await fiber.await()
   const service = ctx.remoteConnection
   const url = ctx.webServer.getOrigin()
@@ -246,7 +246,7 @@ it('keeps anonymous polls pending until approval and validates their authority',
 
 it('assigns a separate Peer to each approval collected in the same millisecond and reuses it on retry', async () => {
   const { ctx, create, post, caller } = await mounted()
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   vi.useFakeTimers({ toFake: ['Date'] })
   const owner = caller()
   const first = await create()
@@ -278,7 +278,7 @@ it('restores an uncollected applicant across Hub reload and binds its original p
   const applied = await post('request', undefined, { 'user-agent': 'Mozilla/5.0 (iPhone)' })
   const ticket = await applied.json() as PairingTicket
   const owner = caller()
-  const hub = ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  const hub = ctx.use(DeviceHub, DeviceHub.Config({}))
   await hub.await()
   const [applicant] = owner.devices()
   expect(applicant).toMatchObject({
@@ -287,7 +287,7 @@ it('restores an uncollected applicant across Hub reload and binds its original p
   expect(applicant!.id).not.toBe(ticket.id)
   expect(owner.service.decidePairing(ticket.id, 'allow', owner.signal)).toBe('approved')
   await hub.dispose()
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   expect(owner.devices()).toEqual([applicant])
 
   const held = { id: ticket.id, secret: ticket.secret }
@@ -315,7 +315,7 @@ it('restores an uncollected applicant across Hub reload and binds its original p
 
 it('displays available browser hints for a pending applicant and records login at cookie delivery', async () => {
   const { ctx, caller, post } = await mounted('https:')
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   vi.useFakeTimers({ toFake: ['Date'] })
   const hinted = {
     'user-agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Mobile Safari/537.36',
@@ -346,7 +346,7 @@ it('displays available browser hints for a pending applicant and records login a
 
 it('revokes a disconnected paired login after Remote and Hub reload', async () => {
   const { ctx, fiber, caller, asPeer, create, post, send } = await mounted()
-  const hub = ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  const hub = ctx.use(DeviceHub, DeviceHub.Config({}))
   await hub
   vi.useFakeTimers({ toFake: ['Date'] })
   const owner = caller()
@@ -382,8 +382,8 @@ it('revokes a disconnected paired login after Remote and Hub reload', async () =
   await connect(actorCookie, actorProfile)
   await fiber.dispose()
   await hub.dispose()
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
-  await ctx.plugin(RemoteConnection, config)
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(RemoteConnection, config)
   const { api: resumed } = await connect(actorCookie, actorProfile)
   expect(ctx.deviceHub.get(target.id)).toBeUndefined()
   const warn = vi.spyOn(ctx.logger, 'warn')
@@ -403,7 +403,7 @@ it('revokes a disconnected paired login after Remote and Hub reload', async () =
 
 it('reports failed Remote transport cleanup and stops a pending mux upgrade after device logout', async () => {
   const { ctx, caller, asPeer, create, post } = await mounted()
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   vi.useFakeTimers({ toFake: ['Date'] })
   const owner = caller()
   const ticket = await create()
@@ -486,7 +486,7 @@ it('reports failed Remote transport cleanup and stops a pending mux upgrade afte
 it('keeps one device while a QR login reconnects and when active logins rejoin a reloaded Hub', async () => {
   const { ctx, caller, asPeer, send } = await mounted('http:', new Map(), false, 'https://pair.test/')
   const config = DeviceHub.Config({ browserProfileRecognition: false })
-  const firstHub = ctx.plugin(DeviceHub, config)
+  const firstHub = ctx.use(DeviceHub, config)
   await firstHub
   const inventory = ctx.deviceHub.registerRecognition('test/inventory')
   const owner = caller()
@@ -517,7 +517,7 @@ it('keeps one device while a QR login reconnects and when active logins rejoin a
   inventory.identify(returning, 'asset-19')
 
   await firstHub.dispose()
-  await ctx.plugin(DeviceHub, config)
+  await ctx.use(DeviceHub, config)
   const restored = ctx.deviceHub.registerRecognition('test/inventory')
   restored.identify(returning, 'asset-19')
   const directory = asPeer(sibling).hub()
@@ -528,7 +528,7 @@ it('keeps one device while a QR login reconnects and when active logins rejoin a
 
 it('revokes distinct QR and pairing logins for one Host-recognized device behind an HTTPS proxy', async () => {
   const { ctx, create, asPeer, post, send } = await mounted('http:', new Map(), false, 'https://pair.test/')
-  await ctx.plugin(DeviceHub, DeviceHub.Config({ browserProfileRecognition: false }))
+  await ctx.use(DeviceHub, DeviceHub.Config({ browserProfileRecognition: false }))
   const inventory = ctx.deviceHub.registerRecognition('test/inventory')
   vi.useFakeTimers({ toFake: ['Date'] })
   const ticket = await create()
@@ -711,7 +711,7 @@ it.each(['plugin reload', 'new Host activation'] as const)('forgets approved tic
   let current = original
   if (mode === 'plugin reload') {
     await original.fiber.dispose()
-    await original.ctx.plugin(RemoteConnection, config).await()
+    await original.ctx.use(RemoteConnection, config).await()
   } else {
     await original.ctx.fiber.dispose()
     current = await mounted('http:', storage)
@@ -835,7 +835,7 @@ it('keeps paired Remote credentials independent from Token through provider unlo
   expect(tokenAdmission.peer.signal.aborted).toBe(false)
   expect((await send('/private', 'GET', { cookie: remoteCookie })).status).toBe(401)
   expect(await (await send('/private', 'GET', { cookie: tokenCookie })).text()).toBe(tokenAdmission.peer.id)
-  await ctx.plugin(RemoteConnection, config)
+  await ctx.use(RemoteConnection, config)
   const restored = ctx.connection.admit({ headers: { host: 'pair.test', cookie: remoteCookie }, socket })
   if ('rejection' in restored) throw new Error('Remote pairing Cookie did not survive reload')
   expect(restored.peer).not.toBe(remoteAdmission.peer)

@@ -150,8 +150,8 @@ function facts(
 async function fixture(options: FixtureOptions = {}) {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
   const access = ctx.remoteAccess
   const capabilities: CapabilityState = { catalog: [], policies: [], offerReads: 0 }
   access.registerPolicy('share-viewer', createViewerAccessPolicy(facts(options, capabilities)))

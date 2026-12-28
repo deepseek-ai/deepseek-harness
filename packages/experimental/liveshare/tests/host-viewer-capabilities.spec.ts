@@ -111,9 +111,9 @@ async function harness(services: Readonly<Record<string, unknown>> = { pluginMan
   onTestFinished(() => ctx.fiber.dispose())
   ctx.provide('connection', connectionService(routes))
   for (const [name, service] of Object.entries(services)) ctx.provide(name, service as never)
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(TypertRegistry)
   ctx.typert.register(endpointContribution('@fixture/platform', [...CATALOG.endpoints]))
-  await ctx.plugin(RemoteAccessService)
+  await ctx.use(RemoteAccessService)
   stubRelay()
   const config: Config = { ownerStateFile: file }
   const stop = await apply(ctx, config)
@@ -210,7 +210,7 @@ function expectNoFilesystemCalls(): void {
  * @returns The plugin fiber that provides the manager.
  */
 async function mountPluginManager(ctx: Context, listBundles: BundleTitleSource['listBundles']) {
-  const fiber = ctx.plugin({
+  const fiber = ctx.use({
     name: 'fixture-plugin-manager',
     apply: (scope: Context) => { scope.provide('pluginManager', { listBundles } as never) },
   })
@@ -415,11 +415,11 @@ describe('the plugin manager report the offer waits for', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     ctx.provide('connection', connectionService(new Map()))
-    await ctx.plugin(TypertRegistry)
-    await ctx.plugin(RemoteAccessService)
+    await ctx.use(TypertRegistry)
+    await ctx.use(RemoteAccessService)
     const listBundles = vi.fn(async () => [])
     const manager = await mountPluginManager(ctx, listBundles)
-    const host = ctx.plugin(ShareHost, { ownerStateFile: join(directory, 'owner.json') } satisfies Config)
+    const host = ctx.use(ShareHost, { ownerStateFile: join(directory, 'owner.json') } satisfies Config)
     await host
     await settle()
     expect(listBundles).toHaveBeenCalledTimes(1)

@@ -27,10 +27,10 @@ describe.skipIf(!existsSync(daemon))('built daemon bundle (plain node, outside t
     })
     const copy = join(directory, 'daemon.js')
     await copyFile(daemon, copy)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalSandbox, {})
-    await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access' })
-    await ctx.plugin(ExecHostRegistry, {
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalSandbox, {})
+    await ctx.use(SandboxPolicyService, { mode: 'danger-full-access' })
+    await ctx.use(ExecHostRegistry, {
       maxFrameBytes: 65536, maxMessageBytes: 1024 * 1024, maxPending: 4, cancelGraceMs: 10_000, killGraceMs: 2000, connectTimeoutMs: 10_000,
     })
     const built = ExecHostHandle('built')

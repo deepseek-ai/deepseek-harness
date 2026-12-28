@@ -102,8 +102,8 @@ async function bootProfile({ connector, installAnchor, profileName = 'test' }: {
       actionCards: ActionCards, recommendations: Recommendations,
     })
   })
-  await ctx.plugin(Timer)
-  await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
+  await ctx.use(Timer)
+  await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
   await ctx.hmr.runExclusive(async () => {})
   expect([...ctx.loader.entries()].filter(entry => entry.options.id === 'action-cards')).toHaveLength(1)
   return { ctx, dir }

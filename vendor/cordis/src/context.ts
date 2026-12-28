@@ -36,7 +36,7 @@ export interface Context {
   logger: LoggerService
   /** The reflection layer backing the context proxy (`ctx.get`, `ctx.provide`, ...). */
   reflect: ReflectService
-  /** The plugin registry. Its methods are mixed onto `ctx` (`ctx.plugin`, `ctx.inject`). */
+  /** The plugin registry. Its methods are mixed onto `ctx` (`ctx.use`, `ctx.inject`). */
   registry: RegistryService
   /** Namespace accessor exposing `std:*` services as `ctx.std.*`. */
   std: Namespace<this, 'std'>

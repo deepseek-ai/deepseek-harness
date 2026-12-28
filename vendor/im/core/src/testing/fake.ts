@@ -11,7 +11,7 @@
  * `streamDriver()` returns a driver for every stream strategy (`patch` / `edit` / `append`) built on the mode's
  * payloads.
  *
- * Mount it like any adapter: `await ctx.plugin(Satori)` then `await ctx.plugin(FakeAdapter, config)` (or
+ * Mount it like any adapter: `await ctx.use(Satori)` then `await ctx.use(FakeAdapter, config)` (or
  * {@link mountFakeAdapter}); `bot.send` and friends are core code, so a fake test exercises the real pipeline.
  */
 
@@ -362,8 +362,8 @@ export interface MountedFakeAdapter {
  */
 export async function mountFakeAdapter(config: FakeAdapterConfig): Promise<MountedFakeAdapter> {
   const ctx = new Context()
-  await ctx.plugin(Satori)
-  await ctx.plugin(FakeAdapter, config)
+  await ctx.use(Satori)
+  await ctx.use(FakeAdapter, config)
   const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter | undefined
   if (!bot) throw new Error('mountFakeAdapter: the adapter did not register itself')
   return { ctx, bot }

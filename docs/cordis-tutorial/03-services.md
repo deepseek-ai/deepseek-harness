@@ -30,7 +30,7 @@ export class GreeterService extends Service {
 export const name = 'greeter'
 
 export function apply(ctx: Context) {
-  ctx.plugin(GreeterService)
+  ctx.use(GreeterService)
 }
 ```
 
@@ -39,7 +39,7 @@ Two pieces work together:
 - **Runtime**: `super(ctx, 'greeter')` registers the instance under the name `greeter`. From then on, any plugin can reach it as `ctx.greeter`. The registration is an effect — unloading the provider removes the service.
 - **Compile time**: the `declare module '@deepseek-ai/cordis'` block is TypeScript declaration merging. It adds `greeter` to the `Context` interface so `ctx.greeter` typechecks everywhere. It generates no code; without it the service still works at runtime, but consumers lose type safety.
 
-A `Service` subclass is itself a plugin (the class form from chapter 1), so `ctx.plugin(GreeterService)` mounts it like any other.
+A `Service` subclass is itself a plugin (the class form from chapter 1), so `ctx.use(GreeterService)` mounts it like any other.
 
 ## Consume a service with `inject`
 

@@ -30,7 +30,7 @@ async function tempDir(): Promise<string> {
 
 async function boot(config: ConstructorParameters<typeof LocalCredentialProvider>[1]): Promise<Context> {
   const ctx = new Context()
-  const fiber = ctx.plugin(LocalCredentialProvider, config)
+  const fiber = ctx.use(LocalCredentialProvider, config)
   cleanups.push(async () => {
     await fiber.dispose()
   })
@@ -127,7 +127,7 @@ describe('layering and reads', () => {
     const path = join(dir, 'occupied')
     await mkdir(path)
     const ctx = new Context()
-    await expect(ctx.plugin(LocalCredentialProvider, { path, watch: false })).rejects.toThrow()
+    await expect(ctx.use(LocalCredentialProvider, { path, watch: false })).rejects.toThrow()
   })
 })
 
@@ -140,7 +140,7 @@ describe('layer ladder', () => {
   ): Promise<Context> {
     const ctx = new Context()
     ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot(layers))
-    const fiber = ctx.plugin(LocalCredentialProvider, { path, watch: false })
+    const fiber = ctx.use(LocalCredentialProvider, { path, watch: false })
     cleanups.push(async () => { await fiber.dispose() })
     await fiber
     return ctx
@@ -215,7 +215,7 @@ describe('layer ladder', () => {
     const ctx = new Context()
     // Before the contents are read at all: serving secrets out of a
     // world-readable file would make the 0600 the provider writes meaningless.
-    await expect(ctx.plugin(LocalCredentialProvider, { path, watch: false }))
+    await expect(ctx.use(LocalCredentialProvider, { path, watch: false }))
       .rejects.toThrow(/readable beyond its owner \(mode 644\)/)
   })
 
@@ -227,14 +227,14 @@ describe('layer ladder', () => {
     // reached at all is a misconfiguration: the parent is a file, so the
     // check fails with ENOTDIR rather than concluding "no credentials yet".
     const ctx = new Context()
-    await expect(ctx.plugin(LocalCredentialProvider, { path: join(notADirectory, '.credentials.yaml'), watch: false }))
+    await expect(ctx.use(LocalCredentialProvider, { path: join(notADirectory, '.credentials.yaml'), watch: false }))
       .rejects.toThrow(/ENOTDIR/)
   })
 
   it('propagates a permission check rejected before the OS lookup', async () => {
     const dir = await tempDir()
     const ctx = new Context()
-    await expect(ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials\0.yaml'), watch: false }))
+    await expect(ctx.use(LocalCredentialProvider, { path: join(dir, '.credentials\0.yaml'), watch: false }))
       .rejects.toMatchObject({ code: 'ERR_INVALID_ARG_VALUE' })
   })
 
@@ -246,7 +246,7 @@ describe('layer ladder', () => {
     // rather than silently serve nothing.
     await mkdir(path, { mode: 0o700 })
     const ctx = new Context()
-    await expect(ctx.plugin(LocalCredentialProvider, { path, watch: false })).rejects.toThrow(/EISDIR/)
+    await expect(ctx.use(LocalCredentialProvider, { path, watch: false })).rejects.toThrow(/EISDIR/)
   })
 
   it('keeps the managed store writable when the inherited environment also names it', async () => {
@@ -321,7 +321,7 @@ describe('document validation', () => {
     const path = join(dir, '.credentials.yaml')
     await writeCredentials(path, text)
     const ctx = new Context()
-    await expect(ctx.plugin(LocalCredentialProvider, { path, watch: false })).rejects.toThrow(message)
+    await expect(ctx.use(LocalCredentialProvider, { path, watch: false })).rejects.toThrow(message)
   })
 
   it('never puts a credential value in a diagnostic', async () => {
@@ -334,7 +334,7 @@ describe('document validation', () => {
     await writeCredentials(path, `DSH_CRED_TEST: "${secret}\n`)
     let failure: unknown
     try {
-      await new Context().plugin(LocalCredentialProvider, { path, watch: false })
+      await new Context().use(LocalCredentialProvider, { path, watch: false })
     } catch (error) {
       failure = error
     }
@@ -353,7 +353,7 @@ describe('document validation', () => {
       + 'refs:\n  DSH_CRED_TEST: sk-file\n')
     const ctx = new Context()
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    const fiber = ctx.plugin(LocalCredentialProvider, { path, watch: false })
+    const fiber = ctx.use(LocalCredentialProvider, { path, watch: false })
     cleanups.push(async () => {
       await fiber.dispose()
     })
@@ -494,7 +494,7 @@ describe('document writes', () => {
   it('refuses writes after disposal', async () => {
     const dir = await tempDir()
     const ctx = new Context()
-    const fiber = ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
+    const fiber = ctx.use(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
     await fiber
     // Capture the handle first: disposal also removes the ctx.credentials service.
     const service = ctx.credentials

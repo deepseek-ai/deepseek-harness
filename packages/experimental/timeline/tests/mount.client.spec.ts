@@ -70,14 +70,14 @@ it('mounts and disposes the Timeline surfaces with session-owned actions and set
     ctx.provide('connection', { state: connection, rpc: { call } } as never)
     ctx.provide('configForms', { get: getForm } as never)
     ctx.provide('commandUi', {} as never)
-    await ctx.plugin(SlotRegistry)
+    await ctx.use(SlotRegistry)
     ctx.slots.register({ name: 'root', children: {
       'tool.call.toolview': { kind: 'keyed', scope: 'session' },
       'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
       'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
       'conversation.input.dock': { kind: 'list', scope: 'session' },
     } } as never, () => null)
-    const plugin = await ctx.plugin({ inject, apply })
+    const plugin = await ctx.use({ inject, apply })
     expect(call).not.toHaveBeenCalled()
     connection.set('connected')
     expect(call).toHaveBeenCalledExactlyOnceWith(TIMELINE_CHANNEL, TIMELINE_LOCALE, 'zh-CN', expect.any(AbortSignal))
@@ -246,11 +246,11 @@ async function mountAtWidth(width: number) {
     rpc: { call: vi.fn() },
   } as never)
   ctx.provide('configForms', { get: () => ({ ...form, mutate: vi.fn() }) } as never)
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'conversation.input.dock': { kind: 'list', scope: 'session' },
   } } as never, () => null)
-  await ctx.plugin({ inject, apply })
+  await ctx.use({ inject, apply })
   const dock = ctx.slots.entries('conversation.input.dock')[0]?.inject?.(id as never) as TaskDockInjected | undefined
   assert(dock !== undefined)
   return { ctx, matchMedia, projection, sidebar, dock }

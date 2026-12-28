@@ -33,8 +33,8 @@ afterEach(async () => {
 async function mount(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   return ctx
 }
 

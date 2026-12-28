@@ -47,7 +47,7 @@ it('keeps undelivered status through rejection, cancellation and plugin reload',
   expect((await prepare(f)).kind).toBe('reject')
   rejected()
   expect(await prepare(f, f.agent, undefined, async () => { await f.cards.dispose() })).toEqual({ kind: 'enter', messages: [] })
-  await f.ctx.plugin(ActionCards)
+  await f.ctx.use(ActionCards)
   const decision = await prepare(f)
   if (decision.kind !== 'enter') throw new Error('request was rejected')
   expect(JSON.stringify(decision.messages[0]!.content)).toContain('dismissed')
@@ -65,6 +65,6 @@ it('adds nothing when cancellation arrives after downstream preparation', async 
     controller.abort()
     return decision
   }, { prepend: true })
-  await f.ctx.plugin(ActionCards)
+  await f.ctx.use(ActionCards)
   expect(await prepare(f, f.agent, controller.signal)).toEqual({ kind: 'enter', messages: [] })
 })

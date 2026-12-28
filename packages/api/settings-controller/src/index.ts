@@ -88,8 +88,8 @@ export class SettingsController extends TypertRemoteService {
   constructor(ctx: Context, internals: SettingsControllerInternals = {}) {
     super(ctx, 'settingsController', { namespace: 'settings' })
     this.openTextFile = internals.openTextFile ?? openNativeTextFile
-    ctx.plugin(CredentialsController)
-    ctx.plugin(ModelController)
+    ctx.use(CredentialsController)
+    ctx.use(ModelController)
   }
 
   /**

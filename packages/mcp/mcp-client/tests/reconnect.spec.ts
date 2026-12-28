@@ -105,11 +105,11 @@ const testToolSignal = new AbortController().signal
 async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
@@ -277,8 +277,8 @@ describe('reconnect supervisor', () => {
   })
 
   it('redacts resolved credentials from tool and resource failures when template expansion is enabled', async () => {
-    await ctx.plugin(McpResources)
-    await ctx.plugin(TestCredentials)
+    await ctx.use(McpResources)
+    await ctx.use(TestCredentials)
     ;(ctx.credentials as TestCredentials).values.set('MCP_TOKEN', 'private-token')
     const config = { ...stdioConfig({ enabled: false }), env: { TOKEN: '${credential:MCP_TOKEN}' }, expandTemplates: true }
     const handle = startConnection(ctx, config, resolveReconnectPolicy(config.reconnect, 'test'), new McpStatusCell(() => {}))
@@ -306,7 +306,7 @@ describe('reconnect supervisor', () => {
   })
 
   it.each([true, false])('reports MCP tool error text for expandTemplates=%s, redacting resolved values', async (expandTemplates) => {
-    await ctx.plugin(TestCredentials)
+    await ctx.use(TestCredentials)
     ;(ctx.credentials as TestCredentials).values.set('MCP_TOKEN', 'test-secret')
     const config = { ...stdioConfig({ enabled: false }), env: { TOKEN: '${credential:MCP_TOKEN}' }, expandTemplates }
     const handle = startConnection(ctx, config, resolveReconnectPolicy(config.reconnect, 'test'), new McpStatusCell(() => {}))
@@ -333,7 +333,7 @@ describe('reconnect supervisor', () => {
     [new SdkError(SdkErrorCode.SendFailed, 'write failed'), 'SEND_FAILED: write failed', 'MCP_REQUEST_FAILED'],
     [new TypeError('fetch failed'), 'TypeError: fetch failed', 'MCP_REQUEST_FAILED'],
   ] as const)('classifies a rejected tool call (%s), keeping the code when redacting', async (failure, detail, code) => {
-    await ctx.plugin(TestCredentials)
+    await ctx.use(TestCredentials)
     ;(ctx.credentials as TestCredentials).values.set('MCP_TOKEN', 'test-secret')
     for (const expandTemplates of [false, true]) {
       const config = { ...stdioConfig({ enabled: false }), env: { TOKEN: '${credential:MCP_TOKEN}' }, expandTemplates }
@@ -501,7 +501,7 @@ describe('reconnect supervisor', () => {
   })
 
   it('reports a resource request the server rejected for its session as not run, and reconnects', async () => {
-    await ctx.plugin(McpResources)
+    await ctx.use(McpResources)
     const { cell, client, handle } = await connectWithSession(quickReconnect())
     ctx.mcpResources.register('srv', handle.resources)
     vi.spyOn(client, 'getServerCapabilities').mockReturnValue({ tools: {}, resources: {} })
@@ -814,7 +814,7 @@ describe('reconnect supervisor', () => {
   })
 
   it('rejects resource reads while a replacement connection is still negotiating', async () => {
-    await ctx.plugin(McpResources)
+    await ctx.use(McpResources)
     const config = stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 2 })
     const handle = startConnection(ctx, config, resolveReconnectPolicy(config.reconnect, 'reconnect'), new McpStatusCell(() => {}))
     const reconnectGate: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -1096,7 +1096,7 @@ describe('reconnect supervisor', () => {
   })
 
   it('a transport close after dispose schedules nothing', async () => {
-    const fiber = ctx.plugin({ name: 'mcp-client', inject: ['tools'], apply }, stdioConfig())
+    const fiber = ctx.use({ name: 'mcp-client', inject: ['tools'], apply }, stdioConfig())
     await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
 
     await fiber.dispose()
@@ -1206,7 +1206,7 @@ describe('reconnect supervisor', () => {
   })
 
   it('dispose during an in-flight initial sync quiesces without leaking tools', async () => {
-    const fiber = ctx.plugin({ name: 'mcp-client', inject: ['tools'], apply }, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 5 }))
+    const fiber = ctx.use({ name: 'mcp-client', inject: ['tools'], apply }, stdioConfig({ initialDelayMs: 2, maxDelayMs: 8, maxAttempts: 5 }))
     await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
 
     // Block the reconnect attempt's tool discovery until after dispose starts.
@@ -1228,7 +1228,7 @@ describe('reconnect supervisor', () => {
 
   it('a re-sync failing because dispose closed the transport stays silent', async () => {
     const { errors } = captureLogs(ctx)
-    const fiber = ctx.plugin({ name: 'mcp-client', inject: ['tools'], apply }, stdioConfig())
+    const fiber = ctx.use({ name: 'mcp-client', inject: ['tools'], apply }, stdioConfig())
     await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
 
     const gate: PromiseWithResolvers<unknown> = Promise.withResolvers()

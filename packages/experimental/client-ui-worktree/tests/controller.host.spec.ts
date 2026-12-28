@@ -367,7 +367,7 @@ describe('worktreeUi lifecycle', () => {
     const absent = opened.ctx.get('worktreeUi') === undefined
     sendPrompt(opened.agent, 'unheld')
     const unheld = { maintenance: maintenance.mock.calls.length, wakes: opened.agent.wakes }
-    await opened.ctx.plugin(WorktreeUiController)
+    await opened.ctx.use(WorktreeUiController)
     sendPrompt(opened.agent, 'held')
     await expect.poll(() => facts(opened).failure).not.toBeNull()
 
@@ -427,7 +427,7 @@ describe('worktreeUi lifecycle', () => {
     await opened.service.dispose()
     await ending
     await vi.waitFor(() => { expect(opened.ctx.get('worktreeUi')).toBeUndefined() })
-    await opened.ctx.plugin(WorktreeService, {})
+    await opened.ctx.use(WorktreeService, {})
     await vi.waitFor(() => { expect(opened.ctx.get('worktreeUi') === undefined).toBe(false) })
 
     expect(served).toEqual({ directory: repo, checkout: { state: 'ready', checkout: { branch: 'main', commit: COMMIT } }, worktree: EDITABLE })

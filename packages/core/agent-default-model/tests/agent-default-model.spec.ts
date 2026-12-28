@@ -28,7 +28,7 @@ it('persists complete selections through its owning profile entry', async () => 
   expect(ctx.agentDefaultModel.currentSelection()).toEqual({ provider: 'test', model: 'final' })
   const standalone = new Context()
   onTestFinished(() => standalone.fiber.dispose())
-  await standalone.plugin(DefaultModel, { provider: 'test', model: 'original' })
+  await standalone.use(DefaultModel, { provider: 'test', model: 'original' })
   await standalone.agentDefaultModel.saveSelection({ provider: 'test', model: 'ignored' })
   expect(standalone.agentDefaultModel.currentSelection().model).toBe('original')
 })

@@ -41,11 +41,11 @@ it('restores verified cached models on every provider activation without downloa
   fetcher.mockClear()
   const ctx = new Context()
   try {
-    await ctx.plugin(LocalSubprocess)
-    await ctx.plugin(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
+    await ctx.use(LocalSubprocess)
+    await ctx.use(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
     const spawn = vi.spyOn(ctx.get('subprocess')!, 'spawn'), speech = ctx.get('speechToText')!
     for (let activation = 0; activation < 2; activation++) {
-      const fiber = ctx.plugin(Provider, config)
+      const fiber = ctx.use(Provider, config)
       await fiber
       await vi.waitFor(() => { expect(speech.snapshot().providers[0]?.preparation.phase).toBe('standby') })
       expect(speech.snapshot().providers[0]?.preparation.steps?.map(({ kind, status }) => [kind, status])).toEqual([

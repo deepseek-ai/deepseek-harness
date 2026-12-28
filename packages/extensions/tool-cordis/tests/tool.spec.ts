@@ -13,13 +13,13 @@ import * as ToolCordis from '../src/index.ts'
 async function fixture() {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRegistry)
   ctx.tools.setRoot(new NativeToolRegistry())
-  await ctx.plugin(CordisInspectRegistryService, 10_000)
-  const fiber = await ctx.plugin(ToolCordis)
+  await ctx.use(CordisInspectRegistryService, 10_000)
+  const fiber = await ctx.use(ToolCordis)
   const tool = ctx.tools.get('cordis_inspect')!
   const exec = { signal: new AbortController().signal } as ToolRunContext
   return { ctx, fiber, tool, exec }

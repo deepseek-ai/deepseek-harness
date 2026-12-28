@@ -399,7 +399,7 @@ describe('registrant declaration injection', () => {
       registrantCtx.slots.inject('tool.call.toolview', () => registrantCtx.slots.register(
         { name: 'tool.call.toolview', key: 'late' }, () => null))
     }
-    const late = runtime.ctx.plugin({
+    const late = runtime.ctx.use({
       name: 'late-registrant',
       inject: ['slots'],
       apply: registrantApply,

@@ -40,15 +40,15 @@ async function host(): Promise<Context> {
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(ComputerUseRegistry)
-  await ctx.plugin(Subprocess, [])
+  await ctx.use(ComputerUseRegistry)
+  await ctx.use(Subprocess, [])
   return ctx
 }
 
 it('registers no skill when offerSkill is false', async () => {
   const ctx = await host()
-  await ctx.plugin(SkillRegistry)
-  const entry = await ctx.plugin(provider, { offerSkill: false })
+  await ctx.use(SkillRegistry)
+  const entry = await ctx.use(provider, { offerSkill: false })
 
   expect(entry.state).toBe(FiberState.ACTIVE)
   expect(await ctx.skills.list()).toEqual([])
@@ -57,8 +57,8 @@ it('registers no skill when offerSkill is false', async () => {
 
 it('lists the skill by default, loads the packaged rules, and withdraws both with the provider', async () => {
   const ctx = await host()
-  await ctx.plugin(SkillRegistry)
-  const entry = await ctx.plugin(provider, {})
+  await ctx.use(SkillRegistry)
+  const entry = await ctx.use(provider, {})
 
   expect(await ctx.skills.list()).toEqual([SUMMARY])
   const packaged = await readFile(new URL('../assets/computer-use.md', import.meta.url), 'utf8')

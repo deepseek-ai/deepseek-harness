@@ -76,7 +76,7 @@ async function fixture(allowed = true) {
   ctx.provide('uiWorkspace', { openSession } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
   new StaticRemoteAccess(ctx, () => allowed)
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: { 'shell.overlay': { kind: 'list', scope: 'root' } } } as never, () => null)
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   const info = vi.spyOn(ctx.logger, 'info').mockImplementation(() => {})
@@ -183,7 +183,7 @@ describe('plugin body', () => {
     vi.doMock('@deepseek-ai/dsh-session-auto-resume/remote', () => ({ default: contribution }))
     const browser = await import('../src/client/index.ts')
     expect(browser.inject).toEqual(inject)
-    const fiber = run.ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
+    const fiber = run.ctx.use({ inject: [...browser.inject], apply: browser.apply })
     await fiber
     expect(run.ctx.slots.entries('shell.overlay')).toHaveLength(1)
     await fiber.dispose()

@@ -141,10 +141,10 @@ describe('TokenMeter configuration and registration', () => {
 
   it('registers and unregisters ctx.tokenMeter with its plugin fiber', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    const fiber = await ctx.plugin(TokenMeter)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    const fiber = await ctx.use(TokenMeter)
     expect(ctx.get('tokenMeter')).toBeInstanceOf(TokenMeter)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('token-meter-registration') })
     const rows = checkpointRowsOf(ctx, session)
@@ -644,15 +644,15 @@ describe('malformed replay and listener lifecycle', () => {
 
   it('handles earlier-reader catch-up, eager observation, and service reload', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     let activeMeter: TokenMeter | undefined
     const revisions: number[] = []
     ctx.on('session/event', (session) => {
       if (activeMeter !== undefined) revisions.push(activeMeter.measure(session).logRevision)
     })
-    const firstFiber = await ctx.plugin(TokenMeter)
+    const firstFiber = await ctx.use(TokenMeter)
     activeMeter = ctx.tokenMeter
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('listener-order'), seed: [{
       type: 'turn/start',
@@ -671,7 +671,7 @@ describe('malformed replay and listener lifecycle', () => {
     expect(activeMeter.measure(session).logRevision).toBe(3)
 
     await firstFiber.dispose()
-    const secondFiber = await ctx.plugin(TokenMeter)
+    const secondFiber = await ctx.use(TokenMeter)
     activeMeter = ctx.tokenMeter
     expect(activeMeter.measure(session).logRevision).toBe(3)
     await secondFiber.dispose()

@@ -114,22 +114,22 @@ describe('single Session with dual host (local + dev-01) and multi-dir roots thr
     await writeFile(join(forbiddenRoot, 'secret.txt'), 'TOP SECRET\n', 'utf8')
 
     ctx = new Context()
-    await ctx.plugin(LocalFileSystem, { cwd: localRoot })
+    await ctx.use(LocalFileSystem, { cwd: localRoot })
     ctx.provide('sandboxPolicy', {
       workspaceRoot: localRoot,
       resolve: () => ({ mode: 'workspace-write', workspaceRoot: localRoot }),
     } as never)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(TypertRegistry)
-    await ctx.plugin(RemoteAccessService)
-    await ctx.plugin(TypertGateway)
-    await ctx.plugin((scope) => {
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(TypertRegistry)
+    await ctx.use(RemoteAccessService)
+    await ctx.use(TypertGateway)
+    await ctx.use((scope) => {
       new ConnectionAuthentication(scope)
       new HostConnectionService(scope, [])
     })
     const rgPath = await resolveRgPath().catch(() => undefined)
-    await ctx.plugin(ExecHostRegistry, {
+    await ctx.use(ExecHostRegistry, {
       maxFrameBytes: 64 * 1024,
       maxMessageBytes: 1024 * 1024,
       maxPending: 8,
@@ -149,7 +149,7 @@ describe('single Session with dual host (local + dev-01) and multi-dir roots thr
       { handle: ctx.execHosts.handle('local'), displayName: 'exec-local' },
       inProcessTransport(rgPath),
     ))
-    await ctx.plugin(WorkspaceFiles, {
+    await ctx.use(WorkspaceFiles, {
       maxBytes: 1024 * 1024,
       maxFileBytes: 1024 * 1024,
       maxLines: 5000,

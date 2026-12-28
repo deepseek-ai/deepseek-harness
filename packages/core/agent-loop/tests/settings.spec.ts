@@ -15,15 +15,15 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 
 async function boot(maxParallelToolCalls?: number) {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(AgentRegistry)
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(NativeToolRegistry)
   const live = await liveConfig(ctx, AgentLoop, { ...maxParallelToolCalls === undefined ? {} : { maxParallelToolCalls } })
   return { ctx, live }
 

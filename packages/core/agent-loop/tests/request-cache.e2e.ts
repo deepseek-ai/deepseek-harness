@@ -47,17 +47,17 @@ afterEach(async () => {
 
 async function loopHarness(): Promise<Context> {
   const created = new Context()
-  await created.plugin(LlmRuntime)
-  await created.plugin(SessionStore)
-  await created.plugin(PersistedSessionDataService)
-  await created.plugin(SessionProjectionRegistry)
-  await created.plugin(SystemPrompt, { personaPrefix: SYSTEM })
-  await created.plugin(ToolRuntime)
-  await created.plugin(NativeToolRegistry)
-  await created.plugin(AgentRegistry)
-  await created.plugin(AgentLoop, {})
-  await created.plugin(DeepSeekAuth)
-  await created.plugin(LlmDeepSeek)
+  await created.use(LlmRuntime)
+  await created.use(SessionStore)
+  await created.use(PersistedSessionDataService)
+  await created.use(SessionProjectionRegistry)
+  await created.use(SystemPrompt, { personaPrefix: SYSTEM })
+  await created.use(ToolRuntime)
+  await created.use(NativeToolRegistry)
+  await created.use(AgentRegistry)
+  await created.use(AgentLoop, {})
+  await created.use(DeepSeekAuth)
+  await created.use(LlmDeepSeek)
   created.tools.register(defineContentToolFixture({
     name: 'lookup',
     description: 'Look up the stored value for a key.',

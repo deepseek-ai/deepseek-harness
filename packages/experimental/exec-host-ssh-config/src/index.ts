@@ -104,7 +104,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       // A handle registered by another provider stays with that provider.
       if (children.has(host) || ctx.execHosts.list().some(execHost => execHost.handle === handle)) continue
       try {
-        const child = ctx.plugin(SshExecHost, SshExecHost.Config(Object.assign({}, common, {
+        const child = ctx.use(SshExecHost, SshExecHost.Config(Object.assign({}, common, {
           host, handle, displayName: host, configFile: file,
         })))
         children.set(host, child)

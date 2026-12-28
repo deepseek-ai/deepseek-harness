@@ -20,7 +20,7 @@ export async function mountLocalActivations(ctx: Context): Promise<void> {
     await ctx.fiber.dispose()
     await rm(root, { recursive: true, force: true })
   })
-  await ctx.plugin(JsonlSessionPersistence, { root })
+  await ctx.use(JsonlSessionPersistence, { root })
 }
 
 /**

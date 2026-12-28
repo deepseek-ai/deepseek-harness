@@ -347,7 +347,7 @@ it('opens, pages, navigates and streams into a 240-turn browser history', async 
   if (webSnapshotMode() !== 'replay') throw new Error('browser benchmarks require keyless replay mode')
   const historyCtx = new Context()
   onTestFinished(() => historyCtx.fiber.dispose())
-  await historyCtx.plugin(MemorySessionDataService)
+  await historyCtx.use(MemorySessionDataService)
   const samples: { open: number; page: number; trajectory: number; first: number; streamTask: number; streamWall: number; input: number; inputOverlapped: boolean; heapMb: number; nodes: number }[] = []
   for (let sample = 0; sample < SAMPLES; sample++) {
     const failures: unknown[] = []

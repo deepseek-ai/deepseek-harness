@@ -92,7 +92,7 @@ function ensureNativeWatchLive(directory: string): void {
 /** Give disposal cases an independently unloadable service owner. */
 async function ownedEndpoint() {
   let service: WorkspaceFiles | undefined
-  const fiber = await harness.ctx.plugin(Object.assign((ctx: Context) => {
+  const fiber = await harness.ctx.use(Object.assign((ctx: Context) => {
     service = new WorkspaceFiles(ctx, {
       maxBytes: 1024,
       maxFileBytes: 1024,

@@ -34,7 +34,7 @@ afterEach(() => {
 
 async function setup(config: Config = {}, internals: LocalSandboxProvider['internals'] = {}) {
   const ctx = new Context()
-  await ctx.plugin(LocalSandboxProvider, config)
+  await ctx.use(LocalSandboxProvider, config)
   const sandbox = ctx.sandbox as LocalSandboxProvider
   sandbox.internals = internals
   return { ctx, sandbox }
@@ -355,7 +355,7 @@ describe('the default landlock probe (launcher CLI contract)', () => {
 describe('probeTimeoutMs config', () => {
   it('rejects 0 at construction: Node treats a 0 spawnSync timeout as UNBOUNDED, the opposite of the field', async () => {
     const ctx = new Context()
-    await expect(ctx.plugin(LocalSandboxProvider, { probeTimeoutMs: 0 }))
+    await expect(ctx.use(LocalSandboxProvider, { probeTimeoutMs: 0 }))
       .rejects.toThrow(/probeTimeoutMs must be a positive finite number/)
   })
 

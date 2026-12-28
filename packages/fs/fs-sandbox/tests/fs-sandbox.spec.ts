@@ -32,14 +32,14 @@ let workspace: string
 let outside: string
 let ctx: Context
 let fs: SandboxedFileSystem
-let fiber: Awaited<ReturnType<Context['plugin']>>
+let fiber: Awaited<ReturnType<Context['use']>>
 
 async function boot(mode: SandboxMode): Promise<void> {
   ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: workspace })
-  fiber = await ctx.plugin(SandboxedFileSystem, { cwd: workspace })
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SandboxPolicyService, { mode, workspaceRoot: workspace })
+  fiber = await ctx.use(SandboxedFileSystem, { cwd: workspace })
   fs = ctx.fs as SandboxedFileSystem
 }
 
@@ -116,7 +116,7 @@ describe('workspace-write containment', () => {
       undefined, undefined, ctx.sandboxPolicy.resolve({ session }),
     )
     await expect(write(first, 'denied')).rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
-    const plugin = await ctx.plugin({
+    const plugin = await ctx.use({
       inject: ['sandboxPolicy'],
       apply(scope: Context) { scope.sandboxPolicy.registerWritableRoot(first, outside) },
     })
@@ -258,10 +258,10 @@ describe('workspace-write with the filesystem root as the workspace (a root endi
     // A degenerate but valid config: the filesystem root containing the target.
     // It exercises the separator-suffixed-root branch on POSIX and Windows.
     const rootCtx = new Context()
-    await rootCtx.plugin(PersistedSessionDataService)
-    await rootCtx.plugin(SessionProjectionRegistry)
-    await rootCtx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: parse(base).root })
-    const rootFiber = await rootCtx.plugin(SandboxedFileSystem, { cwd: workspace })
+    await rootCtx.use(PersistedSessionDataService)
+    await rootCtx.use(SessionProjectionRegistry)
+    await rootCtx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: parse(base).root })
+    const rootFiber = await rootCtx.use(SandboxedFileSystem, { cwd: workspace })
     const rootFs = rootCtx.fs as SandboxedFileSystem
     try {
       const path = join(base, 'anywhere.txt') // outside temp — allowed only via the filesystem root
@@ -310,7 +310,7 @@ describe('registration and HMR safety', () => {
     await fiber.dispose()
     expect(ctx.get('fs')).toBeUndefined()
     // Re-mount below the disposed one to prove no lingering registration.
-    fiber = await ctx.plugin(SandboxedFileSystem, { cwd: workspace })
+    fiber = await ctx.use(SandboxedFileSystem, { cwd: workspace })
     expect(ctx.fs).toBeInstanceOf(SandboxedFileSystem)
   })
 })

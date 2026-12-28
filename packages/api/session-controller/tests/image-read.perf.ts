@@ -164,10 +164,10 @@ async function measure(workload: keyof typeof WORKLOADS) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-image-read-perf-'))
   const ctx = new Context()
   try {
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(ImageReadSessionQuery)
-    await ctx.plugin(LocalAttachmentStore, { dshHome: root })
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(ImageReadSessionQuery)
+    await ctx.use(LocalAttachmentStore, { dshHome: root })
     const refs: ImageAttachmentRef[] = []
     for (let ordinal = 0; ordinal < WORKLOADS[workload].images; ordinal++) {
       refs.push(await ctx.attachments.saveImage({ data: image(ordinal), mediaType: 'image/png' }))

@@ -102,7 +102,7 @@ it('loads browser tools from cordis.yml, logs browser results, and admits the sc
   ]).join('\n') + '\n')
   const context = ctx = new Context()
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   context.loader.internal = {
     version: 'v2',

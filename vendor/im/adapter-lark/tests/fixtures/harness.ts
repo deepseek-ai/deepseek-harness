@@ -106,9 +106,9 @@ function platform(overrides: Record<string, Route> = {}) {
 export async function mount(input: Record<string, unknown> = {}, overrides: Record<string, Route> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
-  await ctx.plugin(Markdown)
+  await ctx.use(Http)
+  await ctx.use(Satori)
+  await ctx.use(Markdown)
   const routes = platform(overrides)
   // The plugin's hook types speak undici's `WebSocket`; this fake only has to stay open.
   ctx.on('http/websocket', (() => new Socket()) as never)
@@ -123,7 +123,7 @@ export async function mount(input: Record<string, unknown> = {}, overrides: Reco
     return await routes.handler(call)
   })
   const config: LarkConfig = Config({ appId: APP_ID, appSecret: 'secret', ...input } as LarkConfig)
-  await ctx.plugin(LarkBot, config)
+  await ctx.use(LarkBot, config)
   const bot = ctx.bots[0] as LarkBot
   // The handshake answers with the same id, so this is only what a synchronous assertion sees first.
   bot.selfId = SELF_ID

@@ -20,12 +20,12 @@ async function fixture(issuer: string, config: Config = {}) {
   cleanups.push(() => rm(home, { recursive: true, force: true }))
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
-  await ctx.plugin(AuthorizationService)
+  await ctx.use(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
+  await ctx.use(AuthorizationService)
   await ctx.credentials.modifyRecord(credentialKey('deepseek-account-platform', 'default'), () => Promise.resolve({
     kind: 'grant', payload: { version: 1, token: 'fixture-token', issuer },
   }))
-  await ctx.plugin(DeepSeekAccount, config)
+  await ctx.use(DeepSeekAccount, config)
   return ctx.deepseekAccount
 }
 

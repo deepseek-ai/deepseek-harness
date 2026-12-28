@@ -223,7 +223,7 @@ async function mounted(initial?: Baseline): Promise<{
   } as never)
   const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-api-remote-access', descriptors: [] }
   let dispose: (() => Promise<void>) | undefined
-  await ctx.plugin({
+  await ctx.use({
     inject: ['remote', 'slots'],
     apply: async (pluginCtx: Context) => { dispose = await mountAccess(pluginCtx, contribution, initial) },
   })
@@ -304,7 +304,7 @@ describe('remote-access whenAccess', () => {
   it('installs the effects while the global resource allows the action, disposes them in reverse order on loss, and reinstalls on the next grant', async () => {
     const access = await mounted()
     const log: string[] = []
-    const guarded = access.ctx.plugin({
+    const guarded = access.ctx.use({
       inject: ['remoteAccess'],
       apply: (ctx: Context) => {
         ctx.remoteAccess.whenAccess('test/guarded', function* () {
@@ -424,7 +424,7 @@ describe('remote-access whenAccess', () => {
     let release = (): void => {}
     const blocked = new Promise<void>((resolve) => { release = resolve })
     const pauseUnload = vi.fn(async () => { await blocked })
-    const caller = access.ctx.plugin({
+    const caller = access.ctx.use({
       inject: ['remoteAccess'],
       apply: (ctx: Context) => {
         ctx.remoteAccess.whenAccess('test/guarded', callback)
@@ -467,7 +467,7 @@ describe('whenAllowed', () => {
     const root = new Context()
     const driven = drivenAnswer()
     const callback = vi.fn(() => () => {})
-    const caller = root.plugin({
+    const caller = root.use({
       apply: (ctx: Context) => {
         whenAllowed(ctx, driven.answer, callback, 'test')
         // Disposed before the controller: it turns the answer true mid-unload.

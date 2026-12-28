@@ -138,7 +138,7 @@ async function sessionStore(backend: 'jsonl' | 'sqlite') {
   const persist = (context: Context) => {
     const options = { root: join(root, 'sessions'), compression: 'none' } as const
     // Fixture events date from 1970; SQLite would archive them at once.
-    return backend === 'jsonl' ? context.plugin(JsonlPersistence, options) : context.plugin(SqlitePersistence, { ...options, coldAfterDays: 0 })
+    return backend === 'jsonl' ? context.use(JsonlPersistence, options) : context.use(SqlitePersistence, { ...options, coldAfterDays: 0 })
   }
   const contexts: Context[] = []
   onTestFinished(async () => {
@@ -199,7 +199,7 @@ async function sessionStore(backend: 'jsonl' | 'sqlite') {
     // Specs about results wait for the whole index; specs about partial results lower the wait themselves.
     // Each provider gets its own service scope, as in its own process.
     const scope = context.isolate('sessionSearch')
-    await scope.plugin(SqliteSessionSearch, { indexPath: join(root, 'index.sqlite'), warmup: false, queryWaitMs: 60_000, buildSessions: 8, ...config })
+    await scope.use(SqliteSessionSearch, { indexPath: join(root, 'index.sqlite'), warmup: false, queryWaitMs: 60_000, buildSessions: 8, ...config })
     return scope.sessionSearch as SqliteSessionSearch
   }
 

@@ -23,7 +23,7 @@ const configurations = new WeakMap<Context, Awaited<ReturnType<typeof liveConfig
 let fixtureCtx: Context
 beforeEach(async () => {
   fixtureCtx = new Context()
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
 })
 afterEach(async () => {
   await fixtureCtx.fiber.dispose()
@@ -38,7 +38,7 @@ async function mounted(options: {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   if (options.projection === false) {
-    await ctx.plugin(SessionStore)
+    await ctx.use(SessionStore)
   } else {
     await mountAgentLoopTestDependencies(ctx)
     await mountAgentLoopTestHarness(ctx)
@@ -50,7 +50,7 @@ async function mounted(options: {
     start() { throw new Error('permission tests do not execute bash') },
   })
   ctx.provide('approval', { config: { policy: 'approvalDefault' in options ? options.approvalDefault : 'ask' } })
-  await ctx.plugin(PermissionPresetService, options.config ?? {})
+  await ctx.use(PermissionPresetService, options.config ?? {})
   return ctx
 }
 
@@ -65,7 +65,7 @@ async function seededSession(ctx: Context, id: string, seed: readonly SessionEve
 }
 
 async function mountAuto(ctx: Context, admit: () => void = () => {}) {
-  return ctx.plugin(Object.assign((pluginCtx: Context) => {
+  return ctx.use(Object.assign((pluginCtx: Context) => {
     pluginCtx.permissionPresets.registerAuto(admit)
   }, { inject: ['permissionPresets'] }))
 }

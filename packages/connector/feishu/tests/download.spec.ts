@@ -54,7 +54,7 @@ afterEach(async () => {
 
 /** Load the plugin without `binDir`, so it manages the executable of the `@larksuite/cli` package. */
 const load = async (): Promise<FeishuPage> => {
-  await ctx.plugin(Feishu, {})
+  await ctx.use(Feishu, {})
   return host.pages[0]!
 }
 const commands = () => host.subprocess.processes.map(process => process.spec.argv.slice(1).join(' '))
@@ -212,7 +212,7 @@ it.each([
 
 it('stops the download when the plugin unloads', async () => {
   install = () => {}
-  const fiber = await ctx.plugin(Feishu, {})
+  const fiber = await ctx.use(Feishu, {})
   expect(commands()).toEqual([INSTALLER])
 
   await fiber.dispose()

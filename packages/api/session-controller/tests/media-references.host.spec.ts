@@ -42,8 +42,8 @@ describe('SessionMediaReferences /api/file', () => {
       },
     } as never)
     ctx.provide('attachments', { imageLimits: { maxImageBytes: maxBytes } } as never)
-    await ctx.plugin(LocalFileSystem, { cwd: root }).await()
-    await ctx.plugin(SessionMediaReferences).await()
+    await ctx.use(LocalFileSystem, { cwd: root }).await()
+    await ctx.use(SessionMediaReferences).await()
     const raw = (url: string, init?: RequestInit) => {
       if (handler === undefined) throw new Error('route not registered')
       return handler(new Request(url, init))

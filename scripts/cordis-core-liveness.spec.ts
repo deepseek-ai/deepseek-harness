@@ -26,7 +26,7 @@ function expectInactive(ctx: Context) {
 describe('Cordis fiber liveness', () => {
   it('accepts effects and tasks after synchronous disposal starts during loading', async () => {
     const ctx = root()
-    const fiber = ctx.plugin(() => {})
+    const fiber = ctx.use(() => {})
     const { id, signal } = fiber
     const fibers = fiber.runtime!.fibers
     expect(fibers).toBeInstanceOf(Set)

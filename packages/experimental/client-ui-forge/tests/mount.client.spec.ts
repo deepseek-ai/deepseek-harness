@@ -310,11 +310,11 @@ async function base() {
   ctx.provide('sidebarRightTabs', sidebarRightTabs)
   const sidebarRight = { openResourceIn: vi.fn(), openResource: vi.fn(),
     mounted: { getSnapshot: vi.fn((): SessionId | undefined => S1), subscribe: () => () => {} } }
-  const scopes = new Map<SessionId, ReturnType<Context['plugin']>>()
+  const scopes = new Map<SessionId, ReturnType<Context['use']>>()
   const sessions = {
     scope: vi.fn<(id: SessionId) => Context | undefined>((id) => {
       let fiber = scopes.get(id)
-      if (fiber === undefined) { fiber = ctx.plugin(() => {}); scopes.set(id, fiber) }
+      if (fiber === undefined) { fiber = ctx.use(() => {}); scopes.set(id, fiber) }
       return fiber.ctx
     }),
     // A reference to a retained Session whose opening has settled; only its identity, readiness, open state, and release are supplied.
@@ -344,7 +344,7 @@ async function base() {
   const uiWorkspace = { connectWorkspace: vi.fn(async (id: string) => await Promise.resolve(`blank-${id}` as SessionId)), openSession: vi.fn() }
   ctx.provide('uiWorkspace', uiWorkspace as never)
   ctx.provide('uiResponsive', {} as never)
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({
     name: 'root',
     children: {
@@ -385,7 +385,7 @@ function detailFace(f: Awaited<ReturnType<typeof fixture>>): ForgeReviewDetailIn
 async function fixture() {
   const b = await base()
   let dispose: (() => Promise<void>) | undefined
-  await b.ctx.plugin({ inject: [...inject], apply: async (plugin: Context) => { dispose = await mountForgePanel(plugin, REMOTE) } })
+  await b.ctx.use({ inject: [...inject], apply: async (plugin: Context) => { dispose = await mountForgePanel(plugin, REMOTE) } })
   assert(dispose !== undefined)
   const entry = (slot: Parameters<typeof b.ctx.slots.entries>[0], component: unknown) =>
     b.ctx.slots.entries(slot).find(candidate => candidate.component === component)
@@ -552,7 +552,7 @@ describe('mountForgePanel registration', () => {
       if (name === 'shell.overlay') throw new Error('slot failed')
       return original(name, ...rest)
     })
-    const fiber = b.ctx.plugin({ inject: [...inject], apply: (plugin: Context) => mountForgePanel(plugin, REMOTE) })
+    const fiber = b.ctx.use({ inject: [...inject], apply: (plugin: Context) => mountForgePanel(plugin, REMOTE) })
     await expect(fiber).rejects.toThrow('slot failed')
     expect(b.unmount).toHaveBeenCalledOnce()
     expect(b.unregisterTab).toHaveBeenCalled()
@@ -1369,7 +1369,7 @@ describe('provider row host settings', () => {
 
   it('withdraws both host pages, releases their forms, and ends the sign-in reads under way with its fiber', async () => {
     const b = await base()
-    const fiber = b.ctx.plugin({ inject: [...inject], apply: (plugin: Context) => mountForgePanel(plugin, REMOTE) })
+    const fiber = b.ctx.use({ inject: [...inject], apply: (plugin: Context) => mountForgePanel(plugin, REMOTE) })
     await fiber
     const rows = () => b.ctx.slots.entries('plugins.row.config').filter(candidate => candidate.component === HostSettings)
     expect(rows()).toHaveLength(2)
@@ -1417,7 +1417,7 @@ describe('mountForgePanel review page', () => {
 
   it('withdraws the page, its navigation row and count, and its conversation, and closes the count, with its fiber', async () => {
     const b = await base()
-    const fiber = b.ctx.plugin({ inject: [...inject], apply: (plugin: Context) => mountForgePanel(plugin, REMOTE) })
+    const fiber = b.ctx.use({ inject: [...inject], apply: (plugin: Context) => mountForgePanel(plugin, REMOTE) })
     await fiber
     const registered = (): boolean[] => [
       b.ctx.slots.snapshot('factory:forge.review.detail').length === 1,
@@ -1496,7 +1496,7 @@ describe('mountForgePanel review page', () => {
       expect(page.hooks.pluginNavigation.getSnapshot()).toBe(false)
       expect(() => { page.openHostSettings() }).not.toThrow()
       const openBundle = vi.fn()
-      const navigation = f.ctx.plugin({ apply: (ctx: Context) => { ctx.provide('pluginNavigation', { openBundle } as never) } })
+      const navigation = f.ctx.use({ apply: (ctx: Context) => { ctx.provide('pluginNavigation', { openBundle } as never) } })
       await navigation
       await vi.waitFor(() => { expect(page.hooks.pluginNavigation.getSnapshot()).toBe(true) })
 

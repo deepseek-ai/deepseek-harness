@@ -58,8 +58,8 @@ const contexts: Context[] = []
 async function harness(image?: StoredImageAttachment): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi, {
+  await ctx.use(LlmRuntime)
+  await ctx.use(LlmPiAi, {
     providers: Object.fromEntries(providerCases.map(profile => [profile.provider, {
       ...profile.apiKey === undefined ? {} : { apiKey: profile.apiKey },
       ...profile.baseURL === undefined ? {} : { baseURL: profile.baseURL },
@@ -111,7 +111,7 @@ async function harness(image?: StoredImageAttachment): Promise<Context> {
         })
       }
     }
-    await ctx.plugin(E2eAttachmentStore)
+    await ctx.use(E2eAttachmentStore)
   }
   return ctx
 }

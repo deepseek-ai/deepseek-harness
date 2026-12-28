@@ -75,7 +75,7 @@ export async function apply(ctx: ClientContext): Promise<() => Promise<void>> {
     select: owner => shareViewerAuthor(owner.source) ?? null,
   }, SharedSessionOrigin))
   if (isViewerPage()) {
-    for (const plugin of VIEWER_PLUGINS) ctx.plugin(plugin)
+    for (const plugin of VIEWER_PLUGINS) ctx.use(plugin)
     return async () => {}
   }
   // Navigation is a workspace service, not a Remote child. The manager still opens the selected
@@ -84,7 +84,7 @@ export async function apply(ctx: ClientContext): Promise<() => Promise<void>> {
   if (workspace !== undefined) {
     setManagedShareOpener((sessionId) => { workspace.openSession(sessionId as SessionId) })
   }
-  const transport = ctx.plugin(async (owner) => {
+  const transport = ctx.use(async (owner) => {
     await owner.remote.$mount(liveshareSharesRemote)
     // The generated namespace only exists after this fiber's own mount; injecting it on a child
     // scope reads the carrier without making the face wait for a service it creates itself.

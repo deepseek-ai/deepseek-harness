@@ -102,7 +102,7 @@ it.each([
   expect(await readFile(path, 'utf8')).toBe(broken)
   const repaired = encoded({ 'a-good': oldTask, 'z-broken': repairedTask })
   await writeFile(path, repaired)
-  await ctx.plugin(ScheduleService)
+  await ctx.use(ScheduleService)
   expect(taskTable(ctx).get(brandString<ScheduleId>('a-good'))).toMatchObject({ status: 'active', record: oldTask.record })
   // A delivered one-shot rule ends; its receipt now names the Session that accepted it.
   expect(taskTable(ctx).get(brandString<ScheduleId>('z-broken'))).toMatchObject({

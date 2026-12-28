@@ -68,7 +68,7 @@ const baseline: PluginsEventFrame = { type: 'baseline', graph: { rev: 'g1', entr
 it('forwards the baseline and increments to the entry controller while access allows the stream, and unmounts its namespace', async () => {
   const h = harness()
   h.provideNamespace()
-  const fiber = h.ctx.plugin({ apply, inject })
+  const fiber = h.ctx.use({ apply, inject })
   await fiber.await()
   const options = h.opened[0]!
   expect(options.name).toBe('Plugin events')
@@ -106,7 +106,7 @@ it('reports controller failures, including a synchronous parse failure, and igno
   h.sync.mockImplementationOnce(() => { throw new Error('bad graph') })
   h.reload.mockRejectedValueOnce(new Error('bad reload'))
   h.provideNamespace()
-  const fiber = h.ctx.plugin({ apply, inject })
+  const fiber = h.ctx.use({ apply, inject })
   await fiber.await()
   h.stream.push(1, baseline)
   h.stream.push(1, { type: 'future' } as never)
@@ -120,7 +120,7 @@ it('reports controller failures, including a synchronous parse failure, and igno
 it('fails loudly when the mounted namespace service is missing', async () => {
   const h = harness()
   const errors = vi.spyOn(h.ctx.logger, 'error').mockImplementation(() => {})
-  const fiber = h.ctx.plugin({ apply, inject })
+  const fiber = h.ctx.use({ apply, inject })
   await expect(fiber.await()).rejects.toThrow('the mounted pluginEvents namespace is not registered')
   errors.mockRestore()
   await h.ctx.fiber.dispose()
@@ -130,7 +130,7 @@ it('logs a terminal stream failure', async () => {
   const h = harness()
   h.provideNamespace()
   const errors = vi.spyOn(h.ctx.logger, 'error').mockImplementation(() => {})
-  const fiber = h.ctx.plugin({ apply, inject })
+  const fiber = h.ctx.use({ apply, inject })
   await fiber.await()
   h.stream.push(1, { type: 'graph', graph: { rev: 'g', entries: [], batches: [] } })
   await vi.waitFor(() => { expect(errors).toHaveBeenCalledOnce() })

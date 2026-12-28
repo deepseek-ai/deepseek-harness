@@ -54,8 +54,8 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionStore from '@deepseek-ai/dsh-session-store'
 
 const ctx = new Context()
-await ctx.plugin(PersistedSessionDataService)
-await ctx.plugin(SessionStore)
+await ctx.use(PersistedSessionDataService)
+await ctx.use(SessionStore)
 const id = brandString<SessionId>('example')
 const data = await ctx.sessionData.create(buildSessionHeader(id))
 const session = ctx.sessions.prepare(data, { mode: 'create' })
@@ -67,7 +67,7 @@ const session = ctx.sessions.prepare(data, { mode: 'create' })
 
 | 导出 | 用途 |
 |---|---|
-| `SessionStore`（默认导出） | 组合行或 `ctx.plugin()` 加载的服务，提供 `ctx.sessions` |
+| `SessionStore`（默认导出） | 组合行或 `ctx.use()` 加载的服务，提供 `ctx.sessions` |
 | `Session` | 基于 Session 数据构建的 Session 类；`Session.fromData(data, options)` 是它的独立构造入口 |
 | `SessionPreparation`、`SessionPreparationOptions` | 包装单个未发布的 Session；对它执行 dispose（资源释放）时调用一次其选项中的 `release` 回调 |
 | `appendPluginRecord`、`pluginRecordOf` | [写入与读取实验性插件记录](#write-experimental-plugin-records) |

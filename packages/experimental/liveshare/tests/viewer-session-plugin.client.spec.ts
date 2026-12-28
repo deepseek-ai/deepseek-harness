@@ -44,7 +44,7 @@ async function bench(
   const openSession = vi.fn<(sessionId: string) => void>()
   const ctx = new Context()
   provideViewerLocale(ctx, language)
-  const fiber = ctx.plugin({
+  const fiber = ctx.use({
     inject: [...inject],
     apply,
   })
@@ -209,7 +209,7 @@ describe('viewer page state lifetime', () => {
   it('leaves the page stores to the mount that replaced it', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('the share is not read here'))))
     const page = await bench()
-    const successor = page.ctx.plugin({ inject: [...inject], apply })
+    const successor = page.ctx.use({ inject: [...inject], apply })
     await successor.await()
     // The replaced page's delayed teardown must not wipe what its successor already read.
     viewerCapabilities.set({ mode: 'write' })

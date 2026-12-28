@@ -95,7 +95,7 @@ describe('SessionSearchService', () => {
 
   it('registers on ctx.sessionSearch and collects streamed frames in search()', async () => {
     const root = new Context()
-    const fiber = await root.plugin(StubSessionSearchService, [
+    const fiber = await root.use(StubSessionSearchService, [
       { type: 'matches', items: [hitA] },
       { type: 'matches', items: [hitB] },
       { type: 'done', hasMore: true, complete: false },
@@ -119,7 +119,7 @@ describe('SessionSearchService', () => {
 
   it('returns at the first done frame in search() and ignores later frames', async () => {
     const root = new Context()
-    const fiber = await root.plugin(StubSessionSearchService, [
+    const fiber = await root.use(StubSessionSearchService, [
       { type: 'matches', items: [hitA] },
       { type: 'done', hasMore: true, complete: false },
       { type: 'matches', items: [hitB] },
@@ -138,7 +138,7 @@ describe('SessionSearchService', () => {
 
   it('rejects with SESSION_SEARCH_INDEX_FAILED when a stream ends without a done frame', async () => {
     const root = new Context()
-    const fiber = await root.plugin(StubSessionSearchService, [{ type: 'matches', items: [] }])
+    const fiber = await root.use(StubSessionSearchService, [{ type: 'matches', items: [] }])
     try {
       await expect(root.sessionSearch.search({ query: 'missing-done' })).rejects.toMatchObject({
         name: 'SessionSearchError',

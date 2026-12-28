@@ -273,6 +273,6 @@ describe('forgePanel change request reviews', () => {
     const { opened: panel } = await opened()
     await panel.panel.dispose()
 
-    await expect(panel.ctx.plugin(ForgePanelController, config)).rejects.toThrow(message)
+    await expect(panel.ctx.use(ForgePanelController, config)).rejects.toThrow(message)
   })
 })

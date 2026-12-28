@@ -62,7 +62,7 @@ it('rejects a cancelled request and skips disposed Peers', async () => {
 it('withdraws registrations with their plugin scope while retaining a separately owned Peer', async () => {
   const { ctx, connection, authentication } = setup()
   const peer = connection.createPeer({ principal: { kind: 'owner' } })
-  const plugin = ctx.plugin({
+  const plugin = ctx.use({
     inject: ['connection', 'connection:authentication'],
     apply(scope: Context) {
       scope.connection.authentication.register({ authenticate: () => peer })
@@ -104,7 +104,7 @@ it.each(['request', 'socket'] as const)('rejects a %s that ends inside provider 
 it('rejects new work after the Connection owner unloads', async () => {
   const ctx = new Context()
   roots.push(ctx)
-  const plugin = ctx.plugin((owner) => { new ConnectionAuthentication(owner); new HostConnectionService(owner, []) })
+  const plugin = ctx.use((owner) => { new ConnectionAuthentication(owner); new HostConnectionService(owner, []) })
   await plugin.await()
   const connection = ctx.get('connection') as HostConnectionService
   const authentication = ctx['connection:authentication']
@@ -142,7 +142,7 @@ it('authenticates without a Connection transport or source policy', () => {
 it('refuses admission when its service owner is disposed inside verification', async () => {
   const ctx = new Context()
   roots.push(ctx)
-  const plugin = ctx.plugin(ConnectionAuthentication)
+  const plugin = ctx.use(ConnectionAuthentication)
   await plugin.await()
   const authentication = ctx['connection:authentication']
   const peer = new Peer(ctx, { principal: { kind: 'owner' } })
@@ -159,9 +159,9 @@ it('refuses admission when its service owner is disposed inside verification', a
 it('withdraws a dependent Connection before its authentication service leaves', async () => {
   const ctx = new Context()
   roots.push(ctx)
-  const service = ctx.plugin(ConnectionAuthentication)
+  const service = ctx.use(ConnectionAuthentication)
   await service.await()
-  const consumer = ctx.plugin({
+  const consumer = ctx.use({
     inject: ['connection:authentication'],
     apply(owner: Context) { new HostConnectionService(owner, []) },
   })

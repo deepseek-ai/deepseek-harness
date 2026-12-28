@@ -209,7 +209,7 @@ export class WorkspaceFiles extends TypertRemoteService {
    */
   constructor(ctx: Context, private readonly config: Config) {
     super(ctx, 'workspaceFiles')
-    ctx.plugin(DesktopFiles, config)
+    ctx.use(DesktopFiles, config)
     this.feed = new WorkspaceChangeFeed(ctx)
     ctx.inject(['execHosts'], (scope) => {
       this.execHost = {

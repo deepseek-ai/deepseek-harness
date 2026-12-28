@@ -179,7 +179,7 @@ describe('service lifetime', () => {
     const started = vi.fn()
     const stopped = vi.fn()
     try {
-      const consumer = runtime.ctx.plugin({
+      const consumer = runtime.ctx.use({
         name: 'ui-responsive.test.consumer',
         inject: ['uiResponsive'],
         apply(ctx) {

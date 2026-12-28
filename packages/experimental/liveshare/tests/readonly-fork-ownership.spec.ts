@@ -108,8 +108,8 @@ async function service(childCreator = creator): Promise<{ read: ReturnType<typeo
   }
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
   ctx.remoteAccess.registerPolicy('share-viewer', createViewerAccessPolicy(accessFacts))
   const read = createViewerReadService({
     connection: owner(ctx.remoteAccess).connection,

@@ -177,7 +177,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const clip = vi.spyOn(primitives, 'writeClipboard').mockResolvedValue(true)
   onTestFinished(() => { clip.mockRestore() })
 
-  const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountSidechat(child, contribution) })
+  const fiber = ctx.use({ inject: [...inject], apply: (child: Context) => mountSidechat(child, contribution) })
   await fiber.await()
   expect(remote.mounted).toHaveBeenCalledExactlyOnceWith(contribution)
   expect(refreshProjections.mock.calls.map(([id]) => id)).toEqual(['held', 'failing'])
@@ -389,7 +389,7 @@ it('loads the browser entry through its generated Remote contribution', async ()
   } as never)
   ctx.provide('uiConversation', {} as never)
   ctx.provide('conversation', {} as never)
-  const fiber = ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
+  const fiber = ctx.use({ inject: [...browser.inject], apply: browser.apply })
   await fiber.await()
   expect(remote.mounted).toHaveBeenCalledExactlyOnceWith(contribution)
   await fiber.dispose()
@@ -407,7 +407,7 @@ it('withdraws the Remote when the UI fails to register', async () => {
   ]) {
     ctx.provide(name, {} as never)
   }
-  const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountSidechat(child, contribution) })
+  const fiber = ctx.use({ inject: [...inject], apply: (child: Context) => mountSidechat(child, contribution) })
   await expect(fiber.await()).rejects.toThrow('no dictionaries')
   expect(remote.unmounted).toHaveBeenCalledOnce()
 })

@@ -149,9 +149,9 @@ export interface Bench {
   readonly provider: FakeProvider
   readonly session: Session
   /** Fiber of the `forgeSession` plugin. */
-  readonly service: ReturnType<Context['plugin']>
+  readonly service: ReturnType<Context['use']>
   /** Fiber that registered the command rules, whose disposal ends the registrations. */
-  readonly rules: ReturnType<Context['plugin']>
+  readonly rules: ReturnType<Context['use']>
 }
 
 /**
@@ -163,15 +163,15 @@ export interface Bench {
  */
 export async function bench(config: Config = {}, rules: readonly ForgeCommandRule[] = [GH_COMMANDS]): Promise<Bench> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(ForgeService, { activeIntervalMs: 1_000, idleIntervalMs: 60_000, maxBackoffMs: 60_000, fetchTimeoutMs: 1_000 })
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(ForgeService, { activeIntervalMs: 1_000, idleIntervalMs: 60_000, maxBackoffMs: 60_000, fetchTimeoutMs: 1_000 })
   const provider = new FakeProvider()
-  await ctx.plugin({ inject: ['forge'], apply(child: Context) { child.forge.register(provider) } })
-  const service = ctx.plugin(ForgeSessionService, config)
+  await ctx.use({ inject: ['forge'], apply(child: Context) { child.forge.register(provider) } })
+  const service = ctx.use(ForgeSessionService, config)
   await service
-  const registered = ctx.plugin({
+  const registered = ctx.use({
     inject: ['forgeSession'],
     apply(child: Context) {
       for (const rule of rules) child.forgeSession.registerCommands(rule)

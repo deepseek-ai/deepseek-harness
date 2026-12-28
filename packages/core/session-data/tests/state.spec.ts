@@ -22,7 +22,7 @@ function counting(key: string, start = 0): SessionStateRegistration<string, numb
 async function memoryContext(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   return ctx
 }
 
@@ -35,7 +35,7 @@ async function sessionOf(ctx: Context, raw: string, turns: number): Promise<Sess
 
 /** A live Session of `ctx` whose appends publish `session/event`, which the service's prepended listener drives. */
 async function liveSessionOf(ctx: Context, raw: string, turns: number): Promise<Session> {
-  await ctx.plugin(SessionStore)
+  await ctx.use(SessionStore)
   const session = await createLiveSession(ctx, { id: id(raw) })
   for (let turn = 1; turn <= turns; turn += 1) session.append('turn/start', { turn })
   return session
@@ -63,7 +63,7 @@ describe('sessionData.register', () => {
   it('releases the registration with the owning fiber', async () => {
     const ctx = await memoryContext()
     const session = await sessionOf(ctx, 'register-fiber', 1)
-    const owner = await ctx.plugin(Object.assign(function registrant() {}, { inject: ['sessionData'] }))
+    const owner = await ctx.use(Object.assign(function registrant() {}, { inject: ['sessionData'] }))
     const handle = await owner.ctx.sessionData.register(counting('test/owned'))
     expect(handle.stateOf(session)).toBe(1)
     await owner.dispose()
@@ -139,7 +139,7 @@ describe('sessionData.register', () => {
     const ctx = await memoryContext()
     const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
     onTestFinished(() => { error.mockRestore() })
-    const owner = await ctx.plugin(Object.assign(function registrant() {}, { inject: ['sessionData'] }))
+    const owner = await ctx.use(Object.assign(function registrant() {}, { inject: ['sessionData'] }))
     // Register and unload within one tick, before the handoff's microtask runs.
     const registration = owner.ctx.sessionData.register(counting('test/unloaded'))
     const rejected = expect(Promise.resolve(registration)).rejects.toThrow('inactive context')
@@ -149,14 +149,14 @@ describe('sessionData.register', () => {
     await new Promise<void>(resolve => setImmediate(resolve))
     expect(error).not.toHaveBeenCalled()
     // A registration nobody awaits keeps its effect on the active owner without any report.
-    const active = await ctx.plugin(Object.assign(function quietRegistrant(inner: Context) {
+    const active = await ctx.use(Object.assign(function quietRegistrant(inner: Context) {
       void inner.sessionData.register(counting('test/unobserved'))
     }, { inject: ['sessionData'] }))
     await new Promise<void>(resolve => setImmediate(resolve))
     expect(active.state).toBe(FiberState.ACTIVE)
     expect(error).not.toHaveBeenCalled()
     // An unobserved rejection whose owner is gone is dropped.
-    const leaving = await ctx.plugin(Object.assign(function leavingRegistrant() {}, { inject: ['sessionData'] }))
+    const leaving = await ctx.use(Object.assign(function leavingRegistrant() {}, { inject: ['sessionData'] }))
     void leaving.ctx.sessionData.register(counting('test/unobserved-gone'))
     await leaving.dispose()
     await new Promise<void>(resolve => setImmediate(resolve))
@@ -182,7 +182,7 @@ describe('sessionData.register', () => {
     const ctx = await memoryContext()
     const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
     onTestFinished(() => { error.mockRestore() })
-    const owner = await ctx.plugin(Object.assign(function activeRegistrant() {}, { inject: ['sessionData'] }))
+    const owner = await ctx.use(Object.assign(function activeRegistrant() {}, { inject: ['sessionData'] }))
     // The owner's fiber stays active; only the handoff's own activity check (the one after the
     // effect installed the registration) reports a disposal, so the rejection has no observer.
     const fiber = owner.ctx.fiber

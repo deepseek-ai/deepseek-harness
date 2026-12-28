@@ -36,7 +36,7 @@ function fetchResult(marker: string): WebFetchResult {
 /** Mount a WebRuntime on a fresh root context with the given config. */
 async function mountWeb(config: { searchProvider?: string; fetchProvider?: string } = {}): Promise<{ ctx: Context; web: WebRuntime }> {
   const ctx = new Context()
-  await ctx.plugin(WebRuntime, config)
+  await ctx.use(WebRuntime, config)
   return { ctx, web: ctx.web }
 }
 
@@ -66,7 +66,7 @@ describe('WebRuntime registration', () => {
 
   it('disposes provider registrations when the contributing fiber is disposed (HMR safety)', async () => {
     const { ctx, web } = await mountWeb()
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
+    const fiber = await ctx.use(Object.assign((inner: Context) => {
       inner.web.registerSearchProvider(makeSearchProvider('exa', available, () => Promise.resolve(searchResult('exa'))))
     }, { inject: ['web'] }))
     await expect(web.search({ query: 'q' })).resolves.toMatchObject({ content: 'exa' })
@@ -130,7 +130,7 @@ describe('WebRuntime provider listing', () => {
     const { ctx, web } = await mountWeb()
     let changes = 0
     ctx.on('web/providers-changed', () => { changes += 1 })
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
+    const fiber = await ctx.use(Object.assign((inner: Context) => {
       inner.web.registerSearchProvider({ ...makeSearchProvider('custom', available, () => Promise.resolve(searchResult('custom'))), title: 'Custom' })
     }, { inject: ['web'] }))
     expect(web.listProviders().search).toEqual([{ id: 'custom', title: 'Custom' }])

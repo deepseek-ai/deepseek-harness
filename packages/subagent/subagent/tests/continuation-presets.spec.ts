@@ -48,13 +48,13 @@ async function setup(
   const ctx = new Context()
   contexts.push(ctx)
   ctx.baseUrl = pathToFileURL(fixtures).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   await mountAgentLoopTestDependencies(ctx, { systemPrompt })
-  await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions') })
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(TestSessionQuery)
-  const presets = await ctx.plugin(AgentPresets, { default: 'coding' })
+  await ctx.use(JsonlSessionPersistence, { root: join(root, 'sessions') })
+  await ctx.use(AgentLoop, {})
+  await ctx.use(TestSessionQuery)
+  const presets = await ctx.use(AgentPresets, { default: 'coding' })
   const unregister = new Map<string, () => Promise<void>>()
   for (const [id, tool] of [['coding', 'preset_only'], ['reviewing', 'reviewing_only']] as const) {
     unregister.set(id, await ctx.agentPresets.register({
@@ -63,9 +63,9 @@ async function setup(
     }))
   }
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
-  const spawn = await ctx.plugin(SubagentSpawn, { providerName: 'separate' })
-  await ctx.plugin(SubagentFork, { providerName: 'fork' })
+  await ctx.use(SubagentRuntime)
+  const spawn = await ctx.use(SubagentSpawn, { providerName: 'separate' })
+  await ctx.use(SubagentFork, { providerName: 'fork' })
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
   const handle = await ctx.agents.create({

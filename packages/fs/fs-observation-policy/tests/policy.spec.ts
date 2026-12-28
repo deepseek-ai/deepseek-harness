@@ -26,7 +26,7 @@ function editIntent(ctx: Context, t: FsTarget, actor: object | undefined): Promi
 
 async function setup() {
   const ctx = new Context()
-  const fiber = await ctx.plugin(FsPolicy)
+  const fiber = await ctx.use(FsPolicy)
   return { ctx, fiber }
 }
 
@@ -39,7 +39,7 @@ describe('registration / disposal', () => {
   it('mounts with no inject (reads no services)', async () => {
     // It mounts immediately even with nothing else in the context.
     const ctx = new Context()
-    await ctx.plugin(FsPolicy)
+    await ctx.use(FsPolicy)
     // The listener is live: an unobserved write decides createIfAbsent.
     expect(await writeIntent(ctx, target('a.txt'), undefined)).toEqual({ kind: 'createIfAbsent' })
   })
@@ -220,19 +220,19 @@ describe('disposal releases recorded state (HMR safety)', () => {
   it('a fresh plugin after disposal starts with no inherited state', async () => {
     const ctx = new Context()
     const exec = ownerExec({})
-    const fiber = await ctx.plugin(FsPolicy)
+    const fiber = await ctx.use(FsPolicy)
     ctx.emit('fs/observed', target('a.txt'), present('v0'), exec)
     expect(await editIntent(ctx, target('a.txt'), exec)).toEqual({ version: 'v0' })
     await fiber.dispose()
 
-    await ctx.plugin(FsPolicy)
+    await ctx.use(FsPolicy)
     // Same owner object, but state was released on disposal.
     await expect(editIntent(ctx, target('a.txt'), exec)).rejects.toMatchObject({ code: 'FS_NOT_OBSERVED' })
   })
 
   it('no listeners remain after disposal (the gate no longer decides)', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(FsPolicy)
+    const fiber = await ctx.use(FsPolicy)
     await fiber.dispose()
     // With no listener, the waterfall falls through to the bare default.
     expect(await writeIntent(ctx, target('a.txt'), ownerExec({}))).toBeUndefined()

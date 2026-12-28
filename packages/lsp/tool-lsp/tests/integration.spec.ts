@@ -54,15 +54,15 @@ function serverScript(hang: boolean): string {
 async function mount(hang: boolean, timeoutMs?: number): Promise<Context> {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(Lsp)
-  await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(LspLocal, {
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(Lsp)
+  await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(LspLocal, {
     servers: {
       inline: {
         command: process.execPath,
@@ -73,8 +73,8 @@ async function mount(hang: boolean, timeoutMs?: number): Promise<Context> {
       },
     },
   })
-  await ctx.plugin(TimeoutPolicy)
-  await ctx.plugin(ToolLsp, timeoutMs !== undefined ? { timeoutMs } : {})
+  await ctx.use(TimeoutPolicy)
+  await ctx.use(ToolLsp, timeoutMs !== undefined ? { timeoutMs } : {})
   return ctx
 }
 

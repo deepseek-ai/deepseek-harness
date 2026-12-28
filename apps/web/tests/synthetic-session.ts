@@ -21,7 +21,7 @@ export type SyntheticHistorySession = Awaited<ReturnType<typeof createUnpublishe
 export async function openSyntheticSession(rawId: string) {
   const ctx = new Context()
   try {
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>(rawId) })
     return {
       session,

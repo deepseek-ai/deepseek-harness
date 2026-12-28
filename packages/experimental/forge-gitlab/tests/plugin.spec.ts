@@ -41,14 +41,14 @@ class RecordingForgeSession extends Service {
 
 async function forge(): Promise<Context> {
   ctx = new Context()
-  await ctx.plugin(ForgeService)
+  await ctx.use(ForgeService)
   return ctx
 }
 
 describe('forge-gitlab plugin', () => {
   it('registers the GitLab provider for the configured hosts', async () => {
     const context = await forge()
-    await context.plugin(ForgeGitLab, { ...NO_GLAB, hosts: ['gitlab.com', 'GitLab.Example.test'] })
+    await context.use(ForgeGitLab, { ...NO_GLAB, hosts: ['gitlab.com', 'GitLab.Example.test'] })
 
     expect(context.forge.changeRequestFromUrl('https://gitlab.example.test/group/sub/app/-/merge_requests/6')).toEqual({
       repository: { forge: 'gitlab', host: 'gitlab.example.test', owner: 'group/sub', name: 'app' },
@@ -59,7 +59,7 @@ describe('forge-gitlab plugin', () => {
 
   it('serves gitlab.com by default', async () => {
     const context = await forge()
-    await context.plugin(ForgeGitLab, NO_GLAB)
+    await context.use(ForgeGitLab, NO_GLAB)
 
     expect(context.forge.repositoryFromRemote('git@gitlab.com:group/app.git')).toEqual({ forge: 'gitlab', host: 'gitlab.com', owner: 'group', name: 'app' })
     expect(context.forge.repositoryFromRemote('git@gitlab.example.test:group/app.git')).toBeUndefined()
@@ -67,7 +67,7 @@ describe('forge-gitlab plugin', () => {
 
   it('answers a readiness probe without a glab and keeps serving the configured hosts', async () => {
     const context = await forge()
-    await context.plugin(ForgeGitLab, NO_GLAB)
+    await context.use(ForgeGitLab, NO_GLAB)
 
     const readiness = await context.forge.readiness({ forge: 'gitlab', host: 'gitlab.com' }, new AbortController().signal)
 
@@ -77,7 +77,7 @@ describe('forge-gitlab plugin', () => {
 
   it('reports tool-missing on every platform when no file has the name of a bare glabCommand', async () => {
     const context = await forge()
-    await context.plugin(ForgeGitLab, { glabCommand: 'dsh-forge-gitlab-spec-absent-glab' })
+    await context.use(ForgeGitLab, { glabCommand: 'dsh-forge-gitlab-spec-absent-glab' })
 
     await expect(context.forge.readiness({ forge: 'gitlab', host: 'gitlab.com' }, new AbortController().signal)).resolves.toEqual({
       state: 'tool-missing', message: 'glab was not found: dsh-forge-gitlab-spec-absent-glab', signIn: null,
@@ -86,8 +86,8 @@ describe('forge-gitlab plugin', () => {
 
   it('registers the glab commands with forge-session while both run', async () => {
     const context = await forge()
-    await context.plugin(RecordingForgeSession)
-    const fiber = context.plugin(ForgeGitLab, NO_GLAB)
+    await context.use(RecordingForgeSession)
+    const fiber = context.use(ForgeGitLab, NO_GLAB)
     await fiber
 
     expect([...registered]).toEqual([GLAB_COMMANDS])
@@ -97,7 +97,7 @@ describe('forge-gitlab plugin', () => {
 
   it('unregisters the provider when its fiber is disposed', async () => {
     const context = await forge()
-    const fiber = context.plugin(ForgeGitLab, NO_GLAB)
+    const fiber = context.use(ForgeGitLab, NO_GLAB)
     await fiber
 
     await fiber.dispose()
@@ -119,7 +119,7 @@ describe('forge-gitlab plugin', () => {
     [{ maxCachedVersionBytes: Number.MAX_SAFE_INTEGER + 1 }, 'forge-gitlab: maxCachedVersionBytes must be a positive safe integer'],
   ])('refuses the configuration %j', async (config, message) => {
     const context = await forge()
-    await expect(context.plugin(ForgeGitLab, config)).rejects.toThrow(message)
+    await expect(context.use(ForgeGitLab, config)).rejects.toThrow(message)
   })
 
   it('serves the host list a live edit sets without mounting again', async () => {
@@ -155,8 +155,8 @@ describe('forge-gitlab plugin', () => {
 
   it('keeps its own instance off the generated Settings pages', async () => {
     await omitsGeneratedPage(async (context) => {
-      await context.plugin(ForgeService)
-      return context.plugin(ForgeGitLab, NO_GLAB)
+      await context.use(ForgeService)
+      return context.use(ForgeGitLab, NO_GLAB)
     })
   })
 
@@ -164,7 +164,7 @@ describe('forge-gitlab plugin', () => {
     const context = await forge()
     context.forge.register({ ...otherProvider(), hosts: ['code.example.test'] })
 
-    await expect(context.plugin(ForgeGitLab, { ...NO_GLAB, hosts: ['code.example.test'] }))
+    await expect(context.use(ForgeGitLab, { ...NO_GLAB, hosts: ['code.example.test'] }))
       .rejects.toThrow('forge: host "code.example.test" is already served by the "github" provider')
   })
 })
@@ -220,8 +220,8 @@ describe.skipIf(process.platform === 'win32')('forge-gitlab plugin status querie
     const glab = await recordingGlab()
     const context = new Context()
     cleanups.push(async () => { await context.fiber.dispose() })
-    await context.plugin(ForgeService)
-    await context.plugin(ForgeGitLab, { glabCommand: glab.command, hosts: [HOST], ...config })
+    await context.use(ForgeService)
+    await context.use(ForgeGitLab, { glabCommand: glab.command, hosts: [HOST], ...config })
     const mergeable = new Map<number, boolean>()
 
     for (const number of [1, 2, 3]) {
@@ -295,7 +295,7 @@ describe.skipIf(process.platform === 'win32')('forge-gitlab plugin signed-in hos
   async function mounted(): Promise<Context> {
     const context = new Context()
     cleanups.push(async () => { await context.fiber.dispose() })
-    await context.plugin(ForgeService)
+    await context.use(ForgeService)
     return context
   }
 
@@ -303,7 +303,7 @@ describe.skipIf(process.platform === 'win32')('forge-gitlab plugin signed-in hos
     const glab = await reportingGlab()
     await glab.signIn('GitLab.Example.test')
     const context = await mounted()
-    await context.plugin(ForgeGitLab, { glabCommand: glab.command })
+    await context.use(ForgeGitLab, { glabCommand: glab.command })
 
     await vi.waitFor(() => { expect(served(context)).toEqual(['gitlab.com', 'gitlab.example.test']) }, { timeout: 10_000 })
     expect(context.forge.repositoryFromRemote('git@gitlab.example.test:group/app.git')).toEqual({ forge: 'gitlab', host: 'gitlab.example.test', owner: 'group', name: 'app' })
@@ -312,7 +312,7 @@ describe.skipIf(process.platform === 'win32')('forge-gitlab plugin signed-in hos
   it('reads the sign-ins again after each readiness probe', async () => {
     const glab = await reportingGlab()
     const context = await mounted()
-    await context.plugin(ForgeGitLab, { glabCommand: glab.command })
+    await context.use(ForgeGitLab, { glabCommand: glab.command })
     await glab.finished(1)
     expect(served(context)).toEqual(['gitlab.com'])
 
@@ -369,7 +369,7 @@ describe.skipIf(process.platform === 'win32')('forge-gitlab plugin signed-in hos
     const context = await mounted()
     const warned = vi.spyOn(context.logger, 'warn').mockImplementation(() => {})
     // The report is longer than the output limit.
-    await context.plugin(ForgeGitLab, { glabCommand: glab.command, maxOutputBytes: 16 })
+    await context.use(ForgeGitLab, { glabCommand: glab.command, maxOutputBytes: 16 })
 
     await vi.waitFor(() => {
       expect(warned).toHaveBeenCalledWith('forge-gitlab: the hosts glab is signed in to were not read: GlabOutputLimitError: glab auth output exceeds maxOutputBytes')
@@ -380,7 +380,7 @@ describe.skipIf(process.platform === 'win32')('forge-gitlab plugin signed-in hos
   it('ends a sign-in read under way when its fiber is disposed', async () => {
     const glab = await reportingGlab(true)
     const context = await mounted()
-    const fiber = context.plugin(ForgeGitLab, { glabCommand: glab.command })
+    const fiber = context.use(ForgeGitLab, { glabCommand: glab.command })
     await fiber
     await vi.waitFor(async () => { expect(await glab.reads()).toBe(1) }, { timeout: 10_000 })
 

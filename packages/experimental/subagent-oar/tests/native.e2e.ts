@@ -25,11 +25,11 @@ it.skipIf(process.env.DSH_OAR_E2E !== '1').for(['codex', 'claude'])(
     })
     const nonce = `${randomUUID()}\n`
     await writeFile(join(root, 'input.txt'), nonce)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(oar, {
+    await ctx.use(SubagentRuntime)
+    await ctx.use(oar, {
       runtime,
       providerName: 'oar-live',
       timeoutMs: 120_000,

@@ -32,14 +32,14 @@ export async function fixture(kind: Partial<ActionCardKind<TestDetails>> = {}) {
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   const harness = await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(RemoteAccess)
-  const cards = await ctx.plugin(ActionCards)
+  await ctx.use(RemoteAccess)
+  const cards = await ctx.use(ActionCards)
   type Handler = (
     agent: Agent, card: ActionCardProposalOf<TestDetails>, verb: string, payload: ActionCardFields | undefined,
   ) => Promise<ActionCardResult>
   const act = vi.fn<Handler>(async (_agent, card, verb) =>
     ({ status: 'settled', decision: { cardId: card.cardId, action: ACTION, phase: verb } }))
-  const kindFiber = await ctx.plugin({ name: 'test-kind', inject: ['actionCards'], apply: (inner: Context) => {
+  const kindFiber = await ctx.use({ name: 'test-kind', inject: ['actionCards'], apply: (inner: Context) => {
     inner.actionCards.register({
       action: ACTION, details: z.object({ value: z.string() }),
       verbs: { start: {}, publish: { global: true }, write: { writes: true } },

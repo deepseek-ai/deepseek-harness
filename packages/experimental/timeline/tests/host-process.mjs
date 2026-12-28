@@ -14,7 +14,7 @@ import * as Timeline from '@deepseek-ai/dsh-timeline'
 const [mode, root, id] = process.argv.slice(2)
 const ctx = new Context()
 await mountAgentLoopTestDependencies(ctx)
-await ctx.plugin(Jsonl, { root, compression: 'none' })
+await ctx.use(Jsonl, { root, compression: 'none' })
 try {
   if (mode === 'compete') {
     try {
@@ -35,7 +35,7 @@ try {
       }
     }
     ctx.llm.registerAdapter(['fixture'], new Adapter())
-    await ctx.plugin(Timeline, { intervalMs: 86400000, rollupFactors: [] })
+    await ctx.use(Timeline, { intervalMs: 86400000, rollupFactors: [] })
     await mountAgentLoopTestHarness(ctx)
     const { agent } = await ctx.agents.create({
       sessionId: SessionId(id),

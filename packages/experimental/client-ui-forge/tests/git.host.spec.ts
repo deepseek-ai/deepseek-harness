@@ -312,7 +312,7 @@ const sandboxUsable = await (async () => {
   if (!posix) return false
   const probe = new Context()
   try {
-    await probe.plugin(LocalSandbox)
+    await probe.use(LocalSandbox)
     await probe.sandbox.confine([process.execPath, '--version'], { mode: 'read-only', workspaceRoot: process.cwd() })
     return true
   } catch (error: unknown) {

@@ -15,8 +15,8 @@ const OTHER = credentialKey('llm-pi-ai', 'anthropic')
 /** A context with the record store the seam confirms commits against. */
 async function harness(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemoryCredentials)
-  await ctx.plugin(AuthorizationService)
+  await ctx.use(MemoryCredentials)
+  await ctx.use(AuthorizationService)
   return ctx
 }
 

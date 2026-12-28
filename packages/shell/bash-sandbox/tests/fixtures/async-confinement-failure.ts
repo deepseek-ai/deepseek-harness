@@ -39,6 +39,6 @@ export async function apply(ctx: Context): Promise<void> {
       throw new SandboxUnavailableError(policy.mode, 'fixture asynchronous confinement refused')
     }
   }
-  await ctx.plugin(GuardedSubprocess)
-  await ctx.plugin(RefusingSandbox)
+  await ctx.use(GuardedSubprocess)
+  await ctx.use(RefusingSandbox)
 }

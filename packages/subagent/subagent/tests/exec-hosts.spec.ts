@@ -50,14 +50,14 @@ async function fixture(script: Script, hosts?: readonly AllowedHost[]) {
     await rm(root, { recursive: true, force: true })
   })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions') })
-  await ctx.plugin(TestSessionQuery)
-  await ctx.plugin(ExecHostRegistry)
-  await ctx.plugin(ExecHostPolicy, ExecHostPolicy.Config({}))
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(Spawn, { providerName: 'spawn' })
-  await ctx.plugin(Fork, { providerName: 'fork' })
+  await ctx.use(AgentLoop, {})
+  await ctx.use(JsonlSessionPersistence, { root: join(root, 'sessions') })
+  await ctx.use(TestSessionQuery)
+  await ctx.use(ExecHostRegistry)
+  await ctx.use(ExecHostPolicy, ExecHostPolicy.Config({}))
+  await ctx.use(SubagentRuntime)
+  await ctx.use(Spawn, { providerName: 'spawn' })
+  await ctx.use(Fork, { providerName: 'fork' })
   /** Targets of the calls a model made to the probe tool, which runs wherever its Session's calls run. */
   const bound: (ToolHostTarget | undefined)[] = []
   ctx.tools.register(defineTool({

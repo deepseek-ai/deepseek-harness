@@ -148,24 +148,24 @@ async function harness(
   let auto: PluginFiber | undefined
   // Keep review dependencies alive through the drain. Shutdown tests own concurrent Session cleanup.
   await ctx.effect(async function* () {
-    yield (await ctx.plugin(LlmRuntime)).dispose
-    yield (await ctx.plugin(SessionStore)).dispose
-    yield (await ctx.plugin(PersistedSessionDataService)).dispose
-    yield (await ctx.plugin(SessionProjectionRegistry)).dispose
-    yield (await ctx.plugin(AgentRegistry)).dispose
-    yield (await ctx.plugin(SystemPrompt, {})).dispose
-    yield (await ctx.plugin(ToolRuntime)).dispose
-    yield (await ctx.plugin(NativeToolRegistry)).dispose
+    yield (await ctx.use(LlmRuntime)).dispose
+    yield (await ctx.use(SessionStore)).dispose
+    yield (await ctx.use(PersistedSessionDataService)).dispose
+    yield (await ctx.use(SessionProjectionRegistry)).dispose
+    yield (await ctx.use(AgentRegistry)).dispose
+    yield (await ctx.use(SystemPrompt, {})).dispose
+    yield (await ctx.use(ToolRuntime)).dispose
+    yield (await ctx.use(NativeToolRegistry)).dispose
     yield ctx.provide('shell', {
       sandboxMode: 'workspace-write',
       resolve() { throw new Error('auto-review tests do not execute shell requests') },
       run() { throw new Error('auto-review tests do not execute shell requests') },
       start() { throw new Error('auto-review tests do not execute shell requests') },
     })
-    yield (await ctx.plugin(ApprovalService, { policy: 'ask' })).dispose
-    yield (await ctx.plugin(PermissionPresetService, permissionConfig)).dispose
+    yield (await ctx.use(ApprovalService, { policy: 'ask' })).dispose
+    yield (await ctx.use(PermissionPresetService, permissionConfig)).dispose
     yield ctx.llm.registerAdapter(['review'], adapter)
-    auto = await ctx.plugin(AutoReview)
+    auto = await ctx.use(AutoReview)
     yield auto.dispose
   })
   if (auto === undefined) throw new Error('Auto fixture did not activate')
@@ -307,7 +307,7 @@ describe('native review request', () => {
     vi.spyOn(adapter, 'resolveModel').mockImplementation(async (provider, id) => ({
       provider, id, name: 'Reviewer', reasoning: { efforts: [{ id: ReasoningEffortId('high'), name: 'High' }] },
     }))
-    await ctx.plugin(AuxiliaryModel, { model: { provider: 'review', model: 'reviewer' }, reasoningEffort: 'high' })
+    await ctx.use(AuxiliaryModel, { model: { provider: 'review', model: 'reviewer' }, reasoningEffort: 'high' })
     await liveConfig(ctx, { ...ModelSlot, name: 'auxiliary-model-auto-review' }, { model, reasoningEffort })
     const probe = registerProbe(ctx)
     const { session, agent } = await autoSession(ctx, 'review-model')
@@ -1439,7 +1439,7 @@ describe('out-of-process delegation boundary', () => {
       scriptedDecision('deny', 'deny'),
       scriptedDecision('allow', 'allow'),
     ])
-    await ctx.plugin(SubagentRuntime)
+    await ctx.use(SubagentRuntime)
     let providerRequest: SubagentStartRequest | undefined
     ctx.subagents.registerProvider({
       name: 'remote-boundary',
@@ -1458,7 +1458,7 @@ describe('out-of-process delegation boundary', () => {
         }
       },
     })
-    await ctx.plugin(ToolSubagent, {
+    await ctx.use(ToolSubagent, {
       provider: 'remote-boundary',
       toolName: 'delegate_remote',
       maxDepth: 'provider-managed',
@@ -1579,7 +1579,7 @@ describe('cancellation and integration teardown', () => {
       }
       const events: SessionEvent[] = []
       // A dependent of a root-provided service unloads with Auto, before the root's own effects.
-      await ctx.plugin({
+      await ctx.use({
         inject: ['workingDirectory'],
         apply: (scope: Context) => {
           scope.effect(function* () {
@@ -1839,7 +1839,7 @@ describe('cancellation and integration teardown', () => {
     expect(ctx.permissionPresets.current(session)).toBe('danger-full-access')
     expect(ctx.permissionPresets.names).not.toContain(AUTO_PRESET)
 
-    const reinstalled = await ctx.plugin(AutoReview)
+    const reinstalled = await ctx.use(AutoReview)
     expect(ctx.permissionPresets.names).toContain(AUTO_PRESET)
     expect(ctx.permissionPresets.current(session)).toBe('danger-full-access')
     await reinstalled.dispose()
@@ -1849,14 +1849,14 @@ describe('cancellation and integration teardown', () => {
     const invalid = new Context()
     provideWorkingDirectoryFixture(invalid)
     contexts.push(invalid)
-    await invalid.plugin(LlmRuntime)
-    await invalid.plugin(SessionStore)
-    await invalid.plugin(PersistedSessionDataService)
-    await invalid.plugin(SessionProjectionRegistry)
-    await invalid.plugin(AgentRegistry)
-    await invalid.plugin(SystemPrompt, {})
-    await invalid.plugin(ToolRuntime)
-    await invalid.plugin(NativeToolRegistry)
+    await invalid.use(LlmRuntime)
+    await invalid.use(SessionStore)
+    await invalid.use(PersistedSessionDataService)
+    await invalid.use(SessionProjectionRegistry)
+    await invalid.use(AgentRegistry)
+    await invalid.use(SystemPrompt, {})
+    await invalid.use(ToolRuntime)
+    await invalid.use(NativeToolRegistry)
     invalid.provide('shell', {
       sandboxMode: 'workspace-write',
       resolve() { throw new Error('unused') },
@@ -1864,8 +1864,8 @@ describe('cancellation and integration teardown', () => {
       start() { throw new Error('unused') },
     })
     invalid.provide('approval', { config: { policy: 'ask' } })
-    await invalid.plugin(PermissionPresetService, {})
-    const auto = await invalid.plugin(AutoReview)
+    await invalid.use(PermissionPresetService, {})
+    const auto = await invalid.use(AutoReview)
     expect(invalid.permissionPresets.names).toContain(AUTO_PRESET)
     await auto.dispose()
   })

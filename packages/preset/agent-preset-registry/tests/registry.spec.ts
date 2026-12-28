@@ -271,12 +271,12 @@ it('ignores a retired modeSelectionEnabled field in the user patch', async () =>
 it('mounts without a default and fails only a caller that names no preset', async () => {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Loader)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentPresets, {})
+  await ctx.use(Loader)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentPresets, {})
 
   expect(ctx.agentPresets.defaultId).toBeUndefined()
   expect(await ctx.agentPresets.list()).toEqual([])
@@ -289,11 +289,11 @@ it('mounts without a default and fails only a caller that names no preset', asyn
 })
 
 it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(async (ctx) => {
-  await ctx.plugin(Loader)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  return ctx.plugin(AgentPresets, { default: 'standard' })
+  await ctx.use(Loader)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  return ctx.use(AgentPresets, { default: 'standard' })
 }))
 
 it('refuses an unscoped binding and a second child join without leaking references', async () => {

@@ -340,5 +340,5 @@ export class SessionLogDeepSeekService extends Service {
  * @returns fulfillment after the upload service is mounted.
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
-  await ctx.plugin(SessionLogDeepSeekService, config)
+  await ctx.use(SessionLogDeepSeekService, config)
 }

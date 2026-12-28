@@ -47,7 +47,7 @@ describe('Cordis fiber tasks', () => {
     const ctx = root()
     const gate = Promise.withResolvers<undefined>()
     const timeline: string[] = []
-    const provider = ctx.plugin((ctx) => {
+    const provider = ctx.use((ctx) => {
       ctx.provide('fiberTaskBar', {
         async run() {
           await gate.promise
@@ -71,7 +71,7 @@ describe('Cordis fiber tasks', () => {
   it('aborts the signal after the fiber stops running', async () => {
     const ctx = root()
     const timeline: string[] = []
-    const fiber = ctx.plugin((ctx) => {
+    const fiber = ctx.use((ctx) => {
       ctx.effect(() => () => timeline.push('disposed'))
     })
     await fiber
@@ -105,7 +105,7 @@ describe('Cordis fiber tasks', () => {
   it('allows abort listeners to restart the fiber', async () => {
     const ctx = root()
     let count = 0
-    const fiber = ctx.plugin(() => {
+    const fiber = ctx.use(() => {
       count++
     })
     await fiber
@@ -118,7 +118,7 @@ describe('Cordis fiber tasks', () => {
 
   it('allows abort listeners to dispose the fiber', async () => {
     const ctx = root()
-    const fiber = ctx.plugin(() => {})
+    const fiber = ctx.use(() => {})
     await fiber
     fiber.signal.addEventListener('abort', () => { void fiber.dispose() })
     await fiber.restart()
@@ -129,7 +129,7 @@ describe('Cordis fiber tasks', () => {
 
   it('keeps the signal during an in-place update', async () => {
     const ctx = root()
-    const fiber = ctx.plugin((ctx, _config: { value: number }) => {
+    const fiber = ctx.use((ctx, _config: { value: number }) => {
       ctx.on('internal/update', () => {})
     }, { value: 1 })
     await fiber
@@ -144,7 +144,7 @@ describe('Cordis fiber tasks', () => {
     const gate = Promise.withResolvers<undefined>()
     const errors: unknown[] = []
     let called = false
-    const fiber = ctx.plugin((ctx) => {
+    const fiber = ctx.use((ctx) => {
       ctx.on(event as never, () => {
         try {
           void ctx.fiber.task(() => called = true)
@@ -172,7 +172,7 @@ describe('Cordis fiber tasks', () => {
     const ctx = root()
     const gate = Promise.withResolvers<undefined>()
     const timeline: string[] = []
-    const fiber = ctx.plugin((ctx) => {
+    const fiber = ctx.use((ctx) => {
       ctx.effect(() => () => timeline.push('disposed'))
     })
     await fiber
@@ -212,7 +212,7 @@ describe('Cordis fiber tasks', () => {
 
   it('passes the result and the error of a task to the caller', async () => {
     const ctx = root()
-    const fiber = ctx.plugin(() => {})
+    const fiber = ctx.use(() => {})
     await fiber
     await expect(fiber.task(() => 1)).resolves.toBe(1)
     await expect(fiber.task(async () => 2)).resolves.toBe(2)

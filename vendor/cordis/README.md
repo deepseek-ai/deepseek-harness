@@ -51,8 +51,8 @@ const greeter = Object.assign((ctx: Context) => {
 })
 
 const root = new Context()
-await root.plugin(Counter)
-await root.plugin(greeter)
+await root.use(Counter)
+await root.use(greeter)
 
 root.emit('app/ready', 'started')
 await root.fiber.dispose()
@@ -61,7 +61,7 @@ await root.fiber.dispose()
 The important pieces are:
 
 - `new Context()` creates the root dependency container.
-- `ctx.plugin()` starts a plugin and returns a `Fiber`.
+- `ctx.use()` starts a plugin and returns a `Fiber`.
 - `inject` tells Cordis which services must exist before the plugin runs.
 - Effects, event listeners, and services are removed when their owning fiber is
   disposed.

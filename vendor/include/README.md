@@ -12,8 +12,8 @@ import Loader from '@cordisjs/plugin-loader'
 import Include from '@cordisjs/plugin-include'
 
 const root = new Context()
-await root.plugin(Loader, { baseUrl: import.meta.url })
-await root.plugin(Include, {
+await root.use(Loader, { baseUrl: import.meta.url })
+await root.use(Include, {
   path: './cordis.yml',
   initial: [],
   enableLogs: true,

@@ -154,14 +154,14 @@ async function mountWorld(options?: {
   managerFiber: Fiber
 }> {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
   ctx.tools.setRoot(new NativeToolRegistry())
   let credentials: MemoryCredentials | undefined
   if (options?.withCredentials === true) {
-    await ctx.plugin(MemoryCredentials)
+    await ctx.use(MemoryCredentials)
     credentials = ctx.get('credentials') as MemoryCredentials
   }
   const events: Array<{ name: string; status: McpManagedServerStatus }> = []
@@ -169,7 +169,7 @@ async function mountWorld(options?: {
   let managerFiber: Fiber
   if (options?.withSettings === false) {
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    managerFiber = ctx.plugin(McpServerManager, options.managerConfig ?? {})
+    managerFiber = ctx.use(McpServerManager, options.managerConfig ?? {})
     await managerFiber.await()
   } else {
     const { entry } = await managerProfile(ctx, { base: options?.managerConfig, user: options?.settingsDoc?.mcp })
@@ -1062,7 +1062,7 @@ describe('mcp-manager', () => {
 
   it('mounts a registered server for its plugin lifetime and awaits its unmount on disposal', async () => {
     const { ctx, manager } = await mountWorld({ managerConfig: { servers: { base: stdioEntry() } }, withSettings: false })
-    const registrar = ctx.plugin({
+    const registrar = ctx.use({
       name: 'registrar',
       inject: ['mcpManager'],
       apply(child: Context) { child.mcpManager.register('app', { transport: 'stdio', command: 'echo' }) },
@@ -1078,7 +1078,7 @@ describe('mcp-manager', () => {
 
   it('registers a server row for its lifetime and removes the server when the row is disposed', async () => {
     const { ctx, manager } = await mountWorld({ managerConfig: { servers: { base: stdioEntry() } }, withSettings: false })
-    const row = ctx.plugin(McpServerRow, { serverName: 'docs', transport: 'stdio', command: 'echo' })
+    const row = ctx.use(McpServerRow, { serverName: 'docs', transport: 'stdio', command: 'echo' })
     await row.await()
     await waitForState(manager, 'docs', 'connected')
     expect(manager.list().map(view => [view.name, view.configured])).toEqual([['base', true], ['docs', true]])
@@ -1090,10 +1090,10 @@ describe('mcp-manager', () => {
 
   it('refuses a server row that names a configured server or carries the enabled field', async () => {
     const { ctx, manager } = await mountWorld({ managerConfig: { servers: { base: stdioEntry() } }, withSettings: false })
-    const taken = ctx.plugin(McpServerRow, { serverName: 'base', transport: 'stdio', command: 'echo' })
+    const taken = ctx.use(McpServerRow, { serverName: 'base', transport: 'stdio', command: 'echo' })
     await expect(taken.await()).rejects.toThrow('mcp-manager: server "base" is already configured or registered')
     // A config file can carry the key although the row's Config type has no such field.
-    const copied = ctx.plugin(McpServerRow, {
+    const copied = ctx.use(McpServerRow, {
       serverName: 'docs', transport: 'stdio', command: 'echo', enabled: false,
     } as Parameters<typeof McpServerRow.Config>[0])
     await expect(copied.await()).rejects.toThrow('$.enabled expected nullable but got false')

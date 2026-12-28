@@ -26,10 +26,10 @@ const definition = {
 async function setup() {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  const owner = await ctx.plugin(Object.assign(function registrationOwner() {}, { inject: ['sessionProjections'] }))
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  const owner = await ctx.use(Object.assign(function registrationOwner() {}, { inject: ['sessionProjections'] }))
   const session = await createLiveSession(ctx, { id: SessionId('registration-reader-retained') })
   return { ctx, owner, session }
 }

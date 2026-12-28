@@ -32,7 +32,7 @@ async function parentAgent(ctx: Context): Promise<Agent> {
 async function memoryContext(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   return ctx
 }
 

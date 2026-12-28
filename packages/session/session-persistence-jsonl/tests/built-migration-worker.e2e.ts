@@ -35,7 +35,7 @@ describe.skipIf(!built)('built migration verifier (plain node)', () => {
         await writeFile(join(directory, 'session.jsonl'), JSON.stringify({
           type: 'session', version: 0, id, createdAt: 1, delegationDepth: 0,
         }) + '\\n')
-        await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+        await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
         const handle = await ctx.sessionPersistence.open(id, 'write')
         await handle.close()
         await ctx.sessionPersistence.flush()

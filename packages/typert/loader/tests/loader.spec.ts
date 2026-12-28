@@ -126,8 +126,8 @@ function invocationTypertSource(pkgName: string, factoryUrl: string): string {
 async function boot(): Promise<Context> {
   context = new Context()
   context.baseUrl = pathToFileURL(join(root as string, 'cordis.yml')).href
-  await context.plugin(TypertRegistry)
-  await context.plugin(Loader)
+  await context.use(TypertRegistry)
+  await context.use(Loader)
   const fixtureRequire = createRequire(context.baseUrl)
   context.loader.internal = {
     version: 'v2',
@@ -136,7 +136,7 @@ async function boot(): Promise<Context> {
       return module
     },
   } as unknown as NonNullable<typeof context.loader.internal>
-  await context.plugin(PluginPackages)
+  await context.use(PluginPackages)
   // zod must be resolvable from the fixture packages; link the workspace copy.
   await mkdir(join(root as string, 'node_modules'), { recursive: true })
   return context
@@ -150,8 +150,8 @@ async function linkZod(base: string): Promise<void> {
   await symlink(source, target, process.platform === 'win32' ? 'junction' : 'dir')
 }
 
-function mountTypertLoader(ctx: Context, config: typertLoader.Config = {}): ReturnType<Context['plugin']> {
-  return ctx.plugin(typertLoader, config)
+function mountTypertLoader(ctx: Context, config: typertLoader.Config = {}): ReturnType<Context['use']> {
+  return ctx.use(typertLoader, config)
 }
 
 // Fixture setup writes fake installed packages and boots a real Loader; the
@@ -450,8 +450,8 @@ describe('typert loader', () => {
 
   it('requires a config-tree resolution anchor', LOADER_TEST_TIMEOUT, async () => {
     context = new Context()
-    await context.plugin(TypertRegistry)
-    await context.plugin(Loader)
+    await context.use(TypertRegistry)
+    await context.use(Loader)
 
     await expect(mountTypertLoader(context)).rejects.toThrow('ctx.baseUrl is unset')
   })

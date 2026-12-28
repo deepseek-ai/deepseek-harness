@@ -90,7 +90,7 @@ export class McpClientHost extends Service {
   mount(config: Config): McpServerInstance {
     // The host mounts this package's own entry, so every server instance is one plugin runtime: a reload of this
     // package replaces the host's instances together with the entries that load the same module.
-    const fiber = this.ownerContext.plugin(McpClient, config)
+    const fiber = this.ownerContext.use(McpClient, config)
     return {
       ready: fiber.await().then(() => {
         const status = connectionStatusIn(fiber)

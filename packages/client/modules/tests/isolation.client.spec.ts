@@ -183,7 +183,7 @@ describe('boot wire isolation', () => {
 async function controlled(behavior: Parameters<typeof realms>[2] = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(ScriptRealmRegistry)
+  await ctx.use(ScriptRealmRegistry)
   const provider = realms({}, () => [], behavior)
   ctx.scriptRealms.register('iframe', { create: provider.factory })
   const isolated = new PackageRealms({ execute: () => Promise.reject(new Error('unexpected Main script')) }, { __ModuleLoader__: {} })
@@ -295,7 +295,7 @@ describe('script-isolated execution', () => {
     const provider = realms(bundles, () => entries, { dispose: vi.fn(() => Promise.resolve()).mockRejectedValueOnce(failure) })
     const ctx = new Context()
     await start(modules, ctx)
-    await ctx.plugin(ScriptRealmRegistry)
+    await ctx.use(ScriptRealmRegistry)
     ctx.scriptRealms.register('iframe', { create: provider.factory })
     await modules.entries.sync(graph(entries))
     await expect(modules.dispose()).rejects.toMatchObject({ errors: [failure] })
@@ -308,7 +308,7 @@ describe('script-isolated execution', () => {
 
 async function start(modules: ReturnType<typeof system>['modules'], ctx = new Context()) {
   contexts.push(ctx)
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.internal = modules as never
   const settling = vi.spyOn(ctx.loader, 'await')
   await modules.entries.start(ctx.loader, modules.manifest)
@@ -399,7 +399,7 @@ describe('Realm provider startup order', () => {
     const b = await page([], { a: mounting([]) })
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(ScriptRealmRegistry)
+    await ctx.use(ScriptRealmRegistry)
     const removePrevious = b.modules.installRealmRegistry(ctx.scriptRealms)
     await b.sync(PROVIDERS, 'providers')
     removePrevious()

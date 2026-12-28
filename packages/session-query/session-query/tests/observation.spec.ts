@@ -184,9 +184,9 @@ function attachOnce(ctx: Context, id: SessionIdType): () => Promise<void> {
 /** A context with the Session store, the projection registry, and the persisted SessionData service that requires it. */
 async function readerContext(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   return ctx
 }
 
@@ -599,14 +599,14 @@ describe('SessionObservationReader cold path', () => {
 
     const ctx = await readerContext()
     const reader = new SessionObservationReader(ctx)
-    const first = await ctx.plugin(SwapPersistence)
+    const first = await ctx.use(SwapPersistence)
     {
       using observed = await reader.read(meta.id, { projectionMode: 'none' })
       void observed
     }
     expect(SwapPersistence.readCalls).toBe(1)
     await first.dispose()
-    const second = await ctx.plugin(SwapPersistence)
+    const second = await ctx.use(SwapPersistence)
     {
       using observed = await reader.read(meta.id, { projectionMode: 'none' })
       void observed
@@ -835,13 +835,13 @@ describe('SessionObservationReader cold projections', () => {
 
   it('computes no cold projections without a projection registry', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
+    await ctx.use(SessionStore)
     const meta = header('cold-unregistered')
     const events = [messageEvent(0, 'plain')]
     const store = new Map([[meta.id, { header: meta, events, revision: 'r1' }]])
     ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }))
     // The persisted provider opens the stored log without a registry; only the cold projections need one.
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(PersistedSessionDataService)
 
     using observed = await new SessionObservationReader(ctx).read(meta.id)
 
@@ -995,7 +995,7 @@ describe('SessionObservationReader Session data', () => {
 
   it('reports a missing SessionData provider as a persistence failure', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
+    await ctx.use(SessionStore)
     const meta = header('data-unmounted')
     const store = new Map([[meta.id, { header: meta, events: [], revision: 'r1' }]])
     ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }))
@@ -1008,7 +1008,7 @@ describe('SessionObservationReader Session data', () => {
 
   it('maps raw storage absence from a SessionData provider and counts every event as stored without a reported count', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
+    await ctx.use(SessionStore)
     const meta = header('data-raw')
     const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'raw')], revision: 'r1' }]])
     // The stored log vanishes between the stat and the provider's open: the provider reports the raw absence.
@@ -1016,7 +1016,7 @@ describe('SessionObservationReader Session data', () => {
     ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }, {
       onStat: () => { if (vanish) { vanish = false; store.delete(meta.id) } return Promise.resolve() },
     }))
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(PersistedSessionDataService)
     const reader = new SessionObservationReader(ctx)
     await expect(reader.read(meta.id)).rejects.toMatchObject({
       code: 'SESSION_QUERY_SESSION_NOT_FOUND', cause: expect.any(SessionPersistenceNotFoundError) as Error,

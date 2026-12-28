@@ -28,7 +28,7 @@ async function route(options: { reject?: (token: string) => void; agents?: boole
   const { reject } = options
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   const signedOut = new AbortController()
   const cancelAccountTask = vi.fn()
   const cancelApiKeyTask = vi.fn()
@@ -41,8 +41,8 @@ async function route(options: { reject?: (token: string) => void; agents?: boole
   // The route registers its running-task report once Agents and the account service are both mounted.
   ctx.provide('deepseekAccount', { registerRunningTaskReport: () => () => {} } as never)
   registerAccountSource(ctx, { token: () => 'account-token', signedOut: signedOut.signal, ...reject === undefined ? {} : { reject } })
-  await ctx.plugin(DeepSeekAuth)
-  const plugin = ctx.plugin(Account)
+  await ctx.use(DeepSeekAuth)
+  const plugin = ctx.use(Account)
   await plugin
   return { ctx, signedOut, cancelAccountTask, cancelApiKeyTask, plugin }
 }

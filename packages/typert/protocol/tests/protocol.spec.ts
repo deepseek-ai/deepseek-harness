@@ -275,10 +275,10 @@ describe('typert-protocol Remote declarations', () => {
         super(ctx, 'second')
       }
     }
-    await root.plugin(First)
-    const second = root.plugin(Second)
+    await root.use(First)
+    const second = root.use(Second)
     await second
-    const child = root.plugin(() => {})
+    const child = root.use(() => {})
     await child
     expect(child.ctx.invocation).toBeUndefined()
     expect((root.get('first') as First).outside()).toBeUndefined()
@@ -297,7 +297,7 @@ describe('typert-protocol Remote declarations', () => {
         super(ctx, 'plain')
       }
     }
-    await root.plugin(Plain)
+    await root.use(Plain)
     expect(Object.hasOwn(root.reflect.props, 'invocation')).toBe(true)
     expect(root.invocation).toBeUndefined()
     expect((root.get('plain') as Plain).typertRemote.namespace).toBe('plain')

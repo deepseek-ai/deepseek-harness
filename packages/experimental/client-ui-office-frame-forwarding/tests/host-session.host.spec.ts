@@ -110,7 +110,7 @@ async function fixture(options: {
     })
   }
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  await ctx.plugin(OfficePreview, OfficePreview.Config(options.config ?? {})).await()
+  await ctx.use(OfficePreview, OfficePreview.Config(options.config ?? {})).await()
   const service = ctx.get('officePreview') as OfficePreview
   const open = async (request: OfficeOpenRequest = source, signal = new AbortController().signal) => {
     const stages: string[] = []
@@ -359,7 +359,7 @@ test.each([
   ctx.provide('sandboxPolicy', {} as never)
   vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   try {
-    await expect(ctx.plugin(OfficePreview, OfficePreview.Config({ operationTimeoutMs: 1000, channelConnectTimeoutMs })).await())
+    await expect(ctx.use(OfficePreview, OfficePreview.Config({ operationTimeoutMs: 1000, channelConnectTimeoutMs })).await())
       .rejects.toThrow('Office channelConnectTimeoutMs must be shorter than operationTimeoutMs.')
   } finally { await ctx.fiber.dispose() }
 })

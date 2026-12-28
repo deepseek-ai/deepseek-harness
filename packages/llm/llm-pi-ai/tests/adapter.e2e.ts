@@ -21,8 +21,8 @@ const contexts: Context[] = []
 async function harness(_model: string, config: Partial<PiAiProviderProfile> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi, {
+  await ctx.use(LlmRuntime)
+  await ctx.use(LlmPiAi, {
     providers: {
       deepseek: {
         ...process.env.DEEPSEEK_API_KEY === undefined ? {} : { apiKey: process.env.DEEPSEEK_API_KEY },
@@ -150,9 +150,9 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-pi-ai e2e (real API)', () =>
     // cross-implementation check that the StreamChunk design holds.
     const deepseekCtx = new Context()
     contexts.push(deepseekCtx)
-    await deepseekCtx.plugin(LlmRuntime)
-    await deepseekCtx.plugin(DeepSeekAuth)
-    await deepseekCtx.plugin(LlmDeepSeek, { thinking: 'disabled' })
+    await deepseekCtx.use(LlmRuntime)
+    await deepseekCtx.use(DeepSeekAuth)
+    await deepseekCtx.use(LlmDeepSeek, { thinking: 'disabled' })
 
     const piCtx = await harness(FLASH)
 

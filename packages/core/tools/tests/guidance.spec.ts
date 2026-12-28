@@ -20,18 +20,18 @@ afterEach(async () => {
 async function mount(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeRoot)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeRoot)
   return ctx
 }
 
 async function agentScope(ctx: Context, id: string): Promise<{ scope: Scope; agent: Agent }> {
   const agent = { id: brandString<SessionId>(id) } as Agent
   let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, agent) }, { inject: ['tools', 'systemPrompt'] }))
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, agent) }, { inject: ['tools', 'systemPrompt'] }))
   return { scope, agent }
 }
 
@@ -118,7 +118,7 @@ describe('tool guidance', () => {
     remove()
     expect((await commit()).sections.find(section => section.name === 'tool:alpha')).toMatchObject({ text: 'The alpha tool is gone.', retire: true })
 
-    const plugin = await ctx.plugin(Object.assign((inner: Context) => { inner.tools.register(tool('beta', shared)) }, { inject: ['tools'] }))
+    const plugin = await ctx.use(Object.assign((inner: Context) => { inner.tools.register(tool('beta', shared)) }, { inject: ['tools'] }))
     expect(await sectionText(ctx, 'tool:shared')).toBe('Delegate with beta.')
     await plugin.dispose()
     expect(await sectionText(ctx, 'tool:shared')).toBeUndefined()

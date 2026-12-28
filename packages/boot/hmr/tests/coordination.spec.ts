@@ -28,9 +28,9 @@ async function fixture(config: Partial<Hmr.Config> = {}) {
   const ctx = new Context()
   ctx.baseUrl = pathToFileURL(dir).href + '/'
   onTestFinished(async () => { await ctx.fiber.dispose(); rmSync(dir, { recursive: true, force: true }) })
-  await ctx.plugin(Loader)
-  await ctx.plugin(Timer)
-  const provider = await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0, ...config })
+  await ctx.use(Loader)
+  await ctx.use(Timer)
+  const provider = await ctx.use(Hmr, { root: [], ignored: [], debounce: 0, ...config })
   return { ctx, dir, hmr: ctx.hmr, provider }
 }
 

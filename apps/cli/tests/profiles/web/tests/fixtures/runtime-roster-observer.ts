@@ -22,7 +22,7 @@ export function apply(ctx: Context, config: { negativeControl: string }): void {
     void (async () => {
       if (message === 'mount-experimental') {
         const namespace: unknown = await import(config.negativeControl)
-        await ctx.plugin(ctx.loader.unwrapExports(namespace))
+        await ctx.use(ctx.loader.unwrapExports(namespace))
       }
       if (message === 'mount-experimental-entry') await ctx.loader.create({ name: config.negativeControl })
       await ctx.loader.await()

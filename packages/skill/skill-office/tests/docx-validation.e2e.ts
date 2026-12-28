@@ -59,7 +59,7 @@ assert Document('input.docx').paragraphs[0].text == 'Quarterly revenue'
       const events = parseSessionLog(await readFile(join(cwd, '.sessions', log!), 'utf8'))
       const officeCtx = new Context()
       try {
-        await officeCtx.plugin(MemorySessionDataService)
+        await officeCtx.use(MemorySessionDataService)
         await expectNoRenderContext(officeCtx, events)
       } finally {
         await officeCtx.fiber.dispose()

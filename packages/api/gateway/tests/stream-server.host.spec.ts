@@ -901,7 +901,7 @@ async function startMux(
 /** A Peer whose scope is a plain Cordis fiber, so `peer.ctx.effect` and `dispose()` behave as the registry's do. */
 async function fixturePeer(): Promise<PeerScope> {
   const root = new Context()
-  const fiber = root.plugin(() => {})
+  const fiber = root.use(() => {})
   await fiber
   return {
     id: 'fixture-peer' as PeerId,

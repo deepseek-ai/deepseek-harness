@@ -104,7 +104,7 @@ class MyCapLocal extends MyCapService {
 export const name = 'my-cap-local'
 
 export function apply(ctx: Context) {
-  ctx.plugin(MyCapLocal)
+  ctx.use(MyCapLocal)
 }
 ```
 

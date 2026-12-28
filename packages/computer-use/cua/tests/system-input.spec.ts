@@ -24,7 +24,7 @@ it('asks again after a system input approval times out without caching a denial'
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(UserQuestions)
+  await ctx.use(UserQuestions)
   const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-system-input-timeout') })
   const answer = vi.fn<() => Promise<AskUserQuestionAnswer>>()
     .mockImplementationOnce(() => new Promise(() => {}))

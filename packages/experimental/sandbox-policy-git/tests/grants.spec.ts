@@ -44,7 +44,7 @@ async function mounted(additionalWritableRoots: (base: string, repo: string) => 
   const { base, repo } = await scratch()
   const linked = await worktree(repo, base, 'linked')
   const ctx = await compose(base, additionalWritableRoots(base, repo))
-  await ctx.plugin(sandboxPolicyGit)
+  await ctx.use(sandboxPolicyGit)
   return { ctx, base, repo, linked }
 }
 
@@ -131,7 +131,7 @@ describe('a Host move of the Session directory', () => {
     ctx.on('session/event', (session, event) => {
       if (event.type === 'workspace-root/change') seen.push(ctx.sandboxPolicy.resolve({ session }).additionalWritableRoots)
     })
-    await ctx.plugin(sandboxPolicyGit)
+    await ctx.use(sandboxPolicyGit)
     const { agent } = await announced(ctx, linked, 'committing')
 
     // Neither another event nor a recorded move to the directory the grant was read for ends it.
@@ -270,7 +270,7 @@ describe('pointer files the Session can already write', () => {
     const linked = join(base, 'from-bare')
     await git(bare, 'worktree', 'add', '-q', '-b', 'from-bare', linked)
     const ctx = await compose(base)
-    await ctx.plugin(sandboxPolicyGit)
+    await ctx.use(sandboxPolicyGit)
     const { agent } = await announced(ctx, linked, 'bare')
     expect(extraRoots(ctx, agent)).toEqual([bare])
 
@@ -331,7 +331,7 @@ describe('plugin lifetime', () => {
     const { base, repo } = await scratch()
     const linked = await worktree(repo, base, 'linked')
     const ctx = await compose(base)
-    const fiber = ctx.plugin(sandboxPolicyGit)
+    const fiber = ctx.use(sandboxPolicyGit)
     await fiber
     const { agent } = await announced(ctx, linked, 'unloaded')
     expect(extraRoots(ctx, agent)).toEqual([join(repo, '.git')])
@@ -347,7 +347,7 @@ describe('plugin lifetime', () => {
     const { base, repo } = await scratch()
     const linked = await worktree(repo, base, 'linked')
     const ctx = await compose(base)
-    const fiber = await ctx.plugin(sandboxPolicyGit)
+    const fiber = await ctx.use(sandboxPolicyGit)
     const { agent } = await announced(ctx, repo, 'late-access')
     ctx.on('working-directory/access', async (_event, next) => {
       const directory = await next()
@@ -362,7 +362,7 @@ describe('plugin lifetime', () => {
     const { base, repo } = await scratch()
     const linked = await worktree(repo, base, 'linked')
     const ctx = await compose(base)
-    const fiber = ctx.plugin(sandboxPolicyGit)
+    const fiber = ctx.use(sandboxPolicyGit)
     await fiber
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const { agent, register } = await agentIn(ctx, linked, `late-${settle}`)
@@ -387,7 +387,7 @@ describe('plugin lifetime', () => {
     const { base, repo } = await scratch()
     const linked = await worktree(repo, base, 'linked')
     const ctx = await compose(base)
-    const fiber = ctx.plugin(sandboxPolicyGit)
+    const fiber = ctx.use(sandboxPolicyGit)
     await fiber
     const { agent } = await announced(ctx, repo, 'unloading')
     const debug = vi.spyOn(ctx.logger, 'debug').mockImplementation(() => {})
@@ -418,7 +418,7 @@ describe('plugin lifetime', () => {
     const ctx = await compose(base)
     const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
     try {
-      await ctx.plugin(sandboxPolicyGit)
+      await ctx.use(sandboxPolicyGit)
     } finally {
       platform.mockRestore()
     }

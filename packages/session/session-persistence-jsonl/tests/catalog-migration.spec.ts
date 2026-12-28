@@ -26,7 +26,7 @@ describe.each(['none', 'zstd'] as const)('historical catalog publication (%s)', 
     roots.push(root)
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(JsonlSessionPersistence, { root, compression })
+    await ctx.use(JsonlSessionPersistence, { root, compression })
     const parent = brandString<SessionId>('parent')
     const header = { type: 'session', version: 3, id: parent, createdAt: 1, isSeeded: false, delegationDepth: 0 }
     async function write(id: string, events: unknown[], child = false, version = 3) {
@@ -398,7 +398,7 @@ describe.each(['none', 'zstd'] as const)('historical catalog publication (%s)', 
     const original = await Promise.all(sourcePaths.map(path => readFile(path)))
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(JsonlSessionPersistence, { root, compression })
+    await ctx.use(JsonlSessionPersistence, { root, compression })
     expect((await ctx.sessionPersistence.list()).map(row => row.header.id).sort()).toEqual([child, parent])
     const reader = await ctx.sessionPersistence.open(parent, 'read')
     let expected

@@ -38,13 +38,13 @@ async function setupPresetHost(
   const ctx = new Context()
   contexts.push(ctx)
   ctx.baseUrl = pathToFileURL(FIXTURES).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   await mountAgentLoopTestDependencies(ctx)
   await mountLocalActivations(ctx)
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(AgentPresets, { default: 'coding' })
+  await ctx.use(SubagentRuntime)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(AgentPresets, { default: 'coding' })
   const unregister = new Map<string, () => Promise<void>>()
   for (const [id, tool] of [['coding', 'preset_only'], ['reviewing', 'reviewing_only']] as const) {
     unregister.set(id, await ctx.agentPresets.register({ id, plugins: [{ name: pathToFileURL(join(FIXTURES, 'plugins/preset-tool.js')).href, config: { tool } }] }))

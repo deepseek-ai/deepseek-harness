@@ -464,8 +464,8 @@ describe('sqlite backend specifics', () => {
 
   it('registers on the storage hub as backend sqlite and closes on dispose', async () => {
     const ctx = new Context()
-    await ctx.plugin(Storage)
-    const fiber = await ctx.plugin(StorageSqlite, { path: ':memory:' })
+    await ctx.use(Storage)
+    const fiber = await ctx.use(StorageSqlite, { path: ':memory:' })
     const backend = ctx.storage.backend.get('sqlite')
     expect(ctx.get(storageBackendServiceKey('sqlite'))).toBe(backend)
     const unit = await backend.kv!.open(DESCRIPTOR)

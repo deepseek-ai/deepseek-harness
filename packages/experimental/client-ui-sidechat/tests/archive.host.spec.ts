@@ -43,11 +43,11 @@ class PointSessionQuery extends SessionQueryEngine {
 async function createArchiveHarness() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SystemPrompt)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SystemPrompt)
   await new PointSessionQuery(ctx).init()
   const archived: SessionId[] = []
   const archiveSession = vi.fn((sessionId: SessionId) => {
@@ -65,7 +65,7 @@ async function createArchiveHarness() {
   ctx.provide('sessionController', {
     resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }),
   } as never)
-  const sidechatFiber: Fiber = ctx.plugin(SidechatController)
+  const sidechatFiber: Fiber = ctx.use(SidechatController)
   await sidechatFiber.await()
   return { ctx, sidechatFiber, archived, archiveSession }
 }

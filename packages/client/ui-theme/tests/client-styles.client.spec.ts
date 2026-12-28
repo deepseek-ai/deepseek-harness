@@ -26,7 +26,7 @@ afterEach(async () => {
 async function mountStyles() {
   const ctx = new Context()
   contexts.add(ctx)
-  const fiber = ctx.plugin({ apply(scope) { installThemeStyles(scope) } })
+  const fiber = ctx.use({ apply(scope) { installThemeStyles(scope) } })
   await fiber.await()
   return fiber
 }

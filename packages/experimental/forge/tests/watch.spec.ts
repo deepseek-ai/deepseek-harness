@@ -516,7 +516,7 @@ describe('forge watch', () => {
 
   it('arms no timer when a watch ends after the service stopped', async () => {
     ctx = new Context()
-    const service = ctx.plugin(ForgeService, config)
+    const service = ctx.use(ForgeService, config)
     await service
     const unwatch = ctx.forge.status.watch(ref(1), () => {})
 
@@ -561,7 +561,7 @@ describe('forge watch', () => {
     const provider = new FakeProvider()
     const release = held(provider, target => snapshot(target))
     ctx = new Context()
-    const service = ctx.plugin(ForgeService, config)
+    const service = ctx.use(ForgeService, config)
     await service
     ctx.get('forge')!.register(provider)
     const { updates } = collect(ctx)
@@ -580,7 +580,7 @@ describe('forge watch', () => {
     const provider = new FakeProvider()
     provider.results.set(key, snapshot(ref(1), { checksRollup: 'pending' }))
     const context = await setup(provider)
-    const fiber = context.plugin({
+    const fiber = context.use({
       inject: ['forge', 'forge:status'],
       apply(child: Context) {
         child.forge.status.watch(ref(1), () => {})

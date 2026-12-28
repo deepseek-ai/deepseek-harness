@@ -52,10 +52,10 @@ async function boot(services: {
 }, workspaces = NO_STORE): Promise<ExecHostOptionService> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   if (services.execHostPolicy !== undefined) ctx.provide('execHostPolicy', services.execHostPolicy)
   if (services.execHosts !== undefined) ctx.provide('execHosts', services.execHosts)
-  await ctx.plugin(ExecHostOptionService, { workspaces })
+  await ctx.use(ExecHostOptionService, { workspaces })
   const remote = ctx.get('execHostOption')
   if (remote === undefined) throw new Error('the execution-host service did not register')
   return remote
@@ -447,7 +447,7 @@ describe('configuration', () => {
   it('refuses to load without the directory of the remote workspaces', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await expect(ctx.plugin(ExecHostOptionService, {} as never)).rejects.toThrow('workspaces')
+    await expect(ctx.use(ExecHostOptionService, {} as never)).rejects.toThrow('workspaces')
     expect(ctx.get('execHostOption')).toBeUndefined()
   })
 })
@@ -777,7 +777,7 @@ describe('a new Session of a remote workspace', () => {
     remote: ExecHostOptionService
     local: string
     project: string
-    policy: ReturnType<Context['plugin']>
+    policy: ReturnType<Context['use']>
   }> {
     directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-workspace-')))
     await mkdir(join(directory, 'project'))
@@ -787,17 +787,17 @@ describe('a new Session of a remote workspace', () => {
     }
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     ctx.provide('execHosts', inProcessRegistry([execHostInfo('build', 'Build host')]))
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: directory })
-    await ctx.plugin(WorkingDirectory, { defaultDirectory: directory })
-    const policy = ctx.plugin(ExecHostPolicyPlugin, ExecHostPolicyPlugin.Config({}))
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { personaPrefix: '' })
+    await ctx.use(ToolRuntime)
+    await ctx.use(AgentRegistry)
+    await ctx.use(LocalFileSystem, { cwd: directory })
+    await ctx.use(WorkingDirectory, { defaultDirectory: directory })
+    const policy = ctx.use(ExecHostPolicyPlugin, ExecHostPolicyPlugin.Config({}))
     await policy
-    await ctx.plugin(ExecHostOptionService, { workspaces: join(directory, 'store') })
+    await ctx.use(ExecHostOptionService, { workspaces: join(directory, 'store') })
     const remote = ctx.get('execHostOption')
     if (remote === undefined) throw new Error('the execution-host service did not register')
     return { ctx, remote, local: directory, project: join(directory, 'project'), policy }

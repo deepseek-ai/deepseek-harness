@@ -13,7 +13,7 @@ it('releases a failed domain before reopening and persisting again', async () =>
   const root = await mkdtemp(join(tmpdir(), 'remote-cache-'))
   const ctx = new Context()
   const backend = new JsonStorageBackend(root)
-  await ctx.plugin(Storage)
+  await ctx.use(Storage)
   const unregister = ctx.storage.backend.register('json', backend)
   const facility = new DomainFacility(ctx, { backend: 'json' })
   const domain = await facility.open(cacheSpec)

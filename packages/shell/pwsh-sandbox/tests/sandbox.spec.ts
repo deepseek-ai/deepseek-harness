@@ -78,15 +78,15 @@ async function setup(
     }
   }
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(FakeSandboxProvider)
-  await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: spillDir })
-  await ctx.plugin(subprocess)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(FakeSandboxProvider)
+  await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: spillDir })
+  await ctx.use(subprocess)
   if (ctx.subprocess instanceof LocalSubprocessRuntime) {
     ctx.subprocess.internals = { spillDir }
   }
-  await ctx.plugin(SandboxPwshExecutor, { graceMs: 200 })
+  await ctx.use(SandboxPwshExecutor, { graceMs: 200 })
   return { ctx, executor: ctx.shell as SandboxPwshExecutor, calls }
 }
 

@@ -7,8 +7,8 @@ import * as mock from '@deepseek-ai/dsh-llm-mock'
 describe('llm-mock', () => {
   it('registers one mock model that streams the configured reply until disposed', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    const fiber = ctx.plugin(mock, { reply: 'Configured reply.' })
+    await ctx.use(LlmRuntime)
+    const fiber = ctx.use(mock, { reply: 'Configured reply.' })
     await fiber
 
     expect(ctx.llm.listProviders()).toContainEqual({ id: 'mock', name: 'Mock' })
@@ -32,8 +32,8 @@ describe('llm-mock', () => {
 
   it('streams the default reply without configuration', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(mock)
+    await ctx.use(LlmRuntime)
+    await ctx.use(mock)
     const texts: string[] = []
     for await (const chunk of ctx.llm.stream({ provider: 'mock', model: 'mock', messages: [] })) {
       if (chunk.type === 'text-delta') texts.push(chunk.text)

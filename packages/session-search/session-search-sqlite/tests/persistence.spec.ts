@@ -277,7 +277,7 @@ describe('persistence source', () => {
     // A different Session root on the same index: Sessions it does not list are forgotten.
     const moved = new Context()
     s.contexts.push(moved)
-    await moved.plugin(JsonlPersistence, { root: join(s.root, 'other'), compression: 'none' })
+    await moved.use(JsonlPersistence, { root: join(s.root, 'other'), compression: 'none' })
     const writer = await moved.sessionPersistence.create(header('z'))
     await writer.append(turns(0, 'zulu alpha'))
     await writer.close()

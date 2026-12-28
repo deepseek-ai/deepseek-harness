@@ -26,8 +26,8 @@ it('preserves common translation requests and results in SDK events without repl
   }
   const ctx = new Context(), records: SessionEvent[] = []
   try {
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('sdk-translation-projection') })
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Main request' }] }), { surfaceOp: 'append' })

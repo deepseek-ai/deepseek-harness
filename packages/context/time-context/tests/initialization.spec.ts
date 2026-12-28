@@ -19,7 +19,7 @@ describe('time-context activation', () => {
       await ctx.fiber.dispose()
     })
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(AgentLoop, {})
     const adapter = new MockAdapter([textResponse('ready')])
     ctx.llm.registerAdapter(['mock'], adapter)
     const agent = await createTestAgent(ctx, brandString<SessionId>('initial-time'), { provider: 'mock', model: 'mock' })
@@ -33,7 +33,7 @@ describe('time-context activation', () => {
       return handle
     })
     onTestFinished(() => { spy.mockRestore() })
-    const fiber = ctx.plugin(timeContext, { timeZone: 'UTC' })
+    const fiber = ctx.use(timeContext, { timeZone: 'UTC' })
     await registered.promise
     const preparing = Promise.withResolvers<undefined>()
     ctx.on('agent/pre-step', (_payload, next) => {

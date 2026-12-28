@@ -48,7 +48,7 @@ async function setup() {
   })
   ctx.provide('sessionController', { resolveAgent } as never)
   ctx.provide('workspaceRegistry', { archivedSessionIds } as never)
-  const fiber = await ctx.plugin(ToolSessionControl)
+  const fiber = await ctx.use(ToolSessionControl)
   return { ctx, caller, target, archivedSessionIds, resolveAgent, fiber }
 }
 

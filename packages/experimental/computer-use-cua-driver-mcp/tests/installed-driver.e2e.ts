@@ -34,13 +34,13 @@ it.skipIf(executable === undefined || executable === '')(
     }
     const ctx = new Context()
     try {
-      await ctx.plugin(ComputerUse)
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
-      const provider = await ctx.plugin(Provider, {
+      await ctx.use(ComputerUse)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
+      const provider = await ctx.use(Provider, {
         command: executable,
         args: driverArguments(),
         reconnect: { enabled: false },

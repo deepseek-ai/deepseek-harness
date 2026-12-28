@@ -39,7 +39,7 @@ async function mounted(...names: string[]): Promise<Mounted> {
   const base = await scratch('web', 'api', 'wiki', ...names)
   const ctx = await compose(base)
   const environments = mountEnvironments(ctx)
-  await ctx.plugin(sessionEnvironment)
+  await ctx.use(sessionEnvironment)
   return { ctx, environments, base, web: join(base, 'web'), api: join(base, 'api'), wiki: join(base, 'wiki') }
 }
 
@@ -234,7 +234,7 @@ describe('a change of what the Session follows', () => {
   it('grants and records nothing where no workspace registry is mounted', async () => {
     const base = await scratch('web', 'api')
     const ctx = await compose(base)
-    await ctx.plugin(sessionEnvironment)
+    await ctx.use(sessionEnvironment)
     const resolve = vi.spyOn(ctx.fs, 'resolve')
     const { agent } = await announced(ctx, join(base, 'web'), 'no-registry', 'stored-elsewhere')
     const unrecorded = await announced(ctx, join(base, 'web'), 'no-registry-unrecorded')
@@ -255,7 +255,7 @@ describe('the lifetime of the registrations', () => {
     await first.dispose()
     expect(extraRoots(ctx, first.agent)).toBeUndefined()
 
-    const scope = ctx.plugin(() => {})
+    const scope = ctx.use(() => {})
     const second = { ...first.agent, ctx: scope.ctx }
     const registration = registerTestAgent(ctx, second)
     await registration
@@ -268,7 +268,7 @@ describe('the lifetime of the registrations', () => {
     const { ctx, api } = f
     const first = await follower(f, f.web, 'replaced', [api])
     const grant = vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot')
-    const replacement = { ...first.agent, ctx: ctx.plugin(() => {}).ctx }
+    const replacement = { ...first.agent, ctx: ctx.use(() => {}).ctx }
     await ctx.parallel('agent/created', { agent: replacement, source: 'compact' })
     expect(grant).toHaveBeenCalledTimes(1)
     ctx.emit('agent/disposed', { agent: first.agent })
@@ -282,7 +282,7 @@ describe('the lifetime of the registrations', () => {
     const ctx = await compose(base)
     const environments = mountEnvironments(ctx)
     const { agent } = await follower({ ctx, environments }, join(base, 'web'), 'earlier', [join(base, 'api')])
-    await ctx.plugin(sessionEnvironment)
+    await ctx.use(sessionEnvironment)
     expect(extraRoots(ctx, agent)).toBeUndefined()
     await proposeStep(ctx, agent, 2)
     expect(extraRoots(ctx, agent)).toEqual([join(base, 'api')])
@@ -292,7 +292,7 @@ describe('the lifetime of the registrations', () => {
     const base = await scratch('web', 'api', 'wiki')
     const ctx = await compose(base)
     const environments = mountEnvironments(ctx)
-    const plugin = await ctx.plugin(sessionEnvironment)
+    const plugin = await ctx.use(sessionEnvironment)
     const { agent, dispose } = await follower({ ctx, environments }, join(base, 'web'), 'disposed-early', [])
     environments.store('disposed-early', [join(base, 'web'), join(base, 'api'), join(base, 'wiki')])
     const grant = vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot')
@@ -319,7 +319,7 @@ describe('the lifetime of the registrations', () => {
     const base = await scratch('web', 'api')
     const ctx = await compose(base)
     const environments = mountEnvironments(ctx)
-    const plugin = await ctx.plugin(sessionEnvironment)
+    const plugin = await ctx.use(sessionEnvironment)
     const { agent } = await follower({ ctx, environments }, join(base, 'web'), 'unloaded', [join(base, 'api')])
     expect(extraRoots(ctx, agent)).toEqual([join(base, 'api')])
     await plugin.dispose()
@@ -331,7 +331,7 @@ describe('the lifetime of the registrations', () => {
     const base = await scratch('web')
     const ctx = await compose(base)
     const environments = mountEnvironments(ctx)
-    const plugin = await ctx.plugin(sessionEnvironment)
+    const plugin = await ctx.use(sessionEnvironment)
     const { agent } = await follower({ ctx, environments }, join(base, 'web'), 'late', [])
     const get = vi.spyOn(environments.source.environments, 'get')
     ctx.on('agent/pre-step', async (_event, next) => {
@@ -348,7 +348,7 @@ describe('the lifetime of the registrations', () => {
     const base = await scratch('web', 'api')
     const ctx = await compose(base)
     const environments = mountEnvironments(ctx)
-    const plugin = await ctx.plugin(sessionEnvironment)
+    const plugin = await ctx.use(sessionEnvironment)
     const { agent } = await follower({ ctx, environments }, join(base, 'web'), 'cancelled', [])
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const entered = gate()
@@ -433,7 +433,7 @@ describe('recording the environment a Session follows, beside a workspace regist
     const base = await scratch('web', 'api', 'wiki', ...names)
     const ctx = await compose(base)
     await mountRegistry(ctx)
-    await ctx.plugin(sessionEnvironment)
+    await ctx.use(sessionEnvironment)
     return { ctx, base, web: join(base, 'web'), api: join(base, 'api'), wiki: join(base, 'wiki') }
   }
 
@@ -587,7 +587,7 @@ describe('the record in the Session log', () => {
   it('reads the same from the whole log and from a checkpoint plus the events after it, and the last event answers', async () => {
     const base = await scratch('web')
     const ctx = await compose(base)
-    await ctx.plugin(sessionEnvironment)
+    await ctx.use(sessionEnvironment)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('checkpointed'), meta: { cwd: join(base, 'web') } })
     const before = checkpointRowsOf(ctx, session)
     session.append('environment/change', { id: 'env-first' })
@@ -606,7 +606,7 @@ describe('the record in the Session log', () => {
   it('reads the whole log again when the checkpoint has no row, a row of another version, or a row its schema rejects', async () => {
     const base = await scratch('web')
     const ctx = await compose(base)
-    await ctx.plugin(sessionEnvironment)
+    await ctx.use(sessionEnvironment)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('unusable-checkpoint'), meta: { cwd: join(base, 'web') } })
     session.append('environment/change', { id: 'env-first' })
     session.append('environment/change', { id: 'env-shop' })

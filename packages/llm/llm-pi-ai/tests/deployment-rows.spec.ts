@@ -43,7 +43,7 @@ async function boot(files: Parameters<typeof composeProfile>[2] = {}) {
   home = await mkdtemp(join(tmpdir(), 'dsh-pi-deployment-rows-'))
   const ctx = new Context()
   context = ctx
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   return { ctx, ...await composeProfile(ctx, home, files) }
 }
 

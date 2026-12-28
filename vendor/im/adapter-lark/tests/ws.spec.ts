@@ -107,8 +107,8 @@ function router(overrides: Record<string, () => Response | Promise<Response>> = 
 async function mount(input: Record<string, unknown> = {}, overrides: Record<string, () => Response | Promise<Response>> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
+  await ctx.use(Http)
+  await ctx.use(Satori)
   const sockets: Socket[] = []
   const routes = router(overrides)
   // The plugin's hook types speak undici's `WebSocket`; this fake implements the surface the protocol touches.
@@ -119,7 +119,7 @@ async function mount(input: Record<string, unknown> = {}, overrides: Record<stri
   }) as never)
   ctx.on('http/fetch', async (url: URL) => await routes.handler(url))
   const config: LarkConfig = Config({ appId: 'cli_lark', appSecret: 'secret', ...input } as LarkConfig)
-  await ctx.plugin(LarkBot, config)
+  await ctx.use(LarkBot, config)
   const bot = ctx.bots[0] as LarkBot
   return {
     ctx,

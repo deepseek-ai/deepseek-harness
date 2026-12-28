@@ -72,14 +72,14 @@ async function setup(transport: boolean): Promise<Context> {
   const ctx = new Context()
   roots.push(ctx)
   if (transport) {
-    await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+    await ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
     provideBrowserCredentials(ctx)
   }
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
-  await ctx.plugin(TypertGatewayService, {})
-  if (transport) await ctx.plugin({ inject: [...connectionInject], apply: applyConnection })
-  await ctx.plugin(EchoService)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
+  await ctx.use(TypertGatewayService, {})
+  if (transport) await ctx.use({ inject: [...connectionInject], apply: applyConnection })
+  await ctx.use(EchoService)
   return ctx
 }
 
