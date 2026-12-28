@@ -88,6 +88,10 @@ describe('fileOperation source is self-contained', () => {
     }
     expect(await fs.readdir(dir)).toEqual([])
     await writeFile(file, 'original')
+    const legacy = { ...write, expected: { kind: 'createIfAbsent' } } as const
+    const mixed = { ...legacy, options: { createMode: 0o644 } } as const
+    // @ts-expect-error A guard left at the top level must not turn into an unconditional write.
+    await expect(run(mixed, env)).rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT' })
     for (const expected of [null, false, { version: 'v' }, { kind: 'other' }, { kind: 'replaceIfVersion' },
       { kind: 'createIfAbsent', version: 'v' }, { kind: 'replaceIfVersion', version: 'v', extra: 0 },
       { kind: 'replaceIfVersion', version: 1 }]) {

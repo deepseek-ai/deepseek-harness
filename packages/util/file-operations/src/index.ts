@@ -120,6 +120,8 @@ export type FileOperationRequest =
     readonly display: string
     readonly content: string | Uint8Array
     readonly options: FsWriteOptions
+    /** Write guards belong in options.expected, including on requests assembled with object spread. */
+    readonly expected?: never
     readonly basisMaxBytes: number
   }
   | { readonly op: 'edit'; readonly path: string; readonly display: string; readonly edit: FsEditRequest; readonly expected: string | undefined }
@@ -297,9 +299,11 @@ export async function fileOperation(
   // The execution host runs this source without access to the isFsCreateMode import.
   const isCreateMode = (value: unknown): value is FsCreateMode =>
     typeof value === 'number' && Number.isInteger(value) && value >= 0o000 && value <= 0o777
-  const requireWriteOptions = (display: string, options: unknown): FsWriteOptions => {
+  const requireWriteOptions = (input: { display: string; options: unknown; expected?: unknown }): FsWriteOptions => {
+    const { display, options } = input
     const invalid = () => fail('FS_INVALID_ARGUMENT',
       `cannot write "${display}": set createMode to an integer from 0o000 through 0o777 and put the write guard in options.expected`)
+    if (input.expected !== undefined) throw invalid()
     if (typeof options !== 'object' || options === null || !('createMode' in options)) throw invalid()
     if (Object.keys(options).some(key => key !== 'createMode' && key !== 'expected')) throw invalid()
     const { createMode } = options
@@ -808,7 +812,7 @@ export async function fileOperation(
     }
     case 'write': {
       const { path, display, content, basisMaxBytes } = request
-      const { createMode, expected } = requireWriteOptions(display, request.options)
+      const { createMode, expected } = requireWriteOptions(request)
       const existing = await writeTarget(path, display, expected)
       const before = existing !== null && typeof content === 'string' && Buffer.byteLength(content, 'utf8') < basisMaxBytes
         ? await basis(path, basisMaxBytes)
