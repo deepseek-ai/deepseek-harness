@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { join } from 'node:path'
-import { Context, FiberState } from '@deepseek-ai/cordis'
+import { AuxiliaryModel } from '@deepseek-ai/dsh-auxiliary-model'
+import * as ModelSlot from '@deepseek-ai/dsh-auxiliary-model/slot'
+import type { AuxiliaryTaskPreference } from '@deepseek-ai/dsh-auxiliary-model/types'
+import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import {
   createAssistantMessage,
@@ -55,9 +58,18 @@ afterEach(async () => {
   for (const harness of harnesses.splice(0)) await harness.dispose()
 })
 
-async function mount(config?: AutoReviewTestConfig, options?: Parameters<typeof mountHarness>[1]): Promise<Harness> {
-  const harness = await mountHarness(config, options)
+const reviewSlot = { ...ModelSlot, name: 'auxiliary-model-auto-review' }
+
+async function mount(
+  { safeCalls, ...preference }: AutoReviewTestConfig & AuxiliaryTaskPreference = {},
+  options?: Parameters<typeof mountHarness>[1],
+): Promise<Harness> {
+  const harness = await mountHarness(safeCalls === undefined ? {} : { safeCalls }, options)
   harnesses.push(harness)
+  if (preference.model !== undefined || preference.reasoningEffort !== undefined) {
+    await harness.ctx.use(AuxiliaryModel)
+    await liveConfig(harness.ctx, reviewSlot, preference)
+  }
   return harness
 }
 
@@ -691,8 +703,8 @@ describe('Auto mode gate', () => {
   })
 
   describe('when the review fails', () => {
-    async function failing(id: string, outcome?: ApprovalOutcome, config?: AutoReviewTestConfig) {
-      const h = await mount(config)
+    async function failing(id: string, outcome?: ApprovalOutcome) {
+      const h = await mount()
       const asked = outcome === undefined ? [] : answerApprovals(h, outcome)
       const agent = await h.agent(id)
       respond(h, { id: 'c1', name: 'probe', args: {} }, { id: 'c2', name: 'other', args: {} })
@@ -776,8 +788,8 @@ describe('Auto mode gate', () => {
   })
 
   describe('failure causes', () => {
-    async function cause(review: StreamChunk[][] | ((h: Harness) => void), config: AutoReviewTestConfig = {}) {
-      const h = await mount(config)
+    async function cause(review: StreamChunk[][] | ((h: Harness) => void), preference: AuxiliaryTaskPreference = {}) {
+      const h = await mount(preference)
       const agent = await h.agent('cause', { never: true })
       respond(h, { id: 'c1', name: 'probe', args: {} })
       if (typeof review === 'function') review(h)
@@ -1018,7 +1030,7 @@ describe('Auto mode gate', () => {
   })
 
   it('uses a fixed review route with its reasoning effort and the fixed output limit', async () => {
-    const h = await mount({ model: { provider: PROVIDER, model: 'review', reasoningEffort: 'high' } })
+    const h = await mount({ model: { provider: PROVIDER, model: 'review' }, reasoningEffort: 'high' })
     h.adapter.windows.set('review', 1_000_000)
     const agent = await h.agent('fixed')
     respond(h, { id: 'c1', name: 'probe', args: {} })
@@ -1049,13 +1061,37 @@ describe('Auto mode gate', () => {
     expect(h.runs.size).toBe(1)
   })
 
-  it('follows the Session\'s current model', async () => {
-    const h = await mount({ model: null })
+  it('follows the conversation until Auto opts into the configured auxiliary model', async () => {
+    const h = await mount()
+    const shared = { provider: PROVIDER, model: 'shared' }
+    await h.ctx.use(AuxiliaryModel, { model: shared, reasoningEffort: 'high' })
+    const slot = await liveConfig(h.ctx, reviewSlot)
     const agent = await h.agent('follow', { model: 'other-main' })
     respond(h, { id: 'c1', name: 'probe', args: {} })
     h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
     await h.turn(agent, 'Probe.')
     expect(h.adapter.reviewRequests[0]).toMatchObject({ provider: PROVIDER, model: 'other-main' })
+    expect(h.adapter.reviewRequests[0]).not.toHaveProperty('reasoningEffort')
+
+    await slot.replace({ model: 'auxiliary' })
+    compactSurface(agent.session, 'cmp-shared', agent.session.surface.nodes.slice(1), 'First probe.')
+    respond(h, { id: 'c2', name: 'probe', args: {} })
+    h.adapter.reviews.push(summaryChunks('Probe.'), verdictChunks({ index: 1, ...ALLOW }))
+    await h.turn(agent, 'Probe again.')
+    const selected = { ...shared, reasoningEffort: 'high' }
+    expect(h.adapter.reviewRequests.slice(1)).toMatchObject([selected, selected])
+    expect(compactionRecords(events(agent))[0]?.route).toEqual(selected)
+    expect(reviewRecords(events(agent)).at(-1)).toMatchObject({ kind: 'reviewed', route: selected })
+  })
+
+  it('refuses the call before dispatch when the primary model lacks the requested review effort', async () => {
+    const h = await mount({ model: 'primary', reasoningEffort: 'off' })
+    const agent = await h.agent('unsupported-effort', { never: true })
+    respond(h, { id: 'c1', name: 'probe', args: {} })
+    await h.turn(agent, 'Probe.')
+    expect(reviewRecords(events(agent))).toMatchObject([{ kind: 'failed', failure: { code: 'UNSUPPORTED_REASONING_EFFORT' } }])
+    expect(h.adapter.reviewRequests).toHaveLength(0)
+    expect(h.runs.size).toBe(0)
   })
 
   it('reviews a call whose write target the safe-call shortcut cannot resolve', async () => {
@@ -1102,7 +1138,7 @@ describe('Auto mode gate', () => {
       setApprovalPolicy(session, 'never')
       appendResponse(session, 'n1')
       const result = await executeToolFixture(h.ctx, { callId: ToolCallId('n1'), name: 'probe', arguments: {}, agent: handle.agent, signal: new AbortController().signal })
-      expect(result).toMatchObject({ isError: true, error: { info: { code: 'AUTO_REVIEW_FAILED', reason: 'the conversation has no model for the review to follow' } } })
+      expect(result).toMatchObject({ isError: true, error: { info: { code: 'AUTO_REVIEW_FAILED', reason: 'Select a primary model or set an auxiliary model.' } } })
     } finally {
       await handle.dispose()
     }
@@ -1217,7 +1253,7 @@ describe('lifecycle', () => {
     await h.turn(agent, 'Probe.')
     expect(h.runs.get('probe')).toBe(1)
     const AutoReview = await import('@deepseek-ai/dsh-experimental-auto-review')
-    const again = await h.ctx.plugin(AutoReview, {})
+    const again = await h.ctx.use(AutoReview, {})
     expect(h.ctx.permissionPresets.names).toContain(AUTO_PRESET)
     await again.dispose()
   })
@@ -1244,8 +1280,7 @@ describe('lifecycle', () => {
     respond(h, { id: 'c1', name: 'probe', args: {} }, { id: 'c2', name: 'probe', args: {} })
     const turn = h.turn(agent, 'Probe.')
     await reviewing
-    const { ctx } = h
-    expect(ctx[Context.root].fiber.state).toBe(FiberState.ACTIVE)
+    expect(h.ctx.fiber.isReady).toBe(true)
     const shutdown = h.ctx.fiber.dispose()
     try {
       await aborted

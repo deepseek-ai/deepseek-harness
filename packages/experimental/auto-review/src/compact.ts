@@ -4,6 +4,7 @@
  * system prompt, and verdict tool.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import type { AuxiliarySelection } from '@deepseek-ai/dsh-auxiliary-model'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { createToolResultMessage, type RequestMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -38,7 +39,7 @@ export type CompactResult =
 export interface CompactCall {
   readonly ctx: Context
   readonly sessionId: SessionId
-  readonly route: AutoReviewRoute
+  readonly selection: AuxiliarySelection
   readonly judgingRules: JudgingRules
   readonly signal: AbortSignal
 }
@@ -93,7 +94,7 @@ function correctionOf(answer: Answer, error: InvalidCompactionError, request: Co
 /**
  * Summarize one uncompacted span into trusted user instructions, retrying at
  * most once like {@link review}.
- * @param call - route, judging rules, session id, and cancellation signal.
+ * @param call - model selection, judging rules, session id, and cancellation signal.
  * @param request - rendered compaction transcript ending with `compaction instruction`.
  * @returns extracted summary, or a technical failure.
  */
@@ -101,7 +102,7 @@ export async function compactContext(call: CompactCall, request: CompactionReque
   const outcome = await runReviewExchange({
     ctx: call.ctx,
     sessionId: call.sessionId,
-    route: call.route,
+    selection: call.selection,
     judgingRules: call.judgingRules,
     signal: call.signal,
     messages: request.messages,

@@ -1,5 +1,26 @@
-- listitem:
-  - button "自動権限モードを表示": 自動権限モード
-  - text: 実験的 実行前にモデルがエージェントの操作の危険性を自動判定する自動モードを追加します。
-  - status
-  - switch "自動権限モードを有効化"
+- heading "自動権限モード" [level=3]
+- text: v{{version}} 実験的
+- paragraph: 実行前にモデルがエージェントの操作の危険性を自動判定する自動モードを追加します。
+- status
+- switch "自動権限モードを有効化": 有効化
+- img "Auto picked in the access mode menu, and a response whose rejected call stopped another call"
+- tablist "自動権限モード":
+  - tab "設定" [selected]
+- tabpanel "設定":
+  - heading "コンポーネント" [level=4]
+  - text: 計1件
+  - list:
+    - listitem:
+      - text: 自動権限モード 実行前にモデルがエージェントの操作の危険性を自動判定する自動モードを追加します。
+      - code: auto-review
+      - code: "@deepseek-ai/dsh-experimental-auto-review"
+      - text: オフ
+- complementary:
+  - heading "バージョン情報" [level=4]
+  - term: 現在のバージョン
+  - definition: {{version}}
+  - term: コードソース
+  - definition: 組み込み
+  - term: パッケージ名
+  - definition:
+    - code: "@deepseek-ai/dsh-experimental-auto-review"

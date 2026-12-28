@@ -63,8 +63,8 @@ function emptyFacts(overrides: Partial<AutoReviewFacts> = {}): AutoReviewFacts {
 
 async function createSession(id: string) {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionStore)
   return { ctx, session: await createLiveSession(ctx, { id: SessionId(id), meta: { cwd: '/workspace' } }) }
 }
 

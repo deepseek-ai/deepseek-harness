@@ -1,5 +1,26 @@
-- listitem:
-  - button "Siehe Automatischer Berechtigungsmodus": Automatischer Berechtigungsmodus
-  - text: Experimentell Fügt den Automatikmodus hinzu, der vor der Ausführung mithilfe eines Modells automatisch beurteilt, ob Aktionen des Agenten gefährlich sind.
-  - status
-  - switch "Aktivieren Sie Automatischer Berechtigungsmodus"
+- heading "Automatischer Berechtigungsmodus" [level=3]
+- text: v{{version}} Experimentell
+- paragraph: Fügt den Automatikmodus hinzu, der vor der Ausführung mithilfe eines Modells automatisch beurteilt, ob Aktionen des Agenten gefährlich sind.
+- status
+- switch "Aktivieren Sie Automatischer Berechtigungsmodus": Aktivieren
+- img "Auto picked in the access mode menu, and a response whose rejected call stopped another call"
+- tablist "Automatischer Berechtigungsmodus":
+  - tab "Einstellungen" [selected]
+- tabpanel "Einstellungen":
+  - heading "Komponenten" [level=4]
+  - text: 1 insgesamt
+  - list:
+    - listitem:
+      - text: Automatischer Berechtigungsmodus Fügt den Automatikmodus hinzu, der vor der Ausführung mithilfe eines Modells automatisch beurteilt, ob Aktionen des Agenten gefährlich sind.
+      - code: auto-review
+      - code: "@deepseek-ai/dsh-experimental-auto-review"
+      - text: Aus
+- complementary:
+  - heading "Versionsinformationen" [level=4]
+  - term: Aktuelle Version
+  - definition: {{version}}
+  - term: Codequelle
+  - definition: Eingebaut
+  - term: Paketname
+  - definition:
+    - code: "@deepseek-ai/dsh-experimental-auto-review"

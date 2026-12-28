@@ -1,16 +1,14 @@
 /** The browser half registers every contribution on existing extension points and withdraws them with its fiber. */
 import { Context } from '@deepseek-ai/cordis'
-import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { apply, inject } from '../src/client/index.ts'
 import type { AutoReviewSettings, ReviewSettingsInjected } from '../src/client/ReviewSettings.tsx'
 import type { ReviewBadgeInjected } from '../src/client/ReviewBadge.tsx'
 
 const PACKAGE = '@deepseek-ai/dsh-experimental-auto-review'
-const CATALOG: ModelCatalog = { default: { provider: 'p', model: 'm' }, routableProviders: [], groups: [], failures: [] }
 
 /** Narrow an injected face after checking the members the test calls. */
 function assertFace<T extends object>(value: object, members: readonly (keyof T & string)[]): asserts value is T {
@@ -19,17 +17,6 @@ function assertFace<T extends object>(value: object, members: readonly (keyof T 
 
 async function fixture() {
   const ctx = new Context()
-  const handlers = new Map<string, () => void>()
-  const modelCatalog = vi.fn(async () => ({ ok: true as const, value: CATALOG }))
-  const models = { catalog: modelCatalog }
-  ctx.provide('remote', {
-    models,
-    $on: (name: string, listener: () => void) => {
-      handlers.set(name, listener)
-      return () => { handlers.delete(name) }
-    },
-  } as never)
-  ctx.provide('remote.models', models as never)
   const form = stubConfigForm<AutoReviewSettings>()
   let release: (() => void) | undefined
   ctx.provide('configForms', {
@@ -44,18 +31,18 @@ async function fixture() {
     },
   } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'tool.call.annotation': { kind: 'list', scope: 'session', inline: true },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
   } } as never, () => null)
-  return { ctx, handlers, modelCatalog, form }
+  return { ctx, form }
 }
 
 it('registers the tool mark and settings, then withdraws them', async () => {
   const f = await fixture()
   try {
-    const fiber = f.ctx.plugin({ inject: [...inject], apply })
+    const fiber = f.ctx.use({ inject: [...inject], apply })
     await fiber
     const badgeEntry = f.ctx.slots.entries('tool.call.annotation')[0]!
     const badge = badgeEntry.inject!()
@@ -65,26 +52,15 @@ it('registers the tool mark and settings, then withdraws them', async () => {
     const settingsEntry = f.ctx.slots.entries('plugins.bundle.config')[0]!
     expect(settingsEntry.options.key).toBe(PACKAGE)
     const settings = settingsEntry.inject!()
-    assertFace<ReviewSettingsInjected>(settings, ['save', 'retryCatalog', 'hooks'])
-    expect(await settings.save({ field: 'safeCalls', value: false })).toBe(true)
+    assertFace<ReviewSettingsInjected>(settings, ['save', 'hooks'])
+    expect(await settings.save(false)).toBe(true)
     expect(f.form.set).toHaveBeenCalledWith('safeCalls', false)
     f.form.set.mockRejectedValueOnce(new Error('transport closed'))
-    expect(await settings.save({ field: 'safeCalls', value: true })).toBe(false)
-
-    const off = settings.hooks.catalog.subscribe(() => {})
-    await vi.waitFor(() => { expect(settings.hooks.catalog.getSnapshot().status).toBe('ready') })
-    settings.retryCatalog()
-    // Every event the conversation model picker reloads on reloads this catalog too.
-    const events = ['llm/adapters-updated', 'llm/models-updated', 'settings/document-updated', 'credentials/record-updated', 'credentials/reference-updated']
-    for (const event of events) f.handlers.get(event)!()
-    f.ctx.emit('connection/reset' as never)
-    await vi.waitFor(() => { expect(f.modelCatalog).toHaveBeenCalledTimes(3 + events.length) })
-    off()
+    expect(await settings.save(true)).toBe(false)
 
     await fiber.dispose()
     for (const name of ['tool.call.annotation', 'plugins.bundle.config'] as const) {
       expect(f.ctx.slots.entries(name)).toHaveLength(0)
     }
-    expect(f.handlers.size).toBe(0)
   } finally { await f.ctx.fiber.dispose() }
 })

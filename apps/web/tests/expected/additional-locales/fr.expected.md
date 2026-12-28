@@ -1,5 +1,26 @@
-- listitem:
-  - button "Voir Mode d’autorisation automatique": Mode d’autorisation automatique
-  - text: Expérimental Ajoute le mode automatique, où un modèle évalue automatiquement si les actions de l’agent sont dangereuses avant leur exécution.
-  - status
-  - switch "Activer Mode d’autorisation automatique"
+- heading "Mode d’autorisation automatique" [level=3]
+- text: v{{version}} Expérimental
+- paragraph: Ajoute le mode automatique, où un modèle évalue automatiquement si les actions de l’agent sont dangereuses avant leur exécution.
+- status
+- switch "Activer Mode d’autorisation automatique": Activer
+- img "Auto picked in the access mode menu, and a response whose rejected call stopped another call"
+- tablist "Mode d’autorisation automatique":
+  - tab "Paramètres" [selected]
+- tabpanel "Paramètres":
+  - heading "Composants" [level=4]
+  - text: Total 1
+  - list:
+    - listitem:
+      - text: Mode d’autorisation automatique Ajoute le mode automatique, où un modèle évalue automatiquement si les actions de l’agent sont dangereuses avant leur exécution.
+      - code: auto-review
+      - code: "@deepseek-ai/dsh-experimental-auto-review"
+      - text: Désactivé
+- complementary:
+  - heading "Informations sur la version" [level=4]
+  - term: Version actuelle
+  - definition: {{version}}
+  - term: Source du code
+  - definition: Intégré
+  - term: Nom du paquet
+  - definition:
+    - code: "@deepseek-ai/dsh-experimental-auto-review"

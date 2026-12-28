@@ -1,6 +1,7 @@
 /** Send one review request to the review model and read its verdict from the verdict tool call. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { AuxiliarySelection } from '@deepseek-ai/dsh-auxiliary-model'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import {
   BlockAssembler,
@@ -9,7 +10,6 @@ import {
   createToolResultMessage,
   createUserMessage,
   createAssistantMessage,
-  ReasoningEffortId,
   type AssistantMessage,
   type GenerateOptions,
   type LlmFailure,
@@ -26,12 +26,6 @@ import { escapeText, type ReviewRequest } from './request.ts'
 import type { AutoReviewCallVerdict, AutoReviewFailure, AutoReviewRoute } from './types.ts'
 import { InvalidVerdictError, parseVerdict, VERDICT_TOOL_NAME, verdictTool } from './verdict.ts'
 
-/** Failure code when the conversation has no model route to follow. */
-const NO_ROUTE = 'NO_REVIEW_ROUTE'
-
-/** Configured review model: a fixed route, or `null` to follow the reviewed Session's model. */
-export type ReviewModelConfig = AutoReviewRoute | null
-
 /** Result of one review: a valid verdict for every call, or a technical failure. */
 export type ReviewResult =
   | {
@@ -41,20 +35,6 @@ export type ReviewResult =
     readonly attempts: number
   }
   | { readonly kind: 'failed'; readonly failure: AutoReviewFailure }
-
-/**
- * Resolve the review route. A fixed route is used as configured; otherwise the
- * Session's next-step model is followed with the adapter's default effort.
- * @param agent - the reviewed agent.
- * @param configured - the configured fixed route, or null to follow the Session.
- * @returns the route, or undefined when the conversation has no model.
- */
-export function resolveRoute(agent: Agent, configured: ReviewModelConfig): AutoReviewRoute | undefined {
-  if (configured !== null) return configured
-  const selection = agent.model.current()
-  if (selection === undefined) return undefined
-  return { provider: selection.provider, model: selection.model }
-}
 
 /** A user-facing cause for one failure code, in English. */
 function causeText(route: string, code: string, message: string): string {
@@ -211,20 +191,18 @@ function estimateMessages(messages: readonly RequestMessage[]): number {
  */
 async function prepareReviewCall(
   ctx: Context,
-  route: AutoReviewRoute,
+  selection: AuxiliarySelection,
   estimate: number,
   signal: AbortSignal,
 ) {
   // The output limit this call actually gets: the review limit, or a lower cap of the model.
   let output = REVIEW_MAX_OUTPUT_TOKENS
   const prepared = await ctx.llm.prepareCall({
-    provider: route.provider,
-    model: route.model,
-    ...route.reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(route.reasoningEffort) },
+    ...selection.route,
     maxTokens: REVIEW_MAX_OUTPUT_TOKENS,
   }, signal, (controls, model) => {
     output = Math.min(REVIEW_MAX_OUTPUT_TOKENS, model.defaultMaxTokens ?? REVIEW_MAX_OUTPUT_TOKENS)
-    return { ...controls, maxTokens: output }
+    return { ...selection.configure(controls, model), maxTokens: output }
   })
   const window = prepared.context?.contextWindow
   if (window !== undefined && estimate + output > window) {
@@ -284,7 +262,7 @@ export const REVIEW_MAX_OUTPUT_TOKENS = 16384
 export interface ReviewCall {
   readonly ctx: Context
   readonly agent: Agent
-  readonly route: AutoReviewRoute
+  readonly selection: AuxiliarySelection
   /** The judging rules the policy, the verdict tool and the answer checks follow. */
   readonly judgingRules: JudgingRules
   readonly signal: AbortSignal
@@ -294,7 +272,7 @@ export interface ReviewCall {
 export interface ReviewExchangeCall<T, E extends HarnessError> {
   readonly ctx: Context
   readonly sessionId: SessionId
-  readonly route: AutoReviewRoute
+  readonly selection: AuxiliarySelection
   readonly judgingRules: JudgingRules
   readonly signal: AbortSignal
   readonly messages: readonly RequestMessage[]
@@ -313,16 +291,16 @@ export type ReviewExchangeResult<T> =
  * Execute one review or compaction exchange against the review model, retrying
  * transient provider errors under the route's retry policy and invalid answers
  * at most once.
- * @param call - route, judging rules, request messages, parser, and correction builder.
+ * @param call - model selection, judging rules, request messages, parser, and correction builder.
  * @returns parsed value on success, or a structured technical failure.
  */
 export async function runReviewExchange<T, E extends HarnessError>(
   call: ReviewExchangeCall<T, E>,
 ): Promise<ReviewExchangeResult<T>> {
-  const { ctx, sessionId, route, judgingRules, signal, messages } = call
+  const { ctx, sessionId, selection, judgingRules, signal, messages } = call
   const policy = reviewPolicy(judgingRules)
   const tool = verdictTool(judgingRules)
-  const routeText = `${route.provider}/${route.model}`
+  const routeText = `${selection.route.provider}/${selection.route.model}`
   // The verdict tool's schema is priced as text, like the policy.
   const baseEstimate = estimateMessage(createSystemMessage(policy))
     + estimateMessage(createSystemMessage(JSON.stringify(tool)))
@@ -334,7 +312,7 @@ export async function runReviewExchange<T, E extends HarnessError>(
   for (let attempt = 1; ; attempt++) {
     let retryPolicy: ResolvedRetryPolicy | undefined
     try {
-      const prepared = await prepareReviewCall(ctx, route, baseEstimate + estimateMessages(correction), signal)
+      const prepared = await prepareReviewCall(ctx, selection, baseEstimate + estimateMessages(correction), signal)
       retryPolicy = prepared.retryPolicy
       const options: GenerateOptions = {
         ...prepared.config,
@@ -345,6 +323,8 @@ export async function runReviewExchange<T, E extends HarnessError>(
         purpose: 'auto-review',
         signal,
       }
+      const { provider, model, reasoningEffort } = prepared.config
+      const route: AutoReviewRoute = { provider, model, ...reasoningEffort === undefined ? {} : { reasoningEffort } }
       const answer = await readAnswer(prepared.stream(options), route, call.createInvalidError)
       try {
         return { kind: 'ok', value: call.parse(answer), route, attempts: attempt }
@@ -384,7 +364,7 @@ export async function runReviewExchange<T, E extends HarnessError>(
  * the identical request. Non-retryable request failures fail immediately, and
  * a failed second invalid answer is a technical failure. Cancellation
  * propagates as a rejection.
- * @param call - route, judging rules, cancellation and the reviewed agent.
+ * @param call - model selection, judging rules, cancellation and the reviewed agent.
  * @param request - the rendered review request; the policy is composed for its transcript format.
  * @returns the verdict, or the technical failure that prevented one.
  */
@@ -392,7 +372,7 @@ export async function review(call: ReviewCall, request: ReviewRequest): Promise<
   const outcome = await runReviewExchange({
     ctx: call.ctx,
     sessionId: call.agent.session.id,
-    route: call.route,
+    selection: call.selection,
     judgingRules: call.judgingRules,
     signal: call.signal,
     messages: request.messages,
@@ -404,12 +384,4 @@ export async function review(call: ReviewCall, request: ReviewRequest): Promise<
   return outcome.kind === 'ok'
     ? { kind: 'verdict', calls: outcome.value, route: outcome.route, attempts: outcome.attempts }
     : outcome
-}
-
-/**
- * The failure for a Session with no model route to follow.
- * @returns a technical failure naming the missing route.
- */
-export function noRouteFailure(): AutoReviewFailure {
-  return { code: NO_ROUTE, message: 'the conversation has no model for the review to follow' }
 }

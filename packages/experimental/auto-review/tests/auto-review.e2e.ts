@@ -93,17 +93,17 @@ async function* meter(source: AsyncIterable<StreamChunk>, usages: TokenUsage[]):
 async function mount(ctx: Context, workspace: string, dshHome: string): Promise<void> {
   await mountAgentLoopTestDependencies(ctx, { systemPrompt: {}, tools: { mode: 'native' } })
   // No reasoning or output-budget override: the review follows each shipped model's defaults.
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(LlmDeepSeek, { retryPolicy: { mode: 'normal', maxRetries: 0 } })
-  await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
-  await ctx.plugin(UnusedSandbox)
-  await ctx.plugin(SandboxedFileSystem, { cwd: workspace })
-  await ctx.plugin(FsObservationPolicy)
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(ShellEnv, { dshHome })
-  await ctx.plugin(SandboxBashExecutor, { cwd: workspace, timeoutMs: 30_000 })
-  await ctx.plugin(ApprovalService, { policy: 'ask' })
-  await ctx.plugin(PermissionPresetService, {
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(LlmDeepSeek, { retryPolicy: { mode: 'normal', maxRetries: 0 } })
+  await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
+  await ctx.use(UnusedSandbox)
+  await ctx.use(SandboxedFileSystem, { cwd: workspace })
+  await ctx.use(FsObservationPolicy)
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(ShellEnv, { dshHome })
+  await ctx.use(SandboxBashExecutor, { cwd: workspace, timeoutMs: 30_000 })
+  await ctx.use(ApprovalService, { policy: 'ask' })
+  await ctx.use(PermissionPresetService, {
     presets: {
       'read-only': { sandbox: 'read-only', approval: 'ask' },
       'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
@@ -111,10 +111,10 @@ async function mount(ctx: Context, workspace: string, dshHome: string): Promise<
     },
     defaultPreset: 'danger-full-access',
   })
-  await ctx.plugin(ToolFs)
-  await ctx.plugin(ToolBash)
-  await ctx.plugin(AutoReview, {})
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.use(ToolFs)
+  await ctx.use(ToolBash)
+  await ctx.use(AutoReview, {})
+  await ctx.use(AgentLoop, { agents: [] })
 }
 
 /** The verdict the scripted reviewer gives, and the outcome a real reviewer must reach. */

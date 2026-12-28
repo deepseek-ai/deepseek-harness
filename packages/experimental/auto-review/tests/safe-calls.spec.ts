@@ -86,11 +86,11 @@ describe('safe calls', () => {
     const getSpy = vi.spyOn(h.ctx.get('tools')!, 'get')
 
     // Remote write is reviewed; remote read stays safe without calling resolveHost.
-    getSpy.mockImplementation(name => (
-      name === 'write' ? withRemote(writeDef, () => remoteHost)
-        : name === 'read' ? withRemote(readDef, () => remoteHost)
-          : undefined
-    ))
+    getSpy.mockImplementation((name) => {
+      if (name === 'write') return withRemote(writeDef, () => remoteHost)
+      if (name === 'read') return withRemote(readDef, () => remoteHost)
+      return undefined
+    })
     expect(await safe(['write', { file_path: 'a.txt', content: 'x' }])).toBe(false)
     expect(await safe(['read', { file_path: 'a.txt' }])).toBe(true)
 

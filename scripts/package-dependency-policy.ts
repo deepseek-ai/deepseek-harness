@@ -99,7 +99,7 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
   '@deepseek-ai/dsh-official-bundles': ['PROFILE_TEMPLATES'],
   // Brand constructors, message factories, a stream assembler and a failure code: all stateless over caller-owned values.
   '@deepseek-ai/dsh-llm': [
-    'callConfigEquals', 'BlockAssembler', 'CONTEXT_WINDOW_EXCEEDED_CODE', 'MessageId', 'ReasoningEffortId', 'ToolCallId',
+    'callConfigEquals', 'BlockAssembler', 'CONTEXT_WINDOW_EXCEEDED_CODE', 'MessageId', 'ToolCallId',
     'createAssistantMessage', 'createSystemMessage', 'createToolResultMessage', 'createUserMessage',
   ],
   // Pure parsing and estimation over caller-owned text and messages.
@@ -130,8 +130,6 @@ const PEER_REQUIRED_HOST_EXPORTS = {
     'canOpenNativePath', 'nativeFileManager', 'nativeFileApplications', 'openNativeFileApplication',
     'openNativeAssociatedPath', 'revealNativePath',
   ],
-  // Profile settings must match the installed Node provider's configuration schema.
-  '@deepseek-ai/dsh-ptc-runtime-node/configuration': ['resolvePersistentExecution'],
   // CUA mounts the installed provider and shares registry error classes with PTC.
   '@deepseek-ai/dsh-ptc-runtime-node': ['default'],
   '@deepseek-ai/dsh-tool-registry-ptc': ['PtcToolRegistry'],

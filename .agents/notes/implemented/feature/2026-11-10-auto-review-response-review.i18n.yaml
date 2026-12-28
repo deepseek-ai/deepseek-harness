@@ -18,8 +18,8 @@
   en: ffced87d9ac7a8ab
   zh: df4c9cb5be428aa3
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/strict-judging-rules-for-deepseek-models:
-  en: 1f5281e2825a6a8a
-  zh: d55f031a743a2b65
+  en: 0f892e1c71165247
+  zh: 907494d156067bb0
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/reviews-omit-tool-results:
   en: 675617ce2d661908
   zh: d04a8b02f4e6e006
@@ -30,11 +30,11 @@
   en: 60d95148b51027dd
   zh: 62266ac422161796
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/safe-calls:
-  en: 73633690e13d14a4
-  zh: 95c87469400b507b
+  en: 0c118e7b13d2be43
+  zh: e6f81929b735a273
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/records-output-budget-and-lifecycle:
-  en: efa0da76998bb590
-  zh: 5ea1743cd982e9e5
+  en: cd3c45327a8294a1
+  zh: 23ac53766ae14e83
 /agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/selection-catalog-and-children:
   en: 91607f51bd8c3fdd
   zh: 5c00c8ea30971e0b

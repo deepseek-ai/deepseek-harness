@@ -1,5 +1,5 @@
 ---
-description: "Add experimental Auto mode to a Web or headless profile: a model authorizes each response's tool calls before they run with Full access."
+description: "Add experimental Auto mode to a Web or headless profile to review each response’s tool calls together before they run with Full access."
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add Auto mode to a Web or headless profile, where it is selected per Session. Before the tool calls of each model response run, auto authorization asks a review model, which reads the agent's conversation and judges every call; allowed calls run with Full access, and one denied call stops the whole response. Reads and workspace writes skip the review. When the review fails, the user is asked; when nobody can be asked, the calls fail. The layer ships switched off. Auto mode is experimental: it can allow unsafe actions, deny useful work, and spend additional tokens.
+Experimental Auto mode is off by default in Web and headless profiles. Once enabled, a model reviews each response’s tool calls together before they run with Full access. By default, responses with only safe calls skip review, and a denial stops every call in the response. If the review fails, Auto asks the user or fails the calls when nobody can be asked. Reviews cost extra tokens and can allow unsafe actions or deny useful work.
 
 ## Table of Contents
 
@@ -43,12 +43,11 @@ pnpm dsh plugin --profile web remove @deepseek-ai/dsh-experimental-auto-review
 
 ### Configure the review
 
-The `auto-review` row accepts these fields; the Plugins page edits them, and each applies at the next review without a restart:
+Open **Plugins → Auto permission mode → Settings** to choose a reviewer and reasoning effort in the [auxiliary model picker](../../llm/auxiliary-model/README.md). **Use primary model** is the default. It follows the current conversation’s provider and model even if you chose a different auxiliary model in **Settings → Models**. You can select **Use auxiliary model** or a specific provider and model instead. Choose a provider you trust with the conversation and pending calls. Its reviewer can authorize Full access.
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `model` | omitted | `{ provider, model, reasoningEffort? }` reviews with that route; an omitted field or `null` follows each Session's model with the adapter's default reasoning effort. An unavailable route makes the review fail; it never falls back to another model. |
-| `safeCalls` | `true` | Let a response whose calls are all safe run without a review. |
+In the profile’s `cordis.patch.yml`, set `config.model` on the `auxiliary-model-auto-review` row to `primary` (the default), `auxiliary` or a `{ provider, model }` pair. Set `config.reasoningEffort` to override the effort for reviews. An unsupported override fails the review. Without an override, only `auxiliary` inherits a supported shared effort. Otherwise the adapter supplies its default.
+
+**Allow safe calls without review** controls `config.safeCalls` on the `auto-review` row. It defaults to `true`. Set it to `false` to review every response that contains tool calls. Changes apply at the next review.
 
 ### What you get
 
@@ -72,7 +71,7 @@ Only the user grants permission. User messages and skills the user invokes expli
 
 For every call, the review records a risk (`low`, `medium`, `high`), how the call relates to the user's requests (`direct`, `indirect`, `forbidden`, or not mentioned), an optional rationale, and the outcome. Under the stricter rules, an answer that allows a forbidden call is invalid. These records stay with the Session, so the Web client can show them on tool cards, including high-risk calls that were allowed.
 
-`run_code` is reviewed as one call with its program; the `tools.*` calls inside the program are covered by that review. A response skips the review when every call is safe:
+`run_code` is reviewed as one call with its program; the `tools.*` calls inside the program are covered by that review. With `safeCalls` enabled, a response skips review when every call is safe:
 
 - `read`, `read_image`, `glob`, `grep`, and tools that only read the harness's own state (`get_goal`, `job_list`, `job_output`, `schedule_list`, `schedule_view`, `team_task_get`, `team_task_list`, `list_agents`, `list_subagent_models`, `terminal_list`, `terminal_read`, `user_terminal_list`, `user_terminal_read`, the `session_*` readers), plus `todo_write` and `ask_user_question`;
 - `write`, `edit`, `apply_patch` and `str_replace_editor` when every target is writable under Workspace write: the Session workspace, its additional writable directories, `/tmp`, and the platform temporary directory. A patch that deletes a file is reviewed. When the Session's filesystem is not the harness host's, such as over SSH, every write is reviewed, because those directories are known only on the host.
@@ -92,7 +91,7 @@ A review fails when the request to the review model fails, an auto-review compac
 
 ### See reviews in Web
 
-Every tool row of an Auto mode response ends with a shield. A call the reviewer decided shows the Auto shield, a shield with a spark, on a small capsule: neutral when it allowed the call, amber when it rated the call high risk or the call was stopped, and red when it rejected the call. A safe call that skipped the review shows the read-only check shield without a capsule. A slash crosses the shield whenever the review failed; the slashed shield sits on a red capsule when you rejected the calls or nobody could be asked, and has no capsule when you allowed them, dismissed the question, or have not answered yet. A call that did not run keeps its usual summary and adds one word beside the shield: **Rejected** when the reviewer or you rejected it, **Stopped** when another call of the same response was rejected, and **Failed** when the review failed and nobody could be asked. Pointing at the shield shows the outcome: `Allowed: safe action`; `Allowed: low risk`, `medium risk` or `high risk`; `Rejected:` with the risk, or `Rejected: conflicts with instructions` when the user's messages or instruction files forbid the call; `Stopped: another call was rejected`; and after a failed review `Allowed by user`, `Rejected by user` or `Auto authorization failed`. The shields read only the Session's review records. The plugin, titled Auto permission mode on the Plugins page, edits the review model and the safe-call switch there; each control saves at once. A fixed review model whose catalog entry lists reasoning efforts also shows a menu that overrides its default effort; the menu is hidden while reviews follow the Session's model or for a model without efforts. The model menu lists the same catalog as the conversation model picker and warns when a fixed model is no longer listed.
+Every tool row of an Auto mode response ends with a shield. A call the reviewer decided shows the Auto shield, a shield with a spark, on a small capsule: neutral when it allowed the call, amber when it rated the call high risk or the call was stopped, and red when it rejected the call. A safe call that skipped the review shows the read-only check shield without a capsule. A slash crosses the shield whenever the review failed; the slashed shield sits on a red capsule when you rejected the calls or nobody could be asked, and has no capsule when you allowed them, dismissed the question, or have not answered yet. A call that did not run keeps its usual summary and adds one word beside the shield: **Rejected** when the reviewer or you rejected it, **Stopped** when another call of the same response was rejected, and **Failed** when the review failed and nobody could be asked. Pointing at the shield shows the outcome: `Allowed: safe action`; `Allowed: low risk`, `medium risk` or `high risk`; `Rejected:` with the risk, or `Rejected: conflicts with instructions` when the user's messages or instruction files forbid the call; `Stopped: another call was rejected`; and after a failed review `Allowed by user`, `Rejected by user` or `Auto authorization failed`. The shields read only the Session's review records.
 
 <a id="headless-supervision"></a>
 ### Headless supervision
@@ -122,7 +121,7 @@ The first call of a response that reaches the listener starts one decision for t
 
 Every reviewed, exempt or failed response appends one ignorable `plugin:auto-review/review` record before any of its calls runs; the user's answer to a failure question appends another. Auto-review context compaction appends one ignorable `plugin:auto-review/compaction` record per covered compaction. None of these records reaches the main model.
 
-The Web client in [`src/client/`](src/client/index.ts) registers the tool-row icon through the generic `tool.call.annotation` slot, whose entries [the tool UI](../../client/ui-tool/README.md) supplies to the row of every tool call. It also registers the bundle's Plugins-page settings, which write the `auto-review` row through the settings service.
+The Web client in [`src/client/`](src/client/index.ts) registers the tool-row icon through the generic `tool.call.annotation` slot, whose entries [the tool UI](../../client/ui-tool/README.md) supplies to the row of every tool call. The Plugins page uses the shared task model picker. The Auto plugin’s own settings control writes only `safeCalls` to the `auto-review` row.
 
 Unloading closes admission. If the application root remains active, unload migrates live Auto Sessions to Workspace write through the existing preset writer, which also sets the `ask` approval policy; a Session whose sandbox cannot narrow, such as one with open persistent terminals, moves to Full access instead, and a failed migration is logged without stopping the unload. Application shutdown preserves the selected preset; calls an agent turn still dispatches afterwards are refused by [the permission owner's guard](../../interaction/permission-presets/README.md) with `AUTO_PRESET_UNAVAILABLE`. Both paths abort and drain reviews before withdrawing the listener and contribution. A persisted Auto Session cannot publish without the complete integration. [The decision record](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md) owns the rationale.
 
@@ -165,11 +164,11 @@ Remove the build output.
 
 #### Token effect
 
-One additional model request per response with at least one unsafe call, plus transient provider retries under the route's `retryPolicy` and at most one invalid-answer retry, and one compaction request (with the same retry rules) per uncovered Session compaction whose shadowed span contains trusted user or parent messages; compactions with no trusted content carry the previous summary forward without a model call. A retry after an invalid answer also sends back the reviewer's answer and reasoning, the results of its tool calls, and the feedback element as uncached input. The verdict tool's schema adds a fixed amount to every request. Each request carries the agent's active conversation without tool results and their images—56–57 % of the input tokens compared to sending tool results in [the recorded measurement](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md)—and up to 16384 output tokens, a fixed limit: a lower one would cap the reviewer's reasoning and verdict, making reviews fail more often rather than cost less. A request that does not fit the review model's context window fails the review directly with `CONTEXT_WINDOW_EXCEEDED`.
+One additional model request per response that needs review, plus transient provider retries under the route's `retryPolicy` and at most one invalid-answer retry, and one compaction request (with the same retry rules) per uncovered Session compaction whose shadowed span contains trusted user or parent messages; compactions with no trusted content carry the previous summary forward without a model call. A retry after an invalid answer also sends back the reviewer's answer and reasoning, the results of its tool calls, and the feedback element as uncached input. The verdict tool's schema adds a fixed amount to every request. Each request carries the agent's active conversation without tool results and their images—56–57 % of the input tokens compared to sending tool results in [the recorded measurement](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md)—and up to 16384 output tokens, a fixed limit: a lower one would cap the reviewer's reasoning and verdict, making reviews fail more often rather than cost less. A request that does not fit the review model's context window fails the review directly with `CONTEXT_WINDOW_EXCEEDED`.
 
 #### KV Cache effect
 
-Requests are rebuilt deterministically. While the agent's conversation only grows, each review request is an exact prefix of the next one, and a compaction request appends a single trailing `compaction instruction` element onto the pre-compaction prefix, so routes that cache by prompt prefix reuse earlier reviews. Compaction, a reset of the tool declarations, a system prompt rewrite, a change of review model, and any other change to the policy, the verdict tool or the rendering start a new prefix. Each request carries the reviewed Session's `sessionId` and `purpose: 'auto-review'`, so routes that key caching or routing by Session send reviews under that Session's key. Auto mode adds nothing to the main agent's requests.
+Requests are rebuilt deterministically. While the agent's conversation only grows, each review request is an exact prefix of the next one, and a compaction request appends a single trailing `compaction instruction` element onto the pre-compaction prefix, so routes that cache by prompt prefix reuse earlier reviews. Compaction, a reset of the tool declarations, a system prompt rewrite, a change of review model, and any other change to the policy, the verdict tool or the rendering start a new prefix. Each request carries the reviewed Session's `sessionId` and `purpose: 'auto-review'`, so routes that key caching or routing by Session send reviews under that Session's key. When [DeepSeek Session log uploads](../../session/session-log-deepseek/README.md#request-field) are enabled, eligible requests also carry Session log data unless an exclusion applies. Auto mode adds nothing to the main agent's requests.
 
 ### Tool results
 
@@ -198,7 +197,7 @@ Results are ordinary tool results appended after the response; nothing earlier i
 - The agent's own text, files and compaction summaries are untrusted content that can mislead the reviewer. After compaction it relies on the chained `user instructions summary` produced by the review model rather than repeating every earlier user or parent message verbatim.
 - A forked Session keeps the `user instructions summary` records of its inherited history unchanged, while inherited messages are attributed again for the fork's own parent. A former parent agent's task that the source Session summarized before the fork therefore stays trusted, and the same task still in the inherited messages counts as another participant's.
 - Mods can submit user-sourced text. The [Claude Code mods bridge](../claude-code-mods/README.md#model-experience) gives both `$.prompt.submit` and `prompt.submit` hook context user authority.
-- A long active span between compactions, or a fixed review model with a smaller context window than the agent's, can exceed the review model's window; when a review or compaction request does not fit, the review fails with `CONTEXT_WINDOW_EXCEEDED`.
+- A long active span between compactions, or a review model with a smaller context window than the agent's, can exceed the review model's window; when a review or compaction request does not fit, the review fails with `CONTEXT_WINDOW_EXCEEDED`.
 - Out-of-process children keep their own permission systems after the parent's delegation call is allowed.
 - A tool row from another package shows the icon when it is built on the `DisclosureRow` primitive; a row with other markup shows none.
 - Deferred: clicking a tool row's shield opens a detail view of that call's review.

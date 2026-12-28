@@ -1722,20 +1722,8 @@ export interface Config {
 ```ts config-catalog
 /** Plugin config. */
 export interface Config {
-  /** Fixed review route; `null` or absent follows each Session's model with the adapter's default effort. */
-  model: Volatile<ConfiguredRoute | null | undefined>
   /** Let a response whose calls are all safe run without a review. */
   safeCalls: Volatile<boolean>
-}
-
-/** A configured route as the schema reads it; an omitted effort reads back as undefined. */
-interface ConfiguredRoute {
-  /** Registered LLM provider id. */
-  provider: string
-  /** Model id within that provider. */
-  model: string
-  /** Reasoning effort id; omit for the model's default. */
-  reasoningEffort?: string | undefined
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-experimental-auto-review -->

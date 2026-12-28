@@ -37,6 +37,9 @@
       "path": "../../fs/fs-patch"
     },
     {
+      "path": "../../llm/auxiliary-model"
+    },
+    {
       "path": "../../llm/llm"
     },
     {

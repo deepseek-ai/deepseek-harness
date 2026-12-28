@@ -1,5 +1,26 @@
-- listitem:
-  - button "Ver Modo de permissão automático": Modo de permissão automático
-  - text: Experimental Adiciona o modo automático, que usa um modelo para avaliar automaticamente se as ações do agente são perigosas antes da execução.
-  - status
-  - switch "Ativar Modo de permissão automático"
+- heading "Modo de permissão automático" [level=3]
+- text: v{{version}} Experimental
+- paragraph: Adiciona o modo automático, que usa um modelo para avaliar automaticamente se as ações do agente são perigosas antes da execução.
+- status
+- switch "Ativar Modo de permissão automático": Ativar
+- img "Auto picked in the access mode menu, and a response whose rejected call stopped another call"
+- tablist "Modo de permissão automático":
+  - tab "Configurações" [selected]
+- tabpanel "Configurações":
+  - heading "Componentes" [level=4]
+  - text: 1 total
+  - list:
+    - listitem:
+      - text: Modo de permissão automático Adiciona o modo automático, que usa um modelo para avaliar automaticamente se as ações do agente são perigosas antes da execução.
+      - code: auto-review
+      - code: "@deepseek-ai/dsh-experimental-auto-review"
+      - text: Desligado
+- complementary:
+  - heading "Informações da versão" [level=4]
+  - term: Versão atual
+  - definition: {{version}}
+  - term: Fonte do código
+  - definition: Construído em
+  - term: Nome do pacote
+  - definition:
+    - code: "@deepseek-ai/dsh-experimental-auto-review"

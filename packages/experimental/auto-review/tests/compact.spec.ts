@@ -61,7 +61,7 @@ describe('compactContext', () => {
     const result = await compactContext({
       ctx: h.ctx,
       sessionId: SessionId('cmp-empty'),
-      route: { provider: PROVIDER, model: MAIN_MODEL },
+      selection: { route: { provider: PROVIDER, model: MAIN_MODEL }, configure: controls => controls },
       judgingRules: { kind: 'standard' } satisfies JudgingRules,
       signal: new AbortController().signal,
     }, sampleRequest)
@@ -85,7 +85,7 @@ describe('compactContext', () => {
     const result = await compactContext({
       ctx: h.ctx,
       sessionId: SessionId('cmp-invalid'),
-      route: { provider: PROVIDER, model: MAIN_MODEL },
+      selection: { route: { provider: PROVIDER, model: MAIN_MODEL }, configure: controls => controls },
       judgingRules: { kind: 'standard' } satisfies JudgingRules,
       signal: new AbortController().signal,
     }, sampleRequest)

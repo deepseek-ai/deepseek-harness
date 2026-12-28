@@ -37,9 +37,9 @@ afterEach(async () => {
 async function mount(): Promise<{ ctx: Context; facts: ProjectionHandle<AutoReviewFacts>; view: ProjectionHandle<AutoReviewView> }> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   const facts = await ctx.sessionProjections.register(factsProjection)
   const view = await ctx.sessionProjections.register(reviewProjection)
   return { ctx, facts, view }

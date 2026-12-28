@@ -15,8 +15,9 @@ declare module '@deepseek-ai/dsh-llm/types' {
   }
 }
 
-import { Context, FiberState, type Volatile } from '@deepseek-ai/cordis'
+import { Context, type Volatile } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import { AuxiliaryModel, type AuxiliarySelection } from '@deepseek-ai/dsh-auxiliary-model'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { Message, ToolCallBlock } from '@deepseek-ai/dsh-llm'
 import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
@@ -38,10 +39,10 @@ import {
 import { failurePrompt } from './locales.ts'
 import { judgingRulesFor, type JudgingRules } from './policy.ts'
 import { buildCompactionRequest, buildReviewRequest, toolCallsOf } from './request.ts'
-import { noRouteFailure, resolveRoute, review } from './review.ts'
+import { review } from './review.ts'
 import { allCallsSafe } from './safe-calls.ts'
 import { deniedDecision, failedDecision, STREAK_NOTE_AT, stoppedDecision, userRejectedDecision, type DeniedCall } from './texts.ts'
-import type { AutoReviewFailure, AutoReviewRecord, AutoReviewRoute } from './types.ts'
+import type { AutoReviewFailure, AutoReviewRecord } from './types.ts'
 
 export type * from './types.ts'
 
@@ -55,43 +56,16 @@ const REMOVAL_PRESET = 'workspace-write'
 /** Preset for a Session that cannot narrow its sandbox to {@link REMOVAL_PRESET}. */
 const FALLBACK_PRESET = 'danger-full-access'
 
-/** A fixed review route: provider, model and optional reasoning effort. */
-const routeSchema = z.object({
-  provider: z.string().min(1).required(),
-  model: z.string().min(1).required(),
-  reasoningEffort: z.string().min(1),
-})
-
-/** A configured route as the schema reads it; an omitted effort reads back as undefined. */
-interface ConfiguredRoute {
-  /** Registered LLM provider id. */
-  provider: string
-  /** Model id within that provider. */
-  model: string
-  /** Reasoning effort id; omit for the model's default. */
-  reasoningEffort?: string | undefined
-}
-
 /** Plugin config. */
 export interface Config {
-  /** Fixed review route; `null` or absent follows each Session's model with the adapter's default effort. */
-  model: Volatile<ConfiguredRoute | null | undefined>
   /** Let a response whose calls are all safe run without a review. */
   safeCalls: Volatile<boolean>
 }
 
 /** Config schema; every field applies at the next review without a restart. */
 export const Config = z.object({
-  model: z.union([routeSchema, z.const(null)]).volatile(),
   safeCalls: z.boolean().default(true).volatile(),
 })
-
-/** The configured fixed route without an absent effort, or null to follow the Session. */
-function configuredRoute(value: ConfiguredRoute | null | undefined): AutoReviewRoute | null {
-  if (value === null || value === undefined) return null
-  const effort = value.reasoningEffort
-  return { provider: value.provider, model: value.model, ...effort === undefined ? {} : { reasoningEffort: effort } }
-}
 
 /** How every call of one response proceeds. */
 type ResponseDecision =
@@ -161,6 +135,13 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       throw /* plain-error: plugin startup configuration invariant; callers do not branch on a code */ new Error(`auto-review: the permission preset "${preset}" must be configured; Auto Sessions move to it when this plugin is removed`)
     }
   }
+  const slot = AuxiliaryModel.bindSlot(ctx, {
+    id: 'auto-review', defaultModel: 'primary', defaultEffort: 'inherit', notice: 'fullAccess',
+    label: {
+      en: 'Auto review', zh: '自动审查', ja: '自動レビュー', de: 'Automatische Prüfung',
+      es: 'Revisión automática', fr: 'Vérification automatique', pt: 'Revisão automática', ru: 'Автопроверка',
+    },
+  })
   const facts: ProjectionHandle<AutoReviewFacts> = await ctx.sessionProjections.register(factsProjection)
   await ctx.sessionProjections.register(reviewProjection)
 
@@ -182,7 +163,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
    */
   async function catchUpCompactions(
     session: Session,
-    route: AutoReviewRoute,
+    selection: AuxiliarySelection,
     judgingRules: JudgingRules,
     signal: AbortSignal,
   ): Promise<{ readonly kind: 'ok'; readonly summary: string | null } | { readonly kind: 'failed'; readonly failure: AutoReviewFailure }> {
@@ -217,7 +198,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           facts: sessionFacts,
           priorSummary: prevSummary === '' ? null : prevSummary,
         })
-        const compacted = await compactContext({ ctx, sessionId: session.id, route, judgingRules, signal }, request)
+        const compacted = await compactContext({ ctx, sessionId: session.id, selection, judgingRules, signal }, request)
         if (compacted.kind === 'failed') return compacted
         appendPluginRecord(session, 'plugin:auto-review/compaction', {
           compactionId: block.compactionId,
@@ -282,7 +263,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   async function decideResponse(agent: Agent, message: Message, signal: AbortSignal): Promise<ReviewOutcome> {
     const session = agent.session
     const calls = toolCallsOf(message)
-    const route = resolveRoute(agent, configuredRoute(config.model.get()))
     const allSafe = config.safeCalls.get() && await allCallsSafe(ctx, agent, calls, signal)
     // A cancellation that arrived during the shortcut decides nothing.
     signal.throwIfAborted()
@@ -290,9 +270,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       record(session, { kind: 'exempt', message: message.id, calls: calls.map(call => ({ callId: call.id, name: call.name })) })
       return { kind: 'run' }
     }
-    if (route === undefined) return { kind: 'failed', failure: noRouteFailure() }
-    const judgingRules = judgingRulesFor(route.model)
-    const caughtUp = await catchUpCompactions(session, route, judgingRules, signal)
+    const selection = await slot.resolve(agent.model.current(), signal)
+    const judgingRules = judgingRulesFor(selection.route.model)
+    const caughtUp = await catchUpCompactions(session, selection, judgingRules, signal)
     if (caughtUp.kind === 'failed') return caughtUp
 
     const sessionFacts = facts.stateOf(session)
@@ -300,7 +280,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const events = await eventCache.resolve(session, needed)
     signal.throwIfAborted()
     const nodes = resolveTranscriptNodes(sessionFacts.activeNodes, events, sessionFacts.imageOffloads)
-    const result = await review({ ctx, agent, route, judgingRules, signal }, buildReviewRequest({
+    const result = await review({ ctx, agent, selection, judgingRules, signal }, buildReviewRequest({
       nodes,
       tools: session.toolHistory(),
       facts: sessionFacts,
@@ -437,7 +417,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       accepting = false
       try {
         // Root unload begins before child cleanup; only live plugin removal changes Session policy.
-        if (ctx[Context.root].fiber.state === FiberState.ACTIVE) {
+        if (ctx[Context.root].fiber.isReady) {
           for (const session of sessions.list()) {
             if (permissionPresets.current(session) === AUTO_PRESET) migrate(session)
           }

@@ -136,7 +136,6 @@ export function failureChunks(code: string, message: string, providerRetryAfterM
 
 /** Auto mode plugin config as cordis.yml would supply it. */
 export interface AutoReviewTestConfig {
-  readonly model?: { provider: string; model: string; reasoningEffort?: string } | null
   readonly safeCalls?: boolean
 }
 
@@ -189,15 +188,15 @@ export async function mountHarness(
   }
   try {
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-    await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
+    await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
     ctx.provide('shell', {
       sandboxMode: 'workspace-write',
       resolve() { throw new Error('Auto mode tests run no shell commands') },
       run() { throw new Error('Auto mode tests run no shell commands') },
       start() { throw new Error('Auto mode tests run no shell commands') },
     })
-    await ctx.plugin(ApprovalService, { policy: 'ask' })
-    await ctx.plugin(PermissionPresetService, {
+    await ctx.use(ApprovalService, { policy: 'ask' })
+    await ctx.use(PermissionPresetService, {
       presets: {
         'read-only': { sandbox: 'read-only', approval: 'ask' },
         ...options.omitPreset === 'workspace-write' ? {} : { 'workspace-write': { sandbox: 'workspace-write' as const, approval: 'ask' as const } },
@@ -217,7 +216,7 @@ export async function mountHarness(
         },
       }))
     }
-    if (options.loadAuto !== false) auto = await ctx.plugin(AutoReview, config)
+    if (options.loadAuto !== false) auto = await ctx.use(AutoReview, config)
     await mountAgentLoopTestHarness(ctx)
   } catch (error) {
     await dispose()

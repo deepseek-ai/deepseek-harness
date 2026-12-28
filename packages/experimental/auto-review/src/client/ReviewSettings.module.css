@@ -1,10 +1,3 @@
-/* Settings rows on the bundle page: text on the left, controls on the right,
-   wrapping under the text on a narrow page; rows are divided by a hairline. */
-.section {
-  display: flex;
-  flex-direction: column;
-}
-
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -12,10 +5,6 @@
   justify-content: space-between;
   gap: 8px 24px;
   padding: 16px 0;
-}
-
-.row + .row {
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .text {
@@ -49,60 +38,4 @@
 
 .warn {
   color: var(--dsw-alias-state-error-primary);
-}
-
-.inline {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-/* Menu triggers use the settings selector pill of the other settings rows; a
-   long model name truncates instead of pushing the row's text aside. */
-.selector {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  max-width: min(280px, 100%);
-  height: 36px;
-  padding: 0 14px;
-  border: none;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-module-platform);
-  font: inherit;
-  font-size: 14px;
-  line-height: 22px;
-  color: var(--dsw-alias-label-primary);
-  cursor: pointer;
-}
-
-.selector:disabled {
-  color: var(--dsw-alias-label-tertiary);
-  cursor: default;
-}
-
-@media (hover: hover) {
-  .selector:not(:disabled):hover {
-    background: var(--dsw-alias-interactive-bg-hover);
-  }
-}
-
-.value {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chevron {
-  flex: none;
 }

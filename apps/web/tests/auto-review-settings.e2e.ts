@@ -20,8 +20,11 @@ describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
   let page: Page
   let tripwire: ReturnType<typeof watchConsole>
 
-  /** The live fields the Host reports for the `auto-review` row. */
-  const configured = (): unknown => scaffold.ctx.settings.describe().find(row => row.ns === 'auto-review')?.value
+  /** The live fields of each independent settings row. */
+  const configured = (ns: string): unknown => scaffold.ctx.settings.describe().find(row => row.ns === ns)?.value
+  const review = () => configured('auxiliary-model-auto-review')
+  const preferences = () => configured('auto-review')
+  const picker = () => page.locator('[data-auxiliary-slot="auto-review"] button[aria-haspopup="menu"]').first()
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold({
@@ -38,7 +41,9 @@ describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
     tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.getByRole('button', { name: 'Plugins', exact: true }).click()
-    await page.getByRole('button', { name: 'View Auto permission mode', exact: true }).click()
+    const panel = page.locator('[data-plugin-panel]')
+    await panel.locator('[data-mine-group="experimental"] button[aria-expanded="false"]').click()
+    await panel.locator('[data-plugin-package="@deepseek-ai/dsh-experimental-auto-review"]').getByRole('button').first().click()
   }, 120_000)
 
   afterAll(async () => {
@@ -47,14 +52,11 @@ describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
 
   it('offers the review model and the safe-call switch of a profile that never set them', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-auto-review-settings'))
-    // A model that was never set is absent from the Host form; the page shows it as the session model.
-    expect(configured()).toEqual({ safeCalls: true })
+    expect(preferences()).toEqual({ safeCalls: true })
     const section = page.locator('[data-auto-review-settings]')
-    const model = section.getByRole('button', { name: 'Review model', exact: true })
-    await expect.poll(() => model.textContent(), { timeout: 15_000 }).toBe('Same as conversation')
-    expect(await section.getByLabel('Max output tokens', { exact: true }).count()).toBe(0)
-    // The session model brings its own effort.
-    expect(await section.getByRole('button', { name: 'Reasoning effort', exact: true }).count()).toBe(0)
+    expect(await picker().getAttribute('value')).toBe('primary')
+    expect(await page.locator('[data-auxiliary-slot="auto-review"]').count()).toBe(1)
+    expect(await section.getByRole('button').count()).toBe(0)
     expect(await section.getByRole('switch', { name: 'Allow safe calls without review', exact: true }).getAttribute('aria-checked')).toBe('true')
     await captureAutoReviewState(page, 'settings')
     await compareOrRefreshGolden(EXPECTED, await captureStableAria(page, '[data-auto-review-settings]', scaffold.workspaceCwd), MODE)
@@ -63,25 +65,24 @@ describe.skipIf(MODE === 'record')('web e2e: Auto mode settings', () => {
   it('saves each field to the profile as it changes', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-auto-review-settings-save'))
     const section = page.locator('[data-auto-review-settings]')
-    const model = section.getByRole('button', { name: 'Review model', exact: true })
+    const model = picker()
     await model.click()
     await captureAutoReviewState(page, 'settings-model-menu')
-    await page.getByRole('menuitem', { name: 'Careful reviewer', exact: true }).click()
-    await expect.poll(configured).toMatchObject({ model: { provider: PROVIDER, model: 'careful' } })
-    await expect.poll(() => model.textContent()).toBe('Careful reviewer')
-    // The catalog lists no reasoning efforts for this model.
-    expect(await section.getByRole('button', { name: 'Reasoning effort', exact: true }).count()).toBe(0)
+    await page.getByRole('menuitem', { name: 'Careful reviewer · Review Lab', exact: true }).click()
+    const fixed = { model: { provider: PROVIDER, model: 'careful' } }
+    await expect.poll(review).toEqual(fixed)
+    expect(preferences()).toEqual({ safeCalls: true })
 
     const safe = section.getByRole('switch', { name: 'Allow safe calls without review', exact: true })
     await safe.click()
-    await expect.poll(configured).toMatchObject({ safeCalls: false })
+    await expect.poll(preferences).toEqual({ safeCalls: false })
+    expect(review()).toEqual(fixed)
 
     await model.click()
-    await page.getByRole('menuitem', { name: 'Same as conversation', exact: true }).click()
-    await expect.poll(configured).toEqual({
-      model: null, safeCalls: false,
-    })
-    await expect.poll(() => model.textContent()).toBe('Same as conversation')
+    await page.getByRole('menuitem', { name: 'Use primary model', exact: true }).click()
+    await expect.poll(review).toEqual({ model: 'primary' })
+    await expect.poll(() => model.getAttribute('value')).toBe('primary')
+    expect(preferences()).toEqual({ safeCalls: false })
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
   }, 60_000)

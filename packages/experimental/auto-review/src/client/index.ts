@@ -3,13 +3,11 @@
  * Session projection and the settings section on the bundle's Plugins page.
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
-import { createCatalogSource } from './catalog-source.ts'
 import { ReviewBadge, type ReviewBadgeInjected } from './ReviewBadge.tsx'
 import { createReviewedCallLookup } from './review-model.ts'
 import { ReviewSettings, type AutoReviewSettings, type ReviewSettingsInjected } from './ReviewSettings.tsx'
@@ -27,17 +25,8 @@ const PACKAGE = '@deepseek-ai/dsh-experimental-auto-review'
 /** Host row id of the plugin, which is also its settings namespace. */
 const ROW_ID = 'auto-review'
 
-/**
- * Host events after which the model catalog may list other models or reasoning
- * efforts: the same events the conversation model picker reloads on.
- */
-const CATALOG_EVENTS = [
-  'llm/adapters-updated', 'llm/models-updated', 'settings/document-updated',
-  'credentials/record-updated', 'credentials/reference-updated',
-] as const
-
 /** Browser services the mark and settings need. */
-export const inject = ['slots', 'locale', 'remote', 'remote.models', 'configForms']
+export const inject = ['slots', 'locale', 'configForms']
 
 /**
  * Register the Auto mode browser contributions.
@@ -51,22 +40,16 @@ export function apply(ctx: Context): void {
   }, ReviewBadge))
 
   const form = ctx.configForms.get<AutoReviewSettings>(ROW_ID)
-  const catalog = createCatalogSource(() => ctx.remote.models.catalog())
-  for (const event of CATALOG_EVENTS) {
-    ctx.effect(() => ctx.remote.$on(event, () => { catalog.reload() }), `auto-review: model invalidation on ${event}`)
-  }
-  ctx.on('connection/reset', () => { catalog.reset() })
   const settings: ReviewSettingsInjected = {
-    hooks: { settings: form, catalog },
-    save: async ({ field, value }) => {
+    hooks: { settings: form },
+    save: async (value) => {
       try {
-        return await form.set(field, value)
+        return await form.set('safeCalls', value)
       } catch (_transportFailure) {
         // A rejected write reaches the page as an unsaved field, the same as a refused one.
         return false
       }
     },
-    retryCatalog: () => { catalog.reload() },
   }
   ctx.effect(() => ctx.configForms.whileServed([ROW_ID], () => ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
     name: 'plugins.bundle.config', key: PACKAGE, locale: NS, inject: () => settings,

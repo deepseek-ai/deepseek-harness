@@ -25,13 +25,19 @@ it('displays Japanese plugin titles and descriptions from package metadata', asy
   await page.goto(scaffold.authenticatedUrl)
   await page.getByRole('button', { name: 'プラグイン', exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
-  const title = panel.getByRole('button', { name: '自動権限モードを表示', exact: true })
-  await title.waitFor()
-  const card = title.locator('xpath=ancestor::li')
-  await card.getByText(experimentalBundleDescription('auto-review', 'ja'), { exact: true }).waitFor()
+  const title = panel.getByRole('button', { name: '自動権限モード', exact: true })
+  await title.click()
+  const detail = panel.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-auto-review"]')
+  await detail.getByText(experimentalBundleDescription('auto-review', 'ja'), { exact: true }).first().waitFor()
   const expected = fileURLToPath(new URL('./expected/japanese-plugin-metadata/card.expected.md', import.meta.url))
   await compareOrRefreshGolden(expected,
-    await captureStableAria(page, '[data-plugin-panel] li:has(button[aria-label="自動権限モードを表示"])', scaffold.workspaceCwd), webSnapshotMode())
+    await captureStableAria(
+      page,
+      '[data-plugin-detail="@deepseek-ai/dsh-experimental-auto-review"]',
+      scaffold.workspaceCwd,
+      { replacements: [[autoReviewVersion, '{{version}}']] },
+    ),
+    webSnapshotMode())
   expect(tripwire.warnings).toEqual([])
   expect(tripwire.pageErrors).toEqual([])
 })

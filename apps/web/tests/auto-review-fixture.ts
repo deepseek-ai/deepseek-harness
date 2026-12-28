@@ -16,7 +16,7 @@ export async function captureAutoReviewState(page: Page, name: string): Promise<
   const directory = process.env.DSH_AUTO_REVIEW_SCREENSHOT_DIR
   if (directory === undefined) return
   await mkdir(directory, { recursive: true })
-  await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true })
+  await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true, animations: 'disabled' })
 }
 
 /** The call's own row; nested calls render in a `data-subcalls` sibling. */

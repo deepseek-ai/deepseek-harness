@@ -1,5 +1,5 @@
 ---
-description: "为 Web 或 headless profile 添加实验性 Auto 模式：每次回复的工具调用以 Full access 运行之前，先由模型授权。"
+description: "为 Web 或 headless profile 添加实验性 Auto 模式，在以 Full access 执行前，合并审查每次回复的工具调用。"
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-bundle"
 
 ## 概述
 
-为 Web 或 headless profile 添加 Auto 模式，按 Session 选择。每次模型回复中的工具调用运行之前，Auto 授权会请审查模型阅读 Agent 的对话并判断每个调用；获准的调用以 Full access 运行，一个调用被拒就会让整次回复停止。读取和工作区写入跳过审查。审查失败时会询问用户；无人可问时，这些调用会失败。这一层默认关闭。Auto 模式是实验功能：它可能放行不安全的操作，拒绝有用的工作，并额外消耗 token。
+Web 和 headless profile 默认关闭实验性的 Auto 模式。启用后，审查模型会在工具以 Full access 运行前，合并判断每次回复中的所有调用。默认情况下，只有安全调用的回复跳过审查，其他回复中只要有一个调用被拒，整批调用就都不会执行。审查失败时，Auto 会询问用户，无人可问时这些调用会失败。审查会额外消耗 token，也可能放行危险操作或拒绝有用的工作。
 
 ## 目录
 
@@ -43,12 +43,11 @@ pnpm dsh plugin --profile web remove @deepseek-ai/dsh-experimental-auto-review
 
 ### 配置审查
 
-`auto-review` 行接受以下字段；插件页面可以编辑它们，每个字段无需重启即在下一次审查时生效：
+在**插件 → 自动权限模式 → 设置**中，通过[辅助模型](../../llm/auxiliary-model/README.zh.md)选择器设置审查模型和推理强度。默认选项**使用主模型**会跟随当前对话的提供商和模型，即使你在**设置 → 模型**中选择了其他辅助模型。也可以选择**使用辅助模型**或指定提供商和模型。审查模型会收到对话内容和待执行的调用，并能授权以 Full access 执行，请选用可信的提供商。
 
-| 字段 | 默认值 | 含义 |
-| --- | --- | --- |
-| `model` | 省略 | `{ provider, model, reasoningEffort? }` 使用该路由审查；省略该字段或设为 `null` 时跟随每个 Session 的模型，并使用适配器默认的推理强度。路由不可用时审查失败，绝不会改用其他模型。 |
-| `safeCalls` | `true` | 当一次回复的所有调用都安全时，跳过审查直接运行。 |
+在 profile 的 `cordis.patch.yml` 中，通过 `auxiliary-model-auto-review` 行的 `config.model` 选择 `primary`（默认）、`auxiliary` 或 `{ provider, model }`。可用 `config.reasoningEffort` 指定审查的推理强度。所选模型不支持指定的强度时，审查失败。省略此项时，只有选择 `auxiliary` 才会继承模型支持的共享强度，否则使用适配器默认值。
+
+**安全调用无需审查**对应 `auto-review` 行的 `config.safeCalls`，默认值为 `true`。设为 `false` 后，每次包含工具调用的回复都要审查。更改在下一次审查时生效。
 
 ### 功能
 
@@ -72,7 +71,7 @@ Auto 授权在阅读 Agent 的对话（用户消息、Agent 的文本和此前�
 
 对每个调用，审查都会记录风险（`low`、`medium`、`high`）、调用与用户要求的关系（`direct`、`indirect`、`forbidden` 或未提及）、可选的理由以及结果。使用更严格的规则时，放行被禁止调用的回答无效。这些记录随 Session 保存，Web 客户端可以在工具卡片上显示它们，包括被放行的高风险调用。
 
-`run_code` 连同程序作为一个调用审查；程序内的 `tools.*` 调用由这次审查覆盖。当每个调用都安全时，回复跳过审查：
+`run_code` 连同程序作为一个调用审查；程序内的 `tools.*` 调用由这次审查覆盖。启用 `safeCalls` 且每个调用都安全时，回复跳过审查：
 
 - `read`、`read_image`、`glob`、`grep`，以及只读取宿主自身状态的工具（`get_goal`、`job_list`、`job_output`、`schedule_list`、`schedule_view`、`team_task_get`、`team_task_list`、`list_agents`、`list_subagent_models`、`terminal_list`、`terminal_read`、`user_terminal_list`、`user_terminal_read`、`session_*` 读取工具），以及 `todo_write` 和 `ask_user_question`；
 - 每个写入目标都在 Workspace write 可写范围内的 `write`、`edit`、`apply_patch` 和 `str_replace_editor`：Session 工作区、其额外可写目录、`/tmp` 和平台临时目录。删除文件的补丁需要审查。当 Session 的文件系统不在 harness 宿主上（例如通过 SSH）时，每次写入都需要审查，因为这些目录只在宿主上已知。
@@ -92,7 +91,7 @@ Auto 授权在阅读 Agent 的对话（用户消息、Agent 的文本和此前�
 
 ### 在 Web 中查看审查
 
-Auto 模式回复的每个工具行末尾都有一个盾牌。由审查器决定的调用显示带底色的 Auto 盾牌（带闪光的盾牌）：放行时为中性色，评为高风险或调用被停止时为琥珀色，拒绝时为红色。跳过审查的安全调用显示只读模式的对勾盾牌，不带底色。只要审查失败，盾牌上就有一道斜线；你拒绝了这些调用或无人可询问时，带斜线的盾牌底色为红色，你允许了它们、关闭了询问或尚未答复时则不带底色。未运行的调用保留原有摘要，并在盾牌旁显示一个词：审查器或你拒绝时为**已拒绝**，同一回复中的其他调用被拒绝时为**已停止**，审查失败且无人可询问时为**失败**。指向盾牌可查看结果：`已允许：安全操作`；`已允许：低风险`、`中风险`或`高风险`；`已拒绝：`加风险，用户消息或指令文件禁止该调用时为`已拒绝：与指令冲突`；`已停止：另一个调用被拒绝`；审查失败后则为`用户已允许`、`用户已拒绝`或`自动授权失败`。盾牌只读取 Session 的审查记录。该插件在插件页面中名为“自动权限模式”，可在其中编辑审查模型和安全调用开关；每个控件都会立即保存。目录条目列出推理强度的固定审查模型还会显示一个菜单，用于覆盖其默认推理强度；审查跟随 Session 的模型或模型没有推理强度时，该菜单隐藏。模型菜单列出的目录与对话模型选择器相同，固定模型不再列出时会给出警告。
+Auto 模式回复的每个工具行末尾都有一个盾牌。由审查器决定的调用显示带底色的 Auto 盾牌（带闪光的盾牌）：放行时为中性色，评为高风险或调用被停止时为琥珀色，拒绝时为红色。跳过审查的安全调用显示只读模式的对勾盾牌，不带底色。只要审查失败，盾牌上就有一道斜线；你拒绝了这些调用或无人可询问时，带斜线的盾牌底色为红色，你允许了它们、关闭了询问或尚未答复时则不带底色。未运行的调用保留原有摘要，并在盾牌旁显示一个词：审查器或你拒绝时为**已拒绝**，同一回复中的其他调用被拒绝时为**已停止**，审查失败且无人可询问时为**失败**。指向盾牌可查看结果：`已允许：安全操作`；`已允许：低风险`、`中风险`或`高风险`；`已拒绝：`加风险，用户消息或指令文件禁止该调用时为`已拒绝：与指令冲突`；`已停止：另一个调用被拒绝`；审查失败后则为`用户已允许`、`用户已拒绝`或`自动授权失败`。盾牌只读取 Session 的审查记录。
 
 <a id="headless-supervision"></a>
 ### Headless 监督
@@ -122,7 +121,7 @@ dsh headless --permission-mode auto --approval-policy never --json - < task.txt 
 
 每次被审查、豁免或失败的回复，都会在其任何调用运行之前追加一条可忽略的 `plugin:auto-review/review` 记录；用户对故障询问的答复会再追加一条。Auto 审查上下文压缩为每次被覆盖的压缩追加一条可忽略的 `plugin:auto-review/compaction` 记录。这些记录都不会进入主模型。
 
-[`src/client/`](src/client/index.ts) 中的 Web 客户端通过通用的 `tool.call.annotation` 插槽注册工具行图标，[工具 UI](../../client/ui-tool/README.zh.md) 把该插槽的条目提供给每个工具调用的行。它还注册插件页面设置，通过设置服务写入 `auto-review` 行。
+[`src/client/`](src/client/index.ts) 中的 Web 客户端通过通用的 `tool.call.annotation` 插槽注册工具行图标，[工具 UI](../../client/ui-tool/README.zh.md) 把该插槽的条目提供给每个工具调用的行。插件页面复用共享任务模型选择器。Auto 插件的设置控件只向 `auto-review` 行写入 `safeCalls`。
 
 卸载会关闭准入。如果应用根仍处于活动状态，卸载会通过现有的预设写入器把活跃的 Auto Session 迁移到 Workspace write，同时设置 `ask` 审批策略；沙箱无法收紧的 Session（例如打开了持久终端）改为迁移到 Full access，迁移失败会被记录但不会中止卸载。应用关闭时保留所选预设；此后 Agent 回合仍派发的调用会被[权限归属方的 guard](../../interaction/permission-presets/README.zh.md) 以 `AUTO_PRESET_UNAVAILABLE` 拒绝。两条路径都会先中止并等待进行中的审查，再撤下监听器和预设。缺少完整集成时，已持久化的 Auto Session 无法发布。理由见[决策记录](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.zh.md)。
 
@@ -165,11 +164,11 @@ Remove the build output.
 
 #### Token 影响
 
-每个至少包含一个非安全调用的回复增加一次模型请求（以及按路由 `retryPolicy` 进行的瞬时提供商重试和最多一次无效回答重试）；每个被遮蔽区间包含受信任用户或父 Agent 消息且尚未覆盖的 Session 压缩增加一次压缩请求（适用相同重试规则）；不含受信任内容的压缩直接沿用上一轮摘要，不发起模型调用。回答无效后的重试还会把审查器的回答和推理、其工具调用的结果以及反馈元素作为未缓存的输入发回。裁决工具的 schema 让每次请求增加固定的输入量。每次请求携带 Agent 当前活跃的对话但不含工具结果及其中的图片——在[已记录的测量](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.zh.md)中输入 token 仅为含工具结果时的 56–57%——输出最多 16384 个 token，这是固定上限：更低的上限会限制审查器的推理和裁决，只会让审查更常失败，而不会降低费用。超出审查模型上下文窗口的请求会直接以 `CONTEXT_WINDOW_EXCEEDED` 失败。
+每次需要审查的回复增加一次模型请求（以及按路由 `retryPolicy` 进行的瞬时提供商重试和最多一次无效回答重试）；每个被遮蔽区间包含受信任用户或父 Agent 消息且尚未覆盖的 Session 压缩增加一次压缩请求（适用相同重试规则）；不含受信任内容的压缩直接沿用上一轮摘要，不发起模型调用。回答无效后的重试还会把审查器的回答和推理、其工具调用的结果以及反馈元素作为未缓存的输入发回。裁决工具的 schema 让每次请求增加固定的输入量。每次请求携带 Agent 当前活跃的对话但不含工具结果及其中的图片——在[已记录的测量](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.zh.md)中输入 token 仅为含工具结果时的 56–57%——输出最多 16384 个 token，这是固定上限：更低的上限会限制审查器的推理和裁决，只会让审查更常失败，而不会降低费用。超出审查模型上下文窗口的请求会直接以 `CONTEXT_WINDOW_EXCEEDED` 失败。
 
 #### KV Cache 影响
 
-请求以确定方式重建。只要 Agent 的对话只增不改，每次审查请求都是下一次请求的精确前缀，压缩请求也在压缩前的前缀末尾仅追加一条 `compaction instruction` 元素，按前缀缓存的路由可以复用此前的审查。压缩、重置工具声明、系统提示词重写、更换审查模型，以及策略、裁决工具或渲染的任何其他变化都会开始新的前缀。每次请求都携带被审 Session 的 `sessionId` 和 `purpose: 'auto-review'`，按 Session 划分缓存或路由的线路会以该 Session 的键发送审查。Auto 模式不会向主 Agent 的请求添加任何内容。
+请求以确定方式重建。只要 Agent 的对话只增不改，每次审查请求都是下一次请求的精确前缀，压缩请求也在压缩前的前缀末尾仅追加一条 `compaction instruction` 元素，按前缀缓存的路由可以复用此前的审查。压缩、重置工具声明、系统提示词重写、更换审查模型，以及策略、裁决工具或渲染的任何其他变化都会开始新的前缀。每次请求都携带被审 Session 的 `sessionId` 和 `purpose: 'auto-review'`，按 Session 划分缓存或路由的线路会以该 Session 的键发送审查。启用 [DeepSeek Session 日志上传](../../session/session-log-deepseek/README.zh.md#request-field)后，符合条件且未被排除的请求还会携带 Session 日志。Auto 模式不会向主 Agent 的请求添加任何内容。
 
 ### 工具结果
 
@@ -198,7 +197,7 @@ Remove the build output.
 - Agent 自身的文本、文件和压缩摘要都是可能误导审查器的不可信内容。压缩之后，它依赖审查模型生成的链式 `user instructions summary`，而不是逐字重复此前所有的用户或父 Agent 消息。
 - 分叉出的 Session 原样保留所继承历史中的 `user instructions summary` 记录，而继承的消息会按分叉自身的父 Agent 重新归属。因此，源 Session 在分叉前已摘要的原父 Agent 任务仍然可信，而仍留在继承消息中的同一任务则算作其他参与者的内容。
 - Mod 可以提交以用户为来源的文本。[Claude Code mods 桥接](../claude-code-mods/README.zh.md#model-experience)会让 `$.prompt.submit` 和 `prompt.submit` 钩子上下文都具有用户权限。
-- 两次压缩之间过长的活跃区间，或上下文窗口小于 Agent 模型的固定审查模型，可能超出审查模型的窗口；审查或压缩请求放不下时，审查直接以 `CONTEXT_WINDOW_EXCEEDED` 失败。
+- 两次压缩之间过长的活跃区间，或上下文窗口小于 Agent 模型的审查模型，可能超出审查模型的窗口；审查或压缩请求放不下时，审查直接以 `CONTEXT_WINDOW_EXCEEDED` 失败。
 - 父 Agent 的委派调用获准后，进程外子 Agent 保留各自的权限系统。
 - 其他包提供的工具行基于 `DisclosureRow` 基础组件时显示图标；使用其他标记的行不显示。
 - 后续工作：点击工具行的盾牌打开该调用审查的详情视图。

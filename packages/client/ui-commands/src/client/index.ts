@@ -27,7 +27,7 @@ export type { PopupSelectInjected, PopupSelectViewProps } from './PopupSelectVie
 export type {
   ActionSpec, CommandContribution, CommandDecoration, CommandUiContract, CommandUiSpec, PopupSearchLabels, PopupSelectSpec,
   SelectConfirmation, SelectOption, SelectOptionGroup,
-} from './contract.ts'
+} from '@deepseek-ai/dsh-client-commands/client'
 export type { CommandKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {

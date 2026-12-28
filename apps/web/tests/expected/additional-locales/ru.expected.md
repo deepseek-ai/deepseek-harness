@@ -1,5 +1,26 @@
-- listitem:
-  - button "Посмотреть Автоматический режим разрешений": Автоматический режим разрешений
-  - text: Экспериментальный Добавляет автоматический режим, в котором модель перед выполнением автоматически определяет, опасны ли действия агента.
-  - status
-  - switch "Включить Автоматический режим разрешений"
+- heading "Автоматический режим разрешений" [level=3]
+- text: v{{version}} Экспериментальный
+- paragraph: Добавляет автоматический режим, в котором модель перед выполнением автоматически определяет, опасны ли действия агента.
+- status
+- switch "Включить плагин Автоматический режим разрешений": Включить
+- img "Auto picked in the access mode menu, and a response whose rejected call stopped another call"
+- tablist "Автоматический режим разрешений":
+  - tab "Настройки" [selected]
+- tabpanel "Настройки":
+  - heading "Компоненты" [level=4]
+  - text: "Всего: 1"
+  - list:
+    - listitem:
+      - text: Автоматический режим разрешений Добавляет автоматический режим, в котором модель перед выполнением автоматически определяет, опасны ли действия агента.
+      - code: auto-review
+      - code: "@deepseek-ai/dsh-experimental-auto-review"
+      - text: Выкл.
+- complementary:
+  - heading "Информация о версии" [level=4]
+  - term: Текущая версия
+  - definition: {{version}}
+  - term: Источник кода
+  - definition: Встроенный
+  - term: Имя пакета
+  - definition:
+    - code: "@deepseek-ai/dsh-experimental-auto-review"

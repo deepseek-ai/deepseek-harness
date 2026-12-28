@@ -42,12 +42,6 @@
       "path": "../../client/ui-settings/tsconfig.client.json"
     },
     {
-      "path": "../../api/remotes/tsconfig.client.json"
-    },
-    {
-      "path": "../../api/settings-controller"
-    },
-    {
       "path": "../../api/session-controller/tsconfig.client.json"
     },
     {
