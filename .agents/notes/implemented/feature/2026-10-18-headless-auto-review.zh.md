@@ -16,7 +16,7 @@ Reviewer 把 user-source 文本呈现为用户发言，包括已有历史和选�
 
 Headless 在选择权限预设后应用显式 `--approval-policy`。恢复时省略两个选项会延续已保存的策略。传入 `--permission-mode auto --approval-policy never` 可显式选择无人值守 Auto。这样审查故障会直接让调用失败，而不是等待人工应答者。`ask` 遵循 [Auto 模式决策](2026-11-10-auto-review-response-review.zh.md)；它不添加 CLI 审批传输。应用关闭保留已保存的 Auto 选择。恢复时需要该 integration，即使要选择其他预设也是如此；应用仍运行时移除插件会将存活 Session 迁移到 Workspace write。
 
-JSON 投影在正常输出限制内包含已有的持久错误字段。最终拒绝携带 `AutoReviewDeniedError` / `AUTO_REVIEW_DENIED` 和可选 reviewer 详情；技术或解析失败携带 `AutoReviewFailedError` / `AUTO_REVIEW_FAILED`。两者都不执行工具 body。Agent 执行完成不代表每个请求动作都成功。
+JSON 投影在正常输出限制内包含已有的持久错误字段。最终拒绝携带 `AutoReviewDeniedError` / `AUTO_REVIEW_DENIED` 和可选 reviewer 详情，同一回复中因其他调用被拒而停止的放行调用携带 `AutoReviewStoppedError` / `AUTO_REVIEW_STOPPED`，技术或解析失败携带 `AutoReviewFailedError` / `AUTO_REVIEW_FAILED`。这些调用都不会执行工具 body。Agent 执行完成不代表每个请求动作都成功。
 
 ## Alternatives considered
 

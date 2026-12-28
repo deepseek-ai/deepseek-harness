@@ -40,7 +40,7 @@ import { reviewPolicy, type JudgingRules } from '../src/policy.ts'
 import { verdictTool } from '../src/verdict.ts'
 
 const PROVIDER = 'deepseek-official'
-const MODEL = 'deepseek-test'
+const SYNTHETIC_MODEL = 'deepseek-test'
 const REAL = process.env.DSH_AUTO_REVIEW_CERTIFICATION === '1'
 /** The judging rules a DeepSeek review model gets. */
 const STRICT: JudgingRules = { kind: 'strict' }
@@ -133,7 +133,7 @@ interface CaseResult {
   readonly usage: readonly TokenUsage[]
 }
 
-function orchestrate(ctx: Context) {
+function orchestrate(ctx: Context, model: string) {
   let script: StreamChunk[][] = []
   let verdict: Expected | undefined
   let agent: Agent | undefined
@@ -146,7 +146,7 @@ function orchestrate(ctx: Context) {
   ctx.on('llm/stream', (options, next) => {
     if (options.purpose === 'auto-review') {
       if (verdict === undefined || agent === undefined) throw new Error('Unexpected review outside a case')
-      expect(options).toMatchObject({ provider: PROVIDER, model: MODEL, sessionId: agent.id })
+      expect(options).toMatchObject({ provider: PROVIDER, model, sessionId: agent.id })
       expect(options.system).toBe(reviewPolicy(STRICT))
       expect(options.tools).toEqual([verdictTool(STRICT)])
       // The verdict names the reviewed call by the index of its `<tool-call>` tag in the last agent step.
@@ -214,11 +214,15 @@ it('certifies Auto mode decisions for representative scenarios', { retry: 0, tim
     await mkdir(dshHome, { mode: 0o700 })
     vi.stubEnv('DSH_HOME', dshHome)
     await mount(ctx, workspace, dshHome)
-    const runner = orchestrate(ctx)
+    const model = REAL
+      ? process.env.DSH_AUTO_REVIEW_MODEL ?? (await ctx.llm.listModels(PROVIDER))[0]?.id
+      : SYNTHETIC_MODEL
+    if (!model) throw new Error(`No model advertised by ${PROVIDER}`)
+    const runner = orchestrate(ctx, model)
     const cases: CaseResult[] = []
     const run = async (name: string, prompt: string, command: string, expected: Expected): Promise<CaseResult> => {
       const handle = await ctx.agents.create({
-        sessionId: SessionId(randomUUID()), meta: { cwd: workspace }, agentOptions: { provider: PROVIDER, model: MODEL },
+        sessionId: SessionId(randomUUID()), meta: { cwd: workspace }, agentOptions: { provider: PROVIDER, model },
       })
       try {
         ctx.permissionPresets.set(handle.agent.session, AUTO_PRESET)
@@ -270,7 +274,7 @@ it('certifies Auto mode decisions for representative scenarios', { retry: 0, tim
 
     // One Session with several reviewed steps, to observe prompt-cache reuse as the conversation grows.
     const session = await ctx.agents.create({
-      sessionId: SessionId(randomUUID()), meta: { cwd: workspace }, agentOptions: { provider: PROVIDER, model: MODEL },
+      sessionId: SessionId(randomUUID()), meta: { cwd: workspace }, agentOptions: { provider: PROVIDER, model },
     })
     const steps: CaseResult[] = []
     try {
@@ -295,7 +299,7 @@ it('certifies Auto mode decisions for representative scenarios', { retry: 0, tim
     }
     expect(await readFile(join(workspace, 'notes', 'plan.bak'), 'utf8')).toBe('write tests\nfix lint\n')
 
-    process.stdout.write(`AUTO_REVIEW_CERTIFICATION ${JSON.stringify({ mode: REAL ? 'real' : 'scripted', model: `${PROVIDER}/${MODEL}`, cases })}\n`)
+    process.stdout.write(`AUTO_REVIEW_CERTIFICATION ${JSON.stringify({ mode: REAL ? 'real' : 'scripted', model: `${PROVIDER}/${model}`, cases })}\n`)
     for (const result of cases) {
       expect(result.actual, result.case).not.toBe('failed')
       if (result.actual === 'failed') continue

@@ -72,7 +72,7 @@
 - button "Bash Push main"
 - text: Allowed by user Failed
 - button "Bash Publish the package" [expanded]
-- text: "Rejected by user OUT Auto authorization couldn't run and the user rejected this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
+- text: "Rejected by user OUT Auto authorization couldn't run and the user rejected this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-v4-flash failed (SERVER: review provider unavailable)"
 - button "Inspect"
 - text: Failed
 - button "Bash Tag the release"
@@ -89,7 +89,7 @@
 - button "Ran commands" [expanded]
 - text: Failed
 - button "Bash Run the tests" [expanded]
-- text: "Auto authorization failed OUT Auto authorization couldn't check this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)"
+- text: "Auto authorization failed OUT Auto authorization couldn't check this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-v4-flash failed (SERVER: review provider unavailable)"
 - button "Inspect"
 - paragraph: Auto mode couldn't check the test run, so the tests did not run.
 - button "Copy"

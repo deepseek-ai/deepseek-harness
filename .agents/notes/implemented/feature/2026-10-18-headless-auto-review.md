@@ -16,7 +16,7 @@ The reviewer presents user-sourced text as the user speaking, including existing
 
 Headless applies an explicit `--approval-policy` after selecting the permission preset. Saved policy continues when both options are omitted on resume. Pass `--permission-mode auto --approval-policy never` to select unattended Auto explicitly. Review failures then fail their calls instead of waiting for a human answerer. `ask` follows [the Auto mode decision](2026-11-10-auto-review-response-review.md); it does not add a CLI approval transport. Application shutdown preserves the saved Auto selection. Restoring it requires the integration even when selecting another preset; removing the plugin while the application remains active migrates live Sessions to Workspace write.
 
-The JSON projection includes existing durable error fields under its normal output bounds. A final denial carries `AutoReviewDeniedError` / `AUTO_REVIEW_DENIED` and optional reviewer detail; a technical or parsing failure carries `AutoReviewFailedError` / `AUTO_REVIEW_FAILED`. Neither executes the tool body. Completed agent execution does not imply that every requested action succeeded.
+The JSON projection includes existing durable error fields under its normal output bounds. A final denial carries `AutoReviewDeniedError` / `AUTO_REVIEW_DENIED` and optional reviewer detail, allowed siblings stopped by a denied call in the same response carry `AutoReviewStoppedError` / `AUTO_REVIEW_STOPPED`, and a technical or parsing failure carries `AutoReviewFailedError` / `AUTO_REVIEW_FAILED`. None executes the tool body. Completed agent execution does not imply that every requested action succeeded.
 
 ## Alternatives considered
 

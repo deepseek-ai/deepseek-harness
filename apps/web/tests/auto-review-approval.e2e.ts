@@ -24,7 +24,7 @@ const MODE = webSnapshotMode()
 const SEED_ID = 'auto-review-approval-web-e2e'
 /** Bash rows: a completed call renders as a command sample, a call that did not run as a tool row. */
 const BASH_ROWS = '[data-sample="bash"], [data-tool="bash"]'
-const CAUSE = 'the review request to deepseek-official/deepseek-test failed (SERVER: review provider unavailable)'
+const CAUSE = 'the review request to deepseek-official/deepseek-v4-flash failed (SERVER: review provider unavailable)'
 
 describe.skipIf(MODE === 'record')('web e2e: cold Auto mode failures the user allowed or rejected', () => {
   let scaffold: WebScaffold
