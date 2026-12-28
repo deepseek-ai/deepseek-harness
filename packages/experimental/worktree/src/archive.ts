@@ -142,11 +142,14 @@ export class WorktreeReclamation {
 
   /**
    * Register attempts for the Session's own creations and return; every inspection runs in the background.
-   * @param owned - the creations read before the log was deleted; omitted reads them from the live Session or,
+   * @param prefetched - the creations read before the log was deleted; omitted reads them from the live Session or,
    *   for a cold one, in the background.
    */
-  private schedule(sessionId: SessionId, owned = this.liveOwned(sessionId)): void {
+  private schedule(sessionId: SessionId, prefetched?: readonly WorktreeCreation[]): void {
     if (this.host.retainOnArchive()) return
+    const live = this.ctx.sessions.get(sessionId)
+    // A cold Session is observed in the background, below.
+    const owned = prefetched ?? (live === undefined ? undefined : ownedOf(this.projection.stateOf(live).created))
     if (owned !== undefined && owned.length === 0) return
     const attempt: Attempt = {
       worktree: owned?.[0]?.worktree ?? { path: '', branch: '', baseCommit: '', repositoryRoot: '' },
@@ -166,19 +169,13 @@ export class WorktreeReclamation {
   private async prefetch(sessionId: SessionId): Promise<void> {
     this.prefetched.delete(sessionId)
     try {
-      const owned = this.liveOwned(sessionId) ?? ownedOf((await this.projected(sessionId)).worktree)
+      const owned = ownedOf((await this.projected(sessionId)).worktree)
       if (owned.length > 0) this.prefetched.set(sessionId, owned)
     } catch (error: unknown) {
       this.ctx.logger.warn(
         'Session %s was stopped; reading its worktree failed and a deletion retains its checkout: %s', sessionId, error,
       )
     }
-  }
-
-  /** The own creations of a live Session, or undefined for a cold one. */
-  private liveOwned(sessionId: SessionId): readonly WorktreeCreation[] | undefined {
-    const live = this.ctx.sessions.get(sessionId)
-    return live === undefined ? undefined : ownedOf(this.projection.stateOf(live).created)
   }
 
   private async run(sessionId: SessionId, attempt: Attempt, owned: readonly WorktreeCreation[] | undefined): Promise<void> {
