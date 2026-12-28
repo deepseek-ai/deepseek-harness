@@ -77,8 +77,6 @@ Web 和桌面端的对话框都向 Host 轮询登录状态。Host 直接从 Rela
 
 分享管理本身走 `liveshareShares` Typert Remote：分享列表、创建、停止、档位与分叉开关变更、端点选择、Liveshare 服务端状态、所有者身份、Liveshare 服务端保存的审计以及两项服务端检查都是挂载命名空间上的方法。`create` 接受可选的 `shareIdPrefix`，长度为 1-32，字符取自 `A-Za-z0-9_-`；Host 在其后追加原有随机后缀，并在生成的 ID 冲突时重新生成。`liveshareShares.addSessions` 可以向已有分享增加更多源会话，这些源会话沿用该分享的 ACL、档位、有效期、fork 开关与暴露的插件端点；所有源会话必须属于同一个工作区，Host 会拒绝无法放进该工作区的源。`liveshareShares.setPrimarySession` 把已有源会话调到第一位，并重新注册同一条分享，使新打开的 viewer 页面指向它。`liveshareShares.removeSessions` 移除源会话：关闭该分享当前的 viewer 调用与查看流，停止被移除源会话上由 viewer 发起的轮次并重算它们的源访问权限；Share ID、链接、token、ACL、权限与有效期均保持不变。移除最后一个源会话会被拒绝，移除 primary 会提升下一个源会话。分享对话框暂不提供这些入口，调用方直接使用 Remote。分享对话框仅在发起登录、查询状态或取消登录时调用同源 HTTP 路由。
 
-Workspace 永久删除以已删除的会话派发 `workspace/session-deleted`；收到时，Host 针对这些会话停止源会话全部被删的分享（同时撤销它的 fork），并从仍有其他源会话的分享中移除被删的源。它还从 `forks.json` 删除被删子会话的 fork 记录和已服务的 fork 操作。这些步骤走同样的 owner 操作，因此不持有 owner 状态的 Host 会拒绝，删除只把失败记入日志。
-
 所有者通过组织链接接纳查看者；部署的 `LIVESHARE_ALLOWED_SUBJECTS` 作用于每份分享，把组织链接分享的准入收窄到它列出的主体。已存储的 `selected` 或 `approval` 分享保留原有 ACL 与访问摘要，弹窗不再创建这类分享；`liveshareShares.create` 的 `accessMode` 与 `allowedSubjectIds` 只保留给这些记录与直接 Remote 调用方。管理分享页面列出保存的链接、档位、可用状态及 Liveshare 服务端的审计响应，并可修改分享档位、开关「允许分叉会话」以及停止分享。对于尚未过期的离线分享，选择「立即重连」即可重试原链接，不改变谁可以访问。失败操作显示错误；界面重新读取 Owner 响应，不把点击本身当作成功。分享弹窗也能修改已有分享：档位、分叉开关与插件端点在弹窗里选择，由滚动区之外的一次保存一并提交，并在保存后回读 Owner 的记录；未保存的选择会明确标出，关闭前先提示它们会被丢弃。
 
 ### 会话档位
@@ -125,7 +123,6 @@ Fork 请求绑定主体、分享、源会话、操作身份和已完成前缀。
 | 登录、凭据存储及网关生命周期 | [share-host.ts](src/host/share-host.ts) |
 | 分享管理操作及其 `liveshareShares` Remote | [share-operations.ts](src/host/share-operations.ts), [share-remote.ts](src/host/share-remote.ts) |
 | Fork 记录与运行时限制 | [fork-registry.ts](src/host/fork-registry.ts)、[fork-enforcement.ts](src/host/fork-enforcement.ts)、[shared-tools.ts](src/host/shared-tools.ts) |
-| 永久删除会话时的清理 | [session-deletion.ts](src/host/session-deletion.ts) |
 | 页面载体、查看页界面和页面资源读取 | [viewer-carrier.ts](../liveshare-protocol/src/viewer-carrier.ts)、[client/index.ts](src/client/index.ts)、[viewer-session-plugin.ts](src/client/viewer-session-plugin.ts)、[viewer-assets.ts](src/host/viewer-assets.ts) |
 | 共享身份和帧定义 | [协议包](../liveshare-protocol/README.zh.md) |
 | 注册与 socket 范围请求关联 | [registration-url.ts](src/owner-gateway/registration-url.ts)、[pending-rpc.ts](src/owner-gateway/pending-rpc.ts) |
