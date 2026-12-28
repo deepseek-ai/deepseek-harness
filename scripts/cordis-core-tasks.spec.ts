@@ -1,4 +1,4 @@
-/** Fiber tasks and execution signals (vendor U7, cordiverse/cordis#441). */
+/** Fiber tasks and execution signals (vendor U7, cordiverse/cordis#441 and part of #499). */
 import { Context, FiberError, FiberState } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished } from 'vitest'
 
@@ -68,7 +68,7 @@ describe('Cordis fiber tasks', () => {
     expect(timeline).toEqual(['run', 'provider disposed'])
   })
 
-  it('aborts the signal after the fiber stops running', async () => {
+  it('aborts the signal synchronously when unloading starts, before the status notification', async () => {
     const ctx = root()
     const timeline: string[] = []
     const fiber = ctx.use((ctx) => {
@@ -89,10 +89,15 @@ describe('Cordis fiber tasks', () => {
         error = reason
       }
     })
-    await fiber.restart()
-    await fiber
+    ctx.on('internal/status', (target) => {
+      if (target === fiber.ctx.fiber && target.state === FiberState.UNLOADING) timeline.push('status')
+    })
+    const restarting = fiber.restart()
     expect(signal.aborted).toBe(true)
-    expect(timeline).toEqual(['aborted', 'disposed'])
+    expect(timeline).toEqual(['aborted', 'status'])
+    await restarting
+    await fiber
+    expect(timeline).toEqual(['aborted', 'status', 'disposed'])
     expect(state).toBe(FiberState.UNLOADING)
     expect(error).toBeInstanceOf(FiberError)
     expect((error as FiberError).code).toBe('NOT_LIVE')
@@ -100,31 +105,6 @@ describe('Cordis fiber tasks', () => {
     const next = fiber.signal
     expect(next).not.toBe(signal)
     expect(next.aborted).toBe(false)
-  })
-
-  it('allows abort listeners to restart the fiber', async () => {
-    const ctx = root()
-    let count = 0
-    const fiber = ctx.use(() => {
-      count++
-    })
-    await fiber
-    fiber.signal.addEventListener('abort', () => { void fiber.restart() })
-    await fiber.restart()
-    await fiber
-    expect(fiber.state).toBe(FiberState.ACTIVE)
-    expect(count).toBe(2)
-  })
-
-  it('allows abort listeners to dispose the fiber', async () => {
-    const ctx = root()
-    const fiber = ctx.use(() => {})
-    await fiber
-    fiber.signal.addEventListener('abort', () => { void fiber.dispose() })
-    await fiber.restart()
-    await sleep()
-    await fiber
-    expect(fiber.state).toBe(FiberState.DISPOSED)
   })
 
   it('keeps the signal during an in-place update', async () => {

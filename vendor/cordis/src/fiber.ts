@@ -412,7 +412,10 @@ export class Fiber {
   }
 
   /**
-   * Abort signal for this fiber, aborted when the fiber starts unloading.
+   * Abort signal for the current execution of this fiber, or an already-aborted signal when not live.
+   *
+   * It aborts synchronously when the fiber starts unloading.
+   * Abort listeners must not change the fiber's state.
    */
   get signal(): AbortSignal {
     const fiber = this.ctx.fiber
@@ -664,6 +667,8 @@ export class Fiber {
     const wasReady = this.isReady
     this.state = callback() ?? this._getState()
     if (oldState === this.state) return
+    // Abort listeners must not change the state, so the transition can abort before it is published.
+    if (this.state === FiberState.UNLOADING) this._execution?.controller?.abort()
     // FIXME internal/fiber-info
     this.context.emit('internal/status', this, oldState)
 
@@ -790,8 +795,6 @@ export class Fiber {
     if (this._execution) await Promise.resolve()
     const execution = this._execution
     this._execution = undefined
-    // Aborted after the transition completes, so that abort listeners may change the state.
-    execution?.controller?.abort()
     // Dependents are notified when this fiber leaves ACTIVE, but may still
     // access its services during their own teardown, so the effects of this
     // fiber are only disposed after every dependent has unloaded.
