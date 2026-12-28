@@ -17236,6 +17236,9 @@ importers:
       '@deepseek-ai/dsh-fs-patch':
         specifier: workspace:*
         version: link:../fs-patch
+      type-fest:
+        specifier: ^4.41.0
+        version: 4.41.0
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~

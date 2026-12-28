@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import type { Readable, Writable } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { FS_CREATE_MODES, FsError, type FsTarget, type FsWriteIntent, type FsWriteOptions, type FsVersion } from '@deepseek-ai/dsh-fs'
+import { FsError, isFsCreateMode, type FsCreateMode, type FsTarget, type FsWriteIntent, type FsWriteOptions, type FsVersion } from '@deepseek-ai/dsh-fs'
 import { SandboxedFileSystem } from '@deepseek-ai/dsh-fs-sandbox'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
@@ -23,7 +23,7 @@ import type { SshTextStreamId } from './schemas.ts'
 const MAX_FRAME_BYTES = 64 * 1024 * 1024
 const MAX_TEXT_BYTES = 8 * 1024 * 1024
 const object = z.object({}).strict()
-const writeOptions = z.object({ createMode: z.literal(FS_CREATE_MODES), expected: intentSchema.optional() }).strict()
+const writeOptions = z.object({ createMode: z.custom<FsCreateMode>(isFsCreateMode), expected: intentSchema.optional() }).strict()
 const writeRequest = z.object({
   target: targetSchema,
   options: writeOptions,
@@ -41,7 +41,7 @@ function parseWriteRequest<T>(schema: z.ZodType<T>, raw: unknown): T {
   if (!subject.success) throw new FsError('cannot write: supply a valid SSH file target', 'FS_INVALID_ARGUMENT', { cause: result.error })
   const issues = result.error.issues
   const reason = issues.some(issue => issue.path[0] === 'options')
-    ? 'set createMode to 0o600 or 0o644 and put the write guard in options.expected'
+    ? 'set createMode to an integer from 0o000 through 0o777 and put the write guard in options.expected'
     : `invalid SSH write request at ${issues.map(issue => issue.path.join('.') || 'root').join(', ')}`
   throw new FsError(`cannot write "${subject.data.target.displayPath}": ${reason}`, 'FS_INVALID_ARGUMENT', { cause: result.error })
 }

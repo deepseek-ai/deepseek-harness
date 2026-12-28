@@ -45,7 +45,7 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
     } finally { await test.close() }
   })
 
-  it('requires a supported creation mode before a remote write and applies it to text and bytes', async () => {
+  it('rejects invalid remote text and byte writes before creating files', async () => {
     const test = await helper()
     try {
       const target = await test.client.request('fs.resolve', { path: 'private.txt' }, targetSchema)
@@ -57,19 +57,34 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
         .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('invalid SSH write request at data') as string })
       await expect(test.client.request('fs.write', { target, content: 'x', options: { createMode: 0o644 }, policy: sandbox, extra: 1 }, writeResultSchema))
         .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('invalid SSH write request at root') as string })
-      for (const options of [undefined, null, {}, { createMode: 0o777 }, { createMode: 0o600, expected: { version: 'v' } }]) {
+      const invalidModes = [-1, 0.5, 0o1000, '644'].map(createMode => ({ createMode }))
+      for (const options of [undefined, null, {}, ...invalidModes, { createMode: 0o600, expected: { version: 'v' } }]) {
         await expect(test.client.request('fs.write', { target, content: 'x', options, policy: sandbox }, writeResultSchema))
-          .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('0o600 or 0o644') as string })
+          .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('0o000 through 0o777') as string })
         await expect(test.client.request('fs.writeBytes', { target: binary, data: 'AA==', options, policy: sandbox }, writeBytesResultSchema))
           .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('options.expected') as string })
       }
       await expect(stat(`${test.root}/private.txt`)).rejects.toMatchObject({ code: 'ENOENT' })
       await expect(stat(`${test.root}/shared.bin`)).rejects.toMatchObject({ code: 'ENOENT' })
-      await test.client.request('fs.write', { target, content: 'x', options: { createMode: 0o600 }, policy: sandbox }, writeResultSchema)
-      await test.client.request('fs.writeBytes', { target: binary, data: 'AA==', options: { createMode: 0o644 }, policy: sandbox }, writeBytesResultSchema)
-      await writeFile(`${test.root}/reference`, '', { mode: 0o644 })
-      expect((await stat(`${test.root}/private.txt`)).mode & 0o777).toBe(0o600)
-      expect((await stat(`${test.root}/shared.bin`)).mode & 0o777).toBe((await stat(`${test.root}/reference`)).mode & 0o777)
+    } finally { await test.close() }
+  })
+
+  it('applies the remote creation mode to text and bytes subject to the host umask', async () => {
+    const test = await helper()
+    try {
+      const sandbox = policy(test.root)
+      for (const createMode of [0o000, 0o600, 0o644, 0o777]) {
+        const text = await test.client.request('fs.resolve', { path: `${createMode}.txt` }, targetSchema)
+        const binary = await test.client.request('fs.resolve', { path: `${createMode}.bin` }, targetSchema)
+        const options = { createMode }
+        await test.client.request('fs.write', { target: text, content: 'x', options, policy: sandbox }, writeResultSchema)
+        await test.client.request('fs.writeBytes', { target: binary, data: 'AA==', options, policy: sandbox }, writeBytesResultSchema)
+        const reference = `${test.root}/${createMode}.reference`
+        await writeFile(reference, '', { mode: createMode })
+        const expectedMode = (await stat(reference)).mode & 0o777
+        expect((await stat(`${test.root}/${createMode}.txt`)).mode & 0o777).toBe(expectedMode)
+        expect((await stat(`${test.root}/${createMode}.bin`)).mode & 0o777).toBe(expectedMode)
+      }
     } finally { await test.close() }
   })
 

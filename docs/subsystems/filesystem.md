@@ -219,7 +219,7 @@ type FsMoveOutcome =
   | { sourceBefore: string | null; destination: FsWriteOutcome; sourceDeleted: false; sourceFailure: FsMoveSourceFailure }
 ```
 
-Both `writeText` and `writeBytes` require `FsWriteOptions`. The caller selects `createMode` independently of the content. The host applies its umask only when creating a file. The optional `expected` guard controls whether the operation may proceed. With `createIfAbsent`, publication must reject an existing target with `FS_NOT_OBSERVED`, even if it appears after the initial check. With `replaceIfVersion`, a missing or changed target fails with `FS_STALE_VERSION`. Omit the guard for unconditional creation or replacement. The version guard on `editText` is also optional.
+Both `writeText` and `writeBytes` require `FsWriteOptions`. The caller selects `createMode` independently of the content. Use `isFsCreateMode` to check a dynamically computed number. On POSIX the writing host applies its umask when creating a file. Replacements keep the existing permissions. The optional `expected` guard controls whether the operation may proceed. With `createIfAbsent`, publication must reject an existing target with `FS_NOT_OBSERVED`, even if it appears after the initial check. With `replaceIfVersion`, a missing or changed target fails with `FS_STALE_VERSION`. Omit the guard for unconditional creation or replacement. The version guard on `editText` is also optional.
 
 ```ts type-equiv
 /**
@@ -232,15 +232,16 @@ type FsWriteIntent =
   | { kind: 'replaceIfVersion'; version: FsVersion }
 ```
 
-```ts
-import { FS_CREATE_MODES } from '@deepseek-ai/dsh-fs'
+```ts type-equiv
+/** POSIX read, write, and execute bits for the owner, group, and others. */
+type FsCreateMode = IntClosedRange<0o000, 0o777>
 ```
 
 ```ts type-equiv
 /** Permissions for a new file and the optional guard for a full-file write. */
 interface FsWriteOptions {
   /** POSIX creation mode before the host umask. Replacements preserve the target's rwx bits. */
-  readonly createMode: typeof FS_CREATE_MODES[number]
+  readonly createMode: FsCreateMode
   /** Reject an unexpected target or version. Omit to allow unconditional creation or replacement. */
   readonly expected?: FsWriteIntent | undefined
 }
@@ -395,7 +396,7 @@ Filesystem failures use stable `FsErrorCode` strings carried by `FsError` (`Harn
 
 `FS_PATCH_MISMATCH` means a hunk failed inside the provider commit; its message names the patch line and failed search stage. `FS_SAME_TARGET` means a move source and destination share the resolved identity. Delete intent follows edit intent: unseen is `FS_NOT_OBSERVED`, observed absence is `FS_NOT_FOUND`, and present state supplies a version. Provider-side missing patch/delete/move sources use `FS_STALE_VERSION` even without a guard.
 
-`FS_INVALID_ARGUMENT` indicates invalid write options. Supply a mode from `FS_CREATE_MODES` and put any write guard in `options.expected`.
+`FS_INVALID_ARGUMENT` indicates invalid write options. Pass an integer from `0o000` through `0o777` as `options.createMode` and put any write guard in `options.expected`.
 
 ```ts
 import { FS_ERROR_CODES } from '@deepseek-ai/dsh-fs'

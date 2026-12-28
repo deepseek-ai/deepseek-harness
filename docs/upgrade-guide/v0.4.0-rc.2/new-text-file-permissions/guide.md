@@ -11,7 +11,7 @@ English | [中文](guide.zh.md)
 
 On POSIX, `write` and `apply_patch` (`Add File`) now request mode `0644` instead of `0600` for new files. With `umask 022`, other users can read these files if they can access the directory. A stricter mask can restrict access. Replacing an existing file preserves its read, write, and execute bits.
 
-Plugins must specify a creation mode for `writeText` and `writeBytes`. The optional guard that occupied the third argument now belongs to a required `FsWriteOptions` object. The SSH client and helper use protocol 4.
+Plugins must specify a creation mode for `writeText` and `writeBytes`. The third argument changed from an optional guard to a required `FsWriteOptions` object. Its `createMode` field accepts any integer from `0o000` through `0o777` ([`FsCreateMode`](../../../../packages/fs/fs/README.md#use-this-package)). The optional guard goes in `options.expected`. The SSH client and helper use protocol 4.
 
 ## Migration
 

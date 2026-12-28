@@ -816,6 +816,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   FsObservationActor: 'filesystem.md',
   FsTarget: 'filesystem.md',
   FsVersion: 'filesystem.md',
+  FsCreateMode: 'filesystem.md',
   FsWriteIntent: 'filesystem.md',
   FsWriteOptions: 'filesystem.md',
   FsWriteBytesOutcome: 'filesystem.md',

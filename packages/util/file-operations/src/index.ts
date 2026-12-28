@@ -12,7 +12,7 @@ import type * as nodePath from 'node:path'
 import type { BigIntStats } from 'node:fs'
 import {
   FS_ERROR_CODES, FsError, FsTargetKey, FsVersion,
-  type FileSystem, type FsDirEntry, type FsEditRequest, type FsErrorCode, type FsInfo, type FsTarget,
+  type FileSystem, type FsCreateMode, type FsDirEntry, type FsEditRequest, type FsErrorCode, type FsInfo, type FsTarget,
   type FsWriteIntent, type FsWriteOptions,
 } from '@deepseek-ai/dsh-fs'
 import { applyHunks, type PatchHunk } from '@deepseek-ai/dsh-fs-patch'
@@ -294,14 +294,16 @@ export async function fileOperation(
     if (expected !== undefined && versionOf(existing) !== expected) throw changed(verb, display)
     return existing
   }
-  // This function also runs from source on an execution host without module imports.
+  // The execution host runs this source without access to the isFsCreateMode import.
+  const isCreateMode = (value: unknown): value is FsCreateMode =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0o000 && value <= 0o777
   const requireWriteOptions = (display: string, options: unknown): FsWriteOptions => {
     const invalid = () => fail('FS_INVALID_ARGUMENT',
-      `cannot write "${display}": set createMode to 0o600 or 0o644 and put the write guard in options.expected`)
+      `cannot write "${display}": set createMode to an integer from 0o000 through 0o777 and put the write guard in options.expected`)
     if (typeof options !== 'object' || options === null || !('createMode' in options)) throw invalid()
     if (Object.keys(options).some(key => key !== 'createMode' && key !== 'expected')) throw invalid()
     const { createMode } = options
-    if (createMode !== 0o600 && createMode !== 0o644) throw invalid()
+    if (!isCreateMode(createMode)) throw invalid()
     const guard = 'expected' in options ? options.expected : undefined
     if (guard === undefined) return { createMode }
     if (typeof guard !== 'object' || guard === null || !('kind' in guard)) throw invalid()
@@ -488,7 +490,7 @@ export async function fileOperation(
     throw fail('FS_IO_ERROR', `cannot write "${display}": ${messageOf(error)}`, error)
   }
   type Publication =
-    | { kind: 'create'; createMode: FsWriteOptions['createMode']; createIfAbsent: boolean }
+    | { kind: 'create'; createMode: FsCreateMode; createIfAbsent: boolean }
     | { kind: 'replace'; preserveFrom: BigIntStats }
     | { kind: 'move'; preserveFrom: BigIntStats; existingDestination: boolean; createIfAbsent: boolean }
 

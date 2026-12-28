@@ -10016,6 +10016,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ForkSetupHook = (agentCtx: Context, agent: Agent) => void | Promise<void>;',
   },
   {
+    name: 'FsCreateMode',
+    declaration: 'export type FsCreateMode = IntClosedRange<0o000, 0o777>;',
+  },
+  {
     name: 'FsDeleteOutcome',
     declaration: 'export interface FsDeleteOutcome {\n    before: string | null;\n}',
   },
@@ -10077,7 +10081,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'FsWriteOptions',
-    declaration: 'export interface FsWriteOptions {\n    readonly createMode: typeof FS_CREATE_MODES[number];\n    readonly expected?: FsWriteIntent | undefined;\n}',
+    declaration: 'export interface FsWriteOptions {\n    readonly createMode: FsCreateMode;\n    readonly expected?: FsWriteIntent | undefined;\n}',
   },
   {
     name: 'FsWriteOutcome',

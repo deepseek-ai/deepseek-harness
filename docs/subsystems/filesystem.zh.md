@@ -219,7 +219,7 @@ type FsMoveOutcome =
   | { sourceBefore: string | null; destination: FsWriteOutcome; sourceDeleted: false; sourceFailure: FsMoveSourceFailure }
 ```
 
-`writeText` 和 `writeBytes` 都要求传入 `FsWriteOptions`。调用方独立于文件内容选择 `createMode`。宿主只在新建文件时应用 umask。可选的 `expected` 守卫决定操作能否继续。使用 `createIfAbsent` 时，即使目标在初次检查后才出现，发布操作也必须以 `FS_NOT_OBSERVED` 拒绝覆盖已有目标。使用 `replaceIfVersion` 时，目标缺失或版本不匹配会报 `FS_STALE_VERSION`。省略守卫时无条件创建或替换文件。`editText` 的版本守卫也是可选的。
+`writeText` 和 `writeBytes` 都要求传入 `FsWriteOptions`。调用方独立于文件内容选择 `createMode`。可用 `isFsCreateMode` 检查动态计算的数值。在 POSIX 系统上，执行写入的宿主在新建文件时应用其 umask。替换文件时保留原有权限。可选的 `expected` 守卫决定操作能否继续。使用 `createIfAbsent` 时，即使目标在初次检查后才出现，发布操作也必须以 `FS_NOT_OBSERVED` 拒绝覆盖已有目标。使用 `replaceIfVersion` 时，目标缺失或版本不匹配会报 `FS_STALE_VERSION`。省略守卫时无条件创建或替换文件。`editText` 的版本守卫也是可选的。
 
 ```ts type-equiv
 /**
@@ -232,15 +232,16 @@ type FsWriteIntent =
   | { kind: 'replaceIfVersion'; version: FsVersion }
 ```
 
-```ts
-import { FS_CREATE_MODES } from '@deepseek-ai/dsh-fs'
+```ts type-equiv
+/** POSIX read, write, and execute bits for the owner, group, and others. */
+type FsCreateMode = IntClosedRange<0o000, 0o777>
 ```
 
 ```ts type-equiv
 /** Permissions for a new file and the optional guard for a full-file write. */
 interface FsWriteOptions {
   /** POSIX creation mode before the host umask. Replacements preserve the target's rwx bits. */
-  readonly createMode: typeof FS_CREATE_MODES[number]
+  readonly createMode: FsCreateMode
   /** Reject an unexpected target or version. Omit to allow unconditional creation or replacement. */
   readonly expected?: FsWriteIntent | undefined
 }
@@ -395,7 +396,7 @@ interface FileReadOutcome {
 
 `FS_PATCH_MISMATCH` 表示 hunk 在提供方提交阶段未匹配；消息标明补丁行号与失败的搜索阶段。`FS_SAME_TARGET` 表示移动源与目标共享已解析身份。删除意图遵循编辑意图：未见为 `FS_NOT_OBSERVED`，观察到缺失为 `FS_NOT_FOUND`，存在状态提供版本。提供方收到缺失的补丁/删除/移动源时，即使没有防护也使用 `FS_STALE_VERSION`。
 
-`FS_INVALID_ARGUMENT` 表示写入选项无效。请指定 `FS_CREATE_MODES` 中的权限值，并将写入守卫放在 `options.expected` 中。
+`FS_INVALID_ARGUMENT` 表示写入选项无效。请将 `options.createMode` 设为 `0o000` 至 `0o777` 之间的整数，并将写入守卫放在 `options.expected` 中。
 
 ```ts
 import { FS_ERROR_CODES } from '@deepseek-ai/dsh-fs'

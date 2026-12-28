@@ -323,9 +323,9 @@ describe.each([
     })
 
     it.skipIf(!modesObservable)('uses the requested creation mode independently of the content type', async () => {
-      await writeFile(file('reference'), '', { mode: 0o644 })
+      await writeFile(file('reference'), '', { mode: 0o755 })
       await files.writeText(await at('private.txt'), 'private', { createMode: 0o600 })
-      await files.writeBytes(await at('shared.bin'), Uint8Array.of(0, 255), { createMode: 0o644 })
+      await files.writeBytes(await at('shared.bin'), Uint8Array.of(0, 255), { createMode: 0o755 })
       expect((await stat(file('private.txt'))).mode & 0o777).toBe(0o600)
       expect((await stat(file('shared.bin'))).mode & 0o777).toBe((await stat(file('reference'))).mode & 0o777)
     })

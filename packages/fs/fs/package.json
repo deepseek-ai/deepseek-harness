@@ -41,6 +41,7 @@
     "@deepseek-ai/cordis": "workspace:~"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-fs-patch": "workspace:*"
+    "@deepseek-ai/dsh-fs-patch": "workspace:*",
+    "type-fest": "^4.41.0"
   }
 }

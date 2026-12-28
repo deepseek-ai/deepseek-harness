@@ -11,7 +11,7 @@ description: "在 POSIX 系统上，write 和 apply_patch 新建文本文件时�
 
 在 POSIX 系统上，`write` 和 `apply_patch`（`Add File`）新建文件时请求的权限从 `0600` 改为 `0644`。使用 `umask 022` 时，其他用户如果能访问所在目录，就可以读取这些文件。更严格的掩码可以进一步限制访问。替换已有文件时保留其读、写和执行权限位。
 
-插件必须在调用 `writeText` 和 `writeBytes` 时指定创建权限。原先作为第三个参数传入的可选守卫已移至必填的 `FsWriteOptions` 对象中。SSH 客户端和辅助进程改用协议版本 4。
+插件必须在调用 `writeText` 和 `writeBytes` 时指定创建权限。第三个参数从可选守卫改为必填的 `FsWriteOptions` 对象，其中 `createMode` 字段接受 `0o000` 到 `0o777` 之间的任意整数（含两端，类型为 [`FsCreateMode`](../../../../packages/fs/fs/README.zh.md#use-this-package)）。可选守卫通过 `options.expected` 传入。SSH 客户端和辅助进程改用协议版本 4。
 
 ## 迁移
 
