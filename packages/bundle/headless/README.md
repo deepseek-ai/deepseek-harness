@@ -39,9 +39,9 @@ The agent works through the task, streams each non-empty provider reasoning delt
 { echo "Summarize these changes:"; git diff --stat; } | dsh --profile headless
 ```
 
-By default the [PTC registry](../../core/tool-registry-ptc/README.md#use-this-package) declares only `run_code` to the model. Programs call the available tools through a generated TypeScript SDK. With `--json`, `tool_call` and `tool_result` describe the outer program. The Session log records the nested tool calls.
+By default the [PTC registry](../../core/tool-registry-ptc/README.md#use-this-package) declares only `run_code` to the model. Programs call the available tools through a generated TypeScript SDK. With `--json`, `tool_call` and `tool_result` describe the outer program. The Session log records the nested tool calls. A task can exit 0 after a tool denial. Check `tool_result.error.code` and the Session log.
 
-If a script depends on individual tool names such as `read`, use the [native tool patch](../../../apps/cli/config/examples/native.patch.yml) from the repository root. For a persistent setting, copy its two entries into `$DSH_HOME/profiles/headless/cordis.patch.yml`.
+For individual JSON results from tools such as `read`, apply the [native tool patch](../../../apps/cli/config/examples/native.patch.yml) from a checkout on each run, including resumes. To persist it, copy both entries into `$DSH_HOME/profiles/headless/cordis.patch.yml`.
 
 ```sh
 dsh headless --patch apps/cli/config/examples/native.patch.yml "run the tests"
@@ -105,7 +105,7 @@ A supervisor that interrupts a process must await its exit before resuming its S
 
 ### Experimental Auto mode
 
-For model-reviewed full-access execution, explicitly enable [Auto mode for headless supervision](../../experimental/auto-review/README.md#headless-supervision), select `--permission-mode auto --approval-policy never`. Auto reviews every call, `run_code` programs included, before execution and has no file sandbox. Its JSON denials let a supervisor inspect the failure and send scoped revision instructions through `--session-id`. Headless has no live approval-response channel.
+For unattended tasks, enable [Auto mode](../../experimental/auto-review/README.md#headless-supervision) for headless and pass `--permission-mode auto --approval-policy never`. Auto runs with full access and no file sandbox. It reviews the calls in each response together before execution, including the full source of any `run_code` program. Nested `tools.*` calls and direct Node.js operations receive no separate runtime review. If any call is denied, none of the calls in that response run. The native patch changes the tool interface only. Responses containing only safe calls skip review by default.
 
 ### Machine-readable output
 

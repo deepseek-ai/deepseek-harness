@@ -39,9 +39,9 @@ agent 会完成该任务，把提供方的每个非空推理（reasoning）增�
 { echo "Summarize these changes:"; git diff --stat; } | dsh --profile headless
 ```
 
-默认情况下，[PTC 注册表](../../core/tool-registry-ptc/README.zh.md#use-this-package)仅向模型声明 `run_code`。模型通过生成的 TypeScript SDK 调用可用工具。使用 `--json` 时，`tool_call` 和 `tool_result` 事件对应外层程序。嵌套工具调用记录在会话日志中。
+默认情况下，[PTC 注册表](../../core/tool-registry-ptc/README.zh.md#use-this-package)仅向模型声明 `run_code`。模型通过生成的 TypeScript SDK 调用可用工具。使用 `--json` 时，`tool_call` 和 `tool_result` 事件对应外层程序。嵌套工具调用记录在会话日志中。即使退出码为 0，也可能有工具调用被拒绝。检查 `tool_result.error.code` 和会话日志。
 
-如果脚本依赖 `read` 等单独的工具名，请在仓库根目录使用[原生工具补丁](../../../apps/cli/config/examples/native.patch.yml)。如需持久启用，可将其中两行配置复制到 `$DSH_HOME/profiles/headless/cordis.patch.yml`。
+若脚本需要 `read` 等工具各自的 JSON 结果，请在仓库根目录加载[原生工具补丁](../../../apps/cli/config/examples/native.patch.yml)，续跑时也要加载。如需持久启用，请将其中两行复制到 `$DSH_HOME/profiles/headless/cordis.patch.yml`。
 
 ```sh
 dsh headless --patch apps/cli/config/examples/native.patch.yml "run the tests"
@@ -105,7 +105,7 @@ dsh headless --permission-mode workspace-write --add-dir "$git_dir" --json - < t
 
 ### 实验性 Auto 模式
 
-如需由模型审查后以完全访问权限执行，请显式启用[无界面监督流程的 Auto 模式](../../experimental/auto-review/README.zh.md#headless-supervision)，选择 `--permission-mode auto --approval-policy never`。Auto 在执行前审查每个调用（包括 `run_code` 程序），不提供文件沙箱。其 JSON 拒绝结果让监督者检查失败并通过 `--session-id` 发送限定范围的修订指令。Headless 没有实时审批响应通道。
+无人值守运行时，先为 headless 启用 [Auto 模式](../../experimental/auto-review/README.zh.md#headless-supervision)，再传入 `--permission-mode auto --approval-policy never`。Auto 使用完全访问权限，没有文件沙箱。它在执行前一起审查同一条回复中的工具调用。`run_code` 的整段源码参与审查，程序内部的 `tools.*` 调用和直接 Node.js 操作不会在运行时逐项复审。任何一项被拒绝，整条回复中的调用都不会执行。原生工具补丁只改变工具接口。仅含安全调用的回复默认可跳过审查。
 
 ### 机器可读输出
 

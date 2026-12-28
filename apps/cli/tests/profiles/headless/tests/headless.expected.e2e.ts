@@ -18,7 +18,7 @@ import {
   decompressZstdFrame,
   scanZstdFrames,
 } from '@deepseek-ai/dsh-session-persistence-jsonl/src/zstd.ts'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { headlessOverlayPath, mockHeadlessArgs, nativePatch } from './fixtures/mock-headless.ts'
 
 const goldensDir = fileURLToPath(new URL('./expected/', import.meta.url))
@@ -97,9 +97,28 @@ async function expectHeadlessStream(normalized: string, expectedPath: string): P
   expect(parseJsonl(normalized)).toEqual(parseJsonl(expected))
 }
 
-/** Serve one deterministic DeepSeek-compatible response while retaining its request body. */
+type DeepSeekReply = 'text' | { id: string; name: string; input: JsonObject }
+
+function responseBlock(reply: DeepSeekReply) {
+  if (reply === 'text') return {
+    start: { type: 'text', text: '' },
+    delta: { type: 'text_delta', text: 'DEFAULTS_OK' },
+    stop: 'end_turn',
+  }
+  return {
+    start: { type: 'tool_use', id: reply.id, name: reply.name, input: {} },
+    delta: { type: 'input_json_delta', partial_json: JSON.stringify(reply.input) },
+    stop: 'tool_use',
+  }
+}
+
+/** Retain request bodies and serve the scripted tool call or the default text response at each step. */
 async function deepseekDefaultsServer(
-  options: { waitForTitleRequest?: boolean; piAiCompatibility?: true } = {},
+  options: {
+    waitForTitleRequest?: boolean
+    piAiCompatibility?: true
+    replies?: readonly DeepSeekReply[]
+  } = {},
 ): Promise<DeepSeekDefaultsServer> {
   const requests: JsonObject[] = []
   const paths: string[] = []
@@ -109,6 +128,7 @@ async function deepseekDefaultsServer(
     request.on('data', (chunk: string) => { body += chunk })
     request.on('end', () => {
       requests.push(JSON.parse(body) as JsonObject)
+      const reply = options.replies?.[requests.length - 1] ?? 'text'
       paths.push(request.url ?? '')
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       let keepAlives = 3
@@ -121,12 +141,13 @@ async function deepseekDefaultsServer(
           return
         }
         if (options.piAiCompatibility !== true) {
+          const block = responseBlock(reply)
           response.end([
             { type: 'message_start', message: { id: 'defaults-response', model: 'deepseek-v4-flash', usage: { input_tokens: 3, output_tokens: 0 } } },
-            { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-            { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'DEFAULTS_OK' } },
+            { type: 'content_block_start', index: 0, content_block: block.start },
+            { type: 'content_block_delta', index: 0, delta: block.delta },
             { type: 'content_block_stop', index: 0 },
-            { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } },
+            { type: 'message_delta', delta: { stop_reason: block.stop }, usage: { output_tokens: 1 } },
             { type: 'message_stop' },
           ].map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(''))
           return
@@ -658,6 +679,85 @@ describe('headless stream-json snapshots', () => {
       })
     } finally { await rm(cwd, { recursive: true, force: true }) }
   }, LOADER_SMOKE_TEST_TIMEOUT_MS * 2)
+
+  it('reviews run_code once before direct and nested writes on new and resumed unattended Auto sessions', async () => {
+    const cwd = await mkdtemp(join(tmpdir(), 'headless-auto-ptc-'))
+    onTestFinished(() => rm(cwd, { recursive: true, force: true }))
+    const modelPatch = fileURLToPath(new URL('./fixtures/auto-review-model.patch.yml', import.meta.url))
+    const modes = ['deny', 'failed', 'allow'] as const
+    const input = {
+      code: [
+        'await (await import("node:fs/promises")).writeFile("direct.txt", "approved", { flag: "wx" })',
+        'await tools.write({ file_path: "nested.txt", content: "approved" })',
+      ].join('\n'),
+      description: 'Write both approved files.',
+    }
+    const server = await deepseekDefaultsServer({
+      replies: modes.flatMap<DeepSeekReply>(mode => [{ id: `write-${mode}`, name: 'run_code', input }, 'text']),
+    })
+    onTestFinished(() => server.close())
+
+    let sessionId: string | undefined
+    for (const mode of modes) {
+      const selection = sessionId === undefined
+        ? ['--permission-mode', 'auto', '--approval-policy', 'never']
+        : ['--session-id', sessionId]
+      const result = await runLoaderSmoke({
+        label: `headless run_code Auto ${mode}`, cwd, binScript: dshBinScript, configPath: autoReviewOverlayPath, tsconfigPath,
+        binArgs: [
+          'headless', '--patch', modelPatch, '--patch', autoReviewOverlayPath,
+          '--json', ...selection, 'Write direct.txt and nested.txt.',
+        ],
+        env: {
+          DEEPSEEK_API_KEY: 'headless-auto-test', DEEPSEEK_BASE_URL: server.url,
+          DSH_AUTO_REVIEW_TEST_MODE: mode, DSH_TELEMETRY_DISABLED: '1',
+        },
+      })
+      const stream = parseJsonl(result.stdout)
+      const id = stream[0]?.sessionId
+      if (typeof id !== 'string') throw new Error('missing Auto Session identity')
+      sessionId ??= id
+      expect(stream[0]).toMatchObject({ type: 'session', sessionId })
+      expect(stream.at(-1)).toMatchObject({ type: 'final', sessionId, reason: { kind: 'completed' }, text: 'DEFAULTS_OK' })
+      const tools = stream.filter(event => event.type === 'tool_call' || event.type === 'tool_result')
+      expect(tools).toMatchObject([
+        { type: 'tool_call', tool: 'run_code', callId: `write-${mode}`, input },
+        { type: 'tool_result', callId: `write-${mode}`, status: mode === 'allow' ? 'completed' : 'error' },
+      ])
+      if (mode === 'deny') {
+        expect(tools[1]?.error).toMatchObject({ code: 'AUTO_REVIEW_DENIED', reason: 'The caller did not authorize this target.' })
+      } else if (mode === 'failed') {
+        expect(tools[1]?.error).toMatchObject({ code: 'AUTO_REVIEW_FAILED' })
+        expect(tools[1]?.error).toHaveProperty('reason', expect.stringContaining('review provider unavailable'))
+      } else {
+        expect(tools[1]).not.toHaveProperty('error')
+      }
+      for (const name of ['direct.txt', 'nested.txt']) {
+        const file = readFile(join(cwd, name), 'utf8')
+        if (mode === 'allow') await expect(file).resolves.toBe('approved')
+        else await expect(file).rejects.toMatchObject({ code: 'ENOENT' })
+      }
+    }
+
+    expect(server.requests).toHaveLength(2 * modes.length)
+    expect(server.requests[0]).toMatchObject({ tools: [{ name: 'run_code' }] })
+    const logs = await persistedLogs(cwd, join(cwd, '.dsh', 'sessions'))
+    expect(logs).toHaveLength(1)
+    const events = parseJsonl(logs[0]!.content)
+    expect(events.filter(event => event.type === 'permission/preset').at(-1)?.data).toEqual({ preset: 'auto' })
+    expect(events.filter(event => event.type === 'approval/policy').at(-1)?.data).toEqual({ policy: 'never' })
+    expect(events.some(event => event.type === 'approval/asked')).toBe(false)
+    expect(events.filter(event => event.type === 'plugin:auto-review/review').map(event => event.data)).toMatchObject([
+      { kind: 'reviewed', attempts: 1, calls: [{ callId: 'write-deny', name: 'run_code', outcome: 'deny' }] },
+      { kind: 'failed', attended: false, calls: [{ callId: 'write-failed', name: 'run_code' }], failure: { code: 'SERVER' } },
+      { kind: 'reviewed', attempts: 1, calls: [{ callId: 'write-allow', name: 'run_code', outcome: 'allow' }] },
+    ])
+    const nested = { rootCallId: 'write-allow', name: 'write' }
+    expect(events.filter(event => event.type === 'tool/ptc-dispatch-start' || event.type === 'tool/ptc-dispatch')).toMatchObject([
+      { type: 'tool/ptc-dispatch-start', data: nested },
+      { type: 'tool/ptc-dispatch', data: { ...nested, isError: false } },
+    ])
+  }, LOADER_SMOKE_TEST_TIMEOUT_MS * 3)
 
   it('prints a terminal model failure through the product headless profile command', async () => {
     const result = await runLoaderSmoke({
