@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberError } from '@deepseek-ai/cordis'
 import type { HostObservable, RootStandardSourceContribution } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TypertRemoteContribution, TypertResource } from '@deepseek-ai/dsh-typert-protocol'
 import type { RemoteAccessFrame, RemoteAccessGrant } from '../src/types.ts'
@@ -508,6 +508,31 @@ describe('whenAllowed', () => {
       for (const listener of listeners) listener()
       await vi.waitFor(() => { expect(failures).toHaveLength(2) })
       expect(String(failures[1])).toBe('Error: unreadable answer')
+    } finally {
+      process.off('uncaughtException', onLoud)
+    }
+    await root.fiber.dispose()
+  })
+
+  it('ignores only FiberError lifecycle failures from a delayed callback', async () => {
+    const root = new Context()
+    const lifecycle = drivenAnswer()
+    const failures: unknown[] = []
+    const onLoud = (error: unknown): void => { failures.push(error) }
+    process.on('uncaughtException', onLoud)
+    try {
+      whenAllowed(root, lifecycle.answer, () => { throw new FiberError('NOT_LIVE') }, 'test')
+      lifecycle.set(true)
+      await Promise.resolve()
+      expect(failures).toEqual([])
+
+      const unrelated = drivenAnswer()
+      whenAllowed(root, unrelated.answer, () => {
+        throw Object.assign(new Error('unrelated lifecycle code'), { code: 'NOT_LIVE' })
+      }, 'test')
+      unrelated.set(true)
+      await vi.waitFor(() => { expect(failures).toHaveLength(1) })
+      expect(failures[0]).toMatchObject({ message: 'unrelated lifecycle code', code: 'NOT_LIVE' })
     } finally {
       process.off('uncaughtException', onLoud)
     }
