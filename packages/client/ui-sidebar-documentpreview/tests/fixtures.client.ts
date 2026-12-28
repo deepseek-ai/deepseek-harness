@@ -168,6 +168,7 @@ export function harness(
   script: Record<number, RemoteResult<WorkspaceFileText>> = {},
   tabId = TAB_ID,
   address = ADDRESS,
+  host?: { id: string; cwd: string },
 ): Harness {
   const instance = createTextStore().create()
   const pages: Record<number, RemoteResult<WorkspaceFileText>> = { ...script }
@@ -217,7 +218,7 @@ export function harness(
     addResource: face.addResource, setResources: face.setResources,
     useDirectoryPreviews: (select: (registered: boolean) => unknown) => select(browser.registered),
     useSession,
-    useProjection: (key: string) => key === 'workingDirectory' ? browser.directory : undefined,
+    useProjection: (key: string) => key === 'workingDirectory' ? browser.directory : host,
     useDocumentPreviews: () => definitions,
     renderSlot,
     renderFactorySlot: (key: string) => createElement('div', { 'data-navigator-factory': key }),

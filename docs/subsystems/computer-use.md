@@ -20,7 +20,7 @@ Host plugins observe CUA operations through the [`cua/*` events](#cua-events). `
 | `CuaApplicationState` | Saved grants, refused applications, and whether persistence is available. Session-only grants remain internal to the provider. System observations and application icons are queried separately so the page can display each result as it arrives. |
 | `CuaSessionApp`, `CuaSessionAppStatus` | One live application operated by a Session or its subagents through window or `launchApp` operations (`appId`, `appName`, `lastUsedAt`, `status`). `status` is `running` while an operating Session whose handle has not closed acted on it within 60 seconds and is currently running, `done` while an active handle exists otherwise, and `inactive` once no active handle remains. |
 
-The [shared object API](../../packages/computer-use/cua/README.md) uses `connectCua` to select an application, then `app.getWindows()` and `app.getWindow(windowId)` to select a window for screenshots and pointer input. Accessibility operations use element IDs from the latest tree for that application handle. Providers declare keyboard scopes and application-level accessibility in `getCapabilities()`. `CuaCoordinateOptions.normalized` selects window thousandths for positions. `CuaMouseMoveOptions.moveBy` selects motion with signed 32-bit integer components. `useSystemInput` selects the delivery route independently.
+The [shared object API](../../packages/computer-use/cua/README.md) provides `cua.getApp()` to select an application, then `app.getWindows()` and `app.getWindow(windowId)` to select a window for screenshots and pointer input. Accessibility operations use element IDs from the latest tree for that application handle. Providers declare keyboard scopes and application-level accessibility in `getCapabilities()`. `CuaCoordinateOptions.normalized` selects window thousandths for positions. `CuaMouseMoveOptions.moveBy` selects motion with signed 32-bit integer components. `useSystemInput` selects the delivery route independently.
 
 ## Serve Computer Use to another harness
 
@@ -122,14 +122,16 @@ Browser controls for provider-owned native permission and application decisions.
 @Remote animationsAvailable(): boolean
 
 /** Read PTC execution state separately from native permission checks.
- * @returns Whether the shared runtime retains memory and has an editable profile entry.
+ * @returns Whether the shared runtime retains memory across calls.
  */
-@Remote ptcConfiguration(): { persistent: boolean; writable: boolean }
+@Remote ptcConfiguration(): { persistent: boolean }
 
-/** Persist in-memory PTC execution through the existing profile editor and Loader lifecycle.
- * @returns Completion after the shared runtime reload; already-persistent runtimes are left intact.
+/** Verify that the shared PTC runtime retains in-memory state; dynamic persistence enablement is not supported.
+ * @returns Completion when the shared runtime is already persistent.
+ * @throws RemoteError `cua/ptc-runtime-unavailable` when no shared PTC runtime is mounted, or
+ *   `cua/ptc-persistence-unsupported` when the mounted runtime does not retain state.
  */
-@Remote async enablePersistentPtc(): Promise<void>
+@Remote enablePersistentPtc(): Promise<void>
 
 /**
  * Read current saved decisions without waiting for native discovery, system checks, or icons.
@@ -235,10 +237,13 @@ Host control over the dedicated `cua_run_code` environments; registered as `ctx.
  * call starts a fresh process that re-creates the `cua` global. The Agent, its application grants and native
  * connection, and the desktop applications themselves are unaffected. Held input is released. The runtime rejects that Agent's
  * programs until the release settles, so the caller holds them back; after a failed release it rejects them
- * until a later release succeeds. Resolves when no environment exists.
+ * until a later release succeeds. Release remains available while workingDirectory reloads. During runtime teardown,
+ * release still waits for the Agent's process to exit.
+ * Resolves when no environment exists.
  * @param agent - Agent whose `cua_run_code` state owner is released.
  * @returns Completion after the process has exited, its output has drained, and held-input cleanup has settled.
  * @throws When environment or input cleanup fails, reporting both causes if both fail.
+ * An initializer cleanup failure during dependency unload also rejects release until cleanup succeeds.
  */
 release(agent: Agent): Promise<void>
 
@@ -258,6 +263,16 @@ releaseInputs(agent: Agent): Promise<void>
  * @returns The fixed target, or undefined when the Agent's model route selects the delivered version.
  */
 screenshotRequestTarget(image: ImageAttachmentRef): ImageRequestTarget | undefined
+
+/**
+ * Register a tool binding and initializer statement merged onto `globalThis.cua` inside `cua_run_code`.
+ * Program-mode Agent creation waits for the latest runtime. Reload failures are logged and reject
+ * creation and release until the next extension change or provider reload succeeds.
+ * @param extension - Tool binding and initializer statement active until disposed.
+ * @returns A one-shot disposer for this registration. Registrations of the same object share one
+ * binding and initializer until the last disposer runs. Adding or removing a binding reloads the runtime.
+ */
+registerExtension(extension: CuaProgramExtension): () => void
 ```
 
 Types: [Agent](core.md) · [ImageAttachmentRef](attachment.md) · [ImageRequestTarget](attachment.md)

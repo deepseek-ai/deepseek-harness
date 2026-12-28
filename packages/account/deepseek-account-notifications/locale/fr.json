@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Service de notifications du compte",
+    "description": "Lit les notifications du compte DeepSeek connecté et signale comment l'utilisateur les a traitées."
+  }
+}

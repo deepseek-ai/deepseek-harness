@@ -1,0 +1,15 @@
+{
+  "writer": {
+    "version": "0.2.2-rc.5",
+    "cli": "sha512-cNbp12tLYLUTXaVli7zwwMjzmmEVCD1PRldg4oKtXM4+lFYckcaliMS2PU/FoThB4iAN/fKOSID0nrtRZU4Gjw==",
+    "session": "sha512-77+MOBnQgwjfR1yPkLrnS2nlRECa0gfUt0jwMuTg9FniTz5ca8854m2jmi2F3iHDnQUt3lTwzmy0BLIrok+lZA==",
+    "jsonl": "sha512-2uXF0ozjkbjTgK3IG/P081zmnoS6FXXTdGx6FUoP8WN0gwdMWs8F28Z4Yr8fdAIDWEvkCeOrXXrlv2ZAFGf0AA==",
+    "cordisVersion": "4.1.0"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/attachments/v1/objects/55/556a7aee7d97ccd1d009e01a255c137e8357f4e5a7329960645a949cacf18530": "556a7aee7d97ccd1d009e01a255c137e8357f4e5a7329960645a949cacf18530",
+    "home/sessions/--private-tmp-dsh-upgrade-d4ZRTT-project--/session-81a9d86c68fb4624bacbe243dbc5f4f0/session.v4.jsonl.zstd": "fae60ced7a9ae73dca735f28b579451fcfa259fc1df54cc2070e717c549fff9a",
+    "project/survey.xlsx": "740865482d4e2b962d1c47f6641549d448dc196b54c27b280e0be91fd51620a6"
+  }
+}

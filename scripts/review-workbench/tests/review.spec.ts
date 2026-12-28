@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from 'vitest'
-import { Repository, role } from '../src/git.ts'
+import { Repository, role, sourcePaths, versionOnlyManifests } from '../src/git.ts'
 import { compareRevisions } from '../src/report.ts'
 import { formatDeclarations } from '../src/signature.ts'
 import { objectId, selectGitHub } from '../src/github.ts'
@@ -165,6 +165,82 @@ test('release bumps stay together across locale, test support and other packages
   const report = compare(old, commit(versions('1.0.1')))
   expect(report.files.map(f => f.role)).toEqual(['config', 'config', 'config', 'config'])
   expect(report.repeated).toEqual([[0, 1, 2, 3]])
+})
+
+test('version-only manifest bumps do not expand their package sources', (t) => {
+  const f = fixture()
+  t.onTestFinished(f.dispose)
+  const { commit, compare, repo } = example(f)
+  const version = (value: string, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ name: 'example', version: value, exports: { '.': { types: './lib/types/index.d.ts' } }, ...extra })
+  const base = commit({ [manifest]: version('1.0.0') })
+  const head = commit({ [manifest]: version('1.0.1') })
+  const report = compare(base, head)
+  expect(report.files.map(item => item.path)).toEqual([manifest])
+  expect(report.notices).toEqual([])
+  const files = repo.patches(base, head)
+  const oldIndex = repo.tree(base)
+  const newIndex = repo.tree(head)
+  const manifests = new Set([manifest])
+  const skipped = versionOnlyManifests(
+    files,
+    repo.read(oldIndex, manifests),
+    repo.read(newIndex, manifests),
+  )
+  expect(skipped).toEqual(new Set([manifest]))
+  expect(sourcePaths(files, newIndex, 'head').has(pkg + '/src/request.ts')).toBe(true)
+  const paths = sourcePaths(files, newIndex, 'head', skipped)
+  expect(paths.has(manifest)).toBe(false)
+  expect(paths.has(pkg + '/src/request.ts')).toBe(false)
+})
+
+test('manifest bumps with non-version fields still expand their package sources', (t) => {
+  const f = fixture()
+  t.onTestFinished(f.dispose)
+  const { commit, repo } = example(f)
+  const version = (value: string, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ name: 'example', version: value, exports: { '.': { types: './lib/types/index.d.ts' } }, ...extra })
+  const base = commit({ [manifest]: version('1.0.0') })
+  const head = commit({ [manifest]: version('1.0.1', { dependencies: { right: '1.0.0' } }) })
+  const files = repo.patches(base, head)
+  const oldIndex = repo.tree(base)
+  const newIndex = repo.tree(head)
+  const manifests = new Set([manifest])
+  const skipped = versionOnlyManifests(
+    files,
+    repo.read(oldIndex, manifests),
+    repo.read(newIndex, manifests),
+  )
+  expect(skipped.size).toBe(0)
+  expect(sourcePaths(files, newIndex, 'head', skipped).has(pkg + '/src/request.ts')).toBe(true)
+})
+
+test('version-only manifest bumps keep packages expanded when another change moves their source', (t) => {
+  const f = fixture()
+  t.onTestFinished(f.dispose)
+  const { commit, compare } = example(f)
+  const version = (value: string, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ name: 'example', version: value, exports: { '.': { types: './lib/types/index.d.ts' } }, ...extra })
+  const moved = 'packages/other/src/alpha.ts'
+  const source = readFileSync(join(f.dir, pkg + '/src/alpha.ts'), 'utf8')
+  const base = commit({ [manifest]: version('1.0.0', { dependencies: { left: '1.0.0' } }) })
+  f.git('rm', '-q', pkg + '/src/alpha.ts')
+  const head = commit({ [manifest]: version('1.0.1', { dependencies: { left: '1.0.0' } }), [moved]: source })
+  const report = compare(base, head)
+  expect(report.files.map(item => [item.path, item.status])).toEqual([
+    [manifest, 'M'],
+    [moved, 'R'],
+  ])
+  expect(report.dependencies).toEqual([])
+  expect(report.declarations).toEqual([])
+  f.git('rm', '-q', moved)
+  const next = commit({
+    [manifest]: version('1.0.2', { dependencies: { left: '1.0.0' } }),
+    [pkg + '/src/alpha.ts']: source,
+  })
+  const restored = compare(head, next)
+  expect(restored.dependencies).toEqual([])
+  expect(restored.declarations).toEqual([])
 })
 
 test('a dictionary-only change still reaches the public API through an unchanged entry', (t) => {

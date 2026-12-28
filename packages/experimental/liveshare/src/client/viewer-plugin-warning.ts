@@ -91,7 +91,7 @@ function showNotice(document: Document, plugin: string, t: ViewerTranslate): voi
   notice.dataset.livesharePluginWarning = plugin
   notice.style.cssText = [
     'position:fixed', 'right:16px', 'bottom:16px', 'z-index:1000',
-    'max-width:360px', 'padding:10px 12px', 'border-radius:8px',
+    'max-width:360px', 'padding:10px 12px', 'border-radius:var(--dsw-radius-sm,6px)',
     'background:var(--dsw-alias-bg-elevated,#fff)', 'color:var(--dsw-alias-label-primary,#111)',
     'border:1px solid var(--dsw-alias-border-l2,#ddd)', 'box-shadow:0 6px 20px rgba(0,0,0,.16)',
     'font-size:12px', 'line-height:1.45',

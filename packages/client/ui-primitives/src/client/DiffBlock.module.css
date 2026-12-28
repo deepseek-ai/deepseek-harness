@@ -73,6 +73,8 @@
   cursor: pointer;
   font: inherit;
   text-align: left;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 @media (hover: hover) {

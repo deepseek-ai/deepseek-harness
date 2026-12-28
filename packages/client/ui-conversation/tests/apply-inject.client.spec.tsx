@@ -27,7 +27,7 @@ import { createConversationStore } from '../src/client/stores.ts'
 import type { SessionInputShell } from '../src/client/input/facade.ts'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createUserMessage } from '@deepseek-ai/dsh-llm/src/message.ts'
 import type { InboxWireState } from '@deepseek-ai/dsh-agent/types'
 import { continuationTurn } from './continuation-fixture.ts'
 

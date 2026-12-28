@@ -107,6 +107,18 @@ describe('fileOperation', () => {
     expect(await readFile(file, 'utf8')).toBe('one')
   })
 
+  it.skipIf(process.platform === 'win32')('respects a restrictive umask on new text files', async (context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'private.txt')
+    const open = (target: string, flags: string, mode: number) => fs.open(target, flags, mode & ~0o077)
+    const machineFs = Object.assign({ ...fs }, { open })
+    await fileOperation(
+      { op: 'write', path: file, display: file, content: 'private', expected: undefined, basisMaxBytes: 0 },
+      { ...machine(dir), fs: machineFs },
+    )
+    expect((await fs.stat(file)).mode & 0o777).toBe(0o600)
+  })
+
   it('rejects an empty old_string before matching', async (context) => {
     const dir = await testDirectory(context)
     const file = path.join(dir, 'a.txt')
@@ -150,6 +162,44 @@ describe('fileOperation', () => {
     expect(await fileOperation({ op: 'readRegular', path: 'sub/a.txt', cwd: undefined, streamMinSize: 5 }, { ...machine(dir), fs: machineFs }))
       .toMatchObject({ status: 'stream', display: file, real: realFile, info: { type: 'file', size: 5 } })
     expect(readSpy).not.toHaveBeenCalled()
+  })
+
+  it('reads bounded byte ranges without loading the whole file', async (context) => {
+    const dir = await testDirectory(context)
+    const file = path.join(dir, 'ramp.bin')
+    await writeFile(file, Buffer.from([10, 20, 30, 40, 50]))
+    expect(await fileOperation({ op: 'byteRange', path: file, display: file, offset: 1, length: 3 }, machine(dir)))
+      .toEqual(new Uint8Array([20, 30, 40]))
+    expect(await fileOperation({ op: 'byteRange', path: file, display: file, offset: 4, length: 10 }, machine(dir)))
+      .toEqual(new Uint8Array([50]))
+    expect(await fileOperation({ op: 'byteRange', path: file, display: file, offset: 10, length: 4 }, machine(dir)))
+      .toEqual(new Uint8Array([]))
+    expect(await fileOperation({ op: 'byteRange', path: file, display: file, offset: 0, length: 0 }, machine(dir)))
+      .toEqual(new Uint8Array([]))
+    await expect(fileOperation(
+      { op: 'byteRange', path: file, display: file, offset: 0, length: 100 },
+      { ...machine(dir), limits: { maxMessageBytes: 4100 } },
+    )).rejects.toMatchObject({ code: 'FS_TOO_LARGE' })
+    const failedOpen = Object.assign({ ...fs }, {
+      open: vi.fn().mockRejectedValue(Object.assign(new Error('denied'), { code: 'EACCES' })),
+    })
+    await expect(fileOperation(
+      { op: 'byteRange', path: file, display: file, offset: 0, length: 2 },
+      { ...machine(dir), fs: failedOpen },
+    )).rejects.toMatchObject({ code: 'FS_PERMISSION_DENIED' })
+
+    const abortController = new AbortController()
+    const abortingStatFs = Object.assign({ ...fs }, {
+      stat: vi.fn(async (target: Parameters<typeof fs.stat>[0], opts?: Parameters<typeof fs.stat>[1]) => {
+        const result = await fs.stat(target, opts)
+        abortController.abort()
+        return result
+      }),
+    })
+    await expect(fileOperation(
+      { op: 'byteRange', path: file, display: file, offset: 0, length: 0 },
+      { ...machine(dir), fs: abortingStatFs, signal: abortController.signal },
+    )).rejects.toMatchObject({ code: 'FS_ABORTED' })
   })
 })
 
@@ -265,6 +315,13 @@ describe('fileOperations', () => {
     const files = fileOperations(runnerIn(dir), { ...options, cwd: undefined })
     expect(await files.resolve('~/a.txt')).toMatchObject({ displayPath: path.join(dir, '~', 'a.txt') })
     expect(await files.lstat('~/a.txt')).toBeUndefined()
+  })
+
+  it('reads only the requested byte window through the shared operations', async (context) => {
+    const dir = await testDirectory(context)
+    await writeFile(path.join(dir, 'window'), 'abcd')
+    const files = fileOperations(runnerIn(dir), { ...options, cwd: dir })
+    expect(await files.readByteRange(await files.resolve('window'), { offset: 1, length: 2 })).toEqual(Uint8Array.of(98, 99))
   })
 
   it('refuses a move onto its own target before running an operation', async (context) => {

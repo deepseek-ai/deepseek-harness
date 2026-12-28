@@ -129,7 +129,7 @@ describe('TextPreview — pages', () => {
       const path = view.container.querySelector('[data-textpreview-path]')
       expect(path?.textContent).toBe(absolutePath)
       expect(path?.getAttribute('title')).toBe(absolutePath)
-      expect(h.read).toHaveBeenCalledWith(SESSION, PATH, 1, h.controller.signal)
+      expect(h.read).toHaveBeenCalledWith(SESSION, { path: PATH }, 1, h.controller.signal)
     },
   )
 
@@ -157,7 +157,7 @@ describe('TextPreview — pages', () => {
     await settle()
     expect(view.queryByRole('status')).toBeNull()
     expect(h.read).toHaveBeenCalledTimes(1)
-    expect(h.read).toHaveBeenCalledWith(SESSION, PATH, 1, h.controller.signal)
+    expect(h.read).toHaveBeenCalledWith(SESSION, { path: PATH }, 1, h.controller.signal)
     expect(lines(view.container)).toEqual(['one\n', 'two\n', 'three\n'])
     expect(view.container.querySelector('[data-textpreview-url]')?.getAttribute('data-textpreview-url')).toBe(ADDRESS)
     expect(view.container.textContent).toContain(PATH)
@@ -182,7 +182,7 @@ describe('TextPreview — pages', () => {
     await settle()
     click(view.container, '[data-textpreview-more]')
     await settle()
-    expect(h.read).toHaveBeenLastCalledWith(SESSION, PATH, 4, h.controller.signal)
+    expect(h.read).toHaveBeenLastCalledWith(SESSION, { path: PATH }, 4, h.controller.signal)
     expect(lines(view.container)).toEqual(['a\n', 'b\n', 'c\n', 'd\n', 'e\n'])
     expect(view.container.querySelectorAll('[data-textpreview-page]').length).toBe(2)
     expect(view.container.querySelector('[data-textpreview-more]')).toBeNull()
@@ -216,7 +216,7 @@ describe('TextPreview — pages', () => {
     h.script(1, page(1, ['one'], true))
     click(view.container, '[data-textpreview-retry]')
     await settle()
-    expect(h.read).toHaveBeenLastCalledWith(SESSION, PATH, 1, h.controller.signal)
+    expect(h.read).toHaveBeenLastCalledWith(SESSION, { path: PATH }, 1, h.controller.signal)
     expect(lines(view.container)).toEqual(['one\n'])
     expect(view.container.querySelector('[data-textpreview-failed]')).toBeNull()
   })
@@ -234,6 +234,16 @@ describe('TextPreview — pages', () => {
     // The header's own handoff seat receives the same file.
     const actions = view.container.querySelector('[data-slot="sidebar.right.tab.document.actions"]')
     expect(actions?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
+  })
+
+  it.each(['build', 'other'])('checks the active host before handing a directory on %s to the tree', async (hostId) => {
+    const path = '/remote/docs'
+    const h = harness({ 1: failure('workspace-file/not-regular-file', { path, kind: 'directory' }) },
+      TAB_ID, `dsh-resource://file/session/${SESSION}/${path}?host=${hostId}`, { id: 'build', cwd: '/remote' })
+    render(<TextPreview {...h.props()} />)
+    await settle()
+    if (hostId === 'build') expect(h.tabActions.openTab).toHaveBeenCalledWith('files', { params: { path }, replaceTab: true })
+    else expect(h.tabActions.openTab).not.toHaveBeenCalled()
   })
 
   it('hands a directory to the file browser in its place, and closes this tab', async () => {
@@ -335,7 +345,7 @@ describe('TextPreview — pages', () => {
     click(view.container, '[data-textpreview-reload-now]')
     expect(h.read).toHaveBeenCalledTimes(2)
     await settle()
-    expect(h.read).toHaveBeenLastCalledWith(SESSION, PATH, 1, h.controller.signal)
+    expect(h.read).toHaveBeenLastCalledWith(SESSION, { path: PATH }, 1, h.controller.signal)
     expect(lines(view.container)).toEqual(['A\n', 'B\n', 'C\n'])
     expect(body(view.container).scrollTop).toBe(50)
   })
@@ -487,7 +497,7 @@ describe('TextPreview — the file\'s metadata', () => {
     expect(lines(view.container)).toEqual(['\n'])
     click(view.container, '[data-textpreview-more]')
     await settle()
-    expect(h.read).toHaveBeenLastCalledWith(SESSION, PATH, 2, h.controller.signal)
+    expect(h.read).toHaveBeenLastCalledWith(SESSION, { path: PATH }, 2, h.controller.signal)
     expect(lines(view.container)).toEqual(['\n'])
     expect(view.container.querySelector('[data-textpreview-more]')).toBeNull()
   })
@@ -607,7 +617,7 @@ describe('TextPreview — navigation and view', () => {
     // The first page does not reach line 5, so the body asks for the next on its own.
     await settle()
     expect(h.read).toHaveBeenCalledTimes(2)
-    expect(h.read).toHaveBeenLastCalledWith(SESSION, PATH, 4, h.controller.signal)
+    expect(h.read).toHaveBeenLastCalledWith(SESSION, { path: PATH }, 4, h.controller.signal)
     expect(body(view.container).scrollTop).toBe(4 * LINE_HEIGHT)
     expect(target(view.container)).toBe('5')
     const [mark] = marks(view.container)
@@ -734,7 +744,7 @@ describe('TextPreview — header controls', () => {
     click(view.container, '[data-textpreview-tool="reload"]')
     expect(h.read).toHaveBeenCalledTimes(2)
     await settle()
-    expect(h.read).toHaveBeenLastCalledWith(SESSION, PATH, 1, h.controller.signal)
+    expect(h.read).toHaveBeenLastCalledWith(SESSION, { path: PATH }, 1, h.controller.signal)
     expect(lines(view.container)).toEqual(['uno\n'])
   })
 
@@ -774,14 +784,14 @@ it('opens a path menu with the preview pane and requested line', async () => {
   const p = h.props()
   const info = p.useTabInfo()
   view.rerender(<TextPreview {...p} useContextMenu={contextMenuHook(openFileMenu)} useDocumentPreviews={selector => selector([])}
-    useTabInfo={() => ({ ...info, tab: { ...info.tab, contentId: 'dsh-resource://file/session/s/archive.zip',
-      navigation: { address: 'dsh-resource://file/session/s/archive.zip', revision: 2, params: undefined } } })} />)
+    useTabInfo={() => ({ ...info, tab: { ...info.tab, contentId: `dsh-resource://file/session/${SESSION}/archive.zip`,
+      navigation: { address: `dsh-resource://file/session/${SESSION}/archive.zip`, revision: 2, params: undefined } } })} />)
   fireEvent.contextMenu(view.container.querySelector('[data-textpreview-path]')!, { clientX: 55, clientY: 66 })
   expect(openFileMenu).toHaveBeenLastCalledWith({ kind: 'file', value: { sessionId: SESSION, path: ABSOLUTE_PATH, paneId: 'pane-1' } }, { x: 55, y: 66 })
   view.rerender(<TextPreview {...h.props({ revision: 3, params: { line: 42 } })}
     useContextMenu={contextMenuHook(openFileMenu)} useDocumentPreviews={selector => selector([])}
-    useTabInfo={() => ({ ...info, tab: { ...info.tab, contentId: 'dsh-resource://file/session/s/archive.zip',
-      navigation: { address: 'dsh-resource://file/session/s/archive.zip', revision: 3, params: { line: 42 } } } })} />)
+    useTabInfo={() => ({ ...info, tab: { ...info.tab, contentId: `dsh-resource://file/session/${SESSION}/archive.zip`,
+      navigation: { address: `dsh-resource://file/session/${SESSION}/archive.zip`, revision: 3, params: { line: 42 } } } })} />)
   fireEvent.keyDown(view.container.querySelector('[data-textpreview-path]')!, { key: 'F10', shiftKey: true })
   expect(openFileMenu).toHaveBeenLastCalledWith({ kind: 'file', value: {
     sessionId: SESSION, path: ABSOLUTE_PATH, line: 42, paneId: 'pane-1',
@@ -822,7 +832,7 @@ describe('TextPreview — reading position across reloads', () => {
     fireEvent.scroll(scrolled)
     expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(300)
     await settle()
-    expect(h.read).toHaveBeenLastCalledWith(SESSION, PATH, 11, h.controller.signal)
+    expect(h.read).toHaveBeenLastCalledWith(SESSION, { path: PATH }, 11, h.controller.signal)
     expect(scrolled.scrollTop).toBe(300)
   })
 

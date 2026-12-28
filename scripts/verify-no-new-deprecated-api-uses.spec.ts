@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createInventoryRepo, removeInventoryRepos, writeFixture } from './baseline-inventory.fixture.ts'
+import { createInventoryRepo, inventoryCompilerConfig, removeInventoryRepos, writeFixture } from './baseline-inventory.fixture.ts'
 import {
   apiFingerprint,
   countDeprecatedApiUses,
@@ -10,19 +10,6 @@ import {
 } from './verify-no-new-deprecated-api-uses.ts'
 
 const baselinePath = 'scripts/no-new-deprecated-api-uses.baseline.json'
-
-const compilerConfig = `${JSON.stringify({
-  compilerOptions: {
-    target: 'ES2022',
-    module: 'ESNext',
-    moduleResolution: 'Bundler',
-    strict: true,
-    skipLibCheck: true,
-    noEmit: true,
-    types: [],
-  },
-  include: ['packages/**/*.ts', 'apps/**/*.ts', 'scripts/**/*.ts', 'website/**/*.ts'],
-}, null, 2)}\n`
 
 const apiSource = `export interface Legacy {
   /**
@@ -57,8 +44,8 @@ afterEach(removeInventoryRepos)
 
 function fixture(source = apiSource): string {
   const root = createInventoryRepo(baselinePath, 'export {}\n')
-  writeFixture(root, 'tsconfig.host.json', compilerConfig)
-  writeFixture(root, 'tsconfig.client.json', compilerConfig)
+  writeFixture(root, 'tsconfig.host.json', inventoryCompilerConfig)
+  writeFixture(root, 'tsconfig.client.json', inventoryCompilerConfig)
   writeFixture(root, 'packages/example/src/api.ts', source)
   return root
 }
@@ -175,7 +162,7 @@ export type OldProperty = Options['old']
 
   it('rejects production source outside both compiler faces', () => {
     const root = fixture()
-    const hostOnly = compilerConfig.replace('packages/**/*.ts', 'packages/example/src/api.ts')
+    const hostOnly = inventoryCompilerConfig.replace('packages/**/*.ts', 'packages/example/src/api.ts')
     writeFixture(root, 'tsconfig.host.json', hostOnly)
     writeFixture(root, 'tsconfig.client.json', hostOnly)
     writeFixture(root, 'packages/example/src/uncovered.ts', 'export {}\n')

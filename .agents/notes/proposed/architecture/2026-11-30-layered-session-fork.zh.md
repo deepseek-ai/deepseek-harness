@@ -77,7 +77,7 @@ interface SessionPersistenceCreateOptions {
 ```
 
 - 传入 `parentSource` 时，`endSeq` 就是继承前缀的长度。同时传入 `inheritedEventCount` 时，两者必须相等。
-- 共享来源已存储前缀的后端先等待来源上打开的写入方存储其已接受的事件，拒绝不存在的来源以及已存储事件少于 `endSeq` 的来源，然后链接该前缀。SQLite 目前就是这样做的。
+- 共享来源已存储前缀的后端先等待来源上打开的写入方存储其已接受的事件，拒绝不存在的来源以及已存储事件少于 `endSeq` 的来源，然后链接该前缀。SQLite 就是这样做的。
 - 复制前缀的后端执行同样的等待和同样的两种拒绝，然后像只读打开那样读取来源已存储的前 `endSeq` 个事件，并把它们写在续接事件之前。
 - 存储格式不变。
 
@@ -125,7 +125,7 @@ Session Controller 中的一个纯函数在来源的已存储事件（即观察�
 
 #### 功能调用方
 
-- **`session.fork`：** 省略 `atSeq` 时选 `latest-completed-turn`，数字 `atSeq` 选 `exact`。它的 `allowMigration` 检查保留在该调用之前。请求不再接受 `origin`；该字段从 `SessionForkRequest` 和 Client 的 `sessions.fork` 选项中移除。
+- **`session.fork`：** 省略 `atSeq` 时选 `latest-completed-turn`，数字 `atSeq` 选 `exact`。它的 `allowMigration` 检查保留在该调用之前。请求不接受 `origin` 字段；`SessionForkRequest` 和 Client 的 `sessions.fork` 选项都不含该字段。
 - **`sidechat.fork`：** `plan(source)` 拒绝 `side` 与 `subagent` 来源，返回 `latest-started`、`{ origin: 'side', parentSession }`、取消继承输入并记录初始标题的 `beforePresetMount`，以及清除继承的 todo 列表、plan 模式与目标的 `afterPresetMount`。两个钩子都从收到的子 `Agent` 读取继承的状态（其日志含有继承的前缀），而不是从来源的事件读取。标题编号以及写在来源上的记录留在 `client-ui-sidechat` 中。
 
 ### 切在指定消息之前的切点
@@ -184,7 +184,7 @@ Session Controller 中的一个纯函数在来源的已存储事件（即观察�
 
 **由持久化构造 `forked` 收尾事件，或先存储切点再由上层追加。** 否决。收尾事件及其给模型看的措辞归 `@deepseek-ai/dsh-session` 所有。分第二次写入追加会留下一个带未闭合轮次的已存储子 Session，写打开会把它以 `interrupted` 闭合。
 
-**为切点解析单独建 `@deepseek-ai/dsh-session-fork` 包。** 目前否决。它唯一的调用方是 `forkSession`。切点规则要读 `agent/inbox/spliced`，该事件由 `@deepseek-ai/dsh-agent` 声明，因此这个包会依赖它本应保持独立的 Agent 包。等出现第二个不经过 Session Controller 却需要同一套规则的调用方时，建包才有价值；fork subagent 是候选，而它带上界的切点不在这四种之内。
+**为切点解析单独建 `@deepseek-ai/dsh-session-fork` 包。** 否决。它唯一的调用方是 `forkSession`。切点规则要读 `agent/inbox/spliced`，该事件由 `@deepseek-ai/dsh-agent` 声明，因此这个包会依赖它本应保持独立的 Agent 包。等出现第二个不经过 Session Controller 却需要同一套规则的调用方时，建包才有价值；fork subagent 是候选，而它带上界的切点不在这四种之内。
 
 **`message-before` 指向插话时丢弃整个所在轮次。** 否决。开启第 `k > 1` 步的插话是在第 `1 .. k - 1` 步及其工具结果已在日志中完成之后才被接纳的。切在第 `k - 1` 步的 `step/end` 可以保留这些工作，并以 `forked` 闭合该轮次。
 

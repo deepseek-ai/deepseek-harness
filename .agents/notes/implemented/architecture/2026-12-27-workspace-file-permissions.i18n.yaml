@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-27-workspace-file-permissions.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-27-workspace-file-permissions.md
+/agent-note-workspace-file-permissions-follow-the-writing-host-s-umask:
+  en: 70b5fae347f5da40
+  zh: f4fb04c0426f9a65
+/agent-note-workspace-file-permissions-follow-the-writing-host-s-umask/problem:
+  en: f120abff9f5640c8
+  zh: 81b1d3d498985702
+/agent-note-workspace-file-permissions-follow-the-writing-host-s-umask/decision:
+  en: 5ca7b4db5e69c484
+  zh: f834b56a49ac3915
+/agent-note-workspace-file-permissions-follow-the-writing-host-s-umask/alternatives-considered:
+  en: 22644ef3a77cf658
+  zh: f3b19b14e32f07c4
+/agent-note-workspace-file-permissions-follow-the-writing-host-s-umask/consequences:
+  en: b6b3bd9473a522b2
+  zh: 44e05286245b7cce

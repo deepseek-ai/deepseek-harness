@@ -720,7 +720,8 @@
   bottom: -1px;
   left: 0;
   height: 2px;
-  border-radius: 2px;
+  border-radius: 999px;
+  corner-shape: round;
   background: transparent;
 }
 
@@ -790,7 +791,7 @@
   height: 24px;
   padding: 5px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
@@ -818,7 +819,7 @@
   margin: 0;
 }
 
-.retentionRule p + p {
+.retentionRule p:not(:first-child) {
   margin-top: 6px;
 }
 
@@ -1032,6 +1033,7 @@
   padding: 0 26px;
   appearance: textfield;
   border-radius: inherit;
+  corner-shape: inherit;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }

@@ -12,6 +12,7 @@ import {
 } from './highlight.ts'
 import type { HighlightSpan, StreamingHighlightFrame } from './highlight.ts'
 import { useViewportHighlighting } from './useViewportHighlighting.ts'
+import { useFenceSource, useMarkdownNodeRef, type MarkdownNodeMeta } from './range-to-markdown.ts'
 import css from './CodeBlock.module.css'
 
 export interface CodeBlockProps {
@@ -135,7 +136,19 @@ export function CodeBlock({
   const diffRows = useMemo(() => ((diff ?? isDiffFenceLanguage(lang)) ? parseDiffFence(trimmed) : undefined),
     [trimmed, lang, diff])
   const sourceLines = lineNumbers ? trimmed.split('\n') : undefined
-  const rootRef = useRef<HTMLDivElement>(null)
+  const fenceSource = useFenceSource()
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const fenceMeta = useMemo((): MarkdownNodeMeta => ({
+    kind: 'fence',
+    lang: fenceSource === null ? lang : fenceSource.lang,
+    meta: fenceSource?.meta,
+    code: fenceSource === null ? trimmed : fenceSource.code,
+  }), [fenceSource, lang, trimmed])
+  const registerRoot = useMarkdownNodeRef(fenceMeta)
+  const setRootElement = useCallback((element: HTMLDivElement | null) => {
+    rootRef.current = element
+    registerRoot(element)
+  }, [registerRoot])
   // Diff rows join the same viewport gate as grammar-highlighted fences, so an
   // off-screen fence paints its row colors without tokenizing the body.
   const highlighting = useViewportHighlighting(rootRef, diffRows === undefined ? lang : 'diff')
@@ -264,7 +277,7 @@ export function CodeBlock({
         )
 
   return (
-    <div ref={rootRef} className={clsx(css.block, 'md-code-block', lineNumbers && css.numbered, diffRows !== undefined && !lineNumbers && css.diffFence, toolbarLabels !== undefined && css.card, className)}
+    <div ref={setRootElement} className={clsx(css.block, 'md-code-block', lineNumbers && css.numbered, diffRows !== undefined && !lineNumbers && css.diffFence, toolbarLabels !== undefined && css.card, className)}
       data-line-numbers={lineNumbers || undefined}
       data-code-wrap={toolbarLabels === undefined ? undefined : wrapped}
       style={sourceLines === undefined ? undefined : {

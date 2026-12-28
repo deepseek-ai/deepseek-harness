@@ -8,7 +8,6 @@
 - insert:
     - id: ptc-runtime
       name: '@deepseek-ai/dsh-ptc-runtime-node'
-      config:
-        executionMode: persistent-in-memory
+      config: {}
     - id: structured-denial-fixture
-      name: '../tool-error-details/deny.mjs'
+      name: './deny.mjs'

@@ -8,7 +8,8 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 
 | Package | Config | Description |
 |---|---|---|
-| `@deepseek-ai/dsh-deepseek-account` | yes | Sign in to DeepSeek and manage account credentials and notifications |
+| `@deepseek-ai/dsh-deepseek-account` | yes | Sign in to DeepSeek and keep the account credential that authenticates model API and Harness API requests |
+| `@deepseek-ai/dsh-deepseek-account-notifications` | yes | Read the notifications of the signed-in DeepSeek account and report how the user handled them |
 | `@deepseek-ai/dsh-deepseek-auth` | no | DeepSeek request authentication (ctx.deepseekAuth): choose between the API key and the account sign-in for one DeepSeek API request and release its headers |
 | `@deepseek-ai/dsh-deepseek-chat-import` | yes | Import DeepSeek chat exports as stored Sessions in a chosen Workspace |
 
@@ -429,7 +430,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 
 | Package | Config | Description |
 |---|---|---|
-| `@deepseek-ai/dsh-ptc-runtime-node` | yes | Node PTC execution with async function, REPL, scoped REPL and VM Script evaluators and optional retained state |
+| `@deepseek-ai/dsh-ptc-runtime-node` | yes | Node PTC execution with scoped REPL evaluator and retained state |
 
 ## sandbox
 

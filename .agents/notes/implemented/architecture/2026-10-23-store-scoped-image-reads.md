@@ -32,7 +32,7 @@ Knowing a valid image reference and having permission to invoke the endpoint for
 
 Image isolation requires separate Host instances with separate `DSH_HOME` directories. The shipped composition uses one attachment store per Host and does not select a store by Session. Authentication, Gateway action/resource checks, fixed storage paths, digest verification, and explicit failures remain required.
 
-Image reads no longer depend on history length or Session materialization. File reading, integrity verification, encoding, and transport still cost time; this change makes no claim about upload or model inference latency. Existing Session data and fork references need no migration.
+Image reads do not depend on history length or Session materialization. File reading, integrity verification, encoding, and transport still cost time; the measurement makes no claim about upload or model inference latency. Existing Session data and fork references need no migration.
 
 ## Verification
 

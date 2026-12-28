@@ -18,9 +18,6 @@
       "path": "../../credentials/credentials"
     },
     {
-      "path": "../deepseek-account"
-    },
-    {
       "path": "../../util/error"
     },
     {

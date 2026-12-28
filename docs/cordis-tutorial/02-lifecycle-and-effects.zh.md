@@ -77,7 +77,11 @@ PENDING → LOADING → ACTIVE → UNLOADING → DISPOSED
 - **PENDING**：已经声明，但所需服务（第 3 章）尚不可用。
 - **LOADING / ACTIVE**：`apply` 正在运行／已经完成。
 - **FAILED**：`apply` 或配置校验抛出异常。
-- **UNLOADING / DISPOSED**：disposer 正在运行／一切均已拆除。
+- **UNLOADING / DISPOSED**：fiber 正在等待任务结束并执行 disposer／清理已完成。
+
+经过 `await` 后，在注册新 effect 或任务前先检查 `fiber.isLive`。只有 LOADING 和 ACTIVE 两种状态接受新工作。`fiber.isReady` 表示插件是否提供服务，只有在 ACTIVE 时才为真。
+
+`fiber.isDisposed` 表示资源释放是否已经开始，而非清理是否已经完成。即使它为真，`apply` 也可能仍在运行，fiber 仍可接受新工作。反过来，重启会卸载插件，但不会释放 fiber。重启前后及释放后，`fiber.id` 都保持不变。
 
 你会在[第 6 章](06-composition-and-hmr.zh.md)再次遇到 PENDING，它通常就是「为什么我的插件没有输出」的答案。
 

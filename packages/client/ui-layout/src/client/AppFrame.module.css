@@ -1,4 +1,6 @@
 .frame {
+  /* Keep the name present when the leading controls are unmounted. */
+  --dsh-frame-leading-clearance: initial;
   position: relative; /* anchors the drag handles, which straddle column borders */
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
@@ -192,6 +194,16 @@
    where a separator would draw a seam against nothing. */
 :global([data-platform='darwin']) [data-sidebar-collapsed] .centerCol {
   border-left: none;
+}
+
+/* Only the main panel can place content under the leading window controls. */
+.sidebarCol,
+.rightbarCol,
+.bottomRow,
+.overlayLayer,
+.leadingSeat,
+.handle {
+  --dsh-frame-leading-clearance: initial;
 }
 
 /* Published while the shell.leading seat is mounted (same condition as the

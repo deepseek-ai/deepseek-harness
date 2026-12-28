@@ -1,7 +1,7 @@
 /** Token's live browser logins, their directory bindings and accepted connections. */
 import { Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
-import { FiberState, type Context } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionTrustRequest, PeerScope } from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-device-hub'
 import type { DeviceId, DeviceLogin } from '@deepseek-ai/dsh-device-hub/types'
@@ -104,7 +104,7 @@ export class TokenLoginPeers {
    */
   admit(request: ConnectionTrustRequest, credential: BrowserSessionCredential, device: DeviceLogin): PeerScope | undefined {
     const unavailable = () => request.signal?.aborted || request.socket?.destroyed || credential.expiresAt <= Date.now()
-    if (unavailable() || this.ctx.fiber.uid === null || this.ctx.fiber.state === FiberState.UNLOADING) return
+    if (unavailable() || !this.ctx.fiber.isLive) return
     const { fingerprint, expiresAt } = credential
     const previous = this.logins.get(fingerprint)
     if (previous?.closing || previous?.peer.signal.aborted) return

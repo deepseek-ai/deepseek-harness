@@ -296,7 +296,7 @@ describe('gate graph validation', () => {
     expect(scripts['test:bench:built']).toBe('tsx scripts/run-bench-suite.ts')
   })
 
-  it.each(['first', 'last'] as const)('runs the %s benchmark phase on restored shared-build output', (phase) => {
+  it.each(['first', 'desktop', 'last'] as const)('runs the %s benchmark phase on restored shared-build output', (phase) => {
     const subject = withEnv('DSH_BENCH_PHASE', phase, () => withPnpmEntrypoint(() => gatesForMode('ci-bench-prebuilt')))
     const { scripts } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
       scripts: Record<string, string>
@@ -313,7 +313,7 @@ describe('gate graph validation', () => {
 
   it.each([undefined, '', 'all', 'second'])('refuses benchmark phase %j', (raw) => {
     expect(() => withEnv('DSH_BENCH_PHASE', raw, () => withPnpmEntrypoint(() => gatesForMode('ci-bench-prebuilt'))))
-      .toThrow('benchmark phase must be "first" or "last"')
+      .toThrow('benchmark phase must be "first", "desktop", or "last"')
   })
 
   it('checks all maintained repository references locally and in CI', () => {
@@ -418,7 +418,7 @@ describe('gate graph validation', () => {
       'optional-dependency-imports', 'client-packages', 'installer-locales', 'locale-metadata', 'client-ui-i18n', 'client-route-resolution', 'no-bare-dispatcher',
       'typescript-compiler', 'plugin-record-callers', 'exec-host-functions', 'no-unknown-casts',
       'no-new-deprecated-api-uses', 'no-nested-ternary', 'empty-catch', 'typed-errors',
-      'css-selectors', 'theme-attributes', 'cordis-root', 'cordis-service-keys', 'no-top-level-await', 'plugin-entry-exports',
+      'css-selectors', 'theme-attributes', 'cordis-root', 'fiber-state', 'cordis-service-keys', 'cordis-context-isolation', 'no-top-level-await', 'plugin-entry-exports',
       'cordis-config', 'runtime-closure',
     ])
   })
@@ -556,6 +556,16 @@ describe('gate graph validation', () => {
       const gate = withPnpmEntrypoint(() => gatesForMode(mode).find(subject => subject.id === 'cordis-service-keys'))
 
       expect(gate?.args).toContain('verify-cordis-service-keys')
+      expect(gate?.allowFailure).not.toBe(true)
+    },
+  )
+
+  it.each(['ci-primary', 'ci-static', 'check-all', 'hygiene'] as const)(
+    'rejects Cordis Context merges on the wrong face in %s',
+    (mode) => {
+      const gate = withPnpmEntrypoint(() => gatesForMode(mode).find(subject => subject.id === 'cordis-context-isolation'))
+
+      expect(gate?.args).toContain('verify-cordis-context-isolation')
       expect(gate?.allowFailure).not.toBe(true)
     },
   )

@@ -83,8 +83,8 @@ try {
   const bindingSnapshot = (changed?: Fiber) => {
     try {
       const inspect = (fiber: Fiber | undefined) => fiber === undefined ? null : {
-        uid: fiber.uid, state: fiber.state, transitionPending: fiber.inertia !== undefined,
-        registered: [...ctx.registry.values()].some(runtime => [...runtime.fibers].includes(fiber)),
+        id: fiber.id, isDisposed: fiber.isDisposed, state: fiber.state, transitionPending: fiber.inertia !== undefined,
+        registered: [...ctx.registry.values()].some(runtime => runtime.fibers.has(fiber)),
       }
       const webController: unknown = Reflect.get(schedule, 'webController')
       return {
@@ -110,7 +110,7 @@ try {
   })
   ctx.effect(() => ctx.llm.registerAdapter(['lifecycle-fixture'], new DeterministicAdapter()))
   const originalFiber = controller.fiber
-  const originalProviderUid = originalFiber.uid
+  const originalProviderUid = originalFiber.id
   assert.equal(typeof originalProviderUid, 'number')
   const future = '2099-01-01T00:00:00.000Z'
   assert.ok(Date.now() < Date.parse(future))
@@ -207,7 +207,7 @@ try {
   let recovery: object | undefined
   if (disposition === 'dispose') {
     assert.ok('status' in outcome && outcome.status === 'rejected')
-    assert.equal(originalFiber.uid, null)
+    assert.equal(originalFiber.isDisposed, true)
     assert.equal(ctx.get('sessionController'), undefined)
     assertEmpty(primary)
     assert.deepEqual(saved.target, initial.target)
@@ -233,8 +233,8 @@ try {
     await replacementFiber.await()
     await ctx.loader.await()
     assert.equal(replacementFiber.state, ctx.fiber.state)
-    assert.equal(typeof replacementFiber.uid, 'number')
-    assert.notEqual(replacementFiber.uid, originalProviderUid)
+    assert.equal(typeof replacementFiber.id, 'number')
+    assert.notEqual(replacementFiber.id, originalProviderUid)
     assert.ok(ctx.get('sessionController'))
     const deleted = await schedule.edit({ id: unrelated.id, action: 'delete' })
     assert.deepEqual(deleted, { id: unrelated.id, deleted: true })
@@ -282,7 +282,7 @@ try {
       outcome: recoveredOutcome, beforeRetry, ...destination, task: recoveredTask,
       pendingDelivery: recoveredTask.pendingDelivery ?? null,
       creationAttempts: gate.attempts.length,
-      replacementProviderUid: replacementFiber.uid,
+      replacementProviderUid: replacementFiber.id,
       fifoEdited: edited, fifoDeleted: deleted,
     }
   }

@@ -111,10 +111,13 @@ export async function runApprovalCheck({ event, policySource, productApprovalTea
     write('Author credit: not evaluated (reviewer points suffice).')
   }
   write(`Approval score: ${result.state === 'success' ? formatPoints(result.points) : displayedPoints(result.points)}/${result.requiredPoints}.`)
-  writeList(write, 'Counted approvals', result.approvals.map(({ login, points, ownership, delegatedTo }) =>
-    `@${login}: ${result.state === 'success' ? formatPoints(points) : displayedPoints(points)}${delegatedTo ? ` (delegated to @${delegatedTo})` : ''}${ownership ? ` (${ownership.ownedLines}/${ownership.totalLines} old production lines)` : ''}`))
+  writeList(write, 'Counted approvals', result.approvals.map(({ login, points, ownership, delegatedTo, pointsOnly }) =>
+    `@${login}: ${result.state === 'success' ? formatPoints(points) : displayedPoints(points)}${delegatedTo ? ` (${delegationLabel(delegatedTo, pointsOnly)})` : ''}${ownership ? ` (${ownership.ownedLines}/${ownership.totalLines} old production lines)` : ''}`))
   writeList(write, 'Blocking change requests', result.blockers.map(login => `@${login}`))
   writeList(write, 'Ignored reviewers without write access', result.ignoredReviewers.map(login => `@${login}`))
+  if (result.operatorApproved !== null) {
+    write(`Operator approval: ${result.operatorApproved ? 'approved by' : 'required from'} @${result.pull.author}.`)
+  }
   for (const [name, approval] of teamResults(result)) {
     if (pull.draft) write(`${name} approval: not evaluated (draft).`)
     else if (!approval) write(`${name} approval: disabled or outside branch scope.`)
@@ -323,6 +326,10 @@ function statusCommentBody(result, reviewResult) {
   for (const [name, approval] of teamResults(result)) {
     if (approval?.waivedBy) lines.push('', teamSummary(name, approval))
   }
+  if (result.operatorApproved === false) {
+    lines.push('', '## Operator approval required', '',
+      `@${result.pull.author} must approve this pull request. The approval confirms the Operator declaration and adds no points.`)
+  }
   if (result.blockers.length > 0) {
     lines.push('', '## Blocking change requests', '')
     for (const login of result.blockers) lines.push(`- @${login}`)
@@ -337,7 +344,7 @@ function statusCommentBody(result, reviewResult) {
     const count = approval.files.length
     const kind = name === 'Product' ? 'non-comment product' : 'technical'
     const noun = count === 1 ? 'file' : 'files'
-    lines.push(`${name} approval is required from a member of the \`${approval.team}\` team (${count} ${kind} ${noun} changed):`)
+    lines.push(`${name} approval is required from a member of the \`${approval.team}\` team or their delegate (${count} ${kind} ${noun} changed):`)
     for (const file of approval.files.slice(0, MAX_DISPLAYED_FILES)) {
       lines.push(`- \`${sanitizeDisplayPath(file)}\``)
     }
@@ -375,8 +382,17 @@ function teamResults(result) {
 
 function teamSummary(name, approval) {
   if (approval.waivedBy) return `${name} approval waived by \`${approval.waivedBy}\`.`
-  if (approval.approvers.length) return `${name} approval: ${approval.approvers.map(login => `@${login}`).join(', ')}.`
-  if (approval.requestedBy) return `@${approval.requestedBy} requested a direct approval from the \`${approval.team}\` team.`
+  if (approval.approvers.length) {
+    const approvers = approval.approvers.map(({ login, delegatedTo }) => {
+      if (delegatedTo) return `@${login} via @${delegatedTo}`
+      return `@${login}`
+    })
+    return `${name} approval: ${approvers.join(', ')}.`
+  }
+  if (approval.requestedBy) {
+    const onBehalf = approval.requestedFor ? ` on behalf of @${approval.requestedFor}` : ''
+    return `@${approval.requestedBy} requested approval${onBehalf} from a member of the \`${approval.team}\` team or their delegate.`
+  }
   return `${name} approval: not required.`
 }
 
@@ -399,11 +415,16 @@ function scoreBreakdown(result) {
   return lines
 }
 
+function delegationLabel(delegatedTo, pointsOnly) {
+  if (pointsOnly) return `points only because @${delegatedTo} delegated their review`
+  return `delegated to @${delegatedTo}`
+}
+
 function countedApprovalLines(result) {
   if (result.approvals.length === 0) return ['- (none)']
-  return result.approvals.map(({ login, points, delegatedTo, ownership }) => {
+  return result.approvals.map(({ login, points, delegatedTo, pointsOnly, ownership }) => {
     const details = [
-      delegatedTo ? `delegated to @${delegatedTo}` : undefined,
+      delegatedTo ? delegationLabel(delegatedTo, pointsOnly) : undefined,
       ownership && ownership.totalLines > 0 ? `${ownership.ownedLines}/${ownership.totalLines} changed production lines` : undefined,
     ].filter(detail => detail !== undefined)
     return `- @${login}: ${pointLabel(points)}${details.length > 0 ? ` (${details.join('; ')})` : ''}`

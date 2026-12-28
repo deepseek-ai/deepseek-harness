@@ -1,4 +1,4 @@
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'agent-message': { readonly kind: 'agent-message' }
   }
@@ -21,7 +21,7 @@ import type {
   TokenUsage,
   ToolResultMessage,
   UserMessage,
-} from '@deepseek-ai/dsh-llm'
+} from '@deepseek-ai/dsh-llm/types'
 import type { RetryId } from '@deepseek-ai/dsh-llm-retry/types'
 import { type SessionId, SessionSeq, type SessionEventMap, type SessionEventType } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'

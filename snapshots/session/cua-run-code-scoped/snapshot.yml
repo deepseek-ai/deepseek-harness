@@ -7,4 +7,5 @@ header:
   class: cua-run-code-scoped
   pin: true
   systemPromptSource: cua-run-code
+  toolSchemasSource: cua-run-code
 permission: danger-full-access

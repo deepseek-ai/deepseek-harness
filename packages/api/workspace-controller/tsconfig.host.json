@@ -12,7 +12,8 @@
     "src/default-workspace.ts",
     "src/directory-picker.ts",
     "src/feed.ts",
-    "src/default-directory.ts"
+    "src/default-directory.ts",
+    "src/installation-directory.ts"
   ],
   "references": [
     { "path": "../../util/brand" },

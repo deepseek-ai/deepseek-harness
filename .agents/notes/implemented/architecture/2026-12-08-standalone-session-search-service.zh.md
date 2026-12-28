@@ -6,7 +6,7 @@ Status: implemented
 
 ## Problem
 
-全文搜索此前作为 `@deepseek-ai/dsh-session-query` 中 `ctx.sessionQuery` 上的两个抽象方法（`searchSessions`、`searchEvents`）存在，并由 `@deepseek-ai/dsh-session-query-sqlite` 实现。这种绑定带来了四个结构性问题：
+全文搜索作为 `@deepseek-ai/dsh-session-query` 中 `ctx.sessionQuery` 上的两个抽象方法（`searchSessions`、`searchEvents`）并由 `@deepseek-ai/dsh-session-query-sqlite` 实现，带来了四个结构性问题：
 
 - **耦合 `SessionObservation` 与全量轮询对账。** 每次搜索都通过调用两次 `sessionPersistence.list()` 来对账，完整读取冷会话日志、克隆实时 `Session` 事件数组、折叠完整消息表面并对序列化历史计算哈希。并发 subagent 写入会破坏双次列表一致性检查；即使在禁用搜索的部署中，调用方也必须先付出全量列出会话的开销才能发现搜索已关闭。
 - **语义索引范围失配。** 共享提取器无差别索引了合成的 `user/message` 上下文注入与 `todo/write` 载荷，在 `assistant/message` 与 `tool/call` 之间重复索引工具调用，遗漏了 `session/title` 事件，且在不可配置的情况下直接丢弃了 `reasoning`（思考）块。

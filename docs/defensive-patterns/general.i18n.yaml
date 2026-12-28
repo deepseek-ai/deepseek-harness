@@ -30,14 +30,17 @@
   en: 053e2c485eec2613
   zh: 637cb8ed0e6bf664
 /defensive-patterns/plugins-do-not-read-the-cordis-root-context:
-  en: 056bde792dd407b7
-  zh: 7f06c08e8652e336
+  en: 06d570c7969927dc
+  zh: b0257a740ef38431
+/defensive-patterns/lifecycle-decisions-read-fiber-getters-not-the-fiber-state:
+  en: e0c8bb9d2936a850
+  zh: 9db9682386dba684
 /defensive-patterns/a-business-capability-owns-itself:
   en: f74f2467e507455f
   zh: fe1bae04be5ad63a
 /defensive-patterns/changes-carry-performance-evidence:
-  en: ed9da54674e60a52
-  zh: e7d155cd17651ff9
+  en: c93d7d9287fc7ed5
+  zh: 5668780569f77f5b
 /defensive-patterns/migrations-preserve-behavior:
   en: 6213e051f51437b8
   zh: 853580b3a4fec100

@@ -1,6 +1,6 @@
 /** Leave both requests unanswered until the Host cancels them. */
 import { once } from 'node:events'
-import { prepareFixture } from '../cua-ptc/consent-fixture.mjs'
+import { prepareFixture } from '../cua-ptc-scoped/consent-fixture.mjs'
 
 export const name = 'cua-unattended'
 export const inject = ['userQuestions']

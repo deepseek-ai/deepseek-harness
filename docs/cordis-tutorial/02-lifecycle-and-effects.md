@@ -77,7 +77,11 @@ PENDING → LOADING → ACTIVE → UNLOADING → DISPOSED
 - **PENDING** — declared, but a required service (chapter 3) is not available yet.
 - **LOADING / ACTIVE** — `apply` is running / has completed.
 - **FAILED** — `apply` or config validation threw.
-- **UNLOADING / DISPOSED** — disposers are running / everything is torn down.
+- **UNLOADING / DISPOSED** — the fiber is waiting for tasks and running disposers / cleanup is complete.
+
+After an `await`, check `fiber.isLive` before registering a new effect or task. Only LOADING and ACTIVE accept new work. `fiber.isReady` tells you whether the plugin provides its services (ACTIVE only).
+
+`fiber.isDisposed` tells you whether disposal has started, not whether cleanup has finished. It can be true while `apply` is still running and the fiber is live. Conversely, a restart unloads the plugin without disposing the fiber. Its `fiber.id` stays the same across restarts and after disposal.
 
 You will meet PENDING again in [chapter 6](06-composition-and-hmr.md), where it is the usual answer to "why does my plugin print nothing?".
 

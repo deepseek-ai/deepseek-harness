@@ -6,6 +6,7 @@ import type { SessionPanelActivityItem } from '@deepseek-ai/dsh-client-ui-sessio
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -43,15 +44,22 @@ export function registerAgentTeamUi(ctx: ClientContext): void {
       const disableRequest = createSnapshotStore<TeamDisableRequest | null>(null)
       const selectTeamMode = async (sessionId: SessionId, enabled: boolean): Promise<string | null> => {
         const response = await scope.remote.agentTeams.setEnabled(sessionId, enabled)
-        return response.ok ? null : response.error.message
+        if (!response.ok) throw response.error
+        const settings = scope.get('configForms')?.get('agent-team')
+        const saved = await settings?.set('defaultEnabled', enabled).catch((error: unknown) => {
+          scope.logger.warn(error)
+          return false
+        })
+        return saved === false ? t('mode.defaultFailed') : null
       }
       yield () => { disableRequest.set(null) }
       yield scope.slots.register({
         name: 'shell.overlay', id: 'agent-team.disable', locale: NS,
         inject: (): TeamDisableConfirmationInjected => ({
           hooks: { disableRequest },
-          cancelDisable: (sessionId) => {
-            if (disableRequest.getSnapshot()?.sessionId === sessionId) disableRequest.set(null)
+          cancelDisable: (sessionId, warning) => {
+            if (disableRequest.getSnapshot()?.sessionId !== sessionId) return
+            disableRequest.set(warning === undefined ? null : { sessionId, warning })
           },
           disableTeam: sessionId => selectTeamMode(sessionId, false),
         }),

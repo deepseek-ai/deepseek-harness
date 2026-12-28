@@ -14,18 +14,39 @@
   color: var(--dsw-alias-label-tertiary);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .icon {
   flex: none;
 }
 
-/* First sacrifice when the title row (the enclosing inline-size container)
-   runs out of width: the preset is passive chrome, so it yields before any
-   interactive header action loses its label. */
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The preset name is the first text the title row (the enclosing inline-size
+   container) drops when it runs out of width: the label is static, so its
+   name goes before any interactive header action loses its label. The glyph
+   stays in a box the size of the header's icon buttons, and the tooltip names
+   the preset. The box's 7px of inset before the glyph overlaps the gap that
+   follows the title, so the glyph keeps the distance to the title that the
+   full label has. The name is clipped rather than removed (`display: none`),
+   so the accessibility tree is the same at every width. */
 @container (max-width: 540px) {
   .label {
-    display: none;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    margin-inline-start: -7px;
+    padding: 0;
+  }
+
+  .name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip: rect(0 0 0 0);
   }
 }

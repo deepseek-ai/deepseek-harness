@@ -1,16 +1,11 @@
 // @vitest-environment jsdom
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
-/**
- * Pointer-revealed scrollbars, the shell's half: which class state the column
- * carries as the pointer crosses it. The stylesheet rule that state drives is
- * asserted in scrollbar-quiet-styles.spec.ts (node environment — a jsdom spec
- * has no file: module URL to read the sheet through).
- */
+/** The sidebar publishes pointer visibility only to the bound list scroller. */
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { allowAllAccess } from '@deepseek-ai/dsh-client-test-runtime'
-import type { SidebarRootComponentProps, SidebarSectionOwnerProps } from '../src/client/contract/slots.ts'
+import type { SidebarRootComponentProps, SidebarSectionHookContext, SidebarSectionOwnerProps } from '../src/client/contract/slots.ts'
 import { SidebarRoot } from '../src/client/SidebarRoot.tsx'
 import { en } from '../src/client/locales.ts'
 
@@ -35,7 +30,7 @@ afterEach(() => {
 
 /**
  * Render the shell and expose its column element.
- * @returns the column element and whether it currently carries the quiet state.
+ * @returns the column and whether its scroller currently carries the quiet state.
  */
 function mountColumn(): { column: HTMLElement; quiet: () => boolean } {
   const view = render(
@@ -51,8 +46,10 @@ function mountColumn(): { column: HTMLElement; quiet: () => boolean } {
       {...responsiveHooks()} {...themeHooks()}
       startSession={vi.fn()} toggleSidebar={vi.fn()} trackEntryClick={vi.fn()} t={t}
       renderFactorySlot={() => null}
-      renderSlot={((_key: string, owner: SidebarSectionOwnerProps) =>
-        <div data-testid="region" data-wide={owner.wide} />) as SidebarRootComponentProps['renderSlot']}
+      renderSlot={((key: string, owner: SidebarSectionOwnerProps, options: { hookContext: SidebarSectionHookContext }) =>
+        key === 'sidebar.workspaces'
+          ? <div ref={options.hookContext.useSectionScroller().bindScrollerRef} data-testid="region" data-wide={owner.wide} />
+          : null) as SidebarRootComponentProps['renderSlot']}
     />,
   )
   const column = view.container.firstElementChild
@@ -65,9 +62,8 @@ function mountColumn(): { column: HTMLElement; quiet: () => boolean } {
       x: 0, y: 0, width: COLUMN_WIDTH, height: COLUMN_HEIGHT, toJSON: () => ({}),
     }),
   })
-  // CSS-module locals are hashed in this bench, so the state is read as a
-  // substring of the class list rather than as an exact local name.
-  return { column, quiet: () => [...column.classList].some(name => name.includes('quietBars')) }
+  const list = view.getByTestId('region')
+  return { column, quiet: () => list.hasAttribute('data-sidebar-scrollbar-quiet') }
 }
 
 /**
@@ -102,8 +98,7 @@ describe('SidebarRoot pointer-revealed scrollbars', () => {
     expect(quiet()).toBe(true)
     movePointer(column, 'in')
     expect(quiet()).toBe(false)
-    // The quiet state applies on the leave itself; its stylesheet owns the
-    // delay and fade (scrollbar-quiet-styles.client.spec.ts).
+    // The quiet state applies on leave; the list stylesheet owns the delay and fade.
     movePointer(column, 'out')
     expect(quiet()).toBe(true)
     movePointer(column, 'in')

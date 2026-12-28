@@ -77,7 +77,7 @@ export class CordisTreeCollector {
       return node
     }
     const fiberNode = (fiber: Fiber, owned: ContextInfo): MutableFiberNode | undefined => {
-      if (fiber.uid === null) return undefined
+      if (fiber.isDisposed) return undefined
       if (nodeCount + 2 > this.limits.maxNodes) {
         truncated = true
         return undefined
@@ -87,7 +87,7 @@ export class CordisTreeCollector {
       return {
         kind: 'fiber',
         objectHandle: objects.retain(fiber).handle,
-        uid: fiber.uid,
+        uid: fiber.id,
         children: [context],
       }
     }
@@ -149,7 +149,7 @@ function collectContexts(root: Context): { readonly root: ContextInfo; readonly 
   const rootInfo = ensure(root) as ContextInfo
   for (const runtime of root.registry.values()) {
     for (const fiber of runtime.fibers) {
-      if (fiber.uid === null) continue
+      if (fiber.isDisposed) continue
       ensure(fiber.parent)
       ensure(fiber.ctx)
     }
@@ -157,7 +157,7 @@ function collectContexts(root: Context): { readonly root: ContextInfo; readonly 
   for (const key of Reflect.ownKeys(root.events._hooks)) {
     for (const hook of root.events._hooks[key] ?? []) ensure(hook.ctx)
   }
-  const order = (info: ContextInfo): number => info.fiber?.uid ?? Number.MAX_SAFE_INTEGER
+  const order = (info: ContextInfo): number => info.fiber?.id ?? Number.MAX_SAFE_INTEGER
   for (const info of contexts.values()) {
     info.children.sort((left, right) => order(left) - order(right))
   }

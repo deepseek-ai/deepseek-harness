@@ -162,6 +162,7 @@
   gap: 2px;
   padding: 18px 16px;
   border-radius: inherit;
+  corner-shape: inherit;
 }
 
 .stackIcon {

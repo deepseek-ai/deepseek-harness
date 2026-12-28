@@ -18,8 +18,10 @@ export interface AllowedSubagentModel {
 export interface SubagentModelSelectionSettings {
   /** Whether model-facing child route selection is authorized; each delegation reads the saved value. */
   enabled: boolean
-  /** Exact child routes offered to newly composed top-level Sessions. */
+  /** Manually selected routes, independent of the current default. */
   allowedModels: AllowedSubagentModel[]
+  /** Manual permission to use the calling Agent's model in addition to a fixed default. */
+  allowParentModel?: boolean
   /** Route for children started without route fields; omission inherits the parent route. */
   defaultModel?: AllowedSubagentModel
 }
@@ -42,6 +44,8 @@ export interface SubagentModelCandidate extends AllowedSubagentModel {
 export interface SubagentModelSelectionCardState extends SettingsFormShell {
   /** Whether the draft enables model-facing child route selection. */
   enabled: boolean
+  /** Whether the parent model is authorized, including when it is the default. */
+  allowParentModel: boolean
   /** Live catalog joined with stored routes. */
   candidates: readonly SubagentModelCandidate[]
   /** Live catalog joined with the stored default route; `selected` marks the draft default. */
@@ -64,8 +68,12 @@ export interface SubagentModelSelectionCardFace {
   }
   /** Stage the enabled state. */
   toggleEnabled: () => void
+  /** Toggle parent model authorization when the default is a fixed route. */
+  toggleParentModel: () => void
   /** Stage one exact route as allowed or denied. */
   toggleModel: (key: string) => void
+  /** Stage the selection of all currently available routes for one provider ID. */
+  setProviderModels: (provider: string, selected: boolean) => void
   /** Stage the default route by candidate key, or undefined to inherit the parent route. */
   selectDefault: (key: string | undefined) => void
   /** Retry the adapter directory. */
@@ -143,6 +151,7 @@ export class SubagentModelSelectionCardController {
   private catalogPartial = false
   private catalogStatus: SubagentModelSelectionCardState['catalogStatus'] = 'idle'
   private draftEnabled: boolean | undefined
+  private draftAllowParentModel: boolean | undefined
   private draftRoutes: Map<string, AllowedSubagentModel> | undefined
   private draftDefault: AllowedSubagentModel | undefined
   private draftRevision: number | undefined
@@ -193,7 +202,11 @@ export class SubagentModelSelectionCardController {
     return {
       hooks: { subagentModelSelectionCard: this.store },
       toggleEnabled: () => { this.toggleEnabled() },
-      toggleModel: (key) => { this.toggleModel(key) },
+      toggleParentModel: () => { this.toggleParentModel() },
+      toggleModel: (key) => { this.toggleModels(candidate => candidate.key === key) },
+      setProviderModels: (provider, selected) => {
+        this.toggleModels(candidate => candidate.available && candidate.provider === provider && candidate.selected !== selected)
+      },
       selectDefault: (key) => { this.selectDefault(key) },
       retryCatalog: () => { void this.loadCatalog() },
       save: () => { void this.save() },
@@ -215,7 +228,11 @@ export class SubagentModelSelectionCardController {
   }
 
   private matchesHost(): boolean {
+    const { value, writable } = this.scope.getSnapshot()
+    // An enabled legacy list does not authorize the locked default until the user saves.
+    if (writable && value?.enabled && value.allowParentModel === undefined) return false
     return this.currentEnabled() === this.enabled()
+      && this.currentAllowParentModel() === this.allowParentModel()
       && sameRoutes(this.currentRoutes(), this.desiredRoutes())
       && sameDefault(this.currentDefault(), this.desiredDefault())
   }
@@ -227,6 +244,14 @@ export class SubagentModelSelectionCardController {
 
   private currentEnabled(): boolean {
     return this.scope.getSnapshot().value?.enabled ?? false
+  }
+
+  private currentAllowParentModel(): boolean {
+    return this.scope.getSnapshot().value?.allowParentModel ?? false
+  }
+
+  private allowParentModel(): boolean {
+    return this.draftAllowParentModel ?? this.currentAllowParentModel()
   }
 
   private selected(): Set<string> {
@@ -241,6 +266,7 @@ export class SubagentModelSelectionCardController {
     if (this.draftRoutes === undefined) {
       const snapshot = this.scope.getSnapshot()
       this.draftEnabled = snapshot.value?.enabled ?? false
+      this.draftAllowParentModel = this.currentAllowParentModel()
       this.draftRoutes = new Map(
         snapshot.value?.allowedModels.map(route => [subagentModelKey(route), { ...route }]) ?? [],
       )
@@ -270,19 +296,36 @@ export class SubagentModelSelectionCardController {
     this.publish()
   }
 
-  private toggleModel(key: string): void {
-    if (!this.enabled() || this.saving || !this.scope.getSnapshot().writable) return
-    const candidate = this.candidates().find(candidate => candidate.key === key)
-    if (candidate === undefined) return
+  private canEditModels(): boolean {
+    const snapshot = this.scope.getSnapshot()
+    return !this.disposed && snapshot.status === 'ready' && snapshot.writable && this.enabled() && !this.saving
+  }
+
+  private toggleParentModel(): void {
+    if (!this.canEditModels() || this.desiredDefault() === undefined) return
+    this.beginDraft()
+    this.draftAllowParentModel = !this.draftAllowParentModel
+    this.failed = false
+    this.publish()
+  }
+
+  private toggleModels(matches: (candidate: SubagentModelCandidate) => boolean): void {
+    if (!this.canEditModels()) return
+    const { candidates, defaultKey } = this.store.getSnapshot()
+    const changes = candidates.filter(candidate => candidate.key !== defaultKey && matches(candidate))
+    if (changes.length === 0) return
     const routes = this.beginDraft()
-    if (routes.has(key)) routes.delete(key)
-    else routes.set(key, { provider: candidate.provider, model: candidate.model })
+    for (const { key, provider, model, selected } of changes) {
+      if (selected) routes.delete(key)
+      else routes.set(key, { provider, model })
+    }
     this.failed = false
     this.publish()
   }
 
   private clearDraft(): void {
     this.draftEnabled = undefined
+    this.draftAllowParentModel = undefined
     this.draftRoutes = undefined
     this.draftDefault = undefined
     this.draftRevision = undefined
@@ -296,10 +339,17 @@ export class SubagentModelSelectionCardController {
     this.publish()
   }
 
-  private candidates(): SubagentModelCandidate[] {
+  private candidates(defaultRoute: AllowedSubagentModel | undefined): SubagentModelCandidate[] {
     const retained = new Map(this.currentRoutes().map(route => [subagentModelKey(route), route]))
     for (const [key, route] of this.draftRoutes ?? []) retained.set(key, route)
-    return subagentModelCandidates(this.catalogGroups, [...retained.values()], this.selected())
+    const selected = this.selected()
+    // A locked default contributes to the display only. Changing it restores the manual selections.
+    if (defaultRoute !== undefined) {
+      const key = subagentModelKey(defaultRoute)
+      retained.set(key, defaultRoute)
+      selected.add(key)
+    }
+    return subagentModelCandidates(this.catalogGroups, [...retained.values()], selected)
   }
 
   private defaultCandidates(): SubagentModelCandidate[] {
@@ -321,9 +371,11 @@ export class SubagentModelSelectionCardController {
     const desiredEnabled = this.enabled()
     const desired = this.desiredRoutes()
     const desiredDefault = this.desiredDefault()
+    const allowParentModel = this.allowParentModel()
     if (this.disposed || snapshot.status !== 'ready' || !snapshot.writable || this.saving
-      || this.matchesHost() || (desiredEnabled && desired.length === 0)) return
-    if (this.draftRoutes !== undefined && snapshot.revision !== this.draftRevision) {
+      || this.matchesHost()) return
+    this.beginDraft()
+    if (snapshot.revision !== this.draftRevision) {
       this.conflicted = true
       this.publish()
       return
@@ -340,6 +392,9 @@ export class SubagentModelSelectionCardController {
         path: ['allowedModels'],
         value: desired.map(route => ({ provider: route.provider, model: route.model })),
       },
+      ...desiredEnabled || allowParentModel !== this.currentAllowParentModel()
+        ? [{ op: 'set' as const, path: ['allowParentModel'], value: allowParentModel }]
+        : [],
       ...sameDefault(this.currentDefault(), desiredDefault)
         ? []
         : [desiredDefault === undefined
@@ -394,18 +449,18 @@ export class SubagentModelSelectionCardController {
 
   private projection(): SubagentModelSelectionCardState {
     const snapshot = this.scope.getSnapshot()
-    const desired = this.desiredRoutes()
     const desiredDefault = this.desiredDefault()
     const enabled = this.enabled()
     return {
       available: snapshot.status === 'ready',
       writable: snapshot.writable,
       dirty: !this.matchesHost(),
-      invalid: enabled && desired.length === 0,
+      invalid: false,
       saving: this.saving,
       failed: this.failed,
       enabled,
-      candidates: this.candidates(),
+      allowParentModel: desiredDefault === undefined || this.allowParentModel(),
+      candidates: this.candidates(desiredDefault),
       defaultCandidates: this.defaultCandidates(),
       defaultKey: desiredDefault === undefined ? undefined : subagentModelKey(desiredDefault),
       catalogStatus: this.catalogStatus,

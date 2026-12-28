@@ -99,7 +99,7 @@ dsh-device-pairing {
   font: inherit;
   font-weight: 500;
   border: 0.5px solid var(--dsw-alias-border-l2, color-mix(in srgb, currentColor 16%, transparent));
-  border-radius: var(--dsw-radius-sm, 8px);
+  border-radius: var(--dsw-radius-sm, 6px);
   color: var(--dsw-alias-label-primary, light-dark(#222, #eee));
   background: var(--dsw-alias-bg-layer-1, light-dark(#fff, #232324));
   cursor: pointer;

@@ -4,12 +4,11 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { resolvePersistentExecution } from '../src/configuration.ts'
 import { mountRuntime } from './setup.ts'
 
 async function scopedReplRuntime() {
   const ctx = new Context()
-  const { runtime } = await mountRuntime(ctx, { executionMode: 'persistent-in-memory', replScoped: true })
+  const { runtime } = await mountRuntime(ctx)
   const stateOwner = {}
   const run = (program: string) => runtime.run(runtime.resolve({ program, bindings: [], stateOwner }))
   return { ctx, runtime, stateOwner, run }
@@ -50,17 +49,8 @@ it('advertises retained scoped REPL syntax with its complete model guidance', as
   )
 })
 
-it.each([
-  { executionMode: 'per-call' as const },
-  { executionMode: 'vm-script' as const },
-  { executionMode: 'vm-script' as const, scriptPersistence: true },
-])('rejects replScoped with configuration %j', async (config) => {
-  await expect(mountRuntime(new Context(), { ...config, replScoped: true })).rejects.toThrow('replScoped requires executionMode: persistent-in-memory')
-})
-
-it('keeps scoped REPL when profile editors merge retained execution settings', async () => {
-  expect(resolvePersistentExecution('scoped-repl')).toEqual({ executionMode: 'persistent-in-memory', scriptPersistence: false, replScoped: true })
-  const { runtime } = await mountRuntime(new Context(), resolvePersistentExecution('scoped-repl'))
+it('defaults to scoped REPL', async () => {
+  const { runtime } = await mountRuntime(new Context())
   expect(runtime.programFormat).toBe('scoped-repl')
 })
 

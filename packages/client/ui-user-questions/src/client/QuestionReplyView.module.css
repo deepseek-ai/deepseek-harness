@@ -6,7 +6,7 @@
 }
 
 .bubbleWidth {
-  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%);
+  max-width: min(var(--dsh-chat-bubble-max-width, calc(748px * 0.702)), 82%);
   min-width: 0;
 }
 
@@ -20,7 +20,7 @@
   margin: 0;
 }
 
-.details > div + div {
+.details > div:not(:first-child) {
   margin-top: 12px;
 }
 

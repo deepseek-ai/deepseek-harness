@@ -51,7 +51,7 @@
 .tabs[data-size='sm'] {
   --segmented-tabs-inset: 2px;
 
-  border-radius: calc(var(--dsw-radius-md) + var(--segmented-tabs-inset));
+  border-radius: calc(var(--dsw-radius-md) + var(--segmented-tabs-inset) * var(--dsw-corner-radius-scale, 1));
 }
 
 .tabs[data-size='sm'] .tab {

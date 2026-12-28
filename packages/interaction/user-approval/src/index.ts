@@ -11,7 +11,7 @@ import { z as zod } from 'zod'
 import { emitAgentEvent, type Agent, type AgentPauseId } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'user-approval': { kind: 'user-approval' } & ContextFormed
   }
@@ -181,7 +181,7 @@ export class ApprovalService extends Service {
   protected async [Service.init](): Promise<void> {
     this.approvalProjectionHandle = await this.ctx.sessionProjections.register(approvalStateDefinition)
     // Registration can finish after an unload has started. Do not add effects then.
-    if (this.ctx.fiber.uid === null) return
+    if (this.ctx.fiber.isDisposed) return
 
     const effective = (agent: Agent): ApprovalPolicy => this.effectivePolicy(agent.session)
 

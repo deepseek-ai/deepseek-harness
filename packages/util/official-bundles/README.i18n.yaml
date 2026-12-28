@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/util/official-bundles/README.md
 /:
-  en: 3055a574de353a82
-  zh: 026b9a73b70f5118
+  en: 5868b3860ba2814c
+  zh: 8c974a3b9980c9b6
 /deepseek-ai-dsh-official-bundles:
   en: 9095133679593012
   zh: ac6b05dc3eff68b6
 /deepseek-ai-dsh-official-bundles/summary:
-  en: d642a2f41b8a0f73
-  zh: 808baed92ed6a47d
+  en: bace87b2ce4e49c7
+  zh: 816732959ea8e825
 /deepseek-ai-dsh-official-bundles/table-of-contents:
   en: 80b31a934611cb4a
   zh: 05f3f7f9cb2fd881
 /deepseek-ai-dsh-official-bundles/use-this-package:
-  en: 1cb89d16a6de115c
-  zh: 75925ae7a16278ad
+  en: 123680bd1af153e1
+  zh: 4aa6c082e50ef184
 /deepseek-ai-dsh-official-bundles/use-this-package/profile-templates:
   en: ee8158459db6d555
   zh: d1a8c7acef95f4c3
@@ -30,14 +30,17 @@
   en: 63156f2fcae2e089
   zh: 64b8618197508282
 /deepseek-ai-dsh-official-bundles/use-this-package/connector-bundles:
-  en: 844c03f859ca0c8c
-  zh: a65bd01145b40c8e
+  en: a428019c2908c0cf
+  zh: cdb539bf4c7c6356
+/deepseek-ai-dsh-official-bundles/use-this-package/cordis-package-aliases:
+  en: 985a4e708c017957
+  zh: 6fa1831cbbe95741
 /deepseek-ai-dsh-official-bundles/understand-the-implementation:
-  en: 7799e9dfe2a83cbe
-  zh: 46064459a23d458d
+  en: 22c9f0c79003cfc4
+  zh: 36937516dc3226db
 /deepseek-ai-dsh-official-bundles/understand-the-implementation/source-map:
-  en: 808a93cd55975c8c
-  zh: 850298ea886b2b34
+  en: 4b68ca8496e777d6
+  zh: 984f76a9f8ca9451
 /deepseek-ai-dsh-official-bundles/further-exploration:
   en: 69d1fe2e37ad9419
   zh: d6358dd0ce7a5bdf

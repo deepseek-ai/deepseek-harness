@@ -4,8 +4,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/dsh-ptc-runtime'
-import { resolvePersistentExecution } from '@deepseek-ai/dsh-ptc-runtime-node/configuration'
-import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { ApplicationAccess, type AccessOptions } from './application-access.ts'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
@@ -210,27 +209,25 @@ export class CuaAccess extends TypertRemoteService {
   animationsAvailable(): boolean { return this.ctx.get('cuaAnimationPreference')?.available() ?? false }
 
   /** Read PTC execution state separately from native permission checks.
-   * @returns Whether the shared runtime retains memory and has an editable profile entry.
+   * @returns Whether the shared runtime retains memory across calls.
    */
   @Remote
-  ptcConfiguration(): { persistent: boolean; writable: boolean } {
+  ptcConfiguration(): { persistent: boolean } {
     const runtime = this.ctx.get('ptcRuntime')
-    return {
-      persistent: runtime?.retainsState === true,
-      writable: this.ctx.get('configEditor')?.entries().some(entry => entry.options.id === 'ptc-runtime') ?? false,
-    }
+    return { persistent: runtime?.retainsState === true }
   }
 
-  /** Persist in-memory PTC execution through the existing profile editor and Loader lifecycle.
-   * @returns Completion after the shared runtime reload; already-persistent runtimes are left intact.
+  /** Verify that the shared PTC runtime retains in-memory state; dynamic persistence enablement is not supported.
+   * @returns Completion when the shared runtime is already persistent.
+   * @throws RemoteError `cua/ptc-runtime-unavailable` when no shared PTC runtime is mounted, or
+   *   `cua/ptc-persistence-unsupported` when the mounted runtime does not retain state.
    */
   @Remote
-  async enablePersistentPtc(): Promise<void> {
-    if (this.ptcConfiguration().persistent) return
-    const editor = this.ctx.get('configEditor')
-    const entry = editor?.entries().find(entry => entry.options.id === 'ptc-runtime')
-    if (editor === undefined || entry === undefined) throw new Error('PTC runtime has no editable profile entry')
-    await editor.edit(entry, current => ({ ...current, ...resolvePersistentExecution(this.ctx.get('ptcRuntime')?.programFormat) }))
+  enablePersistentPtc(): Promise<void> {
+    const runtime = this.ctx.get('ptcRuntime')
+    if (!runtime) return Promise.reject(new RemoteError('cua/ptc-runtime-unavailable', 'PTC runtime is unavailable; mount a persistent PTC runtime provider.', {}))
+    if (runtime.retainsState) return Promise.resolve()
+    return Promise.reject(new RemoteError('cua/ptc-persistence-unsupported', 'PTC runtime does not support enabling persistence dynamically; configure a persistent PTC runtime provider.', {}))
   }
 
   /**

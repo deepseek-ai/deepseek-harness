@@ -1,10 +1,12 @@
 /**
- * The prefix-pruned matcher produces the same nodes as the regular-expression
- * matcher it replaced, through the production evaluator, on fixed and generated inputs.
+ * The masks this package draws equal regular-expression replacements over the
+ * scanner's ranges, through the production evaluator, on fixed and generated
+ * inputs. The ranges themselves are compared with the format expressions in
+ * `dsh-util-text-secrets`.
  */
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished } from 'vitest'
-import type { UserTextRule, UserTextTransformContext } from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { UserTextRule } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { UserTextRegistry } from '@deepseek-ai/dsh-client-ui-conversation/src/client/conversation/user-text-registry.ts'
 import { collapseWhitespaceRule, trimWhitespaceRule } from '@deepseek-ai/dsh-client-ui-conversation/src/client/user-text/whitespace-rules.ts'
 import { createSecretRule } from '../src/client/secret-rule.ts'
@@ -78,24 +80,13 @@ const FIXED = [
   fill(join('gh', 'p_', fill('a1B2c3', 35), ' '), 2_000),
 ]
 
-const context: UserTextTransformContext = { read: () => undefined }
-
-describe('prefix-pruned credential matching', () => {
-  it.each([['fixed', FIXED], ['generated', generated(5_000, 5824)]] as const)('matches the regular-expression nodes on %s inputs', (_name, texts) => {
-    const pruned = evaluator(createSecretRule())
+describe('credential masks', () => {
+  it.each([['fixed', FIXED], ['generated', generated(5_000, 5824)]] as const)('draws the regular-expression masks on %s inputs', (_name, texts) => {
+    const drawn = evaluator(createSecretRule())
     const oracle = evaluator(regexSecretRule)
     for (const text of texts) {
       for (const facts of [{}, { collapseWhitespace: true, trimWhitespace: true }]) {
-        expect(pruned({ text, facts }), JSON.stringify(text)).toEqual(oracle({ text, facts }))
-      }
-    }
-  })
-
-  it('matches the regular-expression candidate from every query offset', () => {
-    const rule = createSecretRule()
-    for (const text of [...FIXED.filter(text => text.length <= 600), ...generated(400, 77, 25)]) {
-      for (let from = 0; from <= text.length; from++) {
-        expect(rule.match(text, from, context), `${JSON.stringify(text)} from ${String(from)}`).toEqual(regexSecretRule.match(text, from, context))
+        expect(drawn({ text, facts }), JSON.stringify(text)).toEqual(oracle({ text, facts }))
       }
     }
   })

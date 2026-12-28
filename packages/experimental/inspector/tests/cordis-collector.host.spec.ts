@@ -66,7 +66,7 @@ describe('Cordis collector live object identities', () => {
     expect(snapshot.truncated).toBe(false)
     const nodes = [...walk(snapshot.root)]
     const fibers = nodes.filter(node => node.kind === 'fiber')
-    const owned = fibers.find(node => node.uid === fiber.uid)
+    const owned = fibers.find(node => node.uid === fiber.id)
     assert(owned, 'Fiber missing from collector snapshot')
     // The repository test setup also mounts an invariant-service Fiber at the root.
     for (const expected of [provider, consumer, fiber]) {

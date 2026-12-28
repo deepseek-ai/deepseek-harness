@@ -28,16 +28,18 @@ const systemInputNotes = `With useSystemInput: true, moveBy passes [dx, dy] dire
 - Input may not be received when the user changes focus mid-operation.
 - Raw-input enabled games do not process SendInput.`
 
-const catalog = `${PLATFORM_GUIDANCE}
-
-${COMMON_GUIDANCE.replace(/^CuaAppInfo = .*$/m,
+const catalog = `${COMMON_GUIDANCE.replace(/^CuaAppInfo = .*$/m,
   '$& Windows application IDs are opaque selectors. Copy the returned id unchanged; do not construct an ID from an application name or executable. An executable hosting multiple applications requires a specific returned id. Windows records have identity: null.')
   .replace(/^- ([\w.]+)\(.*$/gm, (entry, method: string) => {
     const detail = methodDetails.get(method)
     if (!detail) return entry
     if (method === 'getAccessibilityTree' || method === 'typeText' || method === 'paste') return `${entry.replace(/ — .*$/, '')} — ${detail}`
     return `${entry} ${detail}`
-  })}`
+  })}
+
+## Platform rules
+
+${PLATFORM_GUIDANCE}`
 
 /**
  * Describes the Windows input routes available to the model.

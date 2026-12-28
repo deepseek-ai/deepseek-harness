@@ -92,6 +92,25 @@ export function names(inventory: Inventory): string[] {
   return inventory.tools.map(tool => tool.name)
 }
 
+const cuaBlock = /^Available `run_code` tool `cua`:\n\n.+\n```ts\ntools\.cua: \(args: unknown\) => Promise<Image \| JsonValue>\n```\n\n/m
+
+function prompt(inventory: Inventory): Map<string, string> {
+  const sections = new Map([
+    ...inventory.sections.map(({ name, text }) => [name, text] as const),
+    ...inventory.contexts.map(({ name, text }) => [`runtime-context/${name}`, text] as const),
+  ])
+  // Compare the native PTC binding separately so changes to shared tools still fail parity.
+  const sdk = sections.get('tools:sdk')
+  if (sdk !== undefined) {
+    const binding = cuaBlock.exec(sdk)
+    if (binding) {
+      sections.set('tools:sdk/cua', binding[0])
+      sections.set('tools:sdk', sdk.replace(binding[0], ''))
+    }
+  }
+  return sections
+}
+
 /**
  * Compare every layer of two model contexts.
  * @param sdk - the SDK side.
@@ -99,10 +118,6 @@ export function names(inventory: Inventory): string[] {
  * @returns the differences of every layer in {@link runtimeLayers}.
  */
 export function contextDifferences(sdk: Inventory, desktop: Inventory): ParityDifference[] {
-  const prompt = (inventory: Inventory) => new Map<string, unknown>([
-    ...inventory.sections.map(({ name, text }) => [name, text] as const),
-    ...inventory.contexts.map(({ name, text }) => [`runtime-context/${name}`, text] as const),
-  ])
   return [
     ...compareEntries('tool', 'schema', new Map(sdk.tools.map(tool => [tool.name, tool])), new Map(desktop.tools.map(tool => [tool.name, tool]))),
     ...compareEntries('section', 'section', prompt(sdk), prompt(desktop)),

@@ -2,11 +2,7 @@
 import { setImmediate } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
-import NodeRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
-import Sandbox from '@deepseek-ai/dsh-sandbox-local'
-import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
-import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import UserQuestions, { type AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
 import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
@@ -621,56 +617,25 @@ it.each([[{}, 1], [{ enabled: false }, 0], [{ enabled: true }, 1]] as const)('wi
   expect(apply).toHaveBeenCalledTimes(applied)
 })
 
-it.each(['function-body', 'repl', 'script', 'scoped-repl'] as const)('enables retention for effective %s semantics with one profile edit', async (programFormat) => {
+it('reports PTC persistence configuration and rejects dynamic enablement when non-persistent', async () => {
   const f = await setup()
-  expect(f.ctx.cuaAccess.ptcConfiguration()).toEqual({ persistent: false, writable: false })
-  await expect(f.ctx.cuaAccess.enablePersistentPtc()).rejects.toThrow('no editable profile entry')
-  const entry = { options: { id: 'ptc-runtime' } }
-  const runtime = { programFormat, retainsState: false }
-  const edit = vi.fn(async (received: object, change: (current: Record<string, unknown>) => Record<string, unknown>) => {
-    expect(received).toBe(entry)
-    // Effective mode can come from a lower profile; stale local flags must be replaced.
-    expect(change({ timeoutMs: 4200, scriptPersistence: true, replScoped: programFormat === 'script' })).toEqual({
-      timeoutMs: 4200, executionMode: programFormat === 'script' ? 'vm-script' : 'persistent-in-memory',
-      scriptPersistence: programFormat === 'script', replScoped: programFormat !== 'script',
-    })
-    runtime.retainsState = true
+  expect(f.ctx.cuaAccess.ptcConfiguration()).toEqual({ persistent: false })
+  await expect(f.ctx.cuaAccess.enablePersistentPtc()).rejects.toMatchObject({
+    name: 'RemoteError',
+    code: 'cua/ptc-runtime-unavailable',
   })
-  f.ctx.provide('ptcRuntime', runtime)
-  f.ctx.provide('configEditor', { entries: () => [entry], edit })
-  expect(f.ctx.cuaAccess.ptcConfiguration()).toEqual({ persistent: false, writable: true })
-  expect(edit).not.toHaveBeenCalled()
-  await f.ctx.cuaAccess.enablePersistentPtc()
-  expect(f.ctx.cuaAccess.ptcConfiguration()).toEqual({ persistent: true, writable: true })
-  await f.ctx.cuaAccess.enablePersistentPtc()
-  expect(edit).toHaveBeenCalledOnce()
-})
-
-it('runs scoped REPL programs after enabling persistence for a per-call PTC runtime', async () => {
-  const f = await setup()
-  await f.ctx.plugin(Subprocess)
-  await f.ctx.plugin(Sandbox)
-  await f.ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
-  let config: Record<string, unknown> = { executionMode: 'per-call' }
-  let mounted = await f.ctx.plugin(NodeRuntime, config)
-  const entry = { options: { id: 'ptc-runtime' } }
-  // The editor applies the profile change by replacing the runtime, as a Loader reload does.
-  f.ctx.provide('configEditor', { entries: () => [entry], edit: async (_entry: object, change: (current: Record<string, unknown>) => Record<string, unknown>) => {
-    config = change(config)
-    await mounted.dispose()
-    mounted = await f.ctx.plugin(NodeRuntime, config)
-  } })
-  expect(f.ctx.get('ptcRuntime')?.programFormat).toBe('function-body')
-  await f.ctx.cuaAccess.enablePersistentPtc()
-  expect(config).toMatchObject({ executionMode: 'persistent-in-memory', replScoped: true })
-  const runtime = f.ctx.get('ptcRuntime')
-  if (runtime === undefined) throw new Error('missing persistent runtime')
-  expect(runtime.programFormat).toBe('scoped-repl')
-  const owner = {}
-  const run = (program: string) => runtime.run(runtime.resolve({ program, bindings: [], stateOwner: owner, discardCompletion: true }))
-  expect((await run('const value = 1\nglobalThis.readFirst = () => value')).error).toBeUndefined()
-  expect(await run('const value = 2\ninspect(value, readFirst())')).toMatchObject({ output: [{ type: 'text', text: '2 1\n' }] })
-  await runtime.release(owner)
+  await expect(f.ctx.cuaAccess.enablePersistentPtc()).rejects.toThrow('PTC runtime is unavailable')
+  let retainsState = false
+  f.ctx.provide('ptcRuntime', { programFormat: 'scoped-repl', get retainsState() { return retainsState } })
+  expect(f.ctx.cuaAccess.ptcConfiguration()).toEqual({ persistent: false })
+  await expect(f.ctx.cuaAccess.enablePersistentPtc()).rejects.toMatchObject({
+    name: 'RemoteError',
+    code: 'cua/ptc-persistence-unsupported',
+  })
+  await expect(f.ctx.cuaAccess.enablePersistentPtc()).rejects.toThrow('does not support enabling persistence')
+  retainsState = true
+  expect(f.ctx.cuaAccess.ptcConfiguration()).toEqual({ persistent: true })
+  await expect(f.ctx.cuaAccess.enablePersistentPtc()).resolves.toBeUndefined()
 })
 
 it('rejects invalid application identities before a permission file or native handle can be touched', async () => {

@@ -28,7 +28,7 @@ import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { goalToolTurnProjectionDefinition } from '@deepseek-ai/dsh-tool-goal/src/projection.ts'
 import type { GoalToolTurnState } from '@deepseek-ai/dsh-tool-goal/src/projection.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'test': { kind: 'test' } & ContextFormed
   }

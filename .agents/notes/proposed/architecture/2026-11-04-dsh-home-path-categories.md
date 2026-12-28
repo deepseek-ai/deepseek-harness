@@ -66,7 +66,7 @@ These locations are out of scope: `~/.agents` (`DSH_AGENTS_HOME`), shared with o
 
 ## Alternatives considered
 
-**Move every entry now.** A first draft moved all entries, including the conventional ones, into category directories with no fallback. It made every existing home look empty after an upgrade, broke absolute attachment paths recorded in Sessions, and renamed files users edit by hand. The conventional entries above now stay, and the remaining moves wait for a migration plan.
+**Move every entry at once.** Moving all entries, including the conventional ones, into category directories with no fallback makes every existing home look empty after an upgrade, breaks absolute attachment paths recorded in Sessions, and renames files users edit by hand. The conventional entries above stay, and the remaining moves wait for a migration plan.
 
 **Read `XDG_*` variables.** Splitting the home across `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and similar roots would scatter one installation across several directories and break the single `DSH_HOME` override that tests, the SDK, and Desktop rely on; the [single harness home resolver](../../implemented/architecture/2026-07-24-single-harness-home-resolver.md) already rejected separate roots. The proposal borrows only the classification, inside that one root.
 

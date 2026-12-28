@@ -7,7 +7,7 @@
       <ul>
         <li>
           #text "child"
-  <ol>
+  <ol data-loose="">
     <li>
       <p>
         #text "first"
@@ -20,7 +20,7 @@
     <li>
       <p>
         #text "next"
-  <ul>
+  <ul data-loose="">
     <li>
       <p>
         #text "loose item one"

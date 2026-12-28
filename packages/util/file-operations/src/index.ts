@@ -107,6 +107,13 @@ export type FileOperationRequest =
   }
   | { readonly op: 'bytes'; readonly path: string; readonly display: string; readonly maxBytes: number }
   | {
+    readonly op: 'byteRange'
+    readonly path: string
+    readonly display: string
+    readonly offset: number
+    readonly length: number
+  }
+  | {
     readonly op: 'write'
     readonly path: string
     readonly display: string
@@ -174,6 +181,8 @@ export interface FileOperationResults {
   /** One decoded step of a streamed read: its text and the split character it carries. */
   text: { text: string; tail: Uint8Array }
   bytes: Uint8Array
+  /** A bounded byte window read from `offset`; shorter than requested at end of file. */
+  byteRange: Uint8Array
   /** `before` is the LF-normalized previous text, or null without a text basis below `basisMaxBytes`. */
   write: { operation: 'create' | 'update'; version: string; before: string | null }
   /** LF-normalized text before and after the edit. */
@@ -202,10 +211,11 @@ export interface FileOperationResults {
  * Text is UTF-8: a read rejects a NUL byte in its first 8192 bytes, and a mutation that reads text rejects any NUL.
  * Edits match literal text on LF-normalized content and store it back in the file's line-ending style, CRLF when CRLF
  * pairs outnumber lone LFs in the first 4096 characters. Mutations check the version guard immediately before
- * publishing; publication writes an owner-only file in a private sibling staging directory, syncs it, carries the
- * existing file mode, and renames it over the target, or links it for a guarded creation so a concurrent creator is
- * never replaced. Cancellation is observed until publication; a move that published its destination still removes
- * its source.
+ * publishing. Publication syncs an owner-only file in a private sibling directory, then sets its final permissions.
+ * On POSIX, writeText requests 0644 subject to the host's umask and writeBytes uses 0600 for new files.
+ * Replacements keep the target's rwx bits and moves keep the source's. A guarded creation links the file to
+ * avoid replacing a concurrent creation. Other writes rename it over the target. Cancellation is observed until
+ * publication. A move that published its destination still removes its source.
  * @param request - the operation.
  * @param env - the machine the file lives on.
  * @returns the operation's {@link FileOperationResults} entry.
@@ -484,7 +494,12 @@ export async function fileOperation(
       await fs.mkdir(stagingDir, { mode: 0o700 })
       stagingCreated = true
       await fs.chmod(stagingDir, 0o700)
-      handle = await fs.open(tempPath, 'wx', 0o600)
+      // FIXME: Inferring permissions from the content type is awkward. Refactor the write API to make the creation mode explicit.
+      const newText = mode === undefined && typeof content === 'string' && platform !== 'win32'
+      const createMode = newText ? 0o644 : 0o600
+      handle = await fs.open(tempPath, 'wx', createMode)
+      // Capture the host's masked mode while the file is empty. Keep the contents private until publication.
+      const finalMode = newText ? (await handle.stat()).mode & createMode : mode
       await handle.chmod(0o600)
       if (platform === 'win32' && existingDestination) await hooks.copyFileDacl?.(path, tempPath)
       // Text is written as UTF-8; bytes are stored verbatim.
@@ -494,7 +509,7 @@ export async function fileOperation(
       })
       await handle.sync()
       await hooks.inspectTemp?.({ stagingDir, tempPath })
-      if (mode !== undefined) await handle.chmod(mode)
+      if (finalMode !== undefined) await handle.chmod(finalMode)
       await handle.close()
       handle = undefined
       check()
@@ -730,6 +745,40 @@ export async function fileOperation(
       }
       return result('bytes', content)
     }
+    case 'byteRange': {
+      const { path, display, offset, length } = request
+      await statRegular(path, display)
+      checkAborted('read')
+      if (length === 0) return result('byteRange', new Uint8Array(0))
+      if (env.limits !== undefined && length + 4096 > env.limits.maxMessageBytes) throw tooLarge('read', display)
+      const chunks: Uint8Array[] = []
+      let total = 0
+      try {
+        const handle = await fs.open(path, 'r')
+        try {
+          while (total < length) {
+            checkAborted('read')
+            const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, length - total))
+            const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset + total)
+            if (bytesRead === 0) break
+            chunks.push(chunk.subarray(0, bytesRead))
+            total += bytesRead
+          }
+        } finally {
+          await handle.close()
+        }
+      } catch (error) {
+        throw classify('read', display, error)
+      }
+      checkAborted('read')
+      const content = new Uint8Array(total)
+      let at = 0
+      for (const chunk of chunks) {
+        content.set(chunk, at)
+        at += chunk.length
+      }
+      return result('byteRange', content)
+    }
     case 'write': {
       const { path, display, content, expected, basisMaxBytes } = request
       const existing = await writeTarget(path, display, expected)
@@ -824,7 +873,7 @@ export type RegularReadResult =
 
 /** The `FileSystem` operations built on a {@link FileOperationRunner}, plus compound `readRegular`. */
 export interface SharedFileOperations extends Pick<FileSystem,
-  | 'resolve' | 'processPath' | 'stat' | 'lstat' | 'readText' | 'readBytes' | 'listDir'
+  | 'resolve' | 'processPath' | 'stat' | 'lstat' | 'readText' | 'readBytes' | 'readByteRange' | 'listDir'
   | 'writeText' | 'writeBytes' | 'editText' | 'patchText' | 'deleteFile' | 'moveFile'> {
   /**
    * Resolve, stat, and read a regular UTF-8 file in one operation.
@@ -914,6 +963,8 @@ export function fileOperations(run: FileOperationRunner, options: {
       return outcome.status === 'file' ? { status: 'file', target, info, content: outcome.content } : { status: outcome.status, target, info }
     },
     readBytes: (target, signal, maxBytes) => run({ op: 'bytes', path: pathOf(target), display: target.displayPath, maxBytes }, signal),
+    readByteRange: (target, range, signal) =>
+      run({ op: 'byteRange', path: pathOf(target), display: target.displayPath, offset: range.offset, length: range.length }, signal),
     async listDir(target, signal): Promise<FsDirEntry[]> {
       const entries = await run({ op: 'list', path: pathOf(target), display: target.displayPath }, signal)
       return entries.map(({ name, display, real, info }) => ({

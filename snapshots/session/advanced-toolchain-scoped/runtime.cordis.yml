@@ -5,5 +5,4 @@
 
 # Replays the advanced-toolchain Session with the default scoped REPL.
 - id: ptc-runtime
-  config:
-    executionMode: persistent-in-memory
+  config: {}

@@ -146,7 +146,8 @@
   left: 12px;
   overflow: hidden;
   height: 2px;
-  border-radius: 1px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-specific-file-upload-track);
 }
 
@@ -155,6 +156,7 @@
   width: 35%;
   height: 100%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--dsw-alias-brand-primary);
   animation: file-card-progress 1.2s ease-in-out infinite alternate;
 }

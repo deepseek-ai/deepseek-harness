@@ -151,7 +151,7 @@
   min-height: 222px;
   padding: 48.5px 32.5px 64.5px;
   border: 0;
-  border-radius: 32px;
+  border-radius: var(--dsw-radius-panel);
   background: var(--dsw-alias-onboarding-card-fill);
   box-shadow: 8px 8px 24px color-mix(in srgb, var(--dsw-alias-onboarding-accent) 8%, transparent),
     4px 4px 12px color-mix(in srgb, var(--dsw-alias-onboarding-accent) 4%, transparent);
@@ -168,6 +168,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   pointer-events: none;
   transition: opacity 120ms ease, border-color 120ms ease;
 }
@@ -208,7 +209,7 @@
 .card[aria-disabled='true'] { cursor: wait; }
 .cardTop { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; height: 40px; margin-bottom: 12px; }
 .cardCheckbox { position: static; }
-.card .cardCheckbox input:focus-visible, .card .cardCheckbox input:focus-visible + span { outline: none; }
+.card .cardCheckbox input:focus-visible, .card .cardCheckbox input:focus-visible + .indicator { outline: none; }
 .cardCheckbox::after { content: ''; position: absolute; inset: 0; z-index: 1; cursor: pointer; }
 .fileIcons { display: flex; align-items: center; gap: clamp(2px, 0.56vw, 8px); }
 .fileIcons > svg { flex: none; transform-origin: left center; }
@@ -251,13 +252,13 @@
 .confirmation { padding: 22px 24px 0; color: var(--dsw-alias-label-primary); }
 .confirmationHeading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .confirmation h2 { margin: 0; font-size: 16px; line-height: 24px; font-weight: 500; }
-.confirmationClose { display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: 28px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
+.confirmationClose { display: flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border: 0; border-radius: 999px; corner-shape: round; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; }
 @media (hover: hover) {
   .confirmationClose:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 .confirmation p { margin: 0; font-size: 14px; line-height: 22px; }
 .confirmationActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
-.dialogButton { border-radius: 12px; font-family: var(--dsw-font-family); font-weight: 500; }
+.dialogButton { border-radius: var(--dsw-radius-md); font-family: var(--dsw-font-family); font-weight: 500; }
 .dialogButton:first-child { font-weight: 400; }
 
 @media (max-height: 760px) {
@@ -308,7 +309,7 @@
 
 .page .action {
   height: 44px;
-  border-radius: 12px;
+  border-radius: var(--dsw-radius-md);
   padding: 0 24px;
   font-family: var(--dsw-font-family);
   font-size: 14px;
@@ -335,7 +336,7 @@
   width: 24px;
   height: 24px;
   border: 2px solid var(--dsw-alias-onboarding-checkbox-border);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: var(--dsw-alias-label-primary-foreground);
   pointer-events: none;
@@ -346,4 +347,4 @@
   border-color: var(--dsw-alias-brand-primary);
   background: var(--dsw-alias-brand-primary);
 }
-.cardCheckbox input:checked + .indicator svg { visibility: visible; }
+.selected .indicator svg { visibility: visible; }

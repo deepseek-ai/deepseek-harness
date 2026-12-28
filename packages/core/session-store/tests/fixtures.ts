@@ -130,7 +130,7 @@ const INACTIVE_STATES: ReadonlySet<FiberState> = new Set([
 
 /** Refuse publication once the calling fiber has started or completed unload. */
 function assertCallerActive(ctx: Context): void {
-  if (ctx.fiber.uid === null || INACTIVE_STATES.has(ctx.fiber.state)) {
+  if (ctx.fiber.isDisposed || INACTIVE_STATES.has(ctx.fiber.state)) {
     throw new Error('fixtureLive cannot publish: the calling fiber unloaded before publication')
   }
 }

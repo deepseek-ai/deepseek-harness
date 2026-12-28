@@ -94,7 +94,7 @@
       "path": "../../client/modules/tsconfig.client.json"
     },
     {
-      "path": "../../client/web"
+      "path": "../../client/web/tsconfig.client.json"
     },
     {
       "path": "../remote-mock"
