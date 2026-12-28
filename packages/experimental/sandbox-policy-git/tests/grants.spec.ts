@@ -408,7 +408,7 @@ describe('plugin lifetime', () => {
 
     await expect(moving).resolves.toBe(linked)
     await unloading
-    expect(debug).toHaveBeenCalledWith(expect.stringMatching(/^sandbox-policy-git: could not register .*inactive context/))
+    expect(debug).toHaveBeenCalledWith(expect.stringMatching(/^sandbox-policy-git: could not register .*fiber is not live/))
     expect(extraRoots(ctx, agent)).toBeUndefined()
   })
 

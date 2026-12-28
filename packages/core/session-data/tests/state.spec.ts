@@ -142,7 +142,7 @@ describe('sessionData.register', () => {
     const owner = await ctx.use(Object.assign(function registrant() {}, { inject: ['sessionData'] }))
     // Register and unload within one tick, before the handoff's microtask runs.
     const registration = owner.ctx.sessionData.register(counting('test/unloaded'))
-    const rejected = expect(Promise.resolve(registration)).rejects.toThrow('inactive context')
+    const rejected = expect(Promise.resolve(registration)).rejects.toThrow('fiber is not live')
     await owner.dispose()
     await rejected
     // The rejection was observed, so the owner's log stays clean.

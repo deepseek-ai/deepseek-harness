@@ -357,7 +357,7 @@ describe('projection registration compatibility', () => {
     const { ctx, warning, session } = await setup()
     const owner = await ctx.use({ inject: ['sessionProjections'], apply() {} })
     const registration = owner.ctx.sessionProjections.register(definition)
-    const rejection = expect(Promise.resolve(registration)).rejects.toThrow('inactive context')
+    const rejection = expect(Promise.resolve(registration)).rejects.toThrow('fiber is not live')
     await owner.dispose()
     await rejection
     expect(ctx.sessionProjections.getProjections(session).values).toEqual({})

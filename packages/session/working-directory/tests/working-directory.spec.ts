@@ -525,14 +525,14 @@ describe('Session working directories', () => {
       return info
     })
     const pending = f.ctx.workingDirectory.set(f.agent, 'child')
-    const rejection = expect(pending).rejects.toThrow('inactive context')
+    const rejection = expect(pending).rejects.toThrow('fiber is not live')
     try {
       await entered.promise
       await f.agent.ctx.fiber.dispose()
       release.resolve(undefined)
       await rejection
       expect(f.agent.session.snapshotEvents().filter(event => event.type === 'workspace-root/change')).toEqual([])
-      await expect(f.ctx.workingDirectory.ensure(f.agent)).rejects.toThrow('inactive context')
+      await expect(f.ctx.workingDirectory.ensure(f.agent)).rejects.toThrow('fiber is not live')
       expect(probe).toHaveBeenCalledOnce()
     } finally {
       release.resolve(undefined)

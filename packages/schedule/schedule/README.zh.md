@@ -223,7 +223,7 @@ source、手动与定时投递共用单任务准入：复用目标共用执行�
 
 任务缺失时以 `SOURCE_TASK_UNAVAILABLE` 拒绝，已暂停或结束时以 `SOURCE_TASK_INACTIVE` 拒绝；任务正在执行、处于每目标最小投递间隔内，或正在恢复上一条未完成的收件箱投递时，本次候选以 `SOURCE_TASK_BUSY` 拒绝。任务不会消费或排队该候选。错误直接传播给调用方。恢复持有的是 `lastDelivery` 中的上一条消息，而不是被拒绝的候选。
 
-调用方的 fiber 因重启而卸载期间仍可提交。调用方的 `fiber.isDisposed` 为真时，`submit` 返回以 Cordis `INACTIVE_EFFECT` 拒绝的 Promise；Schedule 尚未就绪或正在停止时，以 `SOURCE_TASK_RECEIVER_UNAVAILABLE` 拒绝。runtime 准入可能以 `SOURCE_CLOSED` 拒绝。已进入 FIFO 的工作即使在生产者 context 随后卸载时仍会排空。Schedule 在销毁 runtime 和关闭存储前排空已接受工作。从已停止服务捕获的回调不会重新绑定到替代服务；重新激活的生产者在自己的 effect 中捕获替代服务。
+调用方的 fiber 因重启而卸载期间仍可提交。调用方的 `fiber.isDisposed` 为真时，`submit` 返回以 `FiberError` 的 `DISPOSED` 错误码拒绝的 Promise；Schedule 尚未就绪或正在停止时，以 `SOURCE_TASK_RECEIVER_UNAVAILABLE` 拒绝。runtime 准入可能以 `SOURCE_CLOSED` 拒绝。已进入 FIFO 的工作即使在生产者 context 随后卸载时仍会排空。Schedule 在销毁 runtime 和关闭存储前排空已接受工作。从已停止服务捕获的回调不会重新绑定到替代服务；重新激活的生产者在自己的 effect 中捕获替代服务。
 
 每个候选的 `JSON.stringify(candidate.text)` 最多可占 10 MiB（10,485,760 个 UTF-8 字节），包括两端引号和 JSON 转义序列。超过此上限时，`submit` 以 `SOURCE_INPUT_TOO_LARGE` 拒绝提交，不截断文本，不向 Session 收件箱添加消息，也不写入投递回执。生产者可设置更小的上限。
 

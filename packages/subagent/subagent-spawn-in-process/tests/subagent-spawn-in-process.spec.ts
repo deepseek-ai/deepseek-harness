@@ -350,7 +350,7 @@ describe('dsh-subagent-spawn-in-process', () => {
     expect(typeof unwrapped.apply).toBe('function')
   })
 
-  it('spawning from a DISPOSING parent fails loud with no orphaned child (INACTIVE_EFFECT teaching error)', async () => {
+  it('spawning from a DISPOSING parent fails loud with no orphaned child (lifecycle teaching error)', async () => {
     const { ctx } = await setup([])
     // A handle-owned parent we can dispose (config agents dispose with the loop fiber).
     const parentHandle = await ctx.agents.create({
@@ -397,7 +397,7 @@ describe('dsh-subagent-spawn-in-process', () => {
     // observer ever seeing the child.
     await expect(starting).rejects.toThrow(expect.objectContaining({
       errors: expect.arrayContaining([expect.objectContaining({
-        message: expect.stringMatching(/owner disposed during setup|inactive context|child lifecycle effect not found/),
+        message: expect.stringMatching(/owner disposed during setup|fiber is not live|child lifecycle effect not found/),
       })]),
     }))
     await parentHandle.dispose()

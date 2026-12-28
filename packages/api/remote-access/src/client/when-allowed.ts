@@ -67,7 +67,8 @@ export function whenAllowed(
         reconcile()
       } catch (error) {
         stop()
-        if ((error as { code?: unknown } | null)?.code === 'INACTIVE_EFFECT') return
+        const code = (error as { code?: unknown } | null)?.code
+        if (code === 'NOT_LIVE' || code === 'DISPOSED') return
         const failure = error instanceof Error ? error : new Error(String(error))
         queueMicrotask(() => { throw failure })
       }

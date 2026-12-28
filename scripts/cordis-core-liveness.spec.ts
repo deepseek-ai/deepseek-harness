@@ -1,6 +1,6 @@
 /** Fiber liveness, readiness and runtime membership (cordiverse/cordis#419, #470, #480). */
 import { once } from 'node:events'
-import { Context, CordisError, FiberState } from '@deepseek-ai/cordis'
+import { Context, FiberError, FiberState } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 declare module '@deepseek-ai/cordis' {
@@ -18,8 +18,8 @@ function root() {
 function expectInactive(ctx: Context) {
   const setup = vi.fn(() => () => {})
   const register = vi.fn(() => ctx.effect(setup))
-  expect(register).toThrow(CordisError)
-  expect(register.mock.results[0]?.value).toMatchObject({ code: 'INACTIVE_EFFECT' })
+  expect(register).toThrow(FiberError)
+  expect(register.mock.results[0]?.value).toMatchObject({ code: 'NOT_LIVE' })
   expect(setup).not.toHaveBeenCalled()
 }
 
@@ -79,10 +79,33 @@ describe('Cordis fiber liveness', () => {
     // oxlint-disable-next-line typescript/no-deprecated -- pins the compatibility getter.
     expect(fiber.ctx.fiber.uid).toBe(id)
     // oxlint-disable-next-line typescript/no-deprecated -- pins the compatibility alias.
-    expect(() => { fiber.ctx.fiber.assertActive() }).toThrow(CordisError)
+    expect(() => { fiber.ctx.fiber.assertActive() }).toThrow(FiberError)
     await restarting
     expect(fiber).toMatchObject({ id, state: FiberState.ACTIVE, isLive: true, isReady: true })
     // oxlint-disable-next-line typescript/no-deprecated -- pins the compatibility alias.
     expect(() => { fiber.ctx.fiber.assertActive() }).not.toThrow()
+  })
+
+  it('uses FiberError codes for not-live and disposed operations', async () => {
+    const ctx = root()
+    const fiber = ctx.use(() => {})
+    await fiber
+    const disposed = new FiberError('DISPOSED')
+    expect(disposed).toMatchObject({
+      name: 'FiberError',
+      code: 'DISPOSED',
+      message: 'fiber has been disposed',
+    })
+    expect(FiberError.is(disposed)).toBe(true)
+    expect(FiberError.is(new Error('fiber has been disposed'))).toBe(false)
+    expect(FiberError.messages).toEqual({
+      NOT_LIVE: 'fiber is not live',
+      DISPOSED: 'fiber has been disposed',
+    })
+
+    await fiber.dispose()
+    await expect(fiber.restart()).rejects.toMatchObject({ code: 'DISPOSED' })
+    expect(() => fiber.update({})).toThrow(expect.objectContaining({ code: 'DISPOSED' }))
+    expect(() => { fiber.ctx.fiber.assertLive() }).toThrow(expect.objectContaining({ code: 'NOT_LIVE' }))
   })
 })

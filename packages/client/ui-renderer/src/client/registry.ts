@@ -261,7 +261,8 @@ export class SlotRegistry extends Service {
         try {
           reconcile()
         } catch (error) {
-          if ((error as { code?: unknown } | null)?.code === 'INACTIVE_EFFECT') {
+          const code = (error as { code?: unknown } | null)?.code
+          if (code === 'NOT_LIVE' || code === 'DISPOSED') {
             stop()
             return
           }

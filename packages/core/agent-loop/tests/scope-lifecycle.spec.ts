@@ -592,7 +592,7 @@ describe('agent scope lifecycle', () => {
       setup: () => { setupCalls += 1 },
     })
     // The scope never leaves PENDING, so its first effect fails before setup.
-    await expect(creating).rejects.toMatchObject({ code: 'INACTIVE_EFFECT' })
+    await expect(creating).rejects.toMatchObject({ code: 'NOT_LIVE' })
     await loopFiber.dispose()
     expect(setupCalls).toBe(0)
     expect(ctx.agents.get(brandString<SessionId>('factory-scope-race-s'))).toBeUndefined()
@@ -979,11 +979,11 @@ describe('agent scope lifecycle', () => {
     await expect.poll(() => ctx.sessions.list().length).toBe(sessionsBefore)
   })
 
-  it('registrations through a disposed agent ctx throw INACTIVE_EFFECT', async () => {
+  it('registrations through a disposed agent ctx throw NOT_LIVE', async () => {
     const ctx = await harness()
     const handle = await ctx.agents.create({ sessionId: brandString<SessionId>('s1'), agentOptions: { provider: 'mock', model: 'mock' } })
     await handle.dispose()
-    expect(() => handle.agent.ctx.on('agent/status', () => {})).toThrow(/inactive context/)
+    expect(() => handle.agent.ctx.on('agent/status', () => {})).toThrow('fiber is not live')
   })
 
   it('agentEvents fuses carrier and subject for custom drivers', async () => {

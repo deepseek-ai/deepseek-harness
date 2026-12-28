@@ -9,8 +9,8 @@
   en: b5b3510f4b6dd13a
   zh: a0c70471b6d779b5
 /fiber/ctx-effect-execute-label:
-  en: 8248068aa38be3ec
-  zh: 1903a62e5b18bbed
+  en: d4f58fa3d9d5178e
+  zh: eb5c93336e509382
 /fiber/ctx-fiber:
   en: f3f8f45b65c66bf6
   zh: 48585882c75cc835
@@ -57,8 +57,8 @@
   en: b984aedd227d5c40
   zh: a81f5c15ff9fa387
 /fiber/the-fiber-class/fiber-assertlive:
-  en: 1e0c926b11aaa085
-  zh: cebf93bb6b4f1dae
+  en: b681c083c9deb05e
+  zh: 9c8cad84eadb3cda
 /fiber/the-fiber-class/fiber-assertactive:
   en: 8b505ef5e7ffa3bc
   zh: ca3de281cabdd4fa
@@ -69,8 +69,8 @@
   en: 43ced55c7b9bf86a
   zh: 97914002023d0d53
 /fiber/the-fiber-class/fiber-effect-execute-label:
-  en: 4d6d89761ee5cb6c
-  zh: 5355c9f9c8915480
+  en: cbf4acc16e63e660
+  zh: 8f454b2ae986a402
 /fiber/the-fiber-class/fiber-geteffects:
   en: 89e29eaffb2f9e19
   zh: 52a4b92d716c5691
@@ -101,9 +101,9 @@
 /fiber/effectmeta:
   en: 4325796effd50047
   zh: d3e88c87d5a16d38
-/fiber/cordiserror:
-  en: dd96060857193948
-  zh: 7d3688e4ce0f5134
+/fiber/fibererror:
+  en: fb49400c69a0f481
+  zh: 1887117a9a014dbf
 /fiber/validationerror:
   en: 6a1e659ab010a13c
   zh: 7b0ac4712ef24a16
