@@ -37,7 +37,8 @@ describe('desktop build version', () => {
   it.each([
     '0.1.6-0.20260229.1', '0.1.6-0.20261228.0', '0.1.6-0.20261228.1.2',
     '0.1.6-alpha.1.20261301.1', '0.1.6-alpha.1.20261228.seq', '0.1.6-alpha.10.20261228.1',
-    '0.1.7-0.20261228.1',
+    '0.1.7-0.20261228.1', '0.1.6-alpha.2.next.20261228.1', '0.1.6-alpha.2.20260229.1',
+    '0.1.6-alpha.2.20261228.0',
   ])('rejects invalid or future dated anchor %s', (build) => {
     expect(() => validateDesktopBuildVersion(build, PRERELEASE)).toThrow()
   })
