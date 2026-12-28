@@ -37,7 +37,26 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * slot.
      */
     'tool.call.images': { kind: 'single'; scope: 'session'; owner: ToolImagesOwnerProps }
+    /**
+     * Facts about one call that another feature owns, such as a review
+     * verdict. The call tree supplies the entries, ordered by `order` and
+     * then by registration order, to the accessory seat of the call's row:
+     * after the summary line and outside its disclosure target. A view built
+     * on `DisclosureRow` shows them without placing anything; a view with
+     * other row markup shows none. A program call's row is its header row.
+     * Entries render a compact inline element no taller than that line, or
+     * nothing.
+     */
+    'tool.call.annotation': { kind: 'list'; scope: 'session'; inline: true; owner: ToolCallAnnotationOwnerProps }
   }
+}
+
+/** Identity of the call an annotation describes. */
+export interface ToolCallAnnotationOwnerProps {
+  /** Call identity, the same id the Session log records. */
+  callId: string
+  /** Wire Tool name. */
+  toolName: string
 }
 
 /** Owner currency of the Tool image gallery slot: references plus the loader. */
@@ -147,6 +166,6 @@ export type ToolHostInfoInjected = {
 
 /** Full props of the Tool call-tree renderer registered as a tool-call Chat Node. */
 export type ToolTreeProps = PropsRuntime<'conversation.chat.node', 'tool-call'>
-  & PropsRenderSlots<'tool.call.toolview'>
+  & PropsRenderSlots<'tool.call.toolview' | 'tool.call.annotation'>
   & PropsLocale<'conversation'>
   & InjectFace<ToolHostInfoInjected & ToolFileInjected>

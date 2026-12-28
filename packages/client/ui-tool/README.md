@@ -51,6 +51,20 @@ ctx.slots.inject('tool.call.toolview', () =>
 
 The owner payload is `ToolCallOwnerProps`: `callId`, `toolName`, the `phase` discriminant and its stage-specific `block`, optional `cwd` and `home`, the Gateway-authorized `loadImage` loader (for a view whose result carries durable images), and plain `openFile`/`inspect` callbacks. A PTC dispatch block retains its event's `parentCallId`; a root Session call has no such field, so descendants route through the same keyed dispatch — a registered view such as `read_image` renders its card there, and unregistered descendants keep the generic flattened form. Path summaries relativize to the Session cwd first, then replace a leftover POSIX Host home with `~`; `filePath` and Host open prefer the operation-time absolute result path while displayed labels keep the authored argument. Successful older root results retain their argument fallback; pending relative paths wait for a result. The registration receives the normal Session slot runtime share but no React node or Runtime service. Generic result output preserves block order and displays image attachment names or IDs with dimensions and byte counts.
 
+### Registering a call annotation
+
+A package that owns a fact about calls, such as a review verdict, registers an entry into the `tool.call.annotation` list slot to show it on every call's row without replacing the call's view:
+
+```text
+ctx.slots.inject('tool.call.annotation', () =>
+  ctx.slots.register({
+    name: 'tool.call.annotation',
+    id: '<annotation id>',
+  }, CallAnnotation))
+```
+
+The owner payload is `ToolCallAnnotationOwnerProps`: the call's `callId` and `toolName`. The call tree renders the slot once per call, root or nested, and supplies the result to the call's view through the `DisclosureAccessoryProvider` primitive. A program call (`run_code`, `cua_run_code`) shows its annotations on its header row; the source code row that header discloses shows none, and each subcall row shows its own. A view built on `DisclosureRow`, including every view that uses this package's shared row and the generic row, shows the annotations without placing anything: they follow the summary line, outside its disclosure target and its running highlight, and precede an accessory the row itself supplies. A view that is not built on `DisclosureRow` shows none. The summary line of every call ends at its content, and the blank remainder of the line expands the row as the summary line does, so a call with an annotation and a call without one respond to the same clicks; a click on an annotation does not expand the row. A long summary is cut before the annotations. Entries render a compact inline element no taller than that line, or nothing.
+
 ### Built-in views
 
 Every registered view receives the explicit `preparing`, `start`, and `result` props declared in [the Tool slot types](src/client/contract/slots.ts). All blocks expose `name` and a lazy `args` reader; legacy `argsRaw` and result `call` fields remain available. The row model selects the title and combines any generic tool-name prefix with the available argument summary independently of lifecycle state. Tool-owned titles omit the English name. Write/edit and Bash share their component across stages. Custom renderers may retain separate preparation branches; argument-dependent components accept `StartedToolCallViewProps`.

@@ -51,6 +51,20 @@ ctx.slots.inject('tool.call.toolview', () =>
 
 owner 载荷为 `ToolCallOwnerProps`：`callId`、`toolName`、`phase` 判别字段及对应阶段的 `block`、可选 `cwd` 与 `home`、经 Gateway 授权的 `loadImage` loader（供结果携带持久图像的视图使用），以及普通的 `openFile`/`inspect` 回调。PTC dispatch 块保留事件的 `parentCallId`；根会话调用没有该字段，因此后代调用都走同一条按 key 分发路径：已注册视图的调用（如 `read_image`）也会在嵌套处渲染对应卡片，未注册的后代调用则保持通用压平形式。路径摘要先相对会话 cwd 缩短，再把剩余的 POSIX Host home 写成 `~`；`filePath` 与 Host 打开优先使用操作发生时记录的绝对结果路径，显示标签仍保留原始参数。成功的旧根调用结果继续回退到原参数；运行中的相对路径等待结果。注册项会收到常规的会话 slot 运行时共享数据，但不会收到 React 节点或运行时服务。 通用结果输出保留块的顺序，并以附件名称或 ID、尺寸和字节数展示图片引用。
 
+### 注册调用注解
+
+拥有调用相关信息（例如审查结论）的包向 `tool.call.annotation` 列表 slot 注册条目，即可在每个调用的行上显示该信息，而无需替换调用的视图：
+
+```text
+ctx.slots.inject('tool.call.annotation', () =>
+  ctx.slots.register({
+    name: 'tool.call.annotation',
+    id: '<annotation id>',
+  }, CallAnnotation))
+```
+
+owner 载荷为 `ToolCallAnnotationOwnerProps`：该调用的 `callId` 和 `toolName`。调用树为每个调用（根调用或嵌套调用）渲染一次该 slot，并通过 `DisclosureAccessoryProvider` 基础组件把结果提供给该调用的视图。程序调用（`run_code`、`cua_run_code`）的注解显示在其标题行上；该标题行展开后的源代码行不显示注解，各子调用行显示各自的注解。基于 `DisclosureRow` 的视图（包括所有使用本包共享行的视图和通用行）无需放置任何内容即可显示这些注解：它们紧随摘要行，位于其展开触发区域和运行高光之外，并排在该行自身提供的附属内容之前。不基于 `DisclosureRow` 的视图不显示注解。每个调用的摘要行都止于自身内容，该行剩余的空白处与摘要行一样可以展开该行，因此有注解和没有注解的调用对相同的点击作出相同响应；点击注解不会展开该行。过长的摘要会在注解之前被截断。条目只渲染不高于该行的紧凑行内元素或不渲染。
+
 ### 内置视图
 
 每个注册视图都接收[工具 slot 类型](src/client/contract/slots.ts)声明的显式 `preparing`、`start` 和 `result` props。所有块都提供 `name` 和懒计算的 `args` 读器，原有 `argsRaw` 和 result 的 `call` 字段仍可使用。行模型统一选择标题，并组合通用工具名前缀与已有参数摘要，不按生命周期阶段改变前缀；专用标题不附带英文名。write/edit 和 Bash 在各阶段共用组件。自定义 renderer 可保留独立准备态分支；依赖参数的组件接收 `StartedToolCallViewProps`。

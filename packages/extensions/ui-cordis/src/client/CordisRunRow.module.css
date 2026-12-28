@@ -9,12 +9,7 @@
 }
 
 /* The header is a DisclosureRow. The `.card` prefix outranks that primitive's
-   single-class rules where both set a property. The inspect button ends the
-   line, so the line must not clip its focus ring. */
-.card .row {
-  overflow: visible;
-}
-
+   single-class rules where both set a property. */
 .card .icon {
   color: var(--dsw-alias-state-business-primary);
 }
@@ -27,11 +22,20 @@
   line-height: 24px;
 }
 
-/* The header text fills the line, so the summary absorbs the free width and
-   the state readout and inspect button stay at the line's end. */
+/* The header text may shrink, so a long summary is cut before the content
+   that follows the line. */
 .content {
   flex: 1;
   min-width: 0;
+}
+
+/* State readout and inspect button: the header's accessory, held at the
+   header's trailing edge whatever precedes it. */
+.trailing {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-inline-start: auto;
 }
 
 .separator {
@@ -62,7 +66,6 @@
 
 .status {
   flex: none;
-  margin-left: 8px;
   color: var(--dsw-alias-label-caption);
   font-size: 12px;
   line-height: 24px;

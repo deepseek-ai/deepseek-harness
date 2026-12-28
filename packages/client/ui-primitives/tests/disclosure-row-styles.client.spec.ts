@@ -36,6 +36,19 @@ describe('DisclosureRow.module.css font-size axis', () => {
     ]))
   })
 
+  it('ends the title row at its content when the header has an accessory', () => {
+    expect(declarations('.header[data-has-accessory] .row')).toEqual(['flex: 0 1 auto'])
+  })
+
+  it('extends the title row beneath the header content over the blank part of a header line that toggles it', () => {
+    // A pseudo-element of the row is part of the row for :hover and click targeting, so every row hover rule applies.
+    expect(declarations('.header[data-blank-expands]')).toEqual(['position: relative', 'isolation: isolate'])
+    expect(declarations('.header[data-blank-expands] > .row')).toEqual(['position: static'])
+    expect(declarations('.header[data-blank-expands] > .row::after')).toEqual([
+      "content: ''", 'position: absolute', 'inset: 0', 'z-index: -1',
+    ])
+  })
+
   it('scales leading glyphs via the svg edge', () => {
     expect(declarations('.leading svg')).toEqual(expect.arrayContaining([
       'width: calc(14px + var(--dsh-content-font-delta, 0px))',
