@@ -19,7 +19,7 @@ declare module '@deepseek-ai/cordis' {
     /**
      * A cleanup attempt changed state. Fires once at admission with
      * `scheduled` and once at settlement with the final status.
-     * @param info - the archived Session, the checkout, and the attempt state.
+     * @param info - the archived or deleted Session, the checkout, and the attempt state.
      * @mode emit
      */
     'worktree/cleanup'(info: { sessionId: SessionId; path: string; cleanup: WorktreeCleanup }): void
@@ -66,8 +66,8 @@ export class WorktreeReclamation {
   private readonly attempts = new Map<SessionId, Attempt>()
   private readonly removing = new Map<string, Promise<void>>()
   private readonly pending = new Set<Promise<unknown>>()
-  /** Checkouts read on `workspace/session-stop`, keyed by member; members of one stop share one map. */
-  private readonly stopped = new Map<SessionId, ReadonlyMap<SessionId, CreatedWorktree>>()
+  /** Own creations read on `workspace/session-stop` while the log exists, for a deletion that may follow. */
+  private readonly prefetched = new Map<SessionId, readonly WorktreeCreation[]>()
   private readonly lifetime = new AbortController()
   private revision = 0
 
@@ -101,36 +101,33 @@ export class WorktreeReclamation {
       await attempt.done
       this.attempts.delete(sessionId)
     })
-    // The checkouts are read on stop, while the logs exist, and reclaimed once the deletion announces its members.
     ctx.on('workspace/session-stop', async ({ sessionIds }) => {
-      const worktrees = await this.stoppedWorktrees(sessionIds)
-      for (const sessionId of sessionIds) this.stopped.set(sessionId, worktrees)
+      if (this.host.retainOnArchive()) return
+      for (const sessionId of sessionIds) await this.prefetch(sessionId)
     })
     ctx.on('workspace/session-deleted', async ({ sessionIds }) => {
-      const worktrees = new Map<SessionId, CreatedWorktree>()
-      for (const stop of new Set(sessionIds.flatMap(id => this.stopped.get(id) ?? []))) {
-        for (const [id, worktree] of stop) worktrees.set(id, worktree)
-        // Members of the same stop that were not deleted only lose their record.
-        for (const [id, record] of this.stopped) if (record === stop) this.stopped.delete(id)
+      for (const sessionId of sessionIds) {
+        const owned = this.prefetched.get(sessionId)
+        this.prefetched.delete(sessionId)
+        const earlier = this.attempts.get(sessionId)
+        await earlier?.done
+        // An archive attempt that removed the checkout leaves nothing to reclaim.
+        if (owned === undefined || earlier?.status === 'removed' || this.lifetime.signal.aborted) continue
+        this.schedule(sessionId, owned)
       }
-      // reclaimDeleted() logs every failure, so the task never rejects; the drain awaits it.
-      const task = this.reclaimDeleted(worktrees, sessionIds)
-      this.pending.add(task)
-      await task
-      this.pending.delete(task)
     })
     ctx.effect(() => async () => {
       this.lifetime.abort(new Error('worktree reclamation stopped'))
       for (const attempt of this.attempts.values()) attempt.cancelled = true
       await Promise.allSettled(this.pending)
       this.attempts.clear()
-      this.stopped.clear()
+      this.prefetched.clear()
     }, 'worktree: drain archive cleanup')
   }
 
   /**
    * Read the most recent cleanup attempt of a Session; waiting never starts one.
-   * @param sessionId - archived Session whose attempt is read.
+   * @param sessionId - archived or deleted Session whose attempt is read.
    * @param revision - null reads at once; a matching revision waits for that attempt to settle.
    * @returns the attempt state, or null when none exists, the revision was superseded, or the service is stopping.
    */
@@ -143,12 +140,13 @@ export class WorktreeReclamation {
     return { revision: attempt.revision, status: attempt.status }
   }
 
-  /** Register attempts for the Session's own creations and return; every inspection runs in the background. */
-  private schedule(sessionId: SessionId): void {
+  /**
+   * Register attempts for the Session's own creations and return; every inspection runs in the background.
+   * @param owned - the creations read before the log was deleted; omitted reads them from the live Session or,
+   *   for a cold one, in the background.
+   */
+  private schedule(sessionId: SessionId, owned = this.liveOwned(sessionId)): void {
     if (this.host.retainOnArchive()) return
-    const live = this.ctx.sessions.get(sessionId)
-    // A cold Session is observed in the background, below.
-    const owned = live === undefined ? undefined : ownedOf(this.projection.stateOf(live).created)
     if (owned !== undefined && owned.length === 0) return
     const attempt: Attempt = {
       worktree: owned?.[0]?.worktree ?? { path: '', branch: '', baseCommit: '', repositoryRoot: '' },
@@ -162,51 +160,25 @@ export class WorktreeReclamation {
   }
 
   /**
-   * Read the first own creation of each stopped Session while its log still exists, for a deletion that may follow.
-   * A member whose log cannot be read is logged and skipped. Nothing is read under `retainOnArchive`.
-   * @returns the checkout of each member that created one.
+   * Record the own creations of a stopped Session while its log exists. A member without creations records nothing,
+   * and one whose log cannot be read is logged and skipped, so a deletion retains its checkout.
    */
-  private async stoppedWorktrees(sessionIds: readonly SessionId[]): Promise<ReadonlyMap<SessionId, CreatedWorktree>> {
-    const worktrees = new Map<SessionId, CreatedWorktree>()
-    if (this.host.retainOnArchive()) return worktrees
-    for (const sessionId of sessionIds) {
-      try {
-        const worktree = ownedOf((await this.projected(sessionId)).worktree)[0]?.worktree
-        if (worktree !== undefined) worktrees.set(sessionId, worktree)
-      } catch (error: unknown) {
-        this.ctx.logger.warn(
-          'Session %s was stopped; reading its worktree failed and a deletion retains its checkout: %s', sessionId, error,
-        )
-      }
+  private async prefetch(sessionId: SessionId): Promise<void> {
+    this.prefetched.delete(sessionId)
+    try {
+      const owned = this.liveOwned(sessionId) ?? ownedOf((await this.projected(sessionId)).worktree)
+      if (owned.length > 0) this.prefetched.set(sessionId, owned)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(
+        'Session %s was stopped; reading its worktree failed and a deletion retains its checkout: %s', sessionId, error,
+      )
     }
-    return worktrees
   }
 
-  /**
-   * Reclaim the checkouts of permanently deleted Sessions with the archive rules: each member's first own creation,
-   * and only a checkout that no Session outside the deleted members or the archive still uses. A member's earlier
-   * archive attempt settles first and is forgotten. A failure is logged per member and never rejects, so one checkout
-   * does not block another member's reclamation.
-   */
-  private async reclaimDeleted(worktrees: ReadonlyMap<SessionId, CreatedWorktree>, deleted: readonly SessionId[]): Promise<void> {
-    for (const sessionId of deleted) {
-      await this.attempts.get(sessionId)?.done
-      this.attempts.delete(sessionId)
-      const worktree = worktrees.get(sessionId)
-      if (worktree === undefined) continue
-      try {
-        if (!await this.unused(worktree, deleted)) continue
-        const attempt: Attempt = {
-          worktree, revision: ++this.revision, status: 'scheduled', cancelled: false, done: Promise.resolve(),
-        }
-        await this.remove(worktree, attempt, deleted)
-      } catch (error: unknown) {
-        this.ctx.logger.warn(
-          'Session %s was deleted; cleanup of its worktree %s failed and its branch was retained: %s',
-          sessionId, worktree.path, error,
-        )
-      }
-    }
+  /** The own creations of a live Session, or undefined for a cold one. */
+  private liveOwned(sessionId: SessionId): readonly WorktreeCreation[] | undefined {
+    const live = this.ctx.sessions.get(sessionId)
+    return live === undefined ? undefined : ownedOf(this.projection.stateOf(live).created)
   }
 
   private async run(sessionId: SessionId, attempt: Attempt, owned: readonly WorktreeCreation[] | undefined): Promise<void> {
@@ -222,15 +194,15 @@ export class WorktreeReclamation {
       ctx.emit('worktree/cleanup', {
         sessionId, path: candidate.path, cleanup: { revision: attempt.revision, status: attempt.status },
       })
-      if (attempt.cancelled || !await this.unused(candidate, [sessionId])) {
+      if (attempt.cancelled || !await this.unused(candidate, sessionId)) {
         attempt.status = 'retained'
       } else {
-        attempt.status = await this.remove(candidate, attempt, []) ? 'removed' : 'retained'
+        attempt.status = await this.remove(candidate, attempt) ? 'removed' : 'retained'
       }
     } catch (error: unknown) {
       attempt.status = 'failed'
       ctx.logger.warn(
-        'Session %s archived; cleanup of its worktree %s failed and its branch was retained: %s', sessionId, attempt.worktree.path, error,
+        'Session %s was archived or deleted; cleanup of its worktree %s failed and its branch was retained: %s', sessionId, attempt.worktree.path, error,
       )
     }
     ctx.emit('worktree/cleanup', {
@@ -243,9 +215,9 @@ export class WorktreeReclamation {
    * competing operations settled. A Session has one attempt and unarchiving
    * awaits it, so removals of one path never overlap.
    */
-  private async remove(worktree: CreatedWorktree, attempt: Attempt, leaving: readonly SessionId[]): Promise<boolean> {
+  private async remove(worktree: CreatedWorktree, attempt: Attempt): Promise<boolean> {
     const operation = this.host.exclusiveCheckout(worktree.path, async () => {
-      if (attempt.cancelled || !await this.unused(worktree, leaving)) return false
+      if (attempt.cancelled || !await this.unused(worktree, undefined)) return false
       return await this.host.removeCheckout(worktree, this.lifetime.signal, () => !attempt.cancelled)
     })
     this.removing.set(worktree.path, operation.then(() => {}, () => {}))
@@ -257,20 +229,21 @@ export class WorktreeReclamation {
   }
 
   /**
-   * Whether no unarchived Session outside `leaving` still refers to the
-   * checkout: by a recorded creation, inherited or own, or by a working
-   * directory inside it. A Session beneath an archived subagent ancestor
-   * counts as archived, as its own archive admission does. Processes are not consulted: Git refuses a
+   * Whether no unarchived Session still refers to the checkout: by a recorded
+   * creation, inherited or own, or by a working directory inside it. A Session
+   * beneath an archived subagent ancestor counts as archived, as its own
+   * archive admission does. Processes are not consulted: Git refuses a
    * removal that would discard changes, and an idle process in a removed
    * directory fails its next command.
    */
-  private async unused(worktree: CreatedWorktree, leaving: readonly SessionId[]): Promise<boolean> {
+  private async unused(worktree: CreatedWorktree, archivingId: SessionId | undefined): Promise<boolean> {
     const ctx = this.ctx
     const signal = this.lifetime.signal
     signal.throwIfAborted()
     const records = await ctx.sessionQuery.listSessions(signal)
     const headers = new Map(records.map(record => [record.header.id, record.header] as const))
-    const archived = new Set([...ctx.workspaceRegistry.archivedSessionIds, ...leaving])
+    const archived = new Set(ctx.workspaceRegistry.archivedSessionIds)
+    if (archivingId !== undefined) archived.add(archivingId)
     for (const record of records) {
       const id = record.header.id
       if (archived.has(id) || ancestorArchived(record.header, headers, archived)) continue

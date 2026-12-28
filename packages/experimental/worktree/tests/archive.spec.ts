@@ -589,44 +589,92 @@ describe('deletion-triggered worktree cleanup', () => {
     if (deleted.length > 0) await f.ctx.parallel('workspace/session-deleted', { sessionIds: deleted.map(session => session.id) })
   }
 
-  it('removes the checkout once the deletion announces its member and keeps its branch', async () => {
+  it('reclaims a deleted Session\'s checkout through an archive attempt and keeps its branch', async () => {
     const f = await fixture()
+    const cold = await coldCreator(f, 'cold-deleted')
     const statuses: WorktreeCleanup['status'][] = []
     f.ctx.on('worktree/cleanup', ({ cleanup }) => { statuses.push(cleanup.status) })
-    await deleting(f, [f.session])
-    await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
-    await git(f.root, 'rev-parse', f.worktree.branch)
-    // Deletion reports no archive attempt.
-    expect(statuses).toEqual([])
-    expect(await f.ctx.worktrees.cleanupOf(f.session.id, null)).toBeNull()
+    await expect(f.ctx.workspaceRegistry.deleteSession(cold.session.id)).resolves.toEqual([cold.session.id])
+    await vi.waitFor(() => { expect(statuses).toEqual(['scheduled', 'removed']) })
+    expect(await settled(f, cold.session)).toMatchObject({ status: 'removed' })
+    await expect(access(cold.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
+    await git(f.root, 'rev-parse', cold.worktree.branch)
   })
 
-  it('retains the checkout of a member the deletion did not remove and drops its record', async () => {
+  it('reclaims nothing for a stopped member the deletion did not remove', async () => {
     const f = await fixture()
     const side = await createLiveSession(f.ctx, { id: brandString<SessionId>('side-member'), meta: { cwd: f.root } })
-    await deleting(f, [f.session], [])
-    await access(f.worktree.path)
-    // Deleting another Session alone leaves the record of an earlier stop in place.
-    await deleting(f, [side])
-    await access(f.worktree.path)
-    // A partial deletion that removes only another member of the same stop drops the survivor's record.
     await deleting(f, [f.session, side], [side])
-    await f.ctx.parallel('workspace/session-deleted', { sessionIds: [f.session.id] })
+    expect(await f.ctx.worktrees.cleanupOf(f.session.id, null)).toBeNull()
     await access(f.worktree.path)
   })
 
-  it('counts every deleted member as leaving and retains a checkout an outside Session uses', async () => {
+  it('retains a checkout an unarchived Session outside the deletion uses', async () => {
     const f = await fixture()
-    const side = await createLiveSession(f.ctx, { id: brandString<SessionId>('side-member'), meta: { cwd: f.worktree.path } })
-    const borrower = await createLiveSession(f.ctx, { id: brandString<SessionId>('outside'), meta: { cwd: f.worktree.path } })
-    await deleting(f, [f.session, side])
-    await access(f.worktree.path)
-    await f.ctx.workspaceRegistry.archiveSession(borrower.id)
-    await deleting(f, [f.session, side])
+    const cold = await coldCreator(f, 'cold-deleted')
+    await createLiveSession(f.ctx, { id: brandString<SessionId>('outside'), meta: { cwd: cold.worktree.path } })
+    await f.ctx.workspaceRegistry.deleteSession(cold.session.id)
+    await vi.waitFor(async () => { expect(await settled(f, cold.session)).toMatchObject({ status: 'retained' }) })
+    await access(cold.worktree.path)
+  })
+
+  it('waits for a member\'s archive attempt and schedules another only when it kept the checkout', async () => {
+    const f = await fixture()
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    removeCheckout.mockImplementationOnce(async () => {
+      entered.resolve(undefined)
+      await release.promise
+      return false
+    })
+    await f.ctx.workspaceRegistry.archiveSession(f.session.id)
+    await entered.promise
+    const archived = await f.ctx.worktrees.cleanupOf(f.session.id, null)
+    const deleted = deleting(f, [f.session])
+    release.resolve(undefined)
+    await deleted
+    const retried = await settled(f)
+    expect(retried).toMatchObject({ status: 'removed' })
+    expect(retried?.revision).toBeGreaterThan(archived?.revision ?? Infinity)
     await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
-  it('waits for an archive attempt of a member and forgets it', async () => {
+  it('schedules nothing after an archive attempt removed the checkout', async () => {
+    const f = await fixture()
+    await f.ctx.workspaceRegistry.archiveSession(f.session.id)
+    const archived = await settled(f)
+    expect(archived).toMatchObject({ status: 'removed' })
+    await deleting(f, [f.session])
+    expect(await settled(f)).toEqual(archived)
+  })
+
+  it('skips members without creations and reports a failed removal', async () => {
+    const f = await fixture()
+    const warning = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
+    const plain = await createLiveSession(f.ctx, { id: brandString<SessionId>('plain'), meta: { cwd: f.root } })
+    await deleting(f, [plain])
+    expect(await f.ctx.worktrees.cleanupOf(plain.id, null)).toBeNull()
+    const cold = await coldCreator(f, 'cold-deleted')
+    removeCheckout.mockRejectedValueOnce(new Error('checkout removal denied'))
+    await f.ctx.workspaceRegistry.deleteSession(cold.session.id)
+    await vi.waitFor(async () => { expect(await settled(f, cold.session)).toMatchObject({ status: 'failed' }) })
+    expect(warning).toHaveBeenCalledOnce()
+    expect(warning.mock.calls[0]?.[2]).toBe(cold.worktree.path)
+    await access(cold.worktree.path)
+  })
+
+  it('logs a member whose log cannot be read and registers no attempt for it', async () => {
+    const f = await fixture()
+    const warning = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
+    const missing = { id: brandString<SessionId>('missing') } as Session
+    await deleting(f, [missing])
+    expect(warning).toHaveBeenCalledOnce()
+    expect(String(warning.mock.calls[0]?.[0])).toContain('reading its worktree failed')
+    expect(warning.mock.calls[0]?.[1]).toBe('missing')
+    expect(await f.ctx.worktrees.cleanupOf(missing.id, null)).toBeNull()
+  })
+
+  it('schedules nothing when the service stops while a member\'s archive attempt settles', async () => {
     const f = await fixture()
     const entered = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
@@ -638,33 +686,11 @@ describe('deletion-triggered worktree cleanup', () => {
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
     await entered.promise
     const deleted = deleting(f, [f.session])
+    const disposed = f.ctx.fiber.dispose()
     release.resolve(undefined)
-    await deleted
-    expect(await f.ctx.worktrees.cleanupOf(f.session.id, null)).toBeNull()
-    await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
-  })
-
-  it('skips members without creations and logs a failed removal without rejecting', async () => {
-    const f = await fixture()
-    const warning = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
-    const plain = await createLiveSession(f.ctx, { id: brandString<SessionId>('plain'), meta: { cwd: f.root } })
-    removeCheckout.mockRejectedValueOnce(new Error('checkout removal denied'))
-    await deleting(f, [plain, f.session])
-    expect(warning).toHaveBeenCalledOnce()
-    expect(String(warning.mock.calls[0]?.[0])).toContain('was deleted')
-    expect(warning.mock.calls[0]?.[2]).toBe(f.worktree.path)
+    await Promise.all([deleted, disposed])
+    expect(removeCheckout).toHaveBeenCalledOnce()
     await access(f.worktree.path)
-  })
-
-  it('logs a member whose log cannot be read and continues with the rest', async () => {
-    const f = await fixture()
-    const warning = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
-    const missing = { id: brandString<SessionId>('missing') } as Session
-    await deleting(f, [missing, f.session])
-    expect(warning).toHaveBeenCalledOnce()
-    expect(String(warning.mock.calls[0]?.[0])).toContain('reading its worktree failed')
-    expect(warning.mock.calls[0]?.[1]).toBe('missing')
-    await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('starts no checkout removal for a deletion announced after the service stops', async () => {
@@ -676,9 +702,10 @@ describe('deletion-triggered worktree cleanup', () => {
     await access(f.worktree.path)
   })
 
-  it('retains every checkout while retainOnArchive is set', async () => {
+  it('reads and reclaims nothing while retainOnArchive is set', async () => {
     const f = await fixture({ retainOnArchive: true })
     await deleting(f, [f.session])
+    expect(await f.ctx.worktrees.cleanupOf(f.session.id, null)).toBeNull()
     await access(f.worktree.path)
   })
 })
