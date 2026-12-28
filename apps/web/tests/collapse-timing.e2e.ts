@@ -149,21 +149,26 @@ describe.skipIf(MODE === 'record')('web e2e: recorded collapse timing', () => {
     await expectProcess(1, true)
     const resolved = await scaffold.ctx.sessionController.resolveAgent(brandString<SessionId>(SEED_ID))
     if ('error' in resolved) throw resolved.error
-    // Maintenance keeps the accepted message in the inbox, so its echo stays before the Turn starts.
+    // Pausing in agent/pre-step holds the message in inbox.admitting before step/start.
     const release = Promise.withResolvers<undefined>()
-    const maintenance = resolved.agent.runMaintenance(() => release.promise)
+    const disposePreStep = scaffold.ctx.on('agent/pre-step', async ({ agent }, next) => {
+      if (agent.id === brandString<SessionId>(SEED_ID)) await release.promise
+      return await next()
+    })
     try {
       await page.getByRole('button', { name: 'Send message', exact: true }).click()
-      await expect.poll(() => page.locator('[data-submission-echo]').count(), UI_WAIT).toBe(1)
+      await expect.poll(() => page.locator('[data-chat-flow] [data-submission-echo]', { hasText: prompt }).count(), UI_WAIT).toBe(1)
       await expectProcess(1, false)
+      // Turn 2 has not started its first step or admitted the durable user message yet; Turn 1 collapsed on the admitting echo.
       expect(await page.locator('[data-turn-process="2"]').count()).toBe(0)
+      expect(await page.locator('[data-chat-flow-kind="user"]').count()).toBe(1)
       await capture('input-pending.expected.md')
       const settled = scaffold.whenTurnSettled()
       release.resolve(undefined)
-      await maintenance
       expect(await settled).toBe(SEED_ID)
     } finally {
       release.resolve(undefined)
+      disposePreStep()
     }
     await expect.poll(() => page.getByText('DONE', { exact: true }).count(), UI_WAIT).toBe(2)
     await expect.poll(() => page.locator('[data-streaming="true"]').count(), UI_WAIT).toBe(0)

@@ -10,6 +10,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import { admittingProjectionDefinition } from '../src/inbox.ts'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { createTestAgent, createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
@@ -189,5 +190,43 @@ describe('inbox settlement over the loop', () => {
     const ending = agent.session.snapshotEvents().find(event => event.type === 'turn/end')
     expect(ending?.data.reason.kind).toBe('error')
     expect(JSON.stringify(ending?.data.reason)).toContain('pre-step failed')
+  })
+
+  it('clears an agent/pre-step filtered message from inbox.admitting at step/end when request/context is unchanged', async () => {
+    const adapter = new MockAdapter([textResponse('first'), textResponse('second')])
+    const { ctx, agent } = await harness(adapter)
+    // Turn 1 records the initial request/context so Turn 2 runs without emitting request/context again.
+    agent.followup(message('warm up'))
+    await agent.whenIdle()
+
+    const filtered = message('filtered out')
+    const kept = message('kept input')
+    ctx.on('agent/pre-step', ({ messages }, next) => {
+      const index = messages.findIndex(item => item.id === filtered.id)
+      if (index !== -1) messages.splice(index, 1)
+      return next()
+    })
+
+    const snapshots: Array<{ type: string; admitting: readonly string[] }> = []
+    let state = agent.session.snapshotEvents().reduce(
+      (current, event) => admittingProjectionDefinition.apply(current, event),
+      admittingProjectionDefinition.init(),
+    )
+    ctx.on('session/event', (owner, event) => {
+      if (owner.id !== agent.id) return
+      state = admittingProjectionDefinition.apply(state, event)
+      snapshots.push({ type: event.type, admitting: state.view.admitting.map(item => item.id) })
+    })
+
+    agent.inject(filtered)
+    agent.followup(kept)
+    await agent.whenIdle()
+
+    expect(snapshots.some(entry => entry.type === 'request/context')).toBe(false)
+    const keptLanded = snapshots.find(entry => entry.type === 'user/message')
+    expect(keptLanded?.admitting).toEqual([filtered.id])
+    const stepEnded = snapshots.find(entry => entry.type === 'step/end')
+    expect(stepEnded?.admitting).toEqual([])
+    expect(state.view.admitting).toEqual([])
   })
 })

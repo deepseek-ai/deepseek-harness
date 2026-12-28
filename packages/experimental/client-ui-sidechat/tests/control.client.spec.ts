@@ -2,7 +2,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
-import type { OpenState } from '@deepseek-ai/dsh-api-session-controller/client'
+import { EMPTY_INBOX_DISPLAY, type InboxDisplay, type OpenState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { InputState } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SidebarRightPlacement, SidebarRightTarget, TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -34,7 +34,7 @@ interface MockSessionState {
   readonly running: boolean
   readonly removed: boolean
   readonly awaitingFirstTurn: boolean
-  readonly pendingSubmissions: readonly unknown[]
+  readonly inbox: InboxDisplay
   readonly openState: OpenState
   readonly promptAttempted: boolean
 }
@@ -109,7 +109,7 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
           running: false,
           removed: false,
           awaitingFirstTurn: false,
-          pendingSubmissions: [],
+          inbox: EMPTY_INBOX_DISPLAY,
           openState: 'open',
           promptAttempted: false,
         }),

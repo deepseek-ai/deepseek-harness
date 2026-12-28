@@ -6,7 +6,13 @@ import { SessionLogOffset, type SessionEvent, type SessionEventMap, type Session
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { createUnpublishedSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { inboxProjectionDefinition as projection, type InboxProjectionState } from '../src/inbox.ts'
+import type { InboxSettlement } from '@deepseek-ai/dsh-agent'
+import {
+  admittingProjectionDefinition as admittingProjection,
+  inboxProjectionDefinition as projection,
+  type AdmittingProjectionState,
+  type InboxProjectionState,
+} from '../src/inbox.ts'
 
 /** A fresh Memory-backed provider owned by the calling test. */
 async function memoryFixtureContext(): Promise<Context> {
@@ -32,8 +38,29 @@ function state(parts: {
   interrupted?: typeof a[]
 } = {}): InboxProjectionState {
   return {
-    queues: { 'next-turn': parts.nextTurn ?? [], 'next-step': parts.nextStep ?? [] },
+    queues: {
+      'next-turn': parts.nextTurn ?? [],
+      'next-step': parts.nextStep ?? [],
+    },
     claim: { pending: parts.pending ?? [], interrupted: parts.interrupted ?? [] },
+  }
+}
+
+function admitState(parts: {
+  nextTurn?: typeof a[]
+  nextStep?: typeof a[]
+  admitting?: typeof a[]
+  settled?: InboxSettlement[]
+} = {}): AdmittingProjectionState {
+  return {
+    queues: {
+      'next-turn': parts.nextTurn ?? [],
+      'next-step': parts.nextStep ?? [],
+    },
+    view: {
+      admitting: parts.admitting ?? [],
+      settled: parts.settled ?? [],
+    },
   }
 }
 
@@ -58,6 +85,10 @@ function fold(events: readonly SessionEvent[], initial = projection.init()) {
   return events.reduce((current, event) => projection.apply(current, event), initial)
 }
 
+function foldAdmitting(events: readonly SessionEvent[], initial = admittingProjection.init()) {
+  return events.reduce((current, event) => admittingProjection.apply(current, event), initial)
+}
+
 interface TransitionRow {
   name: string
   from: InboxProjectionState
@@ -77,7 +108,7 @@ const rowsCtx = new Context()
 await rowsCtx.use(MemorySessionDataService)
 const transitionRows: TransitionRow[] = [
   {
-    name: 'insert into next-turn extends the queue and leaves the claim alone',
+    name: 'insert into next-turn extends the queue and leaves an unrelated claim alone',
     from: state({ nextTurn: [a], pending: [c] }),
     event: await splice(rowsCtx, { target: 'next-turn', start: 1, inserted: [b] }),
     to: state({ nextTurn: [a, b], pending: [c] }),
@@ -89,13 +120,13 @@ const transitionRows: TransitionRow[] = [
     to: state({ nextTurn: [a], nextStep: [b] }),
   },
   {
-    name: 'removal without an outcome is a claim: removed messages append to pending in queue order',
+    name: 'removal without an outcome records a pending claim',
     from: state({ nextTurn: [a, b], pending: [c] }),
     event: await splice(rowsCtx, { target: 'next-turn', removedCount: 2 }),
     to: state({ pending: [c, a, b] }),
   },
   {
-    name: 'canceled removal discards the message from the queue and from both claim lists',
+    name: 'canceled removal discards the message from the queue and clears both claim lists',
     from: state({ nextTurn: [a, b], pending: [a], interrupted: [b] }),
     event: await splice(rowsCtx, { target: 'next-turn', removedCount: 2, outcome: 'canceled' }),
     to: state(),
@@ -113,7 +144,7 @@ const transitionRows: TransitionRow[] = [
     to: state({ nextTurn: [b] }),
   },
   {
-    name: 'step/start settles the pending claim and keeps the interrupted one',
+    name: 'step/start settles the pending claim and keeps interrupted',
     from: state({ nextTurn: [b], pending: [a], interrupted: [c] }),
     event: await stepStart(rowsCtx),
     to: state({ nextTurn: [b], interrupted: [c] }),
@@ -131,7 +162,7 @@ const transitionRows: TransitionRow[] = [
     to: state({ nextTurn: [b] }),
   },
   {
-    name: 'an inherited seed cut keeps the parent queue and drops the parent claims',
+    name: 'an inherited seed cut keeps the parent queue and drops parent claims',
     from: state({ nextTurn: [b], pending: [a], interrupted: [c] }),
     event: (await scratch(rowsCtx)).append('session/end-seed', { inherited: true }),
     to: state({ nextTurn: [b] }),
@@ -163,9 +194,9 @@ describe('inbox projection transitions', () => {
     expect(projection.apply(from, event)).toBe(from)
   })
 
-  it('reuses the queue object across claim-only changes so the wire view does not republish', async () => {
+  it('reuses the queue object across claim-settlement changes so the wire view does not republish', async () => {
     const ctx = await memoryFixtureContext()
-    const from = state({ nextTurn: [b], pending: [a] })
+    const from = state({ nextTurn: [], pending: [a] })
     const settled = projection.apply(from, await stepStart(ctx))
     expect(settled).not.toBe(from)
     expect(projection.wire.view(settled)).toBe(projection.wire.view(from))
@@ -173,6 +204,66 @@ describe('inbox projection transitions', () => {
 
   it.each(rejectionRows)('rejects $name with the event seq', ({ from, event }) => {
     expect(() => projection.apply(from, event)).toThrow(`invalid persisted inbox splice at session seq ${event.seq}`)
+  })
+})
+
+describe('admitting projection transitions', () => {
+  it('reuses the admitting wire view across pure queue insertions and in-place edits', async () => {
+    const ctx = await memoryFixtureContext()
+    const initial = admitState()
+    const queued = admittingProjection.apply(initial, await splice(ctx, { target: 'next-turn', inserted: [a] }))
+    expect(admittingProjection.wire.view(queued)).toBe(admittingProjection.wire.view(initial))
+    const replaced = admittingProjection.apply(
+      queued,
+      await splice(ctx, { target: 'next-turn', removedCount: 1, inserted: [edited], outcome: 'canceled' }),
+    )
+    expect(admittingProjection.wire.view(replaced)).toBe(admittingProjection.wire.view(initial))
+  })
+
+  it('tracks step claims, committed user/message settlements, returnClaims, canceled settlements, and 16-entry cap', async () => {
+    const ctx = await memoryFixtureContext()
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('admitting-settled-cap') })
+    const items = Array.from({ length: 18 }, (_, i) => createUserMessage({
+      content: [{ type: 'text', text: `m${i}` }],
+      source: { kind: 'user', rpcId: `rpc-${i}` as never },
+    }))
+    for (const item of items) {
+      session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [item] })
+      session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })
+      session.append('user/message', item, { surfaceOp: 'append' })
+    }
+    // Unmatched user/message leaves admitting view unchanged.
+    session.append('user/message', c, { surfaceOp: 'append' })
+    const folded = foldAdmitting(session.snapshotEvents())
+    expect(folded.view.admitting).toEqual([])
+    expect(folded.view.settled).toHaveLength(16)
+    expect(folded.view.settled[0]).toMatchObject({ id: items[2]!.id, rpcId: 'rpc-2', outcome: 'committed' })
+    expect(folded.view.settled[15]).toMatchObject({ id: items[17]!.id, rpcId: 'rpc-17', outcome: 'committed' })
+    expect(admittingProjection.stateSchema.parse(JSON.parse(JSON.stringify(folded)))).toEqual(folded)
+
+    // Returning a claimed message to next-turn clears it from admitting; unmatched user/message while admitting is non-empty is a no-op.
+    session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [b] })
+    session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [] })
+    session.append('user/message', c, { surfaceOp: 'append' })
+    expect(foldAdmitting(session.snapshotEvents()).view.admitting).toEqual([b])
+    session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [b] })
+    expect(foldAdmitting(session.snapshotEvents()).view.admitting).toEqual([])
+    session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' })
+
+    // Canceled queue splice records canceled settlement; re-inserting clears stale settlement; inherited seed resets view.
+    session.append('agent/inbox/spliced', { target: 'next-step', start: 0, inserted: [a] })
+    const cancelEvent = session.append('agent/inbox/spliced', { target: 'next-step', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' })
+    const afterCancel = foldAdmitting(session.snapshotEvents())
+    expect(afterCancel.view.settled.at(-1)).toEqual({ id: a.id, outcome: 'canceled', seq: cancelEvent.seq })
+    session.append('agent/inbox/spliced', { target: 'next-step', start: 0, inserted: [a] })
+    expect(foldAdmitting(session.snapshotEvents()).view.settled.some(entry => entry.id === a.id)).toBe(false)
+    const resumeSeed = session.append('session/end-seed', {})
+    expect(admittingProjection.apply(afterCancel, resumeSeed)).toBe(afterCancel)
+    session.append('session/end-seed', { inherited: true })
+    const cleared = foldAdmitting(session.snapshotEvents())
+    expect(cleared.view).toEqual({ admitting: [], settled: [] })
+    const secondInherited = session.append('session/end-seed', { inherited: true })
+    expect(admittingProjection.apply(cleared, secondInherited)).toBe(cleared)
   })
 })
 
@@ -207,10 +298,18 @@ describe('inbox settlement replay', () => {
     const state = fold(events.slice(before.length), checkpoint)
     expect(state).toEqual(fold(events))
     expect(state.claim).toEqual({ pending: [], interrupted: [message] })
-    expect(projection.wire.view(state)).toBe(projection.wire.view(checkpoint))
+    expect(projection.wire.view(state)).toEqual({
+      'next-turn': [],
+      'next-step': [],
+    })
+    expect(foldAdmitting(events).view).toEqual({
+      admitting: [],
+      settled: [{ id: message.id, outcome: 'canceled', seq: events[events.length - 1]!.seq }],
+    })
+    expect(projection.stateSchema.parse(JSON.parse(JSON.stringify(state)))).toEqual(state)
   })
 
-  it.each([1, 2])('rebuilds queues and claims from inbox checkpoint version %s', async (version) => {
+  it.each([1, 2] as const)('rebuilds queues and claims from inbox checkpoint version %s', async (version) => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.use(SessionStore)
@@ -221,12 +320,16 @@ describe('inbox settlement replay', () => {
     session.append('turn/end', { turn: 1, reason: { kind: 'interrupted' } })
     const returned = session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [message] })
     const events = session.snapshotEvents()
-    const queues = { 'next-turn': [message], 'next-step': [] }
+    const oldQueues = { 'next-turn': [message], 'next-step': [] }
+    const oldValByVersion = {
+      1: oldQueues,
+      2: { queues: oldQueues, settlement: { pending: [], dropped: null } },
+    } as const
     const oldRows = {
       inbox: {
         ver: version,
         seq: events[0]!.seq,
-        val: version === 1 ? queues : { queues, settlement: { pending: [], dropped: null } },
+        val: oldValByVersion[version],
       },
     }
 
@@ -235,6 +338,22 @@ describe('inbox settlement replay', () => {
       header: session.header, events, inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen',
     })
     expect(restored.checkpoint).toEqual({ inbox: { ver: 3, seq: returned.seq, val: fold(events) } })
-    expect(restored.snapshot.values).toEqual({ inbox: queues })
+    expect(restored.snapshot.values).toEqual({ inbox: oldQueues })
+  })
+
+  it('reuses projection state across no-op splices and empty-admitting boundaries', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.use(MemorySessionDataService)
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('noop-inbox-folds') })
+    const noopSplice = session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, inserted: [] })
+    const emptyTurnEnd = session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+
+    const admittingInit = admittingProjection.init()
+    expect(admittingProjection.apply(admittingInit, noopSplice).view).toBe(admittingInit.view)
+    expect(admittingProjection.apply(admittingInit, emptyTurnEnd)).toBe(admittingInit)
+    const wire = admittingProjection.wire.view(admittingInit)
+    expect(admittingProjection.wire.view(admittingInit)).toBe(wire)
+    expect(admittingProjection.wire.viewSchema.parse(wire)).toEqual(wire)
   })
 })

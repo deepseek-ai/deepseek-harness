@@ -107,7 +107,7 @@ The package is built on one separation: the public `Agent` surface and registry 
 
 ### Durable inbox
 
-`Agent.inbox` exposes the structural `Inbox` interface. The [standard inbox projection](../agent-loop/README.md#returned-input) maintains both queues and the claims available for recovery. Reconstruction rejects unsafe or out-of-range splice coordinates and duplicate `MessageId` values across both pending lists and reports the offending event seq.
+`Agent.inbox` exposes the structural `Inbox` interface. The [standard inbox and admitting projections](../agent-loop/README.md#returned-input) separate pending queues (`inbox`: `next-turn`, `next-step`, plus unopened-step recovery claims) from step admission (`admitting`: `admitting` and a 16-entry `settled` sliding window of recent `committed` or `canceled` settlements). Reconstruction rejects unsafe or out-of-range splice coordinates and duplicate `MessageId` values across both pending lists and reports the offending event seq.
 
 `Inbox` exposes pending `nextTurn` and `nextStep` messages and mutates them through `append`, `prepend`, `replace`, `remove`, `clear`, and `splice`. Ordinary removals and `clear()` are durable cancellations. At a step boundary, the loop's internal implementation claims pending input through pure deletion splices. Live notifications are deliberately per-message and minimal: `agent/inbox/inserted { message }`, `agent/inbox/claimed { message, turn }`, and `agent/inbox/discarded { message }`.
 

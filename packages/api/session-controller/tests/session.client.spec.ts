@@ -887,11 +887,11 @@ describe('prompt and cancel errors', () => {
     const accepted = session.beginSubmission({ mode: 'queue', text: '继续', attachments: [] })
     await session.prompt([{ type: 'text', text: '继续' }], 'queue', undefined, accepted.requestId)
     expect(mock.log.requests('subagents/prompt')).toMatchObject([{ requestId: accepted.requestId, childSessionId: SID }])
-    expect(session.getSnapshot().pendingSubmissions.map(echo => echo.requestId)).toEqual([accepted.requestId])
+    expect(session.getSnapshot().inbox.queue).toMatchObject([{ requestId: accepted.requestId }])
 
     const refused = session.beginSubmission({ mode: 'queue', text: '附件', attachments: [] })
     await session.prompt([{ type: 'file', receiptId: 'receipt' as never }], 'queue', undefined, refused.requestId)
-    expect(session.getSnapshot().pendingSubmissions.map(echo => echo.requestId)).toEqual([accepted.requestId])
+    expect(session.getSnapshot().inbox.queue).toMatchObject([{ requestId: accepted.requestId }])
   })
 
   it('forwards continuation image parts to the subagent prompt Remote unstripped', async ({ mock, start }) => {

@@ -1,6 +1,7 @@
 /** Plugin removal releases every contribution and the `sidechat` Remote, and the `/side` command and row menu run the control. */
 import { Context } from '@deepseek-ai/cordis'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { EMPTY_INBOX_DISPLAY } from '@deepseek-ai/dsh-api-session-controller/client'
 import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
 import type { ShortcutCatalogEntry, ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
@@ -79,7 +80,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const refreshProjections = vi.fn((id: string) => id === 'failing' ? Promise.reject(new Error('offline')) : Promise.resolve())
   const childSession = {
     getSnapshot: () => ({
-      running: false, removed: false, awaitingFirstTurn: false, pendingSubmissions: [], openState: 'open' as const, promptAttempted: false,
+      running: false, removed: false, awaitingFirstTurn: false, inbox: EMPTY_INBOX_DISPLAY, openState: 'open' as const, promptAttempted: false,
     }),
   }
   const binding = { sessionId: 'child' as SessionId, ctx, session: childSession }
