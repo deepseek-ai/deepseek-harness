@@ -3,7 +3,7 @@
  * dependencies activate and exposes the mount operation used by the web boot
  * kernel after the complete client roster settles.
  */
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { FC } from 'react'
 import type { DocumentPortalProps } from './document-portal.tsx'
 import type { DocumentViewport } from './document-viewport.ts'
@@ -70,6 +70,6 @@ export function apply(ctx: Context): void {
   const renderer = new UiRenderer(ctx)
   ctx.effect(function* () {
     yield ctx.effect(() => () => { renderer.dispose() }, 'ui-renderer: application lifetime')
-    yield ctx.reflect.provide('uiRenderer', renderer)
+    yield ctx[Context.services].provide('uiRenderer', renderer)
   }, 'ui-renderer: service lifetime')
 }

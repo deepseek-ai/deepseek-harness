@@ -33,7 +33,7 @@ it('recognizes source and built Cordis Contexts in an active built RemoteAccess 
             sameConstructor: ctx instanceof BuiltContext,
             recognized: BuiltContext.is(ctx),
             active: !!ctx.fiber.runtime,
-            accessor: Object.hasOwn(root.reflect.props, 'invocation'),
+            accessor: Object.hasOwn(root[Context.services].props, 'invocation'),
             outside: ctx.invocation ?? null,
             allowsOutside: access.ctx.remoteAccess.allows({ kind: 'global' }),
             preservedGuest: guest.invocation === guestInvocation,

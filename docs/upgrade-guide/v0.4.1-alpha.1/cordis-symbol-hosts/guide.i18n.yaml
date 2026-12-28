@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/cordis-symbol-hosts/guide.md
+/:
+  en: 8a8a9e0dd8403d06
+  zh: 30b542f6206ce78d
+/cordis-service-and-component-hosts-move-to-symbol-keys:
+  en: 85997e469bba5a64
+  zh: 652053c0da487bd6
+/cordis-service-and-component-hosts-move-to-symbol-keys/change:
+  en: 52af75775ee159a8
+  zh: 52d581f579f74b32
+/cordis-service-and-component-hosts-move-to-symbol-keys/migration:
+  en: acd7651baac86d8f
+  zh: 29db48ce169224c5

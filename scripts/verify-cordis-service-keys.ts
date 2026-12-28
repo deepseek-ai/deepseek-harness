@@ -44,7 +44,7 @@ export interface CordisServiceKeyFinding {
 const IDENTIFIER_SEGMENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/u
 /** A `ctx.get`/`ctx.set` call or `ctx[name]` read, the only service-key surface with no declaration keyword. */
 const SERVICE_READ_SURFACE = /(?:[A-Za-z_$]*[Cc]tx|[A-Za-z_$]*[Cc]ontext)\s*(?:\.(?:get|set)\s*\(|\[)/u
-const CONTEXT_RECEIVER = /(?:^|\.)(?:ctx|scope|root|child|parent|owner|reflect|provider|context)$/i
+const CONTEXT_RECEIVER = /(?:(?:^|\.)(?:ctx|scope|root|child|parent|owner|reflect|provider|context)|\[Context\.(?:services|components)\])$/i
 const NON_CONTEXT_PROVIDE_RECEIVER = /(?:^|\.)(?:sources|sessions|slots|store|cache|map|set|records|registry|table)$/i
 
 /**

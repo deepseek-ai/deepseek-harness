@@ -1,6 +1,6 @@
 /** Remote contribution and slot registrations of the forge panel. */
 
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -191,7 +191,7 @@ function registerUi(ctx: Context): void {
     getSnapshot: () => extensionSource.observable.getSnapshot().state,
     subscribe: listener => extensionSource.observable.subscribe(listener),
   }, { changes: CHANGES_KIND })
-  const withdrawChanges = ctx.reflect.provide('forgeChanges', changes)
+  const withdrawChanges = ctx[Context.services].provide('forgeChanges', changes)
   ctx.effect(() => () => { void withdrawChanges() }, 'forge-panel: changes view face')
   const annotationsOf = (store: SessionStores, address: string): AnnotationView => {
     let view = store.annotations.get(address)

@@ -852,8 +852,8 @@ describe('bootstrap module', () => {
     const b = bench([], {})
     const ctxA = new Context()
     const ctxB = new Context()
-    ctxA.reflect.provide('loader', { internal: a.loader })
-    ctxB.reflect.provide('loader', { internal: b.loader })
+    ctxA[Context.services].provide('loader', { internal: a.loader })
+    ctxB[Context.services].provide('loader', { internal: b.loader })
 
     apply(ctxA)
     apply(ctxB)

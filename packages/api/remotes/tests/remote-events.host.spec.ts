@@ -1,5 +1,3 @@
-/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
-
 import { Context } from '@deepseek-ai/cordis'
 import type { Fiber } from '@deepseek-ai/cordis'
 import type {
@@ -42,7 +40,7 @@ async function setup(): Promise<{
       }
     },
   }
-  ctx.reflect.provide('typertGateway', gateway)
+  ctx[Context.services].provide('typertGateway', gateway)
   const fiber = ctx.use({ inject: [...inject], apply })
   await fiber
   return { ctx, gateway, fiber }

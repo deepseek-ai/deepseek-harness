@@ -1,5 +1,3 @@
-/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
-
 import { Context, FiberError, FiberState, type Fiber } from '@deepseek-ai/cordis'
 import { describe, expect, it } from 'vitest'
 
@@ -174,7 +172,7 @@ describe('Cordis child publication ownership', () => {
     expect(() => { ctx.use(plugin) }).toThrow(expect.objectContaining({
       errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('publication failed') })]),
     }))
-    expect(ctx.registry.has(plugin)).toBe(false)
+    expect(ctx[Context.components].has(plugin)).toBe(false)
   })
 
   it('contains teardown notification failures so ownership cleanup and peers complete', async () => {

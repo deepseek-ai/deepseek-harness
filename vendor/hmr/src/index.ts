@@ -290,7 +290,7 @@ class Hmr extends Service {
 
       reloads.set(plugin, {
         filename: job.url,
-        runtime: this.ctx.registry.get(plugin),
+        runtime: this.ctx[Context.components].get(plugin),
       })
     }
 
@@ -354,7 +354,7 @@ class Hmr extends Service {
     const processed: { plugin: Plugin, filename: string, fibers: Fiber[] }[] = []
     const reload = (plugin: Plugin, fibers: Fiber[]) => {
       for (const oldFiber of fibers) {
-        const fiber = oldFiber.parent.registry.use(plugin, oldFiber.rawConfig, this.getOuterStack)
+        const fiber = oldFiber.parent[Context.components].use(plugin, oldFiber.rawConfig, this.getOuterStack)
         fiber.entry = oldFiber.entry
         if (fiber.entry) fiber.entry.fiber = fiber
       }
@@ -369,7 +369,7 @@ class Hmr extends Service {
         const fibers = [...runtime.fibers]
         processed.push({ plugin, filename, fibers })
         try {
-          this.ctx.registry.delete(plugin)
+          this.ctx[Context.components].delete(plugin)
         } catch (err) {
           this.ctx.logger.warn('failed to dispose plugin at %C', path)
           this.ctx.logger.warn(err)
@@ -389,7 +389,7 @@ class Hmr extends Service {
       rollback()
       for (const { plugin, filename, fibers } of processed) {
         try {
-          this.ctx.registry.delete(attempts[filename])
+          this.ctx[Context.components].delete(attempts[filename])
           reload(plugin, fibers)
         } catch (err) {
           this.ctx.logger.warn(err)

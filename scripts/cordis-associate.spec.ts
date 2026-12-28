@@ -129,7 +129,7 @@ describe('Cordis associated services (U5 + P19)', () => {
     class Bar extends Service {
       constructor(ctx: Context) {
         super(ctx, 'bar')
-        ctx.mixin('bar', { answer: 'session:answer' })
+        ctx[Context.services].mixin('bar', { answer: 'session:answer' })
       }
       answer(): number { return 42 }
     }
@@ -198,7 +198,7 @@ describe('Cordis associated services (U5 + P19)', () => {
       class LegacyMixin extends Service {
         constructor(ctx: Context) {
           super(ctx, 'legacyMixin')
-          ctx.mixin('legacyMixin', { answer: 'session.legacyAnswer' })
+          ctx[Context.services].mixin('legacyMixin', { answer: 'session.legacyAnswer' })
         }
         answer(): string { return 'ok' }
       }

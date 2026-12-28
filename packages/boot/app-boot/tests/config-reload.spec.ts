@@ -280,7 +280,7 @@ describe('shipped builtins', () => {
       '',
     ].join('\n'), {
       'provider.mjs': 'export const name = "provider"\n'
-        + 'export function apply(ctx) { ctx.effect(() => ctx.reflect.provide("demoRealmSvc", { tag: "realm" })) }\n',
+        + 'export function apply(ctx) { ctx.effect(() => ctx.provide("demoRealmSvc", { tag: "realm" })) }\n',
       'consumer.mjs': 'export const name = "consumer"\n'
         + 'export const inject = ["demoRealmSvc"]\n'
         + 'export function apply(ctx) { globalThis.__REALM_SEEN__ = ctx.get("demoRealmSvc").tag }\n',
@@ -295,7 +295,7 @@ describe('shipped builtins', () => {
       // cannot collide with this one.
       const rootKey = ctx[Context.root][Context.isolate].demoRealmSvc
       expect(rootKey).toBeDefined()
-      expect(ctx.reflect.store[rootKey!]).toBeUndefined()
+      expect(ctx[Context.services].store[rootKey!]).toBeUndefined()
     } finally {
       delete (globalThis as { __REALM_SEEN__?: string }).__REALM_SEEN__
       await ctx.fiber.dispose()

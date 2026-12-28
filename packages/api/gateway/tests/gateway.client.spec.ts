@@ -993,7 +993,7 @@ describe('Client Typert API', () => {
     Reflect.deleteProperty(scopedService, 'custom')
     await disposeScoped()
 
-    const disposeRemoteTypert = ctx.reflect.provide('remote:typert', { owner: 'fixture' })
+    const disposeRemoteTypert = ctx[Context.services].provide('remote:typert', { owner: 'fixture' })
     await expect(ctx.remote.$mount({
       package: '@fixture/context-property-conflict',
       descriptors: [{ ...context, namespace: 'typert' }],
@@ -1422,7 +1422,7 @@ describe('Client Typert API', () => {
 
     expect(ctx.get('remote:probe')).toBeUndefined()
     const replacement = { owner: 'replacement' }
-    const disposeReplacement = ctx.reflect.provide('remote:probe', replacement)
+    const disposeReplacement = ctx[Context.services].provide('remote:probe', replacement)
     expect(ctx.get('remote:probe')).toBe(replacement)
     await disposeReplacement()
   })

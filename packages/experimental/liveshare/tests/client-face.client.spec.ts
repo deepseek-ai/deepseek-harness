@@ -67,7 +67,7 @@ describe('liveshare client face', () => {
     expect(registered.filter(entry => entry.name === 'conversation.chat.node')).toEqual([])
     expect(registered.filter(entry => entry.name === 'conversation.session.header.utilities'))
       .toEqual([expect.objectContaining({ id: 'liveshare-share' })])
-    for (const plugin of VIEWER_PLUGINS) expect(ctx.registry.has(plugin)).toBe(false)
+    for (const plugin of VIEWER_PLUGINS) expect(ctx[Context.components].has(plugin)).toBe(false)
     // The owner page mounts the share-management Remote exactly once.
     expect(mounts()).toBe(1)
     await fiber.dispose()
@@ -86,11 +86,11 @@ describe('liveshare client face', () => {
     expect(registered.filter(entry => entry.name === 'conversation.chat.node')).toEqual([])
     expect(registered.filter(entry => entry.name === 'conversation.input.permission'))
       .toEqual([expect.objectContaining({ name: 'conversation.input.permission' })])
-    for (const plugin of VIEWER_PLUGINS) expect(ctx.registry.has(plugin)).toBe(true)
+    for (const plugin of VIEWER_PLUGINS) expect(ctx[Context.components].has(plugin)).toBe(true)
     // A viewer page never mounts the owner Remote: its Peer is refused every management method.
     expect(mounts()).toBe(0)
     await fiber.dispose()
-    for (const plugin of VIEWER_PLUGINS) expect(ctx.registry.has(plugin)).toBe(false)
+    for (const plugin of VIEWER_PLUGINS) expect(ctx[Context.components].has(plugin)).toBe(false)
   })
 })
 

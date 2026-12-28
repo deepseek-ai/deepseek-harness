@@ -4,7 +4,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
  * metadata while the preview owns page reads.
  * @see [What it registers](../../README.md#what-it-registers)
  */
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
@@ -90,7 +90,7 @@ export const inject = ['slots', 'locale', 'sidebarRightTabs', 'remote', 'remote:
  */
 export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewConfig>): void {
   const previews = new DocumentPreviewRegistry()
-  const disposePreviews = ctx.reflect.provide('documentPreviews', previews)
+  const disposePreviews = ctx[ClientContext.services].provide('documentPreviews', previews)
   ctx.effect(() => disposePreviews)
   ctx.effect(() => ctx.sidebarRightTabs.register(textDefinition()), 'ui-sidebar-documentpreview: text type')
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-documentpreview: dictionaries')

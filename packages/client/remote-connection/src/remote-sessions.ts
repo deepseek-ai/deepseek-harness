@@ -2,7 +2,7 @@
 import { Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { isDeepStrictEqual } from 'node:util'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { ConnectionTrustRequest, PeerScope } from '@deepseek-ai/dsh-client-connection'
 import type { DeviceLogin, LogoutMode } from '@deepseek-ai/dsh-device-hub/types'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -194,7 +194,7 @@ export async function registerRemoteSessions(
     await next()
   })
   ctx.inject(['deviceHub'], (scope) => {
-    const hub = ctx.reflect.trace(scope.deviceHub)
+    const hub = ctx[Context.services].trace(scope.deviceHub)
     for (const login of active.values()) {
       if (!login.closing && !login.peer.signal.aborted) hub.bindLogin(login.peer, login.device)
     }

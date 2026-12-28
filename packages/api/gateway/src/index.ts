@@ -384,7 +384,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
 
   private collectSrcClaims(): ReadonlySet<string> {
     const claims = new Set<string>()
-    for (const [serviceKey, definition] of Object.entries(this.ctx.reflect.props)) {
+    for (const [serviceKey, definition] of Object.entries(this.ctx[Context.services].props)) {
       if (definition.type !== 'service') continue
       const receiver: unknown = this.ctx.get(serviceKey)
       if (!isObject(receiver)) continue
@@ -482,7 +482,6 @@ export class TypertGatewayService extends Service implements TypertGateway {
       try {
         assertPeerLive(peer, endpoint)
         requireInteractions(peer, endpoint)
-        // oxlint-disable-next-line typescript/no-unnecessary-condition -- other packages merge non-owner kinds into PrincipalMap.
         if (peer.principal.kind !== 'owner') {
           throw new TypertGatewayError('gateway/invocation-unavailable', endpoint, 'only owner Peers answer forwarded Remote events')
         }
@@ -564,7 +563,6 @@ export class TypertGatewayService extends Service implements TypertGateway {
       signal: lifetime,
       deliveries: new Map(),
       principal: peer.principal,
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- other packages merge non-owner kinds into PrincipalMap.
       answers: peer.principal.kind === 'owner',
     }
     this.remoteEventClients.set(clientId, client)
@@ -784,7 +782,6 @@ export class TypertGatewayService extends Service implements TypertGateway {
     assertExactArguments(request.args, descriptor, endpoint)
     const validated = validateArguments(descriptor, request.args, endpoint)
     // Access precedes lookup resolution, so a refused call activates nothing.
-    // oxlint-disable-next-line typescript/no-unnecessary-condition -- other packages merge non-owner kinds into PrincipalMap.
     if (request.peer.principal.kind !== 'owner') {
       const resources = callResources(
         this.ctx.typert,
@@ -874,7 +871,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
 
   private resolveSrcDescriptor(namespace: string, method: string, endpoint: string): InvocationDescriptor {
     const candidates: InvocationDescriptor[] = []
-    for (const [serviceKey, definition] of Object.entries(this.ctx.reflect.props)) {
+    for (const [serviceKey, definition] of Object.entries(this.ctx[Context.services].props)) {
       if (definition.type !== 'service') continue
       const receiver: unknown = this.ctx.get(serviceKey)
       if (!isObject(receiver)) continue

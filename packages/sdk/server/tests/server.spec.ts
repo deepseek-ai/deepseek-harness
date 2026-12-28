@@ -1238,7 +1238,7 @@ describe('HarnessSdkJsonRpcServer', () => {
     try {
       const server = new HarnessSdkJsonRpcServer(ctx, new FakeTransport())
       await server.initialize({ cwd: storageDir, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
-      const [route] = ctx.registry.get(LlmDeepSeek)?.fibers ?? []
+      const [route] = ctx[Context.components].get(LlmDeepSeek)?.fibers ?? []
       if (route === undefined) throw new Error('expected the fallback route fiber')
       const rawDispose = route.dispose
       const failure = new Error('route teardown failed')

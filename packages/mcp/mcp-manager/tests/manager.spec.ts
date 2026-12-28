@@ -322,7 +322,7 @@ describe('mcp-manager', () => {
       expect(transportConfigs.at(-1)).toMatchObject({ requestInit: { headers: { Authorization: 'Bearer first-token' } } })
     })
     await waitForState(manager, 'remote', 'connected')
-    const fiber = [...ctx.registry.get(applyMcpClient)!.fibers][0]!
+    const fiber = [...ctx[Context.components].get(applyMcpClient)!.fibers][0]!
     expect(fiber.config).toMatchObject({ headers: { Authorization: 'Bearer ${credential:MCP_SPEC_TOKEN}' } })
     const clientsBefore = instances.length
 
@@ -331,7 +331,7 @@ describe('mcp-manager', () => {
       expect(transportConfigs.at(-1)).toMatchObject({ requestInit: { headers: { Authorization: 'Bearer second-token' } } })
     })
     expect(instances.length).toBe(clientsBefore + 1)
-    expect([...ctx.registry.get(applyMcpClient)!.fibers][0]).toBe(fiber)
+    expect([...ctx[Context.components].get(applyMcpClient)!.fibers][0]).toBe(fiber)
     // An unrelated credential rotation rebuilds nothing, and the disabled
     // sibling referencing the same credential never mounted.
     await credentials!.set(credentialRef('MCP_SPEC_UNRELATED'), 'noise')
@@ -457,7 +457,7 @@ describe('mcp-manager', () => {
       await waitForState(manager, 'srv', 'waiting-credentials')
       await credentials!.set(credentialRef('MCP_SPEC_DISPOSE'), 'first')
       await waitForState(manager, 'srv', 'connected')
-      const fiber = [...ctx.registry.get(applyMcpClient)!.fibers][0]!
+      const fiber = [...ctx[Context.components].get(applyMcpClient)!.fibers][0]!
       const errors: string[] = []
       ctx.logger.error = ((message: unknown) => { errors.push(String(message)) }) as typeof ctx.logger.error
       vi.spyOn(credentials!, 'resolve').mockImplementationOnce(async () => {
@@ -597,7 +597,7 @@ describe('mcp-manager', () => {
     })
     await waitForState(manager, 'srv', 'connected')
     const live = instances[0]!
-    const fiber = [...ctx.registry.get(applyMcpClient)!.fibers][0]!
+    const fiber = [...ctx[Context.components].get(applyMcpClient)!.fibers][0]!
     mockClose.mockImplementationOnce(async function (this: InstanceType<typeof MockClient>) {
       await this.transport?.close()
       throw new Error('probe cleanup failure')

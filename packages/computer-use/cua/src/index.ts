@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Buffer } from 'node:buffer'
 import { tmpdir } from 'node:os'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
-import type { Context, Volatile } from '@deepseek-ai/cordis'
+import { Context, type Volatile } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ComputerUseProviderName } from '@deepseek-ai/dsh-computer-use/types'
@@ -694,8 +694,8 @@ export function apply(ctx: Context, config: Config): void {
   // One preference's consumers do not reload for a change of another.
   const onChange = (field: keyof Config) => (listener: () => void): () => void =>
     ctx.on('loader/volatile-update', (paths) => { if (paths.some(path => path[0] === field)) listener() })
-  ctx.reflect.provide('cuaEnabled', true, () => config.enabled.get())
-  onChange('enabled')(() => { ctx.reflect.notify(['cuaEnabled']) })
+  ctx[Context.services].provide('cuaEnabled', true, () => config.enabled.get())
+  onChange('enabled')(() => { ctx[Context.services].notify(['cuaEnabled']) })
   const registerable = (field: 'blockPreview' | 'blockAnimations', label: string) => {
     const consumers = new Set<symbol>()
     return {

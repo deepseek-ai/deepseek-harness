@@ -408,11 +408,11 @@ describe('source facts from the existing Typert checker', () => {
       interface Unrelated { hidden(): void }
       interface Group<T> { current: T; parent: Context; next: Group<T[]> }
       interface Registry { local: Group<Store>; lookup: Group<Lookup>; accept(p: Unrelated): Unrelated }
-      interface Context { registry: Registry }
-      function direct(ctx: Context) { ctx.registry.local.current.get() }
+      interface Context { services: Registry }
+      function direct(ctx: Context) { ctx.services.local.current.get() }
       function indirect(store: Store) { store.get() }
-      function entry(ctx: Context) { indirect(ctx.registry.local.current) }
-      function second(ctx: Context) { ctx.registry.lookup.current.query() }
+      function entry(ctx: Context) { indirect(ctx.services.local.current) }
+      function second(ctx: Context) { ctx.services.lookup.current.query() }
       function unrelated(u: Unrelated) { u.hidden() }
     `)
     const service = full.declarations.find(item => item.name === 'Context')?.id

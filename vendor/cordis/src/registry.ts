@@ -197,12 +197,12 @@ declare module './context.ts' {
 }
 
 /**
- * Plugin registry installed as `ctx.registry` and mixed into every context.
+ * Plugin registry installed as `ctx[Context.components]` and mixed into every context.
  *
  * It normalizes plugin shapes, tracks plugin runtimes, starts fibers, and
  * exposes map-like inspection over active plugin callbacks.
  */
-export class RegistryService {
+export class ComponentRegistry {
   private _counter = 0
   private _internal = new Map<Function, Plugin.Runtime>()
 
@@ -352,7 +352,7 @@ export class RegistryService {
    * @param config — the plugin config, validated against its `Config` schema.
    * @param getOuterStack — captures the caller stack for effect diagnostics.
    * @returns the fiber; awaiting it settles once loading finished.
-   * @deprecated Use {@linkcode RegistryService.use} instead.
+   * @deprecated Use {@linkcode ComponentRegistry.use} instead.
    */
   plugin(plugin: Plugin, config?: any, getOuterStack = buildOuterStack()) {
     return this.use(plugin, config, getOuterStack)
