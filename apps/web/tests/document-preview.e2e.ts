@@ -1146,7 +1146,7 @@ else process.exit(1);
     sections.push('## PDF drag selection\n\n- Table selection: forward and backward drags exclude later sections\n- Line-break highlight: transparent\n- Text selection: translucent blue in light and dark themes; canvas text remains visible\n- Mouse release preserves the selected text')
 
     const pngResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/workspaceFiles/readBytes'
-      && (response.request().postDataJSON() as { payload: { args: { path: string } } }).payload.args.path.endsWith('/tiny.png'))
+      && (response.request().postDataJSON() as { payload: { args: { location: { path: string } } } }).payload.args.location.path.endsWith('/tiny.png'))
     await openFile('tiny.png')
     const transferred = await pngResponse
     expect(transferred.headers()['content-type']).toMatch(/^multipart\/form-data;/)
@@ -1298,12 +1298,12 @@ else process.exit(1);
     const releaseRead = Promise.withResolvers<undefined>()
     let waitingForRead = false
     const readPage = scaffold.ctx.workspaceFiles.read.bind(scaffold.ctx.workspaceFiles)
-    const heldRead = vi.spyOn(scaffold.ctx.workspaceFiles, 'read').mockImplementation(async (agent, path, range, signal) => {
-      if (path.endsWith('/pages.ts') && (range.offset ?? 1) === 1) {
+    const heldRead = vi.spyOn(scaffold.ctx.workspaceFiles, 'read').mockImplementation(async (scope, location, range, signal) => {
+      if (location.path.endsWith('/pages.ts') && (range.offset ?? 1) === 1) {
         waitingForRead = true
         await releaseRead.promise
       }
-      return readPage(agent, path, range, signal)
+      return readPage(scope, location, range, signal)
     })
     let initialReading = false
     try {

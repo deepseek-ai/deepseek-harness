@@ -13,16 +13,18 @@
   align-items: flex-end;
   gap: 8px;
   min-width: 0;
-  /* The figma 525px cap held as a share of the width axis (525/748 ≈ 0.702):
-     resolves to the original 525px on the default column and widens with a
-     dragged or adaptive column. The 748px fallback covers mounts outside the
-     conversation column, where the axis variable is absent. */
-  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%);
+  /* The figma 525px cap held as a share of the content width (525/748 ≈
+     0.702), which ui-conversation publishes as --dsh-chat-bubble-max-width: it
+     widens with a dragged or adaptive column. The fallback covers mounts
+     outside a Conversation. */
+  max-width: min(var(--dsh-chat-bubble-max-width, calc(748px * 0.702)), 82%);
 }
 .referenceSummary {
   color: var(--dsw-alias-label-tertiary);
   font-size: var(--dsh-content-font-size-secondary, 13px);
   line-height: calc(18px + var(--dsh-content-font-delta-secondary, 0px));
+  -webkit-user-select: none;
+  user-select: none;
 }
 .contextRow {
   padding: 2px 0;
@@ -36,6 +38,8 @@
   align-items: center;
   gap: 12px;
   padding: 2px 0 20px;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .inheritedHistoryLine {
@@ -79,6 +83,8 @@
    hover/focus chevron for opening the checkpoint in the right Sidebar. */
 .compactionRow {
   padding: 2px 0;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .compactionButton {
@@ -172,7 +178,8 @@
   width: 2px;
   height: 2px;
   margin: 0 8px;
-  border-radius: 1px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-label-caption);
 }
 
@@ -223,7 +230,8 @@
   width: 2px;
   height: 2px;
   margin: 0 8px;
-  border-radius: 1px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-label-caption);
 }
 
@@ -257,7 +265,7 @@
 
 .turnErrorRow {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
+  grid-template-columns: 10px minmax(0, 1fr);
   gap: 8px;
   align-items: start;
   padding: 2px 0;
@@ -278,21 +286,60 @@
   margin-right: 6px;
   color: var(--dsw-alias-state-error-primary);
   font-weight: 600;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .turnErrorMessage {
   color: var(--dsw-alias-label-secondary);
 }
 
-.turnErrorCode {
+.failureToggle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.failureToggle > svg {
+  flex: none;
+}
+
+.failureToggle[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+
+.failureToggle:focus-visible {
+  border-radius: var(--dsw-radius-xs);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .failureToggle:hover {
+    color: var(--dsw-alias-label-secondary);
+  }
+}
+
+/* Recorded provider or runtime text; tool arguments keep their line breaks. */
+.failureDiagnostic {
   color: var(--dsw-alias-label-tertiary);
   font: var(--dsw-font-markdown-code-block-small);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .maxTokensTitle {
   margin-right: 6px;
   color: var(--dsw-alias-state-warn-primary);
   font-weight: 600;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .attachmentRow {
@@ -301,6 +348,8 @@
   justify-content: flex-end;
   max-width: 100%;
   gap: 8px;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .fileCard {

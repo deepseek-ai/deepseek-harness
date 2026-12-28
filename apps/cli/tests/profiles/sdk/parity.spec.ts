@@ -1,5 +1,6 @@
 /** Diagnostics and exact exception consumption for the SDK/Desktop model context comparison. */
 import { expect, it } from 'vitest'
+import { contextDifferences, type Inventory } from './fixtures/context-parity.ts'
 import { parityExceptions } from './parity-exceptions.ts'
 import { assertParity, compareEntries, compareOrder, jsonDifferences, type ParityException } from './parity.ts'
 
@@ -29,6 +30,23 @@ it('separates one-sided entries from differing shared entries', () => {
 it('compares the relative order of shared entries only', () => {
   expect(compareOrder('section', ['a', 'sdk_only', 'b'], ['desktop_only', 'a', 'b'])).toEqual([])
   expect(compareOrder('section', ['a', 'b'], ['b', 'a'])).toEqual([{ kind: 'order', key: 'section' }])
+})
+
+it('reports a shared tool change even when Desktop adds a native CUA binding', () => {
+  const inventory = (text: string): Inventory => ({
+    tools: [{ name: 'run_code' }], sections: [{ name: 'tools:sdk', text }], contexts: [],
+    skills: new Map(), messages: new Map(), requestTexts: [], hmr: false,
+  })
+  const edit = 'Available `run_code` tool `edit`:\n\nEdit a file.\n```ts\ntools.edit: (args: string) => Promise<JsonValue>\n```'
+  const cua = 'Available `run_code` tool `cua`:\n\nNative input.\n```ts\ntools.cua: (args: unknown) => Promise<Image | JsonValue>\n```'
+  const sdk = inventory(edit)
+  const desktop = `${cua}\n\n${edit}`
+  const binding = { kind: 'section', key: 'tools:sdk/cua', side: 'desktop' }
+  const shared = { kind: 'section', key: 'tools:sdk' }
+  expect(contextDifferences(sdk, inventory(desktop))).toEqual([binding])
+  expect(contextDifferences(sdk, inventory(desktop.replace('args: string', 'args: number')))).toEqual([shared, binding])
+  expect(contextDifferences(sdk, inventory(desktop.replace('args: unknown', 'args: string')))).toEqual([shared])
+  expect(contextDifferences(sdk, inventory(desktop.replace('Image | ', '')))).toEqual([shared])
 })
 
 it('accepts an exact exception and rejects it after the profiles converge', () => {

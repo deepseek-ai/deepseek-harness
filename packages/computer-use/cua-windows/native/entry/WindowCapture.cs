@@ -18,13 +18,15 @@ internal sealed class WindowCapture
     internal async Task<object> Capture(AppState app, WindowState window, RequestContext context)
     {
         var geometry = window.Geometry(app, context);
-        using var bitmap = await CaptureBitmap(window.Handle, context);
+        var capture = await CaptureBitmap(window.Handle, context);
+        using var bitmap = capture.Bitmap;
         // Capture pixels can differ from the visible window bounds; the Host maps screenshot pixels to those bounds.
 
         using var stream = new InMemoryRandomAccessStream();
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
         context.Check();
         encoder.SetSoftwareBitmap(bitmap);
+        encoder.BitmapTransform.Bounds = capture.Bounds;
         await encoder.FlushAsync();
         context.Check();
         if (4 * ((stream.Size + 2) / 3) > (ulong)context.Config.MaxResponseBytes)
@@ -45,14 +47,14 @@ internal sealed class WindowCapture
         return new
         {
             mimeType = "image/png", data = Convert.ToBase64String(bytes),
-            pixelWidth = bitmap.PixelWidth, pixelHeight = bitmap.PixelHeight,
+            pixelWidth = capture.Bounds.Width, pixelHeight = capture.Bounds.Height,
             windowId = window.Id.ToString(CultureInfo.InvariantCulture),
             bounds = current.Bounds, coordinateSpace = "window-pixels",
         };
     }
 
     // The caller owns the CPU bitmap. The frame wait has its own timeout; request cancellation also covers initialization and encoding.
-    private static async Task<SoftwareBitmap> CaptureBitmap(nint hwnd, RequestContext context)
+    private static async Task<(SoftwareBitmap Bitmap, BitmapBounds Bounds)> CaptureBitmap(nint hwnd, RequestContext context)
     {
         context.Check();
         if (!IsSupported)
@@ -81,9 +83,12 @@ internal sealed class WindowCapture
             using var frame = pool.TryGetNextFrame();
             if (frame is not null)
             {
+                // On Windows 10 the surface can include invisible resize borders. WGC places the content at (0, 0).
                 var contentSize = frame.ContentSize;
-                if (contentSize.Width != size.Width || contentSize.Height != size.Height)
-                    throw new NativeFailure("WINDOW_CHANGED", "The window size changed during capture; capture the window again");
+                if (contentSize.Width <= 0 || contentSize.Height <= 0 || contentSize.Width > size.Width || contentSize.Height > size.Height)
+                    throw new NativeFailure("WINDOW_CHANGED",
+                        $"Frame content ({contentSize.Width}x{contentSize.Height}) is empty or exceeds the capture surface ({size.Width}x{size.Height}). Capture the window again.");
+                var bounds = new BitmapBounds { Width = (uint)contentSize.Width, Height = (uint)contentSize.Height };
 
                 // Keep the frame alive until GPU readback settles, even when the request is cancelled.
                 var bitmap = await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface);
@@ -92,7 +97,7 @@ internal sealed class WindowCapture
                     bitmap.Dispose();
                     context.Check();
                 }
-                return bitmap;
+                return (bitmap, bounds);
             }
             await Task.Delay(context.Config.PollIntervalMs, context.Cancellation).ConfigureAwait(false);
         }

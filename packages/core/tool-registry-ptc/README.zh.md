@@ -169,7 +169,7 @@ Error: code run failed (abort): run_code exceeded its limit of 2048 tool calls (
 - **没有内置重置控件**：自带的 Loader 插件不通过服务、GUI 控件或 SDK 端点暴露其注册表实例。需要重置的宿主必须构造 `PtcToolRegistry`、用 `mountRoot()` 挂载它，并在自己的组合中保留它，该集成负责失败后的重试。
 - **PTC mode 使用 TypeScript，且一个根注册表以同一种方式呈现所有工具**：PTC 执行要求 `ctx.ptcRuntime.language === 'typescript'`；根注册表要么直接提供 Agent 看到的每个工具，要么把它们全部作为 SDK 绑定提供，因此要在直接调用的工具旁提供仅供程序调用的工具，需要为它单独引入一个 PTC 注册表。
 - **PTC mode 中间值只存在于执行局部，且没有字节上限**：它们无法从会话回放重建，并可能耗尽进程或 worker 内存；只有外层 `run_code` 输出受 worker 可配置的硬上限约束。
-- **状态由运行时决定**：Node 的 `per-call` 执行每次重新开始；默认的 Node `persistent-in-memory` 执行和启用 `scriptPersistence: true` 的 Script 模式按存活 Agent 保留内存。Agent 销毁时等待环境释放。重启与执行失败可能清除内存；模型说明会指导重新创建缺失变量。程序与结果仍写入 Session 日志，不序列化运行中的对象。
+- **状态由运行时决定**：Node 的 `scoped-repl` 提供方按带 `stateOwner` 的存活 Agent 保留内存，无所有者调用和无状态提供方每次重新开始。Agent 销毁时等待环境释放。重启与执行失败可能清除内存；模型说明会指导重新创建缺失变量。程序与结果仍写入 Session 日志，不序列化运行中的对象。
 
 <a id="dev-note"></a>
 ### 开发备注

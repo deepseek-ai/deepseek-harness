@@ -5,7 +5,7 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { Context, FiberState } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import {
   createLaunchEnvironmentSnapshot, DSH_LAUNCH_ENVIRONMENT_KEY, type LaunchEnvironmentLayerInput,
 } from '@deepseek-ai/dsh-launch-environment'
@@ -32,7 +32,7 @@ interface RowEntry {
   readonly id: string
   readonly options: { readonly id: string; readonly name: string; config?: unknown }
   readonly disabled: boolean
-  readonly fiber: { readonly state: FiberState; await(): Promise<void> }
+  readonly fiber: { readonly isReady: boolean; await(): Promise<void> }
 }
 
 interface Setup {
@@ -54,7 +54,7 @@ function entryOf(id: string, module: string, config: unknown): RowEntry {
     id: `include:${id}`,
     options: { id, name: module, config },
     disabled: false,
-    fiber: { state: FiberState.ACTIVE, await: () => Promise.resolve() },
+    fiber: { isReady: true, await: () => Promise.resolve() },
   }
 }
 

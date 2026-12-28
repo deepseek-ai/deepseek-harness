@@ -1,0 +1,48 @@
+{
+  "packages/boot/app-boot/src/index.ts": {
+    "09d97b729be253188aac422abc818eaf148deb89c07f087b0a52c9719b42e90c": 1,
+    "28aa923b78fc9a7ba9f4aba5a9b7144a3a0f771bfa24a39a565979f5e0dfffb3": 1,
+    "553568c1f1283e5819ec1d2f8cdd3d6394c06f3b4b13b4e6a960430af067e4e2": 2,
+    "a04e70aa67972efbef7f7124d934382274efdef470b312d8a60b6af7779aa65d": 1,
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/boot/app-boot/src/startup-diagnostics.ts": {
+    "28aa923b78fc9a7ba9f4aba5a9b7144a3a0f771bfa24a39a565979f5e0dfffb3": 2,
+    "dbe02ecb0d3900364577abcef094a8066037aafce191de7778540179127bb626": 1,
+    "de9e8b9373e04fce1536bdb1e393a386b872b23212f3b7e6ab415a6aaa1af102": 1
+  },
+  "packages/client/modules/src/client/entries.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1,
+    "de9e8b9373e04fce1536bdb1e393a386b872b23212f3b7e6ab415a6aaa1af102": 1
+  },
+  "packages/client/web/src/boot-client.ts": {
+    "de9e8b9373e04fce1536bdb1e393a386b872b23212f3b7e6ab415a6aaa1af102": 2
+  },
+  "packages/client/web/src/loader-status.ts": {
+    "28aa923b78fc9a7ba9f4aba5a9b7144a3a0f771bfa24a39a565979f5e0dfffb3": 1,
+    "2f3bad1132d80bb3110ea518c4b0e71fa9d3ee2c8a27edb8df9685fc9b95b3d1": 1,
+    "937123002b2dbdaba833e16cefe3d317ab030081104379f939b314d6bcab1a7a": 1,
+    "a04e70aa67972efbef7f7124d934382274efdef470b312d8a60b6af7779aa65d": 1,
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1,
+    "f55f433a292097882cc4fb2a570bd9ff6e3893d2e7fae313e9ee30b212bc0cb7": 1,
+    "f623adc260d0f26fbeacbf74c25dd4931099d76f90ba784fc8ca445cc3c4b439": 1
+  },
+  "packages/host/plugin-inventory/src/index.ts": {
+    "28aa923b78fc9a7ba9f4aba5a9b7144a3a0f771bfa24a39a565979f5e0dfffb3": 1,
+    "2f3bad1132d80bb3110ea518c4b0e71fa9d3ee2c8a27edb8df9685fc9b95b3d1": 1,
+    "553568c1f1283e5819ec1d2f8cdd3d6394c06f3b4b13b4e6a960430af067e4e2": 1,
+    "937123002b2dbdaba833e16cefe3d317ab030081104379f939b314d6bcab1a7a": 1,
+    "a04e70aa67972efbef7f7124d934382274efdef470b312d8a60b6af7779aa65d": 1,
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1,
+    "f55f433a292097882cc4fb2a570bd9ff6e3893d2e7fae313e9ee30b212bc0cb7": 1,
+    "f623adc260d0f26fbeacbf74c25dd4931099d76f90ba784fc8ca445cc3c4b439": 1
+  },
+  "packages/preset/agent-preset-registry/src/composition-inventory.ts": {
+    "28aa923b78fc9a7ba9f4aba5a9b7144a3a0f771bfa24a39a565979f5e0dfffb3": 1,
+    "de9e8b9373e04fce1536bdb1e393a386b872b23212f3b7e6ab415a6aaa1af102": 1
+  },
+  "packages/sdk/server/src/server.ts": {
+    "553568c1f1283e5819ec1d2f8cdd3d6394c06f3b4b13b4e6a960430af067e4e2": 1,
+    "937123002b2dbdaba833e16cefe3d317ab030081104379f939b314d6bcab1a7a": 2
+  }
+}

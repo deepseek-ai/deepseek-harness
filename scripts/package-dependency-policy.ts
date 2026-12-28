@@ -63,7 +63,9 @@ const DUPLICATE_SAFE_PACKAGES: readonly string[] = [
   '@deepseek-ai/dsh-typert-protocol',
   '@deepseek-ai/dsh-util-code-language',
   '@deepseek-ai/dsh-util-crypto',
+  '@deepseek-ai/dsh-util-text-detection',
   '@deepseek-ai/dsh-util-text-search',
+  '@deepseek-ai/dsh-util-text-secrets',
   '@deepseek-ai/dsh-util-values',
 ]
 
@@ -120,8 +122,6 @@ const PEER_REQUIRED_HOST_EXPORTS = {
     'canOpenNativePath', 'nativeFileManager', 'nativeFileApplications', 'openNativeFileApplication',
     'openNativeAssociatedPath', 'revealNativePath',
   ],
-  // Profile settings must match the installed Node provider's configuration schema.
-  '@deepseek-ai/dsh-ptc-runtime-node/configuration': ['resolvePersistentExecution'],
   // CUA mounts the installed provider and shares registry error classes with PTC.
   '@deepseek-ai/dsh-ptc-runtime-node': ['default'],
   '@deepseek-ai/dsh-tool-registry-ptc': ['PtcToolRegistry'],

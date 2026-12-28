@@ -142,7 +142,7 @@
 .voice select {
   min-width: 0;
   border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-md);
   padding: 6px 10px;
   background: transparent;
   color: inherit;

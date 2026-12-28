@@ -57,7 +57,7 @@ function open(
   path: string,
   controller = new AbortController(),
 ) {
-  const iterator = service.changes(harness.scope, path, controller.signal)[Symbol.asyncIterator]()
+  const iterator = service.changes(harness.scope, { path }, controller.signal)[Symbol.asyncIterator]()
   const close = async (): Promise<void> => {
     controller.abort()
     await iterator.return?.()
@@ -107,22 +107,22 @@ async function ownedEndpoint() {
 }
 
 describe('workspaceFiles.changes — target frames', () => {
-  it('acknowledges readiness before draining target observations queued during root resolution', async () => {
+  it('acknowledges readiness before draining target observations queued during target resolution', async () => {
     const path = join(harness.workspace, 'early.txt')
     await writeFile(path, 'current contents')
     const service = harness.endpoint()
-    const current = await service.stat(harness.scope, path, new AbortController().signal)
+    const current = await service.stat(harness.scope, { path }, new AbortController().signal)
     const fs = harness.ctx.fs
     const resolve = fs.resolve.bind(fs)
-    const root = await resolve(harness.workspace)
+    const target = await resolve(path)
     const entered = Promise.withResolvers<AbortSignal | undefined>()
     const release = Promise.withResolvers<undefined>()
     vi.spyOn(fs, 'resolve').mockImplementation(async (requested, options) => {
-      if (requested !== harness.workspace) return resolve(requested, options)
+      if (requested !== path) return resolve(requested, options)
       entered.resolve(options?.signal)
       await release.promise
       options?.signal?.throwIfAborted()
-      return root
+      return target
     })
     const stream = open(service, path)
     const acknowledged = vi.fn()
@@ -131,8 +131,8 @@ describe('workspaceFiles.changes — target frames', () => {
       const lifetime = await entered.promise
       expect(lifetime).toBeInstanceOf(AbortSignal)
       expect(lifetime?.aborted).toBe(false)
-      await observe(path, present('old-observation'))
-      await observe(path, { kind: 'absent' })
+      harness.ctx.emit('fs/observed', target, present('old-observation'), undefined)
+      harness.ctx.emit('fs/observed', target, { kind: 'absent' }, undefined)
       expect(acknowledged).not.toHaveBeenCalled()
       expect(watch).not.toHaveBeenCalled()
       release.resolve(undefined)
@@ -152,7 +152,7 @@ describe('workspaceFiles.changes — target frames', () => {
     const path = join(harness.workspace, 'initializing.txt')
     await writeFile(path, 'ready contents')
     const service = harness.endpoint()
-    const current = await service.stat(harness.scope, path, new AbortController().signal)
+    const current = await service.stat(harness.scope, { path }, new AbortController().signal)
     const entered = Promise.withResolvers<(error?: Error) => void>()
     const release = Promise.withResolvers<undefined>()
     watch.mockImplementationOnce(async (_target, changed) => {
@@ -182,7 +182,7 @@ describe('workspaceFiles.changes — target frames', () => {
     const path = join(harness.workspace, 'selected.txt')
     await writeFile(path, 'selected')
     const service = harness.endpoint()
-    const current = await service.stat(harness.scope, path, new AbortController().signal)
+    const current = await service.stat(harness.scope, { path }, new AbortController().signal)
     const fs = harness.ctx.fs
     const target = await fs.resolve(path)
     const stream = open(service, path)
@@ -215,8 +215,8 @@ describe('workspaceFiles.changes — target frames', () => {
       const path = join(harness.workspace, 'fresh.txt')
       await writeFile(path, 'fresh bytes')
       const service = harness.endpoint()
-      const current = await service.stat(harness.scope, path, new AbortController().signal)
-      const stream = open(service, 'fresh.txt')
+      const current = await service.stat(harness.scope, { path }, new AbortController().signal)
+      const stream = open(service, path)
       await ready(stream)
       const pending = stream.next()
       await observe(path, observation)
@@ -248,13 +248,13 @@ describe('workspaceFiles.changes — target frames', () => {
     await ready(stream)
     await observe(path, present('queued-one'))
     await observe(path, present('queued-two'))
-    const first = await service.stat(harness.scope, path, stream.controller.signal)
+    const first = await service.stat(harness.scope, { path }, stream.controller.signal)
     await expect(stream.next()).resolves.toEqual({
       done: false,
       value: { kind: 'change', change: { absolutePath: first.absolutePath, version: first.version } },
     })
     await writeFile(path, 'a longer second version')
-    const second = await service.stat(harness.scope, path, stream.controller.signal)
+    const second = await service.stat(harness.scope, { path }, stream.controller.signal)
     expect(second.version).not.toBe(first.version)
     await expect(stream.next()).resolves.toEqual({
       done: false,
@@ -266,7 +266,7 @@ describe('workspaceFiles.changes — target frames', () => {
     const path = join(harness.workspace, 'shared.txt')
     await writeFile(path, 'shared')
     const service = harness.endpoint()
-    const current = await service.stat(harness.scope, path, new AbortController().signal)
+    const current = await service.stat(harness.scope, { path }, new AbortController().signal)
     const one = open(service, path)
     const two = open(service, path)
     await ready(one)
@@ -300,13 +300,13 @@ describe('workspaceFiles.changes — backends and access', () => {
     await expect(failureOf(stream.next())).resolves.toEqual({
       code: 'workspace-file/watch-unsupported', details: { path },
     })
-    await expect(service.read(harness.scope, path, {}, stream.controller.signal)).resolves.toMatchObject({
+    await expect(service.read(harness.scope, { path }, {}, stream.controller.signal)).resolves.toMatchObject({
       text: 'still readable', eof: true,
     })
     await writeFile(path, 'readable after an instrumented write')
     await observe(path, present('stale'))
     await expect(stream.next()).resolves.toEqual({ done: true, value: undefined })
-    await expect(service.read(harness.scope, path, {}, stream.controller.signal)).resolves.toMatchObject({
+    await expect(service.read(harness.scope, { path }, {}, stream.controller.signal)).resolves.toMatchObject({
       text: 'readable after an instrumented write', eof: true,
     })
     await stream.close()
@@ -402,12 +402,39 @@ describe('workspaceFiles.changes — backends and access', () => {
     }
   })
 
+  it('rejects relative and empty paths before opening a watcher', async () => {
+    await expect(failureOf(open(harness.endpoint(), 'relative.txt').next())).resolves.toMatchObject({
+      code: 'gateway/bad-request',
+    })
+    await expect(failureOf(open(harness.endpoint(), '').next())).resolves.toMatchObject({
+      code: 'gateway/bad-request',
+    })
+    expect(watch).not.toHaveBeenCalled()
+  })
+
   it('rejects an outside directory before opening a watcher', async () => {
     const stream = open(harness.endpoint(), harness.outside)
     await expect(failureOf(stream.next())).resolves.toEqual({
       code: 'workspace-file/outside-workspace', details: { path: harness.outside },
     })
     expect(watch).not.toHaveBeenCalled()
+  })
+
+  it('authorizes a watched directory against scope roots once across repeated invalidations', async () => {
+    const dir = join(harness.workspace, 'watched-dir')
+    await mkdir(dir)
+    const resolve = vi.spyOn(harness.ctx.fs, 'resolve')
+    const stream = open(harness.endpoint(), dir)
+    await ready(stream)
+    expect(resolve.mock.calls.filter(([requested]) => requested === harness.workspace)).toHaveLength(1)
+    const [, changed] = watch.mock.calls[0]!
+    const first = stream.next()
+    changed()
+    await expect(first).resolves.toMatchObject({ done: false, value: { kind: 'change' } })
+    const second = stream.next()
+    changed()
+    await expect(second).resolves.toMatchObject({ done: false, value: { kind: 'change' } })
+    expect(resolve.mock.calls.filter(([requested]) => requested === harness.workspace)).toHaveLength(1)
   })
 
   it('watches a directory whose path descends from the workspace root through a link resolving outside', async () => {
@@ -436,10 +463,10 @@ describe('workspaceFiles.changes — backends and access', () => {
     expect(watch).not.toHaveBeenCalled()
   })
 
-  it('rejects the home directory, which the backend expands from `~` without any link in the workspace', async () => {
+  it('refuses a tilde path as a bad request without expanding home', async () => {
     const stream = open(harness.endpoint(), '~')
-    await expect(failureOf(stream.next())).resolves.toEqual({
-      code: 'workspace-file/outside-workspace', details: { path: '~' },
+    await expect(failureOf(stream.next())).resolves.toMatchObject({
+      code: 'gateway/bad-request',
     })
     expect(watch).not.toHaveBeenCalled()
   })
@@ -448,7 +475,7 @@ describe('workspaceFiles.changes — backends and access', () => {
     const path = join(harness.outside, 'allowed.txt')
     await writeFile(path, 'outside contents')
     const service = harness.endpoint()
-    const current = await service.stat(harness.scope, path, new AbortController().signal)
+    const current = await service.stat(harness.scope, { path }, new AbortController().signal)
     const stream = open(service, path)
     await ready(stream)
     expect(watch.mock.calls[0]![0]).toEqual(await harness.ctx.fs.resolve(path))
@@ -458,7 +485,7 @@ describe('workspaceFiles.changes — backends and access', () => {
       done: false,
       value: { kind: 'change', change: { absolutePath: current.absolutePath, version: current.version } },
     })
-    await expect(service.read(harness.scope, path, {}, stream.controller.signal)).resolves.toMatchObject({
+    await expect(service.read(harness.scope, { path }, {}, stream.controller.signal)).resolves.toMatchObject({
       text: 'outside contents', eof: true,
     })
   })
@@ -510,7 +537,7 @@ describe('workspaceFiles.changes — backends and access', () => {
     mark('renaming')
     await rename(staging, path)
     mark('reading-stat')
-    const current = await service.stat(harness.scope, path, stream.controller.signal)
+    const current = await service.stat(harness.scope, { path }, stream.controller.signal)
     mark('waiting-change')
     await expect(pending).resolves.toEqual({
       done: false,
@@ -550,14 +577,14 @@ describe('workspaceFiles.changes — backends and access', () => {
           change: { absolutePath: harness.ctx.fs.processPath(target), version: info?.version },
         },
       })
-      const listing = await service.list(harness.scope, harness.workspace, stream.controller.signal)
+      const listing = await service.list(harness.scope, { path: harness.workspace }, stream.controller.signal)
       expect(listing.entries.map(entry => [entry.name, entry.type])).toEqual(
         operation === 'remove'
           ? [['collapsed', 'directory']]
           : [['child.txt', 'file'], ['collapsed', 'directory']],
       )
       if (operation !== 'remove') {
-        await expect(service.read(harness.scope, path, {}, stream.controller.signal)).resolves.toMatchObject({
+        await expect(service.read(harness.scope, { path }, {}, stream.controller.signal)).resolves.toMatchObject({
           text: 'after external mutation', eof: true,
         })
       }
@@ -686,18 +713,19 @@ describe('workspaceFiles.changes — cancellation and disposal', () => {
     async (phase) => {
       const fs = harness.ctx.fs
       const resolve = fs.resolve.bind(fs)
-      const path = join(harness.workspace, 'cancelled.txt')
+      const dir = join(harness.workspace, 'cancelled-dir')
+      await mkdir(dir)
       const entered = Promise.withResolvers<AbortSignal | undefined>()
       const release = Promise.withResolvers<undefined>()
       vi.spyOn(fs, 'resolve').mockImplementation(async (requested, options) => {
-        const blocked = phase === 'root' ? harness.workspace : path
+        const blocked = phase === 'root' ? harness.workspace : dir
         if (requested !== blocked) return resolve(requested, options)
         entered.resolve(options?.signal)
         await release.promise
         options?.signal?.throwIfAborted()
         return resolve(requested, options)
       })
-      const stream = open(harness.endpoint(), path)
+      const stream = open(harness.endpoint(), dir)
       const pending = stream.next()
       try {
         const lifetime = await entered.promise
@@ -805,19 +833,20 @@ describe('workspaceFiles.changes — cancellation and disposal', () => {
 
   it.each(['root', 'target'] as const)('surfaces a %s resolution failure unrelated to cancellation', async (phase) => {
     const failure = new Error('Path resolution failed')
-    const path = join(harness.workspace, 'unresolved.txt')
-    const failedPath = phase === 'root' ? harness.workspace : path
+    const dir = join(harness.workspace, 'unresolved-dir')
+    await mkdir(dir)
+    const failedPath = phase === 'root' ? harness.workspace : dir
     const resolve = harness.ctx.fs.resolve.bind(harness.ctx.fs)
     vi.spyOn(harness.ctx.fs, 'resolve').mockImplementation(async (requested, options) => {
       if (requested === failedPath) throw failure
       return resolve(requested, options)
     })
     const stat = vi.spyOn(harness.ctx.fs, 'stat')
-    const stream = open(harness.endpoint(), path)
+    const stream = open(harness.endpoint(), dir)
     await expect(stream.next()).rejects.toBe(failure)
     expect(stream.controller.signal.aborted).toBe(false)
     expect(watch).not.toHaveBeenCalled()
-    expect(stat).not.toHaveBeenCalled()
+    expect(stat).toHaveBeenCalledTimes(phase === 'root' ? 1 : 0)
     await expect(stream.next()).resolves.toEqual({ done: true, value: undefined })
   })
 

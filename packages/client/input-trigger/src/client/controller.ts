@@ -88,7 +88,7 @@ export class InputTriggerController {
   private dismissed: DismissedHit | null = null
   /** Whether the open menu was reached by a drill pick; cleared with the menu. */
   private drilled = false
-  private fetch: AbortController | null = null
+  private fetches = new Map<InputTriggerSource, AbortController>()
   private disposed = false
   /** Per-source lexicon unsubscribers (sources without the hook never enter). */
   private readonly lexiconOffs = new Map<InputTriggerSource, () => void>()
@@ -126,7 +126,6 @@ export class InputTriggerController {
       // intent from the user: a command submitted after a dismissal must not
       // re-arm the menu the dismissal closed.
       if (guard.tier !== 'frozen') this.dismissed = null
-      this.stopFetch()
       this.reduce({ type: 'close' })
       return
     }
@@ -141,7 +140,6 @@ export class InputTriggerController {
     if (!launched && prev.open && prev.hit !== null && sameToken(prev.hit, hit)) return
     const roster = this.deps.roster.sources(hit.trigger)
     if (roster.length === 0) {
-      this.stopFetch()
       this.reduce({ type: 'close' })
       return
     }
@@ -258,7 +256,6 @@ export class InputTriggerController {
         // Escape leaves, and Shift+Tab leaves with it: the exit gesture never
         // settles a candidate, so it cannot consume or rewrite the draft.
         this.rememberDismissed()
-        this.stopFetch()
         this.reduce({ type: 'close' })
         return 'consumed'
       }
@@ -401,6 +398,9 @@ export class InputTriggerController {
    * @param source - the source whose registration was disposed.
    */
   sourceRemoved(source: InputTriggerSource): void {
+    const controller = this.fetches.get(source)
+    this.fetches.delete(source)
+    controller?.abort()
     const state = this.menu.getSnapshot()
     if (state.open && state.hit !== null && state.hit.trigger === source.trigger) {
       this.reduce({ type: 'source-failed', generation: state.generation, source: source.name })
@@ -428,7 +428,6 @@ export class InputTriggerController {
   dismiss(): void {
     if (this.disposed) return
     this.rememberDismissed()
-    this.stopFetch()
     this.reduce({ type: 'close' })
   }
 
@@ -445,7 +444,6 @@ export class InputTriggerController {
   /** Scope teardown: close and abort (the service deletes the map entry). */
   dispose(): void {
     this.disposed = true
-    this.stopFetch()
     this.reduce({ type: 'close' })
     this.hit = null
     for (const off of this.lexiconOffs.values()) off()
@@ -516,36 +514,44 @@ export class InputTriggerController {
   /** Launch the candidate fetch for one hit generation, superseding the previous one. */
   private fetchCandidates(hit: TriggerHit, roster: readonly InputTriggerSource[]): void {
     this.stopFetch()
-    const controller = new AbortController()
-    this.fetch = controller
     const generation = this.menu.getSnapshot().generation
     const projection = this.project()
-    for (const source of roster) {
-      void source
-        .candidates(projection, {
-          query: hit.query,
-          quoted: hit.quoted,
-          position: hit.position,
-          drilled: this.drilled,
-          signal: controller.signal,
-        })
-        .then(
-          (items) => {
-            if (controller.signal.aborted) return
-            this.reduce({ type: 'source-settled', generation, source: source.name, items })
-          },
-          (error: unknown) => {
-            if (controller.signal.aborted) return
-            console.error(`[ui-input-trigger] source "${source.name}" candidates failed:`, error)
-            this.reduce({ type: 'source-failed', generation, source: source.name })
-          },
-        )
+    this.fetches = new Map(roster.map(source => [source, new AbortController()]))
+    for (const [source, controller] of this.fetches) {
+      const { signal } = controller
+      const fetch = async (): Promise<void> => {
+        let delay: number | undefined
+        let items: readonly InputTriggerCandidate[]
+        try {
+          items = await source.candidates(projection, {
+            query: hit.query, quoted: hit.quoted, position: hit.position, drilled: this.drilled, signal,
+            refreshAfter: (ms) => { delay = ms },
+          })
+        } catch (error) {
+          if (signal.aborted) return
+          console.error(`[ui-input-trigger] source "${source.name}" candidates failed:`, error)
+          this.reduce({ type: 'source-failed', generation, source: source.name })
+          return
+        }
+        if (signal.aborted) return
+        this.reduce({ type: 'source-settled', generation, source: source.name, items })
+        if (delay === undefined || this.fetches.get(source) !== controller) return
+        if (!this.menu.getSnapshot().groups.some(group => group.source === source.name)) return
+        const timer = setTimeout(() => {
+          signal.removeEventListener('abort', cancel)
+          void fetch()
+        }, delay)
+        const cancel = (): void => { clearTimeout(timer) }
+        signal.addEventListener('abort', cancel, { once: true })
+      }
+      void fetch()
     }
   }
 
   private stopFetch(): void {
-    this.fetch?.abort()
-    this.fetch = null
+    const controllers = [...this.fetches.values()]
+    this.fetches.clear()
+    for (const controller of controllers) controller.abort()
   }
 
   /**
@@ -573,7 +579,6 @@ export class InputTriggerController {
       action,
       span: hit.span,
     })
-    this.stopFetch()
     // A settling pick is the user's decision about this token: the menu stays
     // closed for it until the text changes, so a settled command that opens a
     // surface of its own does not bring the menu back when that surface closes
@@ -626,6 +631,7 @@ export class InputTriggerController {
   private reduce(ev: MenuEvent): void {
     const cur = this.menu.getSnapshot()
     const next = menuReduce(cur, ev)
+    if (!next.open) this.stopFetch()
     if (next !== cur) this.menu.set(next)
     if (next.open) return
     this.clearLauncher()

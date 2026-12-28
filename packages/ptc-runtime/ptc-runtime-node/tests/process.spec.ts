@@ -9,17 +9,17 @@ import { createProcessRpc } from '../src/rpc.ts'
 import type { HostMethods, ProgramMethods } from '../src/protocol.ts'
 import { decodePtcJsonWire, encodePtcJsonWire } from '../src/json-wire.ts'
 
-it.each(['awaited', 'unawaited', 'unawaited script'] as const)('boots an unbuilt source closure outside the workspace with %s tool calls', async (scenario) => {
+it.each(['awaited', 'unawaited'] as const)('boots an unbuilt source closure outside the workspace with %s tool calls', async (scenario) => {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-node-source-'))
   onTestFinished(async () => { await rm(directory, { recursive: true, force: true }) })
   for (const file of ['process.ts', 'bootstrap.ts', 'rpc.ts', 'json-wire.ts', 'output-json.ts', 'protocol.ts', 'environment.ts', 'node-api-policy.ts']) {
     await copyFile(new URL(`../src/${file}`, import.meta.url), join(directory, file))
   }
-  for (const name of ['evaluators', 'imports']) {
+  for (const name of ['evaluator', 'imports']) {
     await cp(new URL(`../src/${name}/`, import.meta.url), join(directory, name), { recursive: true })
   }
   await mkdir(join(directory, 'node_modules'))
-  for (const name of ['acorn', 'acorn-walk']) {
+  for (const name of ['acorn']) {
     await cp(dirname(fileURLToPath(import.meta.resolve(`${name}/package.json`))), join(directory, 'node_modules', name), { recursive: true })
   }
   await cp(dirname(dirname(fileURLToPath(import.meta.resolve('birpc')))), join(directory, 'node_modules/birpc'), { recursive: true })
@@ -40,10 +40,10 @@ it.each(['awaited', 'unawaited', 'unawaited script'] as const)('boots an unbuilt
   const channel = createProcessRpc<ProgramMethods, HostMethods>(control, 100_000, {
     ready() {
       void channel.run(directory, {
-        code: scenario === 'awaited' ? 'const answer = await tools.echo({ n: 21 }); return { answer, env: { ...process.env } }'
-          : 'tools.echo({ n: 21 }); setImmediate(() => tools.echo({ n: 21 })); ' + (scenario === 'unawaited script' ? '42' : 'return 42'),
+        code: scenario === 'awaited' ? 'const answer = await tools.echo({ n: 21 }); ({ answer, env: { ...process.env } })'
+          : 'tools.echo({ n: 21 }); setImmediate(() => tools.echo({ n: 21 })); 42',
         retainsState: false,
-        programFormat: scenario === 'unawaited script' ? 'script' : 'function-body',
+        programFormat: 'scoped-repl',
         namespaces: [{ global: 'tools', names: ['echo'], errorClass: { name: 'ToolCallError', memberNameProperty: 'toolName' } }],
         maxOutputBytes: 10_000,
       }).then((result) => {

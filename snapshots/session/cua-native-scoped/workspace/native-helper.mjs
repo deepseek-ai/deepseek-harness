@@ -38,14 +38,18 @@ function serve() {
   }
   const instanceId = randomUUID()
   const sockets = new Set()
-  const application = { count: 0, value: '', visualCount: 0, panelVisibility: 'closed', panelCount: 0, hovering: false, frontPid: 42, frontWindowId: '99' }
+  const application = { saves: 0, count: 0, value: '', visualCount: 0, panelVisibility: 'closed', panelCount: 0, hovering: false, frontPid: 42, frontWindowId: '99' }
   const captureBroker = { pendingCapture: false }
   let started = false
   let hadClient = false
+  let stalledSave
   let connection = 0
   const startupDeadline = setTimeout(() => process.exit(1), Number(argument('--startup-timeout-ms')))
   const server = createServer({ allowHalfOpen: true }, socket => {
     sockets.add(socket)
+    // The unacknowledged save keeps its socket half-open until the Agent reconnects.
+    stalledSave?.end()
+    stalledSave = undefined
     let connected = false
     const connectionId = ++connection
     const input = createInterface({ input: socket })
@@ -61,7 +65,7 @@ function serve() {
         connected = true
         hadClient = true
         clearTimeout(startupDeadline)
-        scopedRecord('connect')
+        scopedRecord('connect', { simulateUserInput: request.config.simulateUserInput })
         socket.write(JSON.stringify({ type: 'ready', protocol: 1, runtimeKey, pid: process.pid, instanceId }) + '\n')
         return
       }
@@ -72,7 +76,10 @@ function serve() {
       let response
       try {
         const result = call(request.id, request.method, request.params)
-        if (result === undefined) return
+        if (result === undefined) {
+          if (request.method === 'invoke') stalledSave = socket
+          return
+        }
         response = { id: request.id, result }
       } catch (error) {
         response = { id: request.id, error: { code: error.code ?? 'FIXTURE_ERROR', message: error.message } }
@@ -85,7 +92,7 @@ function serve() {
       if (sockets.size === 0 && hadClient) process.exit(0)
       socket.end()
     }
-    socket.once('end', release)
+    socket.once('end', () => { if (socket !== stalledSave) release() })
     socket.once('close', release)
     socket.on('error', () => socket.destroy())
   })
@@ -110,6 +117,7 @@ function createApplicationState(socket, record, application, captureBroker, conn
   const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWNgZGIGAAAOAAeCcsnOAAAAAElFTkSuQmCC'
   const scope = connectionId === 1 ? 'fixture' : `fixture-${connectionId}`
   const app = { appHandle: `${scope}-app`, pid: 9, name: 'Fixture', bundleId: 'test.fixture', running: true }
+  const identity = '/Applications/Fixture.app'
   const bounds = { x: 40, y: 60, width: 320, height: 200 }
   const window = { windowId: '7', appName: 'Fixture', title: 'CUA fixture', bounds, isOnScreen: true, onCurrentSpace: true }
   const axlessWindow = { ...window, windowId: '8', title: 'AXless canvas' }
@@ -119,9 +127,14 @@ function createApplicationState(socket, record, application, captureBroker, conn
     [application.panelVisibility === 'hidden' ? { ...panel, isOnScreen: false, cacheOnly: true } : panel])]
   const screenshotConfig = new URL('./fixture-screenshot.json', import.meta.url)
   const customScreenshot = existsSync(screenshotConfig) ? JSON.parse(readFileSync(screenshotConfig, 'utf8')) : undefined
+  const activityFile = new URL('./fixture-activity.json', import.meta.url)
+  const activity = existsSync(activityFile) ? JSON.parse(readFileSync(activityFile, 'utf8')) : undefined
+  const pendingActivity = new Set(activity ?? [])
   const snapshots = new Map()
+  const heldInputs = new Map()
   const observedWindows = new Set()
   let acquired = false
+  let saveDialog = false
   let generation = 0
   let observationChanged = false
   let partialObservation = false
@@ -130,9 +143,14 @@ function createApplicationState(socket, record, application, captureBroker, conn
   let incompleteInputTargets = false
   function refuse(code, message) { throw Object.assign(new Error(message), { code }) }
   function call(requestId, method, params) {
-    if (method === 'takeWindowActivity') return []
-    if (method === 'clearWindowActivity') return null
     record('call', { requestId, method, params })
+    if (method === 'invoke' && params.elementId === '35') application.saves++
+    if (method === 'getHeldInputs') return [...heldInputs.values()]
+    if (method === 'releaseHeldInputs') {
+      const released = [...heldInputs.values()].reverse()
+      heldInputs.clear()
+      return released
+    }
     if (method === 'applicationIcons') return Object.fromEntries(params.paths.map(path => [path, `data:image/png;base64,${png}`]))
     if (method === 'openPermissionSettings') return { opened: true }
     if (method === 'permissionStatus' || method === 'requestPermission') {
@@ -140,7 +158,8 @@ function createApplicationState(socket, record, application, captureBroker, conn
       return { platform: 'darwin', ...state, helper: { pid: process.pid }, parent: { pid: process.ppid } }
     }
     if (method === 'getCapabilities') return { sessionLocked: false, permissions: { accessibility: true, screenRecording: true } }
-    if (method === 'listApps') return [{ pid: app.pid, name: app.name, bundleId: app.bundleId, isRunning: true }]
+    if (method === 'listApps') return [{ pid: app.pid, name: app.name, bundleId: app.bundleId, isRunning: true, identity }]
+    if (method === 'findApps') return [{ id: app.bundleId, displayName: app.name, identity, isRunning: true, pid: app.pid }]
     if (method === 'getApp') {
       if (params.selector === 'Denied Fixture' || params.selector === 'Revocable Fixture') {
         const denied = params.selector === 'Denied Fixture'
@@ -148,11 +167,15 @@ function createApplicationState(socket, record, application, captureBroker, conn
           authorization: { id: (denied ? 'b' : 'c').repeat(64), name: params.selector,
             executablePath: denied ? '/fixture/denied' : '/fixture/revocable' } }
       }
-      if (!['Fixture', 'test.fixture', '9'].includes(params.selector)) refuse('APP_NOT_FOUND', 'Select the running Fixture application')
+      saveDialog = params.selector === 'Save Fixture'
+      if (!saveDialog && !['Fixture', 'test.fixture', '9', identity].includes(params.selector)) refuse('APP_NOT_FOUND', 'Select the running Fixture application')
       acquired = true
       return { ...app, applicationIcon: `data:image/png;base64,${png}`, authorization: {"id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name": "Fixture", "executablePath": "/fixture/app"} }
     }
     if (!acquired || params.appHandle !== app.appHandle) refuse('APP_NOT_FOUND', 'Acquire an application in this helper first')
+    if (saveDialog && method === 'invoke' && params.elementId === '35' && params.snapshotId === snapshots.get(window.windowId)?.snapshotId) {
+      return
+    }
     if (method === 'show') return { dispatched: false, windowId: params.windowId ?? window.windowId, foregroundChanged: false }
     if (method === 'activate') {
       const before = { frontPid: application.frontPid, focusedWindowId: window.windowId, frontWindowId: application.frontWindowId, frontWindowPid: application.frontPid }
@@ -188,6 +211,9 @@ function createApplicationState(socket, record, application, captureBroker, conn
       const axless = params.windowId === '8'
       const snapshotId = `${scope}-snapshot-${generation}`
       snapshots.set(params.windowId ?? null, { snapshotId, windowId: params.windowId ?? null, axless })
+      if (saveDialog) return { appHandle: app.appHandle, windowId: window.windowId, snapshotId,
+        tree: `- [35] AXButton "Save PDF"\n- AXStaticText "Save requests: ${application.saves}"`,
+        windows: [window], truncated: false }
       if (partialObservation) {
         partialObservation = false
         const appScope = params.windowId === undefined
@@ -285,9 +311,35 @@ function createApplicationState(socket, record, application, captureBroker, conn
       application.value += params.text
       return { dispatched: true }
     }
+    const busyInput = new URL('./fixture-system-input-busy', import.meta.url)
+    if (method === 'pressKey' && params.useSystemInput && existsSync(busyInput)) {
+      unlinkSync(busyInput)
+      refuse('USER_ACTIVE', 'Recent user input on this Mac. pressKey was not performed.')
+    }
+    if (method === 'sendKeyEvent' || method === 'toggleMouse') {
+      let input
+      if (method === 'sendKeyEvent') {
+        input = { kind: 'key', key: params.key, appHandle: params.appHandle, mode: params.useSystemInput ? 'system' : 'application' }
+      } else {
+        input = { kind: 'mouse', button: params.mouseButton, appHandle: params.appHandle, windowId: params.windowId, mode: params.useSystemInput ? 'system' : 'window' }
+      }
+      const id = JSON.stringify([params.appHandle, params.windowId, method, params.key ?? params.mouseButton])
+      if (params.direction === 'down') heldInputs.set(id, input)
+      else if (!heldInputs.delete(id)) refuse('INVALID_ARGUMENT', 'Input was not held by this connection')
+      return { dispatched: true }
+    }
     if (method === 'typeText') application.value += params.text
     else if (!['pressKey', 'scroll', 'drag'].includes(method)) refuse('UNSUPPORTED_OPERATION', method)
     return { dispatched: true }
   }
-  return call
+  return (requestId, method, params) => {
+    if (method === 'takeWindowActivity') {
+      const rows = [...pendingActivity].filter(row => observedWindows.has(row.windowId))
+      for (const row of rows) pendingActivity.delete(row)
+      return rows.map(row => ({ appHandle: 'fixture-app', ...row }))
+    }
+    const result = call(requestId, method, params)
+    return result && params.windowId && (method === 'getState' || method === 'screenshot')
+      ? { ...result, activityObservedAt: '1' } : result
+  }
 }

@@ -105,7 +105,7 @@ export function mountViewerStatusBanner(
     zIndex: '2147483000',
     maxWidth: 'min(640px, calc(100vw - 32px))',
     padding: '12px 16px',
-    borderRadius: '10px',
+    borderRadius: 'var(--dsw-radius-md, 9px)',
     font: '13px/1.5 system-ui, sans-serif',
     textAlign: 'center',
     display: 'none',

@@ -4,7 +4,24 @@ import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-skill'
 
-const DESCRIPTION = 'MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Defines rules for minimizing disruption, handling failures, obtaining user approval, and protecting privacy. If this skill cannot be read, stop before using cua.'
+/** The `computer-use` skill name registered by native CUA providers. */
+export const COMPUTER_USE_SKILL_NAME = 'computer-use'
+/** Provider identifier for CUA runtime skill registrations. */
+export const COMPUTER_USE_SKILL_PROVIDER = 'dsh-cua'
+/** Rules-only skill description used when full API guidance is inlined in the system prompt. */
+export const COMPUTER_USE_SKILL_DESCRIPTION = 'MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Defines rules for minimizing disruption, handling failures, obtaining user approval, and protecting privacy. If this skill cannot be read, stop before using cua.'
+/** API-only skill description used when progressive disclosure is active with `offerSkill: false`. */
+export const COMPUTER_USE_API_ONLY_DESCRIPTION = 'MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Provides the CUA API reference, initialization, and platform rules. If this skill cannot be read, stop before using cua.'
+/** Combined skill description used when both behavioral rules and API guidance are disclosed via `computer-use`. */
+export const COMPUTER_USE_DISCLOSURE_DESCRIPTION = 'MUST read and follow this entire skill before any cua tool call, including capability queries, accessibility reads, screenshots, app/window operations, and input actions. Provides the CUA API reference, initialization, platform rules, and operating guidelines for minimizing disruption, handling failures, obtaining user approval, and protecting privacy. If this skill cannot be read, stop before using cua.'
+
+/**
+ * Read the packaged `computer-use` operating rules markdown.
+ * @returns Trimmed markdown content of `assets/computer-use.md`.
+ */
+export function readComputerUseRules(): string {
+  return readFileSync(fileURLToPath(new URL('../assets/computer-use.md', import.meta.url)), 'utf8').trimEnd()
+}
 
 /**
  * Register the packaged rules as the `computer-use` runtime skill for every Agent. Among same-name skills in one
@@ -15,10 +32,10 @@ const DESCRIPTION = 'MUST read and follow this entire skill before any cua tool 
  */
 export function registerComputerUseSkill(ctx: Context): void {
   ctx.skills.register({
-    name: 'computer-use',
-    description: DESCRIPTION,
+    name: COMPUTER_USE_SKILL_NAME,
+    description: COMPUTER_USE_SKILL_DESCRIPTION,
     source: 'runtime',
-    provider: 'dsh-cua',
-    content: readFileSync(fileURLToPath(new URL('../assets/computer-use.md', import.meta.url)), 'utf8').trimEnd(),
+    provider: COMPUTER_USE_SKILL_PROVIDER,
+    content: readComputerUseRules(),
   })
 }

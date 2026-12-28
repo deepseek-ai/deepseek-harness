@@ -2,7 +2,7 @@ import { defineProperty, isNullable } from '@deepseek-ai/cosmokit'
 import type { Dict } from '@deepseek-ai/cosmokit'
 import { Context } from './context.ts'
 import { getTraceable, normalizeServiceName, symbols, withProps } from './utils.ts'
-import { Fiber, FiberState } from './fiber.ts'
+import { Fiber } from './fiber.ts'
 
 declare module './context.ts' {
   interface Context {
@@ -99,6 +99,27 @@ function isSpecialProperty(prop: string | symbol): prop is symbol {
     || RESERVED_WORDS.includes(prop)
     || parseInt(prop).toString() === prop
     || prop.startsWith('_')
+}
+
+/** Proxy handler for a `namespace` accessor: maps each property to a prefixed service key. */
+class NamespaceHandler implements ProxyHandler<object> {
+  constructor(private ctx: Context, private prefix: string) {}
+
+  get(target: object, prop: string | symbol) {
+    if (prop === symbols.original) return target
+    if (isSpecialProperty(prop)) return Reflect.get(target, prop)
+    return Reflect.get(this.ctx, this.prefix + prop)
+  }
+
+  set(target: object, prop: string | symbol, value: any) {
+    if (isSpecialProperty(prop)) return false
+    return Reflect.set(this.ctx, this.prefix + prop, value)
+  }
+
+  has(target: object, prop: string | symbol) {
+    if (isSpecialProperty(prop)) return Reflect.has(target, prop)
+    return Reflect.has(this.ctx, this.prefix + prop)
+  }
 }
 
 /** Context property definition known by the reflection service. */
@@ -289,7 +310,7 @@ export class ReflectService {
     const key = this.ctx[symbols.isolate][name]
     const impl = key && this.store[key]
     if (!impl) return
-    if (strict && impl.ctx.fiber.state !== FiberState.ACTIVE) return
+    if (strict && !impl.ctx.fiber.isReady) return
     return impl
   }
 
@@ -344,7 +365,7 @@ export class ReflectService {
       }
       this.store[key] = impl
       this.ctx.fiber.provisions.add(impl)
-      if (this.ctx.fiber.state === FiberState.ACTIVE) {
+      if (this.ctx.fiber.isReady) {
         this.notify([name])
       }
       return async () => {
@@ -409,6 +430,20 @@ export class ReflectService {
       this.props[name] = { type: 'accessor', ...options }
       return () => delete this.props[name]
     }, `ctx.accessor(${JSON.stringify(name)})`)
+  }
+
+  /**
+   * Expose `name:key` as `ctx[name][key]` in the accessing context.
+   *
+   * @param name — the namespace prefix.
+   * @returns a disposer removing the namespace accessor.
+   */
+  namespace(name: string) {
+    const target = Object.freeze(Object.create(null))
+    const prefix = name + ':'
+    return this.accessor(name, {
+      get() { return new Proxy(target, new NamespaceHandler(this, prefix)) },
+    })
   }
 
   /**

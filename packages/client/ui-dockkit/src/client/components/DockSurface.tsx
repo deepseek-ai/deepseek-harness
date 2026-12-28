@@ -254,6 +254,7 @@ function Surface({
             const target = hitTest(root, released.clientX, released.clientY, tabId, canSplit, fits, dropZones)
             if (target === undefined) {
               if (containsPoint(root.getBoundingClientRect(), released.clientX, released.clientY)) return
+              if (intents.dropOutside?.(tabId, released.clientX, released.clientY)) return
               intents.floatTab(tabId, floatRectAt(released.clientX, released.clientY, FLOAT_DEFAULT_SIZE))
               return
             }
@@ -327,7 +328,7 @@ export type DockLayoutProps = DockSurfaceProps & TabRetention
 
 /**
  * Render one pane or two horizontal panes, and their floats, in one stable content tree.
- * @param props - layout, gestures and lazy body-retention policy.
+ * @param props - layout, gestures and body-retention policy.
  * @returns the layout; the containing ancestors must not establish a fixed-position containing block.
  *   They may clip `overflow`, which does not reach the fixed-position floats.
  */

@@ -782,19 +782,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
-    key: 'config',
-    summary: 'Read-only access to other packages\' synced Config; a plugin receives its own through `apply`.',
-    description: 'Read-only access to other packages\' synced Config; a plugin receives its own through `apply`.',
-    methods: [
-      {
-        signature: 'resolveConfigByPackage<C>(packageName: string): SyncedConfig<C> | undefined',
-        description: 'The synced Config object of a package\'s current plugin activation, as that activation\'s `apply` received it. Each activation receives a new object, so the result changes when the plugin is replaced. The caller states the package\'s shared Config type.',
-        parameters: [{ name: 'packageName', description: 'package name of the graph row.' }],
-        returns: 'the object, or undefined while no activation of the package is running.',
-      },
-    ],
-  },
-  {
     key: 'configEditor',
     summary: 'Persist complete raw configs and profile rows, and apply them through the normal Loader path.',
     description: 'Persist complete raw configs and profile rows, and apply them through the normal Loader path.',
@@ -1121,16 +1108,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'False hides the preference.',
       },
       {
-        signature: '@Remote ptcConfiguration(): { persistent: boolean; writable: boolean }',
+        signature: '@Remote ptcConfiguration(): { persistent: boolean }',
         description: 'Read PTC execution state separately from native permission checks.',
         parameters: [],
-        returns: 'Whether the shared runtime retains memory and has an editable profile entry.',
+        returns: 'Whether the shared runtime retains memory across calls.',
       },
       {
-        signature: '@Remote async enablePersistentPtc(): Promise<void>',
-        description: 'Persist in-memory PTC execution through the existing profile editor and Loader lifecycle.',
+        signature: '@Remote enablePersistentPtc(): Promise<void>',
+        description: 'Verify that the shared PTC runtime retains in-memory state; dynamic persistence enablement is not supported.',
         parameters: [],
-        returns: 'Completion after the shared runtime reload; already-persistent runtimes are left intact.',
+        returns: 'Completion when the shared runtime is already persistent.',
+        throws: ['RemoteError `cua/ptc-runtime-unavailable` when no shared PTC runtime is mounted, or `cua/ptc-persistence-unsupported` when the mounted runtime does not retain state.'],
       },
       {
         signature: '@Remote applications(): Promise<CuaApplicationState>',
@@ -1208,10 +1196,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'release(agent: Agent): Promise<void>',
-        description: 'Release one Agent\'s retained program environment with the dedicated runtime\'s owner release. The program process exits, a program of that Agent that is still running fails as aborted, and the next `cua_run_code` call starts a fresh process that re-creates the `cua` global. The Agent, its application grants and native connection, and the desktop applications themselves are unaffected. Held input is released. The runtime rejects that Agent\'s programs until the release settles, so the caller holds them back; after a failed release it rejects them until a later release succeeds. Resolves when no environment exists.',
+        description: 'Release one Agent\'s retained program environment with the dedicated runtime\'s owner release. The program process exits, a program of that Agent that is still running fails as aborted, and the next `cua_run_code` call starts a fresh process that re-creates the `cua` global. The Agent, its application grants and native connection, and the desktop applications themselves are unaffected. Held input is released. The runtime rejects that Agent\'s programs until the release settles, so the caller holds them back; after a failed release it rejects them until a later release succeeds. Release remains available while workingDirectory reloads. During runtime teardown, release still waits for the Agent\'s process to exit. Resolves when no environment exists.',
         parameters: [{ name: 'agent', description: 'Agent whose `cua_run_code` state owner is released.' }],
         returns: 'Completion after the process has exited, its output has drained, and held-input cleanup has settled.',
-        throws: ['When environment or input cleanup fails, reporting both causes if both fail.'],
+        throws: ['When environment or input cleanup fails, reporting both causes if both fail. An initializer cleanup failure during dependency unload also rejects release until cleanup succeeds.'],
       },
       {
         signature: 'releaseInputs(agent: Agent): Promise<void>',
@@ -1224,6 +1212,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Request-image target the provider delivered for a stored screenshot when `screenshotTarget` is configured. A host that forwards screenshots outside a model request reads the same request version with it, so the image a caller sees matches the coordinate space the provider mapped.',
         parameters: [{ name: 'image', description: 'Durable screenshot attachment from a `cua` result.' }],
         returns: 'The fixed target, or undefined when the Agent\'s model route selects the delivered version.',
+      },
+      {
+        signature: 'registerExtension(extension: CuaProgramExtension): () => void',
+        description: 'Register a tool binding and initializer statement merged onto `globalThis.cua` inside `cua_run_code`. Program-mode Agent creation waits for the latest runtime. Reload failures are logged and reject creation and release until the next extension change or provider reload succeeds.',
+        parameters: [{ name: 'extension', description: 'Tool binding and initializer statement active until disposed.' }],
+        returns: 'A one-shot disposer for this registration. Registrations of the same object share one binding and initializer until the last disposer runs. Adding or removing a binding reloads the runtime.',
       },
     ],
   },
@@ -1251,30 +1245,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'balance outcome, or null if signed out or the grant changed during the query.',
       },
       {
-        signature: '@Remote async getNotifications(client: AccountClientMetadata): Promise<AccountNotificationBatch | null>',
-        description: 'Query unconsumed account notifications in server order without reading profile data.',
-        parameters: [{ name: 'client', description: 'identity of the requesting UI for this call; its language selects the server-authored message.' }],
-        returns: 'notifications with their next query delay, or null if signed out or the grant changed during the query.',
-      },
-      {
-        signature: '@Remote async getNotificationContent(id: AccountNotificationId, client: AccountClientMetadata): Promise<AccountNotification | null>',
-        description: 'Query localized content of a notification, including one already consumed.',
-        parameters: [{ name: 'id', description: 'notification whose content is requested.' }, { name: 'client', description: 'identity of the requesting UI; its language selects the localized content.' }],
-        returns: 'content without changing consumption, or null if signed out or the grant changed.',
-      },
-      {
-        signature: '@Remote async reportNotificationEvent(id: AccountNotificationId, event: AccountNotificationEvent, client: AccountClientMetadata): Promise<boolean>',
-        description: 'Report a notification interaction; the backend decides consumption.',
-        parameters: [{ name: 'id', description: 'notification the user interacted with.' }, { name: 'event', description: 'displayed frame, non-dismiss action click, or explicit dismissal.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
-        returns: 'true once the server accepts the event; false if signed out or credentials changed during the call.',
-      },
-      {
-        signature: 'openChatHistoryExport(client: AccountClientMetadata): ChatHistoryExportAccess',
-        description: 'Open the chat-history export requests of the account signed in now. Host-only: a consumer that imports the export requests it, then follows the task. Every request of one access is sent with the grant stored when the access was opened, so a sequence of requests never continues with another account.',
-        parameters: [{ name: 'client', description: 'identity of the requesting UI, sent with each request.' }],
-        returns: 'the requests; each answers null once that grant is replaced or removed.',
-      },
-      {
         signature: 'async getDeviceIdentity(): Promise<{ deviceId?: string; userId?: AccountUserId; osVersion: string }>',
         description: 'Read existing login identity without creating a device or returning credentials.',
         parameters: [],
@@ -1287,10 +1257,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'a Host-only snapshot, or null while signed out or when the credential changed during the read.',
       },
       {
-        signature: 'async resolveRequestCredential(url: string): Promise<AccountRequestCredential | undefined>',
-        description: 'Release the account credential for one request to `url` as the request carries it, together with its invalidation, which runs on the account service mounted when it is called, and the signal this service aborts when it signs out of that credential. Host-only.',
-        parameters: [{ name: 'url', description: 'actual request destination or API base URL.' }],
-        returns: 'the request credential, or undefined for other origins or a signed-out account.',
+        signature: 'async authorize( domain: AccountBizApiDomain, path: string, client: AccountClientMetadata, ): Promise<AccountBizApiAuthorization | undefined>',
+        description: 'Authorize one request to a business API of `domain` with the stored sign-in. Host-only. The caller sends the request and reads the answer; a consumer of the model API asks `ctx.deepseekAuth` instead, which chooses between this sign-in and the API key.',
+        parameters: [{ name: 'domain', description: 'the domain the request goes to.' }, { name: 'path', description: 'path and query under the domain\'s origin, starting with `/`.' }, { name: 'client', description: 'identity of the requesting UI, sent as client headers.' }],
+        returns: 'the endpoint, the request headers, the invalidation, and the withdrawal signal, or undefined while signed out.',
+        throws: ['{PlatformAuthError} `protocol` for a path that leaves the domain\'s origin or a grant another Platform issued, `storage` for an unreadable grant.'],
+      },
+      {
+        signature: 'parseApiResponse(response: Response, signal?: AbortSignal): Promise<AccountApiResponse>',
+        description: 'Parse the response of an API that answers with the envelope `{ code, data: { biz_code, biz_data } }`, to one request sent with an authorization of authorize. Host-only. It serves the APIs that use this envelope: `authorize()` does not depend on it, and the caller of an API with another response format reads the response itself. The body is read up to 64 KiB and then released. A failure prints a diagnostic that names the request path and the failure and no response content. After a `rejected` result the caller invalidates the sign-in with the authorization\'s `reject()`.',
+        parameters: [{ name: 'response', description: 'the response; its body is consumed or cancelled.' }, { name: 'signal', description: 'the signal the request was sent with; while it is cancelled, as opposed to timed out, a failure prints no diagnostic.' }],
+        returns: '`rejected` for HTTP 401 or code 40003, otherwise the business code and data.',
+        throws: ['{PlatformAuthError} `network` for another unsuccessful status, `protocol` for a body that cannot be read or exceeds the limit and for an answer that is no envelope.'],
       },
       {
         signature: '@Remote async startSignIn(client: AccountClientMetadata, callbackOrigin: string, loginSource: \'web\' | \'desktop\'): Promise<AccountView>',
@@ -1343,10 +1321,45 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'deepseekAccountNotifications',
+    summary: '`ctx.deepseekAccountNotifications`: the notification API of the signed-in account, served to the browser.',
+    description: '`ctx.deepseekAccountNotifications`: the notification API of the signed-in account, served to the browser.',
+    methods: [
+      {
+        signature: '@Remote async getNotifications(client: AccountClientMetadata): Promise<AccountNotificationBatch | null>',
+        description: 'Query unconsumed account notifications in server order.',
+        parameters: [{ name: 'client', description: 'identity of the requesting UI for this call; its language selects the server-authored message.' }],
+        returns: 'notifications with their next query delay, or null if signed out or the sign-in changed during the query.',
+        throws: ['{AccountNotificationError} for a failed request or an answer that is no notification list.'],
+      },
+      {
+        signature: '@Remote async getNotificationContent(id: AccountNotificationId, client: AccountClientMetadata): Promise<AccountNotification | null>',
+        description: 'Query localized content of a notification, including one already consumed.',
+        parameters: [{ name: 'id', description: 'notification whose content is requested.' }, { name: 'client', description: 'identity of the requesting UI; its language selects the localized content.' }],
+        returns: 'content without changing consumption, or null if signed out or the sign-in changed.',
+        throws: ['{AccountNotificationError} for a failed request, unsupported content, or another notification\'s identity.'],
+      },
+      {
+        signature: '@Remote async reportNotificationEvent( id: AccountNotificationId, event: AccountNotificationEvent, client: AccountClientMetadata, ): Promise<boolean>',
+        description: 'Report a notification interaction; the backend decides consumption.',
+        parameters: [{ name: 'id', description: 'notification the user interacted with.' }, { name: 'event', description: 'displayed frame, non-dismiss action click, or explicit dismissal.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
+        returns: 'true once the server accepts the event; false if signed out or the sign-in changed during the call.',
+        throws: ['{AccountNotificationError} for a failed request or an answer that accepts no event.'],
+      },
+    ],
+  },
+  {
     key: 'deepseekAuth',
     summary: '`ctx.deepseekAuth`: the two DeepSeek credential kinds behind one request-authorization operation.',
     description: '`ctx.deepseekAuth`: the two DeepSeek credential kinds behind one request-authorization operation.',
     methods: [
+      {
+        signature: 'registerSource(source: DeepSeekAuthSource): () => void',
+        description: 'Register the provider of one credential kind. Call it from within `ctx.effect()`. The API-key source is built into this service, so only another kind can be registered. `deepseek-auth/sources-changed` fires after the registration and after its disposal.',
+        parameters: [{ name: 'source', description: 'the kind it provides and how it releases a credential for an endpoint.' }],
+        returns: 'the disposer removing the source.',
+        throws: ['{DeepSeekAuthError} code `DUPLICATE_SOURCE` when the kind already has a source.'],
+      },
       {
         signature: 'connect(kind: DeepSeekAuthKind, route: string, connection: () => DeepSeekAuthConnection): () => void',
         description: 'Connect the deployment a model route plugin\'s settings name for one kind. Call it from within `ctx.effect()`.',
@@ -3706,7 +3719,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: '@Remote async render( workspaceFileScope: WorkspaceFileScope, path: string, priority: OfficeKitPriority, signal: AbortSignal, ): Promise<RenderedDocumentBytes>',
         description: 'Read and convert one Office file using the Session\'s ordinary filesystem authorization.',
-        parameters: [{ name: 'workspaceFileScope', description: 'Session header lookup shared with workspaceFiles.' }, { name: 'path', description: 'absolute or workspace-relative Office path.' }, { name: 'priority', description: 'foreground preview or speculative background work.' }, { name: 'signal', description: 'Remote cancellation; disposal also cancels outstanding reads and conversions.' }],
+        parameters: [{ name: 'workspaceFileScope', description: 'Session header lookup shared with workspaceFiles.' }, { name: 'path', description: 'absolute Office path.' }, { name: 'priority', description: 'foreground preview or speculative background work.' }, { name: 'signal', description: 'Remote cancellation; disposal also cancels outstanding reads and conversions.' }],
         returns: 'complete PDF bytes with original source identity and missing font families.',
       },
       {
@@ -5261,7 +5274,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'sidechat',
     summary: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used.',
-    description: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `archiveUnused`, and `session/event` admissions, drains in-flight forks and pending source records, and releases the projection last.',
+    description: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `archiveUnused`, and `session/event` admissions and drains in-flight forks, archives, and pending source records before releasing the projection.',
     methods: [
       {
         signature: '@Remote(\'fork\') fork(request: SidechatForkRequest): Promise<SidechatForkValue>',
@@ -5459,6 +5472,43 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'std:timer',
+    summary: 'Disposable timer helpers mixed into Cordis contexts.',
+    description: 'Disposable timer helpers mixed into Cordis contexts.',
+    methods: [
+      {
+        signature: 'timeout(callback: () => void, delay: number): () => void',
+        description: 'Run a callback once and return its disposer.',
+        parameters: [],
+      },
+      {
+        signature: 'timeout(delay: number): Promise<void>',
+        description: 'Resolve after a delay; disposal rejects the pending promise.',
+        parameters: [],
+      },
+      {
+        signature: 'interval(callback: () => void, delay: number): () => void',
+        description: 'Run a callback repeatedly and return its disposer.',
+        parameters: [],
+      },
+      {
+        signature: 'interval<R = any>(delay: number): AsyncIterableIterator<void, R, void>',
+        description: 'Return an async iterator of timer ticks.',
+        parameters: [],
+      },
+      {
+        signature: 'throttle<F extends (...args: any[]) => any>(callback: F, delay: number, noTrailing?: boolean): ((...args: Parameters<F>) => void) & { dispose: () => void }',
+        description: 'Return a throttled function whose timer is disposed with the current fiber.',
+        parameters: [],
+      },
+      {
+        signature: 'debounce<F extends (...args: any[]) => any>(callback: F, delay: number): ((...args: Parameters<F>) => void) & { dispose: () => void }',
+        description: 'Return a debounced function whose timer is disposed with the current fiber.',
+        parameters: [],
+      },
+    ],
+  },
+  {
     key: 'storage',
     summary: 'The storage hub service.',
     description: 'The storage hub service. Backends register under `backend`; data forms mount under their `StorageForms` key and are reached as `ctx.storage.<form>`.',
@@ -5513,11 +5563,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Host settings owner whose current value authorizes explicit child routes and names the default child route in every Session.',
     methods: [
       {
-        signature: 'allowedRoutes(): AllowedModelRoute[] | undefined',
-        description: 'Read the routes the setting currently authorizes. Each call samples the live setting, so an edit applies to the next delegation in every Session.',
-        parameters: [],
-        returns: 'a detached route list, or undefined when the setting is disabled.',
-        throws: ['{SubagentError} `INVALID_MODEL_SELECTION_SETTINGS` when the enabled setting has no route, or its routes are malformed or repeated. Disabled settings do not read or validate routes.'],
+        signature: 'allowedRoutes(parent?: AllowedModelRoute): AllowedModelRoute[] | undefined',
+        description: 'Read the routes authorized for this call. When `allowParentModel` is set, include the default and, if requested, the parent. Older settings authorize only the explicit list.',
+        parameters: [{ name: 'parent', description: 'Calling Agent\'s current route. Omit when no parent route is available.' }],
+        returns: 'Detached, distinct routes, or undefined when selection is disabled.',
+        throws: ['{SubagentError} `INVALID_MODEL_SELECTION_SETTINGS` for a malformed or repeated manual route or an empty legacy list. Disabled settings do not validate routes.'],
       },
       {
         signature: 'defaultRoute(): AllowedModelRoute | undefined',
@@ -5933,43 +5983,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Speak through exactly the resolved provider; no fallback sends text elsewhere. A stream nobody pulls holds no provider call: withdrawal aborts the provider\'s signal and joins only calls in flight.',
         parameters: [{ name: 'spec', description: 'resolved input; a withdrawn or replaced registration is rejected.' }, { name: 'signal', description: 'caller cancellation.' }],
         returns: 'the provider\'s audio; pulls after cancellation or withdrawal reject.',
-      },
-    ],
-  },
-  {
-    key: 'timer',
-    summary: 'Disposable timer helpers mixed into Cordis contexts.',
-    description: 'Disposable timer helpers mixed into Cordis contexts.',
-    methods: [
-      {
-        signature: 'timeout(callback: () => void, delay: number): () => void',
-        description: 'Run a callback once and return its disposer.',
-        parameters: [],
-      },
-      {
-        signature: 'timeout(delay: number): Promise<void>',
-        description: 'Resolve after a delay; disposal rejects the pending promise.',
-        parameters: [],
-      },
-      {
-        signature: 'interval(callback: () => void, delay: number): () => void',
-        description: 'Run a callback repeatedly and return its disposer.',
-        parameters: [],
-      },
-      {
-        signature: 'interval<R = any>(delay: number): AsyncIterableIterator<void, R, void>',
-        description: 'Return an async iterator of timer ticks.',
-        parameters: [],
-      },
-      {
-        signature: 'throttle<F extends (...args: any[]) => any>(callback: F, delay: number, noTrailing?: boolean): ((...args: Parameters<F>) => void) & { dispose: () => void }',
-        description: 'Return a throttled function whose timer is disposed with the current fiber.',
-        parameters: [],
-      },
-      {
-        signature: 'debounce<F extends (...args: any[]) => any>(callback: F, delay: number): ((...args: Parameters<F>) => void) & { dispose: () => void }',
-        description: 'Return a debounced function whose timer is disposed with the current fiber.',
-        parameters: [],
       },
     ],
   },
@@ -6504,8 +6517,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: '@Remote(\'create\') create(request: WorkspaceCreateRequest): Promise<WorkspaceCreateValue>',
-        description: 'Create or idempotently resolve one Workspace over an existing directory.',
-        parameters: [{ name: 'request', description: 'directory path to register.' }],
+        description: 'Create or idempotently resolve one Workspace over an existing directory. A directory inside the configured installation directory that is not yet a Workspace is refused as `workspace/installation-directory` unless the request accepts it.',
+        parameters: [{ name: 'request', description: 'directory path to register, and whether a location inside the installation directory is accepted.' }],
         returns: 'the Workspace and whether this call created it.',
       },
       {
@@ -6522,15 +6535,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'updateEnvironment\') updateEnvironment(request: EnvironmentUpdateRequest): Promise<EnvironmentValue>',
-        description: 'Replace the resources of one saved environment with a complete list, the main directory first. Each resource names its `kind`; a directory is the only kind. An unknown environment is refused as `workspace/environment-not-found`, and a list that is empty, repeats a directory, or names a new entry that is not an existing directory as `workspace/environment-resources-invalid`.',
-        parameters: [{ name: 'request', description: 'environment identity and the complete new resource list.' }],
+        description: 'Replace the resources of one saved environment with a complete list, the main directory first. Each resource names its `kind`; a directory is the only kind. An unknown environment is refused as `workspace/environment-not-found`, and a list that is empty, repeats a directory, or names a new entry that is not an existing directory as `workspace/environment-resources-invalid`. A list that adds a directory inside the configured installation directory is refused as `workspace/installation-directory` unless the request accepts it.',
+        parameters: [{ name: 'request', description: 'environment identity, the complete new resource list, and whether an added directory inside the installation directory is accepted.' }],
         returns: 'the stored environment after the change.',
       },
       {
         signature: '@Remote(\'checkResources\') checkResources(request: EnvironmentResourcesCheckRequest): Promise<EnvironmentResourcesCheckValue>',
-        description: 'Report which of the given resources are unavailable on this Host now: a directory whose path does not resolve to an existing directory, by the rule a write applies to a new entry. The list need not be stored, so a caller can ask about the list a refused write named. The request names no Workspace, so the Host decides access on the `global` resource. The Host watches no directory: the answer describes the moment of the call.',
+        description: 'Report which of the given resources are unavailable on this Host now: a directory whose path does not resolve to an existing directory, by the rule a write applies to a new entry. The list need not be stored, so a caller can ask about the list a refused write named. The request names no Workspace, so the Host decides access on the `global` resource. The Host watches no directory: the answer describes the moment of the call. With an installation directory configured, the answer also names the checked directories inside it, so a surface can ask the person before it adds one.',
         parameters: [{ name: 'request', description: 'resources to check.' }],
-        returns: 'the unavailable ones, in the given order.',
+        returns: 'the unavailable ones and, with an installation directory, the ones inside it, each in the given order.',
       },
       {
         signature: '@Remote(\'delete\') delete(request: WorkspaceDeleteRequest): Promise<WorkspaceDeleteValue>',
@@ -6590,52 +6603,51 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'workspaceFiles',
-    summary: 'Host Remote file reads and workspace directory observations over the composed filesystem.',
-    description: 'Host Remote file reads and workspace directory observations over the composed filesystem.',
+    summary: 'Host Remote file reads and workspace directory observations over local or remote execution hosts.',
+    description: 'Host Remote file reads and workspace directory observations over local or remote execution hosts.',
     methods: [
       {
         signature: 'scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope | undefined>',
-        description: 'Resolve the scope other Host services use to open the same `session/<id>/<path>` addresses: a live Session\'s sandbox workspace root, else a stored Session\'s cached directory, else its header directory.',
-        parameters: [{ name: 'sessionId', description: 'Session identity received on the wire.' }, { name: 'signal', description: 'cancellation for the persistence read of a stored Session.' }],
-        returns: 'the scope, or undefined when no live or stored Session has that identity.',
+        description: 'Resolve the authorized scope other Host services use to open files of one Session.',
+        parameters: [{ name: 'sessionId', description: 'Session identity.' }, { name: 'signal', description: 'cancellation for cold-Session reads.' }],
+        returns: 'the authorized scope, or undefined when no live or stored Session has that identity.',
       },
       {
-        signature: '@Remote async read( workspaceFileScope: WorkspaceFileScope, path: string, range: WorkspaceFileRange, signal: AbortSignal, ): Promise<WorkspaceFileText>',
-        description: 'Read one page of lines from a UTF-8 file readable by the filesystem backend.',
-        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'absolute path or path relative to the workspace root; files outside it are allowed.' }, { name: 'range', description: 'the line window; omitted fields take the page defaults.' }, { name: 'signal', description: 'caller cancellation.' }],
+        signature: '@Remote async read( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, range: WorkspaceFileRange, signal: AbortSignal, ): Promise<WorkspaceFileText>',
+        description: 'Read one page of lines from a UTF-8 file readable by the authorized host\'s filesystem.',
+        parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute file path.' }, { name: 'range', description: 'the line window; omitted fields take the page defaults.' }, { name: 'signal', description: 'caller cancellation.' }],
         returns: 'the page, the file\'s version at the stat before it, and whether it reaches the last line.',
       },
       {
-        signature: '@Remote async readBytes( workspaceFileScope: WorkspaceFileScope, path: string, options: WorkspaceByteReadOptions, signal: AbortSignal, ): Promise<WorkspaceFileBytes>',
+        signature: '@Remote async readBytes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, options: WorkspaceByteReadOptions, signal: AbortSignal, ): Promise<WorkspaceFileBytes>',
         description: 'Read a complete regular file or one byte range without text decoding.',
-        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'target path, absolute or workspace-relative; relative to the base file\'s directory when provided.' }, { name: 'options', description: 'optional base file and range; without a range the complete-file cap applies.' }, { name: 'signal', description: 'caller cancellation.' }],
+        parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute file path, or path relative to `options.baseFile`\'s directory.' }, { name: 'options', description: 'optional absolute `baseFile` and byte range; without a range the complete-file cap applies.' }, { name: 'signal', description: 'caller cancellation.' }],
         returns: 'native bytes with the file\'s version and size at the preceding stat, byte offset, and EOF marker.',
       },
       {
-        signature: '@Remote async stat(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceFileStat>',
+        signature: '@Remote async stat( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, signal: AbortSignal, ): Promise<WorkspaceFileStat>',
         description: 'Report one regular file\'s identity, version, and size without its content.',
-        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'absolute path or path relative to the workspace root; files outside it are allowed.' }, { name: 'signal', description: 'caller cancellation.' }],
+        parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute file path.' }, { name: 'signal', description: 'caller cancellation.' }],
         returns: 'the file\'s absolute path, current version, and byte size.',
       },
       {
-        signature: '@Remote async list(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceDirectoryListing>',
-        description: 'List the direct children of one directory of the Session\'s workspace: one that resolves inside the workspace root, or one whose path, as the backend spells it before following links, descends from the root by child names through a link that resolves outside it.',
-        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'workspace path, absolute or relative to the workspace root.' }, { name: 'signal', description: 'caller cancellation.' }],
+        signature: '@Remote({ mode: \'stream\' }) async *changes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, signal: AbortSignal, ): AsyncIterable<WorkspaceFileWatchFrame>',
+        description: 'Watch one file or a directory\'s direct entries on an authorized host. Files use the backend\'s read authority; a directory passes the same workspace containment check as `list`.',
+        parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute path; Host metadata determines whether it is a file or directory.' }, { name: 'signal', description: 'generation cancellation.' }],
+        returns: '`ready` once the target watch is active, then current metadata for queued and live invalidations.',
+        throws: ['RemoteError when watching is unavailable, the host is not authorized, the path is not absolute, or a directory neither resolves inside an authorized root nor descends from one.'],
+      },
+      {
+        signature: '@Remote async list( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, signal: AbortSignal, ): Promise<WorkspaceDirectoryListing>',
+        description: 'List the direct children of one directory confined to the Session\'s authorized roots on `location.hostId`: one that resolves inside an authorized root, or one whose path, as the backend spells it before following links, descends from a root by child names through a link that resolves outside it.',
+        parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute directory path.' }, { name: 'signal', description: 'caller cancellation.' }],
         returns: 'the directory\'s children in the backend\'s stable name order, bounded by the entry cap.',
       },
       {
-        signature: '@Remote async search( workspaceFileScope: WorkspaceFileScope, request: WorkspaceFileSearchRequest, signal: AbortSignal, ): Promise<WorkspaceFileSearchResult>',
-        description: 'Search files and their inferred ancestor directories with packaged ripgrep. Native ignore rules apply unless disabled; VCS metadata, symlinks and empty directories are absent. Within the bounded set of listed files, matches sort by depth, then workspace-relative path.',
-        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'request', description: 'the query, literal exclusions, and hidden/ignore switches.' }, { name: 'signal', description: 'caller cancellation, forwarded to the subprocess; rejection preserves its reason.' }],
+        signature: '@Remote async search( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, request: WorkspaceFileSearchRequest, signal: AbortSignal, ): Promise<WorkspaceFileSearchResult>',
+        description: 'Search files and their inferred ancestor directories inside an authorized directory with ripgrep, locally or on the authorized execution host.',
+        parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute directory path confined to an authorized root.' }, { name: 'request', description: 'the query, literal exclusions, and hidden/ignore switches.' }, { name: 'signal', description: 'caller cancellation, forwarded to the subprocess or exec host; rejection preserves its reason.' }],
         returns: 'matches capped by search.maxResults; incomplete marks excess rg files or exit 2.',
-        throws: ['RemoteError `gateway/bad-request`: the query is blank.', 'RemoteError `workspace-file/not-found`: the workspace root does not exist.', 'RemoteError `workspace-file/not-directory`: the workspace root is not a directory.', 'RemoteError `workspace-file/search-failed`: subprocess is missing, rg cannot launch or execute, or the search times out.'],
-      },
-      {
-        signature: '@Remote({ mode: \'stream\' }) changes(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame>',
-        description: 'Watch one file or a directory\'s direct entries in the Session\'s filesystem. Files use the backend\'s read authority; a directory passes the same workspace check as `list`.',
-        parameters: [{ name: 'workspaceFileScope', description: 'header-derived workspace root for the Session identity on the wire.' }, { name: 'path', description: 'target path; the Host determines its type and applies the workspace check to a directory.' }, { name: 'signal', description: 'generation cancellation.' }],
-        returns: '`ready` once the target watch is active, then current metadata for queued and live invalidations.',
-        throws: ['RemoteError when watching is unavailable, or a directory neither resolves inside the workspace root nor has a path that descends from it.'],
       },
     ],
   },
@@ -7231,6 +7243,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     signature: '\'deepseek-account/signed-out\'(): void',
     summary: 'Local grant removal has completed.',
     description: 'Local grant removal has completed. After the listeners return, the `revoked` signal of that grant\'s request credentials aborts.',
+    parameters: [],
+  },
+  {
+    name: 'deepseek-auth/sources-changed',
+    mode: 'emit',
+    signature: '\'deepseek-auth/sources-changed\'(): void',
+    summary: 'A credential source was registered with `ctx.deepseekAuth`, or its registration was disposed.',
+    description: 'A credential source was registered with `ctx.deepseekAuth`, or its registration was disposed. Payload-free: consumers re-read `ctx.deepseekAuth.candidates()`. It does not report a credential being stored or removed; the credential store\'s own events report that.',
     parameters: [],
   },
   {
@@ -7846,6 +7866,18 @@ export const EVENT_API: readonly EventApiEntry[] = [
 /** Shapes of every exported type the Service and Event signatures reference (transitively), sorted by name. */
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
+    name: 'AccountApiResponse',
+    declaration: 'export type AccountApiResponse = {\n    readonly rejected: true;\n} | {\n    readonly rejected: false;\n    readonly bizCode: number;\n    readonly bizData: unknown;\n};',
+  },
+  {
+    name: 'AccountBizApiAuthorization',
+    declaration: 'export interface AccountBizApiAuthorization {\n    readonly endpoint: string;\n    readonly headers: Readonly<Record<string, string>>;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
+  },
+  {
+    name: 'AccountBizApiDomain',
+    declaration: 'export type AccountBizApiDomain = \'harness\';',
+  },
+  {
     name: 'AccountClientMetadata',
     declaration: 'export interface AccountClientMetadata {\n    readonly version: string;\n    readonly locale: string;\n    readonly timezoneOffsetSeconds: number;\n}',
   },
@@ -7880,10 +7912,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountProfile',
     declaration: 'export interface AccountProfile {\n    readonly id: AccountUserId | null;\n    readonly name: string | null;\n    readonly contact: string | null;\n    readonly avatarUrl?: string | null;\n}',
-  },
-  {
-    name: 'AccountRequestCredential',
-    declaration: 'export interface AccountRequestCredential {\n    readonly headers: Readonly<Record<string, string>>;\n    readonly credentialHeaders?: Readonly<Record<string, string>> | undefined;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
   },
   {
     name: 'AccountUpdate',
@@ -8446,18 +8474,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ChangeResult {\n    changed: boolean;\n    application: \'applied\' | \'restart-required\' | \'overridden\' | \'failed\' | \'cancelled\';\n    restartReason?: RestartReason;\n    stage: \'install\' | \'enable\' | \'remove\';\n    target: string;\n    enabled?: boolean;\n    error?: ManagementError;\n    warnings?: string[];\n    packageResult?: PackageResult;\n    bundle?: string;\n    version?: string;\n    pendingBuilds?: string[];\n    approvedBuilds?: string[];\n    registries?: Registry[];\n    failedAt?: \'registry\' | \'spec-host\';\n}',
   },
   {
-    name: 'ChatHistoryExport',
-    declaration: 'export type ChatHistoryExport = {\n    readonly status: \'no-chat-user\';\n} | {\n    readonly status: \'none\';\n} | {\n    readonly status: \'expired\';\n} | {\n    readonly status: \'queued\' | \'running\' | \'failed\';\n} | {\n    readonly status: \'finished\';\n    readonly downloadUrl: string;\n    readonly exportedAt: number;\n};',
-  },
-  {
-    name: 'ChatHistoryExportAccess',
-    declaration: 'export interface ChatHistoryExportAccess {\n    request(signal: AbortSignal): Promise<ChatHistoryExportRequestOutcome | null>;\n    read(signal: AbortSignal): Promise<ChatHistoryExport | null>;\n}',
-  },
-  {
-    name: 'ChatHistoryExportRequestOutcome',
-    declaration: 'export type ChatHistoryExportRequestOutcome = \'created\' | \'exists\' | \'no-chat-user\';',
-  },
-  {
     name: 'CheckpointRows',
     declaration: 'export type CheckpointRows = SessionStoredStateRows;',
   },
@@ -8942,6 +8958,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CuaPermissionProcess {\n    pid: number;\n    path?: string | undefined;\n    name?: string | undefined;\n}',
   },
   {
+    name: 'CuaProgramExtension',
+    declaration: 'export interface CuaProgramExtension {\n    readonly tool: ToolDefinition;\n    readonly initializer: string;\n}',
+  },
+  {
     name: 'CuaSessionApp',
     declaration: 'export interface CuaSessionApp {\n    readonly appId: CuaApplicationGrant[\'id\'];\n    readonly appName: string;\n    readonly lastUsedAt: number;\n    readonly status: CuaSessionAppStatus;\n}',
   },
@@ -8994,6 +9014,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeepSeekAuthConnection {\n    readonly baseURL: string;\n    readonly reference?: CredentialRef;\n    readonly owner?: string;\n}',
   },
   {
+    name: 'DeepSeekAuthCredential',
+    declaration: 'export interface DeepSeekAuthCredential {\n    readonly headers: Readonly<Record<string, string>>;\n    readonly credentialHeaders?: Readonly<Record<string, string>> | undefined;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
+  },
+  {
     name: 'DeepSeekAuthDestination',
     declaration: 'export type DeepSeekAuthDestination = {\n    readonly path: string;\n} | {\n    readonly url: string;\n};',
   },
@@ -9008,6 +9032,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DeepSeekAuthRequest',
     declaration: 'export interface DeepSeekAuthRequest {\n    readonly consumer: string;\n    readonly accepts: readonly DeepSeekAuthKind[];\n    readonly billing?: DeepSeekAuthBilling;\n    readonly route?: string | undefined;\n    readonly destination: DeepSeekAuthDestination;\n    readonly connections?: Readonly<Partial<Record<DeepSeekAuthKind, DeepSeekAuthConnection>>>;\n    readonly apiKeyHeaders?: readonly DeepSeekApiKeyHeader[];\n}',
+  },
+  {
+    name: 'DeepSeekAuthSource',
+    declaration: 'export interface DeepSeekAuthSource {\n    readonly kind: DeepSeekAuthKind;\n    resolve(endpoint: string): Promise<DeepSeekAuthCredential | undefined>;\n}',
   },
   {
     name: 'DeepSeekAuthUnresolved',
@@ -9323,7 +9351,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'EnvironmentResourcesCheckValue',
-    declaration: 'export interface EnvironmentResourcesCheckValue {\n    readonly unavailable: readonly EnvironmentResource[];\n}',
+    declaration: 'export interface EnvironmentResourcesCheckValue {\n    readonly unavailable: readonly EnvironmentResource[];\n    readonly insideInstallationDirectory?: readonly EnvironmentResource[];\n}',
   },
   {
     name: 'EnvironmentStore',
@@ -9331,7 +9359,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'EnvironmentUpdateRequest',
-    declaration: 'export interface EnvironmentUpdateRequest {\n    readonly environmentId: EnvironmentId;\n    readonly resources: readonly EnvironmentResource[];\n}',
+    declaration: 'export interface EnvironmentUpdateRequest {\n    readonly environmentId: EnvironmentId;\n    readonly resources: readonly EnvironmentResource[];\n    readonly acceptInstallationDirectory?: boolean;\n}',
   },
   {
     name: 'EnvironmentValue',
@@ -13910,14 +13938,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SurfaceSnapshot {\n    readonly generation: number;\n    readonly tree: readonly SerializedNode[] | null;\n}',
   },
   {
-    name: 'SyncedConfig',
-    declaration: 'export type SyncedConfig<C> = {\n    readonly [K in keyof C as NonNullable<C[K]> extends Volatile<unknown> ? K : never]-?: NonNullable<C[K]> extends Volatile<infer V> ? SyncedConfigRef<V | undefined> : never;\n};',
-  },
-  {
-    name: 'SyncedConfigRef',
-    declaration: 'export interface SyncedConfigRef<T> extends Volatile<T>, ObservableSnapshot<VolatileSnapshot<T>> {\n}',
-  },
-  {
     name: 'SyncedConfigValues',
     declaration: 'export type SyncedConfigValues = {\n    readonly [field: string]: JsonValue;\n};',
   },
@@ -14859,7 +14879,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceCreateRequest',
-    declaration: 'export interface WorkspaceCreateRequest {\n    readonly path: string;\n}',
+    declaration: 'export interface WorkspaceCreateRequest {\n    readonly path: string;\n    readonly acceptInstallationDirectory?: boolean;\n}',
   },
   {
     name: 'WorkspaceCreateValue',
@@ -14898,12 +14918,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type WorkspaceFileDiff = {\n    kind: \'text\';\n    path: string;\n    display: string;\n    before: boolean;\n    after: boolean;\n    hunks: WorkspaceDiffHunk[];\n    coarse: boolean;\n} | {\n    kind: \'binary\';\n    path: string;\n    display: string;\n} | {\n    kind: \'oversized\';\n    path: string;\n    display: string;\n};',
   },
   {
+    name: 'WorkspaceFileHost',
+    declaration: 'export type WorkspaceFileHost = {\n    readonly kind: \'local\';\n} | {\n    readonly kind: \'exec-host\';\n    readonly id: string;\n};',
+  },
+  {
     name: 'WorkspaceFileRange',
     declaration: 'export interface WorkspaceFileRange {\n    readonly offset?: number;\n    readonly limit?: number;\n}',
   },
   {
     name: 'WorkspaceFileScope',
-    declaration: 'export interface WorkspaceFileScope {\n    readonly sessionId: SessionId;\n    readonly workspaceRoot: string;\n}',
+    declaration: 'export interface WorkspaceFileScope {\n    readonly sessionId: SessionId;\n    readonly roots: readonly WorkspaceRootBinding[];\n}',
   },
   {
     name: 'WorkspaceFileSearchMatch',
@@ -14946,6 +14970,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceInsertSessionBeforeRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly sessionId: SessionId;\n    readonly beforeSessionId?: SessionId;\n}',
   },
   {
+    name: 'WorkspaceLocation',
+    declaration: 'export interface WorkspaceLocation {\n    readonly hostId?: string;\n    readonly path: string;\n}',
+  },
+  {
     name: 'WorkspaceOrderValue',
     declaration: 'export interface WorkspaceOrderValue {\n    readonly workspaceIds: readonly WorkspaceId[];\n}',
   },
@@ -14960,6 +14988,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceRenameRequest',
     declaration: 'export interface WorkspaceRenameRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly title: string;\n}',
+  },
+  {
+    name: 'WorkspaceRootBinding',
+    declaration: 'export interface WorkspaceRootBinding {\n    readonly host: WorkspaceFileHost;\n    readonly rootDir: string;\n}',
   },
   {
     name: 'WorkspaceUnarchiveSessionRequest',
@@ -15028,7 +15060,7 @@ export const INHERITED_CTX_API: readonly InheritedApiEntry[] = [
   { name: 'ctx.get / ctx.set / ctx.provide / ctx.accessor / ctx.mixin', summary: 'Low-level service-store access and binding.' },
   { name: 'ctx.extend / ctx.isolate / ctx.intercept', summary: 'Derive a child context (scoped services / isolation / interception).' },
   { name: 'ctx[Context.root] / ctx.fiber / ctx.registry / ctx.reflect / ctx.events / ctx.logger', summary: 'Ambient handles onto the running context graph.' },
-  { name: 'ctx.timer (+ interval / timeout / throttle / debounce)', summary: 'Disposable timer helpers. The `timer` key is provided at runtime; the four supported helpers are mixed onto ctx directly (declared via Pick).' },
+  { name: 'ctx.std.timer (+ interval / timeout / throttle / debounce)', summary: 'Disposable timer helpers. The `std:timer` key is provided at runtime; the four supported helpers are mixed onto ctx directly (declared via Pick).' },
   { name: 'ctx.loader', summary: 'The config Loader that booted the app (present under the loader).' },
 ]
 

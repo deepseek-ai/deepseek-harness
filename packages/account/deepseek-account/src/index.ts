@@ -2,6 +2,7 @@
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
 import { createRequire } from 'node:module'
+import type { DeepSeekAuthCredential } from '@deepseek-ai/dsh-deepseek-auth'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { arch, platform, release } from 'node:os'
 import { promises as streamPromises } from 'node:stream'
@@ -9,16 +10,15 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
+import { parseAccountApiResponse } from './api-response.ts'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
+import { type AccountApiResponse, type AccountBizApiAuthorization, type AccountBizApiDomain, type AccountClientMetadata, type AccountDetails, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
-import { readExport, requestExport } from './chat-history.ts'
-import { readNotificationContent, readNotifications, sendNotificationEvent } from './notifications.ts'
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
-import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin } from './protocol.ts'
+import { ACCOUNT_TOKEN_HEADER, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin } from './protocol.ts'
 
 export type * from './types.ts'
 
@@ -43,7 +43,7 @@ const device = z.object({ id: z.uuid() })
 export interface Config {
   /** Platform origin serving auth-api and browser pages. */
   platformOrigin?: string
-  /** Harness API origin for account notifications and chat-history export. */
+  /** Harness API origin: the `harness` domain that `authorize()` serves. */
   harnessOrigin?: string
   /** Native desktop identity for account and embedded Platform requests; null identifies the client as web. */
   desktopPlatform?: 'darwin' | 'win32' | 'linux' | null
@@ -55,9 +55,9 @@ export interface Config {
   allowLoopbackHttp?: boolean
   /** Map authorization and completion pages to platformOrigin for private development proxies. */
   rewriteBrowserOrigin?: boolean
-  /** Host-only headers for Platform and notification APIs; account authorization cannot be overridden. */
+  /** Host-only headers for Platform and Harness APIs; account authorization cannot be overridden. */
   requestHeaders?: Record<string, string>
-  /** Overrides for profile, balance, notification and embedded Platform requests;
+  /** Overrides for profile, balance, Harness API and embedded Platform requests;
    * Cookie pairs merge by name. Logout retains requestHeaders.
    */
   accountRequestHeaders?: Record<string, string>
@@ -110,11 +110,11 @@ export class DeepSeekAccount extends TypertRemoteService {
   static inject = ['credentials', 'authorization']
   static Config = Config
   private readonly origin: string
-  private readonly harnessOrigin: string
+  /** The configured origin of each business API domain; the type requires one entry per domain. */
+  private readonly bizApiOrigins: Readonly<Record<AccountBizApiDomain, string>>
   private readonly embeddedPageDist: string
   private readonly inferenceOrigin: string
   private readonly rewriteBrowserOrigin: boolean
-  private readonly allowLoopbackHttp: boolean
   private readonly platform: 'darwin' | 'win32' | 'linux' | null
   private readonly requestHeaders: Record<string, string>
   private readonly accountRequestHeaders: Record<string, string>
@@ -144,8 +144,9 @@ export class DeepSeekAccount extends TypertRemoteService {
     const resolved = Config(config)
     this.embeddedPageDist = resolved.embeddedPageDist
     this.origin = platformOrigin(resolved.platformOrigin, resolved.allowLoopbackHttp, 'platformOrigin')
-    this.harnessOrigin = platformOrigin(resolved.harnessOrigin, resolved.allowLoopbackHttp, 'harnessOrigin')
-    this.allowLoopbackHttp = resolved.allowLoopbackHttp
+    this.bizApiOrigins = {
+      harness: platformOrigin(resolved.harnessOrigin, resolved.allowLoopbackHttp, 'harnessOrigin'),
+    }
     const inference = new URL(resolved.inferenceOrigin)
     if (!['http:', 'https:'].includes(inference.protocol) || inference.username || inference.password
       || inference.pathname !== '/' || inference.search || inference.hash) {
@@ -180,6 +181,12 @@ export class DeepSeekAccount extends TypertRemoteService {
       if (key !== KEY) return
       this.invalidateDetails()
       this.changed('credentials-changed')
+    })
+    // The authentication service is optional: sign-in, profile, and balance work without it.
+    ctx.inject(['deepseekAuth'], (scope) => {
+      scope.effect(() => scope.deepseekAuth.registerSource({
+        kind: 'account', resolve: endpoint => this.inferenceCredential(endpoint),
+      }), 'account: credential source')
     })
     ctx.effect(() => async () => {
       this.closed = true
@@ -254,125 +261,6 @@ export class DeepSeekAccount extends TypertRemoteService {
   @Remote
   getBalance(client: AccountClientMetadata): Promise<AccountDetails['balance'] | null> {
     return this.getDetail('balance', this.detailHeaders(client))
-  }
-
-  /**
-   * Query unconsumed account notifications in server order without reading profile data.
-   * @param client - identity of the requesting UI for this call; its language selects the server-authored message.
-   * @returns notifications with their next query delay, or null if signed out or the grant changed during the query.
-   */
-  @Remote
-  async getNotifications(client: AccountClientMetadata): Promise<AccountNotificationBatch | null> {
-    const lifetime = this.detailsLifetime
-    const headers = this.detailHeaders(client)
-    const stored = await this.readCurrentGrant(lifetime)
-    if (stored === null) return null
-    try {
-      const batch = await readNotifications(this.harnessOrigin, stored.token,
-        AbortSignal.any([lifetime.signal, AbortSignal.timeout(this.requestTimeout)]), headers)
-      return this.detailsLifetime === lifetime ? batch : null
-    } catch (error) {
-      if (this.detailsLifetime !== lifetime) return null
-      if (error instanceof AccountUnauthorizedError) {
-        await this.expireCredential(stored.token, lifetime)
-        return null
-      }
-      throw error
-    }
-  }
-
-  /**
-   * Query localized content of a notification, including one already consumed.
-   * @param id - notification whose content is requested.
-   * @param client - identity of the requesting UI; its language selects the localized content.
-   * @returns content without changing consumption, or null if signed out or the grant changed.
-   */
-  @Remote
-  async getNotificationContent(id: AccountNotificationId,
-    client: AccountClientMetadata): Promise<AccountNotification | null> {
-    const lifetime = this.detailsLifetime
-    const headers = this.detailHeaders(client)
-    const stored = await this.readCurrentGrant(lifetime)
-    if (stored === null) return null
-    try {
-      const content = await readNotificationContent(this.harnessOrigin, stored.token, id,
-        AbortSignal.any([lifetime.signal, AbortSignal.timeout(this.requestTimeout)]), headers)
-      return this.detailsLifetime === lifetime ? content : null
-    } catch (error) {
-      if (this.detailsLifetime !== lifetime) return null
-      if (error instanceof AccountUnauthorizedError) {
-        await this.expireCredential(stored.token, lifetime)
-        return null
-      }
-      throw error
-    }
-  }
-
-  /**
-   * Report a notification interaction; the backend decides consumption.
-   * @param id - notification the user interacted with.
-   * @param event - displayed frame, non-dismiss action click, or explicit dismissal.
-   * @param client - identity of the requesting UI for this call.
-   * @returns true once the server accepts the event; false if signed out or credentials changed during the call.
-   */
-  @Remote
-  async reportNotificationEvent(id: AccountNotificationId,
-    event: AccountNotificationEvent, client: AccountClientMetadata): Promise<boolean> {
-    const lifetime = this.detailsLifetime
-    const headers = this.detailHeaders(client)
-    const stored = await this.readCurrentGrant(lifetime)
-    if (stored === null) return false
-    try {
-      await sendNotificationEvent(this.harnessOrigin, stored.token, id, event,
-        AbortSignal.any([lifetime.signal, AbortSignal.timeout(this.requestTimeout)]), headers)
-      return this.detailsLifetime === lifetime
-    } catch (error) {
-      if (this.detailsLifetime !== lifetime) return false
-      if (error instanceof AccountUnauthorizedError) {
-        await this.expireCredential(stored.token, lifetime)
-        return false
-      }
-      throw error
-    }
-  }
-
-  /**
-   * Open the chat-history export requests of the account signed in now. Host-only: a consumer that imports the
-   * export requests it, then follows the task. Every request of one access is sent with the grant stored when the
-   * access was opened, so a sequence of requests never continues with another account.
-   * @param client - identity of the requesting UI, sent with each request.
-   * @returns the requests; each answers null once that grant is replaced or removed.
-   */
-  openChatHistoryExport(client: AccountClientMetadata): ChatHistoryExportAccess {
-    const lifetime = this.detailsLifetime
-    const headers = this.detailHeaders(client)
-    return {
-      request: signal => this.chatHistory(lifetime, headers, signal, requestExport),
-      read: signal => this.chatHistory(lifetime, headers, signal, (origin, token, requestSignal, requestHeaders) =>
-        readExport(origin, token, requestSignal, requestHeaders, this.allowLoopbackHttp)),
-    }
-  }
-
-  /**
-   * Send one chat-history request with the grant of `lifetime`; a rejected grant is removed like any account
-   * request's. A credential change ends `lifetime`, after which no request is sent.
-   */
-  private async chatHistory<T>(lifetime: AbortController, headers: Record<string, string>, signal: AbortSignal,
-    request: (origin: string, token: string, signal: AbortSignal, headers: Record<string, string>) => Promise<T>): Promise<T | null> {
-    const stored = await this.readCurrentGrant(lifetime)
-    if (stored === null) return null
-    try {
-      const value = await request(this.harnessOrigin, stored.token,
-        AbortSignal.any([lifetime.signal, signal, AbortSignal.timeout(this.requestTimeout)]), headers)
-      return this.detailsLifetime === lifetime ? value : null
-    } catch (error) {
-      if (this.detailsLifetime !== lifetime) return null
-      if (error instanceof AccountUnauthorizedError) {
-        await this.expireCredential(stored.token, lifetime)
-        return null
-      }
-      throw error
-    }
   }
 
   /**
@@ -517,30 +405,82 @@ export class DeepSeekAccount extends TypertRemoteService {
   }
 
   /**
-   * Release the account credential for one request to `url` as the request
-   * carries it, together with its invalidation, which runs on the account
-   * service mounted when it is called, and the signal this service aborts
-   * when it signs out of that credential. Host-only.
-   * @param url - actual request destination or API base URL.
-   * @returns the request credential, or undefined for other origins or a signed-out account.
+   * The sign-in for one model API request, with the Host's own client identity: what the source this service
+   * registers with `ctx.deepseekAuth` releases. Every destination outside the configured inference origin is
+   * refused. `revoked` aborts when this service signs out of that credential, once the `deepseek-account/signed-out`
+   * listeners have run; it stays unaborted after this service is unloaded.
    */
-  async resolveRequestCredential(url: string): Promise<AccountRequestCredential | undefined> {
+  private async inferenceCredential(endpoint: string): Promise<DeepSeekAuthCredential | undefined> {
     // Captured before the token is read, so a sign-out that completes during the read aborts this credential's signal.
     const revoked = this.signedOut.signal
-    const token = await this.resolveToken(url)
+    const token = await this.resolveToken(endpoint)
     if (token === undefined) return undefined
-    // The destination answers after a reload may have replaced this instance, so the rejection runs on the account
-    // service mounted at that time; without one, the grant stays for the next mounted service to reject.
-    const { ctx } = this
     const credentialHeaders = { [ACCOUNT_TOKEN_HEADER]: token }
     return {
       headers: { ...clientIdentityHeaders(this.platform, HARNESS_VERSION), ...credentialHeaders },
-      credentialHeaders,
-      revoked,
-      reject: async () => {
-        try { await ctx.get('deepseekAccount')?.rejectToken(token) }
-        catch (_credentialRemovalFailed) { /* The destination's rejection is the failure to report; the next rejection retries. */ }
-      },
+      credentialHeaders, revoked, reject: this.rejection(token),
+    }
+  }
+
+  /**
+   * Authorize one request to a business API of `domain` with the stored sign-in. Host-only. The caller sends the
+   * request and reads the answer; a consumer of the model API asks `ctx.deepseekAuth` instead, which chooses
+   * between this sign-in and the API key.
+   * @param domain - the domain the request goes to.
+   * @param path - path and query under the domain's origin, starting with `/`.
+   * @param client - identity of the requesting UI, sent as client headers.
+   * @returns the endpoint, the request headers, the invalidation, and the withdrawal signal, or undefined while
+   *   signed out.
+   * @throws {PlatformAuthError} `protocol` for a path that leaves the domain's origin or a grant another Platform
+   *   issued, `storage` for an unreadable grant.
+   */
+  async authorize(
+    domain: AccountBizApiDomain, path: string, client: AccountClientMetadata,
+  ): Promise<AccountBizApiAuthorization | undefined> {
+    const origin = this.bizApiOrigins[domain]
+    const endpoint = `${origin}${path}`
+    const destination = new URL(endpoint)
+    // The token never follows a path that turns the configured host into the user name of another host.
+    if (destination.origin !== origin || destination.username || destination.password) throw new PlatformAuthError('protocol')
+    const lifetime = this.detailsLifetime
+    const stored = await this.readCurrentGrant(lifetime)
+    if (stored === null) return undefined
+    return {
+      endpoint,
+      headers: { ...this.accountRequestHeaders, ...platformClientHeaders(this.platform, client), [ACCOUNT_TOKEN_HEADER]: stored.token },
+      revoked: lifetime.signal,
+      reject: this.rejection(stored.token),
+    }
+  }
+
+  /**
+   * Parse the response of an API that answers with the envelope `{ code, data: { biz_code, biz_data } }`, to one
+   * request sent with an authorization of {@link authorize}. Host-only. It serves the APIs that use this envelope:
+   * `authorize()` does not depend on it, and the caller of an API with another response format reads the response
+   * itself. The body is read up to 64 KiB and then released. A failure prints a diagnostic that names the request
+   * path and the failure and no response content. After a `rejected` result the caller invalidates the sign-in with
+   * the authorization's `reject()`.
+   * @param response - the response; its body is consumed or cancelled.
+   * @param signal - the signal the request was sent with; while it is cancelled, as opposed to timed out, a failure
+   *   prints no diagnostic.
+   * @returns `rejected` for HTTP 401 or code 40003, otherwise the business code and data.
+   * @throws {PlatformAuthError} `network` for another unsuccessful status, `protocol` for a body that cannot be read
+   *   or exceeds the limit and for an answer that is no envelope.
+   */
+  parseApiResponse(response: Response, signal?: AbortSignal): Promise<AccountApiResponse> {
+    return parseAccountApiResponse(response, signal)
+  }
+
+  /**
+   * The invalidation of one released token. The destination answers after a reload may have replaced this instance,
+   * so the removal runs on the account service mounted at that time; without one, the grant stays for the next
+   * mounted service to reject.
+   */
+  private rejection(token: string): () => Promise<void> {
+    const { ctx } = this
+    return async () => {
+      try { await ctx.get('deepseekAccount')?.rejectToken(token) }
+      catch (_credentialRemovalFailed) { /* The destination's rejection is the failure to report; the next rejection retries. */ }
     }
   }
 

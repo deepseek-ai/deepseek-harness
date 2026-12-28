@@ -300,6 +300,22 @@ describe('ReasoningRow', () => {
     expect(settledSummary.closest('[data-streaming]')).toBeNull()
   })
 
+  it('keeps the row closed when selecting the summary and expands on a click', () => {
+    const view = render(<ReasoningRow useDisclosure={useDisclosure} text="Inspect the session" running={false}
+      usePresentation={useDetailedPresentation} renderSlot={renderSlot} t={t} />)
+    const summary = view.getByText('Inspect the session')
+    const selection = window.getSelection()!
+    selection.selectAllChildren(summary)
+    try {
+      fireEvent.click(summary, { detail: 1 })
+      expect(view.getByRole('button').getAttribute('aria-expanded')).toBe('false')
+    } finally {
+      selection.removeAllRanges()
+    }
+    fireEvent.click(summary, { detail: 1 })
+    expect(view.getByRole('button').getAttribute('aria-expanded')).toBe('true')
+  })
+
   it('expands from either Think or the reasoning summary', () => {
     const view = render(
       <AssistantMarkdown renderSlot={renderSlot} useDisclosure={useDisclosure} useGroupAction={useSearchableHidden}

@@ -380,7 +380,7 @@
   min-width: 0;
   padding: 3px 7px;
   border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm, 4px);
+  border-radius: var(--dsw-radius-sm, 6px);
 }
 
 .occupant[data-active='false'] {
@@ -564,7 +564,7 @@
   min-width: 0;
   padding: 6px;
   border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-sm, 4px);
+  border-radius: var(--dsw-radius-sm, 6px);
 }
 
 .entryTitle {

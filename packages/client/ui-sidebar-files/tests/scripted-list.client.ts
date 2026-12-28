@@ -3,6 +3,7 @@ import { vi } from 'vitest'
 import type { Mock } from 'vitest'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
+import type { WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ListWorkspaceDirectory, WatchWorkspaceDirectory } from '../src/client/face.ts'
 import type { DirLevel } from '../src/client/store.ts'
@@ -34,6 +35,7 @@ export interface ScriptedList {
 /** One listing awaiting the spec's answer. */
 export interface PendingList {
   readonly sessionId: SessionId
+  readonly location: WorkspaceLocation
   readonly path: string
   readonly signal: AbortSignal
   readonly result: Promise<RemoteResult<DirLevel>>
@@ -49,9 +51,9 @@ export function scriptedList(): ScriptedList {
   const calls: PendingList[] = []
   const waiters = new Map<number, (call: PendingList) => void>()
   const watches = new DirectoryWatches()
-  const list = vi.fn<ListWorkspaceDirectory>((sessionId, path, signal) => {
+  const list = vi.fn<ListWorkspaceDirectory>((sessionId, location, signal) => {
     const result = Promise.withResolvers<RemoteResult<DirLevel>>()
-    const call = { sessionId, path, signal, result: result.promise, resolve: result.resolve }
+    const call: PendingList = { sessionId, location, path: location.path, signal, result: result.promise, resolve: result.resolve }
     pending.push(call)
     const index = calls.push(call) - 1
     waiters.get(index)?.(call)

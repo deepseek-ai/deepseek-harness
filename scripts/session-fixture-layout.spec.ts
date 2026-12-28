@@ -196,6 +196,15 @@ describe('canonicalSessionFixture', () => {
 })
 
 describe('isPhysicalSessionFixture', () => {
+  it('preserves raw npm generations only under an upgrade case’s Session store', () => {
+    const root = 'apps/cli/tests/session-upgrades/catalog/0.4.0-rc.1-minimal-sdk'
+    expect(isPhysicalSessionFixture(root + '/home/sessions/project/main/session.v4.jsonl')).toBe(true)
+    expect(isPhysicalSessionFixture(root + '/worker/sessions/project/child/session.jsonl')).toBe(true)
+    expect(isPhysicalSessionFixture(root + '/home/sessions/project/main/messages.jsonl')).toBe(false)
+    expect(isPhysicalSessionFixture(root + '/project/session.v4.jsonl')).toBe(false)
+    expect(isPhysicalSessionFixture(root + '/home/sessions/project/main/session.v0.jsonl')).toBe(false)
+  })
+
   it('recognizes fixtures that preserve physical persistence encoding', () => {
     expect(isPhysicalSessionFixture(
       'packages/experimental/webworker-runtime/tests/fixtures/vfs-example/home/sessions/--dsh-workspace--/main/session.jsonl',

@@ -4,6 +4,6 @@ profile: web
 composition: web-ptc
 recording: live
 header:
-  class: web-ptc
+  class: web-ptc-scoped
 workspace:
   final: true

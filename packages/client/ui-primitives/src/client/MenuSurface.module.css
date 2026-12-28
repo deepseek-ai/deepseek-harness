@@ -23,6 +23,7 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--dsw-menu-surface-fill);
   backdrop-filter: var(--dsw-menu-backdrop-filter);
   pointer-events: none;

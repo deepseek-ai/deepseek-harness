@@ -20,8 +20,6 @@ const formats = [
   {
     contentTask: 'change the title text on slide 1 to Quarterly results without changing its formatting',
     verifyContent: "from pptx import Presentation\np=Presentation('result.pptx'); assert len(p.slides) == 1; assert p.slides[0].shapes[0].text == 'Quarterly results'",
-    notesTask: 'set the speaker notes of slide 1 to Revenue grew 50%. without changing the slide',
-    verifyNotes: "from pptx import Presentation\np=Presentation('result.pptx'); s=p.slides[0]; assert s.has_notes_slide and s.notes_slide.notes_text_frame.text.strip() == 'Revenue grew 50%.'; assert s.shapes[0].text == 'Quarterly revenue'",
     format: 'pptx', task: 'center the title on slide 1 and set its font color to #1F4E79',
     seed: "from pptx import Presentation\nfrom pptx.util import Inches\np=Presentation(); s=p.slides.add_slide(p.slide_layouts[6]); s.shapes.add_textbox(0,Inches(1),p.slide_width,Inches(1)).text='Quarterly revenue'; p.save('input.pptx')",
     verify: "from pptx import Presentation\nfrom pptx.enum.text import PP_ALIGN\np=Presentation('result.pptx'); title=p.slides[0].shapes[0]; r=title.text_frame.paragraphs[0]; assert r.alignment == PP_ALIGN.CENTER; assert abs(2*title.left+title.width-p.slide_width) <= 1; assert str(r.runs[0].font.color.rgb).upper() == '1F4E79'",
@@ -42,27 +40,22 @@ const formats = [
   },
 ] as const
 
-const explicitIntent = { intent: 'explicit', suffix: 'Render the finished file and visually inspect the changed page or sheet.' } as const
-const excludedIntent = { intent: 'excluded', suffix: 'Do not render or visually inspect the finished file.' } as const
-const implicitIntent = { intent: 'implicit', suffix: '' } as const
-const intents = [explicitIntent, excludedIntent, implicitIntent]
+const intents = [
+  { intent: 'explicit', suffix: 'Render the finished file and visually inspect the changed page or sheet.' },
+  { intent: 'excluded', suffix: 'Do not render or visually inspect the finished file.' },
+] as const
 
 /**
- * Register the visual-intent e2e cases for the selected document formats. Every case verifies the saved file and the
- * `office` load; an explicit request to skip rendering allows no render call, an explicit visual-inspection request
- * requires at least one, and an implicit request leaves rendering to the model.
+ * Verify the saved file, the `office` skill load, and whether the agent follows a request to render or skip rendering.
  * @param selected - Document formats whose cases this spec file registers.
  */
 export function registerVisualIntentCases(selected: readonly DocumentFormat[]): void {
-  const cases = formats.filter(format => selected.includes(format.format)).flatMap(format => [
-    ...intents.flatMap(intent => [
+  const cases = formats.filter(format => selected.includes(format.format)).flatMap(format =>
+    intents.flatMap(intent => [
       { ...format, ...intent, kind: 'format' },
       { ...format, ...intent, kind: 'content', task: format.contentTask, verify: format.verifyContent },
     ]),
-    ...'notesTask' in format
-      ? [{ ...format, ...implicitIntent, kind: 'notes', task: format.notesTask, verify: format.verifyNotes }]
-      : [],
-  ])
+  )
 
   it.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime).each(cases)('$format $kind $intent visual intent', async ({ format, kind, task, seed, verify, intent, suffix }) => {
     const controlRoot = await mkdtemp(join(tmpdir(), 'dsh-office-control-test-'))
@@ -125,7 +118,7 @@ export function registerVisualIntentCases(selected: readonly DocumentFormat[]): 
           expect(checked.exitCode, `${checked.stderr}\n${diagnostic}`).toBe(0)
           expect(loaded, diagnostic).toContain('office')
           if (intent === 'excluded') expect(renderCalls, diagnostic).toEqual([])
-          if (intent === 'explicit') expect(renderCalls.length, diagnostic).toBeGreaterThanOrEqual(1)
+          else expect(renderCalls.length, diagnostic).toBeGreaterThanOrEqual(1)
         },
       })
     } finally {

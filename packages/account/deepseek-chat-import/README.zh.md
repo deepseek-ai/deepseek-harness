@@ -61,6 +61,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 | `maxTitleBytes` | `80` | 导入标题的最大 UTF-8 字节数；应与组合中 session-title 的 `maxTitleBytes` 保持一致。 |
 | `exportPollIntervalMs` | `3000` | 账号导入：两次读取服务端导出任务之间的等待时间。 |
 | `exportWaitTimeoutMs` | `1800000`（30 分钟） | 账号导入：等待服务端完成导出的最长时间；超过后服务端的导出仍会继续。 |
+| `exportRequestTimeoutMs` | `30000` | 账号导入：请求导出或读取任务的每个请求的截止时间；取值 1 到 120,000。 |
 
 ### 导入结果
 
@@ -129,7 +130,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 ### 账号导入
 
-浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框；应答的 `account` 字段说明 Host 是否挂载了账号服务，`maxSessions` 字段是对话框提示里写出的上限，渲染通用设置不会向 Host 发请求。浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号服务把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAccount` 服务。`downloadAccountExport()` 先用 `openChatHistoryExport()` 打开一次该账号的导出请求，调用 `request()`，再每隔 `exportPollIntervalMs` 调用一次 `read()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。这些请求属于导入开始时登录的账号：等待期间该登录被替换或移除时，导入以 `signed-out` 结束，既不读取也不下载另一个账号的导出。失败、不存在或已过期的任务会再请求一次。令牌、Harness API 地址和业务码由账号服务负责，本包只解释结果。完成的任务带有签名链接，Host 不带账号令牌和任何账号请求头去下载，暂存到 `stagingDirectory`，以 `maxUploadBytes` 为上限。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
+浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框；应答的 `account` 字段说明 Host 是否挂载了账号服务，`maxSessions` 字段是对话框提示里写出的上限，渲染通用设置不会向 Host 发请求。浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号服务把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAccount` 服务。`downloadAccountExport()` 先打开一次导出请求，调用 `request()`，再每隔 `exportPollIntervalMs` 调用一次 `read()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。每个请求都向 `ctx.deepseekAccount.authorize()` 索取 `harness` 域的授权，带着释放的地址和请求头发往 `GET /api/v0/chat_history/export` 或 `GET /api/v0/chat_history/download`，在 `exportRequestTimeoutMs` 后结束，并用 `ctx.deepseekAccount.parseApiResponse()` 解析。这些请求属于为第一个请求授权的那次登录：等待期间该登录被替换或移除时，导入以 `signed-out` 结束，既不读取也不下载另一个账号的导出。HTTP 401 和代码 40003 会通过授权的 `reject()` 作废这次登录。导出请求的业务码 0、1、2 分别表示 `created`、`no-chat-user`、`exists`；任务读取的业务码 1、2、3 分别表示 `no-chat-user`、`none`、`expired`，0 带有任务。未在文档中列出的业务码或格式不符的任务按 `account-request-failed` 失败。失败、不存在或已过期的任务会再请求一次。令牌和 Harness API 地址由账号服务负责；两条路径及其业务码由本包负责。完成的任务带有签名链接，为 HTTPS，或者在 Harness API 本身是回环 HTTP 时为回环 HTTP。Host 不带账号令牌和任何账号请求头去下载，暂存到 `stagingDirectory`，以 `maxUploadBytes` 为上限。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
 
 ### 事件映射
 

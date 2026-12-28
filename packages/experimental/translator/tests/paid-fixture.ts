@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Translator, { type Config } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { accountStub } from '../../../account/deepseek-account/tests/account-stub.ts'
+import { registerAccountSource } from '../../../account/deepseek-auth/tests/account-source.ts'
 
 /** Provider-visible request, without credential values. */
 export interface NativeRequest {
@@ -201,7 +201,7 @@ export async function paidFixture(cleanups: Array<() => Promise<void>>, options:
       describe: async () => ({ configured, writable: true }),
       resolve: async () => configured ? { value: 'fixture-native-key', source: 'fixture' } : undefined,
     } as never)
-    host.provide('deepseekAccount', accountStub({ token: () => signedIn ? 'fixture-account-token' : undefined }))
+    registerAccountSource(host, { token: () => signedIn ? 'fixture-account-token' : undefined })
   })
   let ctx = await start(), session: Session | undefined
   cleanups.push(async () => { await ctx.fiber.dispose() })

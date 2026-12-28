@@ -11,7 +11,6 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import LocalCredentialProvider from '@deepseek-ai/dsh-credentials-local'
 import { createLaunchEnvironmentSnapshot, DSH_LAUNCH_ENVIRONMENT_KEY } from '@deepseek-ai/dsh-launch-environment'
-import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import * as AccountRoute from '@deepseek-ai/dsh-llm-deepseek-account'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
@@ -25,7 +24,7 @@ import {
 import * as deepseekPlugin from '@deepseek-ai/dsh-web-search-deepseek'
 import { citationSnippets, mapAnthropicResponse } from '../src/provider.ts'
 import type { AnthropicResponse } from '@deepseek-ai/dsh-web-search-deepseek/src/types.ts'
-import { accountStub } from '../../../account/deepseek-account/tests/account-stub.ts'
+import { registerAccountSource, type AccountSourceOptions } from '../../../account/deepseek-auth/tests/account-source.ts'
 
 /** Construct the provider over a fixed options value; production passes a live thunk. */
 import type { DeepSeekSearchProviderOptions } from '@deepseek-ai/dsh-web-search-deepseek'
@@ -895,7 +894,7 @@ describe('web-search-deepseek account route selection', () => {
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(DeepSeekAuth)
       await ctx.plugin(AccountRoute, { baseURL: routeBaseURL })
-      ctx.provide('deepseekAccount', accountStub({ token: (url) => { asked.push(url); return 'account-token' } }))
+      registerAccountSource(ctx, { token: (url) => { asked.push(url); return 'account-token' } })
       await ctx.plugin(deepseekPlugin, { apiKey: 'ds-key' })
       const session = await createLiveSession(ctx, { id: brandString<SessionId>(`web-search-account-${provider ?? 'none'}`) })
       session.append('turn/start', { turn: 1 })
@@ -942,7 +941,7 @@ describe('web-search-deepseek account route selection', () => {
       await ctx.plugin(LlmRuntime)
       await ctx.plugin(DeepSeekAuth)
       await ctx.plugin(AccountRoute, { baseURL: ACCOUNT_ROUTE_BASE })
-      ctx.provide('deepseekAccount', accountStub({ token: () => current, reject: rejectToken }))
+      registerAccountSource(ctx, { token: () => current, reject: rejectToken })
       await ctx.plugin(deepseekPlugin, { apiKey: 'ds-key' })
       const session = await createLiveSession(ctx, { id: brandString<SessionId>('web-search-account-late-401') })
       session.append('turn/start', { turn: 1 })
@@ -972,7 +971,7 @@ describe('web-search-deepseek account route selection', () => {
       await ctx.plugin(DeepSeekAuth)
       await ctx.plugin(AccountRoute, { baseURL: ACCOUNT_ROUTE_BASE })
       ctx.provide('credentials', { resolve: readKey } as never)
-      ctx.provide('deepseekAccount', accountStub({ token: () => { controller.abort(new Error('caller stopped')); return undefined } }))
+      registerAccountSource(ctx, { token: () => { controller.abort(new Error('caller stopped')); return undefined } })
       await ctx.plugin(deepseekPlugin)
       const session = await createLiveSession(ctx, { id: brandString<SessionId>('web-search-account-cancelled') })
       session.append('turn/start', { turn: 1 })
@@ -1011,7 +1010,7 @@ describe('web-search-deepseek search readiness', () => {
 
   interface Setup {
     config?: Record<string, unknown>
-    account?: DeepSeekAccount
+    account?: AccountSourceOptions
     credentialsDir?: string
   }
 
@@ -1021,11 +1020,11 @@ describe('web-search-deepseek search readiness', () => {
    * @param asked - receives every URL the account is asked to authenticate.
    * @returns the account double.
    */
-  function officialOriginAccount(asked: string[] = []): DeepSeekAccount {
-    return accountStub({ token: (url) => {
+  function officialOriginAccount(asked: string[] = []): AccountSourceOptions {
+    return { token: (url) => {
       asked.push(url)
       return new URL(url).origin === 'https://api.deepseek.com' ? 'account-token' : undefined
-    } })
+    } }
   }
 
   /**
@@ -1044,7 +1043,7 @@ describe('web-search-deepseek search readiness', () => {
     if (setup.credentialsDir !== undefined) {
       await ctx.plugin(LocalCredentialProvider, { path: join(setup.credentialsDir, '.credentials.yaml'), watch: false })
     }
-    if (setup.account !== undefined) ctx.provide('deepseekAccount', setup.account)
+    if (setup.account !== undefined) registerAccountSource(ctx, setup.account)
     await ctx.plugin(deepseekPlugin, setup.config ?? {})
     return ctx
   }
@@ -1095,7 +1094,7 @@ describe('web-search-deepseek search readiness', () => {
   it('does not ask the account about a search endpoint at another origin than the account route\'s base URL', async () => {
     const asked: string[] = []
     // The stand-in account releases its token for every destination, so only the origin comparison withholds it.
-    const account = accountStub({ token: (url) => { asked.push(url); return 'account-token' } })
+    const account: AccountSourceOptions = { token: (url) => { asked.push(url); return 'account-token' } }
     const ctx = await compose({ config: { baseURL: 'https://gateway.test/anthropic/v1' }, account })
     expect(await ctx.web.searchReady('deepseek-account')).toBe(false)
     expect(asked).toEqual([])
@@ -1103,8 +1102,8 @@ describe('web-search-deepseek search readiness', () => {
 
   it.each<[string, Setup]>([
     ['a search endpoint outside the account origin', { config: { baseURL: 'https://gateway.test/anthropic/v1' }, account: officialOriginAccount() }],
-    ['a signed-out account', { account: accountStub({ token: () => undefined }) }],
-    ['an unreadable account grant', { account: accountStub({ token: () => Promise.reject(new Error('unreadable grant')) }) }],
+    ['a signed-out account', { account: { token: () => undefined } }],
+    ['an unreadable account grant', { account: { token: () => Promise.reject(new Error('unreadable grant')) } }],
     ['no account service', {}],
   ])('is not ready on the account route with %s and no search key', async (_label, setup) => {
     const ctx = await compose(setup)
@@ -1182,7 +1181,7 @@ describe('web-search-deepseek search readiness', () => {
     if (envKey !== undefined) process.env.DEEPSEEK_API_KEY = envKey
     const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init: RequestInit = {}) => jsonResponse(searchResponse()))
     vi.stubGlobal('fetch', fetchMock)
-    const ctx = await compose({ ...setup, account: accountStub({ token: () => Promise.reject(new Error('account storage unreadable')) }) })
+    const ctx = await compose({ ...setup, account: { token: () => Promise.reject(new Error('account storage unreadable')) } })
     expect(await ctx.web.searchReady('deepseek-account')).toBe(false)
     // A search on that route reads the same grant before any key and fails instead of trying the key.
     await ctx.plugin(SessionStore)

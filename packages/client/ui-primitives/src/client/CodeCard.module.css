@@ -16,8 +16,11 @@
   background: var(--dsl-code-block-background, var(--dsw-alias-markdown-code-block));
   border-top-left-radius: inherit;
   border-top-right-radius: inherit;
+  corner-shape: inherit;
   color: var(--dsw-alias-label-secondary);
   font: 11px/18px var(--dsw-font-family);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .heading {

@@ -6,7 +6,8 @@ recording: authored
 header:
   class: ptc-reset
   pin: true
-  systemPromptSource: ptc-persistent
+  systemPromptSource: ptc-persistent-scoped
+  toolSchemasSource: ptc-turn-scoped
 replay:
   override: true
 permission: workspace-write

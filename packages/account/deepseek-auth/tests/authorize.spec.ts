@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { DeepSeekAuthError } from '@deepseek-ai/dsh-deepseek-auth'
-import { accountStub } from '../../deepseek-account/tests/account-stub.ts'
+import { accountSource } from './account-source.ts'
 import { candidate, disposeMounted, mount, request } from './harness.ts'
 
 afterEach(disposeMounted)
@@ -70,17 +70,17 @@ describe('the API key', () => {
 })
 
 describe('the account sign-in', () => {
-  it('is absent without the account service', async () => {
+  it('is absent without a registered account source', async () => {
     const ctx = await mount()
     expect(await candidate(ctx.deepseekAuth.candidates(signIn)[0]).configured()).toBe(false)
     expect(await ctx.deepseekAuth.authorize(signIn)).toBeUndefined()
   })
 
-  it('is what the account service releases for the endpoint, with its invalidation and its sign-out signal', async () => {
+  it('is what the registered source releases for the endpoint, with its invalidation and its sign-out signal', async () => {
     const rejected = vi.fn()
     const signedOut = new AbortController()
     const asked: string[] = []
-    const account = accountStub({ token: (url) => { asked.push(url); return 'account-token' }, reject: rejected, signedOut: signedOut.signal })
+    const account = accountSource({ token: (url) => { asked.push(url); return 'account-token' }, reject: rejected, signedOut: signedOut.signal })
     const ctx = await mount({ account })
     expect(await candidate(ctx.deepseekAuth.candidates(signIn)[0]).configured()).toBe(true)
     const authorization = await ctx.deepseekAuth.authorize(signIn)
@@ -94,7 +94,7 @@ describe('the account sign-in', () => {
   it('forwards both account header maps and leaves API-key authorization unchanged', async () => {
     const clientHeaders = { 'x-client-platform': 'desktop-mac', 'x-client-version': '1.2.3' }
     const credentialHeaders = { 'x-dsh-auth-token': 'account-token' }
-    const account = accountStub({ token: () => 'account-token', clientHeaders })
+    const account = accountSource({ token: () => 'account-token', clientHeaders })
     const ctx = await mount({ account, stored: { DEEPSEEK_API_KEY: 'sk-stored' } })
     const authorized = await ctx.deepseekAuth.authorize(signIn)
     expect(authorized?.headers).toEqual({ ...clientHeaders, ...credentialHeaders })
@@ -104,9 +104,9 @@ describe('the account sign-in', () => {
     })
   })
 
-  it('is absent while the account releases nothing for the endpoint, and starts no read for a cancelled lookup', async () => {
+  it('is absent while the source releases nothing for the endpoint, and starts no read for a cancelled lookup', async () => {
     const token = vi.fn(() => undefined)
-    const ctx = await mount({ account: accountStub({ token }) })
+    const ctx = await mount({ account: accountSource({ token }) })
     expect(await ctx.deepseekAuth.authorize(signIn)).toBeUndefined()
     token.mockClear()
     const reason = new Error('cancelled')
@@ -118,13 +118,13 @@ describe('the account sign-in', () => {
 describe('authorize', () => {
   it('releases the first kind that has a credential and does not read a later one', async () => {
     const token = vi.fn(() => 'account-token')
-    const ctx = await mount({ stored: { DEEPSEEK_API_KEY: 'sk-stored' }, account: accountStub({ token }) })
+    const ctx = await mount({ stored: { DEEPSEEK_API_KEY: 'sk-stored' }, account: accountSource({ token }) })
     expect(await ctx.deepseekAuth.authorize(request())).toMatchObject({ kind: 'api-key' })
     expect(token).not.toHaveBeenCalled()
   })
 
   it('moves to the next kind when the first has no credential, and releases nothing when none has', async () => {
-    const withAccount = await mount({ stored: {}, account: accountStub({ token: () => 'account-token' }) })
+    const withAccount = await mount({ stored: {}, account: accountSource({ token: () => 'account-token' }) })
     expect(await withAccount.deepseekAuth.authorize(request())).toMatchObject({ kind: 'account' })
     const empty = await mount({ stored: {} })
     expect(await empty.deepseekAuth.authorize(request())).toBeUndefined()
@@ -132,7 +132,7 @@ describe('authorize', () => {
 
   it('stops at an unresolved kind without reading a later one', async () => {
     const token = vi.fn(() => 'account-token')
-    const ctx = await mount({ account: accountStub({ token }) })
+    const ctx = await mount({ account: accountSource({ token }) })
     const failure = new Error('settings do not resolve')
     ctx.effect(() => ctx.deepseekAuth.connect('api-key', 'deepseek-official', () => { throw failure }))
     const stopped = await ctx.deepseekAuth.authorize(request()).catch((error: unknown) => error)

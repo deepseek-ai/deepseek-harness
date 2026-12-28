@@ -5,7 +5,7 @@
  * @module @deepseek-ai/dsh-agent-loop-testkit/session-fixtures
  */
 
-import { Context, FiberState } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { buildSessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type {
   Session as SessionInterface,
@@ -151,16 +151,9 @@ export interface LiveSessionOptions {
   readonly inheritedEventCount?: SessionLogOffset
 }
 
-/** Fiber states that can no longer own a newly published Session. */
-const INACTIVE_STATES: ReadonlySet<FiberState> = new Set([
-  FiberState.UNLOADING,
-  FiberState.DISPOSED,
-  FiberState.FAILED,
-])
-
 /** Refuse publication once the calling fiber has started or completed unload. */
-function assertCallerActive(ctx: Context): void {
-  if (ctx.fiber.uid === null || INACTIVE_STATES.has(ctx.fiber.state)) {
+function assertCallerLive(ctx: Context): void {
+  if (!ctx.fiber.isLive) {
     throw new Error('createLiveSession cannot publish: the calling fiber unloaded before publication')
   }
 }
@@ -236,10 +229,10 @@ export async function createLiveSession(ctx: Context, options: LiveSessionOption
     try {
       const owned = await provider.create(buildSessionHeader(id, options.meta), creationOptions(options))
       data = owned
-      assertCallerActive(ctx)
+      assertCallerLive(ctx)
       const session = prepareStoredSession(ctx, owned, { mode: 'create' })
       await owned.flush()
-      assertCallerActive(ctx)
+      assertCallerLive(ctx)
       detach = store.enter(session)
       try {
         store.announce(session)

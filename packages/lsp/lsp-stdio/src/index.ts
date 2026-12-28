@@ -141,7 +141,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const stopSetupCancellation = ctx.on('internal/plugin', (fiber) => {
     // An async plugin callback must observe its own disposal before Cordis can
     // run effect cleanup, because unload otherwise waits for this callback.
-    if (fiber === ctx.fiber && fiber.uid === null) {
+    if (fiber === ctx.fiber && fiber.isDisposed) {
       setupAbort.abort(new Error('lsp-stdio setup disposed'))
     }
   })

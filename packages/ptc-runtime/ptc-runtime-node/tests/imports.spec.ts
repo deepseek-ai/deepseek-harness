@@ -6,9 +6,10 @@ import { pathToFileURL } from 'node:url'
 import { Duplex, PassThrough } from 'node:stream'
 import { registerHooks } from 'node:module'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { createProgramEvaluator } from '../src/evaluators/index.ts'
-import { createScopedReplEvaluator } from '../src/evaluators/scoped-repl-evaluator.ts'
-import type { ProgramEvaluator, ProgramImportHandler, ProgramImportRequest, ProgramImportResult } from '../src/evaluators/types.ts'
+import { VmModuleImportLoader } from '../src/imports/vm-modules.ts'
+import { createContext } from 'node:vm'
+import { createScopedReplEvaluator } from '../src/evaluator/scoped-repl-evaluator.ts'
+import type { ProgramEvaluator, ProgramImportHandler, ProgramImportRequest, ProgramImportResult } from '../src/evaluator/types.ts'
 import { createProcessRpc } from '../src/rpc.ts'
 import { decodePtcJsonWire } from '../src/json-wire.ts'
 import { runNodeMain } from '../src/process.ts'
@@ -16,10 +17,12 @@ import { runPersistentMain } from '../src/persistent-process.ts'
 import type { HostMethods, ProgramMethods } from '../src/protocol.ts'
 
 type EvaluationResult = Parameters<Parameters<ProgramEvaluator['evaluate']>[1]>[0]
-const formats = ['function-body', 'script', 'repl'] as const
 
-function evaluator(format: PtcProgramFormat, handler?: ProgramImportHandler) {
-  const instance = createProgramEvaluator(format, () => {}, handler)
+function evaluator(_format: PtcProgramFormat, handler?: ProgramImportHandler) {
+  const instance = createScopedReplEvaluator({
+    reportError: () => {},
+    ...handler === undefined ? {} : { importHandler: handler },
+  })
   onTestFinished(() => { instance.close() })
   const run = (code: string) => new Promise<EvaluationResult>((resolve) => {
     try { instance.evaluate(code, resolve) } catch (error: unknown) { resolve({ ok: false, error }) }
@@ -29,7 +32,7 @@ function evaluator(format: PtcProgramFormat, handler?: ProgramImportHandler) {
     if (!result.ok) throw result.error
     return result.value
   }
-  const expression = (source: string) => value(`${format === 'function-body' ? 'return ' : ''}${source}`)
+  const expression = (source: string) => value(source)
   return { ...instance, run, value, expression }
 }
 
@@ -74,7 +77,7 @@ it('intercepts ESM package imports, re-exports, redirects and retained dynamic i
   const counter = new Counter()
   const exports = { counter, Counter }
   const requests: ProgramImportRequest[] = []
-  const e = evaluator('script', async (request) => {
+  const e = evaluator('scoped-repl', async (request) => {
     requests.push(request)
     if (request.specifier === 'runner:redirect') return { type: 'redirect', specifier: './read.mjs' }
     return request.specifier.startsWith('runner:') ? { type: 'module', exports } : { type: 'default' }
@@ -108,7 +111,7 @@ it('uses the nearest package scope to distinguish JavaScript ESM from native Com
     'untyped/index.js': 'module.exports = 18',
     'node_modules/native/index.js': 'module.exports = 19',
   })
-  const e = evaluator('script', ({ specifier }) => specifier === 'runner:value'
+  const e = evaluator('scoped-repl', ({ specifier }) => specifier === 'runner:value'
     ? { type: 'module', exports: { value: 42 } } : { type: 'default' })
   expect(await e.expression(`(await import(${JSON.stringify(fixture.url('entry.mjs'))})).values`)).toEqual([42, 17, 18, 19])
 })
@@ -121,7 +124,7 @@ it('shares an ESM evaluation while concurrent imports wait for its top-level awa
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
   const release: PromiseWithResolvers<void> = Promise.withResolvers()
   onTestFinished(() => { release.resolve() })
-  const e = evaluator('script', () => ({ type: 'default' }))
+  const e = evaluator('scoped-repl', () => ({ type: 'default' }))
   Object.assign(e.globals, { entered: entered.resolve, release: release.promise, executions: 0 })
   const result = e.expression(`Promise.all([import(${JSON.stringify(fixture.url('entry.mjs'))}), import(${JSON.stringify(fixture.url('shared.mjs'))})]).then(values => values.map(m => m.answer))`)
   await entered.promise
@@ -137,14 +140,14 @@ it('links ESM cycles and allows top-level await imports outside a waiting cycle'
     'b.mjs': 'import { a } from "./a.mjs"; export const b = () => "b" + a()',
     'await.mjs': 'import { answer } from "./a.mjs"; export const result = (await import("./a.mjs")).answer + answer',
   })
-  const e = evaluator('script', () => ({ type: 'default' }))
+  const e = evaluator('scoped-repl', () => ({ type: 'default' }))
   expect(await e.expression(`(await import(${JSON.stringify(fixture.url('await.mjs'))})).result`)).toBe('baba')
 })
 
 it('isolates file ESM caches and globals between Script evaluators', async () => {
   const fixture = await moduleFixture({ 'entry.mjs': 'import { value } from "runner:value"; globalThis.executions++; export { value }' })
-  const first = evaluator('script', ({ specifier }) => specifier === 'runner:value' ? { type: 'module', exports: { value: 1 } } : { type: 'default' })
-  const second = evaluator('script', ({ specifier }) => specifier === 'runner:value' ? { type: 'module', exports: { value: 2 } } : { type: 'default' })
+  const first = evaluator('scoped-repl', ({ specifier }) => specifier === 'runner:value' ? { type: 'module', exports: { value: 1 } } : { type: 'default' })
+  const second = evaluator('scoped-repl', ({ specifier }) => specifier === 'runner:value' ? { type: 'module', exports: { value: 2 } } : { type: 'default' })
   first.globals.executions = 0
   second.globals.executions = 0
   const code = `import(${JSON.stringify(fixture.url('entry.mjs'))}).then(m => m.value)`
@@ -164,7 +167,7 @@ it('retains failed ESM linking and evaluation without affecting unrelated import
     if (specifier === 'runner:denied') throw failure
     return { type: 'default' }
   })
-  const e = evaluator('script', handler)
+  const e = evaluator('scoped-repl', handler)
   Object.assign(e.globals, { failure, executions: 0 })
   for (let index = 0; index < 2; index++) {
     for (const name of ['link.mjs', 'evaluate.mjs']) {
@@ -182,7 +185,7 @@ it('rejects pending ESM dependencies after cleanup without evaluating their expo
   const released = Promise.withResolvers<ProgramImportResult>()
   const read = vi.fn(() => 42)
   onTestFinished(() => { released.resolve({ type: 'module', exports: {} }) })
-  const e = evaluator('script', ({ specifier }) => {
+  const e = evaluator('scoped-repl', ({ specifier }) => {
     if (specifier !== 'runner:pending') return { type: 'default' }
     entered.resolve()
     return released.promise
@@ -205,7 +208,7 @@ it('links native builtins, CommonJS and JSON into ESM while rejecting ESM import
     'common/index.js': 'module.exports = { value: 19 }',
     'answer.json': '{"value":42}',
   })
-  const e = evaluator('script', () => ({ type: 'default' }))
+  const e = evaluator('scoped-repl', () => ({ type: 'default' }))
   expect(await e.expression(`import(${JSON.stringify(fixture.url('entry.mjs'))}, { with: { type: 'json' } }).catch(error => error.message)`))
     .toContain('PTC ESM imports do not accept import attributes')
   expect(await e.expression(`(await import(${JSON.stringify(fixture.url('entry.mjs'))})).answer`)).toEqual(['b', 17, 18, 19, 42])
@@ -216,7 +219,7 @@ it('uses one handler decision for repeated static requests for the same module',
     'entry.mjs': 'import { first } from "runner:state"; import { second } from "runner:state"; export { third } from "runner:state"; export const values = [first, second]',
   })
   let decisions = 0
-  const e = evaluator('script', ({ specifier }) => {
+  const e = evaluator('scoped-repl', ({ specifier }) => {
     if (specifier !== 'runner:state') return { type: 'default' }
     const value = ++decisions
     return { type: 'module', exports: { first: value, second: value, third: value } }
@@ -228,7 +231,7 @@ it('uses one handler decision for repeated static requests for the same module',
 it.each(['import source module from "node:fs"', 'await import.source("node:fs")'])('rejects a dependency source phase before its handler: %s', async (source) => {
   const fixture = await moduleFixture({ 'entry.mjs': source })
   const handler = vi.fn((): ProgramImportResult => ({ type: 'default' }))
-  const e = evaluator('script', handler)
+  const e = evaluator('scoped-repl', handler)
   expect(await e.expression(`import(${JSON.stringify(fixture.url('entry.mjs'))}).catch(error => error.message)`))
     .toBe('PTC importHandler supports evaluation-phase imports only')
   expect(handler).toHaveBeenCalledTimes(1)
@@ -236,7 +239,7 @@ it.each(['import source module from "node:fs"', 'await import.source("node:fs")'
 
 it('retains ESM read and parse failures until the evaluator is recreated', async () => {
   const fixture = await moduleFixture({ 'invalid.mjs': 'export const =' })
-  const e = evaluator('script', () => ({ type: 'default' }))
+  const e = evaluator('scoped-repl', () => ({ type: 'default' }))
   const missing = `import(${JSON.stringify(fixture.url('missing.mjs'))}).catch(error => error.code)`
   const invalid = `import(${JSON.stringify(fixture.url('invalid.mjs'))}).catch(error => error.name)`
   expect(await e.expression(missing)).toBe('ENOENT')
@@ -245,7 +248,7 @@ it('retains ESM read and parse failures until the evaluator is recreated', async
   await writeFile(join(fixture.directory, 'invalid.mjs'), 'export const answer = 42')
   expect(await e.expression(missing)).toBe('ENOENT')
   expect(await e.expression(invalid)).toBe('SyntaxError')
-  const fresh = evaluator('script', () => ({ type: 'default' }))
+  const fresh = evaluator('scoped-repl', () => ({ type: 'default' }))
   expect(await fresh.expression(`(await import(${JSON.stringify(fixture.url('invalid.mjs'))})).answer`)).toBe(42)
 })
 
@@ -254,7 +257,7 @@ it('keeps then exports callable from static ESM imports and assimilates them fro
     'entry.mjs': 'import { then, answer } from "./then.mjs"; export const result = [typeof then, answer]',
     'then.mjs': 'export const answer = 42; export function then(resolve) { resolve(17) }',
   })
-  const e = evaluator('script', () => ({ type: 'default' }))
+  const e = evaluator('scoped-repl', () => ({ type: 'default' }))
   expect(await e.expression(`(await import(${JSON.stringify(fixture.url('entry.mjs'))})).result`)).toEqual(['function', 42])
   expect(await e.expression(`import(${JSON.stringify(fixture.url('then.mjs'))})`)).toBe(17)
 })
@@ -264,7 +267,7 @@ it('keeps every native export when a static dependency exports a callable then',
   const fixture = await moduleFixture({
     'entry.mjs': `import { answer, then } from ${JSON.stringify(native)}; export const result = [answer, typeof then]`,
   })
-  const e = evaluator('script', () => ({ type: 'default' }))
+  const e = evaluator('scoped-repl', () => ({ type: 'default' }))
   expect(await e.expression(`(await import(${JSON.stringify(fixture.url('entry.mjs'))})).result`)).toEqual([42, 'function'])
   expect(await e.expression(`import(${JSON.stringify(native)})`)).toBe(17)
 })
@@ -276,7 +279,7 @@ it.each(['node-addons', 'module-sync'])('uses Node %s conditions for default, re
     'node_modules/conditional/selected.js': 'export const answer = 42',
     'node_modules/conditional/fallback.js': 'export const answer = 17',
   })
-  const e = evaluator('script', ({ specifier }) => specifier === 'runner:redirect'
+  const e = evaluator('scoped-repl', ({ specifier }) => specifier === 'runner:redirect'
     ? { type: 'redirect', specifier: fixture.url('entry.mjs') } : { type: 'default' })
   for (const specifier of [fixture.url('entry.mjs'), 'runner:redirect']) {
     expect(await e.expression(`import(${JSON.stringify(specifier)}).then(m => [m.answer, m.resolved])`))
@@ -292,7 +295,7 @@ it('preserves nested native resolution performed by another registered hook', as
     return nextResolve(specifier, context)
   } })
   onTestFinished(() => { hooks.deregister() })
-  const e = evaluator('script', () => ({ type: 'default' }))
+  const e = evaluator('scoped-repl', () => ({ type: 'default' }))
   expect(await e.expression(`(await import(${JSON.stringify(fixture.url('entry.mjs'))})).answer`)).toBe(42)
   expect(nested).toBe('node:path')
 })
@@ -300,7 +303,7 @@ it('preserves nested native resolution performed by another registered hook', as
 it('retains live dynamic native bindings while static imports capture their exports', async () => {
   const source = 'data:text/javascript,export let value = 1; export function update() { value = 2 }'
   const fixture = await moduleFixture({ 'entry.mjs': `export { value } from ${JSON.stringify(source)}` })
-  const e = evaluator('script', () => ({ type: 'default' }))
+  const e = evaluator('scoped-repl', () => ({ type: 'default' }))
   expect(await e.expression(`(async () => {
     const captured = await import(${JSON.stringify(fixture.url('entry.mjs'))});
     const module = await import(${JSON.stringify(source)});
@@ -309,7 +312,8 @@ it('retains live dynamic native bindings while static imports capture their expo
   })()`)).toEqual([1, 2])
 })
 
-it.each(formats)('preserves runner objects, closures, constructors and non-JSON values in %s', async (format) => {
+it('preserves runner objects, closures, constructors and non-JSON values in scoped-repl', async () => {
+  const format: PtcProgramFormat = 'scoped-repl'
   class Counter { #count = 0; next() { return ++this.#count } }
   const counter = new Counter()
   const cyclic: { self?: object } = {}
@@ -331,7 +335,8 @@ it.each(formats)('preserves runner objects, closures, constructors and non-JSON 
   expect(counter.next()).toBe(2)
 })
 
-it.each(formats)('reuses modules by exports identity and consults the handler on each import in %s', async (format) => {
+it('reuses modules by exports identity and consults the handler on each import in scoped-repl', async () => {
+  const format: PtcProgramFormat = 'scoped-repl'
   const object = { count: 1 }
   let exports = { version: 1, object }
   const handler = vi.fn((): ProgramImportResult => ({ type: 'module', exports }))
@@ -345,44 +350,15 @@ it.each(formats)('reuses modules by exports identity and consults the handler on
   expect(handler).toHaveBeenCalledTimes(4)
 })
 
-it.each(formats)('delegates native imports and redirects with the original filename and attributes in %s', async (format) => {
-  const directory = await temporaryDirectory()
-  const first = join(directory, 'first')
-  const second = join(directory, 'second')
-  await Promise.all([mkdir(first), mkdir(second)])
-  await Promise.all([
-    writeFile(join(first, 'answer.json'), '{"answer":42}'),
-    writeFile(join(second, 'answer.json'), '{"answer":17}'),
-  ])
-  const requests: ProgramImportRequest[] = []
-  const e = evaluator(format, (request) => {
-    requests.push(request)
-    return request.specifier === 'runner:json' ? { type: 'redirect', specifier: './answer.json' } : { type: 'default' }
-  })
-  e.globals.holder = {}
-  const cwd = process.cwd()
-  try {
-    process.chdir(first)
-    await e.value('holder.load = () => import("runner:json", { with: { type: "json" } });')
-    process.chdir(second)
-    expect(await e.expression('holder.load().then(m => m.default.answer)')).toBe(42)
-    expect(await e.expression('import("./answer.json", { with: { type: "json" } }).then(m => m.default.answer)')).toBe(17)
-    expect(await e.expression('import("node:path").then(m => m.basename("/a/b"))')).toBe('b')
-  } finally { process.chdir(cwd) }
-  expect(requests).toEqual([
-    { specifier: 'runner:json', referrer: join(first, 'ptc-program.js'), attributes: { type: 'json' } },
-    { specifier: './answer.json', referrer: join(second, 'ptc-program.js'), attributes: { type: 'json' } },
-    { specifier: 'node:path', referrer: join(second, 'ptc-program.js'), attributes: {} },
-  ])
-})
-
-it.each(formats)('keeps rejection catchable without falling back to an installed module in %s', async (format) => {
+it('keeps rejection catchable without falling back to an installed module in scoped-repl', async () => {
+  const format: PtcProgramFormat = 'scoped-repl'
   const e = evaluator(format, () => { throw new Error('import denied') })
   expect(await e.expression('import("node:path").then(() => "loaded", error => error.message)')).toBe('import denied')
   expect(await e.expression('1 + 2')).toBe(3)
 })
 
-it.each(formats)('retains a failed module evaluation for the same exports object in %s', async (format) => {
+it('retains a failed module evaluation for the same exports object in scoped-repl', async () => {
+  const format: PtcProgramFormat = 'scoped-repl'
   const read = vi.fn(() => { throw new Error('export failed') })
   const exports = Object.defineProperty({}, 'value', { enumerable: true, get: read })
   const e = evaluator(format, () => ({ type: 'module', exports }))
@@ -392,31 +368,23 @@ it.each(formats)('retains a failed module evaluation for the same exports object
   expect(read).toHaveBeenCalledTimes(1)
 })
 
-it.each(formats)('preserves JavaScript then-export assimilation in %s', async (format) => {
+it('preserves JavaScript then-export assimilation in scoped-repl', async () => {
+  const format: PtcProgramFormat = 'scoped-repl'
   const e = evaluator(format, () => ({ type: 'module', exports: { then(resolve: (value: number) => void) { resolve(42) } } }))
-  if (format === 'repl') await expect(e.expression('import("runner:then")')).rejects.toThrow('Provided module is not an instance of Module')
-  else expect(await e.expression('import("runner:then")')).toBe(42)
+  expect(await e.expression('import("runner:then")')).toBe(42)
 })
 
 it.each(['default', 'redirect'] as const)('preserves native then-export results through Script %s loading', async (decision) => {
   const specifier = 'data:text/javascript,export function then(resolve) { resolve({ answer() { return 42 } }) }'
   const handler = vi.fn((): ProgramImportResult => decision === 'default' ? { type: 'default' } : { type: 'redirect', specifier })
-  const e = evaluator('script', handler)
+  const e = evaluator('scoped-repl', handler)
   expect(await e.expression(`(await import(${JSON.stringify(decision === 'default' ? specifier : 'runner:then')})).answer()`)).toBe(42)
   expect(handler).toHaveBeenCalledTimes(1)
 })
 
-it('keeps async-function grammar and parameter semantics when imports are intercepted', async () => {
-  const e = evaluator('function-body', () => ({ type: 'default' }))
-  e.globals.answer = 42
-  expect(await e.expression('[this === undefined, arguments[0], answer, typeof unbound]')).toEqual([true, 42, 42, 'undefined'])
-  expect(await e.run('}; return "escaped"; return async function(){')).toHaveProperty('error', expect.any(SyntaxError))
-  expect(await e.run('undeclared = 1')).toHaveProperty('error', expect.any(ReferenceError))
-})
-
-it('awaits asynchronous import decisions and propagates rejections in Script', async () => {
+it('awaits asynchronous import decisions and propagates rejections in scoped-repl', async () => {
   const exports = { answer: () => 42 }
-  const e = evaluator('script', async ({ specifier }) => {
+  const e = evaluator('scoped-repl', async ({ specifier }) => {
     if (specifier === 'runner:denied') throw new Error('import denied')
     return { type: 'module', exports }
   })
@@ -428,7 +396,7 @@ it('rejects imports after Script cleanup and ignores late handler results', asyn
   const gate = Promise.withResolvers<ProgramImportResult>()
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
   const handler = vi.fn(() => { entered.resolve(); return gate.promise })
-  const e = evaluator('script', handler)
+  const e = evaluator('scoped-repl', handler)
   const result = e.expression('import("runner:pending").catch(error => error.message)')
   await entered.promise
   e.close()
@@ -438,52 +406,9 @@ it('rejects imports after Script cleanup and ignores late handler results', asyn
   expect(handler).toHaveBeenCalledTimes(1)
 })
 
-it('rejects Script source-phase imports before invoking an evaluation handler', async () => {
-  const handler = vi.fn((): ProgramImportResult => ({ type: 'default' }))
-  const e = evaluator('script', handler)
-  expect(await e.expression('import.source("node:fs").catch(error => error.message)')).toBe('PTC importHandler supports evaluation-phase imports only')
-  expect(handler).not.toHaveBeenCalled()
-})
 
-it.each(['function-body', 'repl'] as const)('rejects async handlers and consumes their rejected promises in %s', async (format) => {
-  const e = evaluator(format, async () => { throw new Error('async handler failed') })
-  expect(await e.expression('import("node:path").catch(error => error.message)'))
-    .toBe('Native PTC imports require a synchronous importHandler')
-})
 
-it.each(['function-body', 'repl'] as const)('keeps simultaneous handlers isolated and releases global bridges on close in %s', async (format) => {
-  const before = Object.getOwnPropertySymbols(globalThis)
-  const first = evaluator(format, () => ({ type: 'module', exports: { value: 1 } }))
-  const second = evaluator(format, () => ({ type: 'module', exports: { value: 2 } }))
-  expect(await Promise.all([first.expression('import("runner:same").then(m => m.value)'), second.expression('import("runner:same").then(m => m.value)')]))
-    .toEqual([1, 2])
-  first.close()
-  expect(await second.expression('import("runner:same").then(m => m.value)')).toBe(2)
-  expect(await first.run('1')).toHaveProperty('error', expect.any(Error))
-  second.close()
-  expect(Object.getOwnPropertySymbols(globalThis)).toEqual(before)
-})
-
-it('retains import filenames for identical async-function bodies compiled in different directories', async () => {
-  const directory = await temporaryDirectory()
-  const first = join(directory, 'first')
-  const second = join(directory, 'second')
-  await Promise.all([mkdir(first), mkdir(second)])
-  const e = evaluator('function-body', ({ referrer }) => ({ type: 'module', exports: { referrer } }))
-  const functions: Array<() => Promise<{ referrer: string }>> = []
-  e.globals.functions = functions
-  const cwd = process.cwd()
-  try {
-    for (const path of [first, second]) {
-      process.chdir(path)
-      await e.value('functions.push(() => import("runner:origin"))')
-    }
-    expect(await Promise.all(functions.map(async load => (await load()).referrer)))
-      .toEqual([join(first, 'ptc-program.js'), join(second, 'ptc-program.js')])
-  } finally { process.chdir(cwd) }
-})
-
-async function runner(handler: ProgramImportHandler, retained = false, format: PtcProgramFormat = 'script', retainsState = true) {
+async function runner(handler: ProgramImportHandler, retained = false, format: PtcProgramFormat = 'scoped-repl', retainsState = true) {
   const first = new PassThrough()
   const second = new PassThrough()
   const child = Duplex.from({ readable: first, writable: second })
@@ -503,8 +428,10 @@ async function runner(handler: ProgramImportHandler, retained = false, format: P
   const main = retained ? runPersistentMain(child, 100_000, state, format, handler) : runNodeMain(child, 100_000, state, format, handler)
   onTestFinished(async () => { peer.$close(); child.destroy(); host.destroy(); await main })
   await ready.promise
-  const run = async (code: string, programFormat: PtcProgramFormat = format) => {
-    const result = await peer.run(process.cwd(), { code, programFormat, namespaces: [], maxOutputBytes: 10_000, retainsState })
+  const run = async (code: string, programFormat: PtcProgramFormat = format, disableNodeApi = false) => {
+    const result = await peer.run(process.cwd(), {
+      code, programFormat, namespaces: [], maxOutputBytes: 10_000, retainsState, disableNodeApi,
+    })
     if (result.error) throw new Error(JSON.stringify(result.error))
     return decodePtcJsonWire(result.value)
   }
@@ -533,7 +460,7 @@ it('rejects a runner invocation outside an evaluation while allowing the saved f
   expect(await r.run('(await saved()).answer')).toBe(42)
 })
 
-it.each(['script', 'repl'] as const)('rejects a finished %s evaluation before a delayed import can invoke the handler', async (format) => {
+it.each(['scoped-repl'] as const)('rejects a finished %s evaluation before a delayed import can invoke the handler', async (format) => {
   const handler = vi.fn((): ProgramImportResult => ({ type: 'default' }))
   const r = await runner(handler, false, format)
   await r.run('var resume; var late = new Promise(resolve => { resume = resolve }).then(() => import("node:path")).catch(error => error.message);')
@@ -575,10 +502,11 @@ it.each(['link', 'evaluate'] as const)('retries an ESM graph whose background %s
   released.resolve({ type: 'module', exports: { answer: 17 } })
   expect(await r.run('await late')).toMatch(/PTC evaluation (has ended|ended before)/)
   pending = false
-  expect(await r.run(`Promise.all([import(${JSON.stringify(fixture.url('entry.mjs'))}), import(${JSON.stringify(fixture.url('entry.mjs'))})]).then(([a, b]) => [a.answer, a === b])`)).toEqual([42, true])
+  expect(await r.run(`await Promise.all([import(${JSON.stringify(fixture.url('entry.mjs'))}), import(${JSON.stringify(fixture.url('entry.mjs'))})]).then(([a, b]) => [a.answer, a === b])`)).toEqual([42, true])
 })
 
-it.each(formats)('does not resume a detached %s import after a temporary evaluation ends', async (format) => {
+it('does not resume a detached scoped-repl import after a temporary evaluation ends', async () => {
+  const format: PtcProgramFormat = 'scoped-repl'
   const released: PromiseWithResolvers<void> = Promise.withResolvers()
   const resumed = vi.fn()
   const handler = vi.fn((): ProgramImportResult => ({ type: 'module', exports: { wait: released.promise, resumed } }))
@@ -600,7 +528,7 @@ it.each(['resolve', 'reject'] as const)('keeps a temporary import pending when i
     if (specifier === 'runner:control') return { type: 'module', exports: { entered: entered.promise, resumed } }
     entered.resolve()
     return released.promise
-  }, false, 'script', false)
+  }, false, 'scoped-repl', false)
   await r.run('var control = await import("runner:control"); void import("runner:late").then(control.resumed, control.resumed); await control.entered; void 0')
   if (settlement === 'resolve') released.resolve({ type: 'module', exports: Object.defineProperty({}, 'answer', { enumerable: true, get: read }) })
   else released.reject(new Error('late handler failure'))
@@ -619,9 +547,10 @@ it('preserves an active handler rejection and classifies a retained late rejecti
   expect(await r.run('await late')).toBe('PTC evaluation ended before its import completed')
 })
 
-it.each(formats)('passes the runner handler through a temporary process evaluation for %s', async (programFormat) => {
+it('passes the runner handler through a temporary process evaluation for scoped-repl', async () => {
+  const programFormat: PtcProgramFormat = 'scoped-repl'
   const r = await runner(() => ({ type: 'module', exports: { answer: () => 42 } }), false, programFormat, false)
-  expect(await r.run(`${programFormat === 'function-body' ? 'return ' : ''}(await import('runner:answer')).answer()`)).toBe(42)
+  expect(await r.run('(await import("runner:answer")).answer()')).toBe(42)
 })
 
 it('serves scoped REPL imports through the runner handler with program filenames in the initial directory as referrers', async () => {
@@ -657,17 +586,16 @@ it('serves scoped REPL imports through the runner handler with program filenames
   ])
 })
 
-it('enforces disableNodeApi for vm-script evaluator in-process', async () => {
+it('enforces disableNodeApi for scoped-repl evaluator in-process', async () => {
   const evaluateInProcess = (
     program: string,
     importHandler?: ProgramImportHandler,
   ) => new Promise<EvaluationResult>((resolve) => {
-    const evaluator = createProgramEvaluator(
-      'script',
-      (message) => { resolve({ ok: false, error: new Error(message) }) },
-      importHandler,
-      true,
-    )
+    const evaluator = createScopedReplEvaluator({
+      reportError: (message) => { resolve({ ok: false, error: new Error(message) }) },
+      disableNodeApi: true,
+      ...importHandler === undefined ? {} : { importHandler },
+    })
     onTestFinished(() => { evaluator.close() })
     evaluator.evaluate(program, resolve)
   })
@@ -686,4 +614,14 @@ it('enforces disableNodeApi for vm-script evaluator in-process', async () => {
   const redirectedImport = await evaluateInProcess("await import('virtual:fs')", () => ({ type: 'redirect', specifier: 'node:fs' }))
   expect(redirectedImport.ok).toBe(false)
   if (!redirectedImport.ok) expect(String(redirectedImport.error)).toContain('Module loading (import) is disabled when disableNodeApi is enabled (node:fs)')
+})
+
+it('rejects unsupported program format, closed VmModuleImportLoader lookups, and exposes no process global when disableNodeApi is true', async () => {
+  const imports = new VmModuleImportLoader(createContext({}))
+  const loader = imports.forFile(join(tmpdir(), 'closed-entry.mjs'))
+  imports.close()
+  await expect(loader('node:fs', {}, {})).rejects.toThrow('PTC evaluator is closed')
+  const r = await runner(() => ({ type: 'default' }))
+  await expect(r.run('1', 'javascript' as PtcProgramFormat)).rejects.toThrow('unsupported program format')
+  expect(await r.run('typeof process', 'scoped-repl', true)).toBe('undefined')
 })

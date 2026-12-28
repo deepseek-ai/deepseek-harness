@@ -1,0 +1,15 @@
+{
+  "writer": {
+    "version": "0.3.0-rc.5",
+    "cli": "sha512-EhmlJGikusfAdsk1JNXL6xZB56KL534ABYAzPFAX+/iRoiJuWrFE1ODtIp3goasOMCK6bVOShf0CNhHvO3K85g==",
+    "session": "sha512-Qn2SGaDokCDoc5AFVG3UqkYDPHTvgLxRlGg7kTRXn5uypunW97nafHK3HHEwKER8Yib/MBmGtRB3uhCVgPOb2Q==",
+    "jsonl": "sha512-wWavWFnEn7uvAzOdLLSVBxhyuZc4aNgmJsbma9E8iu8PGYsUyOCio4ynnKg8pv2JSb4FqhaZXND4ehYJlREJeA==",
+    "cordisVersion": "4.2.1"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/sessions/--private-tmp-dsh-upgrade-amz2cq-project--/208a55e8-1d59-40e7-b4d6-e63f9460b47f/session.v4.jsonl.zstd": "15196663626631ab16bc946554f95b3a51ff78044b7e7f47ed494bc3fb7731d8",
+    "home/sessions/--private-tmp-dsh-upgrade-amz2cq-project--/58aa473f-bd27-4ae1-a160-3784c864f7e2/session.v4.jsonl.zstd": "3827ff4a6b1bd40d81e660402819de3af9dcd662eb3c807c458a0f27bc04bdce",
+    "home/sessions/--private-tmp-dsh-upgrade-amz2cq-project--/session-5aac534f-3006-41cd-87eb-0db4a6efc651/session.v4.jsonl.zstd": "ba5f1e3883b6915c146a7df20a513173fb0de2de4287e30e23d93465625512b3"
+  }
+}

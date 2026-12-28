@@ -654,13 +654,13 @@ describe('the session-header label', () => {
 
     // A Session without a started turn has no composer chip, and a fixed preset has only the label.
     renderLabel({ blank: true, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true, sessionListMetadata: UNSTARTED } })
-    expect(screen.getByTitle(en.presetStandardDescription).textContent).toBe(en.presetStandardName)
+    expect(screen.getByText(en.presetStandardName)).toBeTruthy()
     cleanup()
     renderLabel({ blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: true, sessionListMetadata: UNSTARTED } })
-    expect(screen.getByTitle(en.presetStandardDescription).textContent).toBe(en.presetStandardName)
+    expect(screen.getByText(en.presetStandardName)).toBeTruthy()
     cleanup()
     renderLabel({ blank: false, projectionValues: { agentPreset: 'standard', agentPresetSelectable: false, sessionListMetadata: STARTED } })
-    expect(screen.getByTitle(en.presetStandardDescription).textContent).toBe(en.presetStandardName)
+    expect(screen.getByText(en.presetStandardName)).toBeTruthy()
   })
 
 
@@ -673,13 +673,22 @@ describe('the session-header label', () => {
     await waitFor(() => { expect(load).toHaveBeenCalledTimes(1) })
     // A control here would promise a switch the host refuses outright.
     expect(screen.queryByRole('button')).toBeNull()
-    expect(screen.getByTitle(en.presetStandardDescription).textContent).toBe(en.presetStandardName)
+    expect(screen.getByText(en.presetStandardName)).toBeTruthy()
+  })
+
+  it('names the preset and what it is for in a bubble that a tap pins', () => {
+    renderLabel({ blank: false, projectionValues: { agentPreset: 'standard' } })
+
+    // A narrow title row shows the glyph alone, and touch has no hover to read the name by.
+    fireEvent.click(screen.getByText(en.presetStandardName))
+    expect(screen.getByRole('tooltip').textContent).toBe(`${en.presetStandardName}\n${en.presetStandardDescription}`)
   })
 
   it('falls back to the id, and to the generic hint, when metadata is absent', () => {
     renderLabel({ blank: true, projectionValues: { agentPreset: 'mine' } })
 
-    expect(screen.getByTitle(en.headerHint).textContent).toBe('mine')
+    fireEvent.click(screen.getByText('mine'))
+    expect(screen.getByRole('tooltip').textContent).toBe(`mine\n${en.headerHint}`)
   })
 
   it('shows the id until the roster resolves it', () => {
@@ -690,7 +699,8 @@ describe('the session-header label', () => {
 
     // The session's own summary is the authority on which preset it runs; the
     // roster only supplies the display name, and its arrival is a later frame.
-    expect(screen.getByTitle(en.headerHint).textContent).toBe('standard')
+    fireEvent.click(screen.getByText('standard'))
+    expect(screen.getByRole('tooltip').textContent).toBe(`standard\n${en.headerHint}`)
   })
 
   it('reads the session-scoped preset label when the roster cannot be read', async () => {
@@ -701,9 +711,8 @@ describe('the session-header label', () => {
     }, { status: 'error', error: 'remote-access/denied', options: [] }, readLabel)
 
     expect(readLabel).toHaveBeenCalledWith('s1')
-    await waitFor(() => {
-      expect(screen.getByTitle(en.presetPtcDescription).textContent).toBe(en.presetPtcName)
-    })
+    fireEvent.click(await screen.findByText(en.presetPtcName))
+    expect(screen.getByRole('tooltip').textContent).toBe(`${en.presetPtcName}\n${en.presetPtcDescription}`)
     cleanup()
 
     readLabel.mockResolvedValueOnce({ id: 'ptc', name: 'My workflow', description: 'My description' })
@@ -711,20 +720,23 @@ describe('the session-header label', () => {
       blank: true,
       projectionValues: { agentPreset: 'ptc' },
     }, { status: 'error', error: 'remote-access/denied', options: [] }, readLabel)
-    await waitFor(() => {
-      expect(screen.getByTitle('My description').textContent).toBe('My workflow')
-    })
+    fireEvent.click(await screen.findByText('My workflow'))
+    expect(screen.getByRole('tooltip').textContent).toBe('My workflow\nMy description')
     cleanup()
 
-    readLabel.mockResolvedValueOnce(null)
+    const absent = Promise.withResolvers<PresetDisplaySource | null>()
+    readLabel.mockReturnValueOnce(absent.promise)
     renderLabel({
       blank: true,
       projectionValues: { agentPreset: 'mine' },
     }, { status: 'error', error: 'remote-access/denied', options: [] }, readLabel)
 
-    await waitFor(() => {
-      expect(screen.getByTitle(en.headerHint).textContent).toBe('mine')
+    await act(async () => {
+      absent.resolve(null)
+      await absent.promise
     })
+    fireEvent.click(screen.getByText('mine'))
+    expect(screen.getByRole('tooltip').textContent).toBe(`mine\n${en.headerHint}`)
   })
 
   it('keeps the recorded id when the session-scoped label read fails', async () => {
@@ -737,7 +749,8 @@ describe('the session-header label', () => {
     }, { status: 'error', error: 'remote-access/denied', options: [] }, readLabel)
 
     await waitFor(() => { expect(readLabel).toHaveBeenCalledWith('s1') })
-    expect(screen.getByTitle(en.headerHint).textContent).toBe('ptc')
+    fireEvent.click(screen.getByText('ptc'))
+    expect(screen.getByRole('tooltip').textContent).toBe(`ptc\n${en.headerHint}`)
   })
 
   it('ignores a session-scoped label read that settles after unmount', async () => {

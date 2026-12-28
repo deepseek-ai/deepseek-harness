@@ -6,7 +6,7 @@ English | [中文](2026-12-08-standalone-session-search-service.zh.md)
 
 ## Problem
 
-Full-text search previously lived as two abstract methods (`searchSessions`, `searchEvents`) on `ctx.sessionQuery` in `@deepseek-ai/dsh-session-query`, implemented by `@deepseek-ai/dsh-session-query-sqlite`. That coupling created four structural problems:
+Full-text search as two abstract methods (`searchSessions`, `searchEvents`) on `ctx.sessionQuery` in `@deepseek-ai/dsh-session-query`, implemented by `@deepseek-ai/dsh-session-query-sqlite`, created four structural problems:
 
 - **Coupling to `SessionObservation` and whole-corpus polling.** Every search reconciled by calling `sessionPersistence.list()` twice, opening cold logs in full, cloning live `Session` event arrays, folding the complete message surface, and hashing serialized histories. Concurrent subagent writes destabilized the double-listing check, and disabled deployments still paid full session-listing cost before discovering search was off.
 - **Mismatched semantic scope.** The shared extractor indexed synthetic `user/message` context injections and `todo/write` payloads, double-indexed tool calls across `assistant/message` and `tool/call`, omitted `session/title` events, and discarded `reasoning` blocks without configuration.

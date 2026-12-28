@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/account/README.md
 /:
-  en: 59a32d8a56ebd175
-  zh: 08ce27e2b3a763e6
+  en: d05a3cd3fdad4c30
+  zh: 44aeb460daaee9dc
 /account-deepseek-account:
   en: 15e52f323c5ffdba
   zh: e32a4d077fd5ef98
 /account-deepseek-account/summary:
-  en: 21dd20608c62012a
-  zh: 2d9954d43ca0e0b7
+  en: ef5d8c9ed09832e0
+  zh: 18ed55f7e0d6ba45
 /account-deepseek-account/table-of-contents:
   en: 1eb35b015a6c423f
   zh: a8a3dceee2c9e943
 /account-deepseek-account/packages:
-  en: 143ceafe4568fa3d
-  zh: 2ab3ad37b1a0fcd4
+  en: 069d7d147fb893d7
+  zh: 4ed6106116524b8e
 /account-deepseek-account/related-documentation:
   en: 6667d1a41ac182d1
   zh: 065a196972782a34

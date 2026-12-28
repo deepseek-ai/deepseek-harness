@@ -1,5 +1,5 @@
 /** Complete account notification values shared by presentation tests. */
-import type { AccountNotification, AccountNotificationId } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountNotification, AccountNotificationId } from '@deepseek-ai/dsh-deepseek-account-notifications/types'
 
 /**
  * Create one notification without wire parsing or account lifecycle effects.

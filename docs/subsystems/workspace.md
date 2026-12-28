@@ -261,7 +261,7 @@ The controller's [transport types](../../packages/api/workspace-controller/src/t
 
 A caller of `follow` receives the default environments of the workspaces delivered to it: its baseline and `replace` values keep those, and an `environment` frame passes only for one of them. The owner is delivered every workspace, and so every environment. The environment of a workspace that a stream generation delivers for the first time precedes that workspace's `upsert`. An `environmentRemoved` frame carries the id alone and reaches every caller.
 
-`updateEnvironment` is the one Remote write of an environment. `EnvironmentUpdateRequest` (`environmentId`, `resources`) replaces the resources through `environments.setResources` and returns `EnvironmentValue`; a write carries `EnvironmentResource` values too, so it names each resource's `kind`. The controller maps `EnvironmentUnknownError` to `workspace/environment-not-found` and `EnvironmentResourcesInvalidError` to `workspace/environment-resources-invalid`, whose details repeat the requested `resources`. The request names no workspace, so the Host decides access on the `global` resource. On the Client, `ctx.workspaces.environments` is an observable of the delivered environments, separate from `WorkspaceSnapshot` and joined to a workspace row by `defaultEnvironmentId`, and `ctx.workspaces.updateEnvironment(environmentId, resources)` performs the write and rejects with `WorkspaceCommandError`, which carries the Host's failure. `checkResources` answers which resources of a list `environments.unavailable` reports now: `EnvironmentResourcesCheckRequest` (`resources`) returns `EnvironmentResourcesCheckValue` (`unavailable`) for any list, stored or not, and the Host decides it on the `global` resource too. `ctx.workspaces.checkResources(resources)` records the answer for each checked path in the observable `ctx.workspaces.unavailableDirectories`. The [controller package](../../packages/api/workspace-controller/README.md#environments) documents the frame order and the Client model's merge rules.
+`updateEnvironment` is the one Remote write of an environment. `EnvironmentUpdateRequest` (`environmentId`, `resources`) replaces the resources through `environments.setResources` and returns `EnvironmentValue`; a write carries `EnvironmentResource` values too, so it names each resource's `kind`. The controller maps `EnvironmentUnknownError` to `workspace/environment-not-found` and `EnvironmentResourcesInvalidError` to `workspace/environment-resources-invalid`, whose details repeat the requested `resources`. The request names no workspace, so the Host decides access on the `global` resource. On the Client, `ctx.workspaces.environments` is an observable of the delivered environments, separate from `WorkspaceSnapshot` and joined to a workspace row by `defaultEnvironmentId`, and `ctx.workspaces.updateEnvironment(environmentId, resources)` performs the write and rejects with `WorkspaceCommandError`, which carries the Host's failure. `checkResources` answers which resources of a list `environments.unavailable` reports now: `EnvironmentResourcesCheckRequest` (`resources`) returns `EnvironmentResourcesCheckValue` (`unavailable`) for any list, stored or not, and the Host decides it on the `global` resource too. With an `installationDirectory` configured, `updateEnvironment` refuses a list that adds a directory inside it as `workspace/installation-directory` until the request sets `acceptInstallationDirectory`, and `checkResources` also returns the checked directories inside it as `insideInstallationDirectory`. `ctx.workspaces.checkResources(resources)` records the answer for each checked path in the observable `ctx.workspaces.unavailableDirectories`. The [controller package](../../packages/api/workspace-controller/README.md#environments) documents the frame order and the Client model's merge rules.
 
 ## Session pinning
 
@@ -559,8 +559,10 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 
 ```ts cordis-catalog
 /**
- * Create or idempotently resolve one Workspace over an existing directory.
- * @param request - directory path to register.
+ * Create or idempotently resolve one Workspace over an existing directory. A directory inside the configured
+ * installation directory that is not yet a Workspace is refused as `workspace/installation-directory` unless the
+ * request accepts it.
+ * @param request - directory path to register, and whether a location inside the installation directory is accepted.
  * @returns the Workspace and whether this call created it.
  */
 @Remote('create') create(request: WorkspaceCreateRequest): Promise<WorkspaceCreateValue>
@@ -588,8 +590,11 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * only kind. An unknown environment is refused as
  * `workspace/environment-not-found`, and a list that is empty, repeats a
  * directory, or names a new entry that is not an existing directory as
- * `workspace/environment-resources-invalid`.
- * @param request - environment identity and the complete new resource list.
+ * `workspace/environment-resources-invalid`. A list that adds a directory
+ * inside the configured installation directory is refused as
+ * `workspace/installation-directory` unless the request accepts it.
+ * @param request - environment identity, the complete new resource list, and whether an added directory inside
+ * the installation directory is accepted.
  * @returns the stored environment after the change.
  */
 @Remote('updateEnvironment') updateEnvironment(request: EnvironmentUpdateRequest): Promise<EnvironmentValue>
@@ -601,8 +606,11 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * caller can ask about the list a refused write named. The request names
  * no Workspace, so the Host decides access on the `global` resource. The
  * Host watches no directory: the answer describes the moment of the call.
+ * With an installation directory configured, the answer also names the
+ * checked directories inside it, so a surface can ask the person before it
+ * adds one.
  * @param request - resources to check.
- * @returns the unavailable ones, in the given order.
+ * @returns the unavailable ones and, with an installation directory, the ones inside it, each in the given order.
  */
 @Remote('checkResources') checkResources(request: EnvironmentResourcesCheckRequest): Promise<EnvironmentResourcesCheckValue>
 
@@ -693,86 +701,80 @@ Source: [`packages/api/workspace-controller/src/index.ts`](../../packages/api/wo
 
 ### `ctx.workspaceFiles` — `WorkspaceFiles`
 
-Host Remote file reads and workspace directory observations over the composed filesystem.
+Host Remote file reads and workspace directory observations over local or remote execution hosts.
 
 ```ts cordis-catalog
 /**
- * Resolve the scope other Host services use to open the same `session/<id>/<path>` addresses:
- * a live Session's sandbox workspace root, else a stored Session's cached directory, else its header directory.
- * @param sessionId - Session identity received on the wire.
- * @param signal - cancellation for the persistence read of a stored Session.
- * @returns the scope, or undefined when no live or stored Session has that identity.
+ * Resolve the authorized scope other Host services use to open files of one Session.
+ * @param sessionId - Session identity.
+ * @param signal - cancellation for cold-Session reads.
+ * @returns the authorized scope, or undefined when no live or stored Session has that identity.
  */
 scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope | undefined>
 
 /**
- * Read one page of lines from a UTF-8 file readable by the filesystem backend.
- * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - absolute path or path relative to the workspace root; files outside it are allowed.
+ * Read one page of lines from a UTF-8 file readable by the authorized host's filesystem.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute file path.
  * @param range - the line window; omitted fields take the page defaults.
  * @param signal - caller cancellation.
  * @returns the page, the file's version at the stat before it, and whether it reaches the last line.
  */
-@Remote async read( workspaceFileScope: WorkspaceFileScope, path: string, range: WorkspaceFileRange, signal: AbortSignal, ): Promise<WorkspaceFileText>
+@Remote async read( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, range: WorkspaceFileRange, signal: AbortSignal, ): Promise<WorkspaceFileText>
 
 /**
  * Read a complete regular file or one byte range without text decoding.
- * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - target path, absolute or workspace-relative; relative to the base file's directory when provided.
- * @param options - optional base file and range; without a range the complete-file cap applies.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute file path, or path relative to `options.baseFile`'s directory.
+ * @param options - optional absolute `baseFile` and byte range; without a range the complete-file cap applies.
  * @param signal - caller cancellation.
  * @returns native bytes with the file's version and size at the preceding stat, byte offset, and EOF marker.
  */
-@Remote async readBytes( workspaceFileScope: WorkspaceFileScope, path: string, options: WorkspaceByteReadOptions, signal: AbortSignal, ): Promise<WorkspaceFileBytes>
+@Remote async readBytes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, options: WorkspaceByteReadOptions, signal: AbortSignal, ): Promise<WorkspaceFileBytes>
 
 /**
  * Report one regular file's identity, version, and size without its content.
- * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - absolute path or path relative to the workspace root; files outside it are allowed.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute file path.
  * @param signal - caller cancellation.
  * @returns the file's absolute path, current version, and byte size.
  */
-@Remote async stat(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceFileStat>
+@Remote async stat( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, signal: AbortSignal, ): Promise<WorkspaceFileStat>
 
 /**
- * List the direct children of one directory of the Session's workspace: one
- * that resolves inside the workspace root, or one whose path, as the backend
- * spells it before following links, descends from the root by child names
- * through a link that resolves outside it.
- * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - workspace path, absolute or relative to the workspace root.
+ * Watch one file or a directory's direct entries on an authorized host.
+ * Files use the backend's read authority; a directory passes the same workspace containment check as `list`.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute path; Host metadata determines whether it is a file or directory.
+ * @param signal - generation cancellation.
+ * @returns `ready` once the target watch is active, then current metadata for queued and live invalidations.
+ * @throws RemoteError when watching is unavailable, the host is not authorized, the path is not absolute,
+ *   or a directory neither resolves inside an authorized root nor descends from one.
+ */
+@Remote({ mode: 'stream' }) async *changes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, signal: AbortSignal, ): AsyncIterable<WorkspaceFileWatchFrame>
+
+/**
+ * List the direct children of one directory confined to the Session's authorized roots on
+ * `location.hostId`: one that resolves inside an authorized root, or one whose path, as the
+ * backend spells it before following links, descends from a root by child names through a link
+ * that resolves outside it.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute directory path.
  * @param signal - caller cancellation.
  * @returns the directory's children in the backend's stable name order, bounded by the entry cap.
  */
-@Remote async list(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): Promise<WorkspaceDirectoryListing>
+@Remote async list( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, signal: AbortSignal, ): Promise<WorkspaceDirectoryListing>
 
 /**
- * Search files and their inferred ancestor directories with packaged ripgrep.
- * Native ignore rules apply unless disabled; VCS metadata, symlinks and empty
- * directories are absent. Within the bounded set of listed files, matches
- * sort by depth, then workspace-relative path.
- * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
+ * Search files and their inferred ancestor directories inside an authorized directory
+ * with ripgrep, locally or on the authorized execution host.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute directory path confined to an authorized root.
  * @param request - the query, literal exclusions, and hidden/ignore switches.
- * @param signal - caller cancellation, forwarded to the subprocess; rejection preserves its reason.
+ * @param signal - caller cancellation, forwarded to the subprocess or exec host; rejection preserves its reason.
  * @returns matches capped by search.maxResults; incomplete marks excess rg files or exit 2.
- * @throws RemoteError `gateway/bad-request`: the query is blank.
- * @throws RemoteError `workspace-file/not-found`: the workspace root does not exist.
- * @throws RemoteError `workspace-file/not-directory`: the workspace root is not a directory.
- * @throws RemoteError `workspace-file/search-failed`: subprocess is missing, rg cannot launch or execute, or the search times out.
  */
-@Remote async search( workspaceFileScope: WorkspaceFileScope, request: WorkspaceFileSearchRequest, signal: AbortSignal, ): Promise<WorkspaceFileSearchResult>
-
-/**
- * Watch one file or a directory's direct entries in the Session's filesystem.
- * Files use the backend's read authority; a directory passes the same workspace check as `list`.
- * @param workspaceFileScope - header-derived workspace root for the Session identity on the wire.
- * @param path - target path; the Host determines its type and applies the workspace check to a directory.
- * @param signal - generation cancellation.
- * @returns `ready` once the target watch is active, then current metadata for queued and live invalidations.
- * @throws RemoteError when watching is unavailable, or a directory neither resolves inside the
- *   workspace root nor has a path that descends from it.
- */
-@Remote({ mode: 'stream' }) changes(workspaceFileScope: WorkspaceFileScope, path: string, signal: AbortSignal): AsyncIterable<WorkspaceFileWatchFrame>
+@Remote async search( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, request: WorkspaceFileSearchRequest, signal: AbortSignal, ): Promise<WorkspaceFileSearchResult>
 ```
 
 Types: [SessionId](core.md)

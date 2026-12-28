@@ -5,13 +5,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { describe, expect, it } from 'vitest'
 import { mountRuntime } from './setup.ts'
 
-const modes = [
-  { executionMode: 'per-call' },
-  { executionMode: 'vm-script' },
-  { executionMode: 'vm-script', scriptPersistence: true },
-  { executionMode: 'persistent-in-memory', replScoped: false },
-  { executionMode: 'persistent-in-memory', replScoped: true },
-] as const
+const modes = [{}] as const
 
 const data = { path: '/a.txt', lines: [{ number: 1, text: 'alpha' }], totalLines: 1 }
 const text = '<path>/a.txt</path>\n1: alpha'
@@ -26,7 +20,8 @@ function bindings(): PtcBindingNamespace[] {
 }
 
 
-describe.each(modes)('binding inspection in $executionMode with script retention $scriptPersistence and scoped REPL $replScoped', (mode) => {
+describe('binding inspection in scoped-repl', () => {
+  const mode = modes[0]
   it('uses binding text while preserving data fields, JSON, and subsequent binding arguments', async () => {
     const { runtime } = await mountRuntime(new Context(), mode)
     const result = await runtime.run(runtime.resolve({
@@ -119,7 +114,7 @@ describe.each(modes)('binding inspection in $executionMode with script retention
 })
 
 it('detects changed data when the program replaces Array.prototype.pop', async () => {
-  const { runtime } = await mountRuntime(new Context(), { executionMode: 'per-call' })
+  const { runtime } = await mountRuntime(new Context(), {})
   const result = await runtime.run(runtime.resolve({
     program: `
       const result = await tools.read({});
@@ -140,7 +135,7 @@ it('detects changed data when the program replaces Array.prototype.pop', async (
   expect(output).not.toContain('<path>')
 })
 
-it.each(modes.filter(mode => mode.executionMode === 'persistent-in-memory' || 'scriptPersistence' in mode))('retains inspection text with data across calls in %j', async (mode) => {
+it.each(modes)('retains inspection text with data across calls in %j', async (mode) => {
   const { runtime } = await mountRuntime(new Context(), mode)
   const stateOwner = {}
   const first = await runtime.run(runtime.resolve({

@@ -103,11 +103,15 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .cwd {
   flex: none;
   color: var(--dsw-alias-label-tertiary);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* Each authored command line scrolls independently of its prompt and status.
@@ -127,6 +131,8 @@
   top: 0;
   height: var(--dsl-terminal-line-height);
   color: var(--dsw-alias-state-error-primary);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .copyButton {
@@ -143,6 +149,8 @@
   cursor: pointer;
   font: var(--dsw-font-xs-13);
   line-height: var(--dsl-terminal-line-height);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* Vertical scrolling lives on the OUTPUT, not the card root: a root scroller
@@ -192,6 +200,8 @@
   cursor: pointer;
   font: inherit;
   text-align: left;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 @media (hover: hover) {

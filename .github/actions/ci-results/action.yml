@@ -1,0 +1,20 @@
+name: CI results
+description: Upload one job's test, coverage, benchmark, and gate results as a single JSON file.
+inputs:
+  job-index:
+    description: Zero-based matrix index from strategy.job-index.
+    default: '0'
+runs:
+  using: composite
+  steps:
+    - id: pack
+      shell: bash
+      env:
+        DSH_CI_RESULTS_JOB_INDEX: ${{ inputs.job-index }}
+      run: node scripts/ci-results/pack.mjs
+    - if: ${{ steps.pack.outputs.file }}
+      uses: actions/upload-artifact@v7.0.1
+      with:
+        name: ci-results-${{ github.run_attempt }}-${{ github.job }}-${{ inputs.job-index }}
+        path: ${{ steps.pack.outputs.file }}
+        retention-days: 7

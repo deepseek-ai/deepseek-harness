@@ -1,6 +1,6 @@
 /** Ordered delivery of directory changes to scoped Host plugins. */
 import { isDeepStrictEqual } from 'node:util'
-import { FiberState, type Context } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import type { DeviceDirectoryObservation, DeviceId, DeviceInfo, DeviceLifecycleEvent, DeviceObservation } from './types.ts'
 
 type Listener<T> = (value: T) => void | Promise<void>
@@ -174,7 +174,7 @@ export class DeviceLifecycle {
         for (const value of values) {
           for (const observer of observers) {
             // Cordis can start attribute cleanup before removing this observer's registration.
-            if (group.has(observer) && observer.fiber.state !== FiberState.UNLOADING && this.owner.fiber.state !== FiberState.UNLOADING) {
+            if (group.has(observer) && observer.fiber.isLive && this.owner.fiber.isLive) {
               this.deliver(observer, value)
             }
           }

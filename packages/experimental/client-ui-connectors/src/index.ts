@@ -7,7 +7,7 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { isDeepStrictEqual } from 'node:util'
-import { FiberState, type Context } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-app-boot'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -102,7 +102,7 @@ async function stateOf(entry: Row['entry']): Promise<CustomServerStatus> {
   } catch (error) {
     return { state: 'failed', error: messageOf(error) }
   }
-  return entry.fiber?.state === FiberState.ACTIVE ? { state: 'on' } : { state: 'failed', error: 'the server row is not running' }
+  return entry.fiber?.isReady ? { state: 'on' } : { state: 'failed', error: 'the server row is not running' }
 }
 
 async function readRow({ entry, inserted }: Row): Promise<ServerRow> {

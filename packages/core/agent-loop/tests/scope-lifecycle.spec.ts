@@ -197,8 +197,8 @@ describe('agent scope lifecycle', () => {
     const controller = new AbortController()
     let aborted = false
     let scopeReleased = false
-    ctx.on('internal/plugin', (fiber) => {
-      if (aborted || fiber.name !== 'scope') return
+    ctx.on('internal/status', (fiber) => {
+      if (aborted || fiber.name !== 'scope' || !fiber.isLive) return
       aborted = true
       fiber.ctx.effect(() => () => new Promise<void>((resolve) => {
         setImmediate(() => {
@@ -591,7 +591,8 @@ describe('agent scope lifecycle', () => {
       agentOptions: { provider: 'mock', model: 'mock' },
       setup: () => { setupCalls += 1 },
     })
-    await expect(creating).rejects.toThrow(/agent loop is not active/)
+    // The scope never leaves PENDING, so its first effect fails before setup.
+    await expect(creating).rejects.toMatchObject({ code: 'INACTIVE_EFFECT' })
     await loopFiber.dispose()
     expect(setupCalls).toBe(0)
     expect(ctx.agents.get(brandString<SessionId>('factory-scope-race-s'))).toBeUndefined()
@@ -608,8 +609,8 @@ describe('agent scope lifecycle', () => {
     let ownerDisposal!: Promise<void>
     let scopeFiber: Fiber | undefined
     let creating!: ReturnType<typeof ctx.agents.create>
-    ctx.on('internal/plugin', (fiber) => {
-      if (fiber.name !== 'scope' || scopeFiber !== undefined) return
+    ctx.on('internal/status', (fiber) => {
+      if (fiber.name !== 'scope' || scopeFiber !== undefined || !fiber.isLive) return
       scopeFiber = fiber
       fiber.ctx.effect(() => async () => {
         cleanupStarted.resolve(undefined)
@@ -635,7 +636,7 @@ describe('agent scope lifecycle', () => {
     await expect(creating).rejects.toThrow(/owner disposed during setup/)
     await ownerDisposal
     await owner
-    expect(scopeFiber?.uid).toBeNull()
+    expect(scopeFiber?.isDisposed).toBe(true)
     expect(ctx.agents.get(brandString<SessionId>('caller-scope-race-s'))).toBeUndefined()
     expect(ctx.sessions.get(brandString<SessionId>('caller-scope-race-s'))).toBeUndefined()
     await owner.dispose()

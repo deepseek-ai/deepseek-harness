@@ -523,6 +523,26 @@ describe('reference preview', () => {
     expect(b.openResource).toHaveBeenCalledTimes(2)
   })
 
+  it('declines previewing Host-local skill paths while a Session targets a remote execution host', async () => {
+    const list = vi.fn(listOk(rows))
+    const b = await bench(list)
+    const entry = b.presentation.slots.entries('conversation.user.text.node').find(row => row.options.key === 'skill')
+    if (entry?.inject === undefined) throw new Error('Skill reference injector was not registered')
+    const injectReference = entry.inject as (
+      ...params: InjectParams<'conversation.user.text.node', undefined>
+    ) => Pick<SkillReferenceInjected, 'openSkill'>
+    await b.sessions.setProjection(sid('first'), 'workingDirectoryHost', { id: 'build', cwd: '/remote' })
+    expect(b.source.openReference!(proj('first'), { ref: '/review' })).toBe(false)
+    injectReference(sid('first')).openSkill('review')
+    expect(list).not.toHaveBeenCalled()
+    expect(b.openResource).not.toHaveBeenCalled()
+
+    await b.sessions.setProjection(sid('first'), 'workingDirectoryHost', null)
+    expect(b.source.openReference!(proj('first'), { ref: '/review' })).toBe(true)
+    await b.source.candidates(proj('first'), req(''))
+    expect(b.openResource).toHaveBeenCalledExactlyOnceWith('dsh-resource://file/session/first//skills/review/SKILL.md')
+  })
+
   it('finishes the first click after a shared warm fetch and reloads after reconnect', async () => {
     const gate = Promise.withResolvers<ListResult>()
     const list = vi.fn<ListFn>().mockReturnValueOnce(gate.promise).mockImplementation(listOk(rows))

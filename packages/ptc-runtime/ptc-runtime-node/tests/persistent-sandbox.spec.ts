@@ -13,12 +13,7 @@ import type { Config } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
-/** Both retained REPL evaluators: Node's REPL and the scoped REPL. */
-const repls = [
-  { executionMode: 'persistent-in-memory', replScoped: false },
-  { executionMode: 'persistent-in-memory', replScoped: true },
-] as const satisfies Config[]
-const retainedScript = { executionMode: 'vm-script', scriptPersistence: true } as const satisfies Config
+const modes = [{}] as const satisfies Config[]
 
 async function setup(mode: 'read-only' | 'workspace-write', config: Config) {
   const root = realpathSync.native(await mkdtemp(join(homedir(), '.dsh-persistent-sandbox-')))
@@ -32,7 +27,7 @@ async function setup(mode: 'read-only' | 'workspace-write', config: Config) {
   return { root, cwd, ctx, runtime, owner, run }
 }
 
-describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
+describe.each(modes)('retained scoped REPL', (repl) => {
   it('retains variables under read-only confinement and denies writes across calls', async () => {
     const { cwd, run } = await setup('read-only', repl)
     expect((await run('const fsp = await import("node:fs/promises"); var count = 1;')).error).toBeUndefined()
@@ -154,7 +149,7 @@ describe.each(repls)('retained REPL with scoped REPL $replScoped', (repl) => {
 })
 
 it('retires the retained worker and starts a fresh environment when mode or workspace root changes', async () => {
-  const { ctx, cwd, runtime, owner } = await setup('workspace-write', retainedScript)
+  const { ctx, cwd, runtime, owner } = await setup('workspace-write', {})
   const lost: object[] = []
   ctx.on('ptc-runtime/state-lost', ({ owner: stateOwner }) => { lost.push(stateOwner) })
   const checkout = join(cwd, 'checkout')
@@ -185,7 +180,7 @@ it('retires the retained worker and starts a fresh environment when mode or work
 })
 
 // Windows ACL rejects additional roots; its refusal is covered by sandbox-local's runner tests.
-it.skipIf(process.platform === 'win32').each([...repls, retainedScript])('keeps $executionMode directory grants with scoped REPL $replScoped until the retained process is released', async (config) => {
+it.skipIf(process.platform === 'win32').each(modes)('keeps directory grants until the retained process is released', async (config) => {
   const { root, cwd, runtime, owner } = await setup('workspace-write', config)
   const extra = join(root, 'extra')
   await mkdir(extra)
@@ -215,7 +210,8 @@ it.skipIf(process.platform === 'win32').each([...repls, retainedScript])('keeps 
 })
 
 // Windows ACL rejects additional roots before launching a process.
-it.skipIf(process.platform === 'win32').each([...repls, retainedScript].flatMap(config => (['add', 'remove'] as const).map(change => ({ ...config, change }))))('uses current grants for the first $executionMode process with scoped REPL $replScoped after a syntax error and grant $change', async ({ change, ...config }) => {
+it.skipIf(process.platform === 'win32').each((['add', 'remove'] as const).map(change => ({ change })))('uses current grants for the first process after a syntax error and grant $change', async ({ change }) => {
+  const config = {}
   const { root, cwd, ctx, runtime, owner } = await setup('workspace-write', config)
   const extra = join(root, 'extra')
   await mkdir(extra)
@@ -246,7 +242,7 @@ it.skipIf(process.platform === 'win32').each([...repls, retainedScript].flatMap(
   }
 })
 
-it.each([{ executionMode: 'per-call' } as const, ...repls])('cancels active $executionMode execution with scoped REPL $replScoped after a synchronous policy change', async (config) => {
+it.each(modes)('cancels active execution after a synchronous policy change', async (config) => {
   const { ctx, cwd, runtime, owner } = await setup('workspace-write', config)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('active-execution'), meta: { cwd } })
   const entered = Promise.withResolvers<undefined>()

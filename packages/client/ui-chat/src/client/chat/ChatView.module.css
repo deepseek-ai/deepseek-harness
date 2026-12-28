@@ -54,9 +54,10 @@
   overflow-anchor: none;
 }
 
-/* Inside a Conversation scrollport the root asks that scrollport for the same
-   two behaviors with ui-conversation's data-conversation-overscroll and
-   data-conversation-scroll-anchor marks, and the transcript grows with it. */
+/* Inside a Conversation scrollport the transcript grows with it, and
+   use-chat-scroll asks that scrollport for the same two behaviors with
+   ui-conversation's data-conversation-overscroll and
+   data-conversation-scroll-anchor marks. */
 .frame:is(:global([data-conversation-scroll]) *),
 .root:is(:global([data-conversation-scroll]) *) {
   flex: 0 0 auto;
@@ -85,6 +86,14 @@
   flex-direction: column;
 }
 
+/* The column applies the width; nothing inside it reads the two lengths. They
+   change with the window, the sidebars and the width handles, and each change
+   would restyle every element that inherits them. */
+.column > * {
+  --dsh-chat-content-width: initial;
+  --dsh-composer-card-max-width: initial;
+}
+
 /* The spacing a flow row takes above itself. Every rule that sets it and the
    margin-top that reads it apply to the same row, so it is registered without
    inheritance: when a neighbour's state changes the gap, only that row is
@@ -99,11 +108,29 @@
    `hidden="until-found"` retains a searchable zero-height box; hidden and empty
    Seats do not contribute spacing. The older-history control precedes the anchor;
    an ancestor :has() here also invalidates the history on unrelated descendant edits. */
-:is(.column, :global([data-slot="conversation.chat.flow"])) > :not([hidden]):not(.textInteraction):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty)))
-  ~ :not([hidden]):not(.textInteraction):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))),
-.column > .older + :global([data-slot="conversation.chat.flow"])
-  > :not([hidden]):not(.textInteraction):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))) {
+:is(.column, :global([data-slot="conversation.chat.flow"])) > * {
   margin-top: var(--dsh-chat-flow-gap, 4px);
+}
+
+/* A hidden or empty row takes no gap. */
+:is(.column, :global([data-slot="conversation.chat.flow"])) > :is([hidden], [data-chat-empty]) {
+  margin-top: 0;
+}
+
+/* Neither does the first row. `:not(.older + *)` excludes a flow with the
+   older-history control above it, whose first row keeps its gap. */
+.column > :first-child,
+.column > :global([data-slot="conversation.chat.flow"]):not(.older + *) > :first-child {
+  margin-top: 0;
+}
+
+/* Nor does the second row while the first one shows nothing, such as the
+   duration row of a running Turn without a visible input. No transcript starts
+   with two rows that show nothing; if one did, its first visible row would sit
+   4px to 16px lower. */
+.column > :global([data-slot="conversation.chat.flow"]):not(.older + *) > :is([hidden], [data-chat-empty]):first-child
+  + :is([data-chat-flow-key], [data-submission-echo], [data-pending-steering], .running) {
+  margin-top: 0;
 }
 
 /* Process rows sit 4px apart; an Assistant response is separated from its
@@ -112,8 +139,8 @@
   --dsh-chat-flow-gap: 12px;
 }
 
-:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-group-part="response"]:not([hidden]):not(:empty)
-  + :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])) {
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-group-part="response"]:not([hidden]):not(:empty) + [data-chat-flow-key]:not([data-chat-steering-batch]),
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-group-part="response"]:not([hidden]):not(:empty) + :is([data-submission-echo], [data-pending-steering]) {
   --dsh-chat-flow-gap: 12px;
 }
 
@@ -176,15 +203,17 @@
 
 /* The Turn header has 16px clearance from its input and following content. A
    running Turn's control renders empty until the Turn closes; an echo after it
-   is still an opening input of that Turn, so it keeps the input gap. */
+   is still an opening input of that Turn, so it keeps the input gap.
+   `:not([hidden])` only ranks this rule above the 4px one for a reply below a
+   hidden control: a hidden row takes no gap either way. */
 .flowItem[data-chat-flow-kind="turn-process"],
-:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"]:not(:empty, :has(> [data-slot="conversation.chat.node"]:empty)) + :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])),
-:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"] + :not([hidden]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty))):not(.running):not([data-submission-echo], [data-pending-steering]):not(:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch])) {
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"] + [data-chat-flow-key]:not([hidden]):not([data-chat-steering-batch]),
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"]:not([data-chat-empty]) + :is([data-submission-echo], [data-pending-steering]) {
   --dsh-chat-flow-gap: 16px;
 }
 
 /* Tail slot: the running status and a completed Turn's actions row both take
-   a 16px offset plus a 28px row. The steering renderer marks the first
+   a 16px offset plus a 28px row. The seat marks the first
    steering row of each claim that Chat orders after the Turn's process
    control; that row keeps the slot above it, the way a completed Turn's
    actions row precedes the next user message, while rows claimed together
@@ -192,7 +221,7 @@
    echo sits directly below the running status, so admission swaps the two
    without moving any bubble. Neighbour gap rules exclude the batch start so
    this slot always applies. */
-:is(.column, :global([data-slot="conversation.chat.flow"])) > .flowItem:has(> [data-slot="conversation.chat.node"] > [data-chat-steering-batch="start"]) {
+:is(.column, :global([data-slot="conversation.chat.flow"])) > .flowItem[data-chat-steering-batch="start"] {
   --dsh-chat-flow-gap: calc(44px + var(--dsh-content-font-delta, 0px));
 }
 
@@ -236,9 +265,9 @@
   }
 }
 
-/* Empty Seats, including retained empty slot anchors, preserve Turn lookup
-   without contributing height or the sibling gap. */
-.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty)) {
+/* Empty Seats preserve Turn lookup without contributing height or the sibling
+   gap. */
+.flowItem[data-chat-empty] {
   height: 0;
 }
 
@@ -277,12 +306,10 @@
 }
 
 /* The last visible row before the status must contain output, not an input.
-   Hidden and empty seats do not separate a user message from the status, and
-   the steering/Inbox echoes after the status are outside the count. */
-:is(.column, :global([data-slot="conversation.chat.flow"])) > :nth-last-child(2 of :not([hidden]):not([data-pending-steering]):not(.flowItem:is(:empty, :has(> [data-slot="conversation.chat.node"]:empty)))):is(
-  .flowItem:not([data-chat-flow-kind="user"]):not([data-chat-flow-kind="steering"]):not([data-chat-flow-kind="turn-trigger"]),
-  [data-chat-group-key]
-) ~ .running > .runningDivider {
+   A hidden or empty seat does not separate a user message from the status; at
+   most one is there, the control of the Turn that just started. */
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-key]:not([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"], [data-chat-flow-kind="turn-trigger"], [hidden], [data-chat-empty]) + .running > .runningDivider,
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-key]:not([data-chat-flow-kind="user"], [data-chat-flow-kind="steering"], [data-chat-flow-kind="turn-trigger"], [hidden], [data-chat-empty]) + :is([hidden], [data-chat-empty]) + .running > .runningDivider {
   opacity: 1;
 }
 

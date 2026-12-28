@@ -352,7 +352,7 @@ export function StatsView(props: StatsViewProps): ReactElement {
     void requestOlder()
   }
   return (
-    <div className={css.root} data-conversation-composer-overlay="">
+    <div className={css.root}>
       <div
         ref={scrollRef}
         className={css.scroll}

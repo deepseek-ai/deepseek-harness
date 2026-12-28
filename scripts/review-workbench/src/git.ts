@@ -4,8 +4,10 @@ import { realpathSync } from 'node:fs'
 import { posix } from 'node:path'
 import { lineRows } from './lines.ts'
 import { isUtf8 } from 'node:buffer'
+import { isDeepStrictEqual } from 'node:util'
 import { commandOptions } from './process.ts'
 import { decision, inventory, manifest, scenario, sourceFile, sourceRole, svgFile, toolArtifact } from './paths.ts'
+import { record } from './json.ts'
 import { objectId } from './github.ts'
 import type { Patch, Role, Hunk } from './types.ts'
 
@@ -328,19 +330,74 @@ export class Repository {
     return result
   }
 }
+function manifestObject(text: string | undefined) {
+  if (text === undefined) return undefined
+  try {
+    const value: unknown = JSON.parse(text)
+    return record(value) ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function touchesPackageSource(file: Patch, dir: string) {
+  return !file.binary && sourceRole(file.role) && [file.oldPath, file.path].some((path) => {
+    const index = path.indexOf('/src/')
+    return index >= 0 && path.slice(0, index) === dir
+  })
+}
+
+/**
+ * Package manifests whose only JSON change between two revisions is `version`,
+ * excluding packages whose sources another change still needs analyzed.
+ * @param files - Patches in report order.
+ * @param before - Base manifest contents by path.
+ * @param after - Head manifest contents by path.
+ * @returns Paths of version-only manifests.
+ */
+export function versionOnlyManifests(
+  files: Patch[],
+  before: ReadonlyMap<string, string>,
+  after: ReadonlyMap<string, string>,
+) {
+  const paths = new Set<string>()
+  for (const file of files) {
+    if (file.binary || file.status !== 'M' || file.oldPath !== file.path || !manifest.test(file.path)) continue
+    const prev = manifestObject(before.get(file.oldPath))
+    const next = manifestObject(after.get(file.path))
+    if (!prev || !next || typeof prev.version !== 'string' || typeof next.version !== 'string' ||
+      prev.version === next.version) continue
+    const left = { ...prev }
+    const right = { ...next }
+    delete left.version
+    delete right.version
+    const dir = posix.dirname(file.path)
+    if (isDeepStrictEqual(left, right) && !files.some(other => other !== file && touchesPackageSource(other, dir)))
+      paths.add(file.path)
+  }
+  return paths
+}
+
 /**
  * Select changed inputs and local modules used to follow package re-exports.
  * @param files - Patches in report order.
  * @param index - Path-to-blob index.
  * @param side - Revision to inspect.
+ * @param skipped - Version-only manifests that must not expand their package sources.
  * @returns Paths to read in this revision.
  */
-export function sourcePaths(files: Patch[], index: Map<string, string>, side: 'base' | 'head') {
+export function sourcePaths(
+  files: Patch[],
+  index: Map<string, string>,
+  side: 'base' | 'head',
+  skipped: ReadonlySet<string> = new Set(),
+) {
   const paths = new Set<string>()
   const packages = new Set<string>()
   for (const f of files) {
     if (f.binary) continue
     const p = side === 'base' ? f.oldPath : f.path
+    if (skipped.has(p)) continue
     if (sourceFile.test(p) || svgFile.test(p) || manifest.test(p) || toolArtifact(p) ||
       p === inventory || decision.test(p) || scenario.test(p)) paths.add(p)
     if (p.endsWith('/package.json')) packages.add(posix.dirname(p))

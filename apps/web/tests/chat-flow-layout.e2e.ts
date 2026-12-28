@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium, type Page } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { launchWebScaffold, seedSession, selectedSessionFixture, watchConsole } from './scaffold.ts'
-import { newEnglishPage } from './support.ts'
+import { connectFreshWorkspace, newEnglishPage } from './support.ts'
 
 it.each(['turn-tail-actions', 'goal-multi-turn-actions', 'present'] as const)(
   'preserves process and answer spacing in cold %s history', async (scenario) => {
@@ -148,5 +148,74 @@ it.each(['question-composer', 'question-composer-twice', 'minimal-compact'] as c
   } else {
     await expect.poll(() => gapsAbove(page, 'user')).toContainEqual({ above: 'manual-compaction', gap: 12 })
   }
+  expect(console.pageErrors).toEqual([])
+})
+
+/** The first row on screen and its distance from the top of the scrolled content. */
+function firstRow(page: Page): Promise<{ kind: string; top: number } | null> {
+  return page.evaluate(() => {
+    const scrollport = document.querySelector<HTMLElement>('[data-conversation-scroll]')!
+    const first = [...document.querySelectorAll<HTMLElement>('[data-slot="conversation.chat.flow"] > *')]
+      .find(row => row.getBoundingClientRect().height > 0)
+    if (first === undefined) return null
+    const top = first.getBoundingClientRect().top - scrollport.getBoundingClientRect().top + scrollport.scrollTop
+    return { kind: first.dataset.chatFlowKind ?? 'running status', top }
+  })
+}
+
+it('starts a running Turn without a visible input 16px below the top, under its still empty duration', async () => {
+  const scaffold = await launchWebScaffold({})
+  onTestFinished(() => scaffold.close())
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser)
+  const console = watchConsole(page)
+  await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+  await connectFreshWorkspace(page, scaffold.workspaceCwd)
+  const agent = scaffold.ctx.agents.list().at(-1)!
+  agent.session.append('turn/start', { turn: 1 })
+  scaffold.ctx.emit('api-session/status', agent.id, true)
+  await expect.poll(() => firstRow(page)).toEqual({ kind: 'running status', top: 16 })
+  expect(console.pageErrors).toEqual([])
+})
+
+it('starts every transcript 16px below the top and shows message actions at rest only in the latest exchange', async () => {
+  const scaffold = await launchWebScaffold({})
+  onTestFinished(() => scaffold.close())
+  // First rows: a duration line, because a hook dropped the prompt; and a message, whose Turn later takes in steering.
+  const scenarios = {
+    control: 'session/hook-cc-promptsubmit-block', user: 'sdk/background-wait-steer', exchanges: 'sdk/tool-scheduler-recovery',
+  } as const
+  for (const [id, path] of Object.entries(scenarios)) {
+    const fixture = await selectedSessionFixture(fileURLToPath(new URL(`../../../snapshots/${path}/session.v4.jsonl`, import.meta.url)))
+    await seedSession(scaffold, await readFile(fixture, 'utf8'), `first-row-${id}`)
+  }
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser)
+  const console = watchConsole(page)
+  await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+  await page.locator('[role="treeitem"]').first().click()
+  await page.locator('[data-row-key="session:first-row-control"]').click()
+  await expect.poll(() => firstRow(page)).toEqual({ kind: 'turn-process', top: 16 })
+  await page.locator('[data-row-key="session:first-row-user"]').click()
+  await expect.poll(() => firstRow(page)).toEqual({ kind: 'user', top: 16 })
+
+  // The first steering message of a batch keeps the 16px offset and 28px row of a finished Turn's actions above it.
+  expect(await gapsAbove(page, 'steering')).toEqual([{ above: 'group', gap: 44 }])
+  const shows = (index: number) => page.locator('[data-chat-flow-kind="user"], [data-chat-flow-kind="steering"]').nth(index)
+    .getByRole('button', { name: 'Copy' }).evaluate(element => element.checkVisibility({ opacityProperty: true }))
+  // The prompt and the steering message belong to the latest exchange, so both show their actions.
+  await page.mouse.move(0, 0)
+  await expect.poll(async () => [await shows(0), await shows(1)]).toEqual([true, true])
+  await page.locator('[data-row-key="session:first-row-exchanges"]').click()
+  await expect.poll(async () => [await shows(0), await shows(1)]).toEqual([false, true])
+  const earlier = page.locator('[data-chat-flow-kind="user"]').first()
+  await earlier.hover()
+  await expect.poll(() => shows(0)).toBe(true)
+  await page.mouse.move(0, 0)
+  await expect.poll(() => shows(0)).toBe(false)
+  await earlier.getByRole('button', { name: 'Copy' }).focus()
+  await expect.poll(() => shows(0)).toBe(true)
   expect(console.pageErrors).toEqual([])
 })

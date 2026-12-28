@@ -369,6 +369,23 @@ export function probeFreePort(): Promise<number> {
 }
 
 /**
+ * Wait until the frame and the Plugins workspace have observed the current viewport width: the frame
+ * mounts the sidebar drawer below 768px, and the Plugins workspace switches to its compact layout at
+ * the same boundary. `page.setViewportSize` resolves before both independent updates commit, so the
+ * previous layout's boxes can report zero width or hide controls that the settled layout shows.
+ * @param page - page showing the Plugins panel whose current viewport is settling.
+ * @returns after both responsive updates have committed.
+ */
+export async function settleResponsiveLayout(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const narrow = window.innerWidth < 768
+    const workspace = document.querySelector('[data-plugin-panel] [data-plugin-body] > [data-compact]')
+    return (document.querySelector('[data-sidebar-drawer]') !== null) === narrow
+      && (workspace !== null) === narrow
+  })
+}
+
+/**
  * Open collapsed mobile navigation before using a sidebar action.
  * @param page - browser page with the mounted sidebar.
  * @param locale - current UI language.

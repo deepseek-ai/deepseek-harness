@@ -18,6 +18,8 @@
   font-size: 11px;
   line-height: 16px;
   cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
   opacity: 0;
   transition: opacity 100ms ease;
 }

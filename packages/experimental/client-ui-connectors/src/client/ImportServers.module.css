@@ -44,6 +44,7 @@
   gap: 2px;
   padding: 4px;
   border-radius: inherit;
+  corner-shape: inherit;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;

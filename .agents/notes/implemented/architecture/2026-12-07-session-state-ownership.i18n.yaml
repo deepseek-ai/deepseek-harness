@@ -6,8 +6,8 @@
   en: cb99033bd6ee34e4
   zh: f1768e531f421ae6
 /agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/problem:
-  en: 9af4e36ef4a29539
-  zh: 264cbe4b2eaa6e5f
+  en: 305afe3de0be722c
+  zh: 54d0d700778714b3
 /agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/decision:
   en: b677b9f769262204
   zh: fa2965aad9672fdc
@@ -21,11 +21,11 @@
   en: 0ee7cf7ccb759252
   zh: 7c74b249858e1d31
 /agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/relationship-to-existing-agent-notes:
-  en: 8b92cc9bee3e186a
-  zh: 63ac3b941148c978
+  en: 8e77dfa37f3ee5a4
+  zh: e79411acd5e278bc
 /agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/alternatives-considered:
-  en: 551a08ef257b44e1
-  zh: d3ec5cce064b6662
+  en: e4c21de994cda014
+  zh: cf467a706039c319
 /agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/consequences:
-  en: f5310849749ab9c7
-  zh: 8367106f0ca7a546
+  en: d107c9b9273618e4
+  zh: 427b74a1a7c5d8ee

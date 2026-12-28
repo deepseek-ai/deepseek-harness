@@ -1,8 +1,8 @@
 /** Combine independent analyzers over one merge-base comparison per PR. */
 import { totalsMatch, type Patch, type Pull, type Report, type SourcePair } from './types.ts'
-import { Repository, sourcePaths, changedLines } from './git.ts'
+import { Repository, sourcePaths, changedLines, versionOnlyManifests } from './git.ts'
 import { recurring, repeatedPatches } from './edits.ts'
-import { sourceFile, svgFile } from './paths.ts'
+import { manifest, sourceFile, svgFile } from './paths.ts'
 import { analyzeTypes } from './typescript.ts'
 import { analyzeTools } from './tools.ts'
 import { analyzePersistence } from './persistence.ts'
@@ -92,8 +92,16 @@ export function compareRevisions(repo: Repository, pull: Pull, base: string): Re
   const oldIndex = repo.tree(base),
     newIndex = repo.tree(head)
   const notices: Report['notices'] = []
-  const oldPaths = sourcePaths(files, oldIndex, 'base')
-  const newPaths = sourcePaths(files, newIndex, 'head')
+  const manifestPaths = new Set(
+    files.filter(f => !f.binary && f.status === 'M' && f.oldPath === f.path && manifest.test(f.path)).map(f => f.path),
+  )
+  const skipped = versionOnlyManifests(
+    files,
+    repo.read(oldIndex, manifestPaths, encoding),
+    repo.read(newIndex, manifestPaths, encoding),
+  )
+  const oldPaths = sourcePaths(files, oldIndex, 'base', skipped)
+  const newPaths = sourcePaths(files, newIndex, 'head', skipped)
   const overBudget = repo.exceedsSourceBudget(oldIndex, oldPaths) || repo.exceedsSourceBudget(newIndex, newPaths)
   if (overBudget) {
     for (const paths of [oldPaths, newPaths]) {

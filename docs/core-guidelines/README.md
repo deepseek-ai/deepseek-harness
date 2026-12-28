@@ -20,6 +20,7 @@ Rules for writing DeepSeek Harness code, in the style of the [C++ Core Guideline
   - [G.9: After changing an input, classify each old value by its effect](general.md#g9)
 - [F: Frontend](frontend.md)
   - [F.1: Use CSS and browser mechanisms for layout and animation instead of real-time JS calibration](frontend.md#f1)
+  - [F.2: Limit style recalculation to what the interaction changes](frontend.md#f2)
 - [B: Backend](backend.md)
   - [B.1: Drive plugin work from lifecycle events, not loops that poll Agent state](backend.md#b1)
   - [B.2: Register independent entries through a registry instead of listing them in one plugin's config](backend.md#b2)

@@ -58,9 +58,10 @@ describe('time-context activation', () => {
     await agent.whenIdle()
 
     const readings = agent.session.snapshotEvents().filter(event => event.type === 'user/message' && event.data.source.kind === 'time-context')
-    expect(readings).toHaveLength(outcome === 'ready' ? 1 : 0)
-    expect(adapter.requests).toHaveLength(outcome === 'ready' ? 1 : 0)
-    if (outcome === 'ready') {
+    const completesRequest = outcome === 'ready' || outcome === 'disposed'
+    expect(readings).toHaveLength(completesRequest ? 1 : 0)
+    expect(adapter.requests).toHaveLength(completesRequest ? 1 : 0)
+    if (completesRequest) {
       expect(adapter.requests[0]?.messages.flatMap(message => message.content)
         .some(block => block.type === 'text' && block.text.startsWith('<system-reminder>\nTime sampled while preparing turn 1, step 1:'))).toBe(true)
     }

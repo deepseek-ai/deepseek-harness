@@ -987,7 +987,8 @@ describe('MessageItem arms', () => {
     fireEvent.click(summary)
     expect(summary.getAttribute('aria-expanded')).toBe('true')
     expect(view.getByText('重试延迟：').parentElement?.textContent).toBe('重试延迟：3500毫秒')
-    expect(view.getByText('失败原因：').parentElement?.textContent).toBe('失败原因：再次断开')
+    expect(view.getByText('失败原因：').parentElement?.textContent).toBe('失败原因：连接模型服务失败')
+    expect(view.getByText('再次断开')).toBeTruthy()
 
     view.rerender(
       <MessageItem t={t} node={{

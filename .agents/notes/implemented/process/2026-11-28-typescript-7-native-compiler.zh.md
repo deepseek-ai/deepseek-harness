@@ -42,7 +42,7 @@ TypeScript 7 原生编译器同时解决这两个问题，但它的包里没有 
 
 **任意两个编译器的比较。** `pnpm run verify-compiler-parity <compiler> <compiler>` 用指定的两个实现分别从干净的产物状态构建两个 face，并统计两者相同与不同的数量：对每个编译步骤，比较结果和诊断；对每个产物文件，比较文件名和字节。`--outputs names` 只统计字节不同的文件而不要求它们一致，用于写出的文本按设计就不同的一对实现。每条会编译的命令运行的都是同一组编译步骤，不论在哪台机器上、产物是哪种类型，区别只在于选择的实现，所以对一对实现比较一次就覆盖了它们全部。该命令按名字启动两个实现，与环境选择了什么无关；它会删除构建产物，所以共用 `lib/` 的聚合都不运行它。在本仓库上，`typescript7` 7.1.2 与 `tsrs` 7.1.0 在全部四个步骤和全部 16,784 个产物文件上逐字节一致；`typescript6` 与它们在步骤结果、诊断和文件名上一致，有 10,407 个文件的字节不同。
 
-**门禁、Typert 和测试继续使用 TypeScript 6 的 API。** 这个选择只覆盖命令行编译。[verify-node-next-types.ts](../../../../scripts/verify-node-next-types.ts) 属于门禁，始终按名字启动 `typescript6`。它的临时消费方工程与仓库不共享增量状态；它把 434 个工作区包链接进 `node_modules` 并设置了 `preserveSymlinks`，所以每条链接路径都是一个不同的文件。TypeScript 6 在加载时按包名和版本去重，每个包只沿一条路径往下走：4,910 个文件，0.85 GB。TypeScript 7 编译器在解析完所有路径之后才去重：在 7.1.0-beta 中，官方编译器为 3,102 个真实文件加载了 1,366,998 条路径，需要 62.6 GB，耗时约为 TypeScript 6 的 17 倍；tsrs 需要 46.5 GB，耗时约为 6 倍。Wine 门禁（[wine-windows-gates.sh](../../../../scripts/wine-windows-gates.sh)）也始终用 `typescript6` 编译，不论环境选择了什么：它把这个名字导出给它运行的包编译步骤，并按路径启动 TypeScript 6 的启动器做 aggregate 检查。以后让门禁使用的编译器 API 也可以选择时，会再增加一个变量和一个只放门禁共用部分的小模块；这次改动为什么不做，见下面被否决的迁移方案。
+**门禁、Typert 和测试继续使用 TypeScript 6 的 API。** 这个选择只覆盖命令行编译。[verify-node-next-types.ts](../../../../scripts/verify-node-next-types.ts) 属于门禁，始终按名字启动 `typescript6`。它的临时消费方工程与仓库不共享增量状态；它把 434 个工作区包链接进 `node_modules` 并设置了 `preserveSymlinks`，所以每条链接路径都是一个不同的文件。TypeScript 6 在加载时按包名和版本去重，每个包只沿一条路径往下走：4,910 个文件，0.85 GB。TypeScript 7 编译器在解析完所有路径之后才去重：在 7.1.0-beta 中，官方编译器为 3,102 个真实文件加载了 1,366,998 条路径，需要 62.6 GB，耗时约为 TypeScript 6 的 17 倍；tsrs 需要 46.5 GB，耗时约为 6 倍。Wine 门禁（[wine-windows-gates.sh](../../../../scripts/wine-windows-gates.sh)）也始终用 `typescript6` 编译，不论环境选择了什么：它把这个名字导出给它运行的包编译步骤，并按路径启动 TypeScript 6 的启动器做 aggregate 检查。以后让门禁使用的编译器 API 也可以选择时，会再增加一个变量和一个只放门禁共用部分的小模块；为什么现在门禁的编译器 API 不可选，见下面被否决的迁移方案。
 
 **增量状态。** `typescript7` 与 `tsrs` 互相接受对方的 tsbuildinfo 文件，写出的产物也相同，所以同一个检出可以在两者之间切换而不需要清理。`typescript6` 与它们不共享增量状态：切换到它或从它切换走之后，第一次构建会重新编译每个 project。这一点是被接受的；不同 TypeScript 大版本之间的构建状态兼容不是目标。
 
@@ -57,15 +57,15 @@ TypeScript 7 原生编译器同时解决这两个问题，但它的包里没有 
 
 耗时是同一条命令在同样的核数上用 TypeScript 6 时耗时的百分比。内存是进程树的峰值。
 
-**`dev:web` 的类型阶段。** 该阶段以 watch 模式运行所选的编译器，即 `-b tsconfig.client.json --watch --preserveWatchOutput`。带 `--poll` 时（`dev:web` 这条包脚本自带它），它追加所选实现在表中那一行的轮询 watch 选项：`typescript6` 像以前一样轮询；原生编译器拒绝 `--watchFile` 和 `--watchDirectory`（TS5072），自己也没有轮询选项，所以仍用原生 watch。因此在不投递文件事件的挂载上，原生编译器只输出一次 `lib/types`，之后不再输出，并且没有任何代码去检测或绕过这种情况；legacy 开关选择的 `typescript6` 在那里会轮询。`typescript@7.1.0-beta` 在 watch 模式下，曾在一次还原多个文件之后偶尔把某个包的产物写进它的 `src` 目录；这些文件在 `git status` 中表现为未跟踪的 `.js`、`.d.ts` 和 map 文件，可以直接删除。
+**`dev:web` 的类型阶段。** 该阶段以 watch 模式运行所选的编译器，即 `-b tsconfig.client.json --watch --preserveWatchOutput`。带 `--poll` 时（`dev:web` 这条包脚本自带它），它追加所选实现在表中那一行的轮询 watch 选项：`typescript6` 轮询；原生编译器拒绝 `--watchFile` 和 `--watchDirectory`（TS5072），自己也没有轮询选项，所以仍用原生 watch。因此在不投递文件事件的挂载上，原生编译器只输出一次 `lib/types`，之后不再输出，并且没有任何代码去检测或绕过这种情况；legacy 开关选择的 `typescript6` 在那里会轮询。`typescript@7.1.0-beta` 在 watch 模式下，曾在一次还原多个文件之后偶尔把某个包的产物写进它的 `src` 目录；这些文件在 `git status` 中表现为未跟踪的 `.js`、`.d.ts` 和 map 文件，可以直接删除。
 
 ## 考虑过的替代方案
 
-**把 `typescript` 升到 7，TypeScript 6 的 API 改由 `@typescript/typescript6` 提供。** 暂不采用。7.x 的包只导出版本号和新 API 的子路径：没有 `./bin/*`，没有 `tsserver`，也没有 TypeScript 6 的 API。`@deepseek-ai/dsh-typert-generator` 把 `typescript: ^6.0.3` 作为运行时依赖发布。`eslint-plugin-sonarjs` 依赖 `typescript`，范围是 `>=5 <6.1.0`；它引入的 `ts-api-utils` 的 peer 范围接受 7.x，但在运行时调用 TypeScript 6 的 API，于是这个范围满足而插件损坏。`tsdown` 与 `rolldown-plugin-dts` 声明的可选 peer 是 `^5.0.0 || ^6.0.0`，`tsconfck` 是 `^5.0.0`。等这些 peer 接受 TypeScript 7 之后，这是长期方向。
+**把 `typescript` 升到 7，TypeScript 6 的 API 改由 `@typescript/typescript6` 提供。** 不采用。7.x 的包只导出版本号和新 API 的子路径：没有 `./bin/*`，没有 `tsserver`，也没有 TypeScript 6 的 API。`@deepseek-ai/dsh-typert-generator` 把 `typescript: ^6.0.3` 作为运行时依赖发布。`eslint-plugin-sonarjs` 依赖 `typescript`，范围是 `>=5 <6.1.0`；它引入的 `ts-api-utils` 的 peer 范围接受 7.x，但在运行时调用 TypeScript 6 的 API，于是这个范围满足而插件损坏。`tsdown` 与 `rolldown-plugin-dts` 声明的可选 peer 是 `^5.0.0 || ^6.0.0`，`tsconfck` 是 `^5.0.0`。等这些 peer 接受 TypeScript 7 之后，这是长期方向。
 
-**在这次改动中把门禁迁到 TypeScript 7 的 API。** 不采用，理由有四条，都是把全部门禁接到官方 7.1 的 API 之后测得的。聚合的收益很小：`hygiene` 的耗时是用 TypeScript 6 时的 65%，`doc-sync` 是 99%，因为两者各自在等一个不使用 TypeScript API 的检查项，而编译快了四到五倍。没有一个消费方能原样使用新 API：这次测量依赖约 1,700 行适配代码，它把 TypeScript 6 的调用翻译成新 API，在 API 客户端的节点原型上重新定义属性，并依赖该客户端的内部结构；按新 API 改写之后的消费方有多快，没有测过。迁移之后仍然需要 TypeScript 6：打印需要它，因为 7.1 的 printer 没有选项和 emit flags，改用它会重写四个已纳入版本控制的生成文件；用调用方的 host 展开配置、`convertCompilerOptionsFromJson`、定义查找和 `matchFiles` 需要它；在运行时加载 `typescript` 的第三方包也需要它，例如文档站构建中的 `vue/compiler-sfc`。Typert 产物的成员顺序会变：235 个生成文件中有 66 个只差顺序，但顺序在 14 个联合和 105 个对象 schema 上有运行时含义，而会话回放、浏览器快照和覆盖率门禁都没有在这些产物上运行过。构建整个 face 的 program 却只读取少量文件的门禁快了 1.3 到 5.5 倍，是以后迁移的候选，每个门禁单独一个改动；那些适配代码不应合并。
+**把门禁迁到 TypeScript 7 的 API。** 不采用，理由有四条，都是把全部门禁接到官方 7.1 的 API 之后测得的。聚合的收益很小：`hygiene` 的耗时是用 TypeScript 6 时的 65%，`doc-sync` 是 99%，因为两者各自在等一个不使用 TypeScript API 的检查项，而编译快了四到五倍。没有一个消费方能原样使用新 API：这次测量依赖约 1,700 行适配代码，它把 TypeScript 6 的调用翻译成新 API，在 API 客户端的节点原型上重新定义属性，并依赖该客户端的内部结构；按新 API 改写之后的消费方有多快，没有测过。迁移之后仍然需要 TypeScript 6：打印需要它，因为 7.1 的 printer 没有选项和 emit flags，改用它会重写四个已纳入版本控制的生成文件；用调用方的 host 展开配置、`convertCompilerOptionsFromJson`、定义查找和 `matchFiles` 需要它；在运行时加载 `typescript` 的第三方包也需要它，例如文档站构建中的 `vue/compiler-sfc`。Typert 产物的成员顺序会变：235 个生成文件中有 66 个只差顺序，但顺序在 14 个联合和 105 个对象 schema 上有运行时含义，而会话回放、浏览器快照和覆盖率门禁都没有在这些产物上运行过。构建整个 face 的 program 却只读取少量文件的门禁快了 1.3 到 5.5 倍，是以后迁移的候选，每个门禁单独一个改动；那些适配代码不应合并。
 
-**不加配置时 CI 用 TypeScript 6、其他机器用 TypeScript 7。** 不采用。它改变了每一台什么都没设置的本机所用的编译器：本机构建写出的文本会与 CI 构建并发布的不同，占用的内存也更多。这次改动让编译器可以选择、可以比较，不改任何默认值；何时更改默认值另行决定。
+**不加配置时 CI 用 TypeScript 6、其他机器用 TypeScript 7。** 不采用。它改变了每一台什么都没设置的本机所用的编译器：本机构建写出的文本会与 CI 构建并发布的不同，占用的内存也更多。编译器可以选择、可以比较，且不改任何默认值；何时更改默认值另行决定。
 
 **在引入选择机制的同时更改默认值。** 两个原生编译器都是预发布版本时没有采用：它们写出的文本与 TypeScript 6 的产物不同，而让编译器可以选择这件事不应该顺带改变 CI 构建和发布的内容。正式版发布之后，默认值由[默认使用 TypeScript 7](2026-12-24-typescript-7-by-default.zh.md)更改。
 
@@ -89,9 +89,9 @@ TypeScript 7 原生编译器同时解决这两个问题，但它的包里没有 
 
 **使用固定的 `GOMEMLIMIT`。** 不采用。它是软上限：低于存活堆（Host aggregate 检查约为 4.5 GiB）时，编译器不会失败，而是不停地做垃圾回收；`GOMEMLIMIT=4GiB` 让这项检查的耗时变成不设上限时的 245%。仓库不断变大，存活堆会逼近任何固定的数值。
 
-**自己实现 `dev:web` 的类型阶段。** 先后写过两版，都被否决。第一版扫描编译器的输入文件，在构建整个类型 program 之前先构建拥有被改文件的 project，并把 tsbuildinfo 文件的修改时间回拨，使构建进行中的改动也能被编译。它在没有文件事件的挂载上也能让 `lib/types` 保持最新，并且不丢失任何改动，代价是约一千行代码和测试，以及对构建状态的改写。第二版以固定的停顿循环运行非 watch 的构建。`dev:web` 在日常工作中不如 `build` 重要，不足以成为偏离编译器标准用法的理由。
+**自己实现 `dev:web` 的类型阶段。** 扫描编译器的输入文件、在构建整个类型 program 之前先构建拥有被改文件的 project，并把 tsbuildinfo 文件的修改时间回拨以使构建进行中的改动也能被编译，这样做能在没有文件事件的挂载上让 `lib/types` 保持最新且不丢失任何改动，代价是约一千行代码和测试，以及对构建状态的改写。以固定的停顿循环运行非 watch 的构建同样被否决。`dev:web` 在日常工作中不如 `build` 重要，不足以成为偏离编译器标准用法的理由。
 
-**从 NodeNext 消费方工程中去掉 `preserveSymlinks`。** 不在这次改动的范围内。去掉这个选项之后，官方编译器检查该工程的耗时只有 TypeScript 6 的 13%，内存 0.47 GiB，并能检出同样的人为植入缺陷；但需要这个门禁的所有者确认该选项没有别的用途。
+**从 NodeNext 消费方工程中去掉 `preserveSymlinks`。** 不采用（不在范围内）。去掉这个选项之后，官方编译器检查该工程的耗时只有 TypeScript 6 的 13%，内存 0.47 GiB，并能检出同样的人为植入缺陷；但需要这个门禁的所有者确认该选项没有别的用途。
 
 ## 影响
 

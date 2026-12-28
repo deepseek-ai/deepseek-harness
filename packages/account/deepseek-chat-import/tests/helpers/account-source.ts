@@ -1,8 +1,8 @@
-/** Stand-ins for the account service and the file host of an account import. */
+/** Stand-ins for the export requests and the file host of an account import. */
 import { createServer } from 'node:http'
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http'
-import type { AccountClientMetadata, ChatHistoryExport, ChatHistoryExportRequestOutcome } from '@deepseek-ai/dsh-deepseek-account/types'
-import type { AccountExportSource } from '../../src/account-export.ts'
+import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountExportSource, ChatHistoryExport, ChatHistoryExportRequestOutcome } from '../../src/export-requests.ts'
 
 /** Identity of the requesting UI used by the account import specs. */
 export const CLIENT: AccountClientMetadata = { version: '1.2.3', locale: 'zh-CN', timezoneOffsetSeconds: 28_800 }
@@ -11,7 +11,7 @@ export const CLIENT: AccountClientMetadata = { version: '1.2.3', locale: 'zh-CN'
 type Scripted<T> = T | null | Error | ((signal: AbortSignal) => Promise<T | null>)
 
 /**
- * An account service that answers from two scripts, one per operation. Each
+ * An export source that answers from two scripts, one per operation. Each
  * call takes the next entry; the last entry repeats.
  * @param script - answers to export requests and to task reads.
  * @returns the stand-in, the client identity of the access each call went through, in order, and how many accesses
@@ -36,7 +36,7 @@ export function scriptedAccount(script: {
     calls,
     opened: () => opened,
     source: {
-      openChatHistoryExport: (client) => {
+      open: (client) => {
         opened += 1
         return {
           request: (signal) => {

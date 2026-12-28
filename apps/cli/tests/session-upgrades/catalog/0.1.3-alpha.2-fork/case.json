@@ -1,0 +1,15 @@
+{
+  "writer": {
+    "version": "0.1.3-alpha.2",
+    "cli": "sha512-rmf4xgzU9+abvaQ//slyBBhADtPu8fv+SZjxmh4GJwJMZipVa7hNU5m23HgVcB3LNmuGltuQ7jyypuhJ5yU69A==",
+    "session": "sha512-eNPg1gY8Cdo9hjz/L/q63oTP5IISynQW9QAQiWSECcSaCN1b37TAkWc6JxtEvgNolo4O4Btg0EQZq7x6D2OFrw==",
+    "jsonl": "sha512-w/VTOnVrtzkyXV/vPiYGs593Rq8g6BQEjum5PeIG2/VjBP6OEze41GAnjqBLrqn/vN9Uo1KaQOrn6JZhlCe7jQ==",
+    "cordisVersion": "4.0.2"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/sessions/--private-tmp-dsh-upgrade-yaOFel-project--/14d0f85d-5ad6-4c37-a3ce-60a6a0ddd3a9/session.v2.jsonl.zstd": "bc0b1c61dd8f3133824457da2ba368e2aa76f7da46434900054c501d990deb52",
+    "home/sessions/--private-tmp-dsh-upgrade-yaOFel-project--/session-4b54a611-0b7f-438b-9f49-6af601649959/session.v2.jsonl.zstd": "78f5575e1066888ddc2491d13f1e70cf291543a52edf1f59c44dd2b30b0add4c",
+    "project/note.txt": "b8345e3c6cb4796d6fce6c7948578c6557907600e95b20846b19fe18a8f7accf"
+  }
+}

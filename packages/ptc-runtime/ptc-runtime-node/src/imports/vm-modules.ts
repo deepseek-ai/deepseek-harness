@@ -5,7 +5,7 @@ import { dirname, extname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { types } from 'node:util'
 import { registerHooks, type ImportAttributes, type ResolveFnOutput } from 'node:module'
-import type { ProgramImportHandler } from '../evaluators/types.ts'
+import type { ProgramImportHandler } from '../evaluator/types.ts'
 import { disabledImportError } from '../node-api-policy.ts'
 import { ImportEvaluationEndedError } from './evaluation-ended.ts'
 

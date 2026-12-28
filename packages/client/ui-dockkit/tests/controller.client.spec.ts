@@ -115,6 +115,16 @@ describe('tab identity', () => {
     expect(Object.values(state.tabs).filter(tab => tab.contentId === 'dsh-resource://file/session/s/a.txt')).toHaveLength(1)
   })
 
+  it.each(['background-lazy', 'background-eager'] as const)('keeps the selected pane when %s finds an existing tab', (openMode) => {
+    const { controller } = expanded()
+    const file = { contentId: 'file:a', title: 'a.txt', kind: 'text-preview' }
+    const first = controller.openContent(file)
+    controller.splitPane()
+    const before = controller.getSnapshot().state
+    expect(controller.openContent({ ...file, openMode })).toBe(first)
+    expect(controller.getSnapshot().state).toBe(before)
+  })
+
   it('opens an explicit second copy beside the original', () => {
     const { controller, paneId } = expanded()
     const first = controller.openContent({ contentId: 'dsh-resource://file/session/s/a.txt', title: 'a.txt', kind: 'text-preview' })

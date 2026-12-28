@@ -951,7 +951,7 @@ describe('provider-routed retry policy', () => {
     })
   })
 
-  it('continues a captured callback after disposal past the disposed listener', async () => {
+  it.each(['during', 'after'])('delegates a captured callback %s disposal', async (phase) => {
     const adapter = new ScriptedAdapter([new LlmError('bad key', 'AUTH')])
     const captured = Promise.withResolvers<undefined>()
     let invokeCaptured: (() => Promise<void>) | undefined
@@ -977,12 +977,14 @@ describe('provider-routed retry policy', () => {
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await captured.promise
 
-    await mounted.retryFiber.dispose()
+    if (phase === 'during') void mounted.retryFiber.task(() => idle)
+    const disposal = mounted.retryFiber.dispose()
+    if (phase === 'after') await disposal
     if (invokeCaptured === undefined) throw new Error('request-finish waterfall did not capture retry callback')
     await invokeCaptured()
     await idle
+    await disposal
 
-    // Removed listeners are skipped, so the captured continuation reaches the still-active downstream policy.
     expect(downstreamCalls).toBe(1)
     expect(adapter.requests).toHaveLength(1)
   })

@@ -3,7 +3,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-1, transparent);
   color: var(--dsw-alias-label-primary);
   font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
@@ -29,7 +29,7 @@
 
 .box[data-border] {
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
 }
 
 .text {
@@ -77,7 +77,7 @@
   margin: 0 2px;
   padding: 1px 8px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-xs);
   background: transparent;
   color: inherit;
   font: inherit;

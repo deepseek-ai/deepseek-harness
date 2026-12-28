@@ -4,8 +4,8 @@ profile: headless
 composition: cua-native
 recording: authored
 header:
-  class: cua-native
-  systemPromptSource: cua-native
-  toolSchemasSource: cua-native
+  class: cua-native-scoped
+  systemPromptSource: cua-native-scoped
+  toolSchemasSource: cua-native-scoped
 platform: posix
 permission: danger-full-access
