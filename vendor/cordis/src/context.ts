@@ -134,9 +134,9 @@ export class Context {
    * @param options — the `get` hook and optional `set` hook.
    * @returns a disposer that removes the accessor.
    */
-  accessor(name: string, options: Omit<Property.Accessor, 'type'>): void
-  accessor(name: string, options: Omit<Property.Accessor, 'type'>) {
-    return this[symbols.services].accessor(name, options)
+  get accessor(): (name: string, options: Omit<Property.Accessor, 'type'>) => () => void {
+    const services = this[symbols.services]
+    return services.accessor.bind(services)
   }
 
   /**
@@ -147,15 +147,13 @@ export class Context {
    * Mixins are removed when the current fiber unloads.
    *
    * @deprecated Use `ctx[Context.services].mixin(name, mixins)` instead.
-   * @param name — the context property holding the source service.
+   * @param source — the context property holding the source service, or a source object.
    * @param mixins — keys to forward, or a source-key → ctx-key map.
    * @returns a disposer that removes all created accessors.
    */
-  mixin<K extends string & keyof this>(name: K, mixins: (keyof this & keyof this[K])[] | Dict<string>): void
-  /** Same as above with a source object instead of a context property name. */
-  mixin<T extends {}>(source: T, mixins: (keyof this & keyof T)[] | Dict<string>): void
-  mixin(source: any, mixins: any) {
-    return this[symbols.services].mixin(source, mixins)
+  get mixin(): (source: any, mixins: string[] | Dict<string>) => () => void {
+    const services = this[symbols.services]
+    return services.mixin.bind(services)
   }
 
   /**

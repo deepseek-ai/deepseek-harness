@@ -25,6 +25,8 @@ describe('sandbox context façade — escape surface is closed', () => {
     ['ctx.parent', 'const c = ctx.parent'],
     ['ctx.scope', 'const c = ctx.scope'],
     ['ctx.fiber', 'const f = ctx.fiber'],
+    ['ctx.reflect', 'const r = ctx.reflect'],
+    ['ctx.registry', 'const r = ctx.registry'],
     ['ctx.events', 'const e = ctx.events'],
     ['ctx.extend()', 'ctx.extend({})'],
     ['ctx.isolate()', 'ctx.isolate("x")'],

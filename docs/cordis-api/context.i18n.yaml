@@ -14,12 +14,12 @@
 /context/ctx-registry:
   en: 8fb564389eb9f81b
   zh: 6a72f658b856da18
-/context/ctx-accessor-name-options:
-  en: bc16d348c255b9ad
-  zh: 5b2c77a3024b83b7
-/context/ctx-mixin-name-mixins:
-  en: 0668633bbcfc6411
-  zh: 3914f8f53d9368c9
+/context/ctx-accessor:
+  en: ae7b50b33f6f2f38
+  zh: d2183de817adf2a2
+/context/ctx-mixin:
+  en: 5b3798eb24bae645
+  zh: f7b2edcb56d16af5
 /context/ctx-extend-meta:
   en: fb7d6c4d1efc144a
   zh: 6f6c0385dbdd6afe

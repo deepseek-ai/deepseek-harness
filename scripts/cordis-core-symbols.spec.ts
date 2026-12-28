@@ -31,6 +31,9 @@ describe('Cordis symbol-keyed hosts', () => {
     expect(typeof ctx.mixin).toBe('function')
     expect(typeof ctx[Context.services].accessor).toBe('function')
     expect(typeof ctx[Context.services].mixin).toBe('function')
+    for (const name of ['reflect', 'registry', 'accessor', 'mixin']) {
+      expect(name in ctx[Context.services].props).toBe(false)
+    }
   })
 
   it('resolves the symbol hosts through a plugin context', async () => {
@@ -60,9 +63,10 @@ describe('Cordis symbol-keyed hosts', () => {
         expect(probe?.value).toBe(1)
         expect(reflected.ctx).toBe(child)
         expect(child.registry.ctx).toBe(child)
-        child.accessor('compatAccessor', { get: () => 7 })
+        const { accessor, mixin } = child
+        accessor('compatAccessor', { get: () => 7 })
         expect(Reflect.get(child, 'compatAccessor')).toBe(7)
-        child.mixin('logger', { warn: 'warn' })
+        mixin('logger', { warn: 'warn' })
         expect(typeof Reflect.get(child, 'warn')).toBe('function')
       },
     })
