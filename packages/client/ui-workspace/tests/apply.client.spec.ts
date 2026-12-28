@@ -145,6 +145,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   let environmentSnapshot: readonly EnvironmentView[] = []
   let unavailableSnapshot: ReadonlySet<string> = new Set()
   const checkResources = vi.fn<IWorkspaces['checkResources']>(async () => true)
+  const insideInstallationDirectory = vi.fn<IWorkspaces['insideInstallationDirectory']>(async () => true)
   const subscribe = () => () => {}
   const workspacesSubscribe = vi.fn(subscribe)
   const initializeDefault = vi.fn(async (): Promise<WorkspaceView | undefined> => undefined)
@@ -155,6 +156,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     create,
     updateEnvironment,
     checkResources,
+    insideInstallationDirectory,
     initializeDefault,
     rename,
     delete: vi.fn(async () => undefined),
@@ -192,7 +194,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   locale.setLocale('zh')
   ctx.provide('locale', locale)
   return {
-    ctx, slots: ctx.get('slots') as SlotRegistry, locale, create, rename, updateEnvironment, checkResources, createSession, commands, accessSource,
+    ctx, slots: ctx.get('slots') as SlotRegistry, locale, create, rename, updateEnvironment, checkResources, insideInstallationDirectory, createSession, commands, accessSource,
     whenResourceAccess, stopGuard, status,
     retain, using, selectPanel, searchStream, renameSession, binding, fork, pickDirectory, pinSession, unpinSession,
     workspacesSubscribe, initializeDefault, history, scope, sessionOf,
@@ -1294,6 +1296,18 @@ describe('Edit workspace wiring', () => {
     expect(b.dialog.hooks.unavailableDirectories.getSnapshot()).toBe(gone)
     b.dialog.checkFolders(dirs('/projects/alpha', '/projects/gone'))
     expect(b.checkResources).toHaveBeenCalledExactlyOnceWith(dirs('/projects/alpha', '/projects/gone'))
+  })
+
+  it('forwards the dialog\'s installation-directory question and the person\'s acceptance to the Controller', async () => {
+    const b = await applied()
+    b.setWorkspaces(workspaceState([workspace('alpha', [])]))
+    b.setEnvironments([environment('env-alpha', ['/projects/alpha'])])
+    answerFolders(b)
+    await expect(b.dialog.insideInstallationDirectory('/installed/data')).resolves.toBe(true)
+    expect(b.insideInstallationDirectory).toHaveBeenCalledExactlyOnceWith('/installed/data')
+    const resources = dirs('/projects/alpha', '/installed/data')
+    await b.dialog.saveProject(workspace('alpha', []), { resources, acceptInstallationDirectory: true })
+    expect(b.updateEnvironment.mock.calls).toStrictEqual([['env-alpha', resources, { acceptInstallationDirectory: true }]])
   })
 
   it('saves a Workspace name alone without writing its environment or touching the New Session page', async () => {

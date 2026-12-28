@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { SessionSearchFrame, SessionSearchStreamRequest } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type {
-  EnvironmentResource, EnvironmentView, SessionActivity, WorkspaceId, WorkspaceView,
+  EnvironmentResource, EnvironmentView, SessionActivity, WorkspaceCreateRequest, WorkspaceId, WorkspaceView,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
@@ -71,9 +71,12 @@ export interface WorkspaceHeaderActionOwnerProps {
    * directory already is one, and a new Session opens in it. `busy` is true until the Host answers. One interaction
    * adds a workspace at a time, so a call is refused while the region's directory flow is open or a directory is
    * being adopted, whether or not `busy` has reached the action yet.
-   * @returns true once the Workspace was added and its Session requested. False in two cases: the Host refused the
-   *   directory, which the region's folder-error dialog shows without a retry; or the call was refused and changed
-   *   nothing, because another interaction is in progress or the region is not rendered. The promise never rejects.
+   * A directory inside the Host's installation directory first opens the region's installation-directory dialog,
+   * with Cancel in place of the retry, and the promise settles once the person answers.
+   * @returns true once the Workspace was added and its Session requested. False in three cases: the person declined
+   *   the installation-directory dialog; the Host refused the directory, which the region's folder-error dialog
+   *   shows without a retry; or the call was refused and changed nothing, because another interaction is in
+   *   progress or the region is not rendered. The promise never rejects.
    */
   addWorkspace: (path: string) => Promise<boolean>
 }
@@ -380,7 +383,7 @@ export type WorkspaceBrowserInjected = {
   /** Remove a Session from the registry-global archived set (the search results' restore button). */
   unarchiveSession: (sessionId: SessionId) => Promise<void>
   /** Adopt a picked host directory as a real Workspace before targeting a Session. */
-  createWorkspace: (input: { path: string }) => Promise<WorkspaceView>
+  createWorkspace: (input: WorkspaceCreateRequest) => Promise<WorkspaceView>
 }
 
 /** The browser's declared viewing store handle, shared with the row actions that write view state. */
@@ -604,7 +607,7 @@ export type WorkspaceBrowserProps =
  */
 export type WorkspacePickerInjected = DirectoryPickingInjected & {
   /** Adopt a picked host directory as a real Workspace before targeting a Session. */
-  createWorkspace: (input: { path: string }) => Promise<WorkspaceView>
+  createWorkspace: (input: WorkspaceCreateRequest) => Promise<WorkspaceView>
 }
 
 /**
@@ -630,14 +633,25 @@ export type EditProjectDialogInjected = {
    */
   checkFolders: (resources: readonly EnvironmentResource[]) => void
   /**
+   * Ask the Host whether a folder is its installation directory or below it, where an application update
+   * replaces every file. Resolves false when it is not, and when the Host did not answer; never rejects.
+   */
+  insideInstallationDirectory: (path: string) => Promise<boolean>
+  /**
    * Save a Workspace's new name, the new resource list of its environment, or
    * both; an omitted field stays. `resources` is the complete list, the main
    * folder first. Resolves after the Host accepted every write and the local
-   * lists reflect them, and rejects with the failure the dialog shows.
+   * lists reflect them, and rejects with the failure the dialog shows. The Host
+   * refuses a list that adds a folder inside its installation directory as
+   * `workspace/installation-directory` unless `acceptInstallationDirectory` is set.
    */
   saveProject: (
     project: Pick<WorkspaceView, 'workspaceId' | 'defaultEnvironmentId'>,
-    change: { readonly title?: string; readonly resources?: readonly EnvironmentResource[] },
+    change: {
+      readonly title?: string
+      readonly resources?: readonly EnvironmentResource[]
+      readonly acceptInstallationDirectory?: boolean
+    },
   ) => Promise<void>
 }
 

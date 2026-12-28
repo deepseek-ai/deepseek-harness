@@ -1005,6 +1005,24 @@ describe('workspaces action face', () => {
     }
   })
 
+  it('answers that no folder is inside the installation directory until a test stubs the question', async () => {
+    const runtime = await SlotTestRuntime.create()
+    try {
+      const ws = runtime.workspaces
+      await expect(ws.insideInstallationDirectory('/shop')).resolves.toBe(false)
+      const inside = vi.fn(async () => true)
+      ws.stub('insideInstallationDirectory', inside)
+      await expect(ws.insideInstallationDirectory('/installed/data')).resolves.toBe(true)
+      expect(inside).toHaveBeenCalledExactlyOnceWith('/installed/data')
+      expect(ws.calls).toEqual([
+        { method: 'insideInstallationDirectory', args: ['/shop'] },
+        { method: 'insideInstallationDirectory', args: ['/installed/data'] },
+      ])
+    } finally {
+      await runtime.dispose()
+    }
+  })
+
   it('records a folder check without answering it, and serves the unavailable folders a test delivers', async () => {
     const runtime = await SlotTestRuntime.create()
     try {

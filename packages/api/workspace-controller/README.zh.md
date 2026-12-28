@@ -46,6 +46,8 @@ Client 入口提供 `ClientWorkspaceModel` 和 `createWorkspaceStateStream()`。
 
 在 Client 一侧，`ctx.workspaces.environments` 是已下发环境的裸可观察源，独立于 `WorkspaceSnapshot`；消费方用 Workspace 行的 `defaultEnvironmentId` 找到该 Workspace 的环境。流的 baseline 到达之前它为空，之后按 baseline 的顺序列出其中的环境，再依次列出此后下发的每个环境；在有环境被添加、修改或移除之前，它的数组保持同一身份。同一个环境的两份投影中，模型按 `updatedAt` 保留较新的一份，延迟数据不会复活已删除的环境 id。`ctx.workspaces.updateEnvironment(environmentId, resources)` 在返回之前合并它的一元结果，失败时以 `WorkspaceCommandError` 拒绝，其 `rpcError` 携带 Host 的失败信息。`ctx.workspaces.checkResources(resources)` 询问 Host，答案记录之后以 `true` 完成；Host 拒绝调用或调用失败时以 `false` 完成，不抛出。`ctx.workspaces.unavailableDirectories` 是这些检查判定为不可用的目录路径的裸可观察源。一次检查为它指明的每个路径记录答案，不改动其他路径；两次检查指明同一个路径时，保留较晚发起的那次检查的答案，与到达的先后无关。在有路径加入或离开之前，这个集合保持同一身份；流的帧不会改变它。
 
+`create` 登记一个已存在的目录；该目录已属于某个 Workspace 时直接返回它。配置了 `installationDirectory` 后，如果请求的目录尚不是 Workspace，且就是该目录或位于其下，请求以 `workspace/installation-directory` 失败且不写入；带 `acceptInstallationDirectory: true` 的同一请求会创建该 Workspace。应用更新会整体替换安装目录，因此界面在重发请求前先询问用户。只有 Windows 安装版有这样的目录，因此该值是完全限定的 Windows 路径，比较在任何 Host 上都按 Windows 路径规则进行。比较不读取文件：忽略字母大小写，名称以该目录名开头的同级目录不算在内，也不解析文件系统链接。在 Client 端，`workspaces.create(input)` 抛出携带 Host `rpcError` 的 `WorkspaceCreateError`。`updateEnvironment` 对文件夹列表遵循同一规则：列表新加入位于安装目录或其下的目录时，请求以 `workspace/installation-directory` 失败且不写入，直到请求带上 `acceptInstallationDirectory`；环境已持有的目录无需确认。配置了 `installationDirectory` 后，`checkResources` 还会返回 `insideInstallationDirectory`，即被检查目录中位于安装目录内的那些；`workspaces.insideInstallationDirectory(path)` 针对单个文件夹提出这个问题，界面因此可以在选中文件夹时询问用户。
+
 <a id="first-use-workspace"></a>
 ### 首次使用工作区
 
@@ -58,6 +60,7 @@ Client 入口提供 `ClientWorkspaceModel` 和 `createWorkspaceStateStream()`。
 | 配置 | 默认值 | 用途 |
 | --- | --- | --- |
 | `documentsDirectory` | 系统 Documents 目录 | 完全限定的 Host 目录覆盖值 |
+| `installationDirectory` | 未设置 | 应用更新会整体替换的完全限定 Windows 目录；在其中创建 Workspace，或把它加入 Workspace 的文件夹，需要请求方确认 |
 | `documentsLookupTimeoutMs` | `10000` | 操作系统目录查询的正数最大时长，单位为毫秒 |
 
 Documents 查询占用注册表变更队列，因此其他 Workspace 变更（包括登记已选目录）最多可能等待 `documentsLookupTimeoutMs`。取消可以停止查询；解析成功后，取消不会回滚创建或登记。
