@@ -307,16 +307,6 @@
   "packages/account/deepseek-account/src/index.ts": {
     "032ccb43787d83b6152fdde6966790930766f03745450cd67fafc826574491a0": 1
   },
-  "packages/account/deepseek-account/tests/notifications.spec.ts": {
-    "9e1b667ded6d400f1fafd626a7dc0ecb53785e2cc253414afaa95f117c1a950b": 1,
-    "bec979dbb2ef4ad42dcd3330e5d994cc170f7bce429606e61258f0995d7ac079": 1,
-    "f11339fdb1d8563c9115c5f8521bff4be0223e2b6b1086f1cdee1ac22d298bd3": 1
-  },
-  "packages/account/deepseek-account/tests/origins.spec.ts": {
-    "1319e06bcc2c9f9791609f0f603b103cd37c402eff1f21d396f8b482e0330bcc": 1,
-    "2e2f26db02b9681b863911d0ffdee4b5d1c0f7c2522d34a11f60680242ac4d29": 1,
-    "b222830409f3e4185c0fb7f27b462d49a6cd254b6a3d8e6c0ec3733a01d338b4": 1
-  },
   "packages/acp/acp/tests/content.spec.ts": {
     "92cb12ab458eadb935a1893a8e59525454ccb31fcc3f8cf0be7275eb410a637b": 1
   },

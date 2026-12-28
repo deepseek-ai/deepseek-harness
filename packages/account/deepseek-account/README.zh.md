@@ -9,13 +9,15 @@ kind: "package-reference"
 
 每个到达 Platform 的操作都接收调用方的 `AccountClientMetadata`：客户端版本、当前界面语言和以秒为单位的 UTC 偏移。服务据此与组合出的平台推导五个 Platform 客户端请求头，因此每个请求报告的是发起它的界面，而不是 Host 上一次见到的调用方。新的登录申请会为该申请的初始化、兑换和取消捕获这份元数据，中途加入的调用方不会替换它；退登则为在请求之后继续进行的撤销重试捕获这份元数据。
 
-getPlatformSession 仅在已存授权的 issuer 与 platformOrigin 一致时导出该授权。这个仅限 Host 的操作支持原生 Platform 内嵌，不扩大 `resolveRequestCredential` 限定的推理来源。其 userId 复制最近一次成功 getProfile 得到的稳定账号 ID；尚无一次成功读取或资料不含 ID 时为 null。快照不自行发起资料请求，因此资料请求缓慢或失败都不会延迟它；ID 未知时 userId 为 null，使用方将其视为临时存储模式。读取授权期间凭证变化时丢弃快照。
+getPlatformSession 仅在已存授权的 issuer 与 platformOrigin 一致时导出该授权。这个仅限 Host 的操作支持原生 Platform 内嵌，不扩大账号来源限定的推理来源。其 userId 复制最近一次成功 getProfile 得到的稳定账号 ID；尚无一次成功读取或资料不含 ID 时为 null。快照不自行发起资料请求，因此资料请求缓慢或失败都不会延迟它；ID 未知时 userId 为 null，使用方将其视为临时存储模式。读取授权期间凭证变化时丢弃快照。
 
 `desktopPlatform` 默认为 `null`，此时携带 `x-client-platform: web`；Desktop profile 提供 `darwin`、`win32` 或 `linux`，分别对应 `desktop-mac`、`desktop-win` 或 `desktop-linux`。五个请求头均由 provider 拥有，部署配置无法覆盖；`x-client-bundle-id` 有意保持为空，`x-client-locale` 将调用方语言归约为 `zh_CN` 或 `en_US`。PlatformSession 只携带部署请求头，内嵌客户端为自行打开的 Platform 文档和 API 请求组装同样的五个请求头，且仅在配置来源发送。
 
-资料和余额接口返回 HTTP 401 或顶层响应码 `40003`（鉴权失效）时清除被拒绝的本地凭据，并发送实时 `deepseek-account/session-expired` 通知。并发响应共用一次清除操作；已失效凭据代次的响应不能清除替换后的凭据。其他 HTTP 错误保留凭据。`resolveRequestCredential(url)` 把一个允许目标的凭据以请求头、`reject()` 和 `revoked` 信号的形式释放；`reject()` 在 HTTP 401 后、且存储的授权仍匹配该 token 时清除它并隔离存储失败；清除在 `reject()` 被调用时挂载的账号服务上执行，因此请求与目的地应答之间发生的重载仍会清除授权。[`ctx.deepseekAuth`](../deepseek-auth/README.zh.md) 代账号模型路由和 DeepSeek Web 提供方调用它，后两者在 `revoked` 中止时结束携带该 token 的请求。
+资料和余额接口返回 HTTP 401 或顶层响应码 `40003`（鉴权失效）时清除被拒绝的本地凭据，并发送实时 `deepseek-account/session-expired` 通知。并发响应共用一次清除操作；已失效凭据代次的响应不能清除替换后的凭据。其他 HTTP 错误保留凭据。[`ctx.deepseekAuth`](../deepseek-auth/README.zh.md) 挂载后，本服务把账号登录注册为它的 `account` 来源；没有该服务时本服务照常工作。对一个允许的目标，来源把凭据以请求头、`reject()` 和 `revoked` 信号的形式释放；`reject()` 在凭据被拒绝后、且存储的授权仍匹配该 token 时清除它并隔离存储失败；清除在 `reject()` 被调用时挂载的账号服务上执行，因此请求与目的地应答之间发生的重载仍会清除授权。消费方在 `revoked` 中止时结束携带该 token 的请求。
 
-对于使用 DSH 账号 token 的请求，`resolveRequestCredential()` 返回可直接发送的 `headers`（含 `x-dsh-auth-token`、`x-client-platform` 和 `x-client-version`），以及仅含 `x-dsh-auth-token` 的 `credentialHeaders`。平台值由 `desktopPlatform` 决定。账号 token 请求不依赖 UI，因此使用 Host 上安装的 `@deepseek-ai/dsh-deepseek-account` 包版本；Platform HTTP 请求则使用 UI 提供的 `client.version`。使用 API 密钥的请求不使用此凭据。
+对于模型 API 的目标，来源返回可直接发送的 `headers`（含 `x-dsh-auth-token`、`x-client-platform` 和 `x-client-version`），以及仅含 `x-dsh-auth-token` 的 `credentialHeaders`。平台值由 `desktopPlatform` 决定。账号 token 请求不依赖 UI，因此使用 Host 上安装的 `@deepseek-ai/dsh-deepseek-account` 包版本；Platform HTTP 请求则使用 UI 提供的 `client.version`。使用 API 密钥的请求不使用此凭据。
+
+发往 Harness API 的请求不经过这个来源。仅供 Host 使用的 `ctx.deepseekAccount.authorize(domain, path, client)` 为调用方插件自己发送的一个请求授权。`domain` 是 `AccountBizApiDomain`，它只有 `harness` 一个成员，地址为 `harnessOrigin`，调用方直接传这个字符串字面量，由类型检查。服务要求授权由 `platformOrigin` 签发，并返回 `endpoint`、含部署请求头、由 `client` 得出的五个客户端请求头和 token 的 `headers`、`reject()` 以及 `revoked` 信号；未登录时返回 `undefined`，路径离开该域的地址时失败。这个 `revoked` 信号在存储的授权被移除或替换时中止，所以迟到的应答不会出现在另一个账号的界面上；模型 API 凭据的信号只在退出登录时中止。
 
 ## 概述
 
@@ -34,11 +36,13 @@ getPlatformSession 仅在已存授权的 issuer 与 platformOrigin 一致时导�
 <a id="use-this-package"></a>
 ## 使用此包
 
-服务通过 `account` Remote 命名空间暴露可供客户端使用的操作。应用加载其生成的 `./remote` 贡献，无需单独的 controller。登录、资料、余额、通知、退出影响检查和凭据过期操作均通过 `ctx.remote.account` 调用。Remote `watch` 不接受仅供 Host 使用的身份订阅选项。`resolveRequestCredential`、`getPlatformSession` 和 `getDeviceIdentity` 仍仅供 Host 使用。
+服务通过 `account` Remote 命名空间暴露可供客户端使用的操作。应用加载其生成的 `./remote` 贡献，无需单独的 controller。登录、资料、余额、退出影响检查和凭据过期操作均通过 `ctx.remote.account` 调用。Remote `watch` 不接受仅供 Host 使用的身份订阅选项。`authorize`、`parseApiResponse`、`getPlatformSession` 和 `getDeviceIdentity` 仅供 Host 使用。
 
 `DeepSeekAccount` 是具体服务，拥有登录、凭证和 Remote 操作。`/types` 提供不加载服务实现的类型出口。`watch` 返回完整状态与 `snapshot` 或 `credentials-changed` 类型；仅 Host 的 `watch(signal, true)` 还接收资料身份变化，Remote 订阅不启用该选项。
 
 `/client-metadata` 为 Host 使用方提供纯函数形式的 Platform 请求头和 Cookie 辅助函数。配置 schema 为 `DeepSeekAccount.Config`；插件入口不导出辅助函数。
+
+仅供 Host 使用的 `ctx.deepseekAccount.parseApiResponse(response, signal?)` 用来解析 Platform 账号 API 以及 Harness 的通知和聊天记录 API 应答所用的外壳 `{ code, data: { biz_code, biz_data } }`；结果类型 `AccountApiResponse` 在 `/types` 入口。应答是其他格式的 API 不由它解析，由调用方自己读取响应。它最多读取 64 KiB；HTTP 401 或代码 40003 时返回 `{ rejected: true }`，否则返回业务码和业务数据；其他状态码和不符合外壳的应答按失败处理。[账号通知](../deepseek-account-notifications/README.zh.md)和 [DeepSeek 会话导入](../deepseek-chat-import/README.zh.md)用 `authorize()` 释放的地址和请求头自己发送 Harness API 请求，用这个方法解析响应，并在凭据被拒绝后调用授权的 `reject()`。它们从本包只导入类型。
 
 `hasRunningAccountTasks()` 通过模型路由在 `ctx.effect()` 内用 `registerRunningTaskReport()` 注册的报告作答；没有报告时视为没有运行中的工作。`llm-deepseek-account` 路由注册一份报告，并负责在退登后取消其运行中的 Agent。
 
@@ -48,15 +52,11 @@ getPlatformSession 仅在已存授权的 issuer 与 platformOrigin 一致时导�
 
 getProfile / getBalance 将保存的授权 token 通过 x-dsh-auth-token 请求头，向 platformOrigin 上的 GET /auth-api/v0/users/current 和 GET /api/v0/users/get_user_summary 发起请求。授权签发来源必须与该来源一致。Host 只投影账号 UID、资料名称、头像 URL、由 Platform 脱敏的手机号或邮箱（原样保留），以及 normal_wallets / bonus_wallets 的币种和余额字符串，丢弃响应 token 与其他字段。余额和赠金金额字符串只要符合 Platform Web 客户端交给 big.js 的数字文法即可通过，该文法和 big.js 一致，允许省略整数或小数部分以及十进制指数，因此 0E-16、5.0000000000000000 这类值仍然有效；原始字符串会保留，NaN、Infinity 和非法文本仍被拒绝。赠送钱包不计入充值余额。凭证变化和销毁会使进行中的查询失效。
 
-getNotifications 读取 `GET /api/v0/users/notifications/list`；getNotificationContent 读取 `GET /api/v0/users/notifications/content?id=<id>`，支持已消费通知。列表还会校验必填的正数 `next_poll_after` 不超出浏览器计时范围，并投影为 `nextPollAfterSeconds`。二者都通过 x-client-locale 指定语言。列表外层要求有效的轮询间隔和通知数组。每条通知单独解码；字段格式错误或操作不受支持时，记录诊断并跳过该条，保留其他有效通知及服务端顺序。被跳过的通知不会展示或上报。单条内容响应格式错误时仍拒绝请求，让客户端保留当前内容。reportNotificationEvent 向 `POST /api/v0/users/notifications/events` 发送 notification_id 和 type displayed、cta_clicked 或 dismissed。有效的 acked 响应表示服务端消费决策，不会关闭本地卡片。每项操作都捕获当前授权和取消生命周期，不前置查询当前用户；凭据变化会取消旧生命周期并丢弃迟到的响应，token 始终只留在 Host。其他 HTTP、业务和响应校验失败均拒绝；HTTP 401 或响应码 40003 仅使当前授权失效，并返回未登录结果。
-
-openChatHistoryExport 仅供 Host 使用：它不是 Remote 操作，浏览器无法调用。它返回 `request` 和 `read` 两个请求，分别把保存的授权 token 发往 harnessOrigin 上的 `GET /api/v0/chat_history/export` 和 `GET /api/v0/chat_history/download`，请求头与通知请求相同。两者都属于打开时保存的那份授权：未登录时返回 null；该授权被替换或移除之后也返回 null，并且不再发送请求，因此先请求导出、再跟进任务的使用方不会中途换到另一个账号。导出请求的结果为 `created`、`exists`（服务端因已有进行中或不久前完成的导出而拒绝）或 `no-chat-user`。任务读取的结果为 `none`、`expired`、`no-chat-user`、`queued`、`running`、`failed`，或带有签名下载链接和导出时间（Unix 毫秒）的 `finished`。这两个接口用非 0 业务码表达上述结果，因此这两个请求把业务码交给调用方，而不是按失败处理；未在文档中列出的业务码、格式不符的任务，以及既不是 HTTPS、也不是 allowLoopbackHttp 下回环 HTTP 的链接，按协议失败拒绝。HTTP 401 和 code 40003 与其他账号请求一样会删除授权。使用方是 [DeepSeek 会话导入](../deepseek-chat-import/README.zh.md)。
-
 余额请求使用 balanceTimeoutMs（默认 30,000ms）；超时返回失败结果，不清除账号，也不制造零余额。在插件行配置 platformOrigin、allowLoopbackHttp、requestTimeoutMs、balanceTimeoutMs 和 attemptTimeoutMs。HTTP 仅用于显式启用的本机开发。服务先在现有 Host webServer 注册 /oauth/callback，再调用 auth_init；校验 state、使用 S256 PKCE 授权码兑换一次，并在跳转 auth_exchange.biz_data.authorized_url 前提交授权记录。浏览器地址默认要求匹配配置的平台来源，并始终要求固定的 /dsh/authorize 或 /dsh/authorized 路径。完成页地址将 `login_source` 设为发起登录的客户端类型（`web` 或 `desktop`），并保留平台返回的其他查询参数。设备标识是独立的随机 UUID 记录，由使用同一凭证存储的进程共享；device_model 报告操作系统和架构。
 
-platformOrigin 默认为 `https://platform.deepseek.com`，用于登录、资料、余额、退出登录、外部导航和原生内嵌页面。harnessOrigin 默认为 `https://harness.deepseek.com`，用于通知 list、content 和 events 接口，以及聊天记录导出请求。私有部署需显式设置 harnessOrigin。二者均接受 HTTPS；启用 allowLoopbackHttp 后也接受回环 HTTP。模型和文件 token 目标使用 inferenceOrigin。
+platformOrigin 默认为 `https://platform.deepseek.com`，用于登录、资料、余额、退出登录、外部导航和原生内嵌页面。harnessOrigin 默认为 `https://harness.deepseek.com`，是 `authorize()` 所服务的 `harness` 域的地址。私有部署需显式设置 harnessOrigin。二者均接受 HTTPS；启用 allowLoopbackHttp 后也接受回环 HTTP。模型和文件 token 目标使用 inferenceOrigin。
 
-`requestHeaders` 为 Platform 和通知 API 请求添加仅 Host 使用的请求头。`accountRequestHeaders` 为资料、余额、通知和原生内嵌页面覆盖这些请求头；Cookie 按名称合并。请求头值属于敏感配置，不包含在账号 UI 状态中。Authorization、X-DSH-Auth-Token、Host、Content-Type 及连接和消息分帧请求头由服务保留。客户端身份请求头覆盖部署配置中的同名请求头。重定向会失败，不会转发请求头。开发环境 Cookie 应保存在私有配置或环境变量中；不会自动收集浏览器 Cookie。
+`requestHeaders` 为 Platform 和 Harness API 请求添加仅 Host 使用的请求头。`accountRequestHeaders` 为资料、余额、Harness API 请求和原生内嵌页面覆盖这些请求头；Cookie 按名称合并。请求头值属于敏感配置，不包含在账号 UI 状态中。Authorization、X-DSH-Auth-Token、Host、Content-Type 及连接和消息分帧请求头由服务保留。客户端身份请求头覆盖部署配置中的同名请求头。重定向会失败，不会转发请求头。开发环境 Cookie 应保存在私有配置或环境变量中；不会自动收集浏览器 Cookie。
 
 私有 patch 也可通过 Cordis 表达式读取环境变量：
 

@@ -1,6 +1,6 @@
 /** HTTP lifecycle, routing and optional Cordis services under real composition. */
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { accountStub } from '../../../account/deepseek-account/tests/account-stub.ts'
+import { registerAccountSource } from '../../../account/deepseek-auth/tests/account-source.ts'
 import type { AnonymousUserId } from '@deepseek-ai/dsh-anonymous-user-id'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -534,7 +534,7 @@ describe('Cordis provider composition', () => {
       response.end(body)
     })
     const rejectToken = vi.fn(async (_token: string) => {})
-    ctx.provide('deepseekAccount', accountStub({ token: () => 'fixture-token', reject: rejectToken }))
+    registerAccountSource(ctx, { token: () => 'fixture-token', reject: rejectToken })
     expect((await chunks(ctx.llm.stream(options({ provider })))).at(-1)).toMatchObject({
       type: 'finish', reason: { kind: 'error', failure: { code: provider === 'deepseek-account' ? 'ACCOUNT_TOKEN_INVALID' : 'AUTH' } },
     })
@@ -549,7 +549,7 @@ describe('Cordis provider composition', () => {
       response.end('Unauthorized')
     })
     const rejectToken = vi.fn(async (_token: string) => {})
-    ctx.provide('deepseekAccount', accountStub({ token: () => token, reject: rejectToken }))
+    registerAccountSource(ctx, { token: () => token, reject: rejectToken })
     await chunks(ctx.llm.stream(options({ provider: 'deepseek-account' })))
     expect(token).toBe('replacement-login')
     expect(rejectToken).toHaveBeenCalledExactlyOnceWith('first-login')
@@ -560,7 +560,7 @@ describe('Cordis provider composition', () => {
       response.writeHead(401)
       response.end(JSON.stringify({ error: { message: 'Authentication Fails (invalid dsh token)' } }))
     })
-    ctx.provide('deepseekAccount', accountStub({ token: () => 'fixture-token', reject: () => { ctx.emit('deepseek-account/signed-out') } }))
+    registerAccountSource(ctx, { token: () => 'fixture-token', reject: () => { ctx.emit('deepseek-account/signed-out') } })
     const agent = await createTestAgent(ctx, brandString<SessionId>('inference-account-expiry'), { provider: 'deepseek-account', model: MODEL })
     agent.followup(user('hello'))
     await agent.whenIdle()
@@ -574,7 +574,7 @@ describe('Cordis provider composition', () => {
       response.writeHead(401)
       response.end(JSON.stringify({ error: { message: 'Authentication Fails (invalid dsh token)' } }))
     })
-    ctx.provide('deepseekAccount', accountStub({ token: () => 'fixture-token', reject: () => { throw new Error('credential storage unavailable') } }))
+    registerAccountSource(ctx, { token: () => 'fixture-token', reject: () => { throw new Error('credential storage unavailable') } })
     expect((await chunks(ctx.llm.stream(options({ provider: 'deepseek-account' })))).at(-1)).toMatchObject({
       type: 'finish', reason: { kind: 'error', failure: { code: 'ACCOUNT_TOKEN_INVALID' } },
     })
@@ -592,7 +592,7 @@ describe('Cordis provider composition', () => {
         client_requirements: { 'deepseek-harness': { min_version: '99.0.0' } },
       },
     ] })
-    ctx.provide('deepseekAccount', accountStub({ token: () => 'fixture-token' }))
+    registerAccountSource(ctx, { token: () => 'fixture-token' })
     expect((await ctx.llm.listModels('deepseek-account')).map(model => [model.id, model.name])).toEqual([['deepseek-flash', 'DeepSeek-V4.1-Flash']])
     await expect(ctx.llm.prepareCall({ provider: 'deepseek-account', model: 'deepseek-v5' }))
       .rejects.toMatchObject({ code: 'CLIENT_UPGRADE_REQUIRED' })
@@ -618,7 +618,7 @@ describe('Cordis provider composition', () => {
       response.end(JSON.stringify({ error: { type: 'authentication_error', message: 'API key is invalid' } }))
     })
     const rejectToken = vi.fn(async (_token: string) => {})
-    ctx.provide('deepseekAccount', accountStub({ token: () => 'fixture-token', reject: rejectToken }))
+    registerAccountSource(ctx, { token: () => 'fixture-token', reject: rejectToken })
     expect((await chunks(ctx.llm.stream(options({ provider: 'deepseek-account' })))).at(-1)).toMatchObject({
       type: 'finish', reason: { kind: 'error', failure: { code: 'AUTH' } },
     })
@@ -817,7 +817,7 @@ it.each([
   vi.stubEnv('DEEPSEEK_API_KEY', 'ambient-key')
   const { ctx } = await context()
   // The stand-in releases the credential by exact destination; the real service owns origin validation in its own suite.
-  ctx.provide('deepseekAccount', accountStub({ token: url => url === 'https://api.deepseek.com' ? 'account-token' : undefined }))
+  registerAccountSource(ctx, { token: url => url === 'https://api.deepseek.com' ? 'account-token' : undefined })
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
   await ctx.plugin(MemorySessionDataService)

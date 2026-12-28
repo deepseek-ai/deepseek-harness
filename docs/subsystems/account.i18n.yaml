@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/account.md
 /deepseek-account:
-  en: 2302e2999588bac3
-  zh: 5e0ac058b50036dc
+  en: 51749a0190962bfd
+  zh: 51fc90aec5151dbb
 /deepseek-account/request-credentials:
-  en: 113ca9deaa2f65f3
-  zh: fa382a827a61bcd2
+  en: e2cc65d3ef31cf48
+  zh: 4f1161a71b66a3df
 /deepseek-account/embedded-platform-credentials:
-  en: 9a651d70acbe83a6
-  zh: 4624b0299f5fdd8e
-/deepseek-account/cordis-api/deepseek-account-events/deepseek-account-signed-out-emit:
-  en: 3065c17cb319f756
-  zh: e69c2692a109c38b
+  en: 442940b428734d40
+  zh: 6ab9db0418b8cfba
+/deepseek-account/cordis-api/deepseek-auth-events/deepseek-auth-sources-changed-emit:
+  en: ce9ca33d6672942e
+  zh: a9994e061aff1db6

@@ -45,7 +45,7 @@ HTTP 401 is classified from the status alone: an account sign-in is invalidated 
 
 Audio already yielded stays valid when a later pull fails. A body read that fails is `service-error`, a reply without audio is `service-error`, and a request that received no response is `service-unavailable`. The idle interval runs only while a pull is waiting, so a consumer that plays slower than synthesis does not time the request out. An account sign-out ends the request as `sign-in-required`, and the caller's cancellation ends it with the caller's reason. Failures log the endpoint path, status and the service's message with the `[text-to-speech-deepseek]` prefix, never the text or credentials.
 
-Availability is re-inspected when a credential record or reference changes and when the account service is mounted or removed; the latest inspection wins, and disposal stops publication.
+Availability is re-inspected when a credential record or reference changes and when a credential source registers with `ctx.deepseekAuth` or is removed; the latest inspection wins, and disposal stops publication.
 
 </details>
 
