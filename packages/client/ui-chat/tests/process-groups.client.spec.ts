@@ -5,6 +5,7 @@ import type { ConversationTimelineSnapshot, TurnLocation } from '@deepseek-ai/ds
 import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
+import { webImagePreviews, type WebSourceView } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ChatConversationViewNode, ChatNode } from '../src/client/contract/chat-nodes.ts'
 import type { ToolResultNode } from '../src/client/contract/snapshot.ts'
 import { ChatSnapshotBuilder } from '../src/client/conversation-nodes/chat-snapshot-builder.ts'
@@ -331,6 +332,20 @@ describe('Definition-owned Chat process groups', () => {
       { remote: { url: 'https://images.example/bridge.webp', name: 'Bridge', href: 'https://photos.example/bridge' } },
       { remote: { url: 'https://images.example/tower.jpg', name: 'photos.example', href: 'https://photos.example/tower' } },
     ])
+    // The group previews what the result card's tiles load, by the card's own rule.
+    const listed: WebSourceView[] = [
+      { url: 'https://photos.example/bridge', title: 'Bridge', image: { url: 'https://images.example/bridge.jpg', thumbnailUrl: 'https://images.example/bridge.webp' } },
+      { url: 'https://photos.example/bridge', title: 'Bridge', image: { url: 'https://images.example/bridge.jpg', thumbnailUrl: 'data:image/png;base64,AAAA' } },
+      { url: 'https://photos.example/tower', title: '', image: { url: 'https://images.example/tower.jpg' } },
+      { url: 'file:///tmp/page.html', image: { url: 'https://images.example/local.jpg' } },
+      { url: 'not an address', image: { url: 'https://images.example/odd.jpg' } },
+      { url: 'https://photos.example/blocked', image: { url: 'javascript:alert(1)' } },
+    ]
+    const card = harness([search('card', 3, listed)])
+    const cardEntry = card.store.entries[0]!
+    if (cardEntry.kind !== 'group') throw new Error('expected group')
+    expect(card.store.groupSource(cardEntry.key).getSnapshot()?.data.summary.images)
+      .toEqual(webImagePreviews(listed).map(remote => ({ remote })))
     const before = source.getSnapshot()
     // The same addresses under a new Node identity leave the published summary in place.
     h.builder.apply({ upserts: [search('found', 4, [bridge('https://images.example/bridge.webp'), {

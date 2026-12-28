@@ -1,5 +1,4 @@
 /** Tool-category and live-detail interpretation owned by Chat grouping. */
-import { webImagePreviews, type WebSourceView } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { reasoningText } from '../reasoning-text.ts'
 import type { ToolArgs } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { ProcessActivity, ProcessActivitySummary, ProcessImage, RunningProcessActivity } from '../contract/process-groups.ts'
@@ -134,25 +133,58 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Read the sources of a `web_search` result that carry an image. A source whose URL or image address is not
- * text is left out, and so is every source of metadata without a source list.
- * @param meta - the result's persisted metadata.
- * @returns the image sources in result order, with the fields an image preview reads.
+ * Keep an address a preview may load or link.
+ * @param value - a persisted field that should hold an address.
+ * @returns the address when it is http(s) text, otherwise undefined.
  */
-function searchImageSources(meta: unknown): WebSourceView[] {
+function httpAddress(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  try {
+    const { protocol } = new URL(value)
+    return protocol === 'http:' || protocol === 'https:' ? value : undefined
+  } catch {
+    // Text that is not an address has nothing to load.
+    return undefined
+  }
+}
+
+/**
+ * Name a search image by its source: the title, or the hostname of the source address without one.
+ * @param url - the source address.
+ * @param title - the persisted title field.
+ * @returns the title, the hostname, or the address itself when it has no hostname.
+ */
+function sourceName(url: string, title: unknown): string {
+  if (typeof title === 'string' && title !== '') return title
+  try {
+    const { hostname } = new URL(url)
+    return hostname === '' ? url : hostname
+  } catch {
+    // Text that is not an address names itself.
+    return url
+  }
+}
+
+/**
+ * Read the images a `web_search` result names, as the tiles of its result card load them: the thumbnail when its
+ * address is http(s), otherwise the image itself, named by the source and linked to the source page. A source
+ * without such an address, or whose persisted fields are not text, is left out, and so is every source of
+ * metadata without a source list. Nodes are also built off the browser's page, so this applies the tile rule of
+ * `WebBlock` without importing that component library.
+ * @param meta - the result's persisted metadata.
+ * @returns the images in result order.
+ */
+function searchImages(meta: unknown): ProcessImage[] {
   const sources = isRecord(meta) && Array.isArray(meta.sources) ? meta.sources : []
-  const views: WebSourceView[] = []
+  const images: ProcessImage[] = []
   for (const source of sources) {
     if (!isRecord(source) || typeof source.url !== 'string' || !isRecord(source.image)) continue
-    const { url, thumbnailUrl } = source.image
-    if (typeof url !== 'string') continue
-    views.push({
-      url: source.url,
-      title: typeof source.title === 'string' ? source.title : undefined,
-      image: { url, thumbnailUrl: typeof thumbnailUrl === 'string' ? thumbnailUrl : undefined },
-    })
+    const url = httpAddress(source.image.thumbnailUrl) ?? httpAddress(source.image.url)
+    if (url === undefined) continue
+    const href = httpAddress(source.url)
+    images.push({ remote: { url, name: sourceName(source.url, source.title), ...href === undefined ? {} : { href } } })
   }
-  return views
+  return images
 }
 
 /**
@@ -186,7 +218,7 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
         if (kind === 'readImage') {
           for (const part of tool.content) if (part.type === 'image') images.push({ attachment: part.attachment })
         }
-        if (kind === 'webSearch') for (const remote of webImagePreviews(searchImageSources(tool.meta))) images.push({ remote })
+        if (kind === 'webSearch') images.push(...searchImages(tool.meta))
       }
     }
     for (const child of tool.subCalls) visit(child)
