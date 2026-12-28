@@ -65,7 +65,7 @@ emit<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...
  *
  * @param name — the event name.
  * @param args — arguments passed to each listener.
- * @returns the first bail value (non-null, non-false, non-undefined), if any.
+ * @returns the first bail value (non-nullish), if any.
  */
 serial<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
 serial<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
@@ -76,7 +76,7 @@ serial<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, .
 - `name`：事件名称。
 - `args`：传递给每个监听器的参数。
 
-**返回值**：第一个提前终止值（非 null、非 false 且非 undefined）；如果没有，则不返回此类值。
+**返回值**：第一个不是 `null` 或 `undefined` 的提前终止值；如果没有，则不返回此类值。
 
 [源码](../../vendor/cordis/src/events.ts)
 
@@ -88,7 +88,7 @@ serial<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, .
  *
  * @param name — the event name.
  * @param args — arguments passed to each listener.
- * @returns the first bail value (non-null, non-false, non-undefined), if any.
+ * @returns the first bail value (non-nullish), if any.
  */
 bail<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
 bail<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
@@ -99,7 +99,7 @@ bail<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...
 - `name`：事件名称。
 - `args`：传递给每个监听器的参数。
 
-**返回值**：第一个提前终止值（非 null、非 false 且非 undefined）；如果没有，则不返回此类值。
+**返回值**：第一个不是 `null` 或 `undefined` 的提前终止值；如果没有，则不返回此类值。
 
 [源码](../../vendor/cordis/src/events.ts)
 

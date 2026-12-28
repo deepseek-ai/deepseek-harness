@@ -63,7 +63,7 @@ Every listener still registered when its turn comes runs even when one throws; t
  *
  * @param name — the event name.
  * @param args — arguments passed to each listener.
- * @returns the first bail value (non-null, non-false, non-undefined), if any.
+ * @returns the first bail value (non-nullish), if any.
  */
 serial<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
 serial<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
@@ -74,7 +74,7 @@ Dispatch an event, awaiting listeners in order until one bails.
 - `name` — the event name.
 - `args` — arguments passed to each listener.
 
-**Returns** the first bail value (non-null, non-false, non-undefined), if any.
+**Returns** the first bail value (non-nullish), if any.
 
 [Source](../../vendor/cordis/src/events.ts)
 
@@ -86,7 +86,7 @@ Dispatch an event, awaiting listeners in order until one bails.
  *
  * @param name — the event name.
  * @param args — arguments passed to each listener.
- * @returns the first bail value (non-null, non-false, non-undefined), if any.
+ * @returns the first bail value (non-nullish), if any.
  */
 bail<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
 bail<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
@@ -97,7 +97,7 @@ Dispatch an event, calling listeners in order until one bails.
 - `name` — the event name.
 - `args` — arguments passed to each listener.
 
-**Returns** the first bail value (non-null, non-false, non-undefined), if any.
+**Returns** the first bail value (non-nullish), if any.
 
 [Source](../../vendor/cordis/src/events.ts)
 
