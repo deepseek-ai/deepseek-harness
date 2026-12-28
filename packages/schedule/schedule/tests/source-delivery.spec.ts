@@ -534,7 +534,7 @@ it('refuses an unloaded caller while its accepted submission still completes in 
     await entered.promise
     closing = Promise.resolve(consumer.dispose())
     await closing
-    await expect(scoped!.submit(ID, { text: 'After caller unload' })).rejects.toMatchObject({ code: 'INACTIVE_EFFECT' })
+    await expect(scoped!.submit(ID, { text: 'After caller unload' })).rejects.toMatchObject({ code: 'DISPOSED' })
     expect(taskTable(test.ctx).get(ID)?.lastDelivery).toBeUndefined()
     release.resolve(undefined)
     await work

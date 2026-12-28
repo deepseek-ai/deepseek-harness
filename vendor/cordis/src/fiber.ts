@@ -188,24 +188,37 @@ export const enum FiberState {
   UNLOADING,
 }
 
-/** Framework error with a stable machine-readable code. */
-export class CordisError extends Error {
+function defineError<T extends Error>(prototype: T, name: string) {
+  const key = Symbol.for(name)
+  Object.defineProperties(prototype, {
+    name: { value: name, writable: true, configurable: true },
+    [key]: { value: true },
+  })
+  return (error: unknown): error is T => !!error?.[key]
+}
+
+/** An operation cannot complete in the fiber's current lifecycle state. */
+export class FiberError extends Error {
+  /** Test whether `error` is a `FiberError`, including across separate copies of Cordis. */
+  static readonly is = defineError(this.prototype, 'FiberError')
+
   /**
-   * @param code — the stable error code; also the default message.
+   * @param code — the stable error code.
    * @param message — optional human-readable override.
    */
-  constructor(public code: CordisError.Code, message?: string) {
-    super(message ?? CordisError.Code[code])
+  constructor(public code: FiberError.Code, message = FiberError.messages[code]) {
+    super(message)
   }
 }
 
-/** Cordis error code definitions. */
-export namespace CordisError {
-  export type Code = keyof typeof Code
+/** Fiber error code definitions. */
+export namespace FiberError {
+  export type Code = keyof typeof messages
 
-  export const Code = {
-    INACTIVE_EFFECT: 'cannot create effect on inactive context',
-  } as const
+  export const messages = {
+    NOT_LIVE: 'fiber is not live',
+    DISPOSED: 'fiber has been disposed',
+  }
 }
 
 const INACTIVE = '__INACTIVE__'
@@ -385,9 +398,9 @@ export class Fiber {
     return this._disposed ? null : this.id
   }
 
-  /** Throw `CordisError('INACTIVE_EFFECT')` if this fiber is not live. */
+  /** Throw `FiberError('NOT_LIVE')` if this fiber is not live. */
   assertLive(): void {
-    if (!this.isLive) throw new CordisError('INACTIVE_EFFECT')
+    if (!this.isLive) throw new FiberError('NOT_LIVE')
   }
 
   /**
@@ -413,7 +426,7 @@ export class Fiber {
    *
    * @param callback — the task body, invoked immediately.
    * @returns a promise for the task's result.
-   * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is not live.
+   * @throws {FiberError} `NOT_LIVE` when the fiber is not live.
    */
   task<T>(callback: () => Awaitable<T>): Promise<T> {
     const fiber = this.ctx.fiber
@@ -476,7 +489,7 @@ export class Fiber {
    * `execute` runs immediately; the disposers it produces are collected and
    * run (in reverse order) either when the returned disposer is called or
    * when the fiber unloads, whichever comes first. Calling the disposer twice
-   * is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is
+   * is a no-op. Throws `FiberError('NOT_LIVE')` if the fiber is
    * not live, and `TypeError` if `execute` returns an invalid shape.
    *
    * @param execute — the effect body; see {@link Effect} for accepted shapes.
@@ -835,11 +848,11 @@ export class Fiber {
    * Dispose and immediately reload this plugin with its current config.
    *
    * @returns a promise resolving once the reload settled.
-   * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is already disposed.
+   * @throws {FiberError} `DISPOSED` when the fiber is already disposed.
    */
   async restart() {
     const fiber = this.ctx.fiber
-    if (fiber.isDisposed) throw new CordisError('INACTIVE_EFFECT')
+    if (fiber.isDisposed) throw new FiberError('DISPOSED')
     fiber._revision++
     fiber._refresh()
     await fiber.await()
@@ -854,7 +867,7 @@ export class Fiber {
    */
   update(config: any, noSave = false): Awaitable<void> {
     const fiber = this.ctx.fiber
-    if (fiber.isDisposed) throw new CordisError('INACTIVE_EFFECT')
+    if (fiber.isDisposed) throw new FiberError('DISPOSED')
     const loaded = fiber._runner.epoch !== INACTIVE
     const resolved = loaded ? fiber.resolveConfig(config) : undefined
     if (!noSave) fiber.context.emit('internal/commit', fiber, config)

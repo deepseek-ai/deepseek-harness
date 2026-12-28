@@ -341,7 +341,7 @@ export class EventsService {
    * Register an event listener owned by the current fiber.
    *
    * The listener is removed automatically when the fiber unloads. Throws
-   * `CordisError('INACTIVE_EFFECT')` if the fiber is not live.
+   * `FiberError('NOT_LIVE')` if the fiber is not live.
    *
    * @param name — the event name to listen for.
    * @param listener — called with the dispatch arguments.

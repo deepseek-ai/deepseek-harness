@@ -1,5 +1,5 @@
 /** Fiber tasks and execution signals (vendor U7, cordiverse/cordis#441). */
-import { Context, CordisError, FiberState } from '@deepseek-ai/cordis'
+import { Context, FiberError, FiberState } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished } from 'vitest'
 
 declare module '@deepseek-ai/cordis' {
@@ -94,8 +94,8 @@ describe('Cordis fiber tasks', () => {
     expect(signal.aborted).toBe(true)
     expect(timeline).toEqual(['aborted', 'disposed'])
     expect(state).toBe(FiberState.UNLOADING)
-    expect(error).toBeInstanceOf(CordisError)
-    expect((error as CordisError).code).toBe('INACTIVE_EFFECT')
+    expect(error).toBeInstanceOf(FiberError)
+    expect((error as FiberError).code).toBe('NOT_LIVE')
     expect(called).toBe(false)
     const next = fiber.signal
     expect(next).not.toBe(signal)
@@ -159,12 +159,12 @@ describe('Cordis fiber tasks', () => {
     // The listener is still registered while unloading waits for the task.
     ctx.emit(event as never)
     expect(errors).toHaveLength(1)
-    expect((errors[0] as CordisError).code).toBe('INACTIVE_EFFECT')
+    expect((errors[0] as FiberError).code).toBe('NOT_LIVE')
     expect(called).toBe(false)
     expect(fiber.signal.aborted).toBe(true)
     gate.resolve(undefined)
     await disposing
-    expect(() => fiber.task(() => {})).toThrow(CordisError)
+    expect(() => fiber.task(() => {})).toThrow(FiberError)
     expect(fiber.signal.aborted).toBe(true)
   })
 

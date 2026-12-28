@@ -16,7 +16,7 @@ fiber 是一个已加载的插件实例，包含其生命周期状态、经过�
  * `execute` runs immediately; the disposers it produces are collected and
  * run (in reverse order) either when the returned disposer is called or
  * when the fiber unloads, whichever comes first. Calling the disposer twice
- * is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is
+ * is a no-op. Throws `FiberError('NOT_LIVE')` if the fiber is
  * not live, and `TypeError` if `execute` returns an invalid shape.
  *
  * @param execute — the effect body; see {@link Effect} for accepted shapes.
@@ -29,7 +29,7 @@ effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
 
 在此 fiber 上注册一个支持清理的作用。
 
-`execute` 会立即运行；它产生的清理函数将被收集，并在调用返回的清理函数或卸载 fiber 时按相反顺序运行，以先发生者为准。重复调用清理函数不会产生任何效果。如果 fiber 未处于存活状态，则抛出 `CordisError('INACTIVE_EFFECT')`；如果结构无效，则抛出 `TypeError`，表示 `execute` 返回了不受支持的结果。
+`execute` 会立即运行；它产生的清理函数将被收集，并在调用返回的清理函数或卸载 fiber 时按相反顺序运行，以先发生者为准。重复调用清理函数不会产生任何效果。如果 fiber 未处于存活状态，则抛出 `FiberError('NOT_LIVE')`；如果结构无效，则抛出 `TypeError`，表示 `execute` 返回了不受支持的结果。
 
 - `execute`：作用主体；可接受的结构见 `Effect`。
 - `label`：在 `getEffects()` 诊断信息中显示的作用标签。
@@ -206,11 +206,11 @@ get uid(): number | null
 ### fiber.assertLive()
 
 ```ts cordis-catalog
-/** Throw `CordisError('INACTIVE_EFFECT')` if this fiber is not live. */
+/** Throw `FiberError('NOT_LIVE')` if this fiber is not live. */
 assertLive(): void
 ```
 
-如果此 fiber 未处于存活状态，则抛出 `CordisError('INACTIVE_EFFECT')`。
+如果此 fiber 未处于存活状态，则抛出 `FiberError('NOT_LIVE')`。
 
 [源码](../../vendor/cordis/src/fiber.ts)
 
@@ -249,7 +249,7 @@ get signal(): AbortSignal
  *
  * @param callback — the task body, invoked immediately.
  * @returns a promise for the task's result.
- * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is not live.
+ * @throws {FiberError} `NOT_LIVE` when the fiber is not live.
  */
 task<T>(callback: () => Awaitable<T>): Promise<T>
 ```
@@ -271,7 +271,7 @@ task<T>(callback: () => Awaitable<T>): Promise<T>
  * `execute` runs immediately; the disposers it produces are collected and
  * run (in reverse order) either when the returned disposer is called or
  * when the fiber unloads, whichever comes first. Calling the disposer twice
- * is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is
+ * is a no-op. Throws `FiberError('NOT_LIVE')` if the fiber is
  * not live, and `TypeError` if `execute` returns an invalid shape.
  *
  * @param execute — the effect body; see {@link Effect} for accepted shapes.
@@ -284,7 +284,7 @@ effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
 
 在此 fiber 上注册一个支持清理的作用。
 
-`execute` 会立即运行；它产生的清理函数将被收集，并在调用返回的清理函数或卸载 fiber 时按相反顺序运行，以先发生者为准。重复调用清理函数不会产生任何效果。如果 fiber 未处于存活状态，则抛出 `CordisError('INACTIVE_EFFECT')`；如果结构无效，则抛出 `TypeError`，表示 `execute` 返回了不受支持的结果。
+`execute` 会立即运行；它产生的清理函数将被收集，并在调用返回的清理函数或卸载 fiber 时按相反顺序运行，以先发生者为准。重复调用清理函数不会产生任何效果。如果 fiber 未处于存活状态，则抛出 `FiberError('NOT_LIVE')`；如果结构无效，则抛出 `TypeError`，表示 `execute` 返回了不受支持的结果。
 
 - `execute`：作用主体；可接受的结构见 `Effect`。
 - `label`：在 `getEffects()` 诊断信息中显示的作用标签。
@@ -385,7 +385,7 @@ async await()
  * Dispose and immediately reload this plugin with its current config.
  *
  * @returns a promise resolving once the reload settled.
- * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is already disposed.
+ * @throws {FiberError} `DISPOSED` when the fiber is already disposed.
  */
 async restart()
 ```
@@ -473,27 +473,31 @@ interface EffectMeta {
 
 [源码](../../vendor/cordis/src/fiber.ts)
 
-## CordisError
+## FiberError
 
-具有稳定机器可读错误码的框架错误。
+该操作无法在 fiber 的当前生命周期状态下完成。
 
 ```ts cordis-catalog
-/** Framework error with a stable machine-readable code. */
-class CordisError extends Error {
+/** An operation cannot complete in the fiber's current lifecycle state. */
+class FiberError extends Error {
+  /** Test whether `error` is a `FiberError`, including across separate copies of Cordis. */
+  static readonly is = defineError(this.prototype, 'FiberError')
+
   /**
-   * @param code — the stable error code; also the default message.
+   * @param code — the stable error code.
    * @param message — optional human-readable override.
    */
-  constructor(public code: CordisError.Code, message?: string)
+  constructor(public code: FiberError.Code, message = FiberError.messages[code])
 }
 
-/** Cordis error code definitions. */
-namespace CordisError {
-  export type Code = keyof typeof Code
+/** Fiber error code definitions. */
+namespace FiberError {
+  export type Code = keyof typeof messages
 
-  export const Code = {
-    INACTIVE_EFFECT: 'cannot create effect on inactive context',
-  } as const
+  export const messages = {
+    NOT_LIVE: 'fiber is not live',
+    DISPOSED: 'fiber has been disposed',
+  }
 }
 ```
 

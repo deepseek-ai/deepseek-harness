@@ -213,7 +213,7 @@ describe('wait_agent', () => {
       return execute(args, exec)
     })
     const { result } = await startWait(ctx, agent)
-    expect(await result).toMatchObject({ isError: true, error: { message: 'cannot create effect on inactive context' } })
+    expect(await result).toMatchObject({ isError: true, error: { message: 'fiber is not live' } })
     await disposal
     expect(vi.getTimerCount()).toBe(0)
   })

@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-Plugins using `@deepseek-ai/cordis` should stop using `fiber.uid` for both identity and disposal. The read-only `fiber.id` stays numeric after disposal. The deprecated `fiber.uid` getter remains for compatibility: it returns `null` once disposal starts and `fiber.id` otherwise. `fiber.assertLive()` replaces `fiber.assertActive()` and checks the lifecycle state rather than disposal; the deprecated `fiber.assertActive()` remains as an alias of `fiber.assertLive()`. Registering effects, listeners or child plugins outside `LOADING` and `ACTIVE` throws `CordisError('INACTIVE_EFFECT')`, even if the fiber has not been disposed. `runtime.fibers` is a `Set<Fiber>` instead of a `DisposableList<Fiber>`.
+Plugins using `@deepseek-ai/cordis` should stop using `fiber.uid` for both identity and disposal. The read-only `fiber.id` stays numeric after disposal. The deprecated `fiber.uid` getter remains for compatibility: it returns `null` once disposal starts and `fiber.id` otherwise. `fiber.assertLive()` replaces `fiber.assertActive()` and checks the lifecycle state rather than disposal; the deprecated `fiber.assertActive()` remains as an alias of `fiber.assertLive()`. Registering effects, listeners or child plugins outside `LOADING` and `ACTIVE` throws `FiberError('NOT_LIVE')`, even if the fiber has not been disposed; `restart()` and `update()` on a permanently disposed fiber throw `FiberError('DISPOSED')`. `runtime.fibers` is a `Set<Fiber>` instead of a `DisposableList<Fiber>`.
 
 ## Migration
 

@@ -1,6 +1,6 @@
 /* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
 
-import { Context, CordisError, FiberState, type Fiber } from '@deepseek-ai/cordis'
+import { Context, FiberError, FiberState, type Fiber } from '@deepseek-ai/cordis'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -110,8 +110,8 @@ describe('Cordis effect ownership', () => {
     }, 'restart-cleanup')
 
     await ctx.fiber.restart()
-    expect(registrationError).toBeInstanceOf(CordisError)
-    expect((registrationError as CordisError).code).toBe('INACTIVE_EFFECT')
+    expect(registrationError).toBeInstanceOf(FiberError)
+    expect((registrationError as FiberError).code).toBe('NOT_LIVE')
     expect(ctx.fiber.state).toBe(FiberState.ACTIVE)
     expect(ctx.fiber.getEffects()).toEqual([])
   })
@@ -124,7 +124,7 @@ describe('Cordis effect ownership', () => {
     ctx.on('internal/plugin', (fiber) => {
       if (fiber.name !== 'state-probe' || fiber.isDisposed) return
       expect(fiber.state).toBe(FiberState.PENDING)
-      expect(() => fiber.ctx.effect(() => () => {}, 'pending-effect')).toThrow(expect.objectContaining({ code: 'INACTIVE_EFFECT' }))
+      expect(() => fiber.ctx.effect(() => () => {}, 'pending-effect')).toThrow(expect.objectContaining({ code: 'NOT_LIVE' }))
       pendingObserved = true
     })
 

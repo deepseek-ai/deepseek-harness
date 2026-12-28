@@ -395,7 +395,7 @@ describe('HMR exact config paths', () => {
     onTestFinished(() => { configWatch.create = previousFactory })
     configWatch.create = () => { queueMicrotask(() => { watcher.emit('ready') }); return watcher }
     await expect(watchConfig(ctx, join(dir, 'plugins.yml'), {}, () => {}))
-      .rejects.toThrow('cannot create effect on inactive context')
+      .rejects.toThrow('fiber is not live')
     expect(close).toHaveBeenCalledOnce()
   })
 

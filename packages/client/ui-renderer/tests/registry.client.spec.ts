@@ -5,7 +5,7 @@
  * contract (double install / not installed / non-root key), store instance
  * resolution and lifecycle on the ledger axis, and the entry-unload cascade.
  */
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberError } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import type { FC } from 'react'
 import { StaleAuthorizationError } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -480,6 +480,34 @@ describe('declaration injection', () => {
         name: 'root', children: { 't.host': { kind: 'single', scope: 'root' } },
       }, C)
       expect(setup).toHaveBeenCalledOnce()
+    } finally {
+      process.off('uncaughtException', onLoud)
+    }
+  })
+
+  it('ignores lifecycle FiberError failures but reports unbranded lookalikes', async () => {
+    const bench = await boot()
+    const failures: unknown[] = []
+    const onLoud = (error: unknown): void => { failures.push(error) }
+    process.on('uncaughtException', onLoud)
+    try {
+      const lifecycle = vi.fn(() => { throw new FiberError('NOT_LIVE') })
+      const lookalike = vi.fn(() => {
+        throw Object.assign(new Error('unrelated lifecycle code'), { code: 'NOT_LIVE' })
+      })
+      bench.erased.inject('t.host', lifecycle)
+      bench.erased.inject('t.rows', lookalike)
+      bench.erased.register({
+        name: 'root',
+        children: {
+          't.host': { kind: 'single', scope: 'root' },
+          't.rows': { kind: 'list', scope: 'root' },
+        },
+      }, C)
+      await vi.waitFor(() => { expect(failures).toHaveLength(1) })
+      expect(lifecycle).toHaveBeenCalledOnce()
+      expect(lookalike).toHaveBeenCalledOnce()
+      expect(failures[0]).toMatchObject({ message: 'unrelated lifecycle code', code: 'NOT_LIVE' })
     } finally {
       process.off('uncaughtException', onLoud)
     }

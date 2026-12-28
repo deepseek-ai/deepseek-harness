@@ -54,7 +54,7 @@ export const CORDIS_CORE_API_PAGES: CordisCoreApiPage[] = [
       { kind: 'decl', file: 'vendor/cordis/src/fiber.ts', symbol: 'Effect' },
       { kind: 'decl', file: 'vendor/cordis/src/fiber.ts', symbol: 'Disposable' },
       { kind: 'decl', file: 'vendor/cordis/src/fiber.ts', symbol: 'EffectMeta' },
-      { kind: 'decl', file: 'vendor/cordis/src/fiber.ts', symbol: 'CordisError' },
+      { kind: 'decl', file: 'vendor/cordis/src/fiber.ts', symbol: 'FiberError' },
       { kind: 'decl', file: 'vendor/cordis/src/fiber.ts', symbol: 'ValidationError' },
     ],
   },
