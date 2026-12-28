@@ -174,6 +174,39 @@ function renderLabel(
   return { load, readLabel, view, store, showSession: (id: string) => { view.rerender(label(id)) } }
 }
 
+describe('a single selectable mode', () => {
+  const agentOnly = { current: 'ptc', options: [{ id: 'ptc' }] }
+
+  it('keeps loading the roster in both pickers and shows a switch only when an alternative arrives', () => {
+    for (const renderPicker of [() => renderSeat(agentOnly), () => renderComposerSeat(IMPORTED, agentOnly)]) {
+      const { store, load } = renderPicker()
+      expect(load).toHaveBeenCalledOnce()
+      expect(screen.queryByRole('button')).toBeNull()
+      expect(screen.queryByRole('note')).toBeNull()
+      act(() => { store.set({ ...store.getSnapshot(), options: [{ id: 'ptc' }, { id: 'mine' }] }) })
+      fireEvent.click(screen.getByRole('button'))
+      expect(screen.getByRole('menuitem', { name: /^mine/ })).toBeTruthy()
+      act(() => { store.set({ ...store.getSnapshot(), ...agentOnly }) })
+      expect(screen.queryByRole('menu')).toBeNull()
+      expect(screen.queryByRole('button')).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('still offers the sole mode when a new task has no default', () => {
+    const actions = renderSeat({ ...agentOnly, current: '' })
+    fireEvent.click(screen.getByRole('button', { name: en.chooseMode }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Agent Mode/ }))
+    expect(actions.select).toHaveBeenCalledWith('ptc')
+  })
+
+  it('announces a refused selection even when the remaining mode needs no picker', () => {
+    renderSeat({ ...agentOnly, error: { preset: { id: 'chat' }, reason: 'Unavailable' } })
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByRole('alert').textContent).toContain('Could not switch to Chat mode: Unavailable')
+  })
+})
+
 describe('the new-session chip', () => {
   it('offers Agent Mode and Chat mode, followed by optional Legacy and custom modes', () => {
     const actions = renderSeat({ options: [{ id: 'ptc' }, { id: 'chat' }, { id: 'standard' }, { id: 'mine' }] })
@@ -383,7 +416,7 @@ describe('the chip introduce cue', () => {
     vi.useFakeTimers()
     const actions = renderSeat({
       current: 'creator',
-      options: [{ id: 'creator', name: 'CreatorMode' }],
+      options: [{ id: 'ptc' }, { id: 'creator', name: 'CreatorMode' }],
       introduce: true,
     })
 
@@ -408,7 +441,7 @@ describe('the chip introduce cue', () => {
     vi.useFakeTimers()
     renderSeat({
       current: 'creator',
-      options: [{ id: 'creator', name: '创造模式' }],
+      options: [{ id: 'ptc' }, { id: 'creator', name: '创造模式' }],
       introduce: true,
     })
 
@@ -423,7 +456,7 @@ describe('the chip introduce cue', () => {
     vi.useFakeTimers()
     const actions = renderSeat({
       current: 'creator',
-      options: [{ id: 'creator', name: 'C' }],
+      options: [{ id: 'ptc' }, { id: 'creator', name: 'C' }],
       introduce: true,
     })
 
@@ -443,7 +476,7 @@ describe('the chip introduce cue', () => {
   it('acknowledges an empty staged name without arming a run', () => {
     const actions = renderSeat({
       current: 'creator',
-      options: [{ id: 'creator', name: '' }],
+      options: [{ id: 'ptc' }, { id: 'creator', name: '' }],
       introduce: true,
     })
 

@@ -121,7 +121,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(268px, 1fr));
   /* Match neighboring cards within a row, without stretching shorter rows. */
   gap: 12px;
 }
@@ -459,10 +459,7 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-/* The conversational authoring entry, after the card grid. Dashed like the
-   Models page's add affordances: it reads as a place a preset will appear,
-   not a command. */
-.creatorButton {
+.addButton {
   box-sizing: border-box;
   align-self: stretch;
   display: flex;
@@ -481,12 +478,12 @@
 }
 
 @media (hover: hover) {
-  .creatorButton:hover:not(:disabled) {
+  .addButton:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
 
-.creatorButton:disabled {
+.addButton:disabled {
   opacity: 0.4;
   cursor: default;
 }

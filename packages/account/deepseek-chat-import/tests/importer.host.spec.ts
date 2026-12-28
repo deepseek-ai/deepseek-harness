@@ -427,12 +427,13 @@ describe('importDeepseekChatExport', () => {
 
   it('stops at cancellation and keeps the Sessions already written', async () => {
     const controller = new AbortController()
-    const { run, stored, workspace } = harness()
+    const { run, stored, workspace, progress } = harness()
     const archive = zip(exportEntries([chat('first', 1_000), chat('second', 2_000)]))
     const target = workspace()
     const aborting = { ...target, attachSession: (id: SessionId) => { controller.abort(new Error('closed')); return target.attachSession(id) } }
     await expect(run(archive, {}, controller.signal, aborting)).rejects.toThrow('closed')
     expect(stored).toHaveLength(1)
+    expect(progress).toEqual([[0, 2], [1, 2]])
     const restart = new AbortController()
     const failing = harness({ agents: { async createFromData(data) {
       restart.abort(new Error('aborted write'))

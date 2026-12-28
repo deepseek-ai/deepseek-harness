@@ -62,7 +62,7 @@ export interface PresetPickerProps extends PropsLocale<'settings.agentPreset'> {
 /**
  * Render one preset chip.
  * @param props - chip state, callbacks, and trigger chrome.
- * @returns the trigger with its menu once the roster and the shown preset are known, and any pending refusal Toast.
+ * @returns The trigger unless the current preset is the only choice, and any pending refusal Toast.
  */
 export function PresetPicker({
   state, chooseMode, select, dismissRefusal, hint, triggerLabel, side, classes, label, notice, t,
@@ -94,11 +94,12 @@ export function PresetPicker({
   const ready = options.length > 0
     ? state.current !== '' || chooseMode
     : state.current !== '' && (state.unavailable !== undefined || state.error !== null)
+  const onlyCurrent = options.length === 1 && options[0]?.id === state.current
   const menuOpen = open && options.length > 0
 
   return (
     <>
-      {ready && <Menu
+      {ready && !onlyCurrent && <Menu
         open={menuOpen}
         onClose={closeMenu}
         items={options.map((option) => {

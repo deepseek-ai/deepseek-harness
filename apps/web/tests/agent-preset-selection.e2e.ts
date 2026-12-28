@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Browser, Locator, Page } from 'playwright'
 import { chromium } from 'playwright'
-import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished } from 'vitest'
 import {
   SESSION_FORMAT_VERSION, type SessionId as sessionId, type SessionEvent, type SessionHeader, type SessionId,
 } from '@deepseek-ai/dsh-session'
@@ -262,11 +262,21 @@ describe('web e2e: agent-preset selection', () => {
   it('keeps a staged Chat choice when Coding Tools turns off', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-hero'))
     expect(await livePreset(scaffold)).toBeUndefined()
-    await page.getByRole('button', { name: 'Agent Mode', exact: true }).click()
+    const picker = page.getByRole('button', { name: 'Agent Mode', exact: true })
+    await openSettings(page, 'en')
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
+    await dialog.getByRole('button', { name: 'Session modes' }).click()
+    const enableChat = dialog.getByRole('button', { name: 'Enable Chat mode', exact: true })
+    await enableChat.waitFor()
+    expect(await picker.count()).toBe(0)
+    await enableChat.click()
+    await dialog.getByRole('button', { name: 'Set as new task default: Chat mode' }).waitFor()
+    await dialog.getByRole('button', { name: 'Close' }).last().click()
+    await picker.click()
     await page.getByRole('menuitem', { name: /^Chat mode/ }).click()
     await page.getByRole('button', { name: 'Chat mode', exact: true }).waitFor()
     await openSettings(page, 'en')
-    const dialog = page.getByRole('dialog', { name: 'Settings' })
+    await dialog.getByRole('button', { name: 'General', exact: true }).click()
     const codingTools = dialog.getByRole('switch', { name: 'Show coding view' })
     await codingTools.click()
     await expect.poll(() => codingTools.getAttribute('aria-checked')).toBe('false')
@@ -479,10 +489,33 @@ describe('web e2e: agent-preset selection', () => {
 
 const COMPOSER_NOTICE_TITLE = 'You can switch modes before starting the conversation'
 
+it('offers Chat after opening a stored Chat session from the sidebar without sending a message', async () => {
+  const scaffold = await launchWebScaffold({ agentPresets: { default: 'ptc' } })
+  onTestFinished(() => scaffold.close())
+  await seedSession(scaffold, seedLog(false), 'historical-chat', 'chat')
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser)
+  onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-stored-chat'))
+  await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+  await page.getByRole('treeitem', { name: /^Ungrouped/ }).click({ timeout: 30_000 })
+  const presets = scaffold.ctx.agentPresets
+  expect((await presets.remoteExportList()).presets.map(row => row.id)).toEqual(['ptc'])
+  await page.getByRole('treeitem').last().click()
+  await page.getByText('Seeded turn.', { exact: true }).waitFor({ timeout: 15_000 })
+  await page.locator('[class*="titleRow"]').getByText('Chat mode', { exact: true }).waitFor()
+  await openSettings(page, 'en')
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  await dialog.getByRole('button', { name: 'Session modes' }).click()
+  await dialog.getByRole('button', { name: 'Set as new task default: Chat mode' }).waitFor({ timeout: 15_000 })
+  expect(presets.defaultId).toBe('ptc')
+}, 120_000)
+
 it('shows the composer preset notice in each Session that can still choose, until it is closed once', async () => {
   const scaffold = await launchWebScaffold({ agentPresets: { default: 'ptc' } })
   let browser: Browser | undefined
   try {
+    await scaffold.ctx.settings.update('agent-preset-registry', { chatEnabled: true })
     await seedSession(scaffold, seedLog(false), 'agent-preset-notice-first-web-e2e')
     await seedSession(scaffold, seedLog(false).replaceAll('Seeded turn', 'Other seeded turn'), 'agent-preset-notice-other-web-e2e')
     browser = await chromium.launch()
@@ -563,6 +596,8 @@ it('offers a started Session that records no preset its choice in the composer u
 
     const chip = (name: string) => page.getByRole('button', { name: `Session mode: ${name}`, exact: true })
     const titleRow = page.locator('[class*="titleRow"]')
+    expect(await chip('Agent Mode').count()).toBe(0)
+    await scaffold.ctx.sessionController.create({ cwd: scaffold.workspaceCwd, agentPreset: 'chat' })
     await chip('Agent Mode').waitFor({ timeout: 15_000 })
     // Nothing else says the preset can still change, so a notice above the chip says it.
     const notice = page.getByRole('note', { name: COMPOSER_NOTICE_TITLE })
@@ -636,6 +671,7 @@ it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a
   })
   let browser: Browser | undefined
   try {
+    await scaffold.ctx.settings.update('agent-preset-registry', { chatEnabled: true })
     browser = await chromium.launch()
     const page = await newEnglishPage(browser, undefined, { composerPresetNotice: 'pending' })
     const tripwire = watchConsole(page)
@@ -803,7 +839,7 @@ it('restores and forks a Creator session as Legacy without offering Legacy to ne
       expect(reused).toEqual({ sessionId: reserved.sessionId, agentPreset: effective })
       expect(agentPresets.composedPreset(agents.get(reused.sessionId)!.ctx)).toBe(effective)
     }
-    expect((await agentPresets.remoteExportList()).presets.map(row => row.id)).toEqual(['ptc', 'chat'])
+    expect((await agentPresets.remoteExportList()).presets.map(row => row.id)).toEqual(['ptc'])
     expect(agentPresets.defaultId).toBe('ptc')
   } finally {
     await scaffold.close()

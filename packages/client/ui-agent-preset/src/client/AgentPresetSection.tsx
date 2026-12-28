@@ -27,6 +27,8 @@ export interface AgentPresetSectionInjected {
   view: (id: string) => Promise<void>
   /** Close the read-only viewer. */
   closeView: () => void
+  /** Add Chat to the available modes without selecting it. */
+  enableChat: () => Promise<void>
   setLegacy: (enabled: boolean) => Promise<void>
   makeDefault: (id: string) => Promise<void>
 }
@@ -119,11 +121,12 @@ function AdvancedSettings({ enabled, disabled, setLegacy, t, useDocumentPortal }
  */
 export function AgentPresetSection({
   useAgentPresetSection, load, view, closeView, makeDefault, startModeDraft,
-  close: closeSettings, usePresetSettings, setLegacy, t, useDocumentPortal,
+  close: closeSettings, usePresetSettings, enableChat, setLegacy, t, useDocumentPortal,
 }: AgentPresetSectionProps) {
   const state = useAgentPresetSection(value => value)
   const writable = usePresetSettings(settings => settings.status === 'ready' && settings.writable
     && settings.revision !== undefined && settings.revision === state.settingsRevision)
+  const availabilityDisabled = !writable || state.saving || state.status !== 'ready'
   const [guide, setGuide] = useState<{
     content: NonNullable<ReturnType<typeof presetGuide>>
     page: PresetGuidePage
@@ -148,22 +151,12 @@ export function AgentPresetSection({
   const viewed = state.view
   const viewedRow = viewed === null ? undefined : state.rows.find(row => row.id === viewed.id)
   const viewedTitle = viewed === null ? '' : viewedRow === undefined ? viewed.title : presetDisplayText(viewedRow, t).name
-  const creator = state.rows.some(row => row.id === 'ptc' && row.broken === undefined) ? startModeDraft : undefined
-  /* The custom group is where a preset of one's own appears, so its entry
-     stays on screen even while the group is empty. */
-  const creatorButton = creator === undefined
-    ? null
-    : (
-      <button
-        type="button"
-        className={css.creatorButton}
-        disabled={state.saving}
-        onClick={() => { creator(); closeSettings() }}
-      >
-        <IconPlusOutlineRegular size={14} />
-        {t('creatorDraft')}
-      </button>
-    )
+  const canCreate = startModeDraft !== undefined && state.rows.some(row => row.id === 'ptc' && row.broken === undefined)
+  const addChat = useCallback(() => { void enableChat() }, [enableChat])
+  const createMode = useCallback(() => {
+    startModeDraft?.()
+    closeSettings()
+  }, [startModeDraft, closeSettings])
   return <section className={css.section}>
     <div className={css.sectionHeader}>
       <h2 className={css.title}>{t('nav')}</h2>
@@ -172,14 +165,14 @@ export function AgentPresetSection({
     </div>
     {([true, false] as const).map((builtIn) => {
       const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn)
-      const entry = builtIn ? null : creatorButton
+      const showEntry = builtIn ? state.chatEnabled === false : canCreate
       const legacy = builtIn ? state.legacyEnabled : undefined
-      if (rows.length === 0 && entry === null && legacy === undefined) return null
+      if (rows.length === 0 && !showEntry && legacy === undefined) return null
       return <section key={String(builtIn)} className={css.group}>
         <div className={css.groupHeader}>
           <h3 className={css.groupHead}>{t(builtIn ? 'builtInGroup' : 'customGroup')}</h3>
           {legacy !== undefined && <AdvancedSettings enabled={legacy} setLegacy={setLegacy} t={t}
-            useDocumentPortal={useDocumentPortal} disabled={!writable || state.saving || state.status !== 'ready'} />}
+            useDocumentPortal={useDocumentPortal} disabled={availabilityDisabled} />}
         </div>
         {rows.length === 0 ? null : <ul className={css.cards}>
           {rows.map((row) => {
@@ -225,7 +218,11 @@ export function AgentPresetSection({
             </li>
           })}
         </ul>}
-        {entry}
+        {showEntry && <button type="button" className={css.addButton}
+          disabled={builtIn ? availabilityDisabled : state.saving} onClick={builtIn ? addChat : createMode}>
+          <IconPlusOutlineRegular size={14} />
+          {t(builtIn ? 'enableChat' : 'creatorDraft')}
+        </button>}
       </section>
     })}
     {guide === null ? null : <PresetGuideDialog guide={guide.content} initialPage={guide.page} t={t} onClose={closeGuide} />}

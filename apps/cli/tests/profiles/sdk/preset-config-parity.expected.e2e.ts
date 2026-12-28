@@ -55,9 +55,11 @@ it('declares the same agent presets as Desktop without Web selection restriction
   const declared = declarations(await sdk())
   const web = declarations(desktop)
   expect(compareEntries('config', 'config', declared, web)).toEqual([
+    { kind: 'config', key: 'preset-chat:/config/availability' },
     { kind: 'config', key: 'preset-minimal:/config/availability' },
     { kind: 'config', key: 'preset-standard:/config/availability' },
   ])
+  expect(web.get('preset-chat')).toHaveProperty('config.availability', 'chat')
   expect(web.get('preset-minimal')).toHaveProperty('config.availability', 'hidden')
   expect(web.get('preset-standard')).toHaveProperty('config.availability', 'legacy')
 })

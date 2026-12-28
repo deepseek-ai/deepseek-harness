@@ -14,6 +14,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
@@ -88,7 +89,10 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** Serves the owner-only upload and account import routes and the limits the browser reads first. */
+/**
+ * Serves the owner-only upload and account import routes and their limits.
+ * The first Session added to the Workspace prompts the optional preset registry to enable Chat mode.
+ */
 export default class DeepseekChatImportService extends TypertRemoteService {
   static inject = ['typert', 'connection', 'agents', 'sessionData', 'sessionPersistence', 'workspaceRegistry']
   static Config: Schema<Config> = Schema.object({
@@ -136,7 +140,10 @@ export default class DeepseekChatImportService extends TypertRemoteService {
         archiveFd,
         workspace,
         limits: { maxSessions: config.maxSessions, maxEntryBytes: config.maxEntryBytes, maxTitleBytes: config.maxTitleBytes },
-        onProgress,
+        onProgress: (done, total) => {
+          if (done === 1) ctx.get('agentPresets')?.enableChat()
+          onProgress(done, total)
+        },
       }, signal),
       failed: (error) => { ctx.logger.error('deepseek-chat-import: import failed', error) },
     }

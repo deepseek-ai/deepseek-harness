@@ -131,6 +131,7 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
     // The import stores each conversation through a short-lived Agent. No preset composes that Agent
     // and none is recorded, so the imported Session keeps its preset choice for the composer.
     const presets = scaffold.ctx.agentPresets
+    expect((await presets.remoteExportList()).chatEnabled).toBe(false)
     const importAgents: Array<{ composed: string | null; recorded: string | null }> = []
     const stopWatching = scaffold.ctx.on('agent/created', ({ agent }) => {
       importAgents.push({ composed: presets.composedPreset(agent.ctx) ?? null, recorded: presets.presetForSession(agent.session) })
@@ -142,6 +143,8 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
     expect(outcome).toMatchObject({ ok: true, value: { workspaceId: workspace.id, conversationCount: 2, omittedByLimit: 0, skipped: [] } })
     const sessionIds = outcome.ok ? outcome.value.sessionIds : []
     expect(sessionIds).toHaveLength(2)
+    await expect.poll(async () => (await presets.remoteExportList()).chatEnabled).toBe(true)
+    expect(presets.defaultId).toBe('standard')
 
     browser = await chromium.launch()
     const page = await newEnglishPage(browser, undefined, { composerPresetNotice: 'pending' })

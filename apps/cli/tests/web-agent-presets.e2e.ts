@@ -305,12 +305,13 @@ describe('the shipped Web composition', () => {
     }
   })
 
-  it('offers Agent Mode before Chat mode and retains hidden definitions for existing Sessions', async () => {
+  it('offers only Agent Mode initially and retains hidden definitions for existing Sessions', async () => {
     const listed = await ctx.agentPresets.list()
 
     expect(listed.map(preset => preset.id)).toEqual(['ptc', 'chat', 'standard', 'minimal'])
     const roster = await ctx.agentPresets.remoteExportList()
-    expect(roster.presets.map(row => row.id)).toEqual(['ptc', 'chat'])
+    expect(roster.presets.map(row => row.id)).toEqual(['ptc'])
+    expect(roster.chatEnabled).toBe(false)
     expect(roster.legacyEnabled).toBe(false)
     expect(listed.every(preset => !('path' in preset))).toBe(true)
     expect(ctx.agentPresets.defaultId).toBe('ptc')
@@ -1504,7 +1505,7 @@ describe('a profile patch stored before Developer tools owned preset selection',
     // Settings projects the declared fields, so the retired key is neither
     // shown nor rewritten; the user's saved default is.
     expect(legacy.settings.describe().find(row => row.ns === SETTINGS_NAMESPACE)?.value)
-      .toEqual({ selectedDefault: 'minimal', legacyEnabled: false })
+      .toEqual({ selectedDefault: 'minimal', chatEnabled: false, legacyEnabled: false })
 
     const handle = await legacy.agents.create({
       sessionId: brandString<SessionId>('preset-legacy-patch'),

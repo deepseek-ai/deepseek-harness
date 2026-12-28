@@ -135,7 +135,10 @@ it.skipIf(process.platform !== 'darwin').each([
       expect(parseEntryYaml(saved)).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: 'agent-preset-registry' })]))
     } else {
       expect(parseEntryYaml(saved)).toEqual(expect.arrayContaining([
-        expect.objectContaining({ id: 'agent-preset-registry', config: { default: 'standard', legacyEnabled: true, selectedDefault } }),
+        expect.objectContaining({
+          id: 'agent-preset-registry',
+          config: { default: 'standard', legacyEnabled: true, selectedDefault, ...selectedDefault === 'chat' ? { chatEnabled: true } : {} },
+        }),
       ]))
     }
     const freshDefault = (await scaffold.ctx.agents.create({

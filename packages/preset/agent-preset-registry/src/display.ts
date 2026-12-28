@@ -10,7 +10,7 @@
 import type { BuiltInPresetCopyKey, PresetDisplaySource, PresetDisplayText } from './types.ts'
 
 /** Picker restrictions accepted on preset declarations. Omit the field for ordinary choices. */
-export const PRESET_AVAILABILITIES = ['legacy', 'hidden'] as const
+export const PRESET_AVAILABILITIES = ['chat', 'legacy', 'hidden'] as const
 
 interface PresetLocaleKeys {
   readonly name: BuiltInPresetCopyKey

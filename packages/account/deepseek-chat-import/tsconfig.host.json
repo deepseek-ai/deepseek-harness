@@ -29,6 +29,7 @@
     { "path": "../../core/session-data" },
     { "path": "../../core/session-store" },
     { "path": "../../llm/llm" },
+    { "path": "../../preset/agent-preset-registry" },
     { "path": "../../session/session-persistence" },
     { "path": "../../session/session-title" },
     { "path": "../../typert/protocol" },

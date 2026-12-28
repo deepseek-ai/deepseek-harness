@@ -485,6 +485,29 @@ describe('ui-agent-preset apply', () => {
     expect(section.hooks.agentPresetSection.getSnapshot().view).toBeNull()
   })
 
+  it('refreshes a blank task’s choices when Settings enables Chat without selecting a new mode', async () => {
+    const agent = { id: 'ptc', isDefault: true }
+    const b = await analyticsBench({ presets: [agent] }, { preset: 'ptc', blank: true })
+    try {
+      const section = (b.slots.entries('settings.section')[0]!.inject as
+        () => AgentPresetSectionInjected & Record<string, unknown>)()
+      const list = vi.spyOn(b.ctx.remote.agentPresets, 'list')
+      list.mockResolvedValueOnce({ ok: true, value: { presets: [agent], chatEnabled: false } })
+        .mockResolvedValue({ ok: true, value: { presets: [agent, { id: 'chat', isDefault: false }], chatEnabled: true } })
+      await section.load()
+      await section.enableChat()
+      expect(b.calls).toContain('settings:{"chatEnabled":true}')
+      b.remote.emit('settings/document-updated', ['agent-preset-registry', 1])
+      await vi.waitFor(() => {
+        expect(b.seat.hooks.agentPresetSeat.getSnapshot()).toMatchObject({
+          current: 'ptc', options: [{ id: 'ptc' }, { id: 'chat' }],
+        })
+      })
+      expect(b.calls.filter(call => call.startsWith('select:'))).toEqual([])
+      expect(b.track).not.toHaveBeenCalled()
+    } finally { await b.ctx.fiber.dispose() }
+  })
+
   it('refreshes a showing surface when its namespace changes, and ignores others', async () => {
     const { ctx, slots, calls, remote } = await bench()
     ctx.provide('sessions', sessionsDouble(ctx, { byId: {} }) as never)

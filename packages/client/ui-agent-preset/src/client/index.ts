@@ -253,6 +253,7 @@ export function apply(ctx: ClientContext): void {
     view: (id: string) => section.view(id),
     closeView: () => { section.closeView() },
     ...startModeDraft === undefined ? {} : { startModeDraft },
+    enableChat: () => section.enableChat(),
     setLegacy: (enabled) => {
       const current = mainBlank()?.projectionValues?.agentPreset
       const resetBlank = !enabled && typeof current === 'string' && section.store.getSnapshot().legacyIds?.includes(current)

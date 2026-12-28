@@ -43,11 +43,12 @@ Choose an Agent’s tools, prompt sections and skills through declarative preset
 |---|---|---|
 | `default` | none | Preset ID used when none is requested. The registry can serve recorded selections without a default. Omitting the preset then returns `agent-preset/no-default` with the available IDs |
 | `selectedDefault` | none | User default for new sessions, ahead of `default` |
+| `chatEnabled` | `false` | Offer presets with `availability: chat` in the selection menu |
 | `legacyEnabled` | `false` | Include presets with `availability: legacy` in the selection menu |
 
 The Web definitions come from the `dsh-web-app` bundle, and the [`sdk-preset` profile](../../bundle/sdk-preset/README.md) mounts generated copies of them. Definitions are ordinary plugin rows; the registry neither scans directories nor accepts preset paths. A profile patch may still carry the retired `modeSelectionEnabled` field; the registry declares no such field and neither reads nor rewrites it.
 
-Web and Desktop offer Agent Mode and Chat mode by default. The `list` Remote puts built-ins before custom modes. Each group sorts by `order`, then id. Omit `availability` for an ordinary choice. The picker omits `hidden` declarations and shows `legacy` declarations only with `legacyEnabled`. The roster includes the ids controlled by this switch and the display metadata for historical selections.
+Web and Desktop initially offer Agent Mode alone. The first successful DeepSeek chat import, creation or opening of a Chat session, or manual activation in Settings sets `chatEnabled` in the profile. A failed automatic write leaves the import or session intact and the next use retries. A saved or deployed Chat default remains available. The `list` Remote puts built-ins before custom modes. Each group sorts by `order`, then id. Omit `availability` for an ordinary choice. The picker omits `hidden` declarations. The `chat` and `legacy` restrictions follow their respective activation settings. The roster includes the ids controlled by this switch and the display metadata for historical selections.
 
 For new sessions, the registry checks the saved choice and then the deployment default. It resolves each alias before checking visibility. If all configured choices are hidden, it uses Agent Mode when offered. An unknown preferred ID returns `agent-preset/not-found`.
 

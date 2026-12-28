@@ -20,6 +20,8 @@ export interface AgentPresetSectionState {
   error: string | null
   saving: boolean
   rows: readonly AgentPresetRow[]
+  /** False while Chat can be enabled, absent when the deployment provides no Chat setting. */
+  chatEnabled?: boolean | undefined
   /** Undefined when the deployment has no optional Legacy mode. */
   legacyEnabled?: boolean | undefined
   /** Stored selections controlled by the deployment's switch. */
@@ -67,8 +69,8 @@ export class AgentPresetSectionController {
         try {
           const result = await this.ctx.remote.agentPresets.list()
           if (!result.ok) throw new Error(result.error.message)
-          const { presets, legacyEnabled, legacyIds } = result.value
-          next = { status: 'ready', error: null, rows: presets, legacyEnabled, legacyIds, settingsRevision }
+          const { presets, chatEnabled, legacyEnabled, legacyIds } = result.value
+          next = { status: 'ready', error: null, rows: presets, chatEnabled, legacyEnabled, legacyIds, settingsRevision }
         } catch (error) {
           next = { status: 'error', error: message(error) }
         }
@@ -104,6 +106,14 @@ export class AgentPresetSectionController {
     await this.save(() => writeDefaultPreset(this.ctx, id), sync)
   }
 
+  /** Offer Chat without changing the new-task default or the current draft.
+   * @returns Once the Host responds and the roster refreshes, with any failure in `error`.
+   */
+  async enableChat(): Promise<void> {
+    if (this.store.getSnapshot().chatEnabled !== false) return
+    await this.saveAvailability({ chatEnabled: true })
+  }
+
   /** Change Legacy availability without restoring a previous default on enable.
    * @param enabled Whether to offer Legacy for new tasks.
    * @param sync Synchronize a blank Legacy task after disabling it.
@@ -111,16 +121,24 @@ export class AgentPresetSectionController {
    */
   async setLegacy(enabled: boolean, sync?: (id: string) => Promise<string | undefined>): Promise<void> {
     const state = this.store.getSnapshot()
-    const settings = this.ctx.configForms.get(AGENT_PRESET_SETTINGS_NS).getSnapshot()
-    if (state.status !== 'ready' || state.settingsRevision !== settings.revision
-      || state.legacyEnabled === undefined || state.legacyEnabled === enabled || settings.status !== 'ready'
-      || !settings.writable || settings.revision === undefined) return
+    if (state.legacyEnabled === undefined || state.legacyEnabled === enabled) return
     const current = state.rows.find(row => row.isDefault)?.id
     const patch: { legacyEnabled: boolean; selectedDefault?: string } = { legacyEnabled: enabled }
     if (enabled && current !== undefined) patch.selectedDefault = current
+    await this.saveAvailability(patch, sync)
+  }
+
+  private async saveAvailability(
+    patch: { chatEnabled: true } | { legacyEnabled: boolean; selectedDefault?: string },
+    sync?: (id: string) => Promise<string | undefined>,
+  ): Promise<void> {
+    const state = this.store.getSnapshot()
+    const settings = this.ctx.configForms.get(AGENT_PRESET_SETTINGS_NS).getSnapshot()
+    if (state.status !== 'ready' || state.settingsRevision !== settings.revision || settings.status !== 'ready'
+      || !settings.writable || settings.revision === undefined) return
     await this.save(async () => {
       const response = await this.ctx.remote.settings.update(AGENT_PRESET_SETTINGS_NS, patch, settings.revision)
-      if (!response.ok) return this.ctx.locale.bind('settings.agentPreset')('legacySaveError')
+      if (!response.ok) return this.ctx.locale.bind('settings.agentPreset')('chatEnabled' in patch ? 'chatSaveError' : 'legacySaveError')
       return undefined
     }, sync)
   }

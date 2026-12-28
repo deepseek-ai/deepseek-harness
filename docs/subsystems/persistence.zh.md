@@ -348,7 +348,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.deepseekChatImport` — `DeepseekChatImportService`
 
-Serves the owner-only upload and account import routes and the limits the browser reads first.
+Serves the owner-only upload and account import routes and their limits. The first Session added to the Workspace prompts the optional preset registry to enable Chat mode.
 
 ```ts cordis-catalog
 /**

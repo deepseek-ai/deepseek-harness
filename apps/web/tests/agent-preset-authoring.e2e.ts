@@ -29,11 +29,14 @@ describe('web e2e: preset roster guidance', () => {
 
   it('shows the shipped roster with mode help and a read-only view, and no editing actions', async () => {
     onTestFailed(() => saveFailureShot(page, 'preset-roster-section'))
-    await expect.poll(() => page.locator('[data-agent-preset-id]').count()).toBe(2)
+    await page.getByRole('button', { name: '启用聊天模式', exact: true }).waitFor()
+    expect(await page.locator('[data-agent-preset-id]').count()).toBe(1)
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(join(EXPECTED, 'section.expected.md'), snapshot, mode)
     expect(snapshot).toContain('让 Agent 创建会话模式')
     expect(snapshot).toContain('查看配置: 智能体模式')
+    expect(snapshot).toContain('启用聊天模式')
+    expect(snapshot).not.toContain('设为新任务默认: 聊天模式')
     expect(snapshot).toContain('高级设置')
     expect(snapshot).not.toContain('启用传统模式')
     expect(snapshot).not.toContain('复制预设')

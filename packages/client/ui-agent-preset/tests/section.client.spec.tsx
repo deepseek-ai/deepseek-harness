@@ -21,7 +21,7 @@ function view(partial: Partial<AgentPresetSectionState> = {}, startModeDraft?: (
     saving: false, settingsRevision: 1, rows: [{ id: 'standard', isDefault: true }, { id: 'mine', name: 'Mine', isDefault: false }],
     view: null, ...partial })
   const actions = { load: vi.fn(async () => {}), view: vi.fn(async () => {}), closeView: vi.fn(), makeDefault: vi.fn(async () => {}),
-    close: vi.fn(), setLegacy: vi.fn(async () => {}) }
+    close: vi.fn(), enableChat: vi.fn(async () => {}), setLegacy: vi.fn(async () => {}) }
   const props: AgentPresetSectionProps = { ...actions,
     ...(startModeDraft === undefined ? {} : { startModeDraft }),
     usePanelInfo: unusedHook, useSessions: unusedHook, useSessionStatus: unusedHook, useSessionRetainInfo: unusedHook,
@@ -49,6 +49,30 @@ function openAdvancedSettings() {
   const toggle = within(panel).getByRole<HTMLButtonElement>('switch', { name: en.legacyEnabled, description: en.legacyHint })
   return { trigger, panel, toggle }
 }
+it('offers Chat directly under Built-in until the Host enables it, without changing the default or closing Settings', () => {
+  const agent = { id: 'ptc', isDefault: true }
+  const actions = view({ rows: [agent], chatEnabled: false, legacyEnabled: false }, vi.fn())
+  const group = screen.getByRole('heading', { name: en.builtInGroup }).closest('section')!
+  const enable = within(group).getByRole('button', { name: en.enableChat })
+  expect(screen.queryByRole('dialog')).toBeNull()
+  fireEvent.click(enable)
+  expect(actions.enableChat).toHaveBeenCalledOnce()
+  expect(actions.setLegacy).not.toHaveBeenCalled()
+  expect(actions.makeDefault).not.toHaveBeenCalled()
+  expect(actions.close).not.toHaveBeenCalled()
+  expect(screen.queryByText(en.presetChatName)).toBeNull()
+  act(() => { actions.store.set({ ...actions.store.getSnapshot(), chatEnabled: true, rows: [agent, { id: 'chat', isDefault: false }] }) })
+  expect(screen.queryByRole('button', { name: en.enableChat })).toBeNull()
+  expect(within(group).getByRole('button', { name: `${en.setDefault}: ${en.presetChatName}` })).toBeTruthy()
+  expect(within(group).getByRole('button', { name: `${en.inUse}: ${en.presetAgentName}` })).toBeTruthy()
+})
+it('offers Chat without any other built-in mode or Legacy setting and keeps a refused action available', () => {
+  const actions = view({ rows: [], chatEnabled: false, error: en.chatSaveError })
+  expect(screen.queryByRole('button', { name: en.advancedSettings })).toBeNull()
+  expect(screen.getByRole('alert').textContent).toBe(en.chatSaveError)
+  fireEvent.click(screen.getByRole('button', { name: en.enableChat }))
+  expect(actions.enableChat).toHaveBeenCalledOnce()
+})
 it('keeps Legacy under Built-in and waits for the Host before updating the roster', () => {
   const actions = view({ rows: [
     { id: 'ptc', isDefault: true }, { id: 'chat', isDefault: false }, { id: 'mine', name: 'Mine', isDefault: false },
@@ -100,8 +124,12 @@ it('keeps Tab on the switch and returns Escape to the advanced settings button b
   fireEvent.keyDown(trigger, { key: 'Escape' })
   expect(closeSettings).toHaveBeenCalledOnce()
 })
-it.each([[true, true], [false, false]])('prevents Legacy updates while saving (%s) or read-only', (saving, writable) => {
-  const actions = view({ legacyEnabled: false, saving }, undefined, undefined, writable)
+it.each([[true, true], [false, false]])('prevents mode updates while saving (%s) or read-only', (saving, writable) => {
+  const actions = view({ legacyEnabled: false, chatEnabled: false, saving }, undefined, undefined, writable)
+  const enable = screen.getByRole<HTMLButtonElement>('button', { name: en.enableChat })
+  expect(enable.disabled).toBe(true)
+  fireEvent.click(enable)
+  expect(actions.enableChat).not.toHaveBeenCalled()
   const { panel, toggle, trigger } = openAdvancedSettings()
   expect(toggle.disabled).toBe(true)
   fireEvent.click(toggle)
@@ -125,6 +153,7 @@ it.each(['ptc', 'minimal'])('keeps a named custom %s override selectable', (id) 
 it('reads the roster once and sets a default from the card body', async () => {
   const actions = view()
   expect(screen.queryByRole('button', { name: en.advancedSettings })).toBeNull()
+  expect(screen.queryByRole('button', { name: en.enableChat })).toBeNull()
   expect(screen.queryByRole('switch')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: `${en.setDefault}: Mine` }))
   expect(actions.makeDefault).toHaveBeenCalledWith('mine')

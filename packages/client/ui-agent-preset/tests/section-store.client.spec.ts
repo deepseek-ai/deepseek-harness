@@ -15,7 +15,9 @@ function fixture() {
     })),
     read: vi.fn(async (id: string) => ({ ok: true as const, value: { agentPreset: id, name: 'Standard', content: '- name: fs\n' } })),
   }, settings: {
-    update: vi.fn(async (_ns: string, _patch: { selectedDefault?: string; legacyEnabled?: boolean }, _revision?: number) => ({
+    update: vi.fn(async (
+      _ns: string, _patch: { selectedDefault?: string; legacyEnabled?: boolean; chatEnabled?: boolean }, _revision?: number,
+    ) => ({
       ok: true as const, value: {},
     })),
   } }
@@ -112,6 +114,42 @@ describe('the preset roster', () => {
 
     expect(remote.settings.update).toHaveBeenCalledOnce()
     expect(sync).not.toHaveBeenCalled()
+  })
+})
+
+describe('Chat availability', () => {
+  const agent = { id: 'ptc', isDefault: true }
+  const disabled = { ok: true as const, value: { chatEnabled: false, presets: [agent] } }
+  const enabled = { ok: true as const, value: { chatEnabled: true, presets: [agent, { id: 'chat', isDefault: false }] } }
+
+  it('enables Chat once against the displayed revision and takes the new choices from the Host', async () => {
+    const { controller, remote, state } = fixture()
+    remote.agentPresets.list.mockResolvedValueOnce(disabled).mockResolvedValueOnce(enabled)
+    await controller.load()
+    await controller.enableChat()
+    expect(state()).toMatchObject({ chatEnabled: true, rows: enabled.value.presets, saving: false, error: null })
+    await controller.enableChat()
+    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { chatEnabled: true }, 7)
+  })
+
+  it('does not write when Chat is unavailable or the settings revision has changed', async () => {
+    const { controller, remote, form } = fixture()
+    await controller.load()
+    await controller.enableChat()
+    remote.agentPresets.list.mockResolvedValueOnce(disabled)
+    await controller.load()
+    form.set({ ...form.getSnapshot(), revision: 8 })
+    await controller.enableChat()
+    expect(remote.settings.update).not.toHaveBeenCalled()
+  })
+
+  it('reports a refused update and keeps the saved roster', async () => {
+    const { controller, remote, state } = fixture()
+    remote.agentPresets.list.mockResolvedValue(disabled)
+    remote.settings.update.mockResolvedValueOnce({ ok: false, error: { message: 'Revision changed' } } as never)
+    await controller.load()
+    await controller.enableChat()
+    expect(state()).toMatchObject({ chatEnabled: false, rows: [agent], saving: false, error: en.chatSaveError })
   })
 })
 

@@ -30,6 +30,8 @@ export type AgentPresetSettingsKey =
   | 'brokenBadge'
   | 'switchRefused'
   | 'advancedSettings'
+  | 'enableChat'
+  | 'chatSaveError'
   | 'legacyEnabled'
   | 'legacyHint'
   | 'chooseMode'
@@ -48,7 +50,7 @@ export type AgentPresetSettingsKey =
 export const en: Record<AgentPresetSettingsKey, string> = {
   ...guideEn,
   builtInGroup: 'Built-in', customGroup: 'Custom',
-  sectionIntro: 'Choose the default mode for new tasks. You can switch modes before sending the first message.',
+  sectionIntro: 'Choose the default mode for new tasks. If several modes are available, you can switch before sending the first message.',
 
   seatHint: 'Choose a mode for your new task',
   composerSeatHint: 'Choose a mode to continue this task',
@@ -79,6 +81,8 @@ export const en: Record<AgentPresetSettingsKey, string> = {
 
   switchRefused: 'Could not switch to {name}: {reason}',
   advancedSettings: 'Advanced settings',
+  enableChat: 'Enable Chat mode',
+  chatSaveError: 'Could not enable Chat mode. Try again.',
   legacyEnabled: 'Enable legacy mode (formerly Standard mode)',
   legacyHint: 'When enabled, you can select Legacy mode for new tasks.',
   chooseMode: 'Choose a mode',
@@ -100,7 +104,7 @@ export const en: Record<AgentPresetSettingsKey, string> = {
 export const zh: Record<AgentPresetSettingsKey, string> = {
   ...guideZh,
   builtInGroup: '内置', customGroup: '自定义',
-  sectionIntro: '选择新任务的默认模式。发送第一条消息前，你还可以切换模式。',
+  sectionIntro: '选择新任务的默认模式。有多个模式可选时，你可以在发送第一条消息前切换。',
 
   seatHint: '选择新任务的会话模式',
   composerSeatHint: '选择继续本任务的会话模式',
@@ -130,6 +134,8 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
 
   switchRefused: '无法切换到「{name}」：{reason}',
   advancedSettings: '高级设置',
+  enableChat: '启用聊天模式',
+  chatSaveError: '无法启用聊天模式，请重试',
   legacyEnabled: '启用传统模式（原标准模式）',
   legacyHint: '启用后，可在新任务中选择传统模式。',
   chooseMode: '选择模式',
@@ -158,7 +164,7 @@ export const ja = {
   ...guideJa,
   'builtInGroup': '組み込み',
   'customGroup': 'カスタム',
-  sectionIntro: '新しいタスクの既定のモードを選びます。最初のメッセージを送る前に切り替えられます。',
+  sectionIntro: '新しいタスクの既定のモードを選びます。利用できるモードが複数ある場合は、最初のメッセージを送る前に切り替えられます。',
   seatHint: '新しいタスクのモードを選択',
   composerSeatHint: 'このタスクを続けるモードを選択',
   composerSeatLabel: 'セッションモード：{name}',
@@ -182,6 +188,8 @@ export const ja = {
   'brokenBadge': '読み込みに失敗',
   'switchRefused': '{name} に切り替えられませんでした: {reason}',
   advancedSettings: '詳細設定',
+  enableChat: 'チャットモードを有効にする',
+  chatSaveError: 'チャットモードを有効にできませんでした。再試行してください。',
   legacyEnabled: 'レガシーモード（旧標準モード）を有効にする',
   legacyHint: '有効にすると、新しいタスクでレガシーモードを選べます。',
   chooseMode: 'モードを選択',
@@ -201,7 +209,7 @@ export const ja = {
 export const es = {
   ...guideEs,
   builtInGroup: 'Incorporado', customGroup: 'personalizado',
-  sectionIntro: 'Elija el modo predeterminado para tareas nuevas. Puede cambiarlo antes de enviar el primer mensaje.',
+  sectionIntro: 'Elija el modo predeterminado para tareas nuevas. Si hay varios modos disponibles, puede cambiar de modo antes de enviar el primer mensaje.',
 
   seatHint: 'Elija el modo de la nueva tarea',
   composerSeatHint: 'Elija el modo para continuar la tarea',
@@ -232,6 +240,8 @@ export const es = {
 
   switchRefused: 'No se pudo cambiar a {name}: {reason}',
   advancedSettings: 'Configuración avanzada',
+  enableChat: 'Activar el modo chat',
+  chatSaveError: 'No se pudo activar el modo chat. Inténtelo de nuevo.',
   legacyEnabled: 'Activar el modo clásico (antes Modo estándar)',
   legacyHint: 'Al activarlo, podrá elegir el modo clásico para las tareas nuevas.',
   chooseMode: 'Elegir modo',
@@ -253,7 +263,7 @@ export const es = {
 export const fr = {
   ...guideFr,
   builtInGroup: 'Intégré', customGroup: 'Personnalisé',
-  sectionIntro: 'Choisissez le mode par défaut des nouvelles tâches. Vous pouvez le changer avant l’envoi du premier message.',
+  sectionIntro: 'Choisissez le mode par défaut des nouvelles tâches. Si plusieurs modes sont disponibles, vous pouvez en changer avant d’envoyer le premier message.',
 
   seatHint: 'Choisir le mode de la nouvelle tâche',
   composerSeatHint: 'Choisir le mode pour poursuivre la tâche',
@@ -284,6 +294,8 @@ export const fr = {
 
   switchRefused: 'Impossible de passer à {name} : {reason}',
   advancedSettings: 'Paramètres avancés',
+  enableChat: 'Activer le mode discussion',
+  chatSaveError: 'Impossible d’activer le mode discussion. Réessayez.',
   legacyEnabled: 'Activer le mode classique (anciennement Mode standard)',
   legacyHint: 'Une fois cette option activée, vous pouvez choisir le mode classique pour les nouvelles tâches.',
   chooseMode: 'Choisir un mode',
@@ -305,7 +317,7 @@ export const fr = {
 export const de = {
   ...guideDe,
   builtInGroup: 'Eingebaut', customGroup: 'Benutzerdefiniert',
-  sectionIntro: 'Wählen Sie den Standard für neue Aufgaben. Sie können den Modus vor der ersten Nachricht ändern.',
+  sectionIntro: 'Wählen Sie den Standard für neue Aufgaben. Wenn mehrere Modi verfügbar sind, können Sie vor der ersten Nachricht den Modus wechseln.',
 
   seatHint: 'Modus für die neue Aufgabe wählen',
   composerSeatHint: 'Modus zum Fortsetzen der Aufgabe wählen',
@@ -336,6 +348,8 @@ export const de = {
 
   switchRefused: 'Konnte nicht zu {name} wechseln: {reason}',
   advancedSettings: 'Erweiterte Einstellungen',
+  enableChat: 'Chatmodus aktivieren',
+  chatSaveError: 'Der Chatmodus konnte nicht aktiviert werden. Versuchen Sie es erneut.',
   legacyEnabled: 'Klassischen Modus aktivieren (zuvor Standardmodus)',
   legacyHint: 'Nach der Aktivierung können Sie für neue Aufgaben den klassischen Modus auswählen.',
   chooseMode: 'Modus wählen',
@@ -357,7 +371,7 @@ export const de = {
 export const ru = {
   ...guideRu,
   builtInGroup: 'Встроенный', customGroup: 'Пользовательский',
-  sectionIntro: 'Выберите режим по умолчанию для новых задач. Его можно изменить до отправки первого сообщения.',
+  sectionIntro: 'Выберите режим по умолчанию для новых задач. Если доступно несколько режимов, их можно переключать до отправки первого сообщения.',
 
   seatHint: 'Выберите режим новой задачи',
   composerSeatHint: 'Выберите режим для продолжения задачи',
@@ -388,6 +402,8 @@ export const ru = {
 
   switchRefused: 'Не удалось переключиться на {name}: {reason}',
   advancedSettings: 'Дополнительные настройки',
+  enableChat: 'Включить режим чата',
+  chatSaveError: 'Не удалось включить режим чата. Повторите попытку.',
   legacyEnabled: 'Включить классический режим (ранее «Стандартный режим»)',
   legacyHint: 'После включения классический режим можно выбрать для новых задач.',
   chooseMode: 'Выберите режим',
@@ -409,7 +425,7 @@ export const ru = {
 export const pt = {
   ...guidePt,
   builtInGroup: 'Integrado', customGroup: 'Personalizado',
-  sectionIntro: 'Escolha o modo padrão para novas tarefas. Você pode alterá-lo antes de enviar a primeira mensagem.',
+  sectionIntro: 'Escolha o modo padrão para novas tarefas. Se houver vários modos disponíveis, você pode mudar de modo antes de enviar a primeira mensagem.',
 
   seatHint: 'Escolha o modo para a nova tarefa',
   composerSeatHint: 'Escolha o modo para continuar esta tarefa',
@@ -440,6 +456,8 @@ export const pt = {
 
   switchRefused: 'Não foi possível mudar para {name}: {reason}',
   advancedSettings: 'Configurações avançadas',
+  enableChat: 'Ativar modo de conversa',
+  chatSaveError: 'Não foi possível ativar o modo de conversa. Tente novamente.',
   legacyEnabled: 'Ativar modo clássico (antes Modo padrão)',
   legacyHint: 'Quando ativado, você pode escolher o modo clássico para novas tarefas.',
   chooseMode: 'Escolher modo',

@@ -57,6 +57,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
   static Config = z.object({
     default: z.string(),
     selectedDefault: z.string().volatile(),
+    chatEnabled: z.boolean().default(false).volatile(),
     legacyEnabled: z.boolean().default(false).volatile(),
   })
   private agentPresetProjectionHandle!: ProjectionHandle<string | null>
@@ -66,6 +67,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
   private readonly generations = new Map<ScopeKey, Generation>()
   private readonly bindings = new WeakMap<ScopeKey, Binding>()
   private readonly switches = new Map<string, Promise<unknown>>()
+  private enablingChat = false
 
   constructor(ctx: Context, public config: Config) {
     super(ctx, 'agentPresets')
@@ -77,11 +79,30 @@ export class AgentPresetRegistry extends TypertRemoteService {
     this.agentPresetProjectionHandle = await ctx.sessionProjections.register(agentPresetProjectionDefinition)
     this.selectableProjectionHandle = await ctx.sessionProjections.register(agentPresetSelectableProjectionDefinition)
     ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
+    ctx.on('agent/created', ({ agent }) => {
+      if (!this.config.chatEnabled.get() && this.presetForSession(agent.session) === 'chat') this.enableChat()
+    })
     ctx.on('session/event', (session, event) => {
-      if (event.type === 'agent-preset/selected') ctx.emit('agent-preset/selected', session.id, event.data.agentPreset)
+      if (event.type !== 'agent-preset/selected') return
+      if (event.data.agentPreset === 'chat') this.enableChat()
+      ctx.emit('agent-preset/selected', session.id, event.data.agentPreset)
     })
     // `running` is entered before the driver appends `turn/start`, so the record precedes the turn it covers.
     ctx.on('agent/status', ({ agent, status }) => { if (status === 'running') this.recordComposition(agent) })
+  }
+
+  /** Remember a successful import or Chat session without delaying it on a profile edit.
+   * A failed write leaves the next import or Chat session free to retry.
+   */
+  enableChat(): void {
+    if (this.config.chatEnabled.get() || this.enablingChat || this.definitions.get('chat')?.config.availability !== 'chat') return
+    const settings = this.owner.get('settings')
+    const entry = this.owner.fiber.entry?.options.id
+    if (settings === undefined || entry === undefined) return
+    this.enablingChat = true
+    void settings.update(entry, { chatEnabled: true })
+      .catch((error: unknown) => { this.owner.logger.warn('Could not enable Chat mode in the profile', error) })
+      .finally(() => { this.enablingChat = false })
   }
 
   /**
@@ -114,6 +135,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
 
   private offered(id: string): boolean {
     const availability = this.definitions.get(id)?.config.availability
+    if (availability === 'chat') return this.config.chatEnabled.get() || this.config.selectedDefault.get() === id || this.config.default === id
     return availability === undefined || (availability === 'legacy' && this.config.legacyEnabled.get())
   }
 
@@ -259,7 +281,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
   }
 
   /** Read the selection roster, with built-ins first and each group in configured order.
-   * @returns Picker choices, metadata for hidden selections and the installed Legacy switch policy.
+   * @returns Picker choices, metadata for hidden selections and available activation controls.
    */
   @Remote('list')
   async remoteExportList(): Promise<AgentPresetRoster> {
@@ -282,6 +304,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
     presets.sort((a, b) => Number(isBuiltInPreset(b)) - Number(isBuiltInPreset(a)))
     return {
       presets,
+      ...this.definitions.get('chat')?.config.availability === 'chat' ? { chatEnabled: this.offered('chat') } : {},
       ...legacyIds.length ? { legacyIds, legacyEnabled: this.config.legacyEnabled.get() } : {},
       ...unavailable.size ? { unavailable: Object.fromEntries(unavailable) } : {},
     }

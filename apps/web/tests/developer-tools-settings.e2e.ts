@@ -7,7 +7,7 @@ import { expect, it, onTestFinished } from 'vitest'
 import { launchWebScaffold, watchConsole } from './scaffold.ts'
 import { connectFreshWorkspace, openSettings, newEnglishPage } from './support.ts'
 
-it('keeps Agent Mode, Chat mode and custom modes available with Coding Tools off and persists Legacy separately', async () => {
+it('enables Chat mode with Coding Tools off and persists Legacy separately', async () => {
   const scaffold = await launchWebScaffold({
     agentPresets: { default: 'standard', definitions: [{ id: 'custom', name: 'Custom mode', plugins: [] }] },
   })
@@ -38,7 +38,12 @@ it('keeps Agent Mode, Chat mode and custom modes available with Coding Tools off
   const legacy = panel.getByRole('switch', { name: 'Enable legacy mode (formerly Standard mode)', exact: true })
   const visiblePresets = () => settings.locator('[data-agent-preset-id]').evaluateAll(cards => cards.map(card => card.getAttribute('data-agent-preset-id')))
   const current = () => scaffold.ctx.agentPresets.defaultId
+  await expect.poll(visiblePresets).toEqual(['ptc', 'custom'])
+  const enableChat = settings.getByRole('button', { name: 'Enable Chat mode', exact: true })
+  await enableChat.click()
   await expect.poll(visiblePresets).toEqual(['ptc', 'chat', 'custom'])
+  expect(await enableChat.count()).toBe(0)
+  expect(await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')).toContain('chatEnabled: true')
   expect(await panel.count()).toBe(0)
   await advanced.click()
   expect(await legacy.getAttribute('aria-checked')).toBe('false')

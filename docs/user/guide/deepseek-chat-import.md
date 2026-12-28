@@ -62,7 +62,7 @@ After the new message is sent, the mode of the session can no longer be changed.
 <a id="chat-mode"></a>
 ## Chat mode
 
-Chat mode gives a conversation close to the DeepSeek website. Use it to continue imported conversations, and for everyday questions and lookups.
+The first successful import adds Chat mode to the mode menu and keeps your current default. You can also open an existing Chat session or select **Settings → Session modes → Enable Chat mode**. The menu appears when you have another mode to choose from.
 
 - **Thinking**: the model thinks before it answers. Select the **Completed** row above an answer to expand the reasoning and the searches.
 - **Web search**: when a question needs current information, the model searches the web and reads links, then answers from them.
