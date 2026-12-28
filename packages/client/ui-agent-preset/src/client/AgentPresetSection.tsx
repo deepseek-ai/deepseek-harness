@@ -2,7 +2,8 @@
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
-  Button, IconBrowseOutlineRegular, IconPlusOutlineRegular, Modal, Switch, Tag, Tooltip,
+  Button, IconBrowseOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular,
+  IconPlusOutlineRegular, MenuSurface, Modal, Switch, Tag, Tooltip, useDismissOnOutsidePointer, useModalLayer,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -77,19 +78,52 @@ function PresetHelpButtons({ help, name, t, showGuide }: {
   )
 }
 
-/** Render the roster with its default, mode help, composition viewer, and the custom mode entry.
+/** Keep focus and dismissal local to the open settings panel, including while its switch is disabled. */
+function AdvancedSettings({ enabled, disabled, setLegacy, t, useDocumentPortal }: Pick<AgentPresetSectionProps,
+  'setLegacy' | 't' | 'useDocumentPortal'> & { enabled: boolean; disabled: boolean }) {
+  const Portal = useDocumentPortal()
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const id = useId()
+  const anchorName = `--dsh-preset-settings-${id.replace(/[^\w-]/g, '')}`
+  const legacyHint = useId()
+  const toggleLegacy = useCallback((next: boolean) => { void setLegacy(next) }, [setLegacy])
+  const togglePanel = useCallback(() => { setOpen(value => !value) }, [])
+  const closePanel = useCallback(() => { setOpen(false) }, [])
+  useDismissOnOutsidePointer(trigger, open, setOpen, panel)
+  useModalLayer(panel, open, closePanel)
+  const Chevron = open ? IconChevronUpOutlineRegular : IconChevronDownOutlineRegular
+  return <>
+    <Button ref={trigger} size="sm" className={css.advancedButton} style={{ anchorName }}
+      aria-haspopup="dialog" aria-expanded={open} aria-controls={open ? id : undefined} onClick={togglePanel}>
+      {t('advancedSettings')}<Chevron size={12} />
+    </Button>
+    {open && <Portal>
+      <MenuSurface ref={panel} id={id} role="dialog" aria-label={t('advancedSettings')} tabIndex={-1}
+        className={css.legacyRow} style={{ positionAnchor: anchorName }}>
+        <div>
+          <div>{t('legacyEnabled')}</div>
+          <div id={legacyHint} className={css.legacyHint}>{t('legacyHint')}</div>
+        </div>
+        <Switch checked={enabled} label={t('legacyEnabled')} describedBy={legacyHint} onChange={toggleLegacy}
+          disabled={disabled} />
+      </MenuSurface>
+    </Portal>}
+  </>
+}
+
+/** Render the roster with its default, advanced settings, mode help, composition viewer, and the custom mode entry.
  * @param props Settings actions, snapshot hooks and localized text.
  * @returns The preset settings section.
  */
 export function AgentPresetSection({
   useAgentPresetSection, load, view, closeView, makeDefault, startModeDraft,
-  close: closeSettings, usePresetSettings, setLegacy, t,
+  close: closeSettings, usePresetSettings, setLegacy, t, useDocumentPortal,
 }: AgentPresetSectionProps) {
   const state = useAgentPresetSection(value => value)
   const writable = usePresetSettings(settings => settings.status === 'ready' && settings.writable
     && settings.revision !== undefined && settings.revision === state.settingsRevision)
-  const legacyHint = useId()
-  const toggleLegacy = useCallback((enabled: boolean) => { void setLegacy(enabled) }, [setLegacy])
   const [guide, setGuide] = useState<{
     content: NonNullable<ReturnType<typeof presetGuide>>
     page: PresetGuidePage
@@ -136,20 +170,17 @@ export function AgentPresetSection({
       <p className={css.intro}>{t('sectionIntro')}</p>
       {state.error === null ? null : <p className={css.error} role="alert">{state.error}</p>}
     </div>
-    {state.legacyEnabled !== undefined && <div className={css.legacyRow}>
-      <div>
-        <div>{t('legacyEnabled')}</div>
-        <div id={legacyHint} className={css.legacyHint}>{t('legacyHint')}</div>
-      </div>
-      <Switch checked={state.legacyEnabled} label={t('legacyEnabled')} describedBy={legacyHint} onChange={toggleLegacy}
-        disabled={!writable || state.saving || state.status !== 'ready'} />
-    </div>}
     {([true, false] as const).map((builtIn) => {
       const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn)
       const entry = builtIn ? null : creatorButton
-      if (rows.length === 0 && entry === null) return null
+      const legacy = builtIn ? state.legacyEnabled : undefined
+      if (rows.length === 0 && entry === null && legacy === undefined) return null
       return <section key={String(builtIn)} className={css.group}>
-        <h3 className={css.groupHead}>{t(builtIn ? 'builtInGroup' : 'customGroup')}</h3>
+        <div className={css.groupHeader}>
+          <h3 className={css.groupHead}>{t(builtIn ? 'builtInGroup' : 'customGroup')}</h3>
+          {legacy !== undefined && <AdvancedSettings enabled={legacy} setLegacy={setLegacy} t={t}
+            useDocumentPortal={useDocumentPortal} disabled={!writable || state.saving || state.status !== 'ready'} />}
+        </div>
         {rows.length === 0 ? null : <ul className={css.cards}>
           {rows.map((row) => {
             const display = presetDisplayText(row, t)

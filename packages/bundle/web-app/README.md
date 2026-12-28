@@ -100,7 +100,7 @@ When you launch `dsh --profile web` over SSH, the URL line still prints but the 
 
 Web and Desktop list Agent Mode (`ptc`) first, followed by Chat mode (`chat`). Agent Mode is the default for new sessions. Use it to write code, draft documents or analyze data. With [Computer Use](../../computer-use/cua/README.md) enabled, the agent can also work in apps you authorize.
 
-In **Settings → Session modes**, change the default, view a preset’s plugin list or enable Legacy mode (`standard`). Custom presets remain available. The switch controls the menu. Explicit selection and session recovery accept `standard` and its alias `cordis` even when the switch is off. A custom `cordis` declaration takes precedence.
+In **Settings → Session modes**, change the default, view a preset’s plugin list or enable Legacy mode (`standard`) under **Advanced settings** beside **Built-in**. Custom presets remain available. The switch controls the menu. Explicit selection and session recovery accept `standard` and its alias `cordis` even when the switch is off. A custom `cordis` declaration takes precedence.
 
 Agent Mode and Legacy mode include the `dsh-doc` skill and [read-only runtime inspection](../../extensions/tool-cordis/README.md#model-experience) through `cordis_inspect`. Both offer `plugin_manager` when the Host provides an editable profile. Agent Mode also offers `plugin_market` when the [plugin index service](../../boot/plugin-market/README.md) is active.
 

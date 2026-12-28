@@ -282,8 +282,8 @@ describe('web e2e: agent-preset selection', () => {
     await expect.poll(() => codingTools.getAttribute('aria-checked')).toBe('true')
     await dialog.getByRole('button', { name: 'Session modes' }).click()
     await dialog.getByRole('button', { name: 'New task default: Agent Mode' }).waitFor({ timeout: 10_000 })
-    const legacy = dialog.getByRole('switch', { name: 'Enable legacy mode (formerly Standard mode)', exact: true })
-    expect(await legacy.getAttribute('aria-checked')).toBe('false')
+    const advanced = dialog.getByRole('button', { name: 'Advanced settings', exact: true })
+    expect(await advanced.getAttribute('aria-expanded')).toBe('false')
     await dialog.getByRole('button', { name: 'Set as new task default: Chat mode' }).waitFor({ timeout: 10_000 })
     await dialog.getByRole('button', { name: 'Close' }).last().click()
 

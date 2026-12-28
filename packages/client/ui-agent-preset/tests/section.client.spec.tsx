@@ -41,11 +41,21 @@ function rowFor(id: string): HTMLElement {
   if (row === null) throw new Error(`no card for ${id}`)
   return row
 }
-it('offers the optional Legacy switch and waits for the Host before updating the roster', () => {
+function openAdvancedSettings() {
+  const trigger = screen.getByRole('button', { name: en.advancedSettings, expanded: false })
+  trigger.focus()
+  fireEvent.click(trigger)
+  const panel = screen.getByRole('dialog', { name: en.advancedSettings })
+  const toggle = within(panel).getByRole<HTMLButtonElement>('switch', { name: en.legacyEnabled, description: en.legacyHint })
+  return { trigger, panel, toggle }
+}
+it('keeps Legacy under Built-in and waits for the Host before updating the roster', () => {
   const actions = view({ rows: [
-    { id: 'chat', isDefault: false }, { id: 'ptc', isDefault: true }, { id: 'mine', name: 'Mine', isDefault: false },
+    { id: 'ptc', isDefault: true }, { id: 'chat', isDefault: false }, { id: 'mine', name: 'Mine', isDefault: false },
   ], legacyEnabled: false }, vi.fn())
-  const toggle = screen.getByRole('switch', { name: en.legacyEnabled, description: en.legacyHint })
+  expect(screen.queryByRole('switch')).toBeNull()
+  const { trigger, toggle } = openAdvancedSettings()
+  expect(trigger.closest('section')).toBe(screen.getByRole('heading', { name: en.builtInGroup }).closest('section'))
   fireEvent.click(toggle)
   expect(actions.setLegacy).toHaveBeenCalledWith(true)
   expect(toggle.getAttribute('aria-checked')).toBe('false')
@@ -54,24 +64,55 @@ it('offers the optional Legacy switch and waits for the Host before updating the
   act(() => { actions.store.set({ ...actions.store.getSnapshot(), legacyEnabled: true, rows }) })
   expect(toggle.getAttribute('aria-checked')).toBe('true')
   expect(screen.queryByText(en.presetMinimalName)).toBeNull()
+  fireEvent.click(toggle)
+  expect(actions.setLegacy).toHaveBeenLastCalledWith(false)
+  fireEvent.click(trigger)
+  expect(screen.queryByRole('switch')).toBeNull()
   for (const [id, name] of [['standard', en.presetStandardName], ['chat', en.presetChatName], ['mine', 'Mine']]) {
     const button = screen.getByRole<HTMLButtonElement>('button', { name: `${en.setDefault}: ${name}` })
     fireEvent.click(button)
     expect(actions.makeDefault).toHaveBeenLastCalledWith(id)
   }
-  fireEvent.click(toggle)
-  expect(actions.setLegacy).toHaveBeenLastCalledWith(false)
+})
+it('keeps the Legacy switch reachable when only custom modes are visible', () => {
+  view({ legacyEnabled: false, rows: [{ id: 'mine', name: 'Mine', isDefault: true }] })
+  const { trigger, panel, toggle } = openAdvancedSettings()
+  expect(screen.getByRole('heading', { name: en.builtInGroup })).toBeTruthy()
+  expect(trigger.getAttribute('aria-expanded')).toBe('true')
+  expect(trigger.getAttribute('aria-controls')).toBe(panel.id)
+  fireEvent.pointerDown(toggle)
+  expect(screen.getByRole('switch')).toBe(toggle)
+  fireEvent.pointerDown(rowFor('mine'))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(trigger.getAttribute('aria-expanded')).toBe('false')
+})
+it('keeps Tab on the switch and returns Escape to the advanced settings button before closing Settings', () => {
+  const closeSettings = vi.fn()
+  view({ legacyEnabled: true }, undefined, closeSettings)
+  const { trigger, toggle } = openAdvancedSettings()
+  expect(document.activeElement).toBe(toggle)
+  fireEvent.keyDown(toggle, { key: 'Tab' })
+  expect(document.activeElement).toBe(toggle)
+  fireEvent.keyDown(toggle, { key: 'Escape' })
+  expect(screen.queryByRole('switch')).toBeNull()
+  expect(document.activeElement).toBe(trigger)
+  expect(closeSettings).not.toHaveBeenCalled()
+  fireEvent.keyDown(trigger, { key: 'Escape' })
+  expect(closeSettings).toHaveBeenCalledOnce()
 })
 it.each([[true, true], [false, false]])('prevents Legacy updates while saving (%s) or read-only', (saving, writable) => {
   const actions = view({ legacyEnabled: false, saving }, undefined, undefined, writable)
-  const toggle = screen.getByRole<HTMLButtonElement>('switch', { name: en.legacyEnabled })
+  const { panel, toggle, trigger } = openAdvancedSettings()
   expect(toggle.disabled).toBe(true)
   fireEvent.click(toggle)
   expect(actions.setLegacy).not.toHaveBeenCalled()
+  expect(document.activeElement).toBe(panel)
+  fireEvent.keyDown(panel, { key: 'Escape' })
+  expect(document.activeElement).toBe(trigger)
 })
 it('keeps the toggle disabled until the roster and settings share a revision', () => {
   const actions = view({ legacyEnabled: false, settingsRevision: 0 })
-  const toggle = screen.getByRole<HTMLButtonElement>('switch', { name: en.legacyEnabled })
+  const { toggle } = openAdvancedSettings()
   expect(toggle.disabled).toBe(true)
   act(() => { actions.store.set({ ...actions.store.getSnapshot(), settingsRevision: 1 }) })
   expect(toggle.disabled).toBe(false)
@@ -83,6 +124,7 @@ it.each(['ptc', 'minimal'])('keeps a named custom %s override selectable', (id) 
 })
 it('reads the roster once and sets a default from the card body', async () => {
   const actions = view()
+  expect(screen.queryByRole('button', { name: en.advancedSettings })).toBeNull()
   expect(screen.queryByRole('switch')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: `${en.setDefault}: Mine` }))
   expect(actions.makeDefault).toHaveBeenCalledWith('mine')

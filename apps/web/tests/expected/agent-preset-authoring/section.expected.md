@@ -9,9 +9,8 @@
   - button "关闭"
   - heading "会话模式" [level=2]
   - paragraph: 选择新任务的默认模式。发送第一条消息前，你还可以切换模式。
-  - text: 启用传统模式（原标准模式） 启用后，可在新任务中选择传统模式。
-  - switch "启用传统模式（原标准模式）"
   - heading "内置" [level=3]
+  - button "高级设置"
   - list:
     - listitem:
       - 'button "新任务默认: 智能体模式" [disabled] [pressed]':

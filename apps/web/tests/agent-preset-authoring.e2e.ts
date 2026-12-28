@@ -34,10 +34,35 @@ describe('web e2e: preset roster guidance', () => {
     await compareOrRefreshGolden(join(EXPECTED, 'section.expected.md'), snapshot, mode)
     expect(snapshot).toContain('让 Agent 创建会话模式')
     expect(snapshot).toContain('查看配置: 智能体模式')
+    expect(snapshot).toContain('高级设置')
+    expect(snapshot).not.toContain('启用传统模式')
     expect(snapshot).not.toContain('复制预设')
     expect(snapshot).not.toContain('编辑插件')
     expect(snapshot).not.toContain('打开目录')
     expect(snapshot).not.toContain('删除')
+  })
+
+  it('keeps the Legacy option under Advanced settings on a narrow screen', async () => {
+    onTestFailed(() => saveFailureShot(page, 'preset-advanced'))
+    const viewport = page.viewportSize()!
+    const button = page.getByRole('button', { name: '高级设置', exact: true })
+    const panel = page.getByRole('dialog', { name: '高级设置', exact: true })
+    try {
+      await page.setViewportSize({ width: 390, height: 844 })
+      await button.press('Enter')
+      const toggle = panel.getByRole('switch', { name: '启用传统模式（原标准模式）', exact: true })
+      expect(await toggle.getAttribute('aria-checked')).toBe('false')
+      await panel.getByText('启用后，可在新任务中选择传统模式。', { exact: true }).waitFor()
+      await expect.poll(() => panel.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight
+      })).toBe(true)
+      await page.keyboard.press('Escape')
+      await panel.waitFor({ state: 'detached' })
+      expect(await button.evaluate(element => document.activeElement === element)).toBe(true)
+    } finally {
+      await page.setViewportSize(viewport)
+    }
   })
 
   it('reads mode details and examples without changing the new-task default', async () => {

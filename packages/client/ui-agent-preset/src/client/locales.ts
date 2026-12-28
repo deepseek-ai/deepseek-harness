@@ -29,6 +29,7 @@ export type AgentPresetSettingsKey =
   | 'noDescription'
   | 'brokenBadge'
   | 'switchRefused'
+  | 'advancedSettings'
   | 'legacyEnabled'
   | 'legacyHint'
   | 'chooseMode'
@@ -77,6 +78,7 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   brokenBadge: 'Failed to load',
 
   switchRefused: 'Could not switch to {name}: {reason}',
+  advancedSettings: 'Advanced settings',
   legacyEnabled: 'Enable legacy mode (formerly Standard mode)',
   legacyHint: 'When enabled, you can select Legacy mode for new tasks.',
   chooseMode: 'Choose a mode',
@@ -127,6 +129,7 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   brokenBadge: '加载失败',
 
   switchRefused: '无法切换到「{name}」：{reason}',
+  advancedSettings: '高级设置',
   legacyEnabled: '启用传统模式（原标准模式）',
   legacyHint: '启用后，可在新任务中选择传统模式。',
   chooseMode: '选择模式',
@@ -178,6 +181,7 @@ export const ja = {
   'noDescription': '説明はありません。',
   'brokenBadge': '読み込みに失敗',
   'switchRefused': '{name} に切り替えられませんでした: {reason}',
+  advancedSettings: '詳細設定',
   legacyEnabled: 'レガシーモード（旧標準モード）を有効にする',
   legacyHint: '有効にすると、新しいタスクでレガシーモードを選べます。',
   chooseMode: 'モードを選択',
@@ -227,6 +231,7 @@ export const es = {
   brokenBadge: 'No se pudo cargar',
 
   switchRefused: 'No se pudo cambiar a {name}: {reason}',
+  advancedSettings: 'Configuración avanzada',
   legacyEnabled: 'Activar el modo clásico (antes Modo estándar)',
   legacyHint: 'Al activarlo, podrá elegir el modo clásico para las tareas nuevas.',
   chooseMode: 'Elegir modo',
@@ -278,6 +283,7 @@ export const fr = {
   brokenBadge: 'Échec du chargement',
 
   switchRefused: 'Impossible de passer à {name} : {reason}',
+  advancedSettings: 'Paramètres avancés',
   legacyEnabled: 'Activer le mode classique (anciennement Mode standard)',
   legacyHint: 'Une fois cette option activée, vous pouvez choisir le mode classique pour les nouvelles tâches.',
   chooseMode: 'Choisir un mode',
@@ -329,6 +335,7 @@ export const de = {
   brokenBadge: 'Laden fehlgeschlagen',
 
   switchRefused: 'Konnte nicht zu {name} wechseln: {reason}',
+  advancedSettings: 'Erweiterte Einstellungen',
   legacyEnabled: 'Klassischen Modus aktivieren (zuvor Standardmodus)',
   legacyHint: 'Nach der Aktivierung können Sie für neue Aufgaben den klassischen Modus auswählen.',
   chooseMode: 'Modus wählen',
@@ -380,6 +387,7 @@ export const ru = {
   brokenBadge: 'Не удалось загрузить',
 
   switchRefused: 'Не удалось переключиться на {name}: {reason}',
+  advancedSettings: 'Дополнительные настройки',
   legacyEnabled: 'Включить классический режим (ранее «Стандартный режим»)',
   legacyHint: 'После включения классический режим можно выбрать для новых задач.',
   chooseMode: 'Выберите режим',
@@ -431,6 +439,7 @@ export const pt = {
   brokenBadge: 'Falha ao carregar',
 
   switchRefused: 'Não foi possível mudar para {name}: {reason}',
+  advancedSettings: 'Configurações avançadas',
   legacyEnabled: 'Ativar modo clássico (antes Modo padrão)',
   legacyHint: 'Quando ativado, você pode escolher o modo clássico para novas tarefas.',
   chooseMode: 'Escolher modo',
