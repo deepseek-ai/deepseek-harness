@@ -6,6 +6,7 @@
  * always reaches the console, the fiber owns the runner's teardown, and the
  * node half remains inert.
  */
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
 
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -142,6 +143,7 @@ async function boot(ctx = new Context()): Promise<Bench> {
     ) => {
       invoked.push({ pluginId, pluginRunId, method, args })
       const refusal = invokeThrow.current
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the non-Error rejection is a case under test
       if (refusal !== undefined) return Promise.reject(refusal)
       return answered(invokeResult.current)
     },

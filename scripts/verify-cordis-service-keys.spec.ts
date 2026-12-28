@@ -54,6 +54,7 @@ class Demo extends Service {
     ctx.intercept('foo:1bad', {})
     ctx.inject(['remote.dynamic'], () => {})
     ctx.get('remote.read')
+    ctx[ClientContext.services].get('remote.alias')
     ctx.set('remote:write:', 1)
     const x = ctx['connection.authentication']
   }
@@ -81,6 +82,7 @@ const plugin = { inject: ['remote.obj', 'bad-obj'], apply() {} }
       ['ctx.intercept', 'foo:1bad'],
       ['ctx.inject', 'remote.dynamic'],
       ['ctx.get', 'remote.read'],
+      ['ctx.get', 'remote.alias'],
       ['ctx.set', 'remote:write:'],
       ['ctx[key]', 'connection.authentication'],
       ['plugin inject', 'remote.obj'],

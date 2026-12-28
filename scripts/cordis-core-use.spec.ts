@@ -24,8 +24,10 @@ describe('Cordis plugin mounting', () => {
     const ctx = root()
     const calls: string[] = []
 
+    // oxlint-disable-next-line typescript/no-deprecated -- pins the compatibility alias.
     const fiber = ctx.plugin(() => { calls.push('plugin') })
     await fiber
+    // oxlint-disable-next-line typescript/no-deprecated -- pins the compatibility alias.
     await ctx[Context.components].plugin(() => { calls.push('registry.plugin') })
 
     expect(calls).toEqual(['plugin', 'registry.plugin'])

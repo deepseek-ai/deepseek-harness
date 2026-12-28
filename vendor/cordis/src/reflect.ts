@@ -102,7 +102,7 @@ class NamespaceHandler implements ProxyHandler<object> {
   }
 }
 
-/** Context property definition known by the reflection service. */
+/** Context property definition known by the service registry. */
 export type Property = Property.Service | Property.Accessor
 
 /** Property definition variants understood by `ServiceRegistry`. */
@@ -124,7 +124,7 @@ export namespace Property {
   }
 }
 
-/** Concrete service implementation record stored in the root reflect service. */
+/** Concrete service implementation record stored in the service registry. */
 export interface Impl {
   /** Unique identity of this provision. */
   uid: number
@@ -432,7 +432,9 @@ export class ServiceRegistry {
   /**
    * Expose selected members of a service directly on `ctx`.
    *
-   * See the `ctx.mixin()` overload above for the full contract.
+   * Each mixed-in key becomes an accessor that forwards to the service
+   * (binding methods to it), so e.g. `ctx.on` forwards to `ctx.events.on`.
+   * Mixins are removed when the current fiber unloads.
    *
    * @param source — a context property name or a source object.
    * @param mixins — keys to forward, or a source-key → ctx-key map.

@@ -1,7 +1,7 @@
 import type { Dict } from '@deepseek-ai/cosmokit'
 import { EventsService } from './events.ts'
 import { LoggerService } from './logger.ts'
-import { ServiceRegistry } from './reflect.ts'
+import { ServiceRegistry, type Property } from './reflect.ts'
 import { ComponentRegistry, type InjectKey } from './registry.ts'
 import { getTraceable, normalizeServiceName, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
@@ -102,6 +102,60 @@ export class Context {
 
   [Symbol.for('nodejs.util.inspect.custom')]() {
     return `Context <${this.fiber.name}>`
+  }
+
+  /**
+   * The service registry.
+   *
+   * @deprecated Use `ctx[Context.services]` instead.
+   * @returns the service registry.
+   */
+  get reflect(): ServiceRegistry {
+    return this[symbols.services]
+  }
+
+  /**
+   * The component registry.
+   *
+   * @deprecated Use `ctx[Context.components]` instead.
+   * @returns the component registry.
+   */
+  get registry(): ComponentRegistry {
+    return this[symbols.components]
+  }
+
+  /**
+   * Define a computed context property backed by get/set hooks.
+   *
+   * The accessor is removed when the current fiber unloads. Throws if the name is already declared.
+   *
+   * @deprecated Use `ctx[Context.services].accessor(name, options)` instead.
+   * @param name — the context property name.
+   * @param options — the `get` hook and optional `set` hook.
+   * @returns a disposer that removes the accessor.
+   */
+  accessor(name: string, options: Omit<Property.Accessor, 'type'>): void
+  accessor(name: string, options: Omit<Property.Accessor, 'type'>) {
+    return this[symbols.services].accessor(name, options)
+  }
+
+  /**
+   * Expose selected members of a service directly on `ctx`.
+   *
+   * Each mixed-in key becomes an accessor that forwards to the service
+   * (binding methods to it), so e.g. `ctx.on` forwards to `ctx.events.on`.
+   * Mixins are removed when the current fiber unloads.
+   *
+   * @deprecated Use `ctx[Context.services].mixin(name, mixins)` instead.
+   * @param name — the context property holding the source service.
+   * @param mixins — keys to forward, or a source-key → ctx-key map.
+   * @returns a disposer that removes all created accessors.
+   */
+  mixin<K extends string & keyof this>(name: K, mixins: (keyof this & keyof this[K])[] | Dict<string>): void
+  /** Same as above with a source object instead of a context property name. */
+  mixin<T extends {}>(source: T, mixins: (keyof this & keyof T)[] | Dict<string>): void
+  mixin(source: any, mixins: any) {
+    return this[symbols.services].mixin(source, mixins)
   }
 
   /**

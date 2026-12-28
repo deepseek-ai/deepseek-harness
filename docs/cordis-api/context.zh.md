@@ -13,6 +13,99 @@ Cordis 插件的根依赖容器和子依赖容器。
 
 [源码](../../vendor/cordis/src/context.ts)
 
+### ctx.reflect
+
+```ts cordis-catalog
+/**
+ * The service registry.
+ *
+ * @deprecated Use `ctx[Context.services]` instead.
+ * @returns the service registry.
+ */
+get reflect(): ServiceRegistry
+```
+
+服务注册表。
+
+**返回**服务注册表。
+
+[源码](../../vendor/cordis/src/context.ts)
+
+### ctx.registry
+
+```ts cordis-catalog
+/**
+ * The component registry.
+ *
+ * @deprecated Use `ctx[Context.components]` instead.
+ * @returns the component registry.
+ */
+get registry(): ComponentRegistry
+```
+
+组件注册表。
+
+**返回**组件注册表。
+
+[源码](../../vendor/cordis/src/context.ts)
+
+### ctx.accessor(name, options)
+
+```ts cordis-catalog
+/**
+ * Define a computed context property backed by get/set hooks.
+ *
+ * The accessor is removed when the current fiber unloads. Throws if the name is already declared.
+ *
+ * @deprecated Use `ctx[Context.services].accessor(name, options)` instead.
+ * @param name — the context property name.
+ * @param options — the `get` hook and optional `set` hook.
+ * @returns a disposer that removes the accessor.
+ */
+accessor(name: string, options: Omit<Property.Accessor, 'type'>): void
+```
+
+定义一个由 get/set 钩子支持的计算型上下文属性。
+
+当前 fiber 卸载时会移除该访问器。如果该名称已被声明，则抛出异常。
+
+- `name`：上下文属性名称。
+- `options`：`get` 钩子和可选的 `set` 钩子。
+
+**返回**一个移除该访问器的资源释放函数。
+
+[源码](../../vendor/cordis/src/context.ts)
+
+### ctx.mixin(name, mixins)
+
+```ts cordis-catalog
+/**
+ * Expose selected members of a service directly on `ctx`.
+ *
+ * Each mixed-in key becomes an accessor that forwards to the service
+ * (binding methods to it), so e.g. `ctx.on` forwards to `ctx.events.on`.
+ * Mixins are removed when the current fiber unloads.
+ *
+ * @deprecated Use `ctx[Context.services].mixin(name, mixins)` instead.
+ * @param name — the context property holding the source service.
+ * @param mixins — keys to forward, or a source-key → ctx-key map.
+ * @returns a disposer that removes all created accessors.
+ */
+mixin<K extends string & keyof this>(name: K, mixins: (keyof this & keyof this[K])[] | Dict<string>): void
+mixin<T extends {}>(source: T, mixins: (keyof this & keyof T)[] | Dict<string>): void
+```
+
+直接在 `ctx` 上公开服务的指定成员。
+
+每个混入的键都会成为一个转发到该服务的访问器，并将方法绑定到该服务。例如，`ctx.on` 会转发到 `ctx.events.on`。当前 fiber 卸载时会移除这些混入。
+
+- `name`：上下文属性名称。
+- `mixins`：要转发的键，或从源键到 ctx 键的映射。
+
+**返回**一个移除所有已创建访问器的资源释放函数。
+
+[源码](../../vendor/cordis/src/context.ts)
+
 ### ctx.extend(meta?)
 
 ```ts cordis-catalog
