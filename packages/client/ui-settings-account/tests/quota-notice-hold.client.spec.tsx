@@ -30,7 +30,8 @@ import { en, zh } from '../src/client/locales.ts'
 usePinnedBrowserLanguages('en')
 
 const SID = 'session-1' as SessionId
-const NOTICE = 'Request quota exhausted.'
+const QUOTA_NOTICE = 'The API balance or quota is used up'
+const ACCOUNT_NOTICE = 'Your DeepSeek account has no balance available'
 const disposers: Array<() => Promise<void>> = []
 const references: SessionReference[] = []
 
@@ -319,7 +320,7 @@ describe('shared Platform page ownership', () => {
     await act(async () => { screen.getByRole('button', { name: en.backToHarness }).click() })
     expect(b.pages.getSnapshot()).toBeNull()
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getByRole('alert').textContent).toBe(NOTICE)
+    expect(screen.getByRole('alert').textContent).toBe(QUOTA_NOTICE)
   })
 
   it('keeps the open page across later account and generic quota failures', async () => {
@@ -343,7 +344,7 @@ describe('shared Platform page ownership', () => {
     expect(b.platform.close).toHaveBeenCalledOnce()
     expect(screen.queryByRole('dialog')).toBeNull()
     await fail(b.runtime, 3, 'QUOTA')
-    expect(screen.getByRole('alert').textContent).toBe(NOTICE)
+    expect(screen.getByRole('alert').textContent).toBe(QUOTA_NOTICE)
   })
 
   it('releases the hold with its entry, so a later failure publishes again', async () => {
@@ -359,7 +360,7 @@ describe('shared Platform page ownership', () => {
     expect(b.pages.getSnapshot()).toBeNull()
     expect(b.platform.close).toHaveBeenCalledOnce()
     await fail(b.runtime, 1, 'ACCOUNT_QUOTA')
-    expect(screen.getByRole('alert').textContent).toBe(NOTICE)
+    expect(screen.getByRole('alert').textContent).toBe(ACCOUNT_NOTICE)
   })
 
   it('resumes fresh notices after signing out releases the hold', async () => {
@@ -374,6 +375,6 @@ describe('shared Platform page ownership', () => {
 
     // The hold ended with the dismissal, so the next failure publishes anew.
     await fail(b.runtime, 1, 'ACCOUNT_QUOTA')
-    expect(screen.getByRole('alert').textContent).toBe(NOTICE)
+    expect(screen.getByRole('alert').textContent).toBe(ACCOUNT_NOTICE)
   })
 })

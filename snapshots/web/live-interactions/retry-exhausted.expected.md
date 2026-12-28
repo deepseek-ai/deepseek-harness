@@ -16,8 +16,8 @@
 - status: Retried model request (2/2) · {{duration}}
 - button "Retried model request (2/2) {{duration}}"
 - status:
-  - text: This turn failedupstream 503
-  - code: SERVER
+  - text: This turn failedThe model service had a temporary error. Try again later.
+  - button "Details"
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
