@@ -871,6 +871,39 @@ for (const { name, path, reviewer, missing } of [
   })
 }
 
+test('requires Product approval to list a bundle by default even with [no-tech-change] and enough points', async t => {
+  const path = 'packages/experimental/session-search/package.json'
+  const patch = './cordis.patch.yml'
+  const gitRemote = await createGitRemote({
+    filesBefore: { [path]: JSON.stringify({ dsh: { bundle: { patch, listedByDefault: false } } }) },
+    filesAfter: { [path]: JSON.stringify({ dsh: { bundle: { patch } } }) },
+  })
+  t.after(() => rm(gitRemote.root, { recursive: true, force: true }))
+  const stub = await startStub(t, {
+    gitRemote,
+    reviews: [{ ...humanReview(), user: { id: 6, login: 'imccyu' }, commit_id: gitRemote.headSha }],
+  })
+  stub.state.pull.title = 'List Session search under Experimental [no-tech-change]'
+  const eventPath = join(await eventDirectory(t), 'listing.json')
+  await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
+  const env = { DSH_PRODUCT_APPROVAL_TEAM: 'product-approvers', TEAM_READ_TOKEN }
+
+  await runCli(stub, eventPath, env)
+  assert.equal(stub.state.reviews.find(entry => entry.user.id === MACHINE.id), undefined)
+  const { body } = stub.state.comments[0]
+  assert.match(body, /Weighted approval: 2\/2 points/u)
+  assert.match(body, /Tech approval waived/u)
+  assert.match(body, /## Product approval required/u)
+  assert.ok(body.includes(path))
+
+  stub.state.reviews.push({ ...humanReview('APPROVED', 11), user: PRODUCT_HUMAN, commit_id: gitRemote.headSha })
+  await runCli(stub, eventPath, env)
+  const approval = stub.state.reviews.find(entry => entry.user.id === MACHINE.id)
+  assert.equal(approval?.state, 'APPROVED')
+  assert.match(approval.body, /Product approval: @product-reviewer\./u)
+  assert.equal(stub.state.comments.length, 0)
+})
+
 test('dynamically fetches Product Approver team members and exempts comment-only .ts edits while blocking non-comment .ts edits', async t => {
   const directory = await eventDirectory(t)
   const commentRemote = await createGitRemote({

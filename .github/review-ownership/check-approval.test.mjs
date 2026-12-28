@@ -52,6 +52,7 @@ test('loads the repository approval score policy', () => {
   assert.deepEqual(policy.productApprovalPaths, [
     'apps/desktop/src/**/*',
     'packages/*/*/locale/**/*',
+    'packages/*/*/package.json',
     'packages/*/*/src/**/*.js',
     'packages/*/*/src/**/*.mjs',
     'packages/*/*/src/**/*.cjs',

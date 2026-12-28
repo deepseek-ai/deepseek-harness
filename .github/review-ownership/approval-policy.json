@@ -32,6 +32,7 @@
   "productApprovalPaths": [
     "apps/desktop/src/**/*",
     "packages/*/*/locale/**/*",
+    "packages/*/*/package.json",
     "packages/*/*/src/**/*.js",
     "packages/*/*/src/**/*.mjs",
     "packages/*/*/src/**/*.cjs",
