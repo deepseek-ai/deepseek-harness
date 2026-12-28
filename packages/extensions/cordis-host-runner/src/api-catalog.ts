@@ -6778,7 +6778,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'async cleanupOf(sessionId: SessionId, revision: number | null): Promise<WorktreeCleanup | null>',
         description: 'Read the archive cleanup of a Session\'s created checkout; waiting never starts one. Absent without the Workspace and query providers.',
-        parameters: [{ name: 'sessionId', description: 'archived Session whose cleanup is read; reading neither loads nor resumes it.' }, { name: 'revision', description: 'null reads at once; a matching revision waits for that attempt to settle.' }],
+        parameters: [{ name: 'sessionId', description: 'archived or deleted Session whose cleanup is read; reading neither loads nor resumes it.' }, { name: 'revision', description: 'null reads at once; a matching revision waits for that attempt to settle.' }],
         returns: 'the attempt state, or null when none exists, the revision was superseded, or the service is stopping.',
       },
       {
@@ -7831,7 +7831,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     signature: '\'worktree/cleanup\'(info: { sessionId: SessionId; path: string; cleanup: WorktreeCleanup }): void',
     summary: 'A cleanup attempt changed state.',
     description: 'A cleanup attempt changed state. Fires once at admission with `scheduled` and once at settlement with the final status.',
-    parameters: [{ name: 'info', description: 'the archived Session, the checkout, and the attempt state.' }],
+    parameters: [{ name: 'info', description: 'the archived or deleted Session, the checkout, and the attempt state.' }],
   },
   {
     name: 'worktree/session-changed',

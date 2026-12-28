@@ -26,7 +26,7 @@ GUI 在会话菜单中提供"删除"项。删除是永久的，范围包括会�
 
 **持久化接缝。** `SessionPersistence` 新增 `capabilities()` 和 `reserveDeletion(id)`。JSONL 后端实现删除；SQLite 后端在实现删除之前报告 `delete: false` 并拒绝预留。
 
-**所有者。** API Session Controller 保存它创建或恢复的 Agent 的 handle，以便释放它们；IM 同样 dispose 自己的 Agent。停止步骤已经删除了以成员为目标的 active 任务，且不通知任何会话。所有者在 `workspace/session-deleted` 时只为已删除的成员清理：Schedule 遗忘它们剩余的任务行；投影缓存删除它们的记录；Git worktree 删除监听器在第 1 步记下路径的 worktree；IM 重置绑定；Session Controller 为每个已删除成员发出 `api-session/removed`，让客户端移除从未 live 的会话。该事件现在表示会话对客户端已不存在：会话离开 Host 注册表时，存储仍持有它就以 `api-session/added` 重新列出，否则以 `api-session/removed` 通告。LiveShare 不参与删除：被删会话的分享留在 owner 的分享列表中，直到 owner 停止它。客户端从确认删除起在本地隐藏这些成员，直到删除结束；删除失败时重新显示它们。
+**所有者。** API Session Controller 保存它创建或恢复的 Agent 的 handle，以便释放它们；IM 同样 dispose 自己的 Agent。停止步骤已经删除了以成员为目标的 active 任务，且不通知任何会话。所有者在 `workspace/session-deleted` 时只为已删除的成员清理：Schedule 遗忘它们剩余的任务行；投影缓存删除它们的记录；Git worktree 为监听器在第 1 步读出的 checkout 登记归档清理，因此被删会话按归档规则回收 checkout，并发出相同的 `worktree/cleanup` 事件；IM 重置绑定；Session Controller 为每个已删除成员发出 `api-session/removed`，让客户端移除从未 live 的会话。该事件现在表示会话对客户端已不存在：会话离开 Host 注册表时，存储仍持有它就以 `api-session/added` 重新列出，否则以 `api-session/removed` 通告。LiveShare 不参与删除：被删会话的分享留在 owner 的分享列表中，直到 owner 停止它。客户端从确认删除起在本地隐藏这些成员，直到删除结束；删除失败时重新显示它们。
 
 **不阻塞准入。** 删除运行期间注册表不写任何状态，准入闸门仍然只读取归档集合。删除最多持续几秒，因此这段时间里为成员发起的 fork、恢复或消息视为意外行为：它可能使删除失败，从成员 fork 出的侧边对话也会保留来源的历史。
 
