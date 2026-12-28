@@ -422,18 +422,17 @@ describe('inline thumbnails', () => {
     expect(load.mock.calls.map(([ref]) => ref.name)).toEqual(['a.png', 'b.png', 'c.png'])
   })
 
-  it('magnifies the image under the pointer with its name and place, then opens the original', async () => {
+  it('magnifies the image under the pointer with its name, then opens the original', async () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
     const view = inline([shot('a.png', '1'), { preview: { url: 'blob:echo', name: 'echo.png' } }],
       Object.assign(async () => 'blob:a', { peek: () => 'blob:a' }))
     const second = view.getByRole('button', { name: 'echo.png，点击查看原图' })
     pointAt(second)
-    expect(view.getByText('2 / 2').parentElement?.textContent).toBe('echo.png2 / 2')
-    expect(view.getByText('2 / 2').parentElement?.previousElementSibling?.getAttribute('src')).toBe('blob:echo')
+    expect(view.getByText('echo.png').previousElementSibling?.getAttribute('src')).toBe('blob:echo')
     fireEvent.pointerDown(second)
     fireEvent.click(second)
-    expect(view.queryByText('2 / 2')).toBeNull()
+    expect(view.queryByText('echo.png')).toBeNull()
     expect(view.getByRole('dialog', { name: '原图预览' })).toBeTruthy()
     fireEvent.click(view.getByRole('button', { name: '关闭原图预览' }))
     expect(view.queryByRole('dialog', { name: '原图预览' })).toBeNull()
@@ -462,14 +461,26 @@ describe('inline thumbnails', () => {
     expect(view.getByText('a.png')).toBeTruthy()
   })
 
-  it('names a lone magnified image without a place', () => {
+  it.each([
+    ['an image over the height limit is scaled down to it', { width: 640, height: 320 }, '480px', '640 / 320'],
+    ['a small image keeps its own size', { width: 100, height: 50 }, '100px', '100 / 50'],
+    ['an image without recorded dimensions reserves nothing', {}, '', ''],
+  ])('reserves the magnified size before the image decodes: %s', (_name, dimensions, width, aspectRatio) => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const view = inline([{ preview: { url: 'blob:echo', name: 'echo.png', ...dimensions } }], async () => 'unused')
+    pointAt(view.getByRole('button'))
+    const { style } = view.getByText('echo.png').previousElementSibling as HTMLImageElement
+    expect([style.width, style.aspectRatio]).toEqual([width, aspectRatio])
+  })
+
+  it('names an unnamed magnified image by the fallback label', () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
     const { name: _name, ...unnamed } = attachment
     const view = inline([{ attachment: unnamed }], Object.assign(async () => 'blob:a', { peek: () => 'blob:a' }))
     pointAt(view.getByRole('button', { name: '图片，点击查看原图' }))
     expect(view.getByText('图片')).toBeTruthy()
-    expect(view.queryByText('1 / 1')).toBeNull()
   })
 
   it('offers the image menu on a thumbnail', () => {

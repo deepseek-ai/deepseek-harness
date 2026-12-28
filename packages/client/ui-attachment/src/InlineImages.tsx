@@ -1,5 +1,5 @@
 /** Text-height image thumbnails for the end of a one-line row, magnified on hover. @module */
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { ContextMenuBindings } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import {
   DraggableImage, HoverCard, IconRefreshOutlineRegular, ImageLightbox, type FileDragActions,
@@ -12,6 +12,8 @@ import css from './InlineImages.module.css'
 const VISIBLE_IMAGES = 3
 /** Hover dwell before the magnified image opens: long enough to cross a thumbnail without one. */
 const MAGNIFY_DELAY_MS = 200
+/** Height limit of a magnified image, equal to the stylesheet's limit for images of unknown size. */
+const MAGNIFIED_MAX_HEIGHT = 240
 
 /** Images and the shared gallery services an inline group draws with. */
 export interface InlineImagesProps {
@@ -40,10 +42,18 @@ function useSeen(target: RefObject<Element | null>): boolean {
   return seen
 }
 
-function InlineImage({ image, position, total, load, labels, fileDrag, getTriggerProps }: Omit<InlineImagesProps, 'images'> & {
+/**
+ * Size a magnified image from its recorded dimensions, so the hover card is placed at its final height
+ * before the image decodes. An image without them sizes itself once it loads.
+ */
+function magnifiedSize(image: MessageImageSpec): CSSProperties | undefined {
+  const { width, height } = 'attachment' in image ? image.attachment : image.preview
+  if (width === undefined || height === undefined) return undefined
+  return { width: width * Math.min(1, MAGNIFIED_MAX_HEIGHT / height), aspectRatio: `${width} / ${height}` }
+}
+
+function InlineImage({ image, load, labels, fileDrag, getTriggerProps }: Omit<InlineImagesProps, 'images'> & {
   readonly image: MessageImageSpec
-  readonly position: number
-  readonly total: number
 }) {
   const ref = useRef<HTMLSpanElement>(null)
   const attachment = 'attachment' in image ? image.attachment : undefined
@@ -78,11 +88,8 @@ function InlineImage({ image, position, total, load, labels, fileDrag, getTrigge
         )}
         content={(
           <span className={css.magnified}>
-            <img src={src} alt="" />
-            <span className={css.caption}>
-              <span className={css.name}>{name}</span>
-              {total > 1 && <span className={css.position}>{`${position} / ${total}`}</span>}
-            </span>
+            <img src={src} alt="" style={magnifiedSize(image)} />
+            <span className={css.caption}>{name}</span>
           </span>
         )} />
       {open && <ImageLightbox src={src} alt={name} labels={labels.lightbox} onClose={close} contextMenuProps={contextMenuProps} />}
@@ -91,7 +98,7 @@ function InlineImage({ image, position, total, load, labels, fileDrag, getTrigge
 }
 
 /**
- * Render inline thumbnails. Pointing at one shows it magnified with its name and place in the group;
+ * Render inline thumbnails. Pointing at one shows it magnified with its name;
  * activating it opens the original.
  * @param props - images in order and the gallery's loader, labels, drag, and menu services.
  * @returns the first thumbnails and a count of the others.
@@ -102,7 +109,7 @@ export function InlineImages({ images, ...services }: InlineImagesProps) {
     <span className={css.group}>
       {images.slice(0, VISIBLE_IMAGES).map((image, index) => (
         <InlineImage key={`${'attachment' in image ? image.attachment.attachmentId : image.preview.url}:${index}`}
-          image={image} position={index + 1} total={images.length} {...services} />
+          image={image} {...services} />
       ))}
       {hidden > 0 && <span className={css.more}>{`+${hidden}`}</span>}
     </span>
