@@ -40,10 +40,8 @@ export interface Config extends CuaConfig {
   recentActivityWindowMs: number | 'off'
   /** Windows PowerShell executable used to query WSL interoperation and the Windows architecture. */
   windowsPowerShellPath: string
-  /** Milliseconds between application readiness, activation and clipboard release checks. */
+  /** Milliseconds between application-readiness and clipboard-release observations. */
   pollIntervalMs: number
-  /** Polling budget in milliseconds for window restoration and foreground confirmation. Defaults to 2000. */
-  activationWaitMs?: number
   /** Maximum distinct UIA notifications per diff read. The Windows helper defaults to 50. */
   maxDiffNotifications?: number
 }
@@ -62,7 +60,6 @@ export const Config = Schema.object({
   recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(30_000),
   windowsPowerShellPath: Schema.string().min(1).default('powershell.exe'),
   pollIntervalMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(25),
-  activationWaitMs: Schema.number().step(1).min(1).max(2 ** 31 - 1),
   maxDiffNotifications: Schema.number().step(1).min(1).max(2 ** 31 - 1),
   textEventIntervalMs: CuaConfigFields.textEventIntervalMs.default(0),
   maxRequestBytes: CuaConfigFields.maxRequestBytes.max(2 ** 31 - 1),
@@ -116,7 +113,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     helperPath,
     ...config.recentActivityWindowMs === 'off'
       ? { createChannel: (_owner, native) => runtime.connect({ ...native, inputGap: config.inputGap,
-        recentActivityWindowMs: 'off', maxDiffNotifications: config.maxDiffNotifications, activationWaitMs: config.activationWaitMs }) }
+        recentActivityWindowMs: 'off', maxDiffNotifications: config.maxDiffNotifications }) }
       : watchWindowActivity(ctx, config, runtime),
     getGuidance: (_kind, systemInput) => windowsGuidance(systemInput, config.inputGap, config.recentActivityWindowMs !== 'off'),
     capabilities: CAPABILITIES,

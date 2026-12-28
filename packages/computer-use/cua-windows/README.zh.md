@@ -63,7 +63,7 @@ Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 help
 - 通过 `getActionSchema(action)` 查询动作的参数 JSON Schema。
 - `window.getScreenshot()` 截取明确指定的窗口，不读取或替换辅助功能树。辅助功能读取失败时，截图仍可能可用。截图会裁掉不可见的窗口缩放边框所占的填充区域，返回的宽高与裁剪后的 PNG 一致。
 - `app.launch()` 请求启动应用的新实例，等待所选应用的 HWND 集合变化或启动等待时限到达。单例程序可能仅激活已有实例，启动的实例也可能归属于另一个应用 ID。
-- `app.activate()` 会还原最小化窗口或显示已识别的隐藏窗口，并请求前台焦点。如果 Windows 拒绝请求，辅助程序会通过 UI 自动化尝试聚焦同一窗口。激活可能切换虚拟桌面。辅助程序在报告成功前会确认窗口已启用、显示在屏幕上且位于前台。如果无法确认激活（`FOREGROUND_DENIED`），请先检查是否有对话框，再发送输入。`activationWaitMs` 设置等待窗口还原和确认前台状态的轮询时限（默认 2000 毫秒）。UI 自动化调用和整个请求各有独立的超时时限。
+- `app.activate()` 会还原最小化窗口或显示已识别的隐藏窗口，并请求前台焦点。如果 Windows 拒绝请求，辅助程序会通过 UI 自动化尝试聚焦同一窗口。激活可能切换虚拟桌面。通过输入空隙检查后，辅助程序另以 `inputGap.activate.maxWaitMs` 为轮询时限，确认窗口显示在屏幕上且位于前台。窗口被禁用时立即失败。收到 `FOREGROUND_DENIED` 时，请先检查是否有对话框，再发送输入。
 - `app.show()` 恢复默认窗口而不请求激活。`window.show()` 恢复指定窗口。没有默认窗口时返回 `WINDOW_NOT_FOUND`，无法唯一确定默认窗口时返回 `AMBIGUOUS_WINDOW`。
 
 <a id="permission-attributes"></a>

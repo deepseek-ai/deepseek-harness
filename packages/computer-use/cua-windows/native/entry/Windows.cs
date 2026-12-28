@@ -246,8 +246,7 @@ internal static class Windows
         var before = Win32.GetForegroundWindow();
         RequireControllable(app, target, context);
         context.Check();
-        if (!Win32.ShowWindowAsync(target.Handle, Win32.SW_SHOWNOACTIVATE))
-            throw new NativeFailure("UNSUPPORTED", "Windows refused background restoration; explicitly activate the application if needed");
+        if (!Win32.ShowWindowAsync(target.Handle, 4)) throw new NativeFailure("UNSUPPORTED", "Windows refused background restoration; explicitly activate the application if needed");
         var after = Win32.GetForegroundWindow();
         return new { dispatched = true, windowId = target.Id.ToString(CultureInfo.InvariantCulture),
             foregroundChanged = before == 0 || after == 0 ? (bool?)null : before != after };
@@ -259,7 +258,7 @@ internal static class Windows
     {
         RequireControllable(app, target, context);
         var handle = target.Handle;
-        var deadline = context.Elapsed.TotalMilliseconds + context.Config.ActivationWaitMs;
+        var deadline = context.Elapsed.TotalMilliseconds + context.Config.InputGap.Activate.MaxWaitMs;
         bool InFront() => Win32.GetForegroundWindow() == handle && WindowState.IsOnScreen(handle)
             && Win32.MonitorFromWindow(handle, Win32.MONITOR_DEFAULTTONULL) != 0;
 
@@ -311,9 +310,8 @@ internal static class Windows
             }
             catch (Exception error) when (error is ElementNotAvailableException or InvalidOperationException or COMException)
             {
-                // A restore already in progress can activate the window even if its UIA provider refuses focus.
-                CheckTarget();
-                if (Win32.GetForegroundWindow() != handle) throw ForegroundDenied();
+                // A pending restore can still activate this window. The foreground check decides the result.
+                return false;
             }
             return true;
         }

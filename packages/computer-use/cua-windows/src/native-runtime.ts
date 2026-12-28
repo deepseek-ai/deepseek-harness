@@ -18,13 +18,7 @@ const Ready = z.object({
 const Started = Ready.extend({ endpoint: z.string().min(1), launcherId: z.string().min(1) })
 // Private transport control frames have fixed encoding; operation replies pass through unchanged.
 const closedFrame = Buffer.from('{"type":"closed"}\n')
-type WindowsClientConfig = NativeClientConfig & {
-  inputGap: Config['inputGap']
-  recentActivityWindowMs?: number | 'off'
-  activityReadKey?: string
-  maxDiffNotifications?: number | undefined
-  activationWaitMs?: number | undefined
-}
+type WindowsClientConfig = NativeClientConfig & { inputGap: Config['inputGap']; recentActivityWindowMs?: number | 'off'; activityReadKey?: string; maxDiffNotifications?: number | undefined }
 type Owner = { subprocess: Pick<SubprocessRuntime, 'spawn'> }
 
 function failure(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)) }
@@ -294,12 +288,11 @@ class WindowsChannel implements NativeChannel {
         this.startup.signal.throwIfAborted()
         {
           const { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs,
-            screenshotTimeoutMs, timeoutMs, graceMs, maxClickHoldMs, maxDiffNotifications, activationWaitMs,
+            screenshotTimeoutMs, timeoutMs, graceMs, maxClickHoldMs, maxDiffNotifications,
             recentActivityWindowMs, activityReadKey, inputGap } = config
           socket.write(JSON.stringify({ type: 'hello', protocol: 1, runtimeKey: ready.runtimeKey,
             config: { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs, screenshotTimeoutMs, timeoutMs,
-              graceMs, pollIntervalMs, maxClickHoldMs, maxDiffNotifications, activationWaitMs,
-              ...config.simulateUserInput && { simulateUserInput: true },
+              graceMs, pollIntervalMs, maxClickHoldMs, maxDiffNotifications, ...config.simulateUserInput && { simulateUserInput: true },
               recentActivityWindowMs, activityReadKey, inputGap } }) + '\n')
         }
         const response = await frame
@@ -382,7 +375,7 @@ export class WindowsNativeRuntime {
 
   /**
    * @param owner Managed subprocess provider.
-   * @param pollIntervalMs Polling interval for clipboard release, application readiness and window activation.
+   * @param pollIntervalMs Clipboard and application-readiness polling interval.
    * @param transport Resolved native Windows or WSL connection method.
    */
   constructor(private readonly owner: Owner, private readonly pollIntervalMs: number,

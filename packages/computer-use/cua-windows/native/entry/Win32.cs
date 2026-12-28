@@ -16,7 +16,6 @@ internal static class Win32
     internal const int SM_CYVIRTUALSCREEN = 79;
 
     internal const uint GA_ROOT = 2;
-    internal const int SW_SHOWNOACTIVATE = 4;
     internal const int SW_SHOWNA = 8;
     internal const int SW_RESTORE = 9;
     internal const int GCL_STYLE = -26;
