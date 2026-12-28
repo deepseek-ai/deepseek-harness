@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context, type Plugin } from '@deepseek-ai/cordis'
+import { Context, type Component } from '@deepseek-ai/cordis'
 import Http from '@deepseek-ai/cordis-plugin-http'
 import Include, { parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
@@ -216,7 +216,7 @@ async function boot(): Promise<Booted> {
   const connector = { registerPlatform: (platform: { id: string }) => { platforms.push(platform.id); return () => {} } }
   // Every fixture that consumes the IM host declares it, exactly as the real plugin's `inject` does: a row is
   // activated only once the host exists, independently of the declaration order of the patch.
-  const fake = (name: string, injects: string[] = [], apply: (ctx: Context) => void = () => {}): Plugin.Object => ({
+  const fake = (name: string, injects: string[] = [], apply: (ctx: Context) => void = () => {}): Component.Object => ({
     name,
     inject: injects,
     apply: (ctx: Context) => { applied.push(name); apply(ctx) },

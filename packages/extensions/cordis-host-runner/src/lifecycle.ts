@@ -8,7 +8,7 @@
  * @module @deepseek-ai/dsh-cordis-host-runner/lifecycle
  */
 
-import type { Context, Fiber, Plugin } from '@deepseek-ai/cordis'
+import type { Context, Fiber, Component } from '@deepseek-ai/cordis'
 import { guardedPlugin } from './guard.ts'
 
 /**
@@ -21,7 +21,7 @@ import { guardedPlugin } from './guard.ts'
  */
 export async function startHostHalf(
   group: Fiber,
-  plugin: Plugin,
+  plugin: Component,
   reportGuardFailure: (error: Error) => void,
 ): Promise<Fiber> {
   await group.await()

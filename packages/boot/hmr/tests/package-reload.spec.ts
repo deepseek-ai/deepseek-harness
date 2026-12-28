@@ -4,7 +4,7 @@ import NodeModule, { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Context, FiberState, type Plugin } from '@deepseek-ai/cordis'
+import { Context, FiberState, type Component } from '@deepseek-ai/cordis'
 import Loader, { ModuleLoader, type Entry } from '@deepseek-ai/cordis-plugin-loader'
 import {
   boot, initProfile, ProfileRuntimeResolution, readProfileManifest, readProfilePatches, reconcileProfilePatches, ResolutionRestartRequired,
@@ -218,7 +218,7 @@ it('leaves a changed plugin that no Loader entry owns for a restart', async () =
   const warn = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
   onTestFinished(() => { warn.mockRestore() })
   const url = pathToFileURL(join(f.dir, 'node_modules', 'addon', 'index.mjs')).href
-  await f.ctx.use(f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Plugin)
+  await f.ctx.use(f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Component)
   expect(f.trace).toEqual(['start:1:1:-'])
   addon(f.dir, '2')
   await expect(f.reconcile()).resolves.toEqual({ warnings: [], pending: [{ url, reason: 'unmanaged-plugin' }] })
@@ -501,7 +501,7 @@ it('logs a stopped plugin that does not start again after the publication fails'
 it('reports a stopped entry that no recomposition started again by its fiber state', async () => {
   const f = await fixture()
   const url = pathToFileURL(join(f.dir, 'node_modules', 'addon', 'index.mjs')).href
-  const plugin = f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Plugin
+  const plugin = f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Component
   const fibers = [...f.ctx[Context.components].get(plugin)?.fibers ?? []]
   f.ctx[Context.components].delete(plugin)
   await Promise.all(fibers.map(fiber => fiber.await()))
@@ -762,7 +762,7 @@ it('leaves a CommonJS plugin registered outside a Loader entry, and its cache, f
   const f = await fixture([])
   const require = createRequire(import.meta.url)
   const root = join(f.dir, 'node_modules', 'cjs-addon')
-  await f.ctx.use(f.ctx.loader.unwrapExports(require(join(root, 'index.cjs'))) as Plugin)
+  await f.ctx.use(f.ctx.loader.unwrapExports(require(join(root, 'index.cjs'))) as Component)
   expect(f.trace).toEqual(['start:cjs:1'])
   const cached = require.cache[join(root, 'helper.cjs')]
   commonjs(f.dir, 2)
@@ -824,7 +824,7 @@ it('replaces other changed plugins when one changed plugin cannot be replaced', 
   const warn = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
   onTestFinished(() => { warn.mockRestore() })
   const url = pathToFileURL(join(f.dir, 'node_modules', 'addon', 'index.mjs')).href
-  await f.ctx.use(f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Plugin)
+  await f.ctx.use(f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Component)
   f.trace.length = 0
   addon(f.dir, '2')
   other(f.dir)
@@ -968,7 +968,7 @@ it('keeps a module first loaded after the last observation when its file predate
   const url = pathToFileURL(late).href
   const first = await f.ctx.loader.import(url) as { loaded: symbol }
   // A running plugin keeps its package loaded.
-  await f.ctx.use(f.ctx.loader.unwrapExports(first) as Plugin)
+  await f.ctx.use(f.ctx.loader.unwrapExports(first) as Component)
   await f.reconcile()
   expect((await f.ctx.loader.import(url) as { loaded: symbol }).loaded).toBe(first.loaded)
 })

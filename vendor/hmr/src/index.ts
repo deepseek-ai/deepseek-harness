@@ -1,4 +1,4 @@
-import { Context, Inject, Service, type Fiber, type Plugin } from '@deepseek-ai/cordis'
+import { Context, Inject, Service, type Fiber, type Component } from '@deepseek-ai/cordis'
 import type { Dict } from '@deepseek-ai/cosmokit'
 import { ModuleLoader, type ModuleJob, type ResolveResult } from '@deepseek-ai/cordis-plugin-loader'
 import type { Include } from '@deepseek-ai/cordis-plugin-include'
@@ -19,7 +19,7 @@ declare module '@deepseek-ai/cordis' {
 
   interface Events {
     'hmr/change'(url: string): void
-    'hmr/reload'(reloads: Map<Plugin, Reload>): void
+    'hmr/reload'(reloads: Map<Component, Reload>): void
   }
 }
 
@@ -42,7 +42,7 @@ async function loadDependencies(job: ModuleJob, ignored = new Set<string>()) {
 
 interface Reload {
   filename: string
-  runtime?: Plugin.Runtime
+  runtime?: Component.Runtime
 }
 
 @Inject('loader')
@@ -252,11 +252,11 @@ class Hmr extends Service {
   private async partialReload() {
     await this.analyzeChanges()
 
-    const pending = new Map<ModuleJob, Plugin>()
-    const reloads = new Map<Plugin, Reload>()
+    const pending = new Map<ModuleJob, Component>()
+    const reloads = new Map<Component, Reload>()
 
     // Build a map of plugin names per config tree URL.
-    // Plugin entry files are treated as atomic reload units.
+    // Component entry files are treated as atomic reload units.
     const nameMap: Dict<Set<string>> = Object.create(null)
     for (const entry of this.ctx.loader.entries()) {
       (nameMap[entry.parent.tree.ctx.baseUrl!] ??= new Set()).add(entry.options.name)
@@ -351,8 +351,8 @@ class Hmr extends Service {
       return rollback()
     }
 
-    const processed: { plugin: Plugin, filename: string, fibers: Fiber[] }[] = []
-    const reload = (plugin: Plugin, fibers: Fiber[]) => {
+    const processed: { plugin: Component, filename: string, fibers: Fiber[] }[] = []
+    const reload = (plugin: Component, fibers: Fiber[]) => {
       for (const oldFiber of fibers) {
         const fiber = oldFiber.parent[Context.components].use(plugin, oldFiber.rawConfig, this.getOuterStack)
         fiber.entry = oldFiber.entry

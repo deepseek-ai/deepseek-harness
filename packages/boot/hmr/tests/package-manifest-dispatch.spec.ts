@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Context, type Plugin } from '@deepseek-ai/cordis'
+import { Context, type Component } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { FSWatcher, type ChokidarOptions } from 'chokidar'
@@ -435,7 +435,7 @@ function cachedNamespace(f: DispatchFixture, filename: string): unknown {
   return job!.module!.getNamespace()
 }
 
-function liveFibers(runtime: Plugin.Runtime | null | undefined) {
+function liveFibers(runtime: Component.Runtime | null | undefined) {
   expect(runtime).toBeDefined()
   expect(runtime).not.toBeNull()
   return [...runtime!.fibers].filter(fiber => !fiber.isDisposed)
@@ -449,8 +449,8 @@ async function sharedEntryFixture(kind: 'default' | 'named') {
   const secondFile = kind === 'default' ? 'c.mjs' : 'b.mjs'
   if (kind === 'default') file(join(f.pkg, secondFile), source)
   const second = await addConfiguredEntry(f, 'shared-second', pathToFileURL(join(f.pkg, secondFile)).href)
-  const firstPlugin = f.ctx.loader.unwrapExports(f.entry.moduleNamespace) as Plugin
-  const secondPlugin = f.ctx.loader.unwrapExports(second.moduleNamespace) as Plugin
+  const firstPlugin = f.ctx.loader.unwrapExports(f.entry.moduleNamespace) as Component
+  const secondPlugin = f.ctx.loader.unwrapExports(second.moduleNamespace) as Component
   expect(f.entry.moduleNamespace).not.toBe(second.moduleNamespace)
   expect(f.entry.moduleNamespace).toBe(cachedNamespace(f, 'a.mjs'))
   expect(second.moduleNamespace).toBe(cachedNamespace(f, secondFile))

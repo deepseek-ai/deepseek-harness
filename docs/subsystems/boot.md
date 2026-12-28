@@ -740,7 +740,7 @@ Module replacements have finished loading.
  * @mode emit
  * @param reloads Replaced plugins and their module locations.
  */
-'hmr/reload'(reloads: Map<Plugin, Reload>): void
+'hmr/reload'(reloads: Map<Component, Reload>): void
 ```
 
 Source: [`packages/boot/hmr/src/index.ts`](../../packages/boot/hmr/src/index.ts)

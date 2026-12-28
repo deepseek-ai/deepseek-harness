@@ -12,6 +12,10 @@ export * from '@deepseek-ai/cordis'
 export * from '@deepseek-ai/cosmokit'
 
 export * from '@deepseek-ai/satori-element'
+// Cordis `Component` and Satori's JSX component type share a name; keep the Cordis
+// type available from this package and let JSX consumers import the Satori type
+// from `@deepseek-ai/satori-element`.
+export type { Component } from '@deepseek-ai/cordis'
 
 export * from './protocol.ts'
 export * from './mode.ts'

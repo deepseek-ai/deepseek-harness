@@ -17,7 +17,7 @@ The upstream line the five Satori-derived packages follow is Satori PR #416 (`fe
 
 ## Local modifications
 
-Keep this log exhaustive: every divergence from the Satori pin must be covered by an entry. Each entry has a stable ID; remove an entry when its divergence no longer exists, never renumber or reuse IDs, and give a new entry the next free `I` number (the next is I22). An entry describes the current divergence, its rationale and the constraints a sync must keep, not the history of how it arose. Every change under `vendor/im/**/src` must update this file in the same commit (enforced by `scripts/check-vendor-manifest.sh`).
+Keep this log exhaustive: every divergence from the Satori pin must be covered by an entry. Each entry has a stable ID; remove an entry when its divergence no longer exists, never renumber or reuse IDs, and give a new entry the next free `I` number (the next is I23). An entry describes the current divergence, its rationale and the constraints a sync must keep, not the history of how it arose. Every change under `vendor/im/**/src` must update this file in the same commit (enforced by `scripts/check-vendor-manifest.sh`).
 
 - **I1 · Package set and provenance**: five packages come from the Satori pin — `element/`, `core/`, `adapter-lark/`, `adapter-qq/` and `markdown/` — with independently pinned `element`, `http` and `fetch-file` dependencies in the `vendor/` root. Their upstream sources are replaced wholesale (I3–I5, I11, I12) and no upstream IM source is copied verbatim: the platform routes, wire envelopes, protobuf/JSON gateway formats and token endpoints carry over, the rendering pipeline does not. Following PR #416, the protocol module is part of `core/` (`src/protocol.ts`), not a package of its own. Runtime service names, events and `satori:` URLs keep their upstream names. Retire: DSH-owned; permanent unless upstreamed into Satori.
 
@@ -59,6 +59,7 @@ Keep this log exhaustive: every divergence from the Satori pin must be covered b
 
 - **I20 · Cordis `ctx.use()` migration**: `adapter-lark/src/bot.ts`, `adapter-qq/src/bot.ts` and `core/src/testing/fake.ts` call `ctx.use()` instead of the deprecated `ctx.plugin()` (root `U9`); the matching IM tests and fixtures follow the rename. Behavior is unchanged. Retire: when these IM sources adopt `ctx.use()` upstream.
 - **I21 · Cordis symbol-keyed hosts**: `core/src/index.ts` calls `ctx[Context.services].mixin('satori', ['bots'])` and `core/src/session.ts` names the same host in its tracing comment, matching root U14 (cordiverse/cordis#451). Behavior is unchanged. Retire: when IM adopts the symbol-keyed Core hosts upstream.
+- **I22 · Cordis `Component` re-export**: `core/src/index.ts` explicitly re-exports Cordis's `Component` type over the `Component` JSX type from `@deepseek-ai/satori-element`. Cordis renamed its plugin type to `Component` (root `U9`), which collides with Satori's existing `Component` re-export. The JSX type remains available from `@deepseek-ai/satori-element`. Retire: when Satori renames or stops re-exporting its JSX `Component` type.
 
 ## Sync procedure
 

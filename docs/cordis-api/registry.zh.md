@@ -20,7 +20,7 @@
  * @param callback — plugin body called with `(ctx, config)`.
  * @returns the fiber; awaiting it settles once loading finished.
  */
-inject(deps: Inject, callback: Plugin.Function<void>): Fiber & PromiseLike<Fiber>
+inject(deps: Inject, callback: Component.Function<void>): Fiber & PromiseLike<Fiber>
 ```
 
 请求的服务可用后，运行回调。
@@ -45,7 +45,7 @@ inject(deps: Inject, callback: Plugin.Function<void>): Fiber & PromiseLike<Fiber
  * @returns the fiber; awaiting it settles once loading finished
  * (rejecting on config or startup errors).
  */
-use<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & PromiseLike<Fiber>
+use<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
 ```
 
 在当前上下文中加载插件。
@@ -69,7 +69,7 @@ use<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & P
  * (rejecting on config or startup errors).
  * @deprecated Use {@linkcode Context.use} instead.
  */
-plugin<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & PromiseLike<Fiber>
+plugin<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
 ```
 
 在当前上下文中加载插件。
@@ -81,19 +81,19 @@ plugin<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber 
 
 [源码](../../vendor/cordis/src/registry.ts)
 
-## Plugin
+## Component
 
 支持的插件入口点形式。
 
 ```ts cordis-catalog
 /** Supported plugin entrypoint shapes. */
-type Plugin<T = any> =
-  | Plugin.Function<T>
-  | Plugin.Constructor<T>
-  | Plugin.Object<T>
+type Component<T = any> =
+  | Component.Function<T>
+  | Component.Constructor<T>
+  | Component.Object<T>
 
 /** Types associated with plugin entrypoints and runtime records. */
-namespace Plugin {
+namespace Component {
   /** Shared metadata understood by the plugin registry and related tooling. */
   export interface Base<T = any> {
     /** Display name used for fiber diagnostics and logger names. */

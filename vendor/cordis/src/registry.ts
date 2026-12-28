@@ -5,7 +5,7 @@ import { Context } from './context.ts'
 import { Fiber } from './fiber.ts'
 import { buildOuterStack, normalizeServiceName, symbols, withProps } from './utils.ts'
 
-function isApplicable(object: Plugin) {
+function isApplicable(object: Component) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
 }
 
@@ -89,13 +89,13 @@ export namespace Inject {
 }
 
 /** Supported plugin entrypoint shapes. */
-export type Plugin<T = any> =
-  | Plugin.Function<T>
-  | Plugin.Constructor<T>
-  | Plugin.Object<T>
+export type Component<T = any> =
+  | Component.Function<T>
+  | Component.Constructor<T>
+  | Component.Object<T>
 
 /** Types associated with plugin entrypoints and runtime records. */
-export namespace Plugin {
+export namespace Component {
   /** Shared metadata understood by the plugin registry and related tooling. */
   export interface Base<T = any> {
     /** Display name used for fiber diagnostics and logger names. */
@@ -147,7 +147,7 @@ export namespace Plugin {
 
 type Spread<T> = undefined extends T ? [config?: T] : [config: T]
 
-type GetPluginParameters<P> =
+type GetComponentParameters<P> =
   | P extends (ctx: Context, ...args: infer R) => any
   ? R
   : P extends new (ctx: Context, ...args: infer R) => any
@@ -156,10 +156,10 @@ type GetPluginParameters<P> =
   ? R
   : never
 
-type GetPluginConfig<P> =
-  | P extends Plugin.Transform<infer S, any>
+type GetComponentConfig<P> =
+  | P extends Component.Transform<infer S, any>
   ? S
-  : GetPluginParameters<P>[0]
+  : GetComponentParameters<P>[0]
 
 declare module './context.ts' {
   export interface Context {
@@ -173,7 +173,7 @@ declare module './context.ts' {
      * @param callback — plugin body called with `(ctx, config)`.
      * @returns the fiber; awaiting it settles once loading finished.
      */
-    inject(deps: Inject, callback: Plugin.Function<void>): Fiber & PromiseLike<Fiber>
+    inject(deps: Inject, callback: Component.Function<void>): Fiber & PromiseLike<Fiber>
     /**
      * Load a plugin in the current context.
      *
@@ -182,7 +182,7 @@ declare module './context.ts' {
      * @returns the fiber; awaiting it settles once loading finished
      * (rejecting on config or startup errors).
      */
-    use<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & PromiseLike<Fiber>
+    use<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
     /**
      * Load a plugin in the current context.
      *
@@ -192,19 +192,19 @@ declare module './context.ts' {
      * (rejecting on config or startup errors).
      * @deprecated Use {@linkcode Context.use} instead.
      */
-    plugin<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & PromiseLike<Fiber>
+    plugin<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
   }
 }
 
 /**
- * Plugin registry installed as `ctx[Context.components]` and mixed into every context.
+ * Component registry installed as `ctx[Context.components]` and mixed into every context.
  *
  * It normalizes plugin shapes, tracks plugin runtimes, starts fibers, and
  * exposes map-like inspection over active plugin callbacks.
  */
 export class ComponentRegistry {
   private _counter = 0
-  private _internal = new Map<Function, Plugin.Runtime>()
+  private _internal = new Map<Function, Component.Runtime>()
 
   constructor(public ctx: Context) {
     defineProperty(this, symbols.tracker, {
@@ -229,7 +229,7 @@ export class ComponentRegistry {
    * @param plugin — a function, class, or `{ apply }` object plugin.
    * @returns the callback identifying the plugin, or `undefined` if invalid.
    */
-  resolve(plugin: Plugin): Function | undefined {
+  resolve(plugin: Component): Function | undefined {
     // plugin.apply may throw
     try {
       if (typeof plugin === 'function') return plugin
@@ -243,7 +243,7 @@ export class ComponentRegistry {
    * @param plugin — any supported plugin shape.
    * @returns the runtime, or `undefined` when the plugin is not registered.
    */
-  get(plugin: Plugin) {
+  get(plugin: Component) {
     const key = this.resolve(plugin)
     return key && this._internal.get(key)
   }
@@ -254,7 +254,7 @@ export class ComponentRegistry {
    * @param plugin — any supported plugin shape.
    * @returns `true` when at least one fiber of the plugin exists.
    */
-  has(plugin: Plugin) {
+  has(plugin: Component) {
     const key = this.resolve(plugin)
     return !!key && this._internal.has(key)
   }
@@ -265,7 +265,7 @@ export class ComponentRegistry {
    * @param plugin — any supported plugin shape.
    * @returns the removed runtime, or `undefined` when none was registered.
    */
-  delete(plugin: Plugin) {
+  delete(plugin: Component) {
     const key = this.resolve(plugin)
     const runtime = key && this._internal.get(key)
     if (!runtime) return
@@ -296,7 +296,7 @@ export class ComponentRegistry {
    *
    * @param callback — receives each runtime and its identifying callback.
    */
-  forEach(callback: (value: Plugin.Runtime, key: Function) => void) {
+  forEach(callback: (value: Component.Runtime, key: Function) => void) {
     return this._internal.forEach(callback)
   }
 
@@ -307,7 +307,7 @@ export class ComponentRegistry {
    * @param callback — plugin body called with `(ctx, config)`.
    * @returns the fiber; awaiting it settles once loading finished.
    */
-  inject(inject: Inject, callback: Plugin.Function<void>) {
+  inject(inject: Inject, callback: Component.Function<void>) {
     return this.use({ inject, apply: callback, name: callback.name })
   }
 
@@ -323,7 +323,7 @@ export class ComponentRegistry {
    * @param getOuterStack — captures the caller stack for effect diagnostics.
    * @returns the fiber; awaiting it settles once loading finished.
    */
-  use(plugin: Plugin, config?: any, getOuterStack = buildOuterStack()) {
+  use(plugin: Component, config?: any, getOuterStack = buildOuterStack()) {
     // check if it's a valid plugin
     const callback = this.resolve(plugin)
     if (!callback) throw new Error('invalid plugin, expect function or object with an "apply" method, received ' + typeof plugin)
@@ -354,7 +354,7 @@ export class ComponentRegistry {
    * @returns the fiber; awaiting it settles once loading finished.
    * @deprecated Use {@linkcode ComponentRegistry.use} instead.
    */
-  plugin(plugin: Plugin, config?: any, getOuterStack = buildOuterStack()) {
+  plugin(plugin: Component, config?: any, getOuterStack = buildOuterStack()) {
     return this.use(plugin, config, getOuterStack)
   }
 }
