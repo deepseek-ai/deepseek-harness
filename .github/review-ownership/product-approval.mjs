@@ -18,7 +18,6 @@ const TRIPLE_SLASH_DIRECTIVE = /^\/\/\/\s*<(?:reference|amd-module|amd-dependenc
 const REGEX_PRECEDERS = new Set(['', '(', ',', '=', ':', '[', '!', '&', '|', '?', '{', '}', ';', '~', '+', '-', '*', '%', '<', '>', '^'])
 const REGEX_KEYWORDS = new Set(['return', 'typeof', 'case', 'default', 'do', 'else', 'in', 'instanceof', 'of', 'new', 'delete', 'void', 'throw', 'yield', 'await'])
 const CONTROL_KEYWORDS = new Set(['if', 'while', 'for', 'with'])
-const MAX_MANIFEST_BYTES = 1024 * 1024
 const INITIAL_FETCH_DEPTH = 150
 const UTF8_FATAL = new TextDecoder('utf-8', { fatal: true })
 
@@ -460,22 +459,6 @@ async function prefetchMissingBlobs(repoPath, oids, { childEnvironment, gitEnvir
   })
 }
 
-// Query immutable blob sizes in one batch before buffering any manifest contents.
-async function comparableManifestBlobs(repoPath, candidates, git, env) {
-  const oids = new Set(candidates.filter(entry => entry.manifest).flatMap(entry => [entry.oldOid, entry.newOid]))
-  const comparable = new Set()
-  if (oids.size === 0) return comparable
-  const { stdout } = await git(repoPath, ['cat-file', '--batch-check=%(objectname) %(objectsize)'], {
-    env,
-    input: `${[...oids].join('\n')}\n`,
-  })
-  for (const line of stdout.toString('utf8').trim().split('\n')) {
-    const [oid, size] = line.split(' ')
-    if (/^\d+$/u.test(size) && Number(size) <= MAX_MANIFEST_BYTES) comparable.add(oid)
-  }
-  return comparable
-}
-
 /**
  * Classify both sides of renames and all other changes since the merge base.
  * @param {string} repoPath Path to a local Git repository containing both refs.
@@ -529,12 +512,7 @@ export async function inspectApprovalDiff(repoPath, baseRef, headRef, options) {
   if (candidates.length > 0) {
     const uniqueOids = [...new Set(candidates.flatMap(entry => [entry.oldOid, entry.newOid]))]
     await prefetchMissingBlobs(repoPath, uniqueOids, { childEnvironment, gitEnvironment, git })
-    const comparable = await comparableManifestBlobs(repoPath, candidates, git, noLazyEnv)
     for (const { path, oldOid, newOid, manifest } of candidates) {
-      if (manifest && (!comparable.has(oldOid) || !comparable.has(newOid))) {
-        productFiles.push(path)
-        continue
-      }
       const [before, after] = await Promise.all([
         git(repoPath, ['cat-file', 'blob', oldOid], { env: noLazyEnv }),
         git(repoPath, ['cat-file', 'blob', newOid], { env: noLazyEnv }),

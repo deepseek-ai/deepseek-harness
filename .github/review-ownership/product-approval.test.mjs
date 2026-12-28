@@ -478,25 +478,6 @@ test('Product reviews plugin display and visibility changes independently of Tec
   assert.deepEqual(result.techFiles, techFiles.sort())
 })
 
-test('Product reviews manifests above 1 MiB on either side of the diff', async t => {
-  const { root, write, commit } = await createTempGitRepo(t)
-  const atLimit = '{}'.padEnd(1024 * 1024)
-  const oversized = atLimit + ' '
-  const grow = 'packages/client/grow/package.json'
-  const shrink = 'packages/client/shrink/package.json'
-  const limit = 'packages/client/limit/package.json'
-  await write(grow, '{}')
-  await write(shrink, oversized)
-  await write(limit, '{}')
-  const base = await commit('base')
-  await write(grow, oversized)
-  await write(shrink, '{}')
-  await write(limit, atLimit)
-  const head = await commit('format manifests')
-  const result = await inspectApprovalDiff(root, base, head, { productPatterns: policyPaths })
-  assert.deepEqual(result.productFiles, [grow, shrink])
-})
-
 test('Product requires review when package metadata cannot be compared safely', async t => {
   const { root, git, write, commit } = await createTempGitRepo(t)
   const files = {

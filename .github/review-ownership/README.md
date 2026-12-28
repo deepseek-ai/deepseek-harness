@@ -70,7 +70,7 @@ Two kinds of edits can qualify for an exemption. Both compare the PR head with t
 
 If these fields match, other edits alone are exempt from Product approval. Examples include versions, dependencies, `exports`, `dsh.client` and formatting. Tech rules still apply independently.
 
-Both manifests must be UTF-8 JSON objects of at most 1 MiB each. When present, `dsh` and `dsh.bundle` must be objects, display fields must be strings, and `listedByDefault` must be a boolean. A bundle requires a patch path or a nonempty list of paths. A declared platform list must be nonempty. Each path and platform must be a nonempty string. The classifier requires Product approval if either manifest fails these checks.
+Both manifests must be UTF-8 JSON objects. When present, `dsh` and `dsh.bundle` must be objects, display fields must be strings, and `listedByDefault` must be a boolean. A bundle requires a patch path or a nonempty list of paths. A declared platform list must be nonempty. Each path and platform must be a nonempty string. The classifier requires Product approval if either manifest fails these checks.
 
 **Scripts.** Non-JSX JavaScript and TypeScript files (`.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`) qualify when only comments (`//`, `/* */`, `/** */`) and whitespace change. Changes to TypeScript triple-slash directives (`/// <reference ... />`, `/// <amd-module ... />`, `/// <amd-dependency ... />`), binary files, invalid UTF-8 and unclosed lexical constructs require review. The exemption does not apply to `.tsx` or `.jsx` files.
 
