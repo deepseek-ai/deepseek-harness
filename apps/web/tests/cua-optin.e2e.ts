@@ -155,11 +155,8 @@ it.skipIf(process.platform !== 'darwin').each([
     const preview = detail.getByRole('img', { name: '允许智能体直接操作电脑上的应用程序。' })
     await preview.waitFor()
     const stage = preview.locator('..')
-    const corners = await stage.evaluate((element) => {
-      const style = getComputedStyle(element)
-      return { radius: style.borderRadius, expected: style.getPropertyValue('--dsw-radius-xl').trim() }
-    })
-    expect(corners.radius).toBe(corners.expected)
+    const radius = await stage.evaluate(element => (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(getComputedStyle(element)))
+    expect(radius).toBe('14px')
     const guidance = plugins.locator('[data-cua-guidance]')
     await guidance.getByText(/请确保目标应用允许自动化操作，并注意操作风险/).waitFor()
     expect(await guidance.textContent()).not.toContain('helperPath')

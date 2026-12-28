@@ -49,7 +49,7 @@
   justify-content: center;
   padding: 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   background: none;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -132,7 +132,7 @@
   margin: 0;
   padding: 8px 10px 10px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-sm);
 }
 
 .capabilities legend { padding: 0 4px; }
@@ -257,7 +257,7 @@
   gap: 4px;
   padding: 10px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-sm);
   font-size: 12px;
 }
 
@@ -389,7 +389,7 @@
   gap: 2px 12px;
   padding: 8px 10px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-sm);
   font-size: 12px;
 }
 

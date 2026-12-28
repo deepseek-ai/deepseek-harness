@@ -7,7 +7,7 @@ const VIEWER_STYLE = `
     padding: 0;
     box-sizing: border-box;
     border: 1px solid var(--dsw-alias-border-l2, rgb(0 0 0 / 10%));
-    border-radius: var(--dsw-radius-lg, 16px);
+    border-radius: var(--dsw-radius-lg, 12px);
     color: var(--dsw-alias-label-primary, #0f1115);
     background: var(--dsw-alias-bg-base, #fff);
     font-family: var(--dsw-font-family, inherit);
@@ -36,7 +36,7 @@ const VIEWER_STYLE = `
     height: 28px;
     padding: 0 12px;
     border: 1px solid var(--dsw-alias-border-l2, rgb(0 0 0 / 10%));
-    border-radius: var(--dsw-radius-sm, 8px);
+    border-radius: var(--dsw-radius-sm, 6px);
     color: inherit;
     background: transparent;
     font: inherit;

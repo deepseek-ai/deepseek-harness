@@ -114,7 +114,7 @@
 
 .message {
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-button-ghost-active-fill);
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
@@ -125,7 +125,7 @@
   min-width: 0;
   overflow: hidden;
   border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: 12px;
+  border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-base);
 }
 
@@ -134,7 +134,7 @@
   padding: 10px 12px;
   overflow: auto;
   border: 0.5px solid var(--dsw-alias-border-l4);
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-markdown-code-block);
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-markdown-code-block-small);

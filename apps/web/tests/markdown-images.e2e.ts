@@ -299,7 +299,7 @@ describe('web e2e: Markdown image rendering', () => {
     expect(await image.evaluate((element) => {
       const computed = getComputedStyle(element)
       return {
-        borderRadius: computed.borderRadius,
+        borderRadius: (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(computed),
         // The 0.5px outline's color follows the theme; only its geometry is asserted.
         stroke: computed.boxShadow.replace(/^.*\) /u, ''),
         decoding: element.getAttribute('decoding'),
@@ -308,7 +308,7 @@ describe('web e2e: Markdown image rendering', () => {
         referrerPolicy: element.getAttribute('referrerpolicy'),
       }
     })).toEqual({
-      borderRadius: '12px',
+      borderRadius: '9px',
       stroke: '0px 0px 0px 0.5px',
       decoding: 'async',
       loading: 'lazy',

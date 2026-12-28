@@ -6,7 +6,7 @@
 .titleRow { display: flex; align-items: center; min-width: 0; gap: 4px; }
 .title { overflow: hidden; color: var(--dsw-alias-label-primary); font-size: 14px; line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; }
 .description { overflow: hidden; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 1.4; white-space: nowrap; text-overflow: ellipsis; }
-.trigger { flex: none; height: 20px; width: 20px; padding: 0; border-radius: 4px; }
+.trigger { flex: none; height: 20px; width: 20px; padding: 0; border-radius: var(--dsw-radius-xs); }
 .trigger svg { width: 14px; height: 14px; color: var(--dsw-alias-label-tertiary); }
 .menu { display: flex; flex: none; pointer-events: auto; }
 .shortcut { position: relative; pointer-events: none; }

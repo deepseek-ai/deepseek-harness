@@ -55,7 +55,8 @@
   margin: auto;
   width: 8px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: 999px;
+  corner-shape: round;
   visibility: hidden;
   pointer-events: none;
   background: var(--dsw-alias-label-primary-foreground);

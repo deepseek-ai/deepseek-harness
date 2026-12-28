@@ -524,7 +524,7 @@ describe('web e2e: the composer model switch is the default for later sessions',
           captionColor: getComputedStyle(caption).color,
           iconCount: wrapper.querySelectorAll('svg').length,
           background: getComputedStyle(wrapper).backgroundColor,
-          radius: getComputedStyle(wrapper).borderRadius,
+          radius: (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(getComputedStyle(wrapper)),
           padding: getComputedStyle(wrapper).padding,
           fontSize: getComputedStyle(input).fontSize,
         }
@@ -535,7 +535,7 @@ describe('web e2e: the composer model switch is the default for later sessions',
     expect(searchStyle.placeholderColor).toBe(searchStyle.captionColor)
     expect(searchStyle.iconCount).toBe(0)
     expect(searchStyle.background).toBe('rgba(0, 0, 0, 0)')
-    expect(searchStyle.radius).toBe('12px')
+    expect(searchStyle.radius).toBe('9px')
     expect(searchStyle.padding).toBe('5px 7px')
     expect(searchStyle.fontSize).toBe('12px')
     const modelWeights = await page.getByRole('menuitemradio').evaluateAll(rows => rows.map(row =>
