@@ -164,6 +164,37 @@ it('rejects queued mutations and ignores late patch events while Include still o
   expect(reconcile).not.toHaveBeenCalled()
 })
 
+it('stops a recomposition waiting for a loading plugin as soon as root teardown starts', async () => {
+  const f = await fixture()
+  f.commit()
+  const entered = Promise.withResolvers<undefined>()
+  const gate = Promise.withResolvers<undefined>()
+  f.ctx.loader.builtins.slow = { async apply() { entered.resolve(undefined); await gate.promise } }
+  const reconcile = vi.spyOn(f.ctx.hmr, 'reconcileProfile')
+  const rows = JSON.parse(readFileSync(f.profile.patchPath, 'utf8')) as [{ insert: object[] }]
+  rows[0].insert.push({ id: 'slow', name: 'cordis:slow' })
+  writeFileSync(f.profile.patchPath, JSON.stringify(rows))
+  f.emit(0, f.profile.patchPath)
+  await entered.promise
+  // The recomposition now waits for the Loader, which waits for the loading plugin.
+  const waiting = Promise.withResolvers<undefined>()
+  const settle = f.ctx.loader.await.bind(f.ctx.loader)
+  vi.spyOn(f.ctx.loader, 'await').mockImplementation(() => { waiting.resolve(undefined); return settle() })
+  await waiting.promise
+  const shutdown = f.ctx.fiber.dispose()
+  try {
+    // The recomposition stops waiting as soon as root teardown starts, while the plugin is still loading.
+    const outcome = await Promise.race([
+      (reconcile.mock.results[0]!.value as Promise<unknown>).then(() => 'resolved', (error: unknown) => error),
+      new Promise(resolve => setTimeout(resolve, 1000, 'waiting')),
+    ])
+    expect(outcome).toMatchObject({ code: 'NOT_LIVE' })
+  } finally {
+    gate.resolve(undefined)
+    await shutdown
+  }
+})
+
 it('does not resume a patch waiting for readiness when shutdown starts in the ready callback turn', async () => {
   const f = await fixture()
   const reconcile = vi.spyOn(f.ctx.hmr, 'reconcileProfile')
