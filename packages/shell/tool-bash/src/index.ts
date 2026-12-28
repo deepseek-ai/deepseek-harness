@@ -7,7 +7,6 @@
  */
 
 import type {} from '@deepseek-ai/dsh-working-directory'
-import { FiberState } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { isAbsolute, sep } from 'node:path'
@@ -650,7 +649,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const unregister = ctx.tools.register(bashTool(jobCtx.jobs))
     jobCtx.effect(() => () => {
       unregister()
-      if (ctx.fiber.state === FiberState.ACTIVE) foregroundOnly = ctx.tools.register(bashTool(undefined))
+      if (ctx.fiber.isLive) foregroundOnly = ctx.tools.register(bashTool(undefined))
     })
   })
 }

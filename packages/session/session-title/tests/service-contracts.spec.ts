@@ -274,7 +274,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
     await ctx.plugin(AgentRegistry)
     const lifecycle: { fiber?: Fiber; session?: SessionInterface; inactiveRefresh?: Promise<unknown> } = {}
     ctx.on('internal/plugin', (subject) => {
-      if (subject !== lifecycle.fiber || subject.uid !== null || lifecycle.session === undefined) return
+      if (subject !== lifecycle.fiber || !subject.isDisposed || lifecycle.session === undefined) return
       appendPrompt(lifecycle.session, 'Ignore reentrant disposal prompt')
       lifecycle.session.append('request/header', {
         header: { config: { provider: 'main', model: 'main' } },

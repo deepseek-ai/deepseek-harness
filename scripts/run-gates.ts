@@ -483,6 +483,7 @@ function sharedHygieneGates(): Gate[] {
     pnpmScript('css-selectors', 'verify-css-selectors', { label: 'bucketed CSS selectors' }),
     pnpmScript('theme-attributes', 'verify-theme-attributes', { label: 'no theme attributes in feature plugins' }),
     pnpmScript('cordis-root', 'verify-cordis-root', { label: 'no new Cordis root reads' }),
+    pnpmScript('fiber-state', 'verify-fiber-state', { label: 'Cordis fiber state reads only in allowlisted files' }),
     pnpmScript('cordis-service-keys', 'verify-cordis-service-keys', { label: 'valid colon-joined Cordis service keys' }),
     pnpmScript('cordis-context-isolation', 'verify-cordis-context-isolation', { label: 'Cordis Context isolation in shared types and Client imports' }),
     pnpmScript('no-top-level-await', 'verify-no-top-level-await', { label: 'no module-scope await' }),

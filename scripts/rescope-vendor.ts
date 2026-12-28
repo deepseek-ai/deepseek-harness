@@ -111,6 +111,8 @@ const GENERIC_SKIPS: readonly GenericSkip[] = [
   // `cordis` is also an agent-preset id, so in these files the bare name is
   // product data, not a package reference. Renaming it changed which preset
   // the creator flow stages and which id the roster reports.
+  { file: 'apps/cli/tests/session-upgrades/mechanisms.ts', upstream: ['cordis'] },
+  { file: 'apps/cli/tests/session-upgrades/scenarios.ts', upstream: ['cordis'] },
   { file: 'packages/client/ui-agent-preset/src/client/AgentPresetSection.tsx', upstream: ['cordis'] },
   { file: 'packages/client/ui-agent-preset/src/client/PresetGuideDialog.tsx', upstream: ['cordis'] },
   { file: 'packages/client/ui-agent-preset/src/client/index.ts', upstream: ['cordis'] },

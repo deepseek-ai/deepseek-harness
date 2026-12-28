@@ -341,7 +341,7 @@ export class EventsService {
    * Register an event listener owned by the current fiber.
    *
    * The listener is removed automatically when the fiber unloads. Throws
-   * `CordisError('INACTIVE_EFFECT')` if the fiber is already disposed.
+   * `CordisError('INACTIVE_EFFECT')` if the fiber is not live.
    *
    * @param name — the event name to listen for.
    * @param listener — called with the dispatch arguments.
@@ -350,7 +350,7 @@ export class EventsService {
    */
   on(name: string | symbol, listener: (...args: any) => any, options: EventOptions = {}) {
     // handle special events
-    this.ctx.fiber.assertActive()
+    this.ctx.fiber.assertLive()
     listener = this.ctx.reflect.bind(listener)
     const result = this.bail(this.ctx, 'internal/listener', name, listener, options)
     if (result) return result
@@ -386,7 +386,7 @@ export class EventsService {
  */
 export interface Events {
   [key: symbol]: (...args: any[]) => any
-  /** A plugin fiber was created or its uid was cleared on disposal. */
+  /** A plugin fiber was created or started permanent disposal. */
   'internal/plugin'(fiber: Fiber): void
   /** A fiber changed lifecycle state; receives the fiber and its previous state. */
   'internal/status'(fiber: Fiber, oldValue: FiberState): void

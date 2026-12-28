@@ -14,7 +14,7 @@ The [transcript restyle benchmark](../../../../benchmarks/transcript-restyle-bro
 
 What the code still touches without need is recorded in a baseline with its cause, on the terms of the [selector gate](../../../../scripts/verify-css-selectors.ts): more than recorded fails, less passes with a note, one command shortens the record, and nothing adds to it but a reviewed edit. A count that covers a whole area follows the size of the area, because an added button would otherwise fail for a cause that others left there. The statement of what is meant lives in the benchmark's code with reasons, apart from the record, so that a known defect never reads as permission.
 
-Collapsing the left Sidebar makes room for window controls on macOS, shifts the title bar menu on Windows and leaves a rail on the Web. Web alone exercises neither desktop invalidation path, so each mode checks the same baseline independently. The benchmark times nothing. It runs in the serial phase because it needs that phase's browser and opens eight pages at once.
+Collapsing the left Sidebar makes room for window controls on macOS, shifts the title bar menu on Windows and leaves a rail on the Web. Web alone exercises neither desktop invalidation path, so each mode checks the same baseline independently. The benchmark times nothing. It runs one file at a time because it needs a browser and opens eight pages at once. Each layout takes about 100 seconds, so CI checks the Web layout beside the other serial benchmarks and the two desktop layouts in a job of their own. The layouts stay in one file, selected by an environment variable, because shortening the record compares all three in one run.
 
 ## Calibration
 

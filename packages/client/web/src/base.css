@@ -8,6 +8,14 @@ body,
   margin: 0;
 }
 
+/* Scroll chaining from nested views stops at the document, so trackpad
+   overscroll neither bounces the page nor navigates history. The document
+   stays scrollable so a zoomed-in visual viewport can still pan. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
 /* Preserve authored text sizes when mobile browsers rotate or unfold. */
 html {
   -webkit-text-size-adjust: 100%;

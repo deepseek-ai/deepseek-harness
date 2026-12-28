@@ -4,7 +4,7 @@
  * @module @deepseek-ai/dsh-session-data
  */
 
-import { Context, FiberState, Service } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import type { ZodType } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { buildForkSeed, buildSessionHeader, SessionForkError, SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -442,18 +442,18 @@ export abstract class SessionDataService extends Service {
     }
     const { entry, dispose } = this.states.retain(this.ctx, registration)
     /* jscpd:ignore-start -- the callable-registration result mirrors `sessionProjections.register`
-       line for line, so the nested registration reads as one form during review. */
+       line for line; both packages keep the same registration form. */
     const owner = this.ctx
     const ready = this.handoff<S>(entry, dispose)
     let observed = false
     // A caller may never observe the result. Report its rejection instead of leaving an
     // unhandled rejection once the current macrotask and its microtasks have had a chance to
-    // observe it; an owner that is no longer loading or active cannot use the handle, so its
-    // rejection is dropped.
+    // observe it; an owner that is no longer live cannot use the handle, so its rejection is
+    // dropped.
     void ready.catch((error: unknown) => {
       setImmediate(() => {
         if (observed) return
-        if (owner.fiber.state !== FiberState.LOADING && owner.fiber.state !== FiberState.ACTIVE) return
+        if (!owner.fiber.isLive) return
         owner.logger.error(error)
       })
     })
@@ -482,7 +482,7 @@ export abstract class SessionDataService extends Service {
   /** Observe disposal during the asynchronous registration handoff before exposing a reader. */
   private async handoff<S>(entry: StateEntry, dispose: () => Promise<void>): Promise<SessionStateHandle<S>> {
     await Promise.resolve()
-    this.ctx.fiber.assertActive()
+    this.ctx.fiber.assertLive()
     return this.states.handleFor<S>(entry, dispose)
   }
 

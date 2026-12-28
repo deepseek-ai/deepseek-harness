@@ -340,10 +340,13 @@ export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConf
     },
     settleEditProject: () => { editProjectRequest.set(null) },
     checkFolders: (resources) => { void workspaces.checkResources(resources) },
+    insideInstallationDirectory: path => workspaces.insideInstallationDirectory(path),
     saveProject: async ({ workspaceId, defaultEnvironmentId }, change) => {
       if (change.title !== undefined) await workspaces.rename(workspaceId, change.title)
       if (change.resources === undefined) return
-      await workspaces.updateEnvironment(defaultEnvironmentId, change.resources)
+      if (change.acceptInstallationDirectory === true) {
+        await workspaces.updateEnvironment(defaultEnvironmentId, change.resources, { acceptInstallationDirectory: true })
+      } else await workspaces.updateEnvironment(defaultEnvironmentId, change.resources)
       // A blank Session stays in the folder it was created in, so the New Session page moves to the main folder.
       uiWorkspace.realignBlank(workspaceId)
     },

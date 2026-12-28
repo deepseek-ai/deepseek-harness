@@ -186,14 +186,14 @@ describe('sessionData.register', () => {
     // The owner's fiber stays active; only the handoff's own activity check (the one after the
     // effect installed the registration) reports a disposal, so the rejection has no observer.
     const fiber = owner.ctx.fiber
-    const original = fiber.assertActive.bind(fiber)
+    const original = fiber.assertLive.bind(fiber)
     let checks = 0
-    const assertActive = vi.spyOn(fiber, 'assertActive').mockImplementation(() => {
+    const assertLive = vi.spyOn(fiber, 'assertLive').mockImplementation(() => {
       checks += 1
       if (checks === 2) throw new Error('fiber inactive during handoff')
       original()
     })
-    onTestFinished(() => { assertActive.mockRestore() })
+    onTestFinished(() => { assertLive.mockRestore() })
     void owner.ctx.sessionData.register(counting('test/unobserved-active'))
     // The report is scheduled once the handoff rejects, one macrotask after this one.
     await new Promise<void>(resolve => setImmediate(resolve))

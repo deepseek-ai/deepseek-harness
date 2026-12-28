@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium, type Browser, type Page } from 'playwright'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { compareWork, parseBaseline, PLATFORMS, pruneBaseline, recordedWork, type RestyleBaseline, type UnneededWork } from './baseline.ts'
+import { compareWork, parseBaseline, PLATFORMS, pruneBaseline, recordedWork, selectPlatforms, type RestyleBaseline, type UnneededWork } from './baseline.ts'
 import { MEANT_WORK, OPERATIONS, type MeantWork } from './meant-work.ts'
 import { observe } from './observe.ts'
 import { CATEGORIES, DroppedTraceEvents, readHasRules, readPasses, readRestyles, reportLayoutSelectors, TRACE_ATTEMPTS, traceEvents, untilTraced, WorkNotRecorded, type TraceEvent } from './restyle-trace.ts'
@@ -208,6 +208,13 @@ describe('the record of work to optimize', () => {
 })
 
 describe('one run', () => {
+  it('checks every layout unless some are selected, and rejects an unknown or repeated one', () => {
+    expect(selectPlatforms(undefined)).toEqual(PLATFORMS)
+    expect(selectPlatforms('')).toEqual(PLATFORMS)
+    expect(selectPlatforms('win32,darwin')).toEqual(['darwin', 'win32'])
+    for (const raw of ['macos', 'web,', 'web,web']) expect(() => selectPlatforms(raw)).toThrow(`got ${JSON.stringify(raw)}`)
+  })
+
   it('starts over after dropped trace events only, and never after a violation', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     onTestFinished(() => { log.mockRestore() })

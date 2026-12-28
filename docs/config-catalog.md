@@ -336,10 +336,18 @@ export interface Config {
 - `source`: [`packages/api/workspace-controller/src/index.ts`](../packages/api/workspace-controller/src/index.ts)
 
 ```ts config-catalog
-/** First-use directory policy for the Host account. */
+/** Workspace directory policy for the Host account. */
 export interface Config {
   /** Override the system Documents directory with a fully qualified path. */
   documentsDirectory?: string
+  /**
+   * Fully qualified Windows path of the directory that an application update replaces as a whole; only the
+   * installed Windows application has one. A request to create a Workspace in it or below it, or to add such a
+   * directory to an environment, is refused as `workspace/installation-directory` until the request accepts that
+   * location; an already registered Workspace still resolves, and a directory an environment already holds
+   * stays. Omitted, no path is refused for this reason.
+   */
+  installationDirectory?: string
   /** Maximum duration of the operating system's Documents lookup. */
   documentsLookupTimeoutMs?: number
 }

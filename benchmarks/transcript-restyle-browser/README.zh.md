@@ -6,7 +6,7 @@
 
 ## 运行
 
-`pnpm run test:bench` 先构建库、worker 和 Web 产物，再运行串行基准清单。产物已构建时，可通过 `pnpm exec vitest run --config vitest.bench.config.ts benchmarks/transcript-restyle-browser` 只运行本目录。默认运行三种模式。要单独复现一种，在命令末尾添加 `-t web:`、`-t darwin:` 或 `-t win32:`。导出了 `NODE_USE_ENV_PROXY` 的 shell 需要先取消它，这是[测试代理设置](../../scripts/test-proxy-environment.ts)的要求。
+`pnpm run test:bench` 先构建库、worker 和 Web 产物，再运行串行基准清单。产物已构建时，可通过 `pnpm exec vitest run --config vitest.bench.config.ts benchmarks/transcript-restyle-browser` 只运行本目录。默认运行三种模式。要单独复现一种，在命令末尾添加 `-t web:`、`-t darwin:` 或 `-t win32:`。`pnpm run test:bench` 和 CI 通过 `DSH_RESTYLE_PLATFORMS` 划分模式：与其他串行基准同在的阶段检查 `web`，另一个单独的阶段检查 `darwin,win32`。导出了 `NODE_USE_ENV_PROXY` 的 shell 需要先取消它，这是[测试代理设置](../../scripts/test-proxy-environment.ts)的要求。
 
 ## 检查什么
 
@@ -24,7 +24,7 @@
 [restyle.baseline.json](restyle.baseline.json) 记录各项操作目前仍会碰到、但本不该碰到的内容，每条都写明起因：文件，以及选择器或属性。元素条目包含数量 `count` 和 `of`，后者是记录时该区域的元素数。不带前缀的条目在三种模式间共享。带 `darwin: `、`win32: ` 或 `web: ` 前缀的条目只在对应模式下替换列出的区域计数、补充列出的规则，不影响其他模式。这里的条目是已知缺陷，不代表允许。规则与[选择器门禁](../../scripts/verify-css-selectors.ts)相同：
 
 - **比记录多就失败。** 记录之后，区域里每新增一个元素，上限相应加一，这样往输入区添加一个按钮，不会因为早已波及整个输入区的起因而失败。区域大小不变时，以及没有条目的区域里，多一个元素也会失败。失败信息中包含可以记录它的条目。没有自动添加的命令：要么修复起因，要么手动添加条目并写明起因，由评审决定。
-- **比记录少则通过**，并给出提示。为上面的命令设置 `DSH_RESTYLE_BASELINE=prune`，仅在三种模式的日常操作用例都通过后收紧共享基线。保留各条目适用模式中最大的元素数和任一模式仍求值的规则；区域大小一致且数量没有变多时才更新 `of`。不添加条目或调高数量。
+- **比记录少则通过**，并给出提示。为上面一次运行全部三种模式的 Vitest 命令设置 `DSH_RESTYLE_BASELINE=prune`，仅在各模式的日常操作用例都通过后收紧共享基线。用 `DSH_RESTYLE_PLATFORMS` 减少了模式的运行会拒绝该设置。保留各条目适用模式中最大的元素数和任一模式仍求值的规则；区域大小一致且数量没有变多时才更新 `of`。不添加条目或调高数量。
 
 如果某项操作确实理应改变更多内容，请在 [meant-work.ts](meant-work.ts) 中写明，并附上理由。
 

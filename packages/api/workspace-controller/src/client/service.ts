@@ -5,7 +5,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteFailure } from '@deepseek-ai/dsh-typert-protocol'
 import type { EnvironmentId, EnvironmentResource, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
-import type { EnvironmentView, WorkspaceView } from '../types.ts'
+import type { EnvironmentView, WorkspaceCreateRequest, WorkspaceView } from '../types.ts'
 import type { ClientWorkspaceModel, WorkspaceSnapshot } from './model.ts'
 
 /** Structured create failure for callers that distinguish Host business errors. */
@@ -97,15 +97,25 @@ export interface IWorkspaces {
    * Register an existing path as a Workspace.
    * @param input - Host create payload.
    * @returns the created or idempotently resolved Workspace.
+   * @throws {WorkspaceCreateError} when the Host refuses. `rpcError.code` is `workspace/installation-directory`
+   * for a directory inside the Host's installation directory; a call that sets `acceptInstallationDirectory`
+   * creates that Workspace.
    */
-  create(input: { path: string }): Promise<WorkspaceView>
+  create(input: WorkspaceCreateRequest): Promise<WorkspaceView>
   /**
    * Replace the resources of a saved environment.
    * @param environmentId - environment to change.
    * @param resources - the complete new list of resources, the main directory first.
+   * @param options - `acceptInstallationDirectory` stores a list that adds a directory inside the Host's installation directory.
    * @returns the stored environment after the change.
+   * @throws {WorkspaceCommandError} when the Host refuses. `rpcError.code` is `workspace/installation-directory`
+   * for a list that adds a directory inside the Host's installation directory without accepting it.
    */
-  updateEnvironment(environmentId: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<EnvironmentView>
+  updateEnvironment(
+    environmentId: EnvironmentId,
+    resources: readonly EnvironmentResource[],
+    options?: { readonly acceptInstallationDirectory?: boolean },
+  ): Promise<EnvironmentView>
   /**
    * Paths of the directory resources that {@link checkResources} last found unavailable on the Host: missing, or
    * not a directory. Empty until a check answers; the Host watches no directory, so a path leaves or joins the set
@@ -119,6 +129,14 @@ export interface IWorkspaces {
    * @returns whether the Host answered; a refused or failed check leaves the recorded state as it was.
    */
   checkResources(resources: readonly EnvironmentResource[]): Promise<boolean>
+  /**
+   * Ask the Host whether a directory is its installation directory or below it, where an application update
+   * replaces every file. The check also records the directory's availability in {@link unavailableDirectories}.
+   * @param path - directory to ask about.
+   * @returns true when the Host says so; false when it is outside, when the Host has no installation directory,
+   * and when the Host did not answer.
+   */
+  insideInstallationDirectory(path: string): Promise<boolean>
   /**
    * Initialize or reuse the default Workspace.
    * @param signal - caller lifetime.
@@ -211,20 +229,31 @@ export class WorkspaceController extends Service implements IWorkspaces {
     }
   }
 
-  async create(input: { path: string }): Promise<WorkspaceView> {
+  async create(input: WorkspaceCreateRequest): Promise<WorkspaceView> {
     const result = await this.model.create(input)
     if (!result.ok) throw new WorkspaceCreateError(result.error)
     return result.value.workspace
   }
 
-  async updateEnvironment(environmentId: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<EnvironmentView> {
-    const result = await this.model.updateEnvironment({ environmentId, resources })
+  async updateEnvironment(
+    environmentId: EnvironmentId,
+    resources: readonly EnvironmentResource[],
+    options: { readonly acceptInstallationDirectory?: boolean } = {},
+  ): Promise<EnvironmentView> {
+    const result = await this.model.updateEnvironment({
+      environmentId, resources, ...options.acceptInstallationDirectory === true ? { acceptInstallationDirectory: true } : {},
+    })
     if (!result.ok) throw commandError('environment update', result.error)
     return result.value.environment
   }
 
   async checkResources(resources: readonly EnvironmentResource[]): Promise<boolean> {
     return (await this.model.checkResources({ resources })).ok
+  }
+
+  async insideInstallationDirectory(path: string): Promise<boolean> {
+    const result = await this.model.checkResources({ resources: [{ kind: 'dir', path }] })
+    return result.ok && result.value.insideInstallationDirectory?.some(resource => resource.path === path) === true
   }
 
   async initializeDefault(signal?: AbortSignal): Promise<WorkspaceView | undefined> {

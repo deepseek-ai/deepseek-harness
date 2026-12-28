@@ -759,6 +759,8 @@ describe('auditStartupEntries', () => {
   interface FakeEntry {
     fiber?: {
       state: number
+      isReady: boolean
+      isDisposed: boolean
       inject: Record<string, unknown>
       ctx: { get(name: string): unknown }
       await(): Promise<unknown>
@@ -779,6 +781,9 @@ describe('auditStartupEntries', () => {
     services: string[] = [],
   ): NonNullable<FakeEntry['fiber']> => ({
     state,
+    // Numeric values mirror Cordis's ACTIVE and DISPOSED states.
+    isReady: state === 2,
+    isDisposed: state === 4,
     inject,
     ctx: { get: name => services.includes(name) ? {} : undefined },
     await: error === undefined ? async () => undefined : async () => { throw error },

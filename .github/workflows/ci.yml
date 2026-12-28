@@ -450,10 +450,12 @@ jobs:
 
       - *upload-results
 
-  # The two suite phases run on separate idle runners from the shared build
+  # The three suite phases run on separate idle runners from the shared build
   # output: phase `first` holds the corpus cases that tolerate a sibling and
   # phase `last` the browser, animation-frame, and fresh-child cases that need
   # an idle runner (SERIAL_BENCH_FILES in scripts/run-bench-suite.ts).
+  # Phase `desktop` runs the transcript restyle check in the macOS and Windows
+  # layouts, which take about 200 s; phase `last` keeps its Web layout.
   node-24-bench:
     needs: node-24-build
     if: *validate
@@ -468,7 +470,9 @@ jobs:
             phase: first
           - shard: 2
             phase: last
-    name: node 24 / benchmarks ${{ matrix.shard }}/2
+          - shard: 3
+            phase: desktop
+    name: node 24 / benchmarks ${{ matrix.shard }}/3
     # Wall-clock budgets need an otherwise idle runner, so each phase runs
     # alone on its runner instead of joining a concurrent gate aggregate; the
     # first phase keeps its own two-file parallelism inside that runner. The
@@ -537,16 +541,16 @@ jobs:
             node -e 'process.dlopen({ exports: {} }, process.argv[1])' "$addon"
           fi
 
-      # Only the serial files of phase `last` drive a browser, so the CPU phase
-      # runner skips the browser install entirely. The install on this phase
-      # spent up to 13 minutes on hosted runners; the workspace install above
-      # already provides the `playwright` package itself.
+      # Only the serial files of phases `last` and `desktop` drive a browser, so
+      # the CPU phase runner skips the browser install entirely. The install on
+      # this phase spent up to 13 minutes on hosted runners; the workspace
+      # install above already provides the `playwright` package itself.
       - name: Use HTTPS for Ubuntu archives
-        if: matrix.phase == 'last'
+        if: matrix.phase != 'first'
         run: bash scripts/prepare-ci-apt-https.sh
 
       - name: Install benchmark browser and hosted dependencies
-        if: matrix.phase == 'last'
+        if: matrix.phase != 'first'
         run: pnpm --filter @deepseek-ai/dsh-benchmarks exec playwright install --with-deps chromium
 
       - name: Run performance benchmarks
@@ -556,10 +560,11 @@ jobs:
 
       # The report global teardown writes results.jsonl and environment.json
       # after the run, including after a failing budget assertion; the report
-      # job renders both phases into one report. A phase that fails before
-      # recording any timing has no results, so missing files warn.
+      # job renders the phases into one report. A phase that fails before
+      # recording any timing has no results, so missing files warn. Phase
+      # `desktop` times nothing and has none to upload.
       - name: Upload benchmark results
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.phase != 'desktop' }}
         uses: actions/upload-artifact@v7.0.1
         with:
           name: benchmark-results-${{ matrix.shard }}
@@ -572,7 +577,7 @@ jobs:
 
       - *upload-results
 
-  # Bookkeeping only: renders one scaled report from both phases, including
+  # Bookkeeping only: renders one scaled report from the timed phases, including
   # after a failing budget. The benchmark verdict comes from node-24-bench, so
   # this job stays out of all-checks-passed.
   node-24-bench-report:

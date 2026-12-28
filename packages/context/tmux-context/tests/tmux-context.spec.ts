@@ -220,10 +220,11 @@ describe('tmux-context injection', () => {
     }
     await agent.whenIdle()
 
-    expect(bash.commands).toHaveLength(outcome === 'ready' ? 1 : 0)
-    expect(contextTexts(agent.session)).toHaveLength(outcome === 'ready' ? 1 : 0)
-    expect(adapter.requests).toHaveLength(outcome === 'ready' ? 1 : 0)
-    if (outcome === 'ready') {
+    const completesRequest = outcome === 'ready' || outcome === 'disposed'
+    expect(bash.commands).toHaveLength(completesRequest ? 1 : 0)
+    expect(contextTexts(agent.session)).toHaveLength(completesRequest ? 1 : 0)
+    expect(adapter.requests).toHaveLength(completesRequest ? 1 : 0)
+    if (completesRequest) {
       expect(adapter.requests[0]?.messages.flatMap(message => message.content)).toContainEqual({
         type: 'text', text: contextTexts(agent.session)[0],
       })

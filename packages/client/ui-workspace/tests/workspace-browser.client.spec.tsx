@@ -3401,6 +3401,45 @@ describe('Sidebar header actions', () => {
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: '重新选择' })).toBeTruthy()
   })
 
+  it('asks before an action adds a workspace inside the installation directory, and reports the answer as the outcome', async () => {
+    const slots = withAction()
+    const refusal = Object.assign(new Error('withheld'), {
+      name: 'WorkspaceCreateError',
+      rpcError: { code: 'workspace/installation-directory', message: 'withheld', details: { path: '/elsewhere/project' } },
+    })
+    const createWorkspace = vi.fn(async (input: { acceptInstallationDirectory?: boolean }) => {
+      if (input.acceptInstallationDirectory !== true) throw refusal
+      return workspace('created', [])
+    })
+    const b = mount({ renderSlot: slots.renderSlot, useHeaderActionCount: counted(1), createWorkspace })
+    fireEvent.click(slots.action())
+    // No directory flow picked this directory, so the dialog offers Cancel where the flow's retry would be.
+    const dialog = await screen.findByRole('dialog', { name: '建议在其他位置添加工作区' })
+    expect(within(dialog).queryByRole('button', { name: '重新选择' })).toBeNull()
+    expect(slots.outcomes).toEqual([])
+    expect(slots.action().disabled).toBe(true)
+    await act(async () => { fireEvent.click(within(dialog).getByRole('button', { name: '取消' })) })
+    await waitFor(() => { expect(slots.outcomes).toEqual([false]) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(b.props.startSession).not.toHaveBeenCalled()
+
+    await waitFor(() => { expect(slots.action().disabled).toBe(false) })
+    fireEvent.click(slots.action())
+    const proceed = await screen.findByRole('button', { name: '仍要添加' })
+    await act(async () => { fireEvent.click(proceed) })
+    await waitFor(() => { expect(slots.outcomes).toEqual([false, true]) })
+    expect(createWorkspace).toHaveBeenLastCalledWith({ path: '/elsewhere/project', acceptInstallationDirectory: true })
+    expect(b.props.startSession).toHaveBeenCalledWith(wid('created'), { clearPreviousDraft: false })
+
+    // A region that goes away under the open dialog still answers the action.
+    await waitFor(() => { expect(slots.action().disabled).toBe(false) })
+    createWorkspace.mockRejectedValueOnce(refusal)
+    fireEvent.click(slots.action())
+    await screen.findByRole('dialog', { name: '建议在其他位置添加工作区' })
+    b.view.unmount()
+    await waitFor(() => { expect(slots.outcomes).toEqual([false, true, false]) })
+  })
+
   it('keeps an action where the page has no directory flow, so the header offers it alone', async () => {
     const slots = withAction()
     const b = mount({

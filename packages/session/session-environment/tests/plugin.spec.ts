@@ -327,6 +327,23 @@ describe('the lifetime of the registrations', () => {
     expect(await otherDirectories(ctx, agent)).toBeUndefined()
   })
 
+  it('continues a step without reading the environment once unload starts', async () => {
+    const base = await scratch('web')
+    const ctx = await compose(base)
+    const environments = mountEnvironments(ctx)
+    const plugin = await ctx.plugin(sessionEnvironment)
+    const { agent } = await follower({ ctx, environments }, join(base, 'web'), 'late', [])
+    const get = vi.spyOn(environments.source.environments, 'get')
+    ctx.on('agent/pre-step', async (_event, next) => {
+      const unloading = plugin.dispose()
+      const result = await next()
+      await unloading
+      return result
+    }, { prepend: true })
+    await expect(proposeStep(ctx, agent, 1)).resolves.toMatchObject({ kind: 'enter' })
+    expect(get).not.toHaveBeenCalled()
+  })
+
   it('registers nothing for a read that the plugin\'s unload or the caller cancelled', async () => {
     const base = await scratch('web', 'api')
     const ctx = await compose(base)

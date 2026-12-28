@@ -261,7 +261,7 @@ The controller's [transport types](../../packages/api/workspace-controller/src/t
 
 A caller of `follow` receives the default environments of the workspaces delivered to it: its baseline and `replace` values keep those, and an `environment` frame passes only for one of them. The owner is delivered every workspace, and so every environment. The environment of a workspace that a stream generation delivers for the first time precedes that workspace's `upsert`. An `environmentRemoved` frame carries the id alone and reaches every caller.
 
-`updateEnvironment` is the one Remote write of an environment. `EnvironmentUpdateRequest` (`environmentId`, `resources`) replaces the resources through `environments.setResources` and returns `EnvironmentValue`; a write carries `EnvironmentResource` values too, so it names each resource's `kind`. The controller maps `EnvironmentUnknownError` to `workspace/environment-not-found` and `EnvironmentResourcesInvalidError` to `workspace/environment-resources-invalid`, whose details repeat the requested `resources`. The request names no workspace, so the Host decides access on the `global` resource. On the Client, `ctx.workspaces.environments` is an observable of the delivered environments, separate from `WorkspaceSnapshot` and joined to a workspace row by `defaultEnvironmentId`, and `ctx.workspaces.updateEnvironment(environmentId, resources)` performs the write and rejects with `WorkspaceCommandError`, which carries the Host's failure. `checkResources` answers which resources of a list `environments.unavailable` reports now: `EnvironmentResourcesCheckRequest` (`resources`) returns `EnvironmentResourcesCheckValue` (`unavailable`) for any list, stored or not, and the Host decides it on the `global` resource too. `ctx.workspaces.checkResources(resources)` records the answer for each checked path in the observable `ctx.workspaces.unavailableDirectories`. The [controller package](../../packages/api/workspace-controller/README.md#environments) documents the frame order and the Client model's merge rules.
+`updateEnvironment` is the one Remote write of an environment. `EnvironmentUpdateRequest` (`environmentId`, `resources`) replaces the resources through `environments.setResources` and returns `EnvironmentValue`; a write carries `EnvironmentResource` values too, so it names each resource's `kind`. The controller maps `EnvironmentUnknownError` to `workspace/environment-not-found` and `EnvironmentResourcesInvalidError` to `workspace/environment-resources-invalid`, whose details repeat the requested `resources`. The request names no workspace, so the Host decides access on the `global` resource. On the Client, `ctx.workspaces.environments` is an observable of the delivered environments, separate from `WorkspaceSnapshot` and joined to a workspace row by `defaultEnvironmentId`, and `ctx.workspaces.updateEnvironment(environmentId, resources)` performs the write and rejects with `WorkspaceCommandError`, which carries the Host's failure. `checkResources` answers which resources of a list `environments.unavailable` reports now: `EnvironmentResourcesCheckRequest` (`resources`) returns `EnvironmentResourcesCheckValue` (`unavailable`) for any list, stored or not, and the Host decides it on the `global` resource too. With an `installationDirectory` configured, `updateEnvironment` refuses a list that adds a directory inside it as `workspace/installation-directory` until the request sets `acceptInstallationDirectory`, and `checkResources` also returns the checked directories inside it as `insideInstallationDirectory`. `ctx.workspaces.checkResources(resources)` records the answer for each checked path in the observable `ctx.workspaces.unavailableDirectories`. The [controller package](../../packages/api/workspace-controller/README.md#environments) documents the frame order and the Client model's merge rules.
 
 ## Session pinning
 
@@ -559,8 +559,10 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 
 ```ts cordis-catalog
 /**
- * Create or idempotently resolve one Workspace over an existing directory.
- * @param request - directory path to register.
+ * Create or idempotently resolve one Workspace over an existing directory. A directory inside the configured
+ * installation directory that is not yet a Workspace is refused as `workspace/installation-directory` unless the
+ * request accepts it.
+ * @param request - directory path to register, and whether a location inside the installation directory is accepted.
  * @returns the Workspace and whether this call created it.
  */
 @Remote('create') create(request: WorkspaceCreateRequest): Promise<WorkspaceCreateValue>
@@ -588,8 +590,11 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * only kind. An unknown environment is refused as
  * `workspace/environment-not-found`, and a list that is empty, repeats a
  * directory, or names a new entry that is not an existing directory as
- * `workspace/environment-resources-invalid`.
- * @param request - environment identity and the complete new resource list.
+ * `workspace/environment-resources-invalid`. A list that adds a directory
+ * inside the configured installation directory is refused as
+ * `workspace/installation-directory` unless the request accepts it.
+ * @param request - environment identity, the complete new resource list, and whether an added directory inside
+ * the installation directory is accepted.
  * @returns the stored environment after the change.
  */
 @Remote('updateEnvironment') updateEnvironment(request: EnvironmentUpdateRequest): Promise<EnvironmentValue>
@@ -601,8 +606,11 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * caller can ask about the list a refused write named. The request names
  * no Workspace, so the Host decides access on the `global` resource. The
  * Host watches no directory: the answer describes the moment of the call.
+ * With an installation directory configured, the answer also names the
+ * checked directories inside it, so a surface can ask the person before it
+ * adds one.
  * @param request - resources to check.
- * @returns the unavailable ones, in the given order.
+ * @returns the unavailable ones and, with an installation directory, the ones inside it, each in the given order.
  */
 @Remote('checkResources') checkResources(request: EnvironmentResourcesCheckRequest): Promise<EnvironmentResourcesCheckValue>
 

@@ -300,6 +300,8 @@ describe('web e2e: Markdown image rendering', () => {
       const computed = getComputedStyle(element)
       return {
         borderRadius: computed.borderRadius,
+        // The 0.5px outline's color follows the theme; only its geometry is asserted.
+        stroke: computed.boxShadow.replace(/^.*\) /u, ''),
         decoding: element.getAttribute('decoding'),
         loading: element.getAttribute('loading'),
         maxWidth: computed.maxWidth,
@@ -307,6 +309,7 @@ describe('web e2e: Markdown image rendering', () => {
       }
     })).toEqual({
       borderRadius: '12px',
+      stroke: '0px 0px 0px 0.5px',
       decoding: 'async',
       loading: 'lazy',
       maxWidth: 'min(100%, 640px)',
@@ -340,22 +343,20 @@ describe('web e2e: Markdown image rendering', () => {
       }
       return images
     }
-    // Images on consecutive source lines share one paragraph; their rows keep the paragraph gap,
-    // and so do two such paragraphs in a row.
+    // Images on consecutive source lines share one paragraph and their rows sit 16px apart; two such
+    // paragraphs in a row keep the 12px paragraph gap.
     const stacked = await loadedPages(STACKED_GROUPS.flat())
     const boxes = await Promise.all(stacked.map(image => image.boundingBox()))
-    for (const [index, box] of boxes.entries()) {
-      if (index === 0) continue
-      const above = boxes[index - 1]!
-      expect(box!.y - (above.y + above.height)).toBeCloseTo(16, 0)
-    }
-    // The image paragraphs keep the paragraph gap to the blocks before and after them.
+    const stackedGaps = boxes.slice(1).map((box, index) => box!.y - (boxes[index]!.y + boxes[index]!.height))
+    expect(stackedGaps.map(gap => Math.round(gap))).toEqual([16, 12, 16])
+    // The image paragraphs keep ordinary block spacing: the paragraph gap to the paragraph before
+    // them and the list's 16px margin after them.
     const before = await stacked[0]!.evaluate(element =>
       element.closest('p')!.previousElementSibling!.getBoundingClientRect().bottom)
     const after = await stacked.at(-1)!.evaluate(element =>
       element.closest('p')!.nextElementSibling!.getBoundingClientRect().top)
     const [first, last] = [boxes[0]!, boxes.at(-1)!]
-    expect(first.y - before).toBeCloseTo(16, 0)
+    expect(first.y - before).toBeCloseTo(12, 0)
     expect(after - (last.y + last.height)).toBeCloseTo(16, 0)
     // In a list item the rows keep 16px while the paragraph keeps the list item's 8px gap, here to a table.
     const listed = await loadedPages(LISTED_ALTS)
@@ -385,6 +386,20 @@ describe('web e2e: Markdown image rendering', () => {
       }
     })
     expect(headed.heading - headed.lead).toBeCloseTo(32, 0)
+    // The bar is a 3px round-ended stroke inset by the half-leading, so it spans the text, not the
+    // line boxes; the quoted text uses the secondary label color.
+    expect(await quoted1!.evaluate((element) => {
+      const quote = element.closest('blockquote')!
+      const bar = getComputedStyle(quote, '::before')
+      const style = getComputedStyle(quote)
+      return {
+        width: bar.width,
+        radius: bar.borderRadius,
+        inset: [bar.top, bar.bottom],
+        halfLeading: `${(parseFloat(style.lineHeight) - parseFloat(style.fontSize)) / 2}px`,
+        textIsSecondary: style.color !== getComputedStyle(quote.parentElement!).color,
+      }
+    })).toEqual({ width: '3px', radius: '999px', inset: ['5px', '5px'], halfLeading: '5px', textIsSecondary: true })
     expect(headed.quote.top).toBeCloseTo(headed.heading, 0)
     expect(headed.quote.bottom).toBeCloseTo(q2!.y + q2!.height, 0)
     const listEnded = await quoted3!.evaluate((element) => {
@@ -398,11 +413,11 @@ describe('web e2e: Markdown image rendering', () => {
     expect(listEnded.quote.bottom).toBeCloseTo(listEnded.list, 0)
     // The list's margin collapses through the blockquote; the image paragraph after it keeps one paragraph gap.
     expect((await follow!.boundingBox())!.y - listEnded.quote.bottom).toBeCloseTo(16, 0)
-    // Image paragraphs in adjacent loose list items keep the list items' 6px apart.
+    // Image paragraphs in adjacent loose list items keep the loose items' 12px apart.
     const items = await loadedPages(ITEM_GROUPS.flat())
     const itemBoxes = await Promise.all(items.map(image => image.boundingBox()))
     expect(itemBoxes[1]!.y - (itemBoxes[0]!.y + itemBoxes[0]!.height)).toBeCloseTo(16, 0)
-    expect(itemBoxes[2]!.y - (itemBoxes[1]!.y + itemBoxes[1]!.height)).toBeCloseTo(6, 0)
+    expect(itemBoxes[2]!.y - (itemBoxes[1]!.y + itemBoxes[1]!.height)).toBeCloseTo(12, 0)
     expect(itemBoxes[3]!.y - (itemBoxes[2]!.y + itemBoxes[2]!.height)).toBeCloseTo(16, 0)
     expect(mediaResponses).toEqual(new Map([
       [join(scaffold.workspaceCwd, 'valid.png'), 200],

@@ -52,7 +52,7 @@ Host 插件取得账号凭据有三种方式。模型 API 的消费方向 `ctx.d
 
 聊天记录导入和通知服务向账号服务索取授权，自己发请求、解析响应；两者各有一个函数负责发送、检查 `revoked` 和调用 `reject()`。两者都不依赖鉴权服务，从账号包也只导入类型。账号服务里不再有这两个功能的路径、业务码和数据校验，鉴权服务里也没有 Harness 的 origin、部署名和界面身份。
 
-Host 插件不再有 `DeepSeekAccount.resolveRequestCredential()`、`openChatHistoryExport()` 和三个通知方法，浏览器读取通知时调用 `accountNotifications` 而不是 `account`；[升级指南](../../../../docs/upgrade-guide/v0.4.0-rc.2/deepseek-credential-sources/guide.zh.md)列出了替代写法。哪些代码能拿到凭据没有变化：每个 Host 插件都能调用这两个 `authorize()`，它们都不是 Remote 方法，浏览器和模型不能调用。
+Host 插件不再有 `DeepSeekAccount.resolveRequestCredential()`、`openChatHistoryExport()` 和三个通知方法，浏览器读取通知时调用 `accountNotifications` 而不是 `account`；[升级指南](../../../../docs/upgrade-guide/v0.4.1-alpha.1/deepseek-credential-sources/guide.zh.md)列出了替代写法。哪些代码能拿到凭据没有变化：每个 Host 插件都能调用这两个 `authorize()`，它们都不是 Remote 方法，浏览器和模型不能调用。
 
 账号来源在鉴权服务进入账号服务的作用域时注册，这发生在账号服务的构造函数返回之后。显示可用状态的消费方在 `deepseek-auth/sources-changed` 时刷新；按请求鉴权的消费方在请求时读取来源。`ctx.deepseekAccount.authorize()` 不依赖这次注册。
 

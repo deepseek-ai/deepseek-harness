@@ -9,6 +9,22 @@ export const BASELINE_MODE = 'DSH_RESTYLE_BASELINE'
 export const PLATFORMS = ['web', 'darwin', 'win32'] as const
 /** A Chromium layout, independent of the runner OS. */
 export type Platform = typeof PLATFORMS[number]
+/** Set to comma-separated {@link PLATFORMS} to check only those. Unset checks all of them. */
+export const PLATFORM_SELECTION = 'DSH_RESTYLE_PLATFORMS'
+
+/**
+ * Read the layouts that a run checks.
+ * @param raw - value of {@link PLATFORM_SELECTION}.
+ * @returns the selected layouts, in the order of {@link PLATFORMS}.
+ * @throws If a name is unknown or repeated.
+ */
+export function selectPlatforms(raw: string | undefined): readonly Platform[] {
+  if (raw === undefined || raw === '') return PLATFORMS
+  const names = raw.split(',')
+  const selected = PLATFORMS.filter(platform => names.includes(platform))
+  if (selected.length !== names.length) throw new Error(`${PLATFORM_SELECTION} must name ${PLATFORMS.join(', ')} at most once each, got ${JSON.stringify(raw)}`)
+  return selected
+}
 
 /** Work that an operation should not cause, but still does. Each entry names its cause: a file and a selector or property. */
 export interface WorkToOptimize {

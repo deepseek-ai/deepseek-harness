@@ -255,7 +255,7 @@ describe('goal tool registration and presentation', () => {
     expect(resultJson(await execute(ctx, 'get_goal', {}, root.agent))).toEqual({ goal: null })
   })
 
-  it('releases the projection without registering tools when disposed during its registration', async () => {
+  it('cleans up tools and projection without errors when disposal starts during registration', async () => {
     const ctx = await services()
     const errors = captureErrors(ctx)
     const register = vi.spyOn(SessionProjectionRegistry.prototype, 'register')
@@ -272,7 +272,7 @@ describe('goal tool registration and presentation', () => {
     expect(fiber.state).toBe(FiberState.DISPOSED)
     expect(await hasGoalContributions(ctx)).toBe(false)
     expect(await hasTurnProjection(ctx)).toBe(false)
-    expect(errors.map(String)).toEqual([expect.stringContaining('inactive context')])
+    expect(errors).toEqual([])
   })
 
   it('fails activation without tools or guidance when another registrant holds the projection key', async () => {

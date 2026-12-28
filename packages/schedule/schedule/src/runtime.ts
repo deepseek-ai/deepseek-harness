@@ -93,7 +93,6 @@ function batchSessionOf(task: ScheduleTask): SessionIdType | undefined {
 export class ScheduleRuntime {
   private readonly time: TimeSource
   private readonly executing = new Set<ScheduleId>()
-  private stopping = false
 
   /**
    * @param ctx - Host services used to resume and enqueue.
@@ -132,13 +131,13 @@ export class ScheduleRuntime {
   }
 
   /** Request a time input after startup or a durable change; failures are reported without automatic retry. */
-  requestDrive(): void { this.time.request() }
+  requestDrive(): void {
+    // Loading can finish after permanent disposal was requested. Do not start a new scan.
+    if (!this.ctx.fiber.isDisposed) this.time.request()
+  }
 
   /** Stop time production and await its accepted callback after the owner drains the shared FIFO. */
-  async dispose(): Promise<void> {
-    this.stopping = true
-    await this.time.dispose()
-  }
+  dispose(): Promise<void> { return this.time.dispose() }
 
   /**
    * Queue one manual execution without consuming or moving its scheduled occurrence.
@@ -162,7 +161,7 @@ export class ScheduleRuntime {
    * this delivery. Other delivery failures preserve their cause and may follow partial persistence.
    */
   async deliverSource(id: ScheduleId, candidate: AutomationCandidate): Promise<void> {
-    if (this.stopping) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
+    if (this.time.isClosing) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
     const { text } = candidate
     if (!fitsSourceInput(text)) {
       throw new SourceError(`Source observation exceeds ${String(MAX_SOURCE_JSON_BYTES)} UTF-8 bytes as JSON. Shorten the observation before submitting it.`, 'SOURCE_INPUT_TOO_LARGE')
@@ -194,7 +193,7 @@ export class ScheduleRuntime {
         return { task, admitted: false }
       }
       const target = await this.resolveTarget(task)
-      if (this.stopping) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
+      if (this.time.isClosing) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
       // Sample after Session restoration, which can take longer than one delivery interval.
       const occurrenceAt = new Date(Date.now()).toISOString()
       const held = task.target.kind !== 'new' ? [id] : []
@@ -246,14 +245,14 @@ export class ScheduleRuntime {
       && !this.executing.has(task.record.id)
       && Date.parse(task.record.scheduledAt) <= scanNow)
     for (const task of due) {
-      if (this.stopping) return
+      if (this.time.isClosing) return
       if (handled.has(task.record.id)) continue
       const session = batchSessionOf(task)
       const group = session === undefined ? [task] : due.filter(candidate => batchSessionOf(candidate) === session)
       for (const member of group) handled.add(member.record.id)
       for (const id of await this.deliverDue(group, session !== undefined)) failed.add(id)
     }
-    if (this.stopping) return
+    if (this.time.isClosing) return
     const next = this.tasks().filter(task => task.status === 'active'
       && !failed.has(task.record.id)
       && !this.executing.has(task.record.id))
@@ -285,7 +284,7 @@ export class ScheduleRuntime {
       const first = admitted[0]
       if (first === undefined) return []
       const target = await this.resolveTarget(first)
-      if (this.stopping) return []
+      if (this.time.isClosing) return []
       const now = Date.now()
       // Session restoration can span a wall-clock rollback; future members keep their timer obligation.
       admitted = admitted.filter(member => Date.parse(member.record.scheduledAt) <= now)
@@ -419,7 +418,7 @@ export class ScheduleRuntime {
   private watchExecution(ids: readonly ScheduleId[], execution: Promise<void>): void {
     const finish = (): void => {
       for (const id of ids) this.executing.delete(id)
-      if (this.stopping) return
+      if (this.time.isClosing) return
       this.changed()
       this.requestDrive()
     }

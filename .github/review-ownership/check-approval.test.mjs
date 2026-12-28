@@ -489,11 +489,7 @@ function operatorApi(event, { editorId, events, ...records }) {
     if (path === '/graphql' && !options.body.variables.ids) {
       assert.equal(options.body.variables.login, 'turtle1999')
       assert.equal(options.body.variables.number, event.pull_request.number)
-      const response = operatorResponse(event.pull_request.body, editorId)
-      response.data.repository.pullRequest.userContentEdits = {
-        nodes: [{ editor: { id: 'shared-id' }, diff: 'Operator: @turtle1999' }],
-      }
-      return response
+      return operatorResponse(event.pull_request.body, editorId)
     }
     if (path.includes('/events?')) return events
     return api(path, options)
@@ -503,7 +499,7 @@ function operatorApi(event, { editorId, events, ...records }) {
 test('turtle2099 PRs earn the Operator’s author credit and ignore both accounts’ reviews', async () => {
   for (const [body, editorId] of [
     ['Summary\r\noPERATOR: @TURTLE1999\r\n', 'shared-id'],
-    ['Operator： @Turtle1999', 'operator-id'],
+    ['Operator： @Turtle1999', null],
   ]) {
     const event = operatorEvent({ body })
     const result = await evaluateDelegation({
@@ -603,7 +599,7 @@ test('a ready shared PR requires one distinct Operator and the pinned shared acc
   }
 })
 
-test('the Operator query requests identity, current editor and the ten most recent revisions together', async () => {
+test('the Operator query requests identity and the current editor together, without description revisions', async () => {
   const event = operatorEvent()
   let query
   await resolveApprovalPull(event, async (path, options) => {
@@ -612,8 +608,10 @@ test('the Operator query requests identity, current editor and the ten most rece
     return operatorResponse(event.pull_request.body)
   })
   assert.ok(query.includes('user(login: $login) { id login }'))
-  assert.ok(query.includes('pullRequest(number: $number) { body lastEditedAt editor { ... on Node { id } }'))
-  assert.ok(query.includes('userContentEdits(first: 10) { nodes { diff editor { ... on Node { id } } } }'))
+  assert.ok(query.includes('pullRequest(number: $number) { body lastEditedAt editor { ... on Node { id } } }'))
+  // GitHub answers FORBIDDEN for every userContentEdits node requested without the issues permission,
+  // which the workflows' read tokens do not hold, and the resolver rejects a response that carries errors.
+  assert.ok(!query.includes('userContentEdits'))
 })
 
 test('Operator verification distinguishes lookup errors, changed text and missing edit metadata', async () => {
@@ -640,25 +638,16 @@ test('Operator verification distinguishes lookup errors, changed text and missin
   }
   const anonymous = operatorResponse(body, 'third-party')
   anonymous.data.repository.pullRequest.editor = null
-  await assert.rejects(verify(anonymous), /did not identify the latest PR edit/u)
-  await assert.rejects(verify(operatorResponse(body, 'third-party')), /did not return the PR edit history/u)
+  await assert.rejects(verify(anonymous), /did not identify the latest PR description edit/u)
 })
 
-test('third-party description edits must preserve the latest identifiable bot declaration', async () => {
+test('a description that another account edited last does not verify the Operator', async () => {
   const event = operatorEvent()
   const body = event.pull_request.body
-  const editor = { id: 'shared-id' }
-  const confirmed = { editor, diff: body }
-  for (const [nodes, reason] of [
-    [[{ editor: { id: 'operator-id' }, diff: body }], /No turtle2099 revision/u],
-    [[{ editor: null }, confirmed], /did not return the PR edit history/u],
-    [[{ editor, diff: null }, confirmed], /did not return the PR edit history/u],
-    [[{ editor, diff: 'No declaration' }, confirmed], /revision has no valid Operator/u],
-    [[{ editor, diff: 'Operator: @other' }, confirmed], /Operator differs/u],
-  ]) {
-    const response = operatorResponse(body, 'operator-id')
-    response.data.repository.pullRequest.userContentEdits = { nodes }
-    await assert.rejects(resolveApprovalPull(event, async () => response), reason)
+  const resolve = editorId => resolveApprovalPull(event, async () => operatorResponse(body, editorId))
+  assert.equal((await resolve('shared-id')).author, 'Turtle1999')
+  for (const editorId of ['operator-id', 'third-party']) {
+    await assert.rejects(resolve(editorId), /latest PR description edit is not by turtle2099/u)
   }
 })
 

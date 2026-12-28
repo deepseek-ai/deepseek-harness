@@ -153,8 +153,8 @@ describe('MCP resource tools', () => {
     const cleanupStarted = Promise.withResolvers<undefined>()
     const cleanupGate = Promise.withResolvers<undefined>()
     const disposalOrder: string[] = []
-    const stopObserving = ctx.on('internal/plugin', (fiber) => {
-      if (fiber.name !== 'scope') return
+    const stopObserving = ctx.on('internal/status', (fiber) => {
+      if (fiber.name !== 'scope' || !fiber.isLive) return
       fiber.ctx.effect(() => async () => {
         cleanupStarted.resolve(undefined)
         await cleanupGate.promise

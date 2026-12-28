@@ -94,7 +94,7 @@ kind: "package-library"
 | [`src/platform.ts`](src/platform.ts) | `PLATFORM_MODULES` / `PRELOADED_CLIENT_EXTERNALS`：隐式 external 基座 |
 | [`src/seed.ts`](src/seed.ts) | 启动时交给 loader 的静态模块表：两个名称下的 Cordis、Zod 和 `client-store` |
 | [`src/window-drag/regions.ts`](src/window-drag/regions.ts) | darwin app-region 组合模型，以及 `base.css` 减除的交互元素选择器 |
-| [`src/base.css`](src/base.css) | 页面基础样式与原生窗口拖拽区域；inert 子树不参与拖拽区域计算 |
+| [`src/base.css`](src/base.css) | 页面基础样式与原生窗口拖拽区域。嵌套视图的滚动链在文档处截断，触控板越界滚动既不会让页面回弹，也不会触发前进后退；页面放大后仍可平移。inert 子树不参与拖拽区域计算。 |
 | [`src/window-drag/recall.ts`](src/window-drag/recall.ts) | 外壳唯一的窗口拖拽矩形 watcher（electron/electron#32341）：逐帧测量被打标行，并在它们移动期间脉冲 recall 标记 |
 
 </details>

@@ -1247,7 +1247,7 @@ export class PluginManager extends TypertRemoteService {
           await this.selectBundle(name, false)
           Object.assign(result, await this.reload())
         }
-        if ([...this.ctx.loader.entries()].some(entry => entry.fiber?.uid != null
+        if ([...this.ctx.loader.entries()].some(entry => entry.fiber?.isDisposed === false
           && contributions.some(row => row.id === entry.options.id && row.name === entry.options.name))) {
           throw new ManagementFailure('bundle-in-use')
         }

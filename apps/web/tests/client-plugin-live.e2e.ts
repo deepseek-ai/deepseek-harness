@@ -267,7 +267,6 @@ it('synchronizes two pages, disposes effects and restores an offline page from t
   const scaffold = await launchWebScaffold({
     extraInstallAnchors: [join(FIXTURE, 'package.json')],
   })
-  const host = scaffold.ctx.loader.ctx.fiber.uid
   const browser = await chromium.launch()
   try {
     const context = await browser.newContext({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
@@ -332,7 +331,7 @@ it('synchronizes two pages, disposes effects and restores an offline page from t
     for (const target of [page, other]) await expect.poll(() => live(target).count(), { timeout: 20_000 }).toBe(0)
     expect(await draft.inputValue()).toBe('unfinished-draft')
     expect(navigations).toBe(0)
-    expect(scaffold.ctx.loader.ctx.fiber.uid).toBe(host)
+    expect(scaffold.ctx.loader.ctx.fiber.isDisposed).toBe(false)
     for (const console of consoles) expect(console.pageErrors).toEqual([])
   } finally {
     await browser.close()
@@ -424,7 +423,6 @@ it('recovers an uncreated client entry with rebuilt factory code without navigat
   await writeFile(file, broken)
   const scaffold = await launchWebScaffold({ extraInstallAnchors: [join(fixture, 'package.json')] })
   onTestFinished(() => scaffold.close())
-  const host = scaffold.ctx.loader.ctx.fiber.uid
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage({ locale: ZH_BROWSER_LOCALE })
@@ -447,7 +445,7 @@ it('recovers an uncreated client entry with rebuilt factory code without navigat
     expect(await page.locator('style[data-plugin="@fixture/live-client"]').count()).toBe(1)
     expect(await page.evaluate(() => document.documentElement.dataset.liveMounts)).toBe('1')
     expect(scaffold.ctx.loader.resolve(entryId).fiber?.state).toBe(2)
-    expect(scaffold.ctx.loader.ctx.fiber.uid).toBe(host)
+    expect(scaffold.ctx.loader.ctx.fiber.isDisposed).toBe(false)
     expect(navigations).toBe(0)
   } finally {
     await browser.close()
@@ -457,7 +455,6 @@ it('recovers an uncreated client entry with rebuilt factory code without navigat
 it('reports bootstrap rebuilds without remounting the settings page or navigating', async () => {
   const scaffold = await launchWebScaffold()
   onTestFinished(() => scaffold.close())
-  const host = scaffold.ctx.loader.ctx.fiber.uid
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage({ locale: ZH_BROWSER_LOCALE })
@@ -483,7 +480,7 @@ it('reports bootstrap rebuilds without remounting the settings page or navigatin
     await compareOrRefreshGolden(join(EXPECTED, 'bootstrap-rebuild.expected.md'), await captureStableAria(page, '[data-client-sync-failure]', scaffold.workspaceCwd), webSnapshotMode())
     expect(await originalInput!.evaluate(input => input.isConnected)).toBe(true)
     expect(await draft.inputValue()).toBe('unfinished-draft')
-    expect(scaffold.ctx.loader.ctx.fiber.uid).toBe(host)
+    expect(scaffold.ctx.loader.ctx.fiber.isDisposed).toBe(false)
     expect(navigations).toBe(0)
     expect(console.pageErrors).toEqual([])
   } finally {
@@ -496,7 +493,6 @@ it('removes the client UI and resources while Host cleanup is still pending', as
   let release!: () => void
   const cleanup = new Promise<void>((resolve) => { release = resolve })
   onTestFinished(async () => { release(); await scaffold.close() })
-  const host = scaffold.ctx.loader.ctx.fiber.uid
   const browser = await chromium.launch()
   try {
     const page = await browser.newPage({ locale: ZH_BROWSER_LOCALE })
@@ -516,7 +512,7 @@ it('removes the client UI and resources while Host cleanup is still pending', as
     await page.evaluate(() => { window.dispatchEvent(new Event('dsh-fixture-ping')) })
     expect(await page.evaluate(() => document.documentElement.dataset.liveHits)).toBeUndefined()
     expect(hostDisposed).toBe(false)
-    expect(scaffold.ctx.loader.ctx.fiber.uid).toBe(host)
+    expect(scaffold.ctx.loader.ctx.fiber.isDisposed).toBe(false)
     expect(navigations).toBe(0)
     release()
     while (fiber.inertia !== undefined) await fiber.inertia
