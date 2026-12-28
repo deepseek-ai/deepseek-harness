@@ -62,7 +62,7 @@ After the new message is sent, the mode of the session can no longer be changed.
 <a id="chat-mode"></a>
 ## Chat mode
 
-The first successful import adds Chat mode to the mode menu and keeps your current default. You can also open an existing Chat session or select **Settings → Session modes → Enable Chat mode**. The menu appears when you have another mode to choose from.
+Chat mode appears as soon as the first imported conversation joins your workspace. Your default stays the same. You can also open an existing Chat session or select **Settings → Session modes → Enable Chat mode**. The menu appears when you have another mode to choose from.
 
 - **Thinking**: the model thinks before it answers. Select the **Completed** row above an answer to expand the reasoning and the searches.
 - **Web search**: when a question needs current information, the model searches the web and reads links, then answers from them.

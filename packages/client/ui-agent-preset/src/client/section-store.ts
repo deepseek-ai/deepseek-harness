@@ -138,8 +138,10 @@ export class AgentPresetSectionController {
     if (state.status !== 'ready' || state.settingsRevision !== settings.revision || settings.status !== 'ready'
       || !settings.writable || settings.revision === undefined) return
     await this.save(async () => {
-      const response = await this.ctx.remote.settings.update(AGENT_PRESET_SETTINGS_NS, patch, settings.revision)
-      if (!response.ok) return this.ctx.locale.bind('settings.agentPreset')('chatEnabled' in patch ? 'chatSaveError' : 'legacySaveError')
+      // Chat only sets one flag to true. A concurrent import can already have set it.
+      const chat = 'chatEnabled' in patch
+      const response = await this.ctx.remote.settings.update(AGENT_PRESET_SETTINGS_NS, patch, chat ? undefined : settings.revision)
+      if (!response.ok) return this.ctx.locale.bind('settings.agentPreset')(chat ? 'chatSaveError' : 'legacySaveError')
       return undefined
     }, sync)
   }

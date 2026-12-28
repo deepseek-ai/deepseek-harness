@@ -104,8 +104,9 @@ export class AgentPresetRegistry extends TypertRemoteService {
     return this.config.chatEnabled.get() || this.isChat(this.config.selectedDefault.get()) || this.isChat(this.config.default)
   }
 
-  /** Remember a successful import or Chat session without delaying it on a profile edit.
-   * A failed write leaves the next import or Chat session free to retry.
+  /** Offer Chat in the active settings without blocking the import or session.
+   * Requires a Chat declaration and a settings entry. Concurrent requests share one
+   * write. After a failure the next import or Chat session retries.
    */
   enableChat(): void {
     if (this.config.chatEnabled.get() || this.enablingChat || !this.hasChat) return
@@ -115,7 +116,9 @@ export class AgentPresetRegistry extends TypertRemoteService {
     this.enablingChat = true
     // The settings write can itself unload this registry during profile reconciliation.
     void settings.update(entry, { chatEnabled: true })
-      .catch((error: unknown) => { this.owner.logger.warn('Could not enable Chat mode in the profile', error) })
+      .catch((error: unknown) => {
+        this.owner.logger.warn('Could not save Chat mode. The next import or Chat session will retry.', error)
+      })
       .finally(() => { this.enablingChat = false })
   }
 

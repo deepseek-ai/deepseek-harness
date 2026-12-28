@@ -80,6 +80,7 @@ export function AgentPresetSeat({
   const chooseMode = sessionId === undefined && state.current === '' && state.error === null
   const label = chooseMode ? t('chooseMode') : presetDisplayText(currentPreset(state, state.current), t).name
   const ready = state.options.length > 0 && state.current !== ''
+  const skipIntro = reducedMotion || state.options.length === 1
 
   // The introduce cue: the pick was staged from another screen (the settings
   // creator entry), so the chip announces it — the icon eases in and each
@@ -89,7 +90,7 @@ export function AgentPresetSeat({
   useEffect(() => {
     if (!state.introduce || !ready) return
     const characters = Array.from(label)
-    if (characters.length === 0 || reducedMotion) {
+    if (characters.length === 0 || skipIntro) {
       introduced()
       return
     }
@@ -99,7 +100,7 @@ export function AgentPresetSeat({
       introduced()
     }, INTRO_TEXT_DELAY_MS + (characters.length - 1) * introStaggerMs(characters.length) + INTRO_CHAR_FADE_MS)
     return () => { window.clearTimeout(done) }
-  }, [state.introduce, ready, label, introduced])
+  }, [state.introduce, ready, label, introduced, skipIntro])
 
   // A refused initial composition still needs its Toast when there is no chip to show.
   if (!main) return null

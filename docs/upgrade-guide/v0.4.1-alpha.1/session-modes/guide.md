@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-Web and Desktop start in Agent Mode (`ptc`). The picker appears when another mode is available. Importing DeepSeek chats or opening a Chat session enables Chat mode (`chat`) without changing the default. Saved Chat defaults still apply. **Show coding view** remains independent.
+Web and Desktop start in Agent Mode (`ptc`). The picker appears when another mode is available. Chat mode (`chat`) appears when the first imported DeepSeek conversation joins the workspace or you open a Chat session. It stays available. Saved Chat defaults still apply. **Show coding view** remains independent.
 
 Standard becomes Legacy (`standard`), disabled by default. Minimal (`minimal`) is hidden. The built-in Creator preset (`cordis`) is removed. On Web and Desktop, saved Standard, Minimal and Creator defaults now select Agent Mode. Available custom defaults still apply.
 
@@ -17,7 +17,7 @@ Existing Standard and Creator sessions and scheduled tasks use Legacy even with 
 
 ## Migration
 
-1. In **Settings → Session modes**, select **Enable Chat mode** to add Chat manually. For Legacy, open **Advanced settings** beside **Built-in** and select **Enable legacy mode (formerly Standard mode)**. Select a card to change the default.
+1. In **Settings → Session modes**, select **Enable Chat mode** to add Chat manually. For Legacy, open **Advanced settings** beside **Built-in** and select **Enable legacy mode (formerly Standard mode)**. Enabling either mode preserves the default. Select a card to change it.
 2. Build menus from `agentPresets/list`. Switchable sessions still accept explicit IDs, including `standard` with the switch off. New plugin tasks use `ptc`.
 3. Check `cordis.patch.yml` and installed bundles. Remove overrides targeting `preset-cordis`. The Loader warns and skips them because the row is gone. Move Agent Mode customizations to `preset-ptc`. Restore and verify tool restrictions before resuming sessions or schedules. To preserve custom behavior for `cordis`, insert a declaration with a unique row ID. This example allows only `read` and hides the preset from the picker.
 

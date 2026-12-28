@@ -91,7 +91,7 @@ declare module '@deepseek-ai/cordis' {
 
 /**
  * Serves the owner-only upload and account import routes and their limits.
- * The first Session added to the Workspace prompts the optional preset registry to enable Chat mode.
+ * Each import requests Chat activation when its first Session joins the selected Workspace.
  */
 export default class DeepseekChatImportService extends TypertRemoteService {
   static inject = ['typert', 'connection', 'agents', 'sessionData', 'sessionPersistence', 'workspaceRegistry']

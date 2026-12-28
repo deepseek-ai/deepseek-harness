@@ -174,6 +174,7 @@ it('refreshes the Session list after account import and shows both titles after 
     const rows = page.getByRole('treeitem')
     await rows.filter({ has: page.getByText('New Session', { exact: true }) }).waitFor({ timeout: 15_000 })
     const picker = page.getByRole('button', { name: 'Agent Mode', exact: true })
+    expect((await scaffold.ctx.agentPresets.remoteExportList()).chatEnabled).toBe(false)
     expect(await picker.count()).toBe(0)
     await openSettings(page, 'en')
     const settings = page.getByRole('dialog', { name: 'Settings' })

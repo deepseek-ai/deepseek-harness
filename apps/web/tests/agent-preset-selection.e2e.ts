@@ -240,6 +240,7 @@ describe('web e2e: agent-preset selection', () => {
     scaffold = await launchWebScaffold({
       agentPresets: { default: 'ptc', definitions: [{ id: REFUSING_ID, name: 'Refusing mode', description: 'Refuses to start.', plugins: [{ name: pathToFileURL(join(fixtureRoot, REFUSING_ID, 'refuses.mjs')).href }] }] },
     })
+    await scaffold.ctx.settings.update('agent-preset-registry', { chatEnabled: true })
     // A resumed session runs what it was created with; seeding one that
     // records `minimal` is what makes the header label a claim about the
     // session rather than an echo of the current default.
@@ -262,21 +263,11 @@ describe('web e2e: agent-preset selection', () => {
   it('keeps a staged Chat choice when Coding Tools turns off', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-hero'))
     expect(await livePreset(scaffold)).toBeUndefined()
-    const picker = page.getByRole('button', { name: 'Agent Mode', exact: true })
-    await openSettings(page, 'en')
-    const dialog = page.getByRole('dialog', { name: 'Settings' })
-    await dialog.getByRole('button', { name: 'Session modes' }).click()
-    const enableChat = dialog.getByRole('button', { name: 'Enable Chat mode', exact: true })
-    await enableChat.waitFor()
-    expect(await picker.count()).toBe(0)
-    await enableChat.click()
-    await dialog.getByRole('button', { name: 'Set as new task default: Chat mode' }).waitFor()
-    await dialog.getByRole('button', { name: 'Close' }).last().click()
-    await picker.click()
+    await page.getByRole('button', { name: 'Agent Mode', exact: true }).click()
     await page.getByRole('menuitem', { name: /^Chat mode/ }).click()
     await page.getByRole('button', { name: 'Chat mode', exact: true }).waitFor()
     await openSettings(page, 'en')
-    await dialog.getByRole('button', { name: 'General', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Settings' })
     const codingTools = dialog.getByRole('switch', { name: 'Show coding view' })
     await codingTools.click()
     await expect.poll(() => codingTools.getAttribute('aria-checked')).toBe('false')
@@ -596,6 +587,7 @@ it('offers a started Session that records no preset its choice in the composer u
 
     const chip = (name: string) => page.getByRole('button', { name: `Session mode: ${name}`, exact: true })
     const titleRow = page.locator('[class*="titleRow"]')
+    expect((await scaffold.ctx.agentPresets.remoteExportList()).chatEnabled).toBe(false)
     expect(await chip('Agent Mode').count()).toBe(0)
     await scaffold.ctx.sessionController.create({ cwd: scaffold.workspaceCwd, agentPreset: 'chat' })
     await chip('Agent Mode').waitFor({ timeout: 15_000 })

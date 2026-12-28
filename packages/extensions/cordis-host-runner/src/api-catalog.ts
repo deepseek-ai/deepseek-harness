@@ -157,7 +157,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'enableChat(): void',
-        description: 'Remember a successful import or Chat session without delaying it on a profile edit. A failed write leaves the next import or Chat session free to retry.',
+        description: 'Offer Chat in the active settings without blocking the import or session. Requires a Chat declaration and a settings entry. Concurrent requests share one write. After a failure the next import or Chat session retries.',
         parameters: [],
       },
       {
@@ -1396,7 +1396,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'deepseekChatImport',
     summary: 'Serves the owner-only upload and account import routes and their limits.',
-    description: 'Serves the owner-only upload and account import routes and their limits. The first Session added to the Workspace prompts the optional preset registry to enable Chat mode.',
+    description: 'Serves the owner-only upload and account import routes and their limits. Each import requests Chat activation when its first Session joins the selected Workspace.',
     methods: [
       {
         signature: '@Remote limits(signal: AbortSignal): DeepseekChatImportLimits',

@@ -55,6 +55,9 @@ it.skipIf(process.platform !== 'darwin').each([
     const page = await browser.newPage({ viewport: { width: 1680, height: 1000 }, locale: ZH_BROWSER_LOCALE })
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await connectFreshWorkspaceZh(page, scaffold.workspaceCwd)
+    if (selectedDefault === 'chat') {
+      await expect.poll(() => scaffold.ctx.agentPresets.config.chatEnabled.get()).toBe(true)
+    }
     await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
     const plugins = page.locator('[data-plugin-panel]')
     const card = plugins.locator('[data-mine-group="builtin"] [data-plugin-item="ui-cua"]')

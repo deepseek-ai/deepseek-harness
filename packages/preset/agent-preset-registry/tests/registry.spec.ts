@@ -548,7 +548,8 @@ it('remembers Chat once per profile and retries a failed write on the next commi
   contexts.push(ctx)
   const live = liveRegistries.get(ctx)!
   const update = vi.fn(async (_entry: string, patch: Record<string, unknown>) => { await live.update(patch) })
-  update.mockRejectedValueOnce(new Error('profile is read-only'))
+  const error = new Error('profile is read-only')
+  update.mockRejectedValueOnce(error)
   ctx.provide('settings', { configure: () => () => {}, update } as never)
   await declare(ctx, contribution('standard'))
   const registry = ctx.agentPresets
@@ -562,6 +563,7 @@ it('remembers Chat once per profile and retries a failed write on the next commi
   const chat = await ctx.agents.create({ meta: { agentPreset: 'messages' } })
   expect(registry.presetForSession(chat.agent.session)).toBe('messages')
   expect(update).toHaveBeenCalledExactlyOnceWith(live.entry.options.id, { chatEnabled: true })
+  expect(live.fiber.ctx.logger.buffer.some(line => line.type === 'warn' && line.args.includes(error))).toBe(true)
   expect((await registry.remoteExportList()).chatEnabled).toBe(false)
   expect(await registry.select(blank, 'messages')).toBe('messages')
   expect(update).toHaveBeenCalledTimes(2)

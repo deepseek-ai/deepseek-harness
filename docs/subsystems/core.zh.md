@@ -635,8 +635,9 @@ Source: [`packages/core/agent-loop/src/index.ts`](../../packages/core/agent-loop
 Registry of YAML-declared presets and the revisions live Agents retain.
 
 ```ts cordis-catalog
-/** Remember a successful import or Chat session without delaying it on a profile edit.
- * A failed write leaves the next import or Chat session free to retry.
+/** Offer Chat in the active settings without blocking the import or session.
+ * Requires a Chat declaration and a settings entry. Concurrent requests share one
+ * write. After a failure the next import or Chat session retries.
  */
 enableChat(): void
 

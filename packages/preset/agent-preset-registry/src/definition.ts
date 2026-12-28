@@ -8,7 +8,7 @@ export interface PresetDefinition {
   readonly name?: string
   readonly description?: string
   readonly order?: number
-  /** Chat and Legacy require activation in the picker. Hidden presets can still run by id. */
+  /** Chat appears after activation or as a configured default. Legacy follows its switch. Hidden presets still run by id. */
   readonly availability?: typeof PRESET_AVAILABILITIES[number]
   readonly plugins: readonly (Omit<EntryOptions, 'id' | 'disabled'> & { id?: string; disabled?: EntryOptions['disabled'] | JsExpr })[]
 }

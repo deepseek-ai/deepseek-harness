@@ -193,6 +193,12 @@ describe('a single selectable mode', () => {
     }
   })
 
+  it('acknowledges a hidden chip immediately without playing its introduction', () => {
+    const actions = renderSeat({ ...agentOnly, introduce: true })
+    expect(actions.introduced).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
   it('still offers the sole mode when a new task has no default', () => {
     const actions = renderSeat({ ...agentOnly, current: '' })
     fireEvent.click(screen.getByRole('button', { name: en.chooseMode }))

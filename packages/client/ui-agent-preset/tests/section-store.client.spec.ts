@@ -146,14 +146,14 @@ describe('Chat availability', () => {
     expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { selectedDefault: 'team' }, undefined)
   })
 
-  it('enables Chat once against the displayed revision and takes the new choices from the Host', async () => {
+  it('merges the same activation as a concurrent import and refreshes the choices', async () => {
     const { controller, remote, state } = fixture()
     remote.agentPresets.list.mockResolvedValueOnce(disabled).mockResolvedValueOnce(enabled)
     await controller.load()
     await controller.enableChat()
     expect(state()).toMatchObject({ chatEnabled: true, rows: enabled.value.presets, saving: false, error: null })
     await controller.enableChat()
-    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { chatEnabled: true }, 7)
+    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { chatEnabled: true }, undefined)
   })
 
   it('does not write when Chat is unavailable or the settings revision has changed', async () => {
