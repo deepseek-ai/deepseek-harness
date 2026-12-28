@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** Account surfaces follow `account/watch` access: a revocation withdraws them and a later grant restores them. */
 import { afterEach, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import type { AccountView } from '@deepseek-ai/dsh-deepseek-account/types'
 import { apply, type AccountSectionInjected } from '../src/client/index.ts'
 
@@ -63,7 +64,7 @@ it('withdraws every account surface and the account stream on revocation, and re
         return () => { registered.set(entry.name, registered.get(entry.name)! - 1) }
       },
     },
-    reflect: {
+    [Context.services]: {
       provide: (name: string) => {
         registered.set(name, (registered.get(name) ?? 0) + 1)
         return () => { registered.set(name, registered.get(name)! - 1) }
@@ -151,7 +152,7 @@ it('drops reads a revoked grant started, and the next grant shows no account sec
         return () => { registered.set(entry.name, registered.get(entry.name)! - 1) }
       },
     },
-    reflect: {
+    [Context.services]: {
       provide: (name: string) => {
         registered.set(name, (registered.get(name) ?? 0) + 1)
         return () => { registered.set(name, registered.get(name)! - 1) }
@@ -249,7 +250,7 @@ function revocationHarness(scripts: StreamScript[]) {
         return () => { registered.set(entry.name, registered.get(entry.name)! - 1) }
       },
     },
-    reflect: {
+    [Context.services]: {
       provide: (name: string) => {
         registered.set(name, (registered.get(name) ?? 0) + 1)
         return () => { registered.set(name, registered.get(name)! - 1) }
