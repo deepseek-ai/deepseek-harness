@@ -1,6 +1,6 @@
 /**
- * The seat's sizing rules as CSS text; jsdom has no layout. The header line ends
- * at its content beside every seat, and a seat that shows nothing takes no space.
+ * The seat's sizing rules as CSS text; jsdom has no layout. The seat keeps its
+ * own width, and a seat that shows nothing takes no space.
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -16,9 +16,9 @@ describe('DisclosureAccessory.module.css', () => {
     return (rule[1] ?? '').split(';').map(part => part.trim()).filter(Boolean)
   }
 
-  it('ends the header line at its content beside a seat', () => {
-    expect(declarations('[data-disclosure-row]:has(~ .seat)')).toEqual(['flex: 0 1 auto'])
+  it('keeps the seat fixed beside the header line without scanning siblings with :has()', () => {
     expect(declarations('.seat')).toEqual(expect.arrayContaining(['flex: none']))
+    expect(css).not.toContain(':has(~')
   })
 
   it('removes a seat that shows nothing, including a slot outlet whose items are all empty', () => {

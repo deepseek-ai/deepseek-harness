@@ -72,11 +72,12 @@ export const DisclosureRow = memo(function DisclosureRow({
   chevronClassName,
   titleClassName,
 }: DisclosureRowProps) {
+  const hasScopedAccessory = useHasDisclosureAccessory()
   const rowExpands = expandable && expandOnRowClick
   // Scoped accessory content ends the title row at its content. The row's stylesheet extends its
   // pointer target over the blank part of the header line, so the row toggles and shows its hover
   // state from the same places with and without that content.
-  const blankExpands = useHasDisclosureAccessory() && rowExpands
+  const blankExpands = hasScopedAccessory && rowExpands
   const toggleFromLeading = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
     onToggle()
@@ -108,7 +109,7 @@ export const DisclosureRow = memo(function DisclosureRow({
       <div
         className={css.header}
         data-disclosure-header
-        data-has-accessory={!!headerAccessory || undefined}
+        data-has-accessory={!!headerAccessory || hasScopedAccessory || undefined}
         data-blank-expands={blankExpands || undefined}
       >
         <div

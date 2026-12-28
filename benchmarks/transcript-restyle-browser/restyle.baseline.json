@@ -53,7 +53,7 @@
       },
       "transcript": {
         "count": 4,
-        "of": 19851,
+        "of": 20331,
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       }
     },
@@ -74,7 +74,7 @@
     "elements": {
       "transcript": {
         "count": 5,
-        "of": 19851,
+        "of": 20331,
         "cause": "ui-chat/src/client/chat/ChatView.module.css: the sibling rules on `[data-chat-flow-key]` match the rows of the next Turn when a row is shown or hidden"
       }
     },
@@ -229,7 +229,7 @@
     "elements": {
       "transcript": {
         "count": 5,
-        "of": 19851,
+        "of": 20331,
         "cause": "ui-chat/src/client/chat/ChatView.module.css: the sibling rules on `[data-chat-flow-key]` match the rows of the next Turn when a row is shown or hidden"
       }
     },
@@ -297,7 +297,7 @@
     "elements": {
       "transcript": {
         "count": 670,
-        "of": 16909,
+        "of": 17317,
         "cause": "ten elements in each earlier or later Turn, through sibling rules that match any row after an insertion: `[data-chat-flow-key]` in ui-chat/src/client/chat/ChatView.module.css and ChatGroupSeat.module.css, `~ [data-slot-item]` in ui-chat/src/client/chat/TurnTailNodeView.module.css and ui-settings-general/src/client/GeneralSection.module.css, and `:where(h4, h5, h6) + :where(ul, ol)` in ui-primitives/src/client/markdown/MarkdownText.module.css"
       }
     },
@@ -376,7 +376,7 @@
       },
       "transcript": {
         "count": 4,
-        "of": 19851,
+        "of": 20331,
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       }
     },
@@ -418,7 +418,7 @@
       },
       "transcript": {
         "count": 4,
-        "of": 19851,
+        "of": 20331,
         "cause": "ui-conversation/src/client/skeleton/ConversationRoot.module.css: `.body` declares inherited lengths, among them `--dsh-chat-content-width` and `--dsh-composer-card-max-width`, that follow the width which ConversationWidthControls.tsx writes"
       }
     },
@@ -466,7 +466,7 @@
       },
       "transcript": {
         "count": 790,
-        "of": 19851,
+        "of": 20331,
         "cause": "ten elements in each earlier or later Turn, through sibling rules that match any row after an insertion: `[data-chat-flow-key]` in ui-chat/src/client/chat/ChatView.module.css and ChatGroupSeat.module.css, `~ [data-slot-item]` in ui-chat/src/client/chat/TurnTailNodeView.module.css and ui-settings-general/src/client/GeneralSection.module.css, and `:where(h4, h5, h6) + :where(ul, ol)` in ui-primitives/src/client/markdown/MarkdownText.module.css"
       }
     },

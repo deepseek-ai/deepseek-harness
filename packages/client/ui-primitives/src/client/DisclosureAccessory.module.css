@@ -14,11 +14,3 @@
 .seat:has(> [data-slot]:only-child):not(:has([data-slot-item]:not(:empty))) {
   display: none;
 }
-
-/* The DisclosureRow header line before a seat stops growing and ends at its
-   own content, so the seat follows the summary and a long summary is cut
-   first. A selector cannot test the seat's content here, so the line also
-   ends at its content beside a hidden seat; no space is reserved for it. */
-[data-disclosure-row]:has(~ .seat) {
-  flex: 0 1 auto;
-}
