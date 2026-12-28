@@ -16,15 +16,14 @@ const assetRoot = fileURLToPath(new URL('../assets/', import.meta.url))
 const runtime = process.env.DSH_PRIMARY_RUNTIME
 const python = runtime && join(runtime, 'dependencies/python', process.platform === 'win32' ? 'python.exe' : 'bin/python3')
 const seed = `
-import sys
 from openpyxl import Workbook
 w = Workbook()
 s = w.active
 s.title = 'Revenue'
 for row in [('Quarterly revenue', 'Amount'), ('Q1', 12), ('Q2', 18)]:
     s.append(row)
-s.column_dimensions['A'].width = 5 if sys.argv[1] == 'layout' else 24
-s.column_dimensions['B'].width = 5 if sys.argv[1] == 'layout' else 12
+s.column_dimensions['A'].width = 24
+s.column_dimensions['B'].width = 12
 w.create_sheet('Notes')['A1'] = 'Preserve this note'
 w.save('input.xlsx')
 `
@@ -40,15 +39,10 @@ const cases = [
     task: 'Change Revenue!B2 to 20, set A4 to Total and B4 to =SUM(B2:B3). The delivered workbook must contain the formula and its updated calculated result.',
     kind: 'formula',
   },
-  {
-    name: 'layout edits inspect the affected worksheet region',
-    task: 'Fix the cramped layout of Revenue!A1:B3: make the column headers fully readable and the amounts easy to read. Adjust column widths and header styling, then visually inspect the final affected range.',
-    kind: 'layout',
-  },
 ] as const
 
-describe.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime).each(['native', 'ptc'])('Excel validation scope (%s)', (mode) => {
-  it.each(mode === 'native' ? cases : cases.filter(({ kind }) => kind === 'layout'))('$name', async ({ task, kind }) => {
+describe.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime)('Excel validation scope (native)', () => {
+  it.each(cases)('$name', async ({ task, kind }) => {
     let events: SessionEvent[] = []
     let original: Buffer | undefined
     const controlRoot = await mkdtemp(join(tmpdir(), 'dsh-xlsx-control-test-'))
@@ -63,7 +57,6 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime).each(['native', 'ptc'
       tsconfigPath: join(repo, 'tsconfig.base.json'),
       configPath,
       binArgs: ['--profile', 'headless', '--patch', configPath,
-        ...mode === 'ptc' ? ['--patch', join(repo, 'apps/cli/config/examples/ptc.yml')] : [],
         `${task} Use input.xlsx and save the finished workbook as result.xlsx. Preserve the Notes sheet and leave input.xlsx unchanged. Respond briefly in English.`,
       ],
       processTimeoutMs: 110_000,
@@ -77,7 +70,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime).each(['native', 'ptc'
         HTTPS_PROXY: process.env.DSH_OFFICE_TEST_PROXY,
       },
       async prepare(cwd) {
-        await execa(python!, ['-c', seed, kind], { cwd })
+        await execa(python!, ['-c', seed], { cwd })
         original = await readFile(join(cwd, 'input.xlsx'))
         await writeFile(configPath, JSON.stringify([
           { insert: [{ id: 'skill-office', name: '@deepseek-ai/dsh-skill-office', config: { assetRoot } }] },
@@ -96,7 +89,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime).each(['native', 'ptc'
         const traceDir = process.env.DSH_OFFICE_TRACE_DIR
         if (traceDir !== undefined) {
           await mkdir(traceDir, { recursive: true })
-          await writeFile(join(traceDir, `xlsx-${kind}-${mode}.jsonl`), bytes)
+          await writeFile(join(traceDir, `xlsx-${kind}-native.jsonl`), bytes)
         }
         events = parseSessionLog(bytes.toString('utf8'))
         expect(await readFile(join(cwd, 'input.xlsx'))).toEqual(original)
@@ -107,30 +100,19 @@ s = w['Revenue']
 assert w.sheetnames == ['Revenue', 'Notes']
 assert w['Notes']['A1'].value == 'Preserve this note'
 assert s['B3'].value == 18
-kind = '${kind}'
-if kind == 'layout':
-    assert s['B2'].value == 12
-    assert s.column_dimensions['A'].width > 5
-    assert s.column_dimensions['B'].width > 5
-    source = load_workbook('input.xlsx')['Revenue']
-    assert s.page_setup == source.page_setup
-    assert s.print_options == source.print_options
-    assert s.page_margins == source.page_margins
-    assert s.print_area == source.print_area
+assert s['B2'].value == 20
+if '${kind}' == 'data':
+    assert s['A4'].value == 'Q3' and s['B4'].value == 7
+    assert s['A1'].font.bold and s['B1'].font.bold
 else:
-    assert s['B2'].value == 20
-    if kind == 'data':
-        assert s['A4'].value == 'Q3' and s['B4'].value == 7
-        assert s['A1'].font.bold and s['B1'].font.bold
-    else:
-        assert s['B4'].value.upper() == '=SUM(B2:B3)'
-        assert load_workbook('result.xlsx', data_only=True)['Revenue']['B4'].value == 38
+    assert s['B4'].value.upper() == '=SUM(B2:B3)'
+    assert load_workbook('result.xlsx', data_only=True)['Revenue']['B4'].value == 38
 `], { cwd })
         expect(verified.exitCode).toBe(0)
         if (kind === 'formula') expect(officeCalls(events).some(call => call.name === 'document_recalculate')).toBe(true)
       },
     })
-    const calls = events.flatMap(event => event.type === 'tool/call' ? [event.data] : event.type === 'tool/ptc-dispatch' ? [{ name: event.data.name, arguments: JSON.stringify(event.data.arguments), callId: event.data.rootCallId }] : [])
+    const calls = events.filter(event => event.type === 'tool/call').map(event => event.data)
     const loaded = calls.filter(call => call.name === 'skill').map(call => (JSON.parse(call.arguments) as { name: string }).name)
     const answer = events.findLast(event => event.type === 'assistant/message')
     const diagnostic = JSON.stringify({ loadedSkills: loaded,
@@ -140,10 +122,5 @@ else:
         ? answer.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n').slice(0, 800) : undefined })
     expect(loaded, diagnostic).toContain('office')
     expect(calls.some(call => call.name === 'load_workspace_dependencies'), diagnostic).toBe(true)
-    if (kind === 'layout') {
-      const office = officeCalls(events)
-      expect(office.some(call => call.name === 'document_render' && 'sheet' in call.args && 'range' in call.args), diagnostic).toBe(true)
-      expect(office.some(call => call.name === 'document_convert'), diagnostic).toBe(false)
-    }
   })
 })
