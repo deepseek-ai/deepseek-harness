@@ -83,7 +83,12 @@ internal sealed class WindowCapture
             using var frame = pool.TryGetNextFrame();
             if (frame is not null)
             {
-                var bounds = CaptureFrames.ContentBounds(size, frame.ContentSize);
+                // On Windows 10 the surface can include invisible resize borders. WGC places the content at (0, 0).
+                var contentSize = frame.ContentSize;
+                if (contentSize.Width <= 0 || contentSize.Height <= 0 || contentSize.Width > size.Width || contentSize.Height > size.Height)
+                    throw new NativeFailure("WINDOW_CHANGED",
+                        $"Frame content ({contentSize.Width}x{contentSize.Height}) is empty or exceeds the capture surface ({size.Width}x{size.Height}). Capture the window again.");
+                var bounds = new BitmapBounds { Width = (uint)contentSize.Width, Height = (uint)contentSize.Height };
 
                 // Keep the frame alive until GPU readback settles, even when the request is cancelled.
                 var bitmap = await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface);
