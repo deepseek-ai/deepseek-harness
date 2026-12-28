@@ -16,11 +16,10 @@ import type { PermissionCatalogState } from '../src/client/catalog.ts'
 import { PermissionConfirmationController, type PermissionSwitch } from '../src/client/confirmation.ts'
 import { accessEn } from '../src/client/locales.ts'
 import {
-  createPermissionModeRegistry,
   isModeSelectable,
+  PermissionModeRegistry,
   resolveModeConfirmation,
   resolveModePresentation,
-  type PermissionModeRegistry,
 } from '../src/client/registry.ts'
 
 afterEach(cleanup)
@@ -87,7 +86,7 @@ async function bench(input: {
   } as never
   const mirror = new SettingsDescribeMirror(ctx)
   await mirror.ensure()
-  const registry = createPermissionModeRegistry()
+  const registry = new PermissionModeRegistry()
   const options = input.options ?? [PLAIN, AUTO, STRICT]
   const catalog = createSnapshotStore<PermissionCatalogState>({
     value: { options: [...options], defaultOptions: [...options], defaultPreset: 'workspace-write' },
@@ -118,7 +117,7 @@ function mountHost(
 
 describe('PermissionModeRegistry', () => {
   it('merges registered fields over the Host option, rejects duplicate ids, and removes on dispose idempotently', () => {
-    const registry = createPermissionModeRegistry()
+    const registry = new PermissionModeRegistry()
     const dispose = registry.register('auto', option => ({
       label: `Auto (${option.name})`,
       badge: 'EXP',
@@ -141,7 +140,7 @@ describe('PermissionModeRegistry', () => {
   })
 
   it('offers a mode whose Host requires a confirmation only while a registration supplies the warning', () => {
-    const registry = createPermissionModeRegistry()
+    const registry = new PermissionModeRegistry()
     expect(isModeSelectable(registry.store.getSnapshot(), AUTO, 'session')).toBe(false)
     expect(isModeSelectable(registry.store.getSnapshot(), AUTO, 'default')).toBe(false)
     expect(isModeSelectable(registry.store.getSnapshot(), PLAIN, 'session')).toBe(true)

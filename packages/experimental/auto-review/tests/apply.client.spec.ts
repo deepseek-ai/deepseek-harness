@@ -1,7 +1,7 @@
 /** The browser half registers every contribution on existing extension points and withdraws them with its fiber. */
 import { Context } from '@deepseek-ai/cordis'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { createPermissionModeRegistry, resolveModePresentation } from '@deepseek-ai/dsh-client-ui-permission-presets/src/client/registry.ts'
+import { PermissionModeRegistry, resolveModePresentation } from '@deepseek-ai/dsh-client-ui-permission-presets/src/client/registry.ts'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { expect, it } from 'vitest'
@@ -35,7 +35,7 @@ async function fixture() {
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('en')
   ctx.provide('locale', locale)
-  const permissionModes = createPermissionModeRegistry()
+  const permissionModes = new PermissionModeRegistry()
   ctx.provide('permissionModes', permissionModes)
   await ctx.plugin(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {

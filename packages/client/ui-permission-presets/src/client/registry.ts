@@ -60,45 +60,36 @@ export type PermissionModeResolver = (option: PermissionModeOption) => Partial<P
 export type PermissionModeMap = ReadonlyMap<string, PermissionModeResolver>
 
 /** Browser service where permission modes announce their UI presentation. */
-export interface PermissionModeRegistry {
+export class PermissionModeRegistry {
+  private readonly entries = new Map<string, PermissionModeResolver>()
+  private readonly modes = createSnapshotStore<PermissionModeMap>(new Map())
+  /** Observable snapshot that publishes a new map whenever registrations change. */
+  readonly store: HostObservable<PermissionModeMap> = this.modes
+
   /**
-   * Register UI presentation for one preset id and return its disposer.
-   * Re-registering an existing id throws so two plugins cannot silently overwrite each other.
+   * Register UI presentation for one preset id.
    * @param id - machine preset id (for example `'danger-full-access'` or `'auto'`).
    * @param resolve - presentation fields contributed for the mode.
-   * @returns disposer that removes this registration.
+   * @returns idempotent disposer that removes this registration.
+   * @throws when the id is already registered, so two plugins cannot silently overwrite each other.
    */
-  register(id: string, resolve: PermissionModeResolver): () => void
-  /** Observable snapshot that publishes a new map whenever registrations change. */
-  readonly store: HostObservable<PermissionModeMap>
-}
-
-/**
- * Create a browser-side {@link PermissionModeRegistry}.
- * @returns a registry backed by a snapshot store.
- */
-export function createPermissionModeRegistry(): PermissionModeRegistry {
-  const entries = new Map<string, PermissionModeResolver>()
-  const store = createSnapshotStore<PermissionModeMap>(new Map())
-  const publish = (): void => {
-    store.set(new Map(entries))
+  register(id: string, resolve: PermissionModeResolver): () => void {
+    if (this.entries.has(id)) {
+      throw /* plain-error: duplicate plugin registration invariant; callers do not branch on a code */ new Error(`permissionModes: preset "${id}" is already registered`)
+    }
+    this.entries.set(id, resolve)
+    this.publish()
+    let disposed = false
+    return () => {
+      if (disposed) return
+      disposed = true
+      this.entries.delete(id)
+      this.publish()
+    }
   }
-  return {
-    register(id: string, resolve: PermissionModeResolver): () => void {
-      if (entries.has(id)) {
-        throw /* plain-error: duplicate plugin registration invariant; callers do not branch on a code */ new Error(`permissionModes: preset "${id}" is already registered`)
-      }
-      entries.set(id, resolve)
-      publish()
-      let disposed = false
-      return () => {
-        if (disposed) return
-        disposed = true
-        entries.delete(id)
-        publish()
-      }
-    },
-    store,
+
+  private publish(): void {
+    this.modes.set(new Map(this.entries))
   }
 }
 

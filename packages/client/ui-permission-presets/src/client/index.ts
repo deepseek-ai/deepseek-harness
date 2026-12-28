@@ -43,11 +43,10 @@ import {
 } from './locales.ts'
 import { displayPermissionPreset, FULL_ACCESS_PRESET } from './presentation.ts'
 import {
-  createPermissionModeRegistry,
   isModeSelectable,
+  PermissionModeRegistry,
   resolveModePresentation,
   type PermissionModeMap,
-  type PermissionModeRegistry,
 } from './registry.ts'
 import { PermissionPresetSettingsController } from './settings-store.ts'
 
@@ -151,7 +150,7 @@ export function apply(ctx: ClientContext): void {
   const tAccess = ctx.locale.bind(PERMISSION_ACCESS_NS)
   const tSettings = ctx.locale.bind('settings.permission')
 
-  const registry = createPermissionModeRegistry()
+  const registry = new PermissionModeRegistry()
   const disposeService = ctx.reflect.provide('permissionModes', registry)
   ctx.effect(() => () => { void disposeService() }, 'ui-permission: mode registry')
 

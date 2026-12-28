@@ -15,7 +15,7 @@ import { PermissionRow, type PermissionRowProps } from '../src/client/Permission
 import { PermissionConfirmationController } from '../src/client/confirmation.ts'
 import { accessZh, zh } from '../src/client/locales.ts'
 import { displayPermissionPreset, FULL_ACCESS_PRESET } from '../src/client/presentation.ts'
-import { createPermissionModeRegistry } from '../src/client/registry.ts'
+import { PermissionModeRegistry } from '../src/client/registry.ts'
 import { PermissionPresetSettingsController } from '../src/client/settings-store.ts'
 
 // Every fixture carries the resource hook the resources plugin merges into GlobalStandardProps.
@@ -30,7 +30,7 @@ function derivedFixture(remote: { settings: object }, withRegistry = true, defau
   const connection = { generation: createSnapshotStore({ id: 1, host: { home: '/host' } }) }
   const ctx = { get: (name: string) => (name === 'connection' ? connection : undefined), remote } as never
   const mirror = new SettingsDescribeMirror(ctx)
-  const registry = withRegistry ? buildRegistry() : createPermissionModeRegistry()
+  const registry = withRegistry ? buildRegistry() : new PermissionModeRegistry()
   const catalog: PermissionCatalog = { options: [], defaultPreset: 'read-only', defaultOptions }
   const directory = { store: createSnapshotStore({ value: catalog }), load: () => Promise.resolve(catalog) }
   const controller = new PermissionPresetSettingsController(mirror, ctx, directory)
@@ -85,7 +85,7 @@ const runtime = {
 }
 
 function buildRegistry() {
-  const registry = createPermissionModeRegistry()
+  const registry = new PermissionModeRegistry()
   registry.register('read-only', option => ({
     label: displayPermissionPreset('read-only', option.name, key => t(key)),
   }))

@@ -21,7 +21,7 @@ import type { PermissionCatalogState } from '../src/client/catalog.ts'
 import { PermissionConfirmationController, type PendingPermissionConfirmation } from '../src/client/confirmation.ts'
 import { accessEn, accessZh } from '../src/client/locales.ts'
 import { displayPermissionPreset, FULL_ACCESS_PRESET } from '../src/client/presentation.ts'
-import { createPermissionModeRegistry } from '../src/client/registry.ts'
+import { PermissionModeRegistry } from '../src/client/registry.ts'
 
 afterEach(cleanup)
 
@@ -45,7 +45,7 @@ const t: PermissionSelectProps['t'] = makeTranslate(accessZh)
 const SESSION = 's1' as SessionId
 
 function buildRegistry(withAuto = true) {
-  const registry = createPermissionModeRegistry()
+  const registry = new PermissionModeRegistry()
   registry.register('read-only', option => ({
     label: displayPermissionPreset('read-only', option.name, key => t(key)),
     icons: { menu: PermissionIconReadOnlyRegular, trigger: PermissionIconReadOnlyMedium },
@@ -416,7 +416,7 @@ describe('PermissionSelect', () => {
     const tZh: PermissionSelectProps['t'] = makeTranslate(accessZh)
     const tLive: PermissionSelectProps['t'] = (key, params) =>
       (activeLocale === 'en' ? tEn(key, params) : tZh(key, params))
-    const registry = createPermissionModeRegistry()
+    const registry = new PermissionModeRegistry()
     registry.register('read-only', option => ({
       label: displayPermissionPreset('read-only', option.name, tLive),
     }))
