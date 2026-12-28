@@ -8,18 +8,22 @@ import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@dee
 import type {} from '@deepseek-ai/dsh-client-ui-permission-presets/client'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { AutoReviewRoute } from '../types.ts'
-import type { CatalogState } from './catalog-source.ts'
+import type { AuxiliaryTaskPreference } from '@deepseek-ai/dsh-auxiliary-model/types'
+import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { NS } from './locales.ts'
-import { routeName, type AutoReviewSettings } from './ReviewSettings.tsx'
 import css from './AutoConfirmation.module.css'
+
+/** Model selected by an explicit `auxiliary` override. */
+export interface SharedModelPreference {
+  readonly model: AutoReviewRoute | 'automatic'
+}
 
 /** Business face of the confirmation content. */
 export interface AutoConfirmationInjected {
   readonly hooks: {
-    /** Host configuration of the row; bound as `useSettings`. */
-    readonly settings: HostObservable<ConfigFormSnapshot<AutoReviewSettings>>
-    /** Model catalog that names a fixed review model; observed, and so loaded, only while one is fixed. Bound as `useCatalog`. */
-    readonly catalog: HostObservable<CatalogState>
+    readonly settings: HostObservable<ConfigFormSnapshot<AuxiliaryTaskPreference>>
+    readonly shared: HostObservable<ConfigFormSnapshot<SharedModelPreference>>
+    readonly catalog: HostObservable<ModelCatalogState>
     /** Whether the current Peer can open the Plugins page; bound as `useSettingsNavigation`. */
     readonly settingsNavigation: HostObservable<boolean>
   }
@@ -31,19 +35,24 @@ export interface AutoConfirmationInjected {
 export type AutoConfirmationProps = Pick<PropsRuntime<'permission.confirmation.content'>, 'dismiss' | 'target'>
   & InjectFace<AutoConfirmationInjected> & PropsLocale<typeof NS>
 
-/** Fixed route of a settings snapshot; null follows the Session's model, undefined while the settings are unknown. */
-function routeOf(snapshot: ConfigFormSnapshot<AutoReviewSettings>): AutoReviewRoute | null | undefined {
+/** A missing override follows the current conversation, even with a fixed shared model. */
+function routeOf(snapshot: ConfigFormSnapshot<AuxiliaryTaskPreference>) {
   if (snapshot.status !== 'ready' || snapshot.value === undefined) return undefined
-  return snapshot.value.model ?? null
+  return snapshot.value.model ?? 'primary'
 }
 
-/**
- * Name of a fixed review model from the catalog.
- * @param props - the fixed route and the catalog hook.
- * @returns the catalog name, or the model id while the catalog does not list it.
- */
-function FixedModelName({ route, useCatalog }: { readonly route: AutoReviewRoute } & Pick<AutoConfirmationProps, 'useCatalog'>): ReactNode {
-  return useCatalog(state => routeName(state.value, route))
+function ModelName({ route, useShared, useCatalog, t }: {
+  readonly route: AutoReviewRoute | 'auxiliary'
+} & Pick<AutoConfirmationProps, 'useShared' | 'useCatalog' | 't'>): ReactNode {
+  const shared = useShared(snapshot => snapshot.status === 'ready' ? snapshot.value?.model : undefined)
+  return useCatalog(({ value }) => {
+    const choice = route === 'auxiliary' ? shared : route
+    const model = choice === 'automatic' ? value?.auxiliaryAutomatic : choice
+    if (!model) return t('auto.confirm.auxiliaryModel')
+    if (model === 'primary') return t('auto.confirm.sessionModel')
+    const group = value?.groups.find(entry => entry.id === model.provider)
+    return group?.models.find(entry => entry.id === model.model)?.name ?? model.model
+  })
 }
 
 /**
@@ -53,7 +62,7 @@ function FixedModelName({ route, useCatalog }: { readonly route: AutoReviewRoute
  * Plugins page is unreachable or would open behind the settings dialog.
  */
 export function AutoConfirmation({
-  dismiss, target, openSettings, useSettings, useCatalog, useSettingsNavigation, t,
+  dismiss, target, openSettings, useSettings, useShared, useCatalog, useSettingsNavigation, t,
 }: AutoConfirmationProps): ReactNode {
   const route = useSettings(routeOf)
   // A default is chosen inside the settings dialog, which would stay open over the Plugins page.
@@ -70,7 +79,9 @@ export function AutoConfirmation({
           <span className={css.modelText}>
             <span className={css.modelLabel}>{t('auto.confirm.reviewModel')}</span>
             <span className={css.modelName}>
-              {route === null ? t('settings.model.session') : <FixedModelName route={route} useCatalog={useCatalog} />}
+              {route === 'primary'
+                ? t('auto.confirm.sessionModel')
+                : <ModelName route={route} useShared={useShared} useCatalog={useCatalog} t={t} />}
             </span>
           </span>
           {navigable && (

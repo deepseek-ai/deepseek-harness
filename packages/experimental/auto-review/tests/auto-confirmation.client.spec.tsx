@@ -5,10 +5,10 @@ import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/type
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { AutoConfirmation, type AutoConfirmationProps } from '../src/client/AutoConfirmation.tsx'
-import type { CatalogState } from '../src/client/catalog-source.ts'
+import type { AuxiliaryTaskPreference } from '@deepseek-ai/dsh-auxiliary-model/types'
+import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { en } from '../src/client/locales.ts'
-import type { AutoReviewSettings } from '../src/client/ReviewSettings.tsx'
+import { AutoConfirmation, type AutoConfirmationProps, type SharedModelPreference } from '../src/client/AutoConfirmation.tsx'
 
 const t = makeTranslate(en) as AutoConfirmationProps['t']
 const COST = 'Using the same model as the conversation adds 30–40% in token costs'
@@ -23,17 +23,22 @@ const CATALOG: ModelCatalog = {
 afterEach(cleanup)
 
 /** A ready settings snapshot; `model` absent follows the Session's model. */
-function ready(model?: typeof FLASH): ConfigFormSnapshot<AutoReviewSettings> {
-  return { status: 'ready', value: { safeCalls: true, ...(model === undefined ? {} : { model }) } } as never
+function ready(model?: AuxiliaryTaskPreference['model']): ConfigFormSnapshot<AuxiliaryTaskPreference> {
+  return { status: 'ready', value: { model }, base: undefined, user: undefined, revision: 1, writable: true }
+}
+
+function sharedModel(model: SharedModelPreference['model']): ConfigFormSnapshot<SharedModelPreference> {
+  return { status: 'ready', value: { model }, base: undefined, user: undefined, revision: 1, writable: true }
 }
 
 function mount(input: {
-  settings?: ConfigFormSnapshot<AutoReviewSettings>
+  settings?: ConfigFormSnapshot<AuxiliaryTaskPreference>
   navigable?: boolean
   target?: AutoConfirmationProps['target']
 } = {}) {
-  const settings = createSnapshotStore<ConfigFormSnapshot<AutoReviewSettings>>(input.settings ?? ready())
-  const catalogStore = createSnapshotStore<CatalogState>({ status: 'idle', value: null, error: null })
+  const settings = createSnapshotStore<ConfigFormSnapshot<AuxiliaryTaskPreference>>(input.settings ?? ready())
+  const shared = createSnapshotStore(sharedModel(FLASH))
+  const catalogStore = createSnapshotStore<ModelCatalogState>({ status: 'idle', value: null, error: null })
   const catalogSubscribe = vi.fn((listener: () => void) => catalogStore.subscribe(listener))
   const catalog = { getSnapshot: () => catalogStore.getSnapshot(), subscribe: catalogSubscribe }
   const settingsNavigation = createSnapshotStore(input.navigable ?? true)
@@ -44,12 +49,13 @@ function mount(input: {
       target={input.target ?? 'session'}
       openSettings={() => { steps.push('open') }}
       useSettings={bindSnapshotSelector(settings)}
+      useShared={bindSnapshotSelector(shared)}
       useCatalog={bindSnapshotSelector(catalog)}
       useSettingsNavigation={bindSnapshotSelector(settingsNavigation)}
       t={t}
     />,
   )
-  return { view, settings, catalogStore, catalogSubscribe, settingsNavigation, steps }
+  return { view, settings, shared, catalogStore, catalogSubscribe, settingsNavigation, steps }
 }
 
 describe('Auto confirmation content', () => {
@@ -69,8 +75,24 @@ describe('Auto confirmation content', () => {
     expect(view.container.textContent).toBe(`Review model:Same as conversationOpen settings${COST}`)
   })
 
+  it('follows the shared model only when explicitly selected, including automatic fallback to the conversation', () => {
+    const { view, settings, shared, catalogStore } = mount({ settings: ready('auxiliary') })
+    expect(view.getByText('flash')).toBeTruthy()
+    act(() => { shared.set(sharedModel('automatic')) })
+    expect(view.getByText('Default auxiliary model')).toBeTruthy()
+    act(() => { catalogStore.set({ status: 'ready', value: { ...CATALOG, auxiliaryAutomatic: FLASH }, error: null }) })
+    expect(view.getByText('Flash')).toBeTruthy()
+    act(() => { catalogStore.set({ status: 'ready', value: { ...CATALOG, auxiliaryAutomatic: 'primary' }, error: null }) })
+    expect(view.getByText('Same as conversation')).toBeTruthy()
+    act(() => {
+      settings.set(ready('primary'))
+      shared.set(sharedModel(FLASH))
+    })
+    expect(view.getByText('Same as conversation')).toBeTruthy()
+  })
+
   it('shows only the cost note while the settings are unknown', () => {
-    const { view, settings } = mount({ settings: { status: 'loading', value: undefined } as never })
+    const { view, settings } = mount({ settings: { ...ready(), status: 'loading', value: undefined } })
     expect(view.container.textContent).toBe(COST)
     expect(view.queryByRole('button')).toBeNull()
     act(() => { settings.set(ready()) })

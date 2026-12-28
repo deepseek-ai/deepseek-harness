@@ -33,7 +33,11 @@ Web 和 headless profile 默认关闭实验性的 Auto 模式。启用后，审�
 pnpm dsh plugin --profile web add ./packages/experimental/auto-review
 ```
 
-CLI 会在需要时初始化 profile，并把本包声明的 patch 追加在 base 和 Web 层之后。在输入框菜单或 `/permission` 选择器中选择带 `EXP` 标记的“自动”（`Auto`），并确认风险对话框。对话框显示审查模型，说明使用对话模型审查所增加的 token 花销，并在切换当前会话且插件页可访问时提供前往审查模型设置的入口。显式的 `/permission auto` 命令会直接切换。常规设置把 Auto 作为新会话默认值提供，并使用同一个对话框；这一层未加载时，新会话改用组合默认值启动。只有本包提供警示文案的浏览器插件已加载时，客户端才提供 Auto。profile 的 `permission` 行必须配置 `workspace-write` 和 `danger-full-access` 预设，否则加载失败。
+CLI 会在需要时初始化 profile，并把本包声明的 patch 追加在 base 和 Web 层之后。profile 的 `permission` 行必须配置 `workspace-write` 和 `danger-full-access` 预设，否则加载失败。
+
+在输入框菜单或 `/permission` 选择器中选择带 `EXP` 标记的“自动”（`Auto`），即可切换当前会话的权限。也可以在常规设置中将 Auto 设为新会话的默认模式。这些入口都需要本包的浏览器插件提供风险提示。若保存的默认模式是 Auto，但该层未加载，新会话会使用组合默认值。显式的 `/permission auto` 命令会直接切换当前会话。
+
+确认对话框会在设置加载后显示审查模型，并说明使用对话模型审查时增加的 token 花销。切换当前会话且插件页面可用时，可以从对话框打开审查模型设置，打开后不会切换权限。设置可写时，你可以选择以后跳过 Auto 确认。
 
 通过同一 CLI 移除这一层：
 
@@ -188,7 +192,7 @@ Remove the build output.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- 必须显式启用这一层才能使用 Auto；默认的 Web 和 Headless profile 不包含它。只有用户在常规设置中把 Auto 选为默认值后，新会话才以 Auto 启动。
+- 必须显式启用这一层才能使用 Auto。若已保存的 Session 使用 Auto，恢复时也必须加载这一层。
 - 一个被拒调用会让同一回复中的所有调用停止，包括审查器放行的调用。
 - 严格判断规则按模型 id 是否含有 `deepseek` 选用。路由所用 id 不含该名称的 DeepSeek 模型使用标准规则，id 中含有它的其他模型则使用严格规则。这些规则只用 单个 DeepSeek 模型 测量过。它们并非在所有情况下都比标准规则严格：普通的网络获取无论多可能出错，都评为低风险。
 - 审查器不包含工具结果和宿主送达的工具或任务输出，因此看不到此前的调用返回了什么、是否失败，也看不到审查器或用户拒绝过哪个调用；它只依据用户消息、Agent 的文本和调用本身判断。

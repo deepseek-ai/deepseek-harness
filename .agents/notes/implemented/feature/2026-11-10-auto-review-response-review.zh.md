@@ -10,7 +10,7 @@ Full access 让项目工作无需反复审批即可推进，但也允许破坏�
 
 ## Decision
 
-[`dsh-experimental-auto-review`](../../../../packages/experimental/auto-review/README.zh.md) 仍是需显式安装的实验性 profile 层，提供仅作用于当前 Session 的 `auto` 预设：沙箱与 Full access 相同，审批策略为 `ask`，委派的进程内子 Agent 使用 `never`。哪些来源算作用户，仍由 [headless 调用方权限](2026-10-18-headless-auto-review.zh.md) 决定。
+[`dsh-experimental-auto-review`](../../../../packages/experimental/auto-review/README.zh.md) 是需显式启用的实验性 profile 层，提供 `auto` 预设。沙箱与 Full access 相同，审批策略为 `ask`，委派的进程内子 Agent 使用 `never`。哪些来源算作用户，仍由 [headless 调用方权限](2026-10-18-headless-auto-review.zh.md) 决定。
 
 本决策取代已归档的[逐调用 Auto 审查](../../archived/feature/2026-08-28-auto-review.md)和[拒绝后由用户批准](../../archived/feature/2026-09-24-auto-review-user-approval-fallback.md)两份记录。
 
@@ -62,7 +62,7 @@ Full access 让项目工作无需反复审批即可推进，但也允许破坏�
 
 ### 选择、目录与子 Agent
 
-默认 Web 保留 Read Only、Workspace Write 和 Full access；常规设置和新会话默认值从不选择 Auto。唯一的持久身份是 `permission/preset:auto`。产品文本把该功能称为 Auto 模式、其插件称为自动权限模式、每次回复的检查称为 Auto 授权，并按语言翻译，面向模型的结果称审查器为 the auto-permission reviewer；包名、`auto-review` 行、`AUTO_REVIEW_*` 代码和 `plugin:auto-review/review` 记录保留原有标识符。两个可见的选择器都把该模式显示为带 `EXP` 标记的 `Auto`，并要求确认实验风险；显式的 `/permission auto` 命令本身即为同意。权限归属方通过其生成的 Remote 方法和不带载荷的失效事件发布进程目录，因此安装或移除该层不会写入任何 Session 事件。委派在第一次 await 之前捕获 Auto 或 Full access，并在 fork 播种和 `never` 覆盖之后记录到子 Agent；之后父 Agent 切换预设不会影响该子 Agent。缺少完整集成时，已持久化的 Auto Session 无法发布；其日志不会被改写。
+默认 Web 提供 Read Only、Workspace Write 和 Full access。启用这一层后，常规设置可将 Auto 设为新 Session 的默认模式。若已保存的默认模式是 Auto，但该层未加载，新 Session 使用组合默认值。现有 Session 中的 `permission/preset:auto` 记录仍要求恢复时加载 Auto。产品文本把该功能称为 Auto 模式、其插件称为自动权限模式、每次回复的检查称为 Auto 授权，并按语言翻译，面向模型的结果称审查器为 the auto-permission reviewer；包名、`auto-review` 行、`AUTO_REVIEW_*` 代码和 `plugin:auto-review/review` 记录保留原有标识符。输入框、`/permission` 选择器和常规设置共用风险确认对话框，必须先注册 Auto 的风险提示才能选择该模式。用户可以在 `permission.skipConfirmations` 中保存不再提示的选择。显式的 `/permission auto` 命令本身即为同意。权限归属方通过其生成的 Remote 方法和不带载荷的失效事件发布进程目录，因此安装或移除该层不会写入任何 Session 事件。委派在第一次 await 之前捕获 Auto 或 Full access，并在 fork 播种和 `never` 覆盖之后记录到子 Agent；之后父 Agent 切换预设不会影响该子 Agent。缺少完整集成时，已持久化的 Auto Session 无法发布；其日志不会被改写。
 
 ## Alternatives considered
 

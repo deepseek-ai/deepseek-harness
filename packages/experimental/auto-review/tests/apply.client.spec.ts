@@ -1,12 +1,15 @@
 /** The browser half registers every contribution on existing extension points and withdraws them with its fiber. */
 import { Context } from '@deepseek-ai/cordis'
+import type { AuxiliaryTaskPreference } from '@deepseek-ai/dsh-auxiliary-model/types'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { ModelCatalogState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { PermissionModeRegistry, resolveModePresentation } from '@deepseek-ai/dsh-client-ui-permission-presets/src/client/registry.ts'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { apply, inject } from '../src/client/index.ts'
-import type { AutoConfirmationInjected } from '../src/client/AutoConfirmation.tsx'
+import type { AutoConfirmationInjected, SharedModelPreference } from '../src/client/AutoConfirmation.tsx'
 import type { AutoReviewSettings, ReviewSettingsInjected } from '../src/client/ReviewSettings.tsx'
 import type { ReviewBadgeInjected } from '../src/client/ReviewBadge.tsx'
 
@@ -19,10 +22,16 @@ function assertFace<T extends object>(value: object, members: readonly (keyof T 
 
 async function fixture() {
   const ctx = new Context()
+  const catalogState = createSnapshotStore<ModelCatalogState>({ status: 'idle', value: null, error: null })
+  ctx.provide('modelDirectories', { catalogState } as never)
+  const task = stubConfigForm<AuxiliaryTaskPreference>()
+  const shared = stubConfigForm<SharedModelPreference>()
   const form = stubConfigForm<AutoReviewSettings>()
   let release: (() => void) | undefined
   ctx.provide('configForms', {
     get: (entry: string) => {
+      if (entry === 'auxiliary-model-auto-review') return task.scope
+      if (entry === 'auxiliary-model') return shared.scope
       expect(entry).toBe('auto-review')
       return form.scope
     },
@@ -37,7 +46,7 @@ async function fixture() {
   ctx.provide('locale', locale)
   const permissionModes = new PermissionModeRegistry()
   ctx.provide('permissionModes', permissionModes)
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'tool.call.annotation': { kind: 'list', scope: 'session', inline: true },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
@@ -48,7 +57,7 @@ async function fixture() {
     permissionModes.store.getSnapshot(),
     { value: 'auto', name: 'auto', requiresConfirmation: true },
   )
-  return { ctx, handlers, locale, modelCatalog, form, permissionModes, autoMode }
+  return { ctx, locale, task, shared, catalogState, form, permissionModes, autoMode }
 }
 
 it('registers the tool mark, mode presentation, confirmation content, and settings, then withdraws them', async () => {
@@ -102,24 +111,22 @@ it('registers the tool mark, mode presentation, confirmation content, and settin
 it('gives the Auto confirmation the row settings and catalog, and opens its settings while the Plugins page is reachable', async () => {
   const f = await fixture()
   try {
-    await f.ctx.plugin({ inject: [...inject], apply })
+    await f.ctx.use({ inject: [...inject], apply })
     const entry = f.ctx.slots.entries('permission.confirmation.content')[0]!
     expect(entry.options.key).toBe('auto')
     const content = entry.inject!()
     assertFace<AutoConfirmationInjected>(content, ['hooks', 'openSettings'])
 
-    f.form.publish({ status: 'ready', value: { safeCalls: true, model: { provider: 'p', model: 'flash' } } })
-    expect(content.hooks.settings.getSnapshot().value?.model).toEqual({ provider: 'p', model: 'flash' })
-    // The catalog loads only once something observes it.
-    expect(f.modelCatalog).not.toHaveBeenCalled()
-    const off = content.hooks.catalog.subscribe(() => {})
-    await vi.waitFor(() => { expect(content.hooks.catalog.getSnapshot().value).toEqual(CATALOG) })
-    off()
+    f.task.publish({ status: 'ready', value: { model: 'auxiliary' } })
+    f.shared.publish({ status: 'ready', value: { model: { provider: 'p', model: 'flash' } } })
+    expect(content.hooks.settings.getSnapshot().value?.model).toBe('auxiliary')
+    expect(content.hooks.shared.getSnapshot().value?.model).toEqual({ provider: 'p', model: 'flash' })
+    expect(content.hooks.catalog).toBe(f.catalogState)
 
     expect(content.hooks.settingsNavigation.getSnapshot()).toBe(false)
     expect(() => { content.openSettings() }).not.toThrow()
     const openBundle = vi.fn()
-    const navigation = f.ctx.plugin({ apply: (ctx: Context) => { ctx.provide('pluginNavigation', { openBundle } as never) } })
+    const navigation = f.ctx.use({ apply: (ctx: Context) => { ctx.provide('pluginNavigation', { openBundle } as never) } })
     await navigation
     await vi.waitFor(() => { expect(content.hooks.settingsNavigation.getSnapshot()).toBe(true) })
     content.openSettings()

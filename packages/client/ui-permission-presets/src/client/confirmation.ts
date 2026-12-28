@@ -84,7 +84,7 @@ export class PermissionConfirmationController {
 
   /**
    * @param describeFace - shared settings describe mirror.
-   * @param ctx - client context carrying `remote.settings`.
+   * @param ctx - client context carrying `remote:settings`.
    * @param registry - mode UI registry supplying confirmation copy.
    * @param catalog - Host catalog whose options a switch may select.
    */

@@ -9,7 +9,8 @@ import {
   PermissionIconAutoReviewMedium,
   PermissionIconAutoReviewRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type { AuxiliaryTaskPreference } from '@deepseek-ai/dsh-auxiliary-model/types'
+import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-permission-presets/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -17,8 +18,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { AutoConfirmation, type AutoConfirmationInjected } from './AutoConfirmation.tsx'
-import { createCatalogSource } from './catalog-source.ts'
+import { AutoConfirmation, type AutoConfirmationInjected, type SharedModelPreference } from './AutoConfirmation.tsx'
 import { ReviewBadge, type ReviewBadgeInjected } from './ReviewBadge.tsx'
 import { createReviewedCallLookup } from './review-model.ts'
 import { ReviewSettings, type AutoReviewSettings, type ReviewSettingsInjected } from './ReviewSettings.tsx'
@@ -38,17 +38,8 @@ const ROW_ID = 'auto-review'
 /** Machine preset id announced to `ctx.permissionModes`. */
 const AUTO_PRESET = 'auto'
 
-/**
- * Host events after which the model catalog may list other models or reasoning
- * efforts: the same events the conversation model picker reloads on.
- */
-const CATALOG_EVENTS = [
-  'llm/adapters-updated', 'llm/models-updated', 'settings/document-updated',
-  'credentials/record-updated', 'credentials/reference-updated',
-] as const
-
 /** Browser services the mark, settings, and mode registration need. */
-export const inject = ['slots', 'locale', 'remote', 'remote.models', 'configForms', 'permissionModes']
+export const inject = ['slots', 'locale', 'modelDirectories', 'configForms', 'permissionModes']
 
 /**
  * Register the Auto mode browser contributions.
@@ -105,7 +96,12 @@ export function apply(ctx: Context): void {
     }, 'auto-review: plugin navigation presence')
   })
   const confirmation: AutoConfirmationInjected = {
-    hooks: { settings: form, catalog, settingsNavigation },
+    hooks: {
+      settings: ctx.configForms.get<AuxiliaryTaskPreference>('auxiliary-model-auto-review'),
+      shared: ctx.configForms.get<SharedModelPreference>('auxiliary-model'),
+      catalog: ctx.modelDirectories.catalogState,
+      settingsNavigation,
+    },
     openSettings: () => { ctx.get('pluginNavigation')?.openBundle(PACKAGE) },
   }
   ctx.slots.inject('permission.confirmation.content', () => ctx.slots.register({

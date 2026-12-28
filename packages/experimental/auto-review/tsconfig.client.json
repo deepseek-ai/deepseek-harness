@@ -21,6 +21,9 @@
       "path": "../../client/store"
     },
     {
+      "path": "../../client/ui-model-selection"
+    },
+    {
       "path": "../../client/ui-permission-presets"
     },
     {
@@ -58,6 +61,9 @@
     },
     {
       "path": "../../util/values"
+    },
+    {
+      "path": "../../llm/auxiliary-model"
     }
   ]
 }

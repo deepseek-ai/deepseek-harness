@@ -1,17 +1,7 @@
 /**
- * User-facing permission presets over the independent sandbox-mode and
- * approval-policy knobs. A switch records the selected preset, then writes
- * changed knobs through their canonical setters. Execution, prompt narration,
- * and replay keep reading their knob folds. The preset event preserves user
- * intent when two presets share a bundle. The Auto mode integration may
- * publish one fixed preset with a synchronous admission check; while live it
- * appears in both current-session options and selectable defaults, falling back
- * to the composed default if selected and later absent. The read
- * side exposes a process catalog plus the current-value-only `permissions`
- * Session projection; the write side ships as the `/permission` command and
- * the `set` Remote, whose Session resource the session controller's resolver
- * names from `request.sessionId`.
- *
+ * Records preset intent even when two presets share settings. Write changed sandbox and approval values
+ * through their own setters. A saved Auto default uses the composed preset, if available, while Auto is absent.
+ * @see [Write path](../README.md#write-path)
  * @module dsh-permission-presets
  */
 import type {} from '@deepseek-ai/dsh-settings'

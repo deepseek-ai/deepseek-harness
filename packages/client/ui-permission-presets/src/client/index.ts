@@ -1,13 +1,7 @@
 /**
- * Permission preset plugin, browser half:
- * - Provides the `permissionModes` registry so built-in and plugin-contributed
- *   modes announce their selection labels, icons, badges, and confirmation copy.
- * - Mounts one shared `PermissionConfirmationHost` in `shell.overlay` with the
- *   `permission.confirmation.content` keyed slot for preset-owned middle content
- *   and host-persisted `skipConfirmations` opt-outs.
- * - Contributes the composer picker (`conversation.input.permission`), the
- *   `/permission` slash-command popup decoration, and the General-settings
- *   default selector (`settings.general.group.display.item`).
+ * The composer and bare `/permission` picker submit a Host command. The Settings row updates the default
+ * for future Sessions. All three share the `permissionModes` registry and one confirmation dialog.
+ * @see [The picker](../../README.md#the-picker)
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SessionFace } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -30,8 +24,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type { CommandUiContract, SelectOption } from '@deepseek-ai/dsh-client-ui-commands/client'
-import type { ClientSessionContext } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type { SelectOption } from '@deepseek-ai/dsh-client-commands/client'
+import type { ClientSessionContext } from '@deepseek-ai/dsh-client-input-trigger/client'
 import { PermissionCatalogDirectory } from './catalog.ts'
 import { PermissionConfirmationController, type PermissionConfirmationAnswer } from './confirmation.ts'
 import { PermissionConfirmationHost, type PermissionConfirmationHostInjected } from './PermissionConfirmationHost.tsx'
