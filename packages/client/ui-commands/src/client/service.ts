@@ -404,6 +404,8 @@ export class CommandUiRuntime extends CommandUi {
 
   /** Route an admission failure to the session's composer notice channel (scope gone = attempt died with it). */
   private noticeFor(id: SessionId, level: 'info' | 'error', text: string): void {
+    // A detached run can settle after this service unloads; its Session scopes are no longer reachable then.
+    if (!this.ownerFiber.isLive) return
     const actx = this.scopeFor(id)
     if (actx === undefined) return
     const conversation = actx.get('conversation')

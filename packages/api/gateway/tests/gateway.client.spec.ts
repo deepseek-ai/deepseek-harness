@@ -2324,6 +2324,25 @@ describe('Client Typert API', () => {
     expect(ctx.get('remote')).toBeUndefined()
   })
 
+  it('dispatches a cleanup call from a dependent of one namespace while Gateway unloads', async () => {
+    const call = vi.fn<ConnectionHandle['rpc']['call']>().mockResolvedValue({ ok: true, value: { ref: 'released' } })
+    const { ctx, client } = await benchFiber(call)
+    const dispose = await ctx.remote.$mount({ package: '@fixture/probe', descriptors: [directDescriptor()] })
+    const { create } = ctx.remote.probe
+    let release: Promise<unknown> | undefined
+    // The dependent holds only the namespace; it does not inject `remote` itself.
+    await ctx.inject(['remote:probe'], (scope: Context) => {
+      scope.effect(() => () => { release = create('agent-1', { objective: 'release' }) })
+    })
+    try {
+      await client.dispose()
+      await expect(release).resolves.toEqual({ ok: true, value: { ref: 'released' } })
+      expect(call).toHaveBeenCalledWith('/api', 'probe/create', expect.anything(), expect.any(AbortSignal))
+    } finally {
+      await dispose()
+    }
+  })
+
   it('dispatches and cancels calls while Gateway dependents drain', async () => {
     const reply = Promise.withResolvers<Awaited<ReturnType<ConnectionHandle['rpc']['call']>>>()
     const call = vi.fn<ConnectionHandle['rpc']['call']>().mockReturnValue(reply.promise)

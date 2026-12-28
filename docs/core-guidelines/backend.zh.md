@@ -161,7 +161,7 @@ preset 遵循这条规则。每个 preset 各占一行。bundle 用 `insert` 补
 
 ### 示例
 
-等待结束后，检查本次激活时取得的 `ctx.fiber.signal`，不要比较 fiber 状态（[生命周期 getter](../defensive-patterns/general.zh.md#lifecycle-decisions-read-fiber-getters)）。不要因为祖先正在卸载就停止：提供方在依赖方完成清理前要继续为它们服务。只有产品要求在退出期间不能启动的工作（例如新建 Agent），才通过顶层 fiber 的 `isLive` 判断应用是否正在退出。然后在使用处读取 `ctx.sessions.get(id)`，不要把服务存进字段或参数。注册表是必需的，但 Session 仍可能不存在。已经接收的工作仍需完成清理。
+等待结束后，同时检查本次激活时取得的 `ctx.fiber.signal` 和 `ctx.fiber.isLive`，不要比较 fiber 状态。fiber 不再 live 后，signal 要晚一个微任务才中止；而 fiber 重启后，只有旧执行取得的 signal 能说明这次执行已经结束（[生命周期 getter](../defensive-patterns/general.zh.md#lifecycle-decisions-read-fiber-getters)）。不要因为祖先正在卸载就停止：提供方在依赖方完成清理前要继续为它们服务。只有产品要求在退出期间不能启动的工作（例如新建 Agent），才通过顶层 fiber 的 `isLive` 判断应用是否正在退出。然后在使用处读取 `ctx.sessions.get(id)`，不要把服务存进字段或参数。注册表是必需的，但 Session 仍可能不存在。已经接收的工作仍需完成清理。
 
 ### 替代方案
 
@@ -169,7 +169,7 @@ preset 遵循这条规则。每个 preset 各占一行。bundle 用 `insert` 补
 
 ### 例外
 
-如果键在运行时才确定，或实际装配中确实可能缺少该服务且调用方明确处理了缺失情况，使用 `ctx.get(name)`。测试能构造出缺少服务的上下文，不代表服务是可选的：不是插件的类或辅助函数，要求调用方的上下文注入它读取的服务。例如，插件管理器必须使用 `ctx.profileContext`，但会查询 `ctx.get('hmr')` 来决定保存的变更能否在不重启的情况下生效。即使 Host 注入了同名服务，也要在 Agent 自己的上下文中查找该 Agent 的服务。
+如果键在运行时才确定，或实际装配中确实可能缺少该服务且调用方明确处理了缺失情况，使用 `ctx.get(name)`。测试能构造出缺少服务的上下文，并不说明该服务是可选的。不是插件的类或辅助函数无法声明注入，因此调用方必须在自己的上下文中注入它们读取的服务。例如，插件管理器必须使用 `ctx.profileContext`，但会查询 `ctx.get('hmr')` 来决定保存的变更能否在不重启的情况下生效。即使 Host 注入了同名服务，也要在 Agent 自己的上下文中查找该 Agent 的服务。
 
 ### 检查方式
 

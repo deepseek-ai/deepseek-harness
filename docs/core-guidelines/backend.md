@@ -161,7 +161,7 @@ After waiting for startup, a plugin that injects `sessions` checks `if (!ctx.get
 
 ### Example
 
-After the wait, check `ctx.fiber.signal` captured for this activation, not the fiber state ([lifecycle getters](../defensive-patterns/general.md#lifecycle-decisions-read-fiber-getters)). Do not stop because an ancestor is unloading: a provider keeps serving its dependents until their cleanup finishes. Check whether the application is exiting, through the top fiber's `isLive`, only for work the product must not start during exit, such as a new Agent. Then read `ctx.sessions.get(id)` at the point of use instead of keeping the service in a field or parameter. The registry is required; the Session can still be absent. Finish cleanup for work already accepted.
+After the wait, check the `ctx.fiber.signal` captured for this activation together with `ctx.fiber.isLive`, not the fiber state; the signal aborts one microtask after the fiber stops being live, and only the captured signal tells a restarted fiber's old run that it ended ([lifecycle getters](../defensive-patterns/general.md#lifecycle-decisions-read-fiber-getters)). Do not stop because an ancestor is unloading: a provider keeps serving its dependents until their cleanup finishes. Check whether the application is exiting, through the top fiber's `isLive`, only for work the product must not start during exit, such as a new Agent. Then read `ctx.sessions.get(id)` at the point of use instead of keeping the service in a field or parameter. The registry is required; the Session can still be absent. Finish cleanup for work already accepted.
 
 ### Alternative
 

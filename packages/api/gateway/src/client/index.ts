@@ -156,7 +156,6 @@ class ClientRemoteService extends Service implements ClientRemote {
   private hostFacts: RemoteHostFacts | undefined
   private readonly streams: RemoteStreamMuxClient
   private readonly events: ClientRemoteEvents | undefined
-  private disposed = false
   private mutations = Promise.resolve()
 
   constructor(ctx: Context) {
@@ -179,14 +178,15 @@ class ClientRemoteService extends Service implements ClientRemote {
     // API callers retain a lifecycle socket even when they do not receive events.
     // HTTP dispatch never waits for this independent connection attempt.
     if (connection.rpc.open === undefined) this.streams.start()
+    let disposed = false
     let loop: ReturnType<ConnectionHandle['start']> | undefined
     const start = (): void => {
-      if (this.disposed || connection.interactions === 'none') return
+      if (disposed || connection.interactions === 'none') return
       if (connection.rpc.open === undefined) this.streams.start()
       loop = connection.start({
         onConnected: () => { this.ownerCtx.emit('connection/reset') },
         onReconnectRequested: () => {
-          if (connection.rpc.open === undefined && !this.disposed) this.streams.reconnect()
+          if (connection.rpc.open === undefined) this.streams.reconnect()
         },
       })
     }
@@ -194,7 +194,7 @@ class ClientRemoteService extends Service implements ClientRemote {
     if (loader === undefined) start()
     else void loader.await().then(start, () => {})
     ctx.effect(() => async () => {
-      this.disposed = true
+      disposed = true
       loop?.stop()
       await this.events?.dispose()
       await this.streams.close()
@@ -237,10 +237,11 @@ class ClientRemoteService extends Service implements ClientRemote {
     return this.events.subscribe(this.ctx, event, listener)
   }
 
-  // Dependents can still release Host resources while this fiber unloads; the transport closes after they finish.
+  // Dispatch stays open while this fiber unloads, so dependents can still release Host resources.
   private activeConnection(endpoint: string): ConnectionHandle {
     // The launcher can withdraw the Connection value without unloading Gateway.
-    const connection = this.disposed ? undefined : this.ownerCtx.connection
+    const services: Partial<Context> = this.ownerCtx
+    const connection = services.connection
     if (connection === undefined) throw new Error(`client api: ${endpoint} has no active Connection`)
     return connection
   }

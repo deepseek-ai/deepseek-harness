@@ -1360,6 +1360,29 @@ describe('headless runner', () => {
     expect(exit).not.toHaveBeenCalled()
   })
 
+  it('abandons a run whose dependency unloads in the tick that settles the Loader', async () => {
+    const ctx = new Context()
+    const exit = vi.fn()
+    const create = vi.fn()
+    const currentSelection = vi.fn(() => ({ provider: 'p', model: 'm' }))
+    internals.stdout = { write: () => true }
+    internals.stderr = { write: () => true }
+    ctx.provide('appExit', exit)
+    const settlement = Promise.withResolvers<undefined>()
+    ctx.provide('loader', { await: () => settlement.promise } as never)
+    ctx.provide('sessions', {} as never)
+    ctx.provide('agents', { create } as never)
+    const model = await ctx.use((child: Context) => { child.provide('agentDefaultModel', { currentSelection } as never) })
+    const runner = await ctx.use({ apply, inject, Config }, { task: 't' })
+    settlement.resolve(undefined)
+    const disposing = model.dispose()
+    await disposing
+    await runner.dispose()
+    expect(currentSelection).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+    expect(exit).not.toHaveBeenCalled()
+  })
+
   it.each(['stdin', 'resolve', 'create', 'observeSession', 'resume', 'whenIdle'])(
     'stops startup when the tree unloads during %s', async (stage) => {
       const ctx = new Context()
