@@ -1,7 +1,7 @@
 /** Session Remote owner: cold reads, explicit Agent commands, and live control state. */
 
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { Context, FiberState, Service } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { errorChain, type MessageSource } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-client-file-upload'
@@ -234,7 +234,7 @@ export class SessionController extends TypertRemoteService {
       if (this.pendingReleases.get(session.id) === pending) this.pendingReleases.delete(session.id)
     }
     // Teardown disposes every Session; no client listens once this scope stops.
-    if (pending.deleted || this.ctx.fiber.state !== FiberState.ACTIVE || this.ctx.sessions.get(session.id) !== undefined) return
+    if (pending.deleted || !this.ctx.fiber.isReady || this.ctx.sessions.get(session.id) !== undefined) return
     if (record?.header.cwd === undefined) this.ctx.emit('api-session/removed', session.id)
     else this.ctx.emit('api-session/added', this.listState.summarizeCold(record))
   }
