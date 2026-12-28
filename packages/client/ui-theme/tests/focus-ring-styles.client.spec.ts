@@ -1,7 +1,7 @@
 /** Static ring declarations; browser interaction coverage lives in focus-rings.e2e.ts. */
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { INPUT_MODALITY, INPUT_MODALITY_ATTRIBUTE } from '../../ui-primitives/src/client/input-modality.ts'
+import { POINTER_FOCUS_ATTRIBUTE } from '../../ui-primitives/src/client/input-modality.ts'
 import { packageStylesheets, parseRules, varReferences } from './stylesheet-scan.ts'
 
 const ACCENT = '--dsw-alias-state-business-primary'
@@ -46,7 +46,7 @@ describe('focus styles', () => {
   })
 
   it('pairs pointer suppression with the modality publisher and leaves editable controls alone', () => {
-    const selector = `html[${INPUT_MODALITY_ATTRIBUTE}='${INPUT_MODALITY.pointer}'] body :focus-visible:not(:read-write)`
+    const selector = `html body [${POINTER_FOCUS_ATTRIBUTE}]:focus-visible:not(:read-write)`
     expect(rules.find(rule => rule.selectors.includes(selector))?.declarations)
       .toEqual([[COLOR, 'transparent'], ['outline-color', 'transparent']])
     expect(rules.flatMap(rule => rule.declarations).some(([property]) => property === 'box-shadow')).toBe(false)

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The `ptc-runtime/` group executes model programs against host-provided async functions. Node evaluates async function bodies, REPL statements or VM Scripts under the configured file policy. Async function bodies use fresh processes; REPL mode retains one process per explicit state owner; Script retention is optional through `scriptPersistence`. Memory ends with the process or owner. Failures return as results for callers to diagnose or present to the model.
+The `ptc-runtime/` group executes model programs against host-provided async functions. Node evaluates scoped REPL statements under the configured file policy, retaining one process per explicit state owner and using fresh processes without an owner. Memory ends with the process or owner. Failures return as results for callers to diagnose or present to the model.
 
 ## Table of Contents
 
@@ -27,7 +27,7 @@ These two packages together provide program execution; each README describes wha
 | Package | Role | ctx key |
 |---|---|---|
 | [`ptc-runtime/`](ptc-runtime/README.md) | Defines what a PTC runtime does: run one program against host-provided bindings and report what it printed and returned | `ctx.ptcRuntime` |
-| [`ptc-runtime-node/`](ptc-runtime-node/README.md) | Evaluates TypeScript as async function bodies, REPL statements or VM Scripts, with file policy and optional retained state | registers `ctx.ptcRuntime` |
+| [`ptc-runtime-node/`](ptc-runtime-node/README.md) | Evaluates TypeScript as scoped REPL statements with file policy and optional retained state per owner | registers `ctx.ptcRuntime` |
 
 -----
 

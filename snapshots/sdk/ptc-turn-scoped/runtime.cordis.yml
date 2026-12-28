@@ -2,5 +2,4 @@
 - insert:
     - id: ptc-runtime
       name: '@deepseek-ai/dsh-ptc-runtime-node'
-      config:
-        executionMode: persistent-in-memory
+      config: {}

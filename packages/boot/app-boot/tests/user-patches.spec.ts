@@ -326,7 +326,7 @@ describe('Loader entry disabled interpolation', () => {
       await entry?.update({ disabled: disabledTrue })
       expect(entry?.disabled).toBe(true)
       await ctx.loader.await()
-      expect(entry?.fiber?.uid).toBeNull()
+      expect(entry?.fiber?.isDisposed).toBe(true)
       await entry?.update({ disabled: disabledFalse })
       expect(entry?.disabled).toBe(false)
       expect(entry?.fiber).toBeDefined()
@@ -419,7 +419,7 @@ describe('profile reconciliation settlement', () => {
     await entered.promise
     const stopped = Promise.withResolvers<undefined>()
     ctx.on('internal/plugin', (fiber) => {
-      if (fiber.uid === null && fiber.entry === entry) stopped.resolve(undefined)
+      if (fiber.isDisposed && fiber.entry === entry) stopped.resolve(undefined)
     })
     const removing = reconcileProfilePatches(ctx, [], NAME)
     await stopped.promise

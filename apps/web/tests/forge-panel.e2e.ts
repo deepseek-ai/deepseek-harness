@@ -1256,7 +1256,14 @@ it.skipIf(MODE === 'record')('folds the detail header of a phone-sized Code revi
   const merge = detail.getByRole('button', { name: '自动合并', exact: true })
   const files = detail.locator('[data-forge-changes-scroll]')
   const headerHeight = async (): Promise<number | undefined> => (await detail.locator('header').boundingBox())?.height
-  const scrollFiles = async (top: number): Promise<void> => { await files.evaluate((list, value) => { list.scrollTop = value }, top) }
+  const scrollFiles = async (top: number): Promise<void> => {
+    await files.evaluate((list, value) => { list.scrollTop = value }, top)
+    // Scroll events are delivered in a rendering update before its animation frames. Wait for that update so the next
+    // call is a new scroll event instead of coalescing with this position into one reference.
+    await page.evaluate(() => new Promise<void>((resolve) => {
+      requestAnimationFrame(() => { requestAnimationFrame(() => { resolve() }) })
+    }))
+  }
   await detail.getByRole('tab', { name: /^变更/ }).click()
   await detail.locator('[data-forge-diff-file="src/long.ts"]').waitFor()
 
@@ -1974,7 +1981,7 @@ it.skipIf(MODE === 'record')('marks a draft change request ready for review and 
   await menu.getByText('将 #9 合并到 main', { exact: true }).waitFor()
   await compareOrRefreshGolden(join(EXPECTED, 'merge-menu.expected.md'), await captureStableAria(page, '[role="menu"]', scaffold.workspaceCwd), MODE)
   await writeFile(join(root, 'state.json'), JSON.stringify({ ready: true, mergedAt: null, head: 'c'.repeat(40) }))
-  scaffold.ctx.forge.refresh({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number: 9 })
+  scaffold.ctx.forge.status.refresh({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number: 9 })
   const stale = menu.getByRole('menuitem', { name: '提交已更新，请重新检查后再打开合并菜单', exact: true })
   await stale.waitFor()
   expect(await stale.isDisabled()).toBe(true)
@@ -2347,8 +2354,8 @@ it.skipIf(MODE === 'record')('shows the local changes of the Session by scope an
   await expect.poll(() => wide.count()).toBe(0)
   await writeFile(join(root, 'state.json'), JSON.stringify({ ready: false, mergedAt: null, head: 'd'.repeat(40) }))
   await writeFile(join(root, 'pr-9.refused'), PR9_REFUSAL)
-  scaffold.ctx.forge.refresh({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number: 9 })
-  await expect.poll(() => scaffold.ctx.forge.latest({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number: 9 }),
+  scaffold.ctx.forge.status.refresh({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number: 9 })
+  await expect.poll(() => scaffold.ctx.forge.status.latest({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number: 9 }),
     { timeout: 20_000 }).toMatchObject({ snapshot: { headSha: 'd'.repeat(40) } })
   await showSessionPanel(page)
   const expand = draft.getByRole('button', { name: '展开 #9', exact: true })

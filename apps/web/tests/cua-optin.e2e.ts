@@ -25,11 +25,10 @@ async function reachable(scaffold: WebScaffold, agent: Agent): Promise<string[]>
 
 // This fixture exercises the macOS provider’s permission setup.
 it.skipIf(process.platform !== 'darwin').each([
-  { selectedDefault: undefined, codingTools: false, script: false },
-  { selectedDefault: undefined, codingTools: true, script: false },
-  { selectedDefault: 'minimal', codingTools: true, script: false },
-  { selectedDefault: undefined, codingTools: true, script: true },
-] as const)('preserves Coding Tools=$codingTools and default=$selectedDefault and Script=$script across CUA toggles', async ({ selectedDefault, codingTools, script }) => {
+  { selectedDefault: undefined, codingTools: false },
+  { selectedDefault: undefined, codingTools: true },
+  { selectedDefault: 'minimal', codingTools: true },
+] as const)('preserves Coding Tools=$codingTools and default=$selectedDefault across CUA toggles', async ({ selectedDefault, codingTools }) => {
   const directory = await mkdtemp(join(tmpdir(), 'cua-optin-web-'))
   let ownedScaffold: WebScaffold | undefined
   let browser: Browser | undefined
@@ -37,13 +36,11 @@ it.skipIf(process.platform !== 'darwin').each([
     const patch = join(directory, 'native-fixture.yml')
     // Permission inspection fails against this non-helper executable; activation still permits dismissing setup.
     await writeFile(patch, JSON.stringify([{ id: 'cua-macos', config: { helperPath: process.execPath } }]))
-    // Explicit one-shot profiles retain their execution mode across bundle activation.
+    // Explicit runtime configuration overrides survive bundle activation.
     const defaults = join(directory, 'ptc-defaults')
     await mkdir(defaults)
     await writeFile(join(defaults, 'package.json'), JSON.stringify({ name: 'cua-ptc-defaults', version: '1.0.0', dsh: { bundle: { patch: 'cordis.patch.yml' } } }))
-    await writeFile(join(defaults, 'cordis.patch.yml'), script
-      ? '- id: ptc-runtime\n  config:\n    executionMode: vm-script\n    scriptPersistence: false\n'
-      : '- id: ptc-runtime\n  config:\n    executionMode: per-call\n')
+    await writeFile(join(defaults, 'cordis.patch.yml'), '- id: ptc-runtime\n  config:\n    timeoutMs: 90000\n')
     const harnessHome = join(directory, 'home')
     const scaffold = ownedScaffold = await launchWebScaffold({
       profile: { packages: [{ dir: defaults, enabled: true }] },
@@ -75,7 +72,7 @@ it.skipIf(process.platform !== 'darwin').each([
     expect(originalRuntimeFiber).toBeDefined()
     const originalRuntime = scaffold.ctx.ptcRuntime
     expect(scaffold.ctx.agentPresets.defaultId).toBe(initialDefault)
-    expect(originalRuntime.programFormat).toBe(script ? 'script' : 'function-body')
+    expect(originalRuntime.programFormat).toBe('scoped-repl')
     expect(scaffold.ctx.get('computerUse')).toBeUndefined()
     const profileManifest = () => readProfileManifest('scaffold', join(scaffold.harnessHome, 'profiles/scaffold'))
     const initialManifest = profileManifest()
@@ -125,7 +122,8 @@ it.skipIf(process.platform !== 'darwin').each([
     expect(scaffold.ctx.tools.getAll(child.agent).some(tool => tool.name === 'cua')).toBe(false)
     expect(scaffold.ctx.agentPresets.defaultId).toBe(initialDefault)
     expect(runtimeFiber() === originalRuntimeFiber).toBe(true)
-    expect(scaffold.ctx.ptcRuntime.programFormat).toBe(script ? 'script' : 'function-body')
+    expect(scaffold.ctx.ptcRuntime.programFormat).toBe('scoped-repl')
+    expect(scaffold.ctx.ptcRuntime.resolve({ program: '1', bindings: [] }).timeoutMs).toBe(90_000)
     await setup.waitFor()
     expect(await setup.getByText('“自动电脑操作”已开启，但暂时无法检查系统权限。请前往插件详情页查看详情并重试。', { exact: true }).count()).toBe(1)
     await setup.getByRole('button', { name: '稍后', exact: true }).click()
@@ -133,7 +131,6 @@ it.skipIf(process.platform !== 'darwin').each([
     const saved = await readFile(settingsPath, 'utf8')
     expect(parseEntryYaml(saved)).toContainEqual(expect.objectContaining({ id: 'ui-cua', config: expect.objectContaining({ enabled: true }) as object }))
     expect(scaffold.ctx.settings.describe().find(row => row.ns === 'ui-settings')?.value).toMatchObject({ enabled: codingTools })
-    expect(saved).not.toContain('executionMode:')
     if (selectedDefault === undefined) {
       expect(parseEntryYaml(saved)).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: 'agent-preset-registry' })]))
     } else {

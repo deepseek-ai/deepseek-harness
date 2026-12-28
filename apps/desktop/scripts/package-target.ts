@@ -519,10 +519,10 @@ export async function packageTarget(
     })
     await packagingStep(run?.directory, 'windows:app-cast-helper', async () => {
       const provider = 'packages/computer-use/app-cast'
-      // The package ships every Windows helper under this directory, so a helper left for another CPU goes too.
       clearHelperOutput(join(REPOSITORY_ROOT, provider, 'native/bin'), 'dsh-app-cast-helper.exe')
-      await executePreparation(['--dir', provider, 'run', 'build:native', '--arch', target.arch],
-        nativeBuildEnvironment(target.arch, buildEnv), REPOSITORY_ROOT)
+      await executePreparation(['--dir', provider, 'run', 'build:native', '--arch', target.arch,
+        '--output-directory', `../cua-windows/native/bin/win-${target.arch}`],
+      nativeBuildEnvironment(target.arch, buildEnv), REPOSITORY_ROOT)
     })
   }
   const pack = async (): Promise<void> => {

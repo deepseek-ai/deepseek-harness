@@ -3,7 +3,7 @@ import type { PtcProgramFormat } from '@deepseek-ai/dsh-ptc-runtime'
 import type { Duplex } from 'node:stream'
 import { runNodeMain } from './process.ts'
 import type { ProgramProcess } from './process.ts'
-import type { ProgramImportHandler } from './evaluators/types.ts'
+import type { ProgramImportHandler } from './evaluator/types.ts'
 
 /**
  * Serve evaluations through the installed retained-bootstrap entry.
@@ -15,7 +15,7 @@ import type { ProgramImportHandler } from './evaluators/types.ts'
  * @returns After control closure and evaluator cleanup.
  */
 export function runPersistentMain(
-  stream: Duplex, maxMessageBytes: number, processState: ProgramProcess, format: PtcProgramFormat = 'repl',
+  stream: Duplex, maxMessageBytes: number, processState: ProgramProcess, format: PtcProgramFormat = 'scoped-repl',
   importHandler?: ProgramImportHandler,
 ): Promise<void> {
   return runNodeMain(stream, maxMessageBytes, processState, format, importHandler)

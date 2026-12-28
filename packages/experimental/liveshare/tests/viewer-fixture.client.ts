@@ -16,26 +16,28 @@ import {
 } from '@deepseek-ai/dsh-llm/message'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { RemoteAccessFrame, RemoteAccessGrant } from '@deepseek-ai/dsh-api-remote-access/client'
-import type { MessageId, ReasoningEffortId, ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type {
   AssistantMessage,
   ContentBlock,
+  MessageId,
   MessageSource,
+  ReasoningEffortId,
   StreamChunk,
   TokenUsage,
+  ToolCallId,
   ToolResultMessage,
   UserMessage,
-} from '@deepseek-ai/dsh-llm'
+} from '@deepseek-ai/dsh-llm/types'
 import type { LlmAttemptId } from '@deepseek-ai/dsh-llm/types'
 import {
   AssistantStreamAccumulator,
   expandAssistantStream,
   type AssistantStreamRecord,
 } from '@deepseek-ai/dsh-llm/assistant-stream'
-import type { AttachmentIdType, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import type { RetryId } from '@deepseek-ai/dsh-llm-retry/types'
 import type { SessionTitleEventData, SessionTitleProviderId } from '@deepseek-ai/dsh-session-title/types'
-import type {} from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-agent/types'
 import type {} from '@deepseek-ai/dsh-tool-present/types'
 import type {
   SessionEvent,
@@ -53,13 +55,12 @@ import type { CommandDefinitionId, CommandId, CommandDescriptor, CommandExecutio
 import type { CredentialInfo } from '@deepseek-ai/dsh-credentials/types'
 import type { DirectoryListing as FixtureDirectoryListing } from '@deepseek-ai/dsh-host-directory-picker/types'
 import type { SettingsDescribeValue, SettingsNamespaceView } from '@deepseek-ai/dsh-settings/types'
-import { deriveEventMessage } from '@deepseek-ai/dsh-session/types'
-import { foldSurface } from '@deepseek-ai/dsh-session-store'
+import { deriveEventMessage, isAppendSurfaceEvent } from '@deepseek-ai/dsh-session/types'
 import type {
   ClientConnectionRpc, ConnectionRpcFailure, ConnectionRpcResult, RpcResult,
 } from '@deepseek-ai/dsh-client-connection/client'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /** Fixture-authored context injection, namespaced as the v3-to-v4 migration names external producers. */
     'plugin:fixture': { kind: 'plugin:fixture' }
@@ -470,10 +471,7 @@ type FixturePromptPart =
 
 interface FixtureSessionApi {
   list(request: { readonly cursor?: string }): Promise<ConnectionRpcResult<unknown>>
-  search(
-    request: { readonly query: string },
-    signal: AbortSignal,
-  ): Promise<ConnectionRpcResult<unknown>>
+  searchStream(request: { readonly query: string }, signal: AbortSignal): AsyncGenerator
   create(request: {
     readonly workspaceId?: WorkspaceId
     readonly cwd?: string
@@ -833,7 +831,7 @@ function sid(id: string): SessionId {
 
 const FIXTURE_IMAGE_DATA = 'iVBORw0KGgoAAAANSUhEUgAAAKAAAABaCAYAAAA/xl1SAAAAvklEQVR42u3SMQ0AAAjAMIyhELM4AAe8PD1qYFlk9cCXEAEDYkAwIAYEA2JAMCAGBANiQDAgBgQDYkAwIAYEA2JAMCAGBANiQDAgBgQDYkAwIAYEA2JAMCAGxIBCYEAMCAbEgGBADAgGxIBgQAwIBsSAYEAMCAbEgGBADAgGxIBgQAwIBsSAYEAMCAbEgGBADAgGxIAYEAyIAcGAGBAMiAHBgBgQDIgBwYAYEAyIAcGAGBAMiAHBgBgQDIgB4bYWLb6pnOb1xAAAAABJRU5ErkJggg=='
 const FIXTURE_IMAGE_REF: ImageAttachmentRef = {
-  attachmentId: 'fixture:image' as AttachmentIdType,
+  attachmentId: 'fixture:image' as AttachmentId,
   mediaType: 'image/png',
   bytes: 247,
   width: 160,
@@ -1469,6 +1467,7 @@ function estimateFixtureContent(blocks: readonly ContentBlock[]): number {
  * Fixture parallel of token-meter's heuristic context-composition projection.
  * The system prompt is the system-role surface node; it prices as text plus
  * role framing with no block overhead and stays out of the message figure.
+ * Every fixture message enters by append, so append events are the whole surface.
  */
 function contextBreakdownOf(log: readonly SessionEvent[]): FixtureContextBreakdownProjection {
   const headerEvent = log.findLast(event => event.type === 'request/header')
@@ -1477,9 +1476,8 @@ function contextBreakdownOf(log: readonly SessionEvent[]): FixtureContextBreakdo
     : headerEvent.data.header
   let systemTokens = 0
   let messageTokens = 0
-  for (const seq of foldSurface(log).nodes) {
-    const event = log[seq]
-    if (event === undefined) continue
+  for (const event of log) {
+    if (!isAppendSurfaceEvent(event)) continue
     const message = deriveEventMessage(event)
     if (message === null) continue
     if (message.role === 'system') {
@@ -1807,27 +1805,40 @@ function phraseMatch(document: readonly FixtureSearchToken[], phrase: readonly s
   return { count, start: firstStart, end: firstEnd }
 }
 
-/** Match-centered fixture excerpt, bounded by Unicode code points for the sidebar. */
-function searchSnippet(value: string, matchStart: number, matchEnd: number): string {
+/** Match-centered fixture excerpt, bounded by Unicode code points, with the first match's UTF-16 range. */
+function searchSnippet(value: string, matchStart: number, matchEnd: number): {
+  readonly snippet: string
+  readonly highlights: readonly { readonly start: number; readonly end: number }[]
+} {
   const characters = Array.from(value)
-  if (characters.length <= 120) return value
   const boundedStart = Math.min(Math.max(0, matchStart), characters.length - 1)
   const boundedEnd = Math.min(
     characters.length,
     Math.max(boundedStart + 1, matchEnd),
   )
-  const center = Math.floor((boundedStart + boundedEnd) / 2)
-  let start = Math.min(
-    characters.length - 118,
-    Math.max(0, center - Math.floor(118 / 2)),
-  )
-  let end = start + 118
-  if (start === 0) {
-    end = 119
-  } else if (end === characters.length) {
-    start = characters.length - 119
+  let start = 0
+  let end = characters.length
+  if (characters.length > 120) {
+    const center = Math.floor((boundedStart + boundedEnd) / 2)
+    start = Math.min(
+      characters.length - 118,
+      Math.max(0, center - Math.floor(118 / 2)),
+    )
+    end = start + 118
+    if (start === 0) {
+      end = 119
+    } else if (end === characters.length) {
+      start = characters.length - 119
+    }
   }
-  return `${start > 0 ? '…' : ''}${characters.slice(start, end).join('')}${end < characters.length ? '…' : ''}`
+  const prefix = start > 0 ? '…' : ''
+  const units = (from: number, to: number): number => characters.slice(from, to).join('').length
+  const highlightStart = prefix.length + units(start, Math.max(start, boundedStart))
+  const highlightEnd = highlightStart + units(Math.max(start, boundedStart), Math.min(end, boundedEnd))
+  return {
+    snippet: `${prefix}${characters.slice(start, end).join('')}${end < characters.length ? '…' : ''}`,
+    highlights: highlightEnd > highlightStart ? [{ start: highlightStart, end: highlightEnd }] : [],
+  }
 }
 
 interface FixtureSearchCandidate {
@@ -3234,20 +3245,13 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
     list: _request => sessionOk({
       items: [...sessions].sort((a, b) => b.updatedAt - a.updatedAt).map(viewerRow),
     }),
-    search: (request, signal) => {
-      if (signal.aborted) {
-        return sessionErr({
-          code: 'gateway/cancelled',
-          message: 'fixture session search was aborted',
-          details: {},
-        })
-      }
+    async *searchStream(request, signal) {
+      signal.throwIfAborted()
       const query = searchTokenSpans(request.query).tokens.map(token => token.value)
       const matches = sessions.flatMap((summary) => {
         const log = logs.get(summary.sessionId) ?? []
-        const current = new Set(foldSurface(log).nodes)
         const best = log.flatMap((event): FixtureSearchCandidate[] => {
-          if (!current.has(event.seq)) return []
+          if (!isAppendSurfaceEvent(event)) return []
           const eventText = searchEventText(event)
           const document = searchTokenSpans(eventText)
           const match = phraseMatch(document.tokens, query)
@@ -3265,13 +3269,13 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         }).sort(compareSearchCandidates)[0]
         return best === undefined ? [] : [best]
       }).sort(compareSearchCandidates)
-      return sessionOk({
-        items: matches.slice(0, FIXTURE_SESSION_SEARCH_RESULT_LIMIT).map(match => ({
-          sessionId: match.sessionId,
-          snippet: searchSnippet(match.text, match.matchStart, match.matchEnd),
-        })),
-        hasMore: matches.length > FIXTURE_SESSION_SEARCH_RESULT_LIMIT,
-      })
+      for (const match of matches.slice(0, FIXTURE_SESSION_SEARCH_RESULT_LIMIT)) {
+        yield {
+          type: 'matches',
+          items: [{ sessionId: match.sessionId, field: 'response', ...searchSnippet(match.text, match.matchStart, match.matchEnd) }],
+        }
+      }
+      yield { type: 'done', hasMore: matches.length > FIXTURE_SESSION_SEARCH_RESULT_LIMIT, available: true, complete: true }
     },
     create: async (request) => {
       const workspace = request.workspaceId === undefined
@@ -3492,7 +3496,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
       const durable: ContentBlock[] = content.map((block) => {
         if (block.type === 'text') return block
         const attachment: ImageAttachmentRef = {
-          attachmentId: `fixture:${randomUuid()}` as AttachmentIdType,
+          attachmentId: `fixture:${randomUuid()}` as AttachmentId,
           mediaType: block.mediaType,
           bytes: Math.max(
             1,
@@ -4009,7 +4013,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
   }
 
   const rpc: ClientConnectionRpc = {
-    call(channel, endpoint, payload, signal) {
+    call(channel, endpoint, payload) {
       if (channel !== '/api') {
         return Promise.reject(new Error(`fixture connection RPC channel ${JSON.stringify(channel)} is unavailable`))
       }
@@ -4036,7 +4040,6 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         }>
       }).args
       const sessionId = args.agentId
-      const callSignal = signal ?? new AbortController().signal
       const request = args.request
       switch (endpoint) {
         case 'commands/list': return Promise.resolve(commandRemotes.list(sessionId))
@@ -4141,10 +4144,6 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         case 'session/list': return sessionApi.list(
           args._request as Parameters<FixtureSessionApi['list']>[0],
         )
-        case 'session/search': return sessionApi.search(
-          request as Parameters<FixtureSessionApi['search']>[0],
-          callSignal,
-        )
         case 'session/create': return sessionApi.create(
           request as Parameters<FixtureSessionApi['create']>[0],
         )
@@ -4196,6 +4195,10 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         case 'session/control': return openControl(signal)
         case 'remoteAccess/follow': return openAccess(signal)
         case 'session/follow': return openFollow(args.request as FixtureFollowRequest, signal)
+        case 'session/searchStream': return sessionApi.searchStream(
+          args.request as Parameters<FixtureSessionApi['searchStream']>[0],
+          signal,
+        )
         case 'workspace/follow': return openWorkspace(signal)
         default:
           throw new Error(`fixture connection stream endpoint ${JSON.stringify(endpoint)} is unavailable`)

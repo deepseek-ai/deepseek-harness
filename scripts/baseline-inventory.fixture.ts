@@ -51,3 +51,17 @@ export function createInventoryRepo(baselinePath: string, seed: string): string 
 export function removeInventoryRepos(): void {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 }
+
+/** Compiler options for a fixture's `tsconfig.host.json` and `tsconfig.client.json`, covering every scanned area. */
+export const inventoryCompilerConfig = `${JSON.stringify({
+  compilerOptions: {
+    target: 'ES2022',
+    module: 'ESNext',
+    moduleResolution: 'Bundler',
+    strict: true,
+    skipLibCheck: true,
+    noEmit: true,
+    types: [],
+  },
+  include: ['packages/**/*.ts', 'apps/**/*.ts', 'scripts/**/*.ts', 'website/**/*.ts'],
+}, null, 2)}\n`

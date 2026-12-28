@@ -2,7 +2,7 @@
 
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { TeamModePane, TeamModeToggle, type TeamModePaneProps, type TeamModeToggleProps } from '../src/client/TeamModeToggle.tsx'
 import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
@@ -91,13 +91,13 @@ it.each(['returned', 'error', 'string'])('reports rejected mode writes through t
   const input = props(false, vi.fn(async () => {
     if (failure === 'error') throw new Error('offline')
     if (failure === 'string') throw 'offline'
-    return 'offline'
+    return zh['mode.defaultFailed']
   }))
   render(<TeamModePane {...input} />)
   const toggle = screen.getByRole('switch')
   toggle.focus()
   await act(async () => { fireEvent.click(toggle) })
-  expect(input.reportFailure).toHaveBeenCalledWith(expect.stringContaining('offline'))
+  expect(input.reportFailure).toHaveBeenCalledWith(failure === 'returned' ? zh['mode.defaultFailed'] : input.t('mode.failed', { message: 'offline' }))
   expect(screen.getByRole('switch').getAttribute('aria-checked')).toBe('false')
   expect(screen.getByRole('switch').hasAttribute('disabled')).toBe(false)
 })

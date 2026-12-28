@@ -339,17 +339,13 @@
 - text: Recorded result
 - list:
   - listitem:
-    - text: "重新设计任务清单工具卡片。 user/message · #1"
+    - text: "重新设计任务清单工具卡片。 prompt · #1"
     - term: Time
     - definition: Sep 10, 2026, 4:00 PM
-    - term: Record status
-    - definition: current
   - listitem:
-    - text: "工具卡片现在按新增、修改和删除显示。 assistant/message · #12"
+    - text: "工具卡片现在按新增、修改和删除显示。 response · #12"
     - term: Time
     - definition: Sep 10, 2026, 4:01 PM
-    - term: Record status
-    - definition: current
 - button "Inspect"
 - button "Trace event 任务清单变化示例" [expanded]
 - text: Recorded result
@@ -370,7 +366,7 @@
     - definition: None
 - button "Inspect"
 - button "Search sessions 2 matches" [expanded]
-- text: Recorded result
+- text: Some session history is not searchable
 - list:
   - listitem:
     - text: 任务清单变化示例 todo-diff-demo
@@ -379,21 +375,17 @@
     - definition: Sep 10, 2026, 4:00 PM
     - term: Parent
     - definition: root
-    - term: Availability
-    - definition: persisted
-    - term: Best match
-    - definition: seq 1 | user/message | current | {{timestamp}}
+    - term: Match
+    - definition: seq 1 | prompt | {{timestamp}}
   - listitem:
     - text: Tool card details demo tool-details-demo
-    - paragraph: Show a goal, a to-do list, and reminders.
+    - paragraph: 工具卡片显示目标、待办与提醒。
     - term: Time
     - definition: Sep 10, 2026, 3:00 PM
     - term: Parent
     - definition: root
-    - term: Availability
-    - definition: persisted
-    - term: Best match
-    - definition: seq 1 | user/message | current | {{timestamp}}
+    - term: Match
+    - definition: seq 3 | response | {{timestamp}}
 - button "Inspect"
 - button "Trace session 任务清单变化示例" [expanded]
 - text: Recorded result
@@ -436,7 +428,7 @@
         - listitem:
           - paragraph: 检查工具卡片布局，并列出三个最值得改进的地方。
 - button "Inspect"
-- button "List subagents 3 agents" [expanded]
+- button "List agents 3 agents" [expanded]
 - text: Recorded result
 - list:
   - listitem: 检查工具卡片布局 Running agent-demo-review
@@ -604,7 +596,7 @@
     - term: Context
     - definition: fresh
 - button "Inspect"
-- button "List subagents 3 agents" [expanded]
+- button "List agents 2 subagents" [expanded]
 - text: Recorded result
 - list:
   - listitem:

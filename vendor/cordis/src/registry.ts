@@ -3,7 +3,7 @@ import type { Dict } from '@deepseek-ai/cosmokit'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 import { Context } from './context.ts'
 import { Fiber } from './fiber.ts'
-import { buildOuterStack, DisposableList, normalizeServiceName, symbols, withProps } from './utils.ts'
+import { buildOuterStack, normalizeServiceName, symbols, withProps } from './utils.ts'
 
 function isApplicable(object: Plugin) {
   return object && typeof object === 'object' && typeof object.apply === 'function'
@@ -136,8 +136,8 @@ export namespace Plugin {
   export interface Runtime {
     /** Display name copied from the first registered plugin shape. */
     name?: string
-    /** Every live fiber of this plugin (one per `ctx.plugin()` call). */
-    fibers: DisposableList<Fiber>
+    /** Fibers currently registered under this plugin runtime. */
+    fibers: Set<Fiber>
     /** The executable entrypoint all fibers share (registry identity key). */
     callback: globalThis.Function
     /** Standard-schema validator applied to each fiber's config. */
@@ -203,7 +203,7 @@ export class RegistryService {
     })
   }
 
-  /** Allocate the next fiber uid (increments on every read). */
+  /** Allocate the next fiber id (increments on every read). */
   get counter() {
     return ++this._counter
   }
@@ -306,7 +306,7 @@ export class RegistryService {
    *
    * Creates (or reuses) the plugin's runtime record, then starts a new fiber
    * under the current context. Throws if `plugin` is not a supported shape or
-   * if the current fiber is already disposed.
+   * if the current fiber is not live.
    *
    * @param plugin — a function, class, or `{ apply }` object plugin.
    * @param config — the plugin config, validated against its `Config` schema.
@@ -317,13 +317,13 @@ export class RegistryService {
     // check if it's a valid plugin
     const callback = this.resolve(plugin)
     if (!callback) throw new Error('invalid plugin, expect function or object with an "apply" method, received ' + typeof plugin)
-    this.ctx.fiber.assertActive()
+    this.ctx.fiber.assertLive()
 
     let runtime = this._internal.get(callback)
     if (!runtime) {
       let name = plugin.name
       if (name === 'apply') name = undefined
-      runtime = { name, callback, fibers: new DisposableList(), Config: plugin.Config }
+      runtime = { name, callback, fibers: new Set(), Config: plugin.Config }
       this._internal.set(callback, runtime)
     }
 

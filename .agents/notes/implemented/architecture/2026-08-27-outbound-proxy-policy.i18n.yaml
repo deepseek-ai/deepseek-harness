@@ -9,14 +9,14 @@
   en: 6379f0a2522f4c46
   zh: c45ffeb5089be274
 /agent-note-one-outbound-proxy-policy-installed-before-anything-can-request/decision:
-  en: e81049c8c7b065c7
-  zh: 40523e8a57b15fc7
+  en: ac6287127c86ec2a
+  zh: 77b8918cc218b540
 /agent-note-one-outbound-proxy-policy-installed-before-anything-can-request/alternatives-considered:
-  en: 6fcd34fe3afc6f3b
-  zh: 6d8dffec46b19ef1
+  en: d0506eb62fb842bc
+  zh: 7444ffb797b4d368
 /agent-note-one-outbound-proxy-policy-installed-before-anything-can-request/consequences:
-  en: ff1898a64e5db79c
-  zh: 0a77d02385fb3506
+  en: e0b958e92ae26771
+  zh: afbed7cea3be5415
 /agent-note-one-outbound-proxy-policy-installed-before-anything-can-request/testing:
   en: fddb0be6abbd809e
-  zh: 88843f0f3ea60555
+  zh: 35cfcfb7e464a88d

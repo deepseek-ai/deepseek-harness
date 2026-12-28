@@ -7,9 +7,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, open, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-
-/** Bytes git inspects for a NUL byte before treating content as binary. */
-const BINARY_PROBE_BYTES = 8000
+import { isBinary } from '@deepseek-ai/dsh-util-text-detection'
 
 /** One captured side of a path. */
 export type Capture =
@@ -66,7 +64,7 @@ export async function captureFile(absolute: string, directory: string, maxBytes:
     /* v8 ignore next -- a copy that cannot be written needs a directory the tests cannot make unwritable on every host. */
     if ((error as { code?: unknown }).code !== 'EEXIST') throw error
   })
-  return { kind: 'file', file, binary: bytes.subarray(0, BINARY_PROBE_BYTES).includes(0) }
+  return { kind: 'file', file, binary: isBinary(bytes) }
 }
 
 /**

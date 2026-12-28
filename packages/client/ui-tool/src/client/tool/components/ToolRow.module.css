@@ -249,6 +249,8 @@
   top: 0;
   align-self: start;
   color: var(--dsw-alias-label-caption);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* l2 hairline between the IN and OUT sections, spanning the full card width
@@ -344,4 +346,6 @@
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
 }

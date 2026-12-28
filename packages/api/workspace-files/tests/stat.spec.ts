@@ -18,9 +18,10 @@ afterEach(async () => {
 
 describe('workspaceFiles.stat', () => {
   it('returns the absolute path, a version, and the byte size', async () => {
-    await writeFile(join(harness.workspace, 'notes.txt'), 'hello\n', 'utf8')
-    const result = await harness.endpoint().stat(harness.scope, 'notes.txt', signal())
-    expect(result.absolutePath).toBe(harness.ctx.fs.processPath(await harness.ctx.fs.resolve(join(harness.workspace, 'notes.txt'))))
+    const path = join(harness.workspace, 'notes.txt')
+    await writeFile(path, 'hello\n', 'utf8')
+    const result = await harness.endpoint().stat(harness.scope, { path }, signal())
+    expect(result.absolutePath).toBe(harness.ctx.fs.processPath(await harness.ctx.fs.resolve(path)))
     expect(result.version.length).toBeGreaterThan(0)
     expect(result.bytes).toBe(6)
   })
@@ -29,11 +30,11 @@ describe('workspaceFiles.stat', () => {
     const path = join(harness.workspace, 'notes.txt')
     await writeFile(path, 'one\n', 'utf8')
     const endpoint = harness.endpoint()
-    const before = await endpoint.stat(harness.scope, 'notes.txt', signal())
-    const page = await endpoint.read(harness.scope, 'notes.txt', {}, signal())
+    const before = await endpoint.stat(harness.scope, { path }, signal())
+    const page = await endpoint.read(harness.scope, { path }, {}, signal())
     expect(page.version).toBe(before.version)
     await writeFile(path, 'one\ntwo\n', 'utf8')
-    const after = await endpoint.stat(harness.scope, 'notes.txt', signal())
+    const after = await endpoint.stat(harness.scope, { path }, signal())
     expect(after.version).not.toBe(before.version)
     expect(after.bytes).toBe(8)
   })
@@ -41,39 +42,42 @@ describe('workspaceFiles.stat', () => {
   it('rejects under a signal the caller already aborted, before any path resolves', async () => {
     const controller = new AbortController()
     controller.abort()
-    await expect(harness.endpoint().stat(harness.scope, 'notes.txt', controller.signal)).rejects.toThrow()
+    await expect(harness.endpoint().stat(harness.scope, { path: join(harness.workspace, 'notes.txt') }, controller.signal)).rejects.toThrow()
   })
 
-  it('resolves the workspace root and then the file under the caller\'s signal', async () => {
-    await writeFile(join(harness.workspace, 'notes.txt'), 'hello\n', 'utf8')
+  it('resolves the absolute file directly under the caller\'s signal', async () => {
+    const path = join(harness.workspace, 'notes.txt')
+    await writeFile(path, 'hello\n', 'utf8')
     const fs = harness.ctx.fs
     const original = fs.resolve.bind(fs)
-    const spy = vi.spyOn(fs, 'resolve').mockImplementation((path, opts) => original(path, opts))
+    const spy = vi.spyOn(fs, 'resolve').mockImplementation((p, opts) => original(p, opts))
     const controller = new AbortController()
-    await harness.endpoint().stat(harness.scope, 'notes.txt', controller.signal)
-    expect(spy.mock.calls.map(([, opts]) => opts?.signal)).toEqual([controller.signal, controller.signal])
+    await harness.endpoint().stat(harness.scope, { path }, controller.signal)
+    expect(spy.mock.calls.map(([, opts]) => opts?.signal)).toEqual([controller.signal])
     spy.mockRestore()
   })
 
   it('omits bytes when the backend reports no size', async () => {
-    await writeFile(join(harness.workspace, 'notes.txt'), 'hello\n', 'utf8')
+    const path = join(harness.workspace, 'notes.txt')
+    await writeFile(path, 'hello\n', 'utf8')
     vi.spyOn(harness.ctx.fs, 'stat').mockResolvedValue({ version: brandString<FsVersion>('v-sizeless'), type: 'file' })
-    const result = await harness.endpoint().stat(harness.scope, 'notes.txt', signal())
+    const result = await harness.endpoint().stat(harness.scope, { path }, signal())
     expect(result).toEqual({ absolutePath: result.absolutePath, version: 'v-sizeless' })
   })
 
-  it('accepts outside files and refuses symlinks, directories, missing and empty paths', async () => {
+  it('accepts outside files and refuses relative paths, symlinks, directories, missing and empty paths', async () => {
     await writeFile(join(harness.outside, 'secret.txt'), 'no', 'utf8')
     await symlink(join(harness.outside, 'secret.txt'), join(harness.workspace, 'link.txt'))
     await mkdir(join(harness.workspace, 'src'))
     const endpoint = harness.endpoint()
-    expect(await failureOf(endpoint.stat(harness.scope, 'link.txt', signal()))).toMatchObject({
+    expect((await failureOf(endpoint.stat(harness.scope, { path: 'notes.txt' }, signal()))).code).toBe('gateway/bad-request')
+    expect(await failureOf(endpoint.stat(harness.scope, { path: join(harness.workspace, 'link.txt') }, signal()))).toMatchObject({
       code: 'workspace-file/not-regular-file',
       details: { kind: 'symlink' },
     })
-    expect((await failureOf(endpoint.stat(harness.scope, 'src', signal()))).details).toMatchObject({ kind: 'directory' })
-    expect(await endpoint.stat(harness.scope, join(harness.outside, 'secret.txt'), signal())).toMatchObject({ bytes: 2 })
-    expect((await failureOf(endpoint.stat(harness.scope, 'nope.txt', signal()))).code).toBe('workspace-file/not-found')
-    expect((await failureOf(endpoint.stat(harness.scope, '', signal()))).code).toBe('gateway/bad-request')
+    expect((await failureOf(endpoint.stat(harness.scope, { path: join(harness.workspace, 'src') }, signal()))).details).toMatchObject({ kind: 'directory' })
+    expect(await endpoint.stat(harness.scope, { path: join(harness.outside, 'secret.txt') }, signal())).toMatchObject({ bytes: 2 })
+    expect((await failureOf(endpoint.stat(harness.scope, { path: join(harness.workspace, 'nope.txt') }, signal()))).code).toBe('workspace-file/not-found')
+    expect((await failureOf(endpoint.stat(harness.scope, { path: '' }, signal()))).code).toBe('gateway/bad-request')
   })
 })

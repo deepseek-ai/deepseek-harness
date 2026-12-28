@@ -7,6 +7,7 @@
   },
   "files": [
     "src/assets.ts",
+    "src/boot-graph.ts",
     "src/chunks.ts",
     "src/config-projection.ts",
     "src/config-sync.ts",

@@ -138,7 +138,7 @@ describe('textFace', () => {
     const { read, face, settle, tab } = bench()
     const controller = new AbortController()
     face.loadPage(TAB_1, FILE, 1, controller.signal)
-    expect(read).toHaveBeenCalledWith(SESSION, PATH, 1, controller.signal)
+    expect(read).toHaveBeenCalledWith(SESSION, { path: PATH }, 1, controller.signal)
     expect(tab()?.loading).toBe(true)
     await settle(page(1, ['a', 'b'], false))
     expect(tab()).toMatchObject({ loading: false, pages: { 1: { text: 'a\nb', lines: 2 } }, eof: false })
@@ -183,7 +183,7 @@ describe('textFace', () => {
     instance.actions.scrolled(TAB_1, 77)
     face.reloadPages(TAB_1, FILE, controller.signal)
     expect(tab()).toMatchObject({ pages: {}, eof: false, version: undefined, loading: true, scrollTop: 77 })
-    expect(read).toHaveBeenLastCalledWith(SESSION, PATH, 1, controller.signal)
+    expect(read).toHaveBeenLastCalledWith(SESSION, { path: PATH }, 1, controller.signal)
   })
 
   it('drops a page that settles after a reload retired it, whichever lands first', async () => {
@@ -398,8 +398,8 @@ describe('textFace', () => {
     expect(secondFile).toEqual(firstFile)
     first.face.loadPage(TAB_1, firstFile, 1, first.controller.signal)
     second.face.reloadPages(TAB_1, secondFile, second.controller.signal)
-    expect(first.read).toHaveBeenCalledExactlyOnceWith(firstFile.sessionId, firstFile.path, 1, first.controller.signal)
-    expect(second.read).toHaveBeenCalledExactlyOnceWith(secondFile.sessionId, secondFile.path, 1, second.controller.signal)
+    expect(first.read).toHaveBeenCalledExactlyOnceWith(firstFile.sessionId, { path: firstFile.path }, 1, first.controller.signal)
+    expect(second.read).toHaveBeenCalledExactlyOnceWith(secondFile.sessionId, { path: secondFile.path }, 1, second.controller.signal)
     await first.settle(page(1, ['first'], true))
     await second.settle(page(1, ['second'], true))
     first.face.loadAll(TAB_1, firstFile, first.controller.signal)

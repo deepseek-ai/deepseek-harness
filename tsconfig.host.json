@@ -35,6 +35,7 @@
     "packages/experimental/claude-code-mods/examples/*/index.ts",
     "packages/experimental/inspector/scripts/**/*.ts",
     "packages/llm/llm-pi-ai/scripts/**/*.ts",
+    "packages/client/tsdown.client.ts",
     "scripts/**/*.ts",
     "website/**/*.ts",
     "website/.vitepress/**/*.ts"
@@ -53,13 +54,10 @@
     "packages/*/*/tests/**/*.client.tsx",
     "packages/*/*/tests/**/*.client.spec.ts",
     "packages/*/*/tests/**/*.client.spec.tsx",
-    "packages/client/tsdown.client.ts",
     "scripts/*.client.spec.ts",
-    "scripts/client-bundle-css.spec.ts",
     "packages/typert/generator/tests/fixtures/**",
     // External consumer fixtures compile against built package declarations, never the repository paths.
-    "scripts/fixtures/client-package-consumer/**",
-    "scripts/client-bundle-purity.spec.ts"
+    "scripts/fixtures/client-package-consumer/**"
   ],
   "references": [
     { "path": "./packages/boot/remote-config" },
@@ -113,6 +111,7 @@
     { "path": "./packages/client/shortcuts/tsconfig.host.json" },
     { "path": "./packages/client/ui-theme/tsconfig.host.json" },
     { "path": "./packages/client/modules/tsconfig.host.json" },
+    { "path": "./packages/client/web/tsconfig.host.json" },
     { "path": "./packages/client/ui-settings-account/tsconfig.host.json" },
     { "path": "./packages/client/ui-chat/tsconfig.host.json" },
     { "path": "./packages/client/ui-conversation/tsconfig.host.json" },
@@ -188,6 +187,8 @@
     { "path": "./packages/util/timeout" },
     { "path": "./packages/util/crypto" },
     { "path": "./packages/util/text-search" },
+    { "path": "./packages/util/text-detection" },
+    { "path": "./packages/util/text-secrets" },
     { "path": "./packages/util/deque" },
     { "path": "./packages/util/chunked-list" },
     { "path": "./packages/util/values" },
@@ -239,6 +240,8 @@
     { "path": "./packages/session/session-stats" },
     { "path": "./packages/session-query/session-query" },
     { "path": "./packages/session-query/session-query-sqlite" },
+    { "path": "./packages/session-search/session-search" },
+    { "path": "./packages/session-search/session-search-sqlite" },
     { "path": "./packages/account/deepseek-chat-import/tsconfig.host.json" },
     { "path": "./packages/experimental/session-auto-resume/tsconfig.host.json" },
     { "path": "./packages/session-query/session-log-export/tsconfig.host.json" },
@@ -393,6 +396,7 @@
     { "path": "./packages/sdk/server" },
     { "path": "./packages/test-support/llm-replay" },
     { "path": "./packages/typert/generator" },
+    { "path": "./packages/typert/api-extractor/tsconfig.host.json" },
     { "path": "./packages/test-support/session-snapshot" },
     { "path": "./packages/test-support/loader-smoke" },
     { "path": "./packages/test-support/llm-mock-server" },

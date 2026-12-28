@@ -56,6 +56,7 @@ Build the index when the list changes and call `search` on every keystroke; a Re
 | `index.search(query)` | Returns the build list itself for a blank query. Otherwise splits the query on whitespace, keeps the items where every term matches some key, and orders them by total score, then build order. |
 | `index.update(items, keys)` | Returns a new index over the complete new list; additions, removals, reorders, and changed keys are all expressed by that list. Key strings this index already prepared are reused, strings no item uses any more are dropped, and this index stays valid. |
 | `localizedValues(text)` | Every language of a `LocalizedText`; `[]` for `undefined`. |
+| `foldText(value)` | The folded form the index compares keys and query terms in, described under the matching rules below; a caller that classifies matches the index returned, such as by whole words, compares on it. |
 | `SearchKeys` | `{ fuzzy?, substring? }`; `undefined` and empty values never match. |
 
 Matching rules:

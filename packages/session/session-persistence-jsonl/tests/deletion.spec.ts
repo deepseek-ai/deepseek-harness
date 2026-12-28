@@ -292,9 +292,16 @@ describe('JSONL session deletion', () => {
     expect((await first.list()).map(entry => entry.header.id).sort()).toEqual(['doomed', 'neighbor'])
     expect(await readEvents(first, 'doomed')).toEqual(EVENTS)
 
+    const batches: (readonly SessionId[])[] = []
+    contexts[0]?.on('session-persistence/flush', (ids) => { batches.push(ids) })
+    first.drainFlushed()
+    batches.length = 0
     const reservation = await first.reserveDeletion(id('doomed'))
     await reservation.delete()
     expect(existsSync(dir)).toBe(false)
+    // Derived indexes learn of the removal through the coalesced flush notification.
+    first.drainFlushed()
+    expect(batches).toEqual([['doomed']])
     expect((await readdir(dirname(dir))).filter(isDeletionResidue)).toEqual([])
 
     for (const persistence of [first, second]) {

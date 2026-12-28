@@ -156,11 +156,14 @@ describe('local attachment store', () => {
     await expect(readImageFile(storageRoot, { ...saved, ...mismatch })).rejects.toMatchObject({ code: 'ATTACHMENT_CORRUPT' })
   })
 
-  it('preserves supplied display fields while verifying stored image facts', async () => {
+  it('preserves per-reference metadata while verifying stored image facts', async () => {
     const storageRoot = await root()
     const saved = await saveImageFile(storageRoot, { data: PNG, mediaType: 'image/png' }, LIMITS, POLICY)
-    const supplied = { ...saved, name: 'display.png', originalDimensions: { width: 8, height: 8 } }
-    await expect(readImageFile(storageRoot, supplied)).resolves.toEqual({ ref: supplied, data: PNG })
+    const supplied = {
+      ...saved, name: 'display.png', originalDimensions: { width: 8, height: 8 },
+      coordinateSpace: { width: 4, height: 6 },
+    }
+    await expect(readImageFile(storageRoot, structuredClone(supplied))).resolves.toEqual({ ref: supplied, data: PNG })
   })
 
   it('rejects publication when the supplied digest does not match the staged bytes', async () => {

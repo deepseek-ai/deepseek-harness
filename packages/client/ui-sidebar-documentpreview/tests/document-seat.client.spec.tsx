@@ -109,7 +109,7 @@ describe('document extension seat', () => {
       act(() => { h.rt.ctx.sidebarRight.openResource(sessionFileAddress('address-session', path)) })
       await waitFor(() => { expect(h.view.container.querySelectorAll('[data-textpreview-line]')).toHaveLength(2) })
       expect(h.read.mock.calls).toEqual([
-        ['address-session', path, { offset: 1 }, expect.any(AbortSignal)],
+        ['address-session', { path }, { offset: 1 }, expect.any(AbortSignal)],
       ])
       expect(h.bytes).not.toHaveBeenCalled()
     },

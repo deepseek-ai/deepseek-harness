@@ -63,12 +63,12 @@ await files.writeText(target, `${text}\n`, undefined, signal, { mode: 'workspace
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `ExecHostFiles`：每个操作一个运行器、`files(handle)`、每次变更的沙箱策略、目标键与 `processPath`、结果大小上限 |
+| [`src/index.ts`](src/index.ts) | `ExecHostFiles`：每个操作一个运行器、`files(handle)`、`unavailableMessage(error)`、每次变更的沙箱策略、目标键与 `processPath`、结果大小上限 |
 | [`../../util/file-operations/src/index.ts`](../../util/file-operations/src/index.ts) | 本包运行的通用规则：`fileOperation` 及其请求与结果类型 |
 
 ### 一次操作如何运行
 
-每个操作都是对该执行主机的一次运行，例外是补丁或移动：它先加载源文件，在调用方进程中应用 hunk，再以加载时的版本为防护存储。没有锁跨越两次运行，因此执行主机上的其他写入方在版本检查与发布之间写入时不会被发现。超过连接消息上限一半的结果以 `FS_TOO_LARGE` 失败，因为字符串每个 UTF-16 码元最多占两个字节；`streamText` 以单个块返回全部文本。
+补丁或移动先加载源文件，在调用方进程中应用 hunk，再以加载时的版本为防护存储。没有锁跨越两次运行，因此执行主机上的其他写入方在版本检查与发布之间写入时不会被发现。`streamText` 每次拉取读取最多 64 KiB 的字节范围，跨块解码 UTF-8。停止迭代后不再发出请求。
 
 </details>
 
@@ -101,7 +101,7 @@ await files.writeText(target, `${text}\n`, undefined, signal, { mode: 'workspace
 这些限制说明本提供方何时不合适，或何时需要特别的运维注意。它们是当前包约束，不是通用文件系统对比或任务积压。
 
 - **没有锁跨越两次运行**：补丁或移动在多次独立运行之间完成加载、应用与存储，因此执行主机上的并发写入方在版本检查与发布之间写入时不会被发现。版本令牌仍能发现加载之前发生的改动。
-- **大结果失败而非流式返回**：单个结果超过连接消息上限的一半即以 `FS_TOO_LARGE` 失败，且 `streamText` 以单个块返回全部文本；读取超大文件的调用方必须自行分窗读取。
+- **整文件文本读取** —— `readText` 在结果超过连接的文本上限时以 `FS_TOO_LARGE` 失败。大文件使用 `streamText`。
 - **两个提供方一起变化**：规则位于 `dsh-util-file-operations`，因此为本地文件系统所做的改动会改变每个执行主机上运行的内容，包括发送到另一台机器的守护进程。
 - **`~` 不展开**：相对路径先按 `cwd`、再按守护进程的工作目录解析；本地提供方的主目录处理在这里不适用。
 

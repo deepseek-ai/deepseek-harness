@@ -154,6 +154,17 @@ The plugin registry. Its methods are mixed onto `ctx` (`ctx.plugin`, `ctx.inject
 
 [Source](../../vendor/cordis/src/context.ts)
 
+### ctx.std
+
+```ts cordis-catalog
+/** Namespace accessor exposing `std:*` services as `ctx.std.*`. */
+std: Namespace<this, 'std'>
+```
+
+Namespace accessor exposing `std:*` services as `ctx.std.*`.
+
+[Source](../../vendor/cordis/src/context.ts)
+
 ## Static members
 
 ### Context.root

@@ -32,7 +32,7 @@ A plugin package lists this package in `devDependencies` and imports from `@deep
 | `SyncedConfig<C>` | The `apply` config of a Client face whose shared Config type is `C`: one `SyncedConfigRef` per top-level `Volatile` field. Every field may read `undefined` (a secret, an unprojectable value, or a Host build not yet matching the browser code), so the plugin handles the absent value at each read |
 | `SyncedConfigRef<T>` | One field: `get()` reads the current frozen value as the Host reads a volatile reference, and `getSnapshot` with `subscribe` make it the observable source injected into a slot's `hooks` compartment. It has no write operation |
 | `SyncedConfigValues` | The JSON values of one plugin's synced fields, as graph rows carry them |
-| `SyncedConfigService` | `ctx.config.resolveConfigByPackage<C>(packageName)`, a read-only lookup of another package's current activation object; importing the types also declares `ctx.config` |
+| `SyncedConfigService` | `ctx.config.resolveConfigByPackage<C>(packageName)`, a read-only lookup of another package's current activation object; code that reads `ctx.config` adds `import type {} from '@deepseek-ai/dsh-client-config/client'`, which declares it |
 
 -----
 

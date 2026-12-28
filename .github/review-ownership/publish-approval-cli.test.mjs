@@ -9,7 +9,7 @@ import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 
-import { assertNoApprovalCheckRequests, comment, credentialProbe } from './review-fixtures.mjs'
+import { assertNoApprovalCheckRequests, comment, credentialProbe, operatorEvent, operatorResponse } from './review-fixtures.mjs'
 
 const exec = promisify(execFile)
 const cli = fileURLToPath(new URL('publish-approval.mjs', import.meta.url))
@@ -115,7 +115,7 @@ async function startStub(t, initialState = {}) {
       title: 'Update the guide',
       base: { ref: remote ? 'master' : 'stack-parent' },
       head: { sha: headSha },
-      user: { login: 'turtle2099', node_id: 'author-node' },
+      user: { login: 'author', node_id: 'author-node' },
       ...initialState.pull,
     },
     reviews: [],
@@ -164,6 +164,7 @@ async function startStub(t, initialState = {}) {
         return send(200, { permission: state.permissions[decodeURIComponent(permission[1]).toLowerCase()] ?? 'write' })
       }
       if (method === 'POST' && path === '/graphql') {
+        if (body.variables.login) return send(200, operatorResponse(state.pull.body))
         if ((body?.variables?.ids ?? []).length > 0) {
           const nodes = body.variables.ids.map(id => {
             const entry = state.comments.find(record => record.node_id === id)
@@ -303,6 +304,7 @@ function runCli(stub, eventPath, overrides = {}) {
     APPROVAL_TOKEN: REVIEW_TOKEN,
     REVIEW_RESULT_JSON: REVIEW_RESULT,
     REVIEW_RESULT_HEAD_SHA: stub.headSha,
+    REVIEW_RESULT_AUTHOR: stub.state.pull.user.login,
     DSH_APPROVAL_REVIEW_SCOPE: '7',
     ...overrides,
   }
@@ -320,14 +322,14 @@ test('publishes the pending comment with the approval App token on every event r
     await writeFile(eventPath, JSON.stringify(eventFor(stub, route)))
     const { stdout, stderr } = await runCli(stub, eventPath)
     assert.equal(stderr, '', route)
-    assert.match(stdout, /0\.2\/2/u, route)
+    assert.match(stdout, /0\/2/u, route)
     assert.equal(stub.state.comments.length, 1, route)
     const created = stub.state.comments[0]
     assert.equal(created.user.id, APPROVAL_BOT.id, route)
     assert.equal(created.user.login, APPROVAL_BOT.login, route)
     assert.equal(created.body.split('\n', 1)[0], MARKER, route)
-    assert.match(created.body, /0\.2\/2 points/u, route)
-    assert.match(created.body, /1\.8 more approval points are required/u, route)
+    assert.match(created.body, /0\/2 points/u, route)
+    assert.match(created.body, /2 more approval points are required/u, route)
     assert.match(created.body, /## \(Optional\) Review coverage\n\nAll review areas are covered\./u, route)
     assert.deepEqual(stub.requestsFor('review'), [], route)
     assert.ok(!stub.requests.some(request => request.path === '/user'), route)
@@ -337,6 +339,41 @@ test('publishes the pending comment with the approval App token on every event r
       'POST /issues/7/comments',
     ], route)
   }
+})
+
+test('refreshes the Operator on the same head and retracts an approval that relied on their vote', async t => {
+  const directory = await eventDirectory(t)
+  const stub = await startStub(t, { reviews: [machineReview(), humanReview()] })
+  const eventPath = join(directory, 'edited.json')
+  const { user, body } = operatorEvent().pull_request
+  Object.assign(stub.state.pull, { user, body: 'Operator: @previous' })
+  await writeFile(eventPath, JSON.stringify(eventFor(stub, 'pull_request_target')))
+  stub.state.pull.body = body
+  await runCli(stub, eventPath, { REVIEW_RESULT_AUTHOR: 'previous' })
+  assert.equal(stub.state.reviews[0].state, 'DISMISSED')
+  assert.equal(stub.state.reviews[1].state, 'APPROVED')
+  assert.match(stub.state.comments[0].body, /Counted approvals:\n- \(none\)\n\nOperator: @Turtle1999/u)
+  assert.doesNotMatch(stub.state.comments[0].body, /Operator approval required/u)
+  assert.match(stub.state.comments[0].body, /Review coverage\n\nUnavailable/u)
+  assert.ok(stub.requestsFor('read').some(request => request.body?.variables?.login === 'turtle1999'))
+
+  stub.state.reviews.push({ ...humanReview('APPROVED', 12), user: { id: 6, login: 'CreatixChu' } })
+  await runCli(stub, eventPath, {
+    REVIEW_RESULT_AUTHOR: 'turtle1999',
+    REVIEW_RESULT_JSON: JSON.stringify({
+      schemaVersion: 1,
+      complete: false,
+      markdown: '### Review coverage\n\nReview needed: docs-reviewer',
+    }),
+  })
+  assert.match(stub.state.reviews.at(-1).body, /- @CreatixChu: 2 points\n\nOperator: @Turtle1999/u)
+  assert.equal(stub.state.comments.length, 1)
+  assert.match(stub.state.comments[0].body, /Review coverage\n\nReview needed: docs-reviewer/u)
+  assert.match(stub.state.comments[0].body, /The weighted approval policy is satisfied\./u)
+  stub.state.pull.body = ''
+  await assert.rejects(runCli(stub, eventPath), /requires exactly one line/u)
+  assert.equal(stub.state.reviews.at(-1).state, 'DISMISSED')
+  assert.deepEqual(stub.state.comments, [])
 })
 
 test('keeps the machine PAT for review writes and the approval App token for the comment lifecycle', async t => {
@@ -425,7 +462,7 @@ test('ignores marked comments from other accounts and updates only its own', asy
     assert.ok(!stub.requests.some(request => request.path === `/issues/comments/${id}`), id)
   }
   assert.equal(stub.state.comments.length, 5)
-  assert.match(stub.state.comments[4].body, /0\.2\/2 points/u)
+  assert.match(stub.state.comments[4].body, /0\/2 points/u)
 })
 
 test('keeps the status comment after approval while review coverage is incomplete', async t => {
@@ -518,7 +555,7 @@ test('fails before dismissing when the machine PAT is missing', async t => {
   assert.equal(stub.state.comments.length, 0)
   assert.deepEqual(stub.requestsFor('review'), [])
   assert.deepEqual(stub.requestsFor('comment'), [])
-  assert.ok(stub.requests.every(request => request.method === 'GET'))
+  assert.ok(stub.requests.every(request => request.method === 'GET' || request.path === '/graphql'))
 })
 
 test('leaves the status comment untouched when the approval dismissal fails', async t => {
@@ -680,7 +717,7 @@ test('reads pull request, reviews, comments, permissions, and delegation with th
   await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
   await runCli(stub, eventPath)
 
-  const graphql = stub.requests.filter(request => request.path === '/graphql')
+  const graphql = stub.requests.filter(request => request.path === '/graphql' && request.body.variables.ids)
   assert.equal(graphql.length, 1)
   assert.equal(graphql[0].role, 'read')
   assert.deepEqual(graphql[0].body.variables.ids, [delegation.node_id])
@@ -694,7 +731,7 @@ test('reads pull request, reviews, comments, permissions, and delegation with th
   assert.equal(stub.state.comments[1].user.id, APPROVAL_BOT.id)
 })
 
-test('reads merged author history with the read token when author credit is not fixed', async t => {
+test('reads merged author history with the read token', async t => {
   const directory = await eventDirectory(t)
   const stub = await startStub(t, {
     pull: {
@@ -876,7 +913,7 @@ test('dynamically fetches Product Approver team members and exempts comment-only
   })
   assert.equal(codeStub.state.reviews.find(entry => entry.user.id === MACHINE.id), undefined)
   assert.equal(codeStub.state.comments.length, 1)
-  assert.match(codeStub.state.comments[0].body, /## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team \(1 non-comment product file changed\):/u)
+  assert.match(codeStub.state.comments[0].body, /## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team or their delegate \(1 non-comment product file changed\):/u)
   assert.match(codeStub.state.comments[0].body, /- `packages\/client\/modules\/src\/index\.ts`/u)
 
   codeStub.state.reviews.push({

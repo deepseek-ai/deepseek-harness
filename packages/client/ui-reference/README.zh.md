@@ -89,7 +89,7 @@ Web 用户需要从同一个 `@` 补全菜单提及文件、文件夹或会话�
 
 以下页面覆盖建议机制、引用 seam 与输入流水线。
 
-- [ui-input-trigger](../ui-input-trigger/README.zh.md)——该 source 注册进的行内建议机制。
+- [input-trigger](../input-trigger/README.zh.md)——该 source 注册进的行内建议机制。
 - [file-reference](../../context/file-reference/README.zh.md)——`@file` seam 及其提供方约定。
 - [session-reference](../../context/session-reference/README.zh.md)——`@session` seam 与准备后快照的语义。
 - [Web 输入机器与 slash 流水线](../../../.agents/notes/archived/architecture/2026-07-25-web-input-machine-and-slash-pipeline.md)——引用与命令如何共享输入机器。
@@ -118,7 +118,7 @@ Web 用户需要从同一个 `@` 补全菜单提及文件、文件夹或会话�
 - **手打的相对引用跟随 Session 的目录**：手打的 `@相对/路径`，以及选中项携带绝对路径之前发出的引用，按 Session 的当前工作目录读取；该目录变化后，它会指向另一个文件或不存在的路径。
 - **放置 Session 需要可见的输入框**：窄窗口把会话列表显示为覆盖在对话之上的抽屉时，抽屉遮罩盖住各输入框，它们不提供放置目标。放置目标保持拖拽开始时测得的矩形。
 - **会话搜索仍仅使用元数据**：发现流程通过 `ctx.sessionReferenceResolver` 筛选 session id、cwd 与以日志为依据的最新标题；不搜索消息主体或完整 transcript。
-- **远程执行主机的文件访问与预览**：选定的 `@` 引用按 Session 所选执行主机（`session.executionWorkingDirectory()`）解析，但 `pathPresence`（`workspaceFiles/stat`）、侧边栏文件预览打开以及文件右键菜单的**添加到对话**当前仍跟随 Session 的本地工作目录与 `workspaceFiles` 后端。
+- **远程执行主机的文件访问与预览**：选定的 `@` 引用按 Session 所选执行主机（`session.executionWorkingDirectory()`）解析，且 `pathPresence` 将已打开绑定的主机传给 `workspaceFiles/stat`。侧边栏文件预览打开以及文件右键菜单的**添加到对话**当前仍跟随 Session 的本地工作目录与 `workspaceFiles` 后端。
 
 <a id="dev-note"></a>
 ### 开发备注

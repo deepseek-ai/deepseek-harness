@@ -20,6 +20,7 @@
   - [G.9：变更输入后，按旧值的效果分级处理](general.zh.md#g9)
 - [F：前端](frontend.zh.md)
   - [F.1：布局和动画优先用 CSS 与浏览器机制，不用 JS 实时标定](frontend.zh.md#f1)
+  - [F.2：把样式重算限制在交互需要改变的范围内](frontend.zh.md#f2)
 - [B：后端](backend.zh.md)
   - [B.1：用生命周期事件驱动插件工作，而不是用轮询 Agent 状态的循环](backend.zh.md#b1)
   - [B.2：通过注册表注册独立条目，不要把它们列在单个插件的配置中](backend.zh.md#b2)

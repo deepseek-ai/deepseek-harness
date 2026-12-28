@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject, ReactNode } from 'react'
 import clsx from 'clsx'
 import type { DockIntents } from '../contract/adapter.ts'
-import type { LayoutState, PaneId, PaneNode, TabId, TabRecord } from '../contract/types.ts'
+import type { LayoutState, PaneId, PaneNode, TabId, TabNavigation, TabRecord } from '../contract/types.ts'
 import { findTabPane, floatRect, getNode, getPane } from '../engine/tree.ts'
 import type { SizePreview } from './PaneTree.tsx'
 import type { PaneCallbacks } from './render.ts'
@@ -12,10 +12,12 @@ import { TabBody } from './TabBody.tsx'
 import { PaneDropHints, TabPanel, TabStrip } from './TabPanel.tsx'
 import css from './dockkit.module.css'
 
-/** Host policy for lazily retaining a tab body without reparenting it. */
+/** Host policy for retaining a tab body without reparenting it. */
 export interface TabRetention {
-  /** Whether a visited body survives hiding; omitted means visibility-mounted. */
+  /** Whether an initialized body survives hiding; omitted means visibility-mounted. */
   readonly keepMounted?: (tab: TabRecord) => boolean
+  /** Subscribe to each tab's open mode and revision. Keep the same hook throughout the layout's lifetime. */
+  readonly useTabNavigation?: (tabId: TabId) => TabNavigation | undefined
   /** Whether this layout's Session is on screen; defaults to true. */
   readonly active?: boolean
 }
@@ -37,15 +39,24 @@ interface TabHostProps extends LayoutProps {
   readonly offsets: Map<PaneId, number>
 }
 
+function useNoTabNavigation(): undefined {
+  return undefined
+}
+
 /** A tab's ancestors stay identical across selection, pane moves and floating. */
 function TabHost({ state, callbacks, intents, tab, pane, column, floats, focusRequest, offsets, keepMounted,
-  active = true }: TabHostProps): ReactNode {
+  useTabNavigation = useNoTabNavigation, active = true }: TabHostProps): ReactNode {
   const floating = pane.host === 'float'
   const selected = floating || pane.activeTabId === tab.id
   const visible = active && selected && (floating || state.expanded)
   const retained = keepMounted?.(tab) ?? false
-  const [visited, setVisited] = useState(visible)
-  if (visible && !visited) setVisited(true)
+  const navigation = useTabNavigation(tab.id)
+  const [shownRevision, setShownRevision] = useState<number>()
+  const eager = navigation?.openMode === 'background-eager' && navigation.revision !== shownRevision
+  if (visible && eager) setShownRevision(navigation.revision)
+  const [initialized, setInitialized] = useState(visible || eager)
+  if (!initialized && (visible || eager)) setInitialized(true)
+  const mounted = eager || (initialized && (retained || (active && selected)))
   const host = useRef<HTMLElement | null>(null)
   const body = useRef<HTMLDivElement | null>(null)
   useLayoutEffect(() => {
@@ -101,7 +112,7 @@ function TabHost({ state, callbacks, intents, tab, pane, column, floats, focusRe
         </div>
         <div ref={body} className={clsx(css.tabHostBody, floating ? css.floatBody : css.paneBody)}
           data-dockkit-pane-body={floating ? undefined : ''}>
-          {visited && (retained || (active && selected)) ? <TabBody tab={tab} renderTab={callbacks.renderTab} /> : null}
+          {mounted ? <TabBody tab={tab} renderTab={callbacks.renderTab} /> : null}
           {!floating && <PaneDropHints pane={pane} callbacks={callbacks} />}
         </div>
         {floating && <div className={css.floatResize} data-dockkit-float-resize={pane.id}

@@ -6,22 +6,17 @@ import { describe, expect, it } from 'vitest'
 import { mountRuntime } from './setup.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-const modes = [
-  { executionMode: 'per-call', scriptPersistence: false },
-  { executionMode: 'persistent-in-memory', scriptPersistence: false, replScoped: false },
-  { executionMode: 'persistent-in-memory', scriptPersistence: false, replScoped: true },
-  { executionMode: 'vm-script', scriptPersistence: false },
-  { executionMode: 'vm-script', scriptPersistence: true },
-] as const
+const modes = [{}] as const
 
-describe.each(modes)('program output in $executionMode with retention $scriptPersistence', (mode) => {
+describe('program output in scoped-repl', () => {
+  const mode = modes[0]
   async function setup() {
     const { runtime } = await mountRuntime(new Context(), mode)
     const stateOwner = {}
     const run = (program: string, discardCompletion = true) => runtime.run(runtime.resolve({
       program, bindings: [], stateOwner, discardCompletion,
     }))
-    const completion = (expression: string) => mode.executionMode === 'per-call' ? `return ${expression}` : expression
+    const completion = (expression: string) => expression
     return { runtime, run, completion }
   }
 
@@ -252,8 +247,7 @@ describe.each(modes)('program output in $executionMode with retention $scriptPer
       program: 'inspect("x".repeat(512)); await tools.barrier({}); throw "failure after overflow"',
       bindings: [{ global: 'tools', functions: { barrier: async () => null } }], discardCompletion: true,
     }))
-    const message = mode.executionMode === 'persistent-in-memory' && !mode.replScoped
-      ? "Uncaught 'failure after overflow'" : 'failure after overflow'
+    const message = 'failure after overflow'
     expect(result.error).toEqual({ kind: 'exception', message })
     expect(result.outputTruncated).toBe(true)
     expect(result.output[0]).toEqual({ type: 'text', text: 'x'.repeat(60 - Buffer.byteLength(JSON.stringify(message))) })
@@ -340,7 +334,7 @@ describe.each(modes)('program output in $executionMode with retention $scriptPer
   it('allows local console declarations and retains a program-owned console', async () => {
     const { runtime, run } = await setup()
     const source = 'const console = { value: 42 }; inspect(console.value)'
-    const local = await run(mode.executionMode === 'per-call' ? source : `{ ${source} }`)
+    const local = await run(`{ ${source} }`)
     expect(local.error).toBeUndefined()
     expect(local.output.filter(block => block.type === 'text').map(block => block.text)).toEqual(['42\n'])
     if (runtime.retainsState) {
@@ -385,7 +379,7 @@ describe.each(modes)('program output in $executionMode with retention $scriptPer
 })
 
 it.each(['get', 'set'])('decodes Images after a program changes the %s prototype descriptor field', async (field) => {
-  const { runtime } = await mountRuntime(new Context(), { executionMode: 'per-call' })
+  const { runtime } = await mountRuntime(new Context(), {})
   const image = new PtcImage('/images/prototype.png', {
     attachmentId: brandString<AttachmentId>('sha256:prototype'), mediaType: 'image/png', bytes: 64, width: 8, height: 4,
   })

@@ -36,6 +36,6 @@
   color: var(--dsw-alias-label-primary);
 }
 
-.depthTable tr + tr {
+.depthTable tr:not(:first-child) {
   border-top: 0.5px solid var(--dsw-alias-border-l2);
 }

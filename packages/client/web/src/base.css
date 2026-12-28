@@ -38,6 +38,12 @@ body {
   text-autospace: normal;
 }
 
+/* The preload's menu host is outside the plugin tree. Only that host needs
+   the extra 36px for New Session when the sidebar is collapsed. */
+html[data-windows-sidebar-collapsed] [data-windows-menu] {
+  --dsh-windows-menu-start: 84px;
+}
+
 /* macOS desktop (the Electron preload sets data-platform): the window's
    sidebar vibrancy shows only through a transparent page background. */
 html[data-platform='darwin'],

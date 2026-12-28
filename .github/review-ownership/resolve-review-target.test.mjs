@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { reviewTargetFromEvent, reviewTargetOutput } from './resolve-review-target.mjs'
-import { HEAD_SHA, pullRequestEvent } from './review-fixtures.mjs'
+import { HEAD_SHA, operatorEvent, operatorResponse, pullRequestEvent } from './review-fixtures.mjs'
 
 const repository = { full_name: 'deepseek-harness/deepseek-harness' }
 const pull = ({ state = 'open', draft = false, base = { ref: 'release/dsh-1.2.3' } } = {}) => ({
@@ -48,6 +48,18 @@ test('resolves the current pull request target from every machine workflow event
       draft: false,
     })
   }
+})
+
+test('passes the verified Operator from the current PR description to review coverage', async () => {
+  const current = operatorEvent().pull_request
+  const target = await reviewTargetFromEvent({
+    event: operatorEvent({ body: 'Operator: @previous' }),
+    readApi: async path => {
+      if (path === '/graphql') return operatorResponse(current.body)
+      return readApiFor(current)(path)
+    },
+  })
+  assert.equal(reviewTargetOutput(target).pr_author, 'Turtle1999')
 })
 
 test('formats the target as step outputs', () => {

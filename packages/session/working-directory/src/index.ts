@@ -52,7 +52,7 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     /**
      * A committed change of the directory the Session's tool calls use, which on an execution host is the host's own
@@ -207,7 +207,7 @@ export class WorkingDirectoryService extends Service {
       const target = await this.ctx.fs.resolve(current, { signal: control })
       const info = await this.ctx.fs.stat(target, control)
       control.throwIfAborted()
-      agent.ctx.fiber.assertActive()
+      agent.ctx.fiber.assertLive()
       if (info?.type === 'directory') {
         if (this.workingDirectoryProjectionHandle.stateOf(agent.session) === null) {
           agent.session.append('workspace-root/change', { cwd: current })
@@ -311,7 +311,7 @@ export class WorkingDirectoryService extends Service {
     move = true,
   ): void {
     signal.throwIfAborted()
-    agent.ctx.fiber.assertActive()
+    agent.ctx.fiber.assertLive()
     const previous = this.get(agent.session)
     if (!move && (host === undefined || sameHost(this.host(agent.session), host))) return
     // A commit that moves no directory keeps the recorded spelling; a move records the canonical directory.
@@ -368,7 +368,7 @@ export class WorkingDirectoryService extends Service {
       : AbortSignal.any([this.lifecycle.signal, signal])
     const operation = (this.pending.get(session) ?? Promise.resolve()).then(() => {
       control.throwIfAborted()
-      agent.ctx.fiber.assertActive()
+      agent.ctx.fiber.assertLive()
       return action(control)
     })
     const settled = operation.finally(() => this.operations.delete(settled))

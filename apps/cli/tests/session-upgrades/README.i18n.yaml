@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write apps/cli/tests/session-upgrades/README.md
+/:
+  en: 5273717c13f5b113
+  zh: 0d3fc162300f6108
+/test-session-upgrades:
+  en: 16dabf9c0490bc26
+  zh: bf3e70e0bbe813f4
+/test-session-upgrades/summary:
+  en: 5ef91b61f43ec15c
+  zh: cc13aabea871590f
+/test-session-upgrades/table-of-contents:
+  en: 6324d50242a87e87
+  zh: 8375731540d4b442
+/test-session-upgrades/run-the-checks:
+  en: 6cd1288cbefac6aa
+  zh: 484718e5e4132a88
+/test-session-upgrades/read-the-coverage-report:
+  en: 41570c2c46b68e7c
+  zh: 60bb2bd1a944c78c
+/test-session-upgrades/continue-a-conversation:
+  en: d7f7509588ba5fb9
+  zh: 3e14128038d69808
+/test-session-upgrades/record-a-case:
+  en: 9418eb956be1afc6
+  zh: 43baabd84188ed08
+/test-session-upgrades/generate-a-mixed-sequence:
+  en: 0b34555d9e38f202
+  zh: bc0681020724735a
+/test-session-upgrades/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

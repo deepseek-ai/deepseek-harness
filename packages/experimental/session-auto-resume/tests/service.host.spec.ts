@@ -207,7 +207,7 @@ describe('disposal', () => {
     contexts.push(run.ctx)
     await vi.waitFor(() => { expect(held?.mock.calls).toHaveLength(1) })
     const stopping = run.fiber.dispose()
-    await vi.waitFor(() => { expect(run.fiber.uid).toBeNull() })
+    await vi.waitFor(() => { expect(run.fiber.isDisposed).toBe(true) })
     opened.resolve(undefined)
     await stopping
     await vi.waitFor(async () => {

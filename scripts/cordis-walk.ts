@@ -39,10 +39,12 @@ export function contextMergeFiles(
   return out
 }
 
-/** Every cordis module-merge body in `sf`: `declare module '@deepseek-ai/cordis'` (harness
- * packages) or `declare module './context.ts'` (vendor core), in source order.
- * Module-local: consumers walk blocks through {@link contextMergeFiles}. */
-function cordisModuleBodies(sf: ts.SourceFile): ts.ModuleBlock[] {
+/**
+ * Read Cordis augmentations without a textual prefilter.
+ * @param sf - Parsed workspace or vendor source.
+ * @returns All Cordis and local `./context.ts` module blocks in source order.
+ */
+export function cordisModuleBodies(sf: ts.SourceFile): ts.ModuleBlock[] {
   const bodies: ts.ModuleBlock[] = []
   for (const stmt of sf.statements) {
     if (!ts.isModuleDeclaration(stmt) || !ts.isStringLiteral(stmt.name)) continue

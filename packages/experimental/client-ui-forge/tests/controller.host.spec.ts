@@ -1,7 +1,10 @@
 import { access, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { ForgeFailure, ForgeProvider, ForgeReadiness, ForgeReviewData, ForgeViewedFiles } from '@deepseek-ai/dsh-experimental-forge'
+import type {
+  ForgeActionProvider, ForgeFailure, ForgeReadiness, ForgeReviewData, ForgeReviewersProvider, ForgeReviewProvider, ForgeViewedFiles,
+  ForgeViewedProvider,
+} from '@deepseek-ai/dsh-experimental-forge'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import WorktreeService, { WorktreeError } from '@deepseek-ai/dsh-experimental-worktree'
@@ -164,7 +167,7 @@ describe('forgePanel.follow', () => {
     const opened = await open(repo, config)
     shellTurn(opened.session, 1, [{ callId: 'create', command: 'gh pr create --fill', output: `${pullUrl(7)}\n` }])
     // Another watcher, as the review page is, read the status before the panel starts; it ends with the context.
-    opened.ctx.forge.watch({ repository: demo, number: 7 }, () => {})
+    opened.ctx.forge.status.watch({ repository: demo, number: 7 }, () => {})
     await vi.waitFor(() => { expect(opened.provider.fetches).toEqual([[7]]) })
     await new Promise(resolve => setTimeout(resolve, 5))
 
@@ -363,9 +366,9 @@ describe('forgePanel.follow', () => {
     const ref = { repository: demo, number: 7 }
 
     await first.stop()
-    expect(opened.ctx.forge.latest(ref)).toBeDefined()
+    expect(opened.ctx.forge.status.latest(ref)).toBeDefined()
     await second.stop()
-    expect(opened.ctx.forge.latest(ref)).toBeUndefined()
+    expect(opened.ctx.forge.status.latest(ref)).toBeUndefined()
 
     const third = reader(opened)
     await expect(third.until(() => true)).resolves.toMatchObject({
@@ -672,14 +675,14 @@ describe('forgePanel complete checks', () => {
     const target = opened.provider.changeRequestFromUrl(pullUrl(7))!
     const original = snapshot(target)
     const complete = vi.fn(async () => original)
-    Object.assign(opened.provider, { fetchChecks: complete })
+    opened.provider.status.fetchChecks = complete
     await expect(opened.ctx.forgePanel.changeRequestChecks(opened.session, pullUrl(7), original.headSha, signal)).resolves.toEqual(original)
     await expect(opened.ctx.forgePanel.changeRequestChecks(opened.session, pullUrl(8), original.headSha, signal))
       .rejects.toMatchObject({ code: 'forgePanel/not-bound' })
     expect(complete).toHaveBeenCalledTimes(1)
     await expect(opened.ctx.forgePanel.changeRequestChecks(opened.session, pullUrl(7), 'b'.repeat(40), signal))
       .rejects.toMatchObject({ code: 'forgePanel/stale-head' })
-    Object.assign(opened.provider, { fetchChecks: async () => ({ code: 'too-large', message: 'Checks exceed limit' }) })
+    opened.provider.status.fetchChecks = async () => ({ code: 'too-large', message: 'Checks exceed limit' })
     await expect(opened.ctx.forgePanel.changeRequestChecks(opened.session, pullUrl(7), original.headSha, signal))
       .rejects.toMatchObject({ code: 'forgePanel/checks-failed', message: 'Checks exceed limit' })
   })
@@ -787,8 +790,8 @@ describe('forgePanel change request diffs', () => {
     }
 
     // Failed reads are not kept, so each case reads again.
-    const diff = vi.spyOn(opened.provider, 'diff').mockImplementation(later<string | ForgeFailure>({ code: 'too-large', message: 'diff over 300 files' }))
-    const text = vi.spyOn(opened.provider, 'fileText').mockImplementation(async () => {
+    const diff = vi.spyOn(opened.provider.code, 'diff').mockImplementation(later<string | ForgeFailure>({ code: 'too-large', message: 'diff over 300 files' }))
+    const text = vi.spyOn(opened.provider.code, 'fileText').mockImplementation(async () => {
       attributesFailed.resolve(undefined)
       return { code: 'unavailable', message: 'attributes down' }
     })
@@ -857,7 +860,7 @@ describe('forgePanel change request diffs', () => {
     opened.provider.commitLists.set(7, { code: 'unavailable', message: 'down' })
     await expect(opened.ctx.forgePanel.changeRequestCommits(opened.session, pullUrl(7), signal)).rejects.toMatchObject({ code: 'forgePanel/diff-failed' })
     await expect(read(2, 3)).rejects.toMatchObject({ code: 'forgePanel/diff-failed', message: 'down' })
-    delete opened.provider.commits
+    delete opened.provider.code.history
     await expect(opened.ctx.forgePanel.changeRequestCommits(opened.session, pullUrl(7), signal)).resolves.toBeNull()
     await expect(read(2, 3)).rejects.toMatchObject({ code: 'forgePanel/diff-failed', message: 'The code host provider does not read commits' })
     await expect(opened.ctx.forgePanel.changeRequestCommits(opened.session, pullUrl(9), signal)).rejects.toMatchObject({ code: 'forgePanel/not-bound' })
@@ -871,7 +874,7 @@ describe('forgePanel change request diffs', () => {
     opened.provider.overrides.set(7, { baseSha: BASE })
     const mergeBase = vi.fn<(ref: unknown, base: string, head: string, signal: AbortSignal) => Promise<string | ForgeFailure>>(
       async () => FORK)
-    Object.assign(opened.provider, { mergeBase })
+    Object.assign(opened.provider.code, { mergeBase })
     // No commit list holds the commit: its branch was rewritten after the commit was reviewed.
     opened.provider.comparisons.set(`${FORK}..${GONE}`, PATCH)
     opened.provider.texts.set(`${GONE}:.gitattributes`, 'src/** linguist-generated\n')
@@ -912,7 +915,7 @@ describe('forgePanel change request diffs', () => {
     // The host serves the head of the moment it answers, as GitHub's pull request diff does.
     let hostHead = polledHead
     const reads: string[] = []
-    Object.assign(opened.provider, {
+    Object.assign(opened.provider.code, {
       diff: async (_ref: unknown, headSha: string): Promise<string | ForgeFailure> => {
         reads.push(headSha)
         return headSha === hostHead ? patches.get(hostHead)! : { code: 'stale', message: `head moved to ${hostHead}` }
@@ -1368,7 +1371,7 @@ describe('forgePanel actions', () => {
     await expect(opened.ctx.forgePanel.merge(opened.session, pullUrl(7), 'merge', head, signal))
       .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'Pull Request is not mergeable' })
 
-    expect(opened.provider.actions).toEqual(['ready 7', `merge 7 squash ${head}`, `merge 7 rebase ${head}`, 'ready 7', `merge 7 merge ${head}`])
+    expect(opened.provider.calls).toEqual(['ready 7', `merge 7 squash ${head}`, `merge 7 rebase ${head}`, 'ready 7', `merge 7 merge ${head}`])
   })
 
   it('turns the automatic merge of a bound change request on and off through its provider', async () => {
@@ -1381,8 +1384,8 @@ describe('forgePanel actions', () => {
 
     await expect(opened.ctx.forgePanel.setAutoMerge(opened.session, pullUrl(7), on, signal))
       .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'This provider sets no automatic merge' })
-    const setAutoMerge = vi.fn<NonNullable<ForgeProvider['setAutoMerge']>>(() => Promise.resolve(undefined))
-    Object.assign(opened.provider, { setAutoMerge })
+    const setAutoMerge = vi.fn<NonNullable<ForgeActionProvider['setAutoMerge']>>(() => Promise.resolve(undefined))
+    Object.assign(opened.provider.actions, { setAutoMerge })
     await opened.ctx.forgePanel.setAutoMerge(opened.session, pullUrl(7), on, signal)
     await opened.ctx.forgePanel.setAutoMerge(opened.session, pullUrl(7), { enabled: false }, signal)
     expect(setAutoMerge.mock.calls.map(([target, request]) => [target.number, request])).toEqual([[7, on], [7, { enabled: false }]])
@@ -1409,9 +1412,9 @@ describe('forgePanel actions', () => {
     await expect(opened.ctx.forgePanel.setFileViewed(opened.session, pullUrl(7), request, signal))
       .rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'This provider keeps no viewed marks' })
     const marks = { headSha: head, files: { 'src/app.ts': 'dismissed' as const }, truncated: false }
-    const viewedFiles = vi.fn<NonNullable<ForgeProvider['viewedFiles']>>(async () => marks)
-    const setViewed = vi.fn<NonNullable<ForgeProvider['setViewed']>>(async () => undefined)
-    Object.assign(opened.provider, { viewedFiles, setViewed })
+    const viewedFiles = vi.fn<NonNullable<ForgeViewedProvider['viewedFiles']>>(async () => marks)
+    const setViewed = vi.fn<NonNullable<ForgeViewedProvider['setViewed']>>(async () => undefined)
+    Object.assign(opened.provider.review, { viewed: { viewedFiles, setViewed } })
     await expect(opened.ctx.forgePanel.changeRequestViewed(opened.session, pullUrl(7), head, false, signal)).resolves.toEqual(marks)
     await expect(opened.ctx.forgePanel.setFileViewed(opened.session, pullUrl(7), request, signal)).resolves.toBeUndefined()
     expect(setViewed).toHaveBeenCalledWith(expect.objectContaining({ number: 7 }), request, expect.any(AbortSignal))
@@ -1441,13 +1444,13 @@ describe('forgePanel actions', () => {
     const head = 'a'.repeat(40)
     const other = 'b'.repeat(40)
     const listed = (headSha: string): ForgeViewedFiles => ({ headSha, files: { 'src/app.ts': 'dismissed', 'docs/notes.txt': 'viewed' }, truncated: false })
-    const viewedFiles = vi.fn<NonNullable<ForgeProvider['viewedFiles']>>(async (_ref, headSha) => listed(headSha))
-    const setViewed = vi.fn<NonNullable<ForgeProvider['setViewed']>>(async () => undefined)
+    const viewedFiles = vi.fn<NonNullable<ForgeViewedProvider['viewedFiles']>>(async (_ref, headSha) => listed(headSha))
+    const setViewed = vi.fn<NonNullable<ForgeViewedProvider['setViewed']>>(async () => undefined)
     const threads: ForgeReviewData = {
       headSha: head, viewer: null, threads: [], truncated: false, pendingReview: null, viewerCanReview: false, reviewEvents: [],
     }
-    const readReview = vi.fn<NonNullable<ForgeProvider['readReview']>>(async () => threads)
-    Object.assign(opened.provider, { viewedFiles, setViewed, readReview })
+    const readReview = vi.fn<NonNullable<ForgeReviewProvider['read']>>(async () => threads)
+    Object.assign(opened.provider.review, { viewed: { viewedFiles, setViewed }, read: readReview })
     const panel = opened.ctx.forgePanel
     const read = (headSha = head, fresh = false): Promise<ForgeViewedFiles | null> =>
       panel.changeRequestViewed(opened.session, pullUrl(7), headSha, fresh, signal)
@@ -1505,11 +1508,11 @@ describe('forgePanel actions', () => {
     await expect(opened.ctx.forgePanel.reviewerCandidates(opened.session, pullUrl(7), '', signal))
       .rejects.toMatchObject({ code: 'forgePanel/reviewers-failed', message: 'This provider requests no reviews' })
     const candidates = [{ login: 'mona', name: 'Mona', avatarUrl: null, suggested: true }]
-    const rerunChecks = vi.fn<NonNullable<ForgeProvider['rerunChecks']>>(async () => undefined)
-    const requestReviews = vi.fn<NonNullable<ForgeProvider['requestReviews']>>(async () => undefined)
-    const reviewerCandidates = vi.fn<NonNullable<ForgeProvider['reviewerCandidates']>>(async () => candidates)
-    const updateBranch = vi.fn<NonNullable<ForgeProvider['updateBranch']>>(async () => ({ code: 'stale', message: 'moved' }))
-    Object.assign(opened.provider, { rerunChecks, requestReviews, reviewerCandidates, updateBranch })
+    const rerunChecks = vi.fn<NonNullable<ForgeActionProvider['rerunChecks']>>(async () => undefined)
+    const requestReviews = vi.fn<NonNullable<ForgeReviewersProvider['requestReviews']>>(async () => undefined)
+    const reviewerCandidates = vi.fn<NonNullable<ForgeReviewersProvider['reviewerCandidates']>>(async () => candidates)
+    const updateBranch = vi.fn<NonNullable<ForgeActionProvider['updateBranch']>>(async () => ({ code: 'stale', message: 'moved' }))
+    Object.assign(opened.provider.actions, { rerunChecks, reviewers: { requestReviews, reviewerCandidates }, updateBranch })
 
     await expect(opened.ctx.forgePanel.rerunChecks(opened.session, pullUrl(7), { headSha: head }, signal)).resolves.toBeUndefined()
     await expect(opened.ctx.forgePanel.requestReviews(opened.session, pullUrl(7), reviewers, signal)).resolves.toBeUndefined()
@@ -1549,7 +1552,7 @@ describe('forgePanel actions', () => {
     expect(await opened.ctx.forgePanel.submitReview(opened.session, pullUrl(7), request, signal))
       .toMatchObject({ ok: false, code: 'unsupported' })
     const submit = vi.fn(async () => ({ ok: true as const, url: pullUrl(7) }))
-    Object.assign(opened.provider, { submitReview: submit })
+    Object.assign(opened.provider.review, { submit })
     expect(await opened.ctx.forgePanel.submitReview(opened.session, pullUrl(7), request, signal))
       .toEqual({ ok: true, url: pullUrl(7) })
     expect(submit).toHaveBeenCalledTimes(1)
@@ -1580,7 +1583,7 @@ describe('forgePanel actions', () => {
       await expect(opened.ctx.forgePanel.markReady(opened.session, url, signal)).rejects.toMatchObject({ code: 'forgePanel/not-bound' })
       await expect(opened.ctx.forgePanel.merge(opened.session, url, 'merge', head, signal)).rejects.toMatchObject({ code: 'forgePanel/not-bound' })
     }
-    expect(opened.provider.actions).toEqual([])
+    expect(opened.provider.calls).toEqual([])
   })
 
   it('checks the caller signal before every action', async () => {

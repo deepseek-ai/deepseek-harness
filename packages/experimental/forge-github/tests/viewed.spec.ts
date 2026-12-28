@@ -3,7 +3,7 @@ import type { GraphqlReader } from '../src/commits.ts'
 import type { GraphqlWriter } from '../src/mutation.ts'
 import { PULL_REQUEST_NODE_QUERY } from '../src/pull-request-node.ts'
 import { MARK_VIEWED_MUTATION, readViewed, UNMARK_VIEWED_MUTATION, VIEWED_QUERY, writeViewed } from '../src/viewed.ts'
-import { pull, type GraphqlRequest } from './fixtures.ts'
+import { invalidArgument, pull, type GraphqlRequest } from './fixtures.ts'
 
 const HEAD = 'f'.repeat(40)
 const signal = new AbortController().signal
@@ -86,7 +86,7 @@ describe('viewed file reads', () => {
 
   it('refuses a head that is not a full commit object name before reading', async () => {
     const { read, calls } = reader()
-    await expect(readViewed(read, pull(7), 'main', 3_000, signal)).rejects.toThrow('forge-github: invalid head commit "main"')
+    await expect(readViewed(read, pull(7), 'main', 3_000, signal)).rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid head commit "main"')))
     expect(calls).toEqual([])
   })
 })
@@ -118,7 +118,7 @@ describe('viewed file writes', () => {
   it('refuses a head that is not a full commit object name before reading', async () => {
     const { read, calls } = reader()
     await expect(writeViewed(read, vi.fn(), pull(7), { path: 'a', viewed: true, headSha: 'main' }, signal))
-      .rejects.toThrow('forge-github: invalid head commit "main"')
+      .rejects.toThrow(expect.objectContaining(invalidArgument('forge-github: invalid head commit "main"')))
     expect(calls).toEqual([])
   })
 })

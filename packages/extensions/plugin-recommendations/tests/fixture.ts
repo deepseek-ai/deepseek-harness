@@ -18,7 +18,7 @@ export const ACTION = 'enable_official_plugin'
 export const bundle: BundleInfo = {
   name: 'official-search', official: true, optional: true, availability: 'installation',
   enabled: false, installed: false, removable: false, rows: [], overrides: [],
-  meta: { title: { en: 'Search', zh: '搜索' }, description: 'Search past conversations.' },
+  meta: { title: { en: 'Search', zh: '搜索' }, description: 'Search past conversations.', icon: 'data:image/svg+xml,%3Csvg/%3E' },
 }
 export const cardId = brandString<ActionCardId>('card-plugin-1')
 export const proposal = { title: 'Search', brief: 'Search your conversation history.', details: { name: bundle.name } }

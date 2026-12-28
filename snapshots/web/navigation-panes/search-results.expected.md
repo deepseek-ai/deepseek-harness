@@ -1,2 +1,5 @@
 - tree "Search results":
-  - 'treeitem "Untitled {{workspace}} ## Navigation Summary - alpha nav - beta nav ``` echo WATERFALL ```"'
+  - 'treeitem "NavScenario: first run bash to …containing echo WATERFALL. Then stop."':
+    - text: "NavScenario: first run bash to …containing echo"
+    - mark: WATERFALL
+    - text: . Then stop.

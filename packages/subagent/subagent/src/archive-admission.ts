@@ -1,7 +1,7 @@
 /**
  * The `subagent` family of the Workspace registry's archive admission: which
  * subagent descendants of a Session are still inside a turn, and how they
- * stop when the Session is archived with its work. Archived ancestors also
+ * stop when the Session's work is stopped. Archived ancestors also
  * block later model steps, including when their Sessions have been released.
  *
  * @module @deepseek-ai/dsh-subagent
@@ -15,17 +15,21 @@ import type { SubagentIdentityProjection } from './projection-types.ts'
 
 /**
  * Answer `workspace/session-activity` with the running subagent descendants of
- * the asked Session, and `workspace/session-stop` by cancelling each of them
- * as their parent would. Reject subsequent steps beneath archived ancestors.
- * All listeners live as long as `ctx`'s fiber.
+ * the asked Session, and `workspace/session-stop` by disposing the managed
+ * descendants of each stopped Session, and the stopped Sessions that are
+ * managed descendants themselves, after cancelling, as their parent would,
+ * running descendants that another owner holds. Reject subsequent steps
+ * beneath archived ancestors. All listeners live as long as `ctx`'s fiber.
  * @param ctx - context carrying the Agent registry.
  * @param residentAncestors - verified creation ancestors for an exact managed Agent, absent before publication or for unmanaged Agents.
  * @param identityOf - ready service-owned descriptor identity reader; absent or invalid descriptors yield no identity.
+ * @param disposeStopped - disposes the managed activations of the stopped Sessions; a rejection rejects the stop.
  */
 export function installSubagentArchiveAdmission(
   ctx: Context,
   residentAncestors: (agent: Agent) => readonly SessionId[] | undefined,
   identityOf: (session: Session) => SubagentIdentityProjection | undefined,
+  disposeStopped: (sessionIds: readonly SessionId[]) => Promise<void>,
 ): void {
   const ancestorsOf = (agent: Agent): readonly SessionId[] => residentAncestors(agent) ?? headerAncestors(ctx, agent)
   const runningDescendants = (sessionId: SessionId): Agent[] => ctx.agents.list()
@@ -37,15 +41,17 @@ export function installSubagentArchiveAdmission(
     const own: SessionActivity = { kind: 'subagent', items: running.map(child => describe(child, identityOf(child.session))) }
     return [own, ...rest]
   })
-  ctx.on('workspace/session-stop', ({ sessionId }) => {
-    for (const child of runningDescendants(sessionId)) {
+  ctx.on('workspace/session-stop', async ({ sessionIds }) => {
+    const unmanaged = new Set(sessionIds.flatMap(runningDescendants).filter(child => residentAncestors(child) === undefined))
+    for (const child of unmanaged) {
       try {
         child.cancel({ kind: 'parent' })
       } catch (error: unknown) {
-        // One child refusing its cancel must not keep its siblings running for an archived parent.
-        ctx.logger.warn(`subagent: cancelling "${child.id}" for an archived Session failed: ${String(error)}`)
+        // One child refusing its cancel must not keep its siblings running for a stopped parent.
+        ctx.logger.warn(`subagent: cancelling "${child.id}" for a stopped Session failed: ${String(error)}`)
       }
     }
+    await disposeStopped(sessionIds)
   })
   ctx.on('agent/pre-step', ({ agent }, next) => {
     const archived = ctx.get('workspaceRegistry')?.archivedSessionIds

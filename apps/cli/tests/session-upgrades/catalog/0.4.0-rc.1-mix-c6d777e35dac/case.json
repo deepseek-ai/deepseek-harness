@@ -1,0 +1,14 @@
+{
+  "writer": {
+    "version": "0.4.0-rc.1",
+    "cli": "sha512-Z255EeeCHrUA7b/4Wp2nR0NvlpqN/rG2Yd3Axci4/7ddnvGd/gsjLcnGjVSIEDp07eav5ZRci3g16hSOmHbJfQ==",
+    "session": "sha512-ryuRF5Clivz/cAuu/m64hKikZQ7FjigvLtgdajV8D93sqanM23ZVUCmxK4wkvIaeapooDiRk18+pn1wOP44eDw==",
+    "jsonl": "sha512-+AJb5SYFg8uqaXfvHE6oYoYTLbjCBl8bKNH++a4tuzZK30h/clFcnwQzNAX/+7+sVoMhDQtTn9hBCOlQX4hd2w==",
+    "cordisVersion": "4.3.0"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/sessions/--private-tmp-dsh-upgrade-mjEKDx-project--/session-6a833a76-1581-44d0-93ae-50ac9233cb2c/session.v4.jsonl.zstd": "c4b3909fe33d3783ec26b53689586331a22f9d1fb42e4586035e2cb7852abddf",
+    "project/珊瑚.txt": "bd77bb3c80bd55eb500f391841463217f1cee0a88b54db719e391a11c927ebc8"
+  }
+}

@@ -1,5 +1,6 @@
 /** GitHub writes and reads of the change request overview: review requests, reviewer candidates, branch updates, and auto-merge. */
 
+import { ForgeError } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   AutoMergeRequest, BranchUpdateRequest, ChangeRequestRef, ForgeActionFailure, ForgeFailure, ForgeReviewerCandidate, ForgeReviewersRequest,
 } from '@deepseek-ai/dsh-experimental-forge'
@@ -164,12 +165,12 @@ async function reviewerIds(
  * @param request - update method and the head commit the user confirmed.
  * @param signal - cancellation of both requests.
  * @returns undefined once GitHub accepted the update, `stale` when the head moved, or why GitHub refused.
- * @throws when `request.headSha` is not a full commit object name.
+ * @throws ForgeError `FORGE_INVALID_ARGUMENT` when `request.headSha` is not a full commit object name.
  */
 export async function updateGitHubBranch(
   read: GraphqlReader, write: GraphqlWriter, ref: ChangeRequestRef, request: BranchUpdateRequest, signal: AbortSignal,
 ): Promise<ForgeActionFailure | undefined> {
-  if (!isCommit(request.headSha)) throw new Error(`forge-github: invalid head commit ${JSON.stringify(request.headSha)}`)
+  if (!isCommit(request.headSha)) throw new ForgeError(`forge-github: invalid head commit ${JSON.stringify(request.headSha)}`, 'FORGE_INVALID_ARGUMENT')
   const id = await pullRequestNode(read, ref, request.headSha, signal)
   if (typeof id !== 'string') return id
   return await write(ref.repository.host, { query: UPDATE_BRANCH_MUTATION, field: 'updatePullRequestBranch', variables: {
@@ -189,7 +190,7 @@ export async function updateGitHubBranch(
  * @param signal - cancellation of every request.
  * @returns undefined once GitHub accepted the change, `stale` when the head moved, or why GitHub refused or did not
  * confirm it.
- * @throws when the head commit of a request that turns auto-merge on is not a full commit object name.
+ * @throws ForgeError `FORGE_INVALID_ARGUMENT` when the head commit of a request that turns auto-merge on is not a full commit object name.
  */
 export async function setGitHubAutoMerge(
   read: GraphqlReader, write: GraphqlWriter, ref: ChangeRequestRef, request: AutoMergeRequest, signal: AbortSignal,
@@ -202,7 +203,7 @@ export async function setGitHubAutoMerge(
       variables: { input: { pullRequestId: id } } }, signal)
   }
   const { headSha } = request
-  if (!isCommit(headSha)) throw new Error(`forge-github: invalid head commit ${JSON.stringify(headSha)}`)
+  if (!isCommit(headSha)) throw new ForgeError(`forge-github: invalid head commit ${JSON.stringify(headSha)}`, 'FORGE_INVALID_ARGUMENT')
   const id = await pullRequestNode(read, ref, headSha, signal)
   if (typeof id !== 'string') return id
   const failure = await write(host, { query: ENABLE_AUTO_MERGE_MUTATION, field: 'enablePullRequestAutoMerge', variables: {

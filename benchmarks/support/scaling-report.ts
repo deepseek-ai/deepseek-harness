@@ -100,26 +100,38 @@ export function recordPeakMemory(benchmarkCase: BenchmarkCase, peaksMb: Readonly
   appendRecords(Object.entries(peaksMb).map(([metric, mb]): MemoryRecord => ({ kind: 'memory', ...caseFields(benchmarkCase), metric, mb })))
 }
 
+const recorded: Array<TimingRecord | MemoryRecord> = []
+
+/**
+ * Take the measurements recorded in this worker since the previous call.
+ * @returns the records in call order.
+ */
+export function takeRecordedMeasurements(): Array<TimingRecord | MemoryRecord> {
+  return recorded.splice(0)
+}
+
 function appendRecords(records: readonly (TimingRecord | MemoryRecord)[]): void {
+  recorded.push(...records)
   mkdirSync(REPORT_DIRECTORY, { recursive: true })
   appendFileSync(RESULTS_PATH, records.map(record => JSON.stringify(record) + '\n').join(''))
 }
 
 /**
  * Which invocation of a phased run this process is.
- * @returns `first` for the invocation that clears earlier results, `last` for the one that renders the report, and `all` for a single-invocation run.
+ * @returns `first` for the invocation that clears earlier results, `last` for the one that renders the report, `desktop` for one between them, and `all` for a single-invocation run.
  * @throws If the value is not a known phase.
  */
-function reportPhase(): 'first' | 'last' | 'all' {
+function reportPhase(): 'first' | 'desktop' | 'last' | 'all' {
   const raw = process.env.DSH_BENCH_REPORT_PHASE
   if (raw === undefined || raw === '' || raw === 'all') return 'all'
-  if (raw === 'first' || raw === 'last') return raw
-  throw new Error(`DSH_BENCH_REPORT_PHASE must be "first", "last", or "all", got ${JSON.stringify(raw)}.`)
+  if (raw === 'first' || raw === 'desktop' || raw === 'last') return raw
+  throw new Error(`DSH_BENCH_REPORT_PHASE must be "first", "desktop", "last", or "all", got ${JSON.stringify(raw)}.`)
 }
 
 /** Vitest global setup: discard results of an earlier run unless this phase continues one. */
 export function setup(): void {
-  if (reportPhase() === 'last') return
+  const phase = reportPhase()
+  if (phase === 'desktop' || phase === 'last') return
   rmSync(REPORT_DIRECTORY, { recursive: true, force: true })
 }
 
@@ -129,7 +141,8 @@ export function setup(): void {
  * report from phases measured on separate machines.
  */
 export function teardown(): void {
-  if (reportPhase() === 'first') return
+  const phase = reportPhase()
+  if (phase === 'first' || phase === 'desktop') return
   if (!existsSync(RESULTS_PATH)) return
   const environment = measuringEnvironment()
   writeFileSync(join(REPORT_DIRECTORY, ENVIRONMENT_FILE), `${JSON.stringify(environment)}\n`)

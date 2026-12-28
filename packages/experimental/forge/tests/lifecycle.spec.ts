@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import type { ChangeRequestUpdate, ForgeProvider, ForgeReadiness } from '../src/types.ts'
+import type { ChangeRequestUpdate, ForgeProvider, ForgeReadiness, ForgeStatusProvider } from '../src/types.ts'
 import ForgeService, { changeRequestKey } from '../src/index.ts'
 import { demo, FakeProvider, forgeContext, provide, ref, snapshot } from './fake-provider.ts'
 
@@ -16,7 +16,7 @@ it('cancels and drains a provider fetch before its fiber finishes unloading', as
   vi.useFakeTimers()
   ctx = await forgeContext()
   const provider = new FakeProvider()
-  const result = Promise.withResolvers<Awaited<ReturnType<ForgeProvider['fetch']>>>()
+  const result = Promise.withResolvers<Awaited<ReturnType<ForgeStatusProvider['fetch']>>>()
   const aborted = Promise.withResolvers<undefined>()
   provider.fetchImpl = (_refs, signal) => {
     signal.addEventListener('abort', () => { aborted.resolve(undefined) }, { once: true })
@@ -24,7 +24,7 @@ it('cancels and drains a provider fetch before its fiber finishes unloading', as
   }
   const fiber = await provide(ctx, provider)
   const updates: ChangeRequestUpdate[] = []
-  ctx.forge.watch(ref(1), (update) => { updates.push(update) })
+  ctx.forge.status.watch(ref(1), (update) => { updates.push(update) })
   let disposed = false
   try {
     await vi.advanceTimersByTimeAsync(0)
@@ -39,7 +39,7 @@ it('cancels and drains a provider fetch before its fiber finishes unloading', as
     await disposal
     await vi.advanceTimersByTimeAsync(0)
     expect(updates).toHaveLength(1)
-    expect(ctx.forge.latest(ref(1))).toMatchObject({ failure: { code: 'unavailable' } })
+    expect(ctx.forge.status.latest(ref(1))).toMatchObject({ failure: { code: 'unavailable' } })
   } finally {
     result.resolve(new Map())
   }
@@ -96,8 +96,8 @@ it('immediately polls existing watches only for the provider being registered', 
   vi.useFakeTimers()
   ctx = await forgeContext()
   const updates: ChangeRequestUpdate[] = []
-  ctx.forge.watch(ref(1), (update) => { updates.push(update) })
-  ctx.forge.watch(ref(2, { ...demo, forge: 'other' }), () => {})
+  ctx.forge.status.watch(ref(1), (update) => { updates.push(update) })
+  ctx.forge.status.watch(ref(2, { ...demo, forge: 'other' }), () => {})
   await vi.advanceTimersByTimeAsync(0)
   expect(updates.at(-1)).toMatchObject({ failure: { code: 'unavailable' } })
   const provider = new FakeProvider()
@@ -127,7 +127,7 @@ it('replaces a registered provider in one step and polls its watches at once', a
   first.results.set(changeRequestKey(ref(1)), snapshot(ref(1)))
   const registration = ctx.forge.register(first)
   const titles: string[] = []
-  ctx.forge.watch(ref(1), (update) => { titles.push('snapshot' in update ? update.snapshot.title : update.failure.code) })
+  ctx.forge.status.watch(ref(1), (update) => { titles.push('snapshot' in update ? update.snapshot.title : update.failure.code) })
   await vi.advanceTimersByTimeAsync(0)
   const changes: string[] = []
   ctx.on('forge/providers-changed', (forge) => { changes.push(forge) })
@@ -258,10 +258,10 @@ it('refuses to replace the provider of a withdrawn registration', async () => {
   expect(ctx.forge.repositoryFromRemote('fake://fake.test/Octo/Demo')).toBeUndefined()
 })
 
-it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submitReview', 'fetchChecks', 'commits', 'compare'] as const)(
+it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submit', 'fetchChecks', 'commits', 'compare'] as const)(
   'cancels and drains %s when its provider stops', async (method) => {
     ctx = await forgeContext()
-    const provider: ForgeProvider = new FakeProvider()
+    const provider = new FakeProvider()
     const entered = Promise.withResolvers<undefined>()
     const aborted = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
@@ -273,27 +273,31 @@ it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submitReview', 
     vi.spyOn(provider, 'readiness').mockImplementation(async (_host, signal) => {
       await hold(signal); return { state: 'ready', message: null, signIn: null }
     })
-    vi.spyOn(provider, 'markReady').mockImplementation(async (_ref, signal) => { await hold(signal); return undefined })
-    vi.spyOn(provider, 'merge').mockImplementation(async (_ref, _request, signal) => { await hold(signal); return undefined })
-    vi.spyOn(provider, 'diff').mockImplementation(async (_ref, _headSha, signal) => { await hold(signal); return 'diff' })
-    vi.spyOn(provider, 'fileText').mockImplementation(async (_ref, _commit, _path, signal) => { await hold(signal); return 'file' })
-    provider.submitReview = async (_ref, _request, signal) => { await hold(signal); return { ok: true, url: 'https://fake.test/review' } }
-    provider.fetchChecks = async (target, signal) => { await hold(signal); return snapshot(target) }
-    provider.commits = async (_ref, signal) => { await hold(signal); return { headSha: 'a'.repeat(40), commits: [], truncated: false } }
-    provider.compare = async (_ref, _base, _head, signal) => { await hold(signal); return 'diff' }
+    vi.spyOn(provider.actions, 'markReady').mockImplementation(async (_ref, signal) => { await hold(signal); return undefined })
+    vi.spyOn(provider.actions, 'merge').mockImplementation(async (_ref, _request, signal) => { await hold(signal); return undefined })
+    vi.spyOn(provider.code, 'diff').mockImplementation(async (_ref, _headSha, signal) => { await hold(signal); return 'diff' })
+    vi.spyOn(provider.code, 'fileText').mockImplementation(async (_ref, _commit, _path, signal) => { await hold(signal); return 'file' })
+    provider.review = {
+      submit: async (_ref, _request, signal) => { await hold(signal); return { ok: true, url: 'https://fake.test/review' } },
+    }
+    provider.status.fetchChecks = async (target, signal) => { await hold(signal); return snapshot(target) }
+    provider.code.history = {
+      commits: async (_ref, signal) => { await hold(signal); return { headSha: 'a'.repeat(40), commits: [], truncated: false } },
+      compare: async (_ref, _base, _head, signal) => { await hold(signal); return 'diff' },
+    }
     const fiber = await provide(ctx, provider)
     const service = ctx.forge
     const signal = new AbortController().signal
     const calls = {
-      fetchChecks: () => service.fetchChecks(ref(1), signal),
-      submitReview: () => service.submitReview(ref(1), { kind: 'review', headSha: 'a'.repeat(40), event: 'approve', body: '', comments: [] }, signal),
+      fetchChecks: () => service.status.fetchChecks(ref(1), signal),
+      submit: () => service.review.submit(ref(1), { kind: 'review', headSha: 'a'.repeat(40), event: 'approve', body: '', comments: [] }, signal),
       readiness: () => service.readiness(demo, signal),
-      markReady: () => service.markReady(ref(1), signal),
-      merge: () => service.merge(ref(1), { method: 'squash', headSha: 'a'.repeat(40) }, signal),
-      diff: () => service.diff(ref(1), 'a'.repeat(40), signal),
-      fileText: () => service.fileText(ref(1), 'a'.repeat(40), 'file.txt', signal),
-      commits: () => service.commits(ref(1), signal),
-      compare: () => service.compare(ref(1), 'a'.repeat(40), 'b'.repeat(40), signal),
+      markReady: () => service.actions.markReady(ref(1), signal),
+      merge: () => service.actions.merge(ref(1), { method: 'squash', headSha: 'a'.repeat(40) }, signal),
+      diff: () => service.code.diff(ref(1), 'a'.repeat(40), signal),
+      fileText: () => service.code.fileText(ref(1), 'a'.repeat(40), 'file.txt', signal),
+      commits: () => service.code.commits(ref(1), signal),
+      compare: () => service.code.compare(ref(1), 'a'.repeat(40), 'b'.repeat(40), signal),
     }
     const rejected = expect(calls[method]()).rejects.toThrow('was unregistered')
     let disposed = false
@@ -315,29 +319,29 @@ it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submitReview', 
 it('a check-detail deadline does not replace successfully polled snapshots', async () => {
   vi.useFakeTimers()
   ctx = await forgeContext({ fetchTimeoutMs: 30 })
-  const provider: ForgeProvider = new FakeProvider()
+  const provider = new FakeProvider()
   const a = snapshot(ref(1))
   const b = snapshot(ref(2))
-  vi.spyOn(provider, 'fetch').mockResolvedValue(new Map([[changeRequestKey(ref(1)), a], [changeRequestKey(ref(2)), b]]))
-  provider.fetchChecks = (_target, signal) => new Promise((_resolve, reject) => {
+  vi.spyOn(provider.status, 'fetch').mockResolvedValue(new Map([[changeRequestKey(ref(1)), a], [changeRequestKey(ref(2)), b]]))
+  provider.status.fetchChecks = (_target, signal) => new Promise((_resolve, reject) => {
     signal.addEventListener('abort', () => { reject(new Error(String(signal.reason))) }, { once: true })
   })
   await provide(ctx, provider)
   const first: ChangeRequestUpdate[] = []
   const second: ChangeRequestUpdate[] = []
-  ctx.forge.watch(ref(1), (update) => { first.push(update) })
-  ctx.forge.watch(ref(2), (update) => { second.push(update) })
+  ctx.forge.status.watch(ref(1), (update) => { first.push(update) })
+  ctx.forge.status.watch(ref(2), (update) => { second.push(update) })
   await vi.advanceTimersByTimeAsync(0)
   expect(first.at(-1)).toMatchObject({ snapshot: a })
   expect(second.at(-1)).toMatchObject({ snapshot: b })
   const beforeRefresh = second.length
-  const rejected = expect(ctx.forge.fetchChecks(ref(1), new AbortController().signal)).rejects.toThrow('FORGE_FETCH_TIMEOUT')
-  ctx.forge.refresh(ref(2))
+  const rejected = expect(ctx.forge.status.fetchChecks(ref(1), new AbortController().signal)).rejects.toThrow('FORGE_FETCH_TIMEOUT')
+  ctx.forge.status.refresh(ref(2))
   await vi.advanceTimersByTimeAsync(0)
   expect(second.length).toBe(beforeRefresh + 1)
   const initialCounts = [first.length, second.length]
   await vi.advanceTimersByTimeAsync(30)
   await rejected
   expect([first.length, second.length]).toEqual(initialCounts)
-  expect(ctx.forge.latest(ref(2))).toMatchObject({ snapshot: b })
+  expect(ctx.forge.status.latest(ref(2))).toMatchObject({ snapshot: b })
 })

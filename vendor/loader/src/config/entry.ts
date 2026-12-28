@@ -119,7 +119,7 @@ export class Entry {
     await this.context.waterfall('loader/patch-context', this, async () => {
       Object.setPrototypeOf(this.ctx, this.parent.ctx)
 
-      if (this.fiber?.uid && (diff.includes('config') || this.options.group)) {
+      if (this.fiber && !this.fiber.isDisposed && (diff.includes('config') || this.options.group)) {
         // A simultaneous context/config edit must restart against the new dependencies.
         const fiber = this.fiber.ctx.fiber
         for (const name of Object.keys(fiber.inject)) fiber._checkImpl(name)
@@ -153,7 +153,7 @@ export class Entry {
     }
 
     // step 3: check if options are changed
-    if (this.fiber?.uid) {
+    if (this.fiber && !this.fiber.isDisposed) {
       const changes = Object.keys({ ...this.options, ...legacy })
         .filter(key => !deepEqual(this.options[key], legacy[key], key === 'config'))
       // Only an active fiber in an unchanged context takes volatile-only config changes without a remount.

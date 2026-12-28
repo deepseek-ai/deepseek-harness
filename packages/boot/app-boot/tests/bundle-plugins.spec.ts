@@ -185,7 +185,8 @@ describe('binding bundle plugins', () => {
     ['the rows of a group that is named without the group marker', () => insert(
       { id: 'g', name: 'cordis:group', config: [{ id: 'a', name: 'plain' }] },
       { id: 'h', name: '@deepseek-ai/cordis-plugin-group', config: [{ id: 'b', name: 'inner' }] },
-    ), ['plain', 'inner']],
+      { id: 'u', name: '@cordisjs/group', config: [{ id: 'c', name: '@scope/pkg' }] },
+    ), ['plain', 'inner', '@scope/pkg']],
     ['an array configuration of a row that is not a group', () => insert({
       id: 'a', name: 'absent', config: [{ id: 'b', name: 'plain' }],
     }), ['absent']],

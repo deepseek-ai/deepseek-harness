@@ -1,0 +1,93 @@
+# Point one npm dist-tag of the dsh packages, usually latest, at a released
+# version: the release tag this runs from, or another one named by the `release`
+# input. A tag older than this file cannot run it, so such a release is named from
+# master, and the package list always comes from a checkout of the release.
+#
+# npm lets a stage-only token move dist-tags, so this needs no OIDC and no 2FA.
+# The script runs with plain Node, so no dependency is installed beside the token.
+name: npm dist-tag (dsh)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: '要切到的发布 tag；留空则用当前运行所在的 tag'
+        type: string
+        required: false
+        default: ''
+      dist-tag:
+        description: '要移动的 npm dist-tag'
+        type: choice
+        options: [latest, next, alpha, canary]
+        default: latest
+      packages:
+        description: '只切这些包（逗号分隔），留空切全部'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  PRIMARY_NODE_VERSION: '^24.22.3'
+  DSH_TELEMETRY_DISABLED: '1'
+  # Legacy TypeScript 6 compiler switch (docs/development.md#typescript-project-layout).
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
+  RELEASE: ${{ inputs.release || (github.ref_type == 'tag' && github.ref_name || '') }}
+  DIST_TAG: ${{ inputs.dist-tag }}
+  PACKAGES: ${{ inputs.packages }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }}
+    steps:
+      - if: env.RELEASE == ''
+        run: |
+          echo "::error::请从 dsh-v* tag 运行，或在 release 里填写要切到的 tag。"
+          exit 1
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE }}
+          path: release-source
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      - id: plan
+        run: node scripts/release/dist-tag.ts plan --release "$RELEASE" --root release-source --tag "$DIST_TAG" --packages "$PACKAGES"
+
+  # Approve after reading the summary of the plan. Re-running this job continues where it stopped.
+  apply:
+    name: Move the dist-tag
+    needs: plan
+    if: needs.plan.outputs.changes != '0'
+    runs-on: ubuntu-24.04
+    environment: npm-stage
+    # A release may move the same tag, so this never runs beside a publish job, nor cancels a queued one.
+    concurrency:
+      group: Release-publish
+      queue: max
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ env.RELEASE }}
+          path: release-source
+          persist-credentials: false
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: ${{ env.PRIMARY_NODE_VERSION }}
+          registry-url: https://registry.npmjs.org
+      - env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_STAGE_TOKEN }}
+        run: node scripts/release/dist-tag.ts apply --release "$RELEASE" --root release-source --tag "$DIST_TAG" --packages "$PACKAGES"

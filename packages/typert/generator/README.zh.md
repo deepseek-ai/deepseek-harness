@@ -25,7 +25,7 @@ kind: "package-library"
 <a id="use-this-package"></a>
 ## 使用本包
 
-本包供把 Typert 生成接入构建或消费生成产物的包维护者与仓库维护者使用。发布是选择加入的：声明导出入口、运行构建，产物即出现在 `lib/` 中；静态分析则不需要产物。
+本包供把 Typert 生成接入构建或消费生成产物的包维护者与仓库维护者使用。从 `@deepseek-ai/dsh-typert-generator` 导入分析器、源码查询类型、模型和生成器；构建插件使用 `@deepseek-ai/dsh-typert-generator/tsdown`。发布是选择加入的：声明导出入口、运行构建，产物即出现在 `lib/` 中；静态分析则不需要产物。
 
 ### 从包中发布 Typert 产物
 
@@ -62,11 +62,29 @@ factory 返回类实例，并保留 spec，直到 `descriptors` 或 `methods` ge
 
 静态消费方直接针对工作区的 `tsconfig.host.json` 与 `tsconfig.client.json` 聚合配置调用 `WorkspaceAnalyzer`，选择 face 与包子集，并在不生成或加载运行时产物的前提下读取生成的 `FaceModel` 与类型图。`analyzeInBatches()` 通过有界的编译器程序处理大批量包选择，模型形态保持一致；`discoverPackages()` 无需构建类型检查程序即可找出参与贡献的包，其可选的 `package.json` 谓词会在读取某个包的源码或项目配置之前就跳过该包。Typert 只解析它所分析的包的 tsconfig；校验每个被引用的 tsconfig 由包编译中的 `tsc -b` 负责。
 
+`new WorkspaceTypertGenerator(root).analyzeSources()` 返回 `host`、`client` 和 `remotes`。缺少的一端为 `undefined`。每端快照提供 `declaration(id)`、`membersOf(id)`、`callersOf(id)` 和 `referencesTo(id)`，调用方不包括候选目标或共享签名的引用。快照保留可序列化的 `files`、`declarations`、`calls` 和 `typeUses`。`WorkspaceAnalyzer.analyzeSources()` 只返回所选端的快照，不生成 Remote 声明。
+
+`checkDiagnostics` 默认为 `true`。`analyze()` 按包检查各自的项目。`analyzeSources()` 在各端的 Program 中检查选中的文件，包括本轮 Client 虚拟声明。Client 扫描按这些声明解析导入，不复用此前仅基于磁盘文件的解析结果。若有语法或类型错误，分析器会在投影前抛出 `TypertAnalysisError`。设置 `checkDiagnostics: false` 不会关闭 `rejectBuildOutputs`。
+
+源码调用按编译器解析的符号和接收者类型建立索引。扫描到的各分支和函数体都提供源码证据，不因赋值、短路表达式或可能的执行顺序而失效。`target` 指向被调声明，`signatureTarget` 指向另一签名来源，不计为第二次调用。共用函数类型的属性保留各自身份。`aliasesOf(callableId)` 按初始化表达式的符号或签名记录可调用属性的引用，不证明运行时函数相等。构造器参数属性遵循普通字段的成员签名规则。
+
+`container` 是最近的有索引身份的词法源码归属，不是已经证明会执行调用的函数。具名函数变量和成员保留自身函数体，匿名函数体归入外层源码声明。字段、计算名称和参数默认值保留源码归属，不合成构造器执行边。构造目标和 `inheritedConstructionsOf(id)` 沿书写的类与 `extends` 声明关联，包括绑定到 const 的类及直接别名，不预测运行时执行。
+
+签名保留字面量成员名的引号及转义，省略默认表达式。带默认值的参数后面还有必选参数时，仍须保留其位置：`run(a: number = 1, b: string)` 显示为 `run(a: number | undefined, b: string)`。末尾带默认值的参数标为可选；剩余参数带 `...`，不加 `?`。
+
+括号、类型断言和 `satisfies` 不改变函数表达式或箭头函数所属的变量。调用的访问路径包含 `const` 对象解构选中的属性，支持重命名和嵌套解构。每一步保留接收者表达式或对象绑定模式。可变绑定、带默认值的绑定和剩余属性不用于回溯原对象。
+
+未标注类型的字段保留名称和修饰符，不输出初始化表达式。成对的存取器共享一条声明，先列取值器再列设值器。外部模块的基类按包名和包内声明文件路径标识，不写入安装目录。全局基类按全局作用域标识。
+
+`remotes.get(invocationId)` 和 `remotes.forProxy(clientMemberId)` 返回同一个 Remote 对象，包含调用定义、可定位的 Host 实现及对应的 Client 代理。`remotes.forHandler(hostMemberId)` 列出该实现对应的调用定义。没有 Client 时，代理列表为空。`mapProxies()` 按源码顺序访问每个已绑定代理一次。
+
+需要按源码语义定制结果时，传入 `SourceProjection`，为各入口选择 `direct` 或 `nested`，并提供同步回调 `read`。生成器从每端分析完成的 `SourceFace` 解析 Remote 关联，再调用 `read`。回调可以查询与编译器无关的 `snapshot`、所选的公开成员 `surface` 和各处语法节点 `sites`，并使用借用的 `checker` 和符号查询。入口选择和 `read` 必须同步完成；不得保留或返回类型检查器、符号或语法节点。返回快照或与编译器无关的投影数据；即使只返回一个数量，Remote 关联也不受影响。即使选择入口或读取时抛错，生成器也会释放对应的编译宿主。
+
 JSON、YAML、SVG、PNG、JPEG 和 WebP 资源导出不提供 TypeScript 声明，因此不进入 API 模型。JavaScript 或 TypeScript 导出源文件缺失时仍报错。
 
 ### 在 tsdown 构建中运行生成
 
-`./tsdown` 子路径导出 `decoratorPlugin()` 与 `typertPlugin()`。`./tsdown` 子路径导出 `decoratorPlugin()` 与 `typertPlugin()`。`decoratorPlugin()` 转换标准 TypeScript 装饰器，不读取或写入元数据。仓库构建在仅源码生成完成后使用它；需要在打包时生成元数据的消费方使用 `typertPlugin()`。
+`./tsdown` 子路径导出 `decoratorPlugin()` 与 `typertPlugin()`。`decoratorPlugin()` 转换标准 TypeScript 装饰器，不读取或写入元数据。仓库构建在仅源码生成完成后使用它；需要在打包时生成元数据的消费方使用 `typertPlugin()`。
 
 `typertPlugin()` 用于需要在打包时生成元数据的构建：它在打包前转换 TypeScript 依赖中的标准装饰器，并在包输出根目录生成模型驱动的 face 产物。其 `transform` 钩子带有模块 id 过滤器，非 TypeScript 模块不会进入 JavaScript。工作区根目录是打包输出最近的、同时包含 `tsconfig.host.json` 与 `packages/` 的祖先目录，因此包自身的 face 叶子配置永远不会被当作根目录。`package` 模式在当前包的 `writeBundle` 中同步生成，并只生成该包。
 
@@ -76,7 +94,9 @@ JSON、YAML、SVG、PNG、JPEG 和 WebP 资源导出不提供 TypeScript 声明�
 
 `writeWorkspaceArtifacts()` 与 `writePackageArtifacts()` 是插件的写盘函数：每个产物写成 `lib/typert.<face>.{js,d.ts}`，带 Remote 方法时另写 `lib/typert.remote-client.{js,d.ts,d.ts.map}`，没有 Remote 方法的 Host 产物会删除残留的 Remote client 文件。把 `WorkspaceTypertGenerator.generateContributors()` 的结果交给它们写盘，得到的字节与 `workspace` 模式插件相同；`findWorkspaceRoot()` 采用插件的工作区根目录规则。仓库中不打包的生成 [`scripts/generate-typert.ts`](../../../scripts/generate-typert.ts) 就以这种方式为产物构建与仅生成声明的构建在包编译之前生成 Host face。
 
-设置 `rejectBuildOutputs: true` 后，若 face program 载入了工作区包 `lib/` 目录下的文件，或无法解析对工作区包的 import（例如包尚未编译的工作区），分析会以 `TypertAnalysisError` 失败。错误信息列出每个这样的 import 说明符，以及应由 `paths` 别名映射到的源文件；因此通过的生成只依赖工作区源码，可以在包编译之前或与之并行运行。若某个 face 的源码 import 生成产物（例如 Client face import `/remote`），则不要开启它。
+设置 `rejectBuildOutputs: true` 后，只要任一端从磁盘加载工作区包 `lib/` 中的文件，或无法解析已链接工作区包的导入，`analyze()` 和 `analyzeSources()` 都会抛出 `TypertAnalysisError`。诊断列出相关导入，并在能确定源文件时建议相应的路径映射。本轮分析提供的虚拟 Remote 声明可以使用，其中的导入也必须能解析。
+
+[API Extractor](../api-extractor/README.zh.md) 自行选择入口并解释框架操作。`literalDeclaration()` 和 `readSourceLiterals()` 读取具名的字符串、数组和记录，不执行表达式。
 
 -----
 
@@ -94,16 +114,16 @@ JSON、YAML、SVG、PNG、JPEG 和 WebP 资源导出不提供 TypeScript 声明�
 
 ### 源码地图
 
-| 文件 | 职责 |
+| 入口或目录 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 公共 API：分析器、生成器、工作区生成器、渲染器、目录投影 |
-| [`src/analyzer.ts`](src/analyzer.ts) | `WorkspaceAnalyzer`：face 程序、check/write 模式、分批、发现、源码索引 |
-| [`src/model.ts`](src/model.ts) | 与编译器无关的模型类型 |
-| [`src/emitter.ts`](src/emitter.ts) | `FaceModelEmitter`：Zod schema 与声明生成、Remote 声明 |
-| [`src/workspace.ts`](src/workspace.ts) | `WorkspaceTypertGenerator`：发现、生成、导出与文件清单校验；工作区根目录查找 |
+| [`src/workspace.ts`](src/workspace.ts) | `WorkspaceTypertGenerator`：包发现、产物生成、Remote 投影和工作区查询 |
+| [`src/compiler/`](src/compiler/) | `WorkspaceAnalyzer`：分端编译、缓存、分批分析、check/write 模式和构建产物检查 |
+| [`src/model/`](src/model/) | 不依赖编译器的类型图及其渲染器 |
+| [`src/source/`](src/source/) | 源码快照、声明和成员身份、调用目标、书写签名及显式引用 |
+| [`src/emit/`](src/emit/) | `FaceModelEmitter`、Remote 声明、工具 Schema 和产物写盘 |
+| [`src/literals.ts`](src/literals.ts) | 静态读取字面量，不执行模块 |
 | [`src/tsdown-plugin.ts`](src/tsdown-plugin.ts) | tsdown 插件面：装饰器转换与产物生成 |
-| [`src/artifact-files.ts`](src/artifact-files.ts) | 插件与不打包生成共用的包内产物写盘函数 |
-| [`src/build-output-guard.ts`](src/build-output-guard.ts) | 为 `rejectBuildOutputs` 检测 face program 中的工作区 `lib/` 文件与无法解析的工作区 import |
 | [`src/worker.ts`](src/worker.ts) | workspace 模式生成所用的 Worker Thread 入口 |
 | [`src/cordis-catalog.ts`](src/cordis-catalog.ts) | 生成 Cordis 目录所用的目录投影 |
 
@@ -161,6 +181,9 @@ Host 与 Client 是两个独立的 TypeScript 程序。直接项目引用确定�
 - **严格索引对象合并存在限制**——当对象成员都是具体属性时，具名字段与索引值的联合类型会逐分支组合。递归引用、嵌套索引签名和计算成员仍使用独立 schema 的交集；严格解析可能拒绝字段来自不同交集分量的合法值。
 - **没有生成的 schema 跨 face 导入**——跨 face 链接会在模型中表示以供分析，但生成的 schema 均不需要跨 face 的运行时 Zod 导入。
 - **发现范围只覆盖具体公开导出**——既未导出、也未由可达图导入的声明按设计排除在包模型之外。
+- **源码查询以类型为依据**——目标和签名来源指向声明，不代表运行时对象或执行次数。扫描器不选择分支、不求值工厂、不追踪写入，也不证明回调执行。编译器解析的联合类型可以提供多个声明候选；找不到符号或类型声明时才保留未知。
+- **源码归属采用词法关系**——回调、装饰器和初始化位置可以归入外层声明，不意味着即时调用。关系图用于查找源码依赖，不是可执行控制流路径。
+- **不发布不支持的实现语法**——计算成员名或继承表达式嵌入函数或类实现体时，签名标为 `<computed>`。签名是描述性源码证据，不是不支持表达式的完整编译声明。
 
 <a id="dev-note"></a>
 ### 开发备注

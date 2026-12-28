@@ -48,7 +48,7 @@ function patchDualRealmInstanceof(sandbox: object): void {
 }
 
 const TIMER_REDIRECT
-  = 'Node timers are unavailable. Use the cordis timer service instead: declare inject: [\'timer\'] on your plugin '
+  = 'Node timers are unavailable. Use the cordis timer service instead: declare inject: [\'std:timer\'] on your plugin '
     + 'and call ctx.timeout / ctx.interval after querying Host Service.listService for the exact overloads. '
     + 'Those calls are fiber effects, cleaned up automatically when stopped.'
 

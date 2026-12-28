@@ -32,6 +32,7 @@ const TRAJECTORY_EXPECTED = join(SNAPSHOT_DIR, 'trajectory.expected.md')
 const TIMING_EXPECTED = join(SNAPSHOT_DIR, 'timing.expected.md')
 const SEARCH_EXPECTED = join(SNAPSHOT_DIR, 'search-results.expected.md')
 const ID_SEARCH_EXPECTED = join(SNAPSHOT_DIR, 'search-id-results.expected.md')
+const MERGED_SEARCH_EXPECTED = join(SNAPSHOT_DIR, 'search-merged-results.expected.md')
 const TERMINAL_EXPECTED = join(SNAPSHOT_DIR, 'terminal-card.expected.md')
 const CODE_CARD_DIR = fileURLToPath(new URL('./expected/navigation-panes', import.meta.url))
 const COMMAND_WRAP_EXPECTED = join(CODE_CARD_DIR, 'command-wrap.expected.md')
@@ -75,7 +76,7 @@ async function ensureSeedOpen(page: Page): Promise<void> {
   // Search is a collapsed header action; expand it so the input is actionable.
   const searchButton = page.getByRole('button', { name: 'Search sessions' })
   if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
-  const search = page.getByPlaceholder('Search session names', { exact: false })
+  const search = page.getByPlaceholder('Search sessions', { exact: false })
   if (await chat.count() === 0) {
     await search.fill('WATERFALL')
     const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
@@ -90,6 +91,36 @@ async function ensureSeedOpen(page: Page): Promise<void> {
     await expect.poll(() => search.inputValue(), { timeout: 5_000 }).toBe('')
   }
 }
+
+it.skipIf(MODE === 'record')('reveals more content hits by scrolling and by keyboard', async () => {
+  const scaffold = await launchWebScaffold({})
+  onTestFinished(() => scaffold.close())
+  const raw = await readFile(SEED, 'utf8')
+  for (let i = 0; i < 121; i += 1) await seedSession(scaffold, raw, `paged-hit-${i}`)
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser)
+  await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+  await page.getByText('Ungrouped', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Search sessions' }).click()
+  await page.getByPlaceholder('Search sessions').fill('WATERFALL')
+  const rows = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
+  const seat = page.locator('[data-sidebar-list-area]').filter({ has: rows })
+  const more = seat.getByRole('button', { name: 'More', exact: true })
+  await expect.poll(() => rows.count(), { timeout: 15_000 }).toBe(20)
+  await more.waitFor()
+  await seat.evaluate((node) => { node.scrollTop = node.scrollHeight })
+  await expect.poll(() => rows.count(), { timeout: 10_000 }).toBe(40)
+  for (const count of [60, 80, 100, 120, 121]) {
+    await more.press('Enter')
+    await expect.poll(() => rows.count(), { timeout: 10_000 }).toBe(count)
+  }
+  // The pending skeleton stays until the Host reports the search complete, which can follow the last page. Result
+  // rows carry status regions of their own, so the check names the search's.
+  const pending = seat.getByRole('status', { name: 'Searching session history…', exact: true })
+  await expect.poll(() => pending.count(), { timeout: 10_000 }).toBe(0)
+  expect(await more.count()).toBe(0)
+}, 90_000)
 
 describe('web e2e: navigation & panes over a rich seeded session', () => {
   let scaffold: WebScaffold
@@ -201,7 +232,7 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
     // Search is a collapsed header action; expand it so the input is actionable.
     const searchButton = page.getByRole('button', { name: 'Search sessions' })
     if (await searchButton.getAttribute('aria-expanded') !== 'true') await searchButton.click()
-    const search = page.getByPlaceholder('Search session names', { exact: false })
+    const search = page.getByPlaceholder('Search sessions', { exact: false })
     // The cold row has not been opened, so only the persisted log can satisfy
     // this query. First search lazily reconciles the SQLite content index.
     await search.fill('zzzqx-no-such-session')
@@ -220,6 +251,16 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
     await page.getByRole('status', { name: 'Searching session history…' }).waitFor({ state: 'detached', timeout: 30_000 })
     await compareOrRefreshGolden(
       ID_SEARCH_EXPECTED,
+      await captureStableAria(page, '[class*="listArea"]', scaffold.workspaceCwd),
+      MODE,
+    )
+
+    // The Session id and its messages both match. The merged row shows the excerpt.
+    await search.fill('navigation')
+    await result.getByText('NavScenario:', { exact: false }).waitFor({ timeout: 30_000 })
+    await page.getByRole('status', { name: 'Searching session history…' }).waitFor({ state: 'detached', timeout: 30_000 })
+    await compareOrRefreshGolden(
+      MERGED_SEARCH_EXPECTED,
       await captureStableAria(page, '[class*="listArea"]', scaffold.workspaceCwd),
       MODE,
     )
@@ -326,17 +367,18 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
       const seat = host?.querySelector('[data-composer-seat]') ?? null
       const pane = table.parentElement
       return {
-        hostPosition: host === null ? null : getComputedStyle(host).position,
+        hostScrollableHeight: host === null ? null : host.scrollHeight - host.clientHeight,
         paneOverflowX: pane === null ? null : getComputedStyle(pane).overflowX,
         paneScrollableWidth: pane === null ? null : pane.scrollWidth - pane.clientWidth,
-        seatPosition: seat === null ? null : getComputedStyle(seat).position,
+        seatOverPane: seat === null || pane === null ? null
+          : seat.getBoundingClientRect().top < pane.getBoundingClientRect().bottom,
       }
     })
     expect(overlayLayout).toEqual({
-      hostPosition: 'relative',
+      hostScrollableHeight: 0,
       paneOverflowX: 'hidden',
       paneScrollableWidth: 0,
-      seatPosition: 'absolute',
+      seatOverPane: true,
     })
     expect({
       pageErrors: tripwire.pageErrors,
@@ -726,7 +768,7 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
       'live-result-evicted.expected.md', 'live-result.expected.md', 'live-result-running.expected.md',
     ])
     await assertFixtureInventory(SNAPSHOT_DIR, [
-      'session.v3.jsonl', 'search-id-results.expected.md', 'search-results.expected.md', 'trajectory.expected.md',
+      'session.v3.jsonl', 'search-id-results.expected.md', 'search-merged-results.expected.md', 'search-results.expected.md', 'trajectory.expected.md',
       'terminal-card.expected.md', 'timing.expected.md',
     ])
   })

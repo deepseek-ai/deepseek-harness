@@ -12,7 +12,7 @@ import * as latestReminder from '@deepseek-ai/dsh-latest-reminder'
 import type { Config } from '@deepseek-ai/dsh-latest-reminder'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'latest-reminder-test': { kind: 'latest-reminder-test' }
   }

@@ -86,6 +86,9 @@
     },
     {
       "path": "../worktree"
+    },
+    {
+      "path": "../../util/text-detection"
     }
   ]
 }

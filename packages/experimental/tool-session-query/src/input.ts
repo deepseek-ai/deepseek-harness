@@ -5,17 +5,12 @@
  */
 
 import {
-  type SessionEventType,
+  SessionSeq,
   type SessionId as SessionIdValue,
 } from '@deepseek-ai/dsh-session'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import {
-  SessionQueryError,
-  type SessionAvailability,
-  type SessionEventMetadataFilter,
-  type SessionEventSurface,
-  type SessionResultFilter,
-} from '@deepseek-ai/dsh-session-query'
+import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
+import { SESSION_SEARCH_FIELDS, type SessionSearchField } from '@deepseek-ai/dsh-session-search'
 
 interface SessionSearchArgs {
   query: string
@@ -24,13 +19,76 @@ interface SessionSearchArgs {
   created_at_to?: string
   parent_session_ids?: string[]
   include_root_sessions?: boolean
-  availability?: SessionAvailability[]
+  fields?: SessionSearchField[]
   event_seq_from?: number
   event_seq_to?: number
   event_time_from?: string
   event_time_to?: string
-  event_types?: string[]
-  event_surfaces?: SessionEventSurface[]
+}
+
+const fieldsParameter = {
+  type: 'array',
+  items: { type: 'string', enum: SESSION_SEARCH_FIELDS },
+  description: 'Fields to search: session titles, user prompts, assistant responses, assistant thinking, tool calls, or tool results. Omit for the default fields. A field this deployment does not index is skipped; asking only for unindexed fields is an error that lists the indexed ones.',
+} as const
+
+const sessionSearchParameters = {
+  query: { type: 'string', required: true, description: 'Full-text query over prior session history. Every word must appear in the text, ignoring case; quote words to match them as one phrase.' },
+  session_ids: { type: 'array', items: { type: 'string' }, description: 'Optional session ids to include.' },
+  created_at_from: { type: 'string', description: 'Inclusive timezone-qualified ISO 8601 creation-time lower bound.' },
+  created_at_to: { type: 'string', description: 'Inclusive timezone-qualified ISO 8601 creation-time upper bound.' },
+  parent_session_ids: { type: 'array', items: { type: 'string' }, description: 'Optional direct parent session ids.' },
+  include_root_sessions: { type: 'boolean', description: 'Include sessions with no parent in the parent filter.' },
+  fields: fieldsParameter,
+  event_seq_from: { type: 'integer', description: 'Inclusive event sequence lower bound.' },
+  event_seq_to: { type: 'integer', description: 'Inclusive event sequence upper bound.' },
+  event_time_from: { type: 'string', description: 'Inclusive timezone-qualified ISO 8601 event-time lower bound.' },
+  event_time_to: { type: 'string', description: 'Inclusive timezone-qualified ISO 8601 event-time upper bound.' },
+} as const
+
+const eventSearchParameters = {
+  session_id: { type: 'string', description: 'Target session id. Omit for the current session.' },
+  query: { type: 'string', required: true, description: 'Full-text query over the target session. Every word must appear in the text, ignoring case; quote words to match them as one phrase.' },
+  fields: fieldsParameter,
+  seq_from: { type: 'integer', description: 'Inclusive event sequence lower bound.' },
+  seq_to: { type: 'integer', description: 'Inclusive event sequence upper bound.' },
+  time_from: { type: 'string', description: 'Inclusive timezone-qualified ISO 8601 event-time lower bound.' },
+  time_to: { type: 'string', description: 'Inclusive timezone-qualified ISO 8601 event-time upper bound.' },
+} as const
+
+const targetSessionParameter = {
+  session_id: { type: 'string', description: 'Target session id. Omit for the current session.' },
+} as const
+
+/** Session filters of one `session_search` call, before parent authorization. */
+interface SessionSearchFilters {
+  includeSessionIds?: SessionIdValue[]
+  createdAt?: { from?: number; to?: number }
+  fields?: SessionSearchField[]
+}
+
+function buildSessionFilters(args: SessionSearchArgs): SessionSearchFilters {
+  const filters: SessionSearchFilters = {}
+  if (args.session_ids !== undefined) {
+    assertNonEmptyArray('session_ids', args.session_ids)
+    filters.includeSessionIds = args.session_ids.map(value => brandString<SessionIdValue>(value))
+  }
+  const created = timestampRange('created_at', args.created_at_from, args.created_at_to)
+  if (created !== undefined) filters.createdAt = created
+  const fields = searchFields(args.fields)
+  if (fields !== undefined) filters.fields = fields
+  return filters
+}
+
+function searchFields(fields: SessionSearchField[] | undefined): SessionSearchField[] | undefined {
+  if (fields === undefined) return undefined
+  assertNonEmptyArray('fields', fields)
+  return [...new Set(fields)]
+}
+function materializeParentSessionIds(values: readonly string[] | undefined): SessionIdValue[] | undefined {
+  if (values === undefined) return undefined
+  assertNonEmptyArray('parent_session_ids', values)
+  return [...new Set(values.map(value => brandString<SessionIdValue>(value)))]
 }
 
 interface EventFilterInput {
@@ -38,88 +96,25 @@ interface EventFilterInput {
   readonly seqTo?: number | undefined
   readonly timeFrom?: string | undefined
   readonly timeTo?: string | undefined
-  readonly eventTypes?: string[] | undefined
-  readonly surfaces?: SessionEventSurface[] | undefined
 }
 
-const sessionSearchParameters = {
-  query: { type: 'string', required: true, description: 'Literal full-text query over prior session history.' },
-  session_ids: { type: 'array', items: { type: 'string' }, description: 'Optional session ids to include.' },
-  created_at_from: { type: 'string', description: 'Inclusive timezone-qualified ISO 8601 creation-time lower bound.' },
-  created_at_to: { type: 'string', description: 'Inclusive timezone-qualified ISO 8601 creation-time upper bound.' },
-  parent_session_ids: { type: 'array', items: { type: 'string' }, description: 'Optional direct parent session ids.' },
-  include_root_sessions: { type: 'boolean', description: 'Include sessions with no parent in the parent filter.' },
-  availability: {
-    type: 'array',
-    items: { type: 'string', enum: ['live', 'persisted'] },
-    description: 'Require at least one selected source availability.',
-  },
-  event_seq_from: { type: 'integer', description: 'Inclusive event sequence lower bound.' },
-  event_seq_to: { type: 'integer', description: 'Inclusive event sequence upper bound.' },
-  event_time_from: { type: 'string', description: 'Inclusive timezone-qualified ISO 8601 event-time lower bound.' },
-  event_time_to: { type: 'string', description: 'Inclusive timezone-qualified ISO 8601 event-time upper bound.' },
-  event_types: { type: 'array', items: { type: 'string' }, description: 'Event types to include.' },
-  event_surfaces: {
-    type: 'array',
-    items: { type: 'string', enum: ['current', 'shadowed', 'log-only'] },
-    description: 'Event surfaces to include.',
-  },
-} as const
-
-const eventSearchParameters = {
-  session_id: { type: 'string', description: 'Target session id. Omit for the current session.' },
-  query: { type: 'string', required: true, description: 'Literal full-text query over the target session.' },
-  seq_from: { type: 'integer', description: 'Inclusive event sequence lower bound.' },
-  seq_to: { type: 'integer', description: 'Inclusive event sequence upper bound.' },
-  time_from: { type: 'string', description: 'Inclusive timezone-qualified ISO 8601 event-time lower bound.' },
-  time_to: { type: 'string', description: 'Inclusive timezone-qualified ISO 8601 event-time upper bound.' },
-  event_types: { type: 'array', items: { type: 'string' }, description: 'Event types to include.' },
-  surfaces: {
-    type: 'array',
-    items: { type: 'string', enum: ['current', 'shadowed', 'log-only'] },
-    description: 'Event surfaces to include.',
-  },
-} as const
-
-const targetSessionParameter = {
-  session_id: { type: 'string', description: 'Target session id. Omit for the current session.' },
-} as const
-
-function buildSessionFilters(args: SessionSearchArgs): SessionResultFilter[] {
-  const filters: SessionResultFilter[] = []
-  if (args.session_ids !== undefined) {
-    assertNonEmptyArray('session_ids', args.session_ids)
-    filters.push({ kind: 'id', values: args.session_ids.map(value => brandString<SessionIdValue>(value)) })
-  }
-  const created = timestampRange('created_at', args.created_at_from, args.created_at_to)
-  if (created !== undefined) filters.push({ kind: 'created-at', ...created })
-  if (args.availability !== undefined) {
-    assertNonEmptyArray('availability', args.availability)
-    filters.push({ kind: 'availability', values: args.availability })
-  }
-  return filters
+/** Event filters of either search tool. */
+interface EventFilters {
+  seq?: { from?: SessionSeq; to?: SessionSeq }
+  time?: { from?: number; to?: number }
 }
 
-function materializeParentSessionIds(values: readonly string[] | undefined): SessionIdValue[] | undefined {
-  if (values === undefined) return undefined
-  assertNonEmptyArray('parent_session_ids', values)
-  return [...new Set(values.map(value => brandString<SessionIdValue>(value)))]
-}
-
-function buildEventFilters(input: EventFilterInput): SessionEventMetadataFilter[] {
-  const filters: SessionEventMetadataFilter[] = []
+function buildEventFilters(input: EventFilterInput): EventFilters {
+  const filters: EventFilters = {}
   const seq = sequenceRange(input.seqFrom, input.seqTo)
-  if (seq.from !== undefined || seq.to !== undefined) filters.push({ kind: 'seq', ...seq })
+  if (seq.from !== undefined || seq.to !== undefined) {
+    filters.seq = {
+      ...seq.from === undefined ? {} : { from: SessionSeq(seq.from) },
+      ...seq.to === undefined ? {} : { to: SessionSeq(seq.to) },
+    }
+  }
   const time = timestampRange('time', input.timeFrom, input.timeTo)
-  if (time !== undefined) filters.push({ kind: 'time', ...time })
-  if (input.eventTypes !== undefined) {
-    assertNonEmptyArray('event_types', input.eventTypes)
-    filters.push({ kind: 'type', values: input.eventTypes as SessionEventType[] })
-  }
-  if (input.surfaces !== undefined) {
-    assertNonEmptyArray('surfaces', input.surfaces)
-    filters.push({ kind: 'surface', values: input.surfaces })
-  }
+  if (time !== undefined) filters.time = time
   return filters
 }
 
@@ -172,7 +167,7 @@ function timestampRange(
   }
   return {
     ...fromTimestamp === undefined ? {} : { from: timestampLowerBound(fromTimestamp) },
-    ...toTimestamp === undefined ? {} : { to: timestampUpperBound(toTimestamp) },
+    ...toTimestamp === undefined ? {} : { to: toTimestamp.millisecond },
   }
 }
 
@@ -233,34 +228,9 @@ function compareTimestamps(left: ExactTimestamp, right: ExactTimestamp): number 
   return 0
 }
 
+/** Stored times are whole milliseconds, so a bound with a sub-millisecond remainder starts at the next one. */
 function timestampLowerBound(timestamp: ExactTimestamp): number {
-  return timestamp.remainder.length === 0
-    ? timestamp.millisecond
-    : nextUpFinite(timestamp.millisecond)
-}
-
-function timestampUpperBound(timestamp: ExactTimestamp): number {
-  return timestamp.remainder.length === 0
-    ? timestamp.millisecond
-    : nextDownFinite(timestamp.millisecond + 1)
-}
-
-function nextUpFinite(value: number): number {
-  if (value === 0) return Number.MIN_VALUE
-  const view = new DataView(new ArrayBuffer(8))
-  view.setFloat64(0, value)
-  const bits = view.getBigUint64(0)
-  view.setBigUint64(0, value > 0 ? bits + 1n : bits - 1n)
-  return view.getFloat64(0)
-}
-
-function nextDownFinite(value: number): number {
-  if (value === 0) return -Number.MIN_VALUE
-  const view = new DataView(new ArrayBuffer(8))
-  view.setFloat64(0, value)
-  const bits = view.getBigUint64(0)
-  view.setBigUint64(0, value > 0 ? bits - 1n : bits + 1n)
-  return view.getFloat64(0)
+  return timestamp.remainder.length === 0 ? timestamp.millisecond : timestamp.millisecond + 1
 }
 
 function daysInMonth(year: number, month: number): number {
@@ -301,6 +271,7 @@ export const toolInput = {
   buildSessionFilters,
   materializeParentSessionIds,
   buildEventFilters,
+  searchFields,
   normalizeQuery,
   sequenceRange,
   assertNonNegativeSafeInteger,

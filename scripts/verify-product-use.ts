@@ -8,6 +8,7 @@ import ts from 'typescript'
 import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { bundlePatchPaths, composeEntries, loadOverlayPatches } from '../packages/boot/app-boot/src/index.ts'
+import { literalDeclaration } from '@deepseek-ai/dsh-typert-generator'
 import type { DshBundleManifest } from '../packages/util/package-manifest/src/types.ts'
 import { assertNever } from '../packages/util/values/src/index.ts'
 import { isAgentPresetEntry, isCordisGroupEntry, loadCordisYaml } from './cordis-yaml.ts'
@@ -259,7 +260,7 @@ function validCategory(path: string, category: ProductPackagePolicy['category'])
     case 'optional': return !path.startsWith('packages/test-support/')
     case 'test': return path.startsWith('packages/test-support/')
     case 'sdk': return path === 'packages/sdk/client'
-    case 'build': return path === 'packages/typert/generator'
+    case 'build': return path === 'packages/typert/generator' || path === 'packages/typert/api-extractor'
     case 'web-distribution': return path === 'packages/client/web' || path === 'packages/client/ui-dockkit'
     case 'declarations': return path === 'packages/util/package-manifest' || path === 'packages/client/config'
     default: return assertNever(category)
@@ -280,30 +281,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function stringList(value: unknown, origin: string): string[] {
   if (!Array.isArray(value) || !value.every((item: unknown) => typeof item === 'string')) throw new Error(`${origin}: expected a literal package list`)
   return value
-}
-
-function literalDeclaration(file: ts.SourceFile, name: string): unknown {
-  const read = (node: ts.Expression): unknown => {
-    if (ts.isStringLiteralLike(node)) return node.text
-    if (ts.isArrayLiteralExpression(node)) return node.elements.map(read)
-    if (ts.isObjectLiteralExpression(node)) return Object.fromEntries(node.properties.map((property) => {
-      if (!ts.isPropertyAssignment(property) || !ts.isIdentifier(property.name) && !ts.isStringLiteralLike(property.name)) {
-        throw new Error(`${file.fileName}: ${name} requires literal properties`)
-      }
-      return [property.name.text, read(property.initializer)]
-    }))
-    if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) return read(node.expression)
-    throw new Error(`${file.fileName}: ${name} requires literal package declarations`)
-  }
-  for (const statement of file.statements) {
-    if (!ts.isVariableStatement(statement)) continue
-    for (const declaration of statement.declarationList.declarations) {
-      if (ts.isIdentifier(declaration.name) && declaration.name.text === name && declaration.initializer !== undefined) {
-        return read(declaration.initializer)
-      }
-    }
-  }
-  throw new Error(`${file.fileName}: missing ${name} declaration`)
 }
 
 if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -40,6 +40,8 @@
   font: var(--dsl-code-block-banner-font);
   border-top-left-radius: var(--dsl-code-block-border-radius);
   border-top-right-radius: var(--dsl-code-block-border-radius);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .infostring {

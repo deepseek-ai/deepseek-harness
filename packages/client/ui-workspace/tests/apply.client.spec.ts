@@ -99,10 +99,10 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   const updateEnvironment = vi.fn<IWorkspaces['updateEnvironment']>(async environmentId => environment(environmentId, ['/updated']))
   const selectPanel = vi.fn()
   ctx.provide('layout', { selectPanel, beginNavigation: () => new AbortController().signal })
-  const search = vi.fn(async () => ({
-    ok: true as const,
-    value: { items: [{ sessionId: 'session' as never, snippet: 'match' }], hasMore: false },
-  }))
+  const searchFrames = (async function* () {
+    yield { type: 'done' as const, hasMore: false, available: true, complete: true }
+  })()
+  const searchStream = vi.fn(() => searchFrames)
   const renameSession = vi.fn(async (title: string) => ({ ok: true, value: { title, seq: 1 } }))
   const history = createSnapshotStore<Pick<SessionSnapshot, 'openState' | 'subagent'>>({ openState: 'open', subagent: null })
   const session = { rename: renameSession, getSnapshot: () => history.getSnapshot() }
@@ -172,7 +172,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     create: createSession,
     retain,
     using,
-    search,
+    searchStream,
     searchResultLimit: 20,
     binding,
     scope,
@@ -194,7 +194,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   return {
     ctx, slots: ctx.get('slots') as SlotRegistry, locale, create, rename, updateEnvironment, checkResources, createSession, commands, accessSource,
     whenResourceAccess, stopGuard, status,
-    retain, using, selectPanel, search, renameSession, binding, fork, pickDirectory, pinSession, unpinSession,
+    retain, using, selectPanel, searchStream, renameSession, binding, fork, pickDirectory, pinSession, unpinSession,
     workspacesSubscribe, initializeDefault, history, scope, sessionOf,
     setWorkspaces: (snapshot: WorkspaceSnapshot): void => { workspaceSnapshot = snapshot },
     setSessions: (snapshot: SessionListState): void => { sessionSnapshot = snapshot },
@@ -221,7 +221,7 @@ function declare(slots: SlotRegistry, ...names: HoleName[]): () => void {
 
 /** Own the sidebar declaration independently of the frame-wide overlay in lifecycle tests. */
 function SidebarDeclarationOwner({ renderSlot }: PropsRenderSlots<'sidebar.workspaces'>) {
-  return renderSlot('sidebar.workspaces', { wide: true, expandSidebar: () => {} }, { hookContext: SECTION_HOOK_CONTEXT })
+  return renderSlot('sidebar.workspaces', { wide: true, collapsed: false, expandSidebar: () => {} }, { hookContext: SECTION_HOOK_CONTEXT })
 }
 
 /** The one entry registered under `id` in a list. */
@@ -914,11 +914,10 @@ describe('ui-workspace apply', () => {
     browser.open('session' as never)
     expect(b.retain).toHaveBeenCalledWith('session', { source: 'mainView', facets: { conversation: true } })
     const signal = new AbortController().signal
-    await expect(browser.searchSessions('match', signal)).resolves.toEqual({
-      items: [{ sessionId: 'session', snippet: 'match' }],
-      hasMore: false,
-    })
-    expect(b.search).toHaveBeenCalledWith('match', signal)
+    const request = { query: 'match', archived: 'exclude' } as const
+    const frames = browser.searchSessions(request, signal)
+    expect(b.searchStream).toHaveBeenCalledExactlyOnceWith(request, signal)
+    expect(frames).toBe(b.searchStream.mock.results[0]?.value)
     expect(browser.searchResultLimit).toBe(20)
     // Renaming belongs to the Edit workspace dialog; the browser only adopts directories.
     expect(browser).not.toHaveProperty('renameWorkspace')
@@ -1017,19 +1016,6 @@ describe('ui-workspace apply', () => {
     await fiber.dispose()
     expect(b.slots.snapshot('factory:workspace.picker')).toEqual([])
     expect(b.slots.spec('workspace.picker.directoryFlow')).toBeUndefined()
-  })
-
-  it('rejects the browser search callback on a Session Controller business error', async () => {
-    const b = await bench()
-    b.search.mockImplementationOnce(async () => ({
-      ok: false,
-      error: new RemoteError('gateway/internal', 'index unavailable', {}),
-    }) as never)
-    declare(b.slots, 'sidebar.workspaces')
-    await b.ctx.plugin({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 })).await()
-    const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
-    await expect(browser.searchSessions('needle', new AbortController().signal))
-      .rejects.toThrow('index unavailable')
   })
 
   it('unregisters every entry on teardown', async () => {
