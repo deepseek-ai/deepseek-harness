@@ -38,7 +38,7 @@ pi-ai 从 1.11.0 升级到 1.12.0 后，内置聊天模型目录移除了下列�
 | `openrouter` | `tencent/hy4-flash` | 1,048,576 → 524,288 | 提高 |
 | `vercel-ai-gateway` | `tencent/hy4-flash` | 1,024,000 → 262,144 | 不变 |
 
-`opencode/nemotron-3.5-super-vl-free` 不再声明图片输入，因此 DSH 会将发给它的每张图片替换为一段占位文本。
+`opencode/nemotron-3.5-super-vl-free` 不再声明图片输入，因此 DSH 会拒绝新发送给它的图片，并将会话历史中已有的图片替换为一段占位文本。
 
 ## 迁移
 

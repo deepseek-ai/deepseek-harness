@@ -38,7 +38,7 @@ These limits decrease:
 | `openrouter` | `tencent/hy4-flash` | 1,048,576 → 524,288 | increased |
 | `vercel-ai-gateway` | `tencent/hy4-flash` | 1,024,000 → 262,144 | unchanged |
 
-`opencode/nemotron-3.5-super-vl-free` no longer declares image input, so DSH replaces each image in its requests with a text placeholder.
+`opencode/nemotron-3.5-super-vl-free` no longer declares image input, so DSH rejects new images sent to it and replaces images already in the Session history with a text placeholder.
 
 ## Migration
 
