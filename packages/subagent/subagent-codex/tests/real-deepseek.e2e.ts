@@ -134,7 +134,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)(
       const result = await run.result
       await run.dispose()
 
-      expect(result.stopReason).toBe('completed')
+      expect(result.stopReason, bridge.failure ?? result.diagnostic).toBe('completed')
       const text = result.output
         .filter(block => block.type === 'text')
         .map(block => block.text)
