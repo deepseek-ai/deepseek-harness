@@ -204,6 +204,15 @@ describe('web e2e: secondary Thinking Markdown', () => {
           tertiaryColor: elements.every(element => getComputedStyle(element).color === secondary.color),
           tertiaryMarkers: [...root.querySelectorAll('li')]
             .every(element => getComputedStyle(element, '::marker').color === secondary.color),
+          linkUnderline: [...root.querySelectorAll('a')].every((element) => {
+            const style = getComputedStyle(element)
+            return style.fontWeight === '400'
+              && style.textDecorationLine === 'underline'
+              && style.textDecorationStyle === 'solid'
+              && style.textDecorationColor === 'rgb(225, 229, 238)'
+              && style.textDecorationThickness === '1.5px'
+              && style.textUnderlineOffset === '3px'
+          }),
           contained: root.scrollWidth <= root.clientWidth + 1,
           bannerStatic: banner !== undefined && banner !== null && getComputedStyle(banner).position === 'static',
           looseSpacing: loose !== undefined && getComputedStyle(loose).marginTop === '4px' && getComputedStyle(loose).marginBottom === '4px',
@@ -224,7 +233,7 @@ describe('web e2e: secondary Thinking Markdown', () => {
         }
       }, summaryStyle)
       expect(styles, `Thinking typography at ${String(width)}px`).toEqual({
-        secondarySize: true, secondaryLine: true, codeTypography: true, tertiaryColor: true, tertiaryMarkers: true,
+        secondarySize: true, secondaryLine: true, codeTypography: true, tertiaryColor: true, tertiaryMarkers: true, linkUnderline: true,
         contained: true, bannerStatic: true, looseSpacing: true,
         wideContentBounded: true, displayMathScrolls: true,
         shortMathNaturalHeight: true, shortMathNoScrollbar: true, longAtomScrolls: true, mathListMarkerSpace: true,
