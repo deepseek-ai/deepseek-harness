@@ -70,34 +70,33 @@ export type PermissionConfirmationHostProps =
   & PropsLocale<typeof PERMISSION_ACCESS_NS>
   & InjectFace<PermissionConfirmationHostInjected>
 
-/**
- * Render the single shared permission confirmation dialog while a switch is pending.
- * @param props - overlay slot props, confirmation state hooks, and callbacks.
- * @returns the confirmation modal when open, or null when idle.
- */
-export function PermissionConfirmationHost({
+/** Body of one open confirmation dialog; mounted only while a pending request has confirmation copy. */
+function OpenConfirmationDialog({
+  pending,
+  confirmation,
+  writable,
   cancel,
   confirm,
   renderSlot,
   t,
-  usePendingConfirmation,
-  usePermissionModes,
-  usePermissionSkip,
-}: PermissionConfirmationHostProps) {
-  const pending = usePendingConfirmation(state => state)
-  const modes = usePermissionModes(map => map)
-  const skipState = usePermissionSkip(state => state)
+}: {
+  readonly pending: PendingPermissionConfirmation
+  readonly confirmation: NonNullable<ReturnType<typeof resolveModeConfirmation>>
+  readonly writable: boolean
+  readonly cancel: () => void
+  readonly confirm: (remember: boolean) => void
+  readonly renderSlot: PermissionConfirmationHostProps['renderSlot']
+  readonly t: PermissionConfirmationHostProps['t']
+}) {
   const [checks, setChecks] = useState<DialogChecks | null>(null)
   // A replacement dialog starts unchecked in its first frame instead of reading the previous answers.
-  const current = pending !== null && checks?.pending === pending ? checks : null
+  const current = checks?.pending === pending ? checks : null
   const acknowledged = current?.acknowledged ?? false
   const remembered = current?.remembered ?? false
 
   const updateChecks = useCallback((change: Partial<Pick<DialogChecks, 'acknowledged' | 'remembered'>>): void => {
-    const dialog = pending
-    if (dialog === null) return
     setChecks((previous) => {
-      const base = previous?.pending === dialog ? previous : { pending: dialog, acknowledged: false, remembered: false }
+      const base = previous?.pending === pending ? previous : { pending, acknowledged: false, remembered: false }
       return { ...base, ...change }
     })
   }, [pending])
@@ -112,17 +111,12 @@ export function PermissionConfirmationHost({
     confirm(remembered)
   }, [confirm, remembered])
 
-  const confirmation = pending === null
-    ? undefined
-    : resolveModeConfirmation(modes, pending.option, pending.request.target)
-  const allowSkip = confirmation !== undefined && confirmation.allowSkip !== false && skipState.writable
+  const allowSkip = confirmation.allowSkip !== false && writable
   const rememberLabel = t('confirm.dontRemind')
   const remember = useMemo(
     () => (allowSkip ? { label: rememberLabel, checked: remembered, onChange: onRememberedChange } : undefined),
     [allowSkip, rememberLabel, remembered, onRememberedChange],
   )
-
-  if (pending === null || confirmation === undefined) return null
 
   const { preset, target } = pending.request
   const middle = renderSlot('permission.confirmation.content', { preset, target, dismiss: cancel }, { entryKey: preset })
@@ -144,5 +138,41 @@ export function PermissionConfirmationHost({
     >
       {middle}
     </RiskConfirmation>
+  )
+}
+
+/**
+ * Render the single shared permission confirmation dialog while a switch is pending.
+ * @param props - overlay slot props, confirmation state hooks, and callbacks.
+ * @returns the confirmation modal when open, or null when idle.
+ */
+export function PermissionConfirmationHost({
+  cancel,
+  confirm,
+  renderSlot,
+  t,
+  usePendingConfirmation,
+  usePermissionModes,
+  usePermissionSkip,
+}: PermissionConfirmationHostProps) {
+  const pending = usePendingConfirmation(state => state)
+  const modes = usePermissionModes(map => map)
+  const skipState = usePermissionSkip(state => state)
+  const confirmation = pending === null
+    ? undefined
+    : resolveModeConfirmation(modes, pending.option, pending.request.target)
+
+  if (pending === null || confirmation === undefined) return null
+
+  return (
+    <OpenConfirmationDialog
+      pending={pending}
+      confirmation={confirmation}
+      writable={skipState.writable}
+      cancel={cancel}
+      confirm={confirm}
+      renderSlot={renderSlot}
+      t={t}
+    />
   )
 }

@@ -78,6 +78,8 @@ describe('Auto confirmation content', () => {
   it('follows the shared model only when explicitly selected, including automatic fallback to the conversation', () => {
     const { view, settings, shared, catalogStore } = mount({ settings: ready('auxiliary') })
     expect(view.getByText('flash')).toBeTruthy()
+    act(() => { shared.set({ ...sharedModel(FLASH), status: 'loading', value: undefined }) })
+    expect(view.getByText('Default auxiliary model')).toBeTruthy()
     act(() => { shared.set(sharedModel('automatic')) })
     expect(view.getByText('Default auxiliary model')).toBeTruthy()
     act(() => { catalogStore.set({ status: 'ready', value: { ...CATALOG, auxiliaryAutomatic: FLASH }, error: null }) })

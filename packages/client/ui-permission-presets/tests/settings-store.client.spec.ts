@@ -4,8 +4,9 @@ import type { SettingsNamespaceView } from '@deepseek-ai/dsh-api-remotes/client'
 import { SettingsDescribeMirror } from '@deepseek-ai/dsh-client-ui-settings/src/client/settings-mirror.ts'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import {
-  PermissionPresetSettingsController, permissionDefaultOf,
+  PermissionPresetSettingsController, permissionDefaultOf, readSkipConfirmations,
 } from '../src/client/settings-store.ts'
+import { displayPermissionPreset } from '../src/client/presentation.ts'
 
 const SCHEMA = {
   uid: 6,
@@ -49,6 +50,15 @@ function permissionController(api: object) {
 }
 
 describe('permission settings store', () => {
+  it('normalizes skipConfirmations and falls back to default labels without a translator', () => {
+    expect(readSkipConfirmations(null)).toEqual([])
+    expect(readSkipConfirmations('invalid')).toEqual([])
+    expect(readSkipConfirmations({})).toEqual([])
+    expect(readSkipConfirmations({ skipConfirmations: 'invalid' })).toEqual([])
+    expect(readSkipConfirmations({ skipConfirmations: ['auto', '', 42] })).toEqual(['auto'])
+    expect(displayPermissionPreset('read-only', 'read-only')).toBe('Read Only')
+  })
+
   it('derives configured options from the permission catalog and preserves the inferred default', () => {
     expect(resolveDefault(view('read-only'))).toEqual({
       currentValue: 'read-only', savedValue: 'read-only', options: catalog.defaultOptions,

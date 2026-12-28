@@ -131,14 +131,14 @@ export class PermissionConfirmationController {
     return new Promise((resolve) => {
       const pending: PendingPermissionConfirmation = { request, option }
       const onAbort = (): void => {
-        if (this.pendingStore.getSnapshot() === pending) this.settle(DECLINED)
+        this.settle(DECLINED)
       }
       this.answer = (answer) => {
         signal?.removeEventListener('abort', onAbort)
         resolve(answer)
       }
-      this.pendingStore.set(pending)
       signal?.addEventListener('abort', onAbort, { once: true })
+      this.pendingStore.set(pending)
     })
   }
 
