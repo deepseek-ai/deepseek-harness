@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useCallback, useState, type ComponentProps } from 'react'
-import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
+import { EMPTY_INBOX_DISPLAY, type SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
@@ -18,7 +18,7 @@ function props(enabled = true, subagent: SessionSnapshot['subagent'] = null) {
     dismiss: vi.fn(), readText: vi.fn((): string | null => 'Hello world'), clearSelection: vi.fn(),
     inputActions: inputActions as never,
     renderSlot: renderSlot as never,
-    useSession: ((selector: (snapshot: SessionSnapshot) => unknown) => selector({ sessionId: brandString<SessionId>('quote-selection'), pendingSubmissions: [], running: false, removed: !enabled, openState: 'open', openError: null, hasMore: false, loadingOlder: false, historyLoadStatus: 'idle', historyWasPartial: false, promptError: null, blank: false, subagent, lastAgentError: null, promptAttempted: true, awaitingFirstTurn: false })) as never,
+    useSession: ((selector: (snapshot: SessionSnapshot) => unknown) => selector({ sessionId: brandString<SessionId>('quote-selection'), inbox: EMPTY_INBOX_DISPLAY, running: false, removed: !enabled, openState: 'open', openError: null, hasMore: false, loadingOlder: false, historyLoadStatus: 'idle', historyWasPartial: false, promptError: null, blank: false, subagent, lastAgentError: null, promptAttempted: true, awaitingFirstTurn: false })) as never,
     t: () => 'Quote text',
   }
   const value = partial as Props

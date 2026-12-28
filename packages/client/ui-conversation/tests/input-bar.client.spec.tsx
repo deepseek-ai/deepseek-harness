@@ -93,6 +93,7 @@ interface BenchOptions {
   promptError?: SessionSnapshot['promptError']
   /** Authoritative queue rows served to the machine overlay (empty = none). */
   queue?: InboxState['next-turn']
+  admitting?: InboxState['next-turn']
   nextStep?: InboxState['next-step']
   /** The hub's steer-all face (empty-draft accelerated Enter). */
   steerQueue?: () => void
@@ -141,11 +142,22 @@ function bench(over?: BenchOptions) {
     signal: AbortSignal,
   ) => Promise<SubmitOutcome>>(() => Promise.resolve({ kind: 'success' }))
   const lex = over?.lexicon
+  const queue = over?.queue ?? []
+  const userSteering = (over?.nextStep ?? []).filter(message => message.source.kind === 'user')
+  const userAdmitting = (over?.admitting ?? []).filter(message => message.source.kind === 'user')
   const session = createSnapshotStore<SessionSnapshot>(snapshotOf({
     running: over?.running ?? false,
     subagent: over?.subagent ?? null,
     removed: over?.disabled ?? false,
     promptError: over?.promptError ?? null,
+    inbox: {
+      queue,
+      admitting: userAdmitting,
+      steering: userSteering,
+      latestLocalChat: null,
+      steeringId: null,
+      hasUnsettled: queue.length > 0 || userAdmitting.length > 0 || userSteering.length > 0,
+    },
   }))
   type ShellDeps = ConstructorParameters<typeof SessionInputShell>[0]
   const shell = new SessionInputShell({
@@ -210,14 +222,20 @@ function bench(over?: BenchOptions) {
     useContextMenu: contextMenuHook(),
     ...responsiveHooks({ mobile: over?.mobile ?? false }), ...themeHooks(),
     useAccess: endpoint => !(over?.deniedEndpoints ?? []).includes(endpoint),
-    useProjection: ((key: string, selector: (v: unknown) => unknown = v => v) =>
-      selector(key === 'plan'
-        ? over?.plan
-        : key === 'goal' ? over?.goal
-          : key === 'conversationContinuation' ? over?.retryableFailure
-            : key === 'inbox' ? { 'next-turn': over?.queue ?? [], 'next-step': over?.nextStep ?? [] }
-              : key === 'imageLimits' ? over?.imageLimits
-                : key === 'contextPressure' ? over?.contextPressure : undefined)),
+    useProjection: (key: string, selector: (v: unknown) => unknown = v => v) => {
+      if (key === 'plan') return selector(over?.plan)
+      if (key === 'goal') return selector(over?.goal)
+      if (key === 'conversationContinuation') return selector(over?.retryableFailure)
+      if (key === 'inbox') return selector({
+        'next-turn': over?.queue ?? [], 'next-step': over?.nextStep ?? [],
+      })
+      if (key === 'admitting') return selector({
+        admitting: over?.admitting ?? [], settled: [],
+      })
+      if (key === 'imageLimits') return selector(over?.imageLimits)
+      if (key === 'contextPressure') return selector(over?.contextPressure)
+      return selector(undefined)
+    },
     useInput: bindSnapshotSelector(shell.state),
     inputActions: shell.actions,
     keyboard: shell,
@@ -312,6 +330,7 @@ it.each([
   { running: true }, { attachments: [{ kind: 'image' as const, id: 'image' as DraftAttachmentId, file: new File([], 'x.png'), previewUrl: 'blob:test' }] },
   { blocked: { reason: 'Select a model' } }, { subagent: CONTINUABLE_CHILD }, { deniedEndpoints: ['session/prompt'] },
   { nextStep: [row('new instruction')] },
+  { admitting: [row('admitting instruction')] },
 ])('keeps the continue action unavailable with %j', (options) => {
   const b = bench({ ...options, retryableFailure: 2 as SessionSeq })
   expect(b.view.queryByRole('button', { name: '继续生成' })).toBeNull()

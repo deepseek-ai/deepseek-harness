@@ -8,7 +8,7 @@ import type {
   SessionRetainInfo,
   SessionSnapshot,
 } from '@deepseek-ai/dsh-api-session-controller/client'
-import { MutableSessionEventSource } from '@deepseek-ai/dsh-api-session-controller/client'
+import { EMPTY_INBOX_DISPLAY, MutableSessionEventSource } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { StaticRemoteAccess } from '@deepseek-ai/dsh-client-test-runtime'
 import type { HostObservable, RootStandardSourceContribution } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -79,7 +79,7 @@ function createSessionsBench(ctx: Context): SessionsBench {
       ctx.effect(() => () => scopeCtx.fiber.dispose())
       const snapshot = createSnapshotStore<SessionSnapshot>({
         sessionId: id,
-        pendingSubmissions: [],
+        inbox: EMPTY_INBOX_DISPLAY,
         running: false,
         subagent: null,
         removed: false,

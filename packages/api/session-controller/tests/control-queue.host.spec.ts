@@ -121,6 +121,7 @@ describe('Session control Inbox projection', () => {
         changes: [
           { key: 'modelSelection', val: { lastUsed: null, next: null } },
           { key: 'inbox', val: { 'next-turn': [{ id: pending.id }], 'next-step': [] } },
+          { key: 'admitting', val: { admitting: [], settled: [] } },
         ],
       },
     })

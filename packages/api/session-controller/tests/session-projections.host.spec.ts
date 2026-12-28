@@ -867,6 +867,7 @@ describe('Session control projection frames', () => {
         type: 'projection', sessionId: session.id, seq: 0, changes: [
           { key: 'modelSelection', val: { lastUsed: null, next: null } },
           { key: 'inbox', val: { 'next-turn': [], 'next-step': [] } },
+          { key: 'admitting', val: { admitting: [], settled: [] } },
           { key: 'test/last-user', val: { text: 'm0' } },
           { key: 'sessionListMetadata', val: { blank: true, lastPromptAt: 100 } },
           { key: 'conversationContinuation', val: null },
@@ -911,6 +912,7 @@ describe('Session control projection frames', () => {
         type: 'projection', seq: 0, changes: [
           { key: 'modelSelection', val: { lastUsed: null, next: null } },
           { key: 'inbox', val: { 'next-turn': [], 'next-step': [] } },
+          { key: 'admitting', val: { admitting: [], settled: [] } },
           { key: 'test/last-user', val: { text: 'm0' } },
           { key: 'sessionListMetadata', val: { blank: true, lastPromptAt: 100 } },
           { key: 'conversationContinuation', val: null },

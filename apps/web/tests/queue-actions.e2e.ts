@@ -494,6 +494,67 @@ describe('web e2e: queue row actions', () => {
     expect(tripwire.warnings).toEqual([])
   }, 120_000)
 
+  it.skipIf(MODE === 'record')('keeps a message sent after Stop in the queue dock while the preserved Queue runs first', async () => {
+    overrideDir = await mkdtemp(join(tmpdir(), 'dsh-web-queue-after-stop-'))
+    const firstReady = join(overrideDir, '.first-ready')
+    const secondReady = join(overrideDir, '.second-ready')
+    const overridePath = join(overrideDir, 'replay.override.json')
+    await writeFile(overridePath, JSON.stringify([
+      { kind: 'hang', readyFile: firstReady },
+      { kind: 'hang', readyFile: secondReady },
+    ] satisfies ReplayEntry[]))
+
+    scaffold = await launchWebScaffold({
+      replayFixture: FIXTURE, replayOverride: overridePath, compareReplaySession: false,
+    })
+    browser = await chromium.launch()
+    page = await newEnglishPage(browser)
+    const tripwire = watchConsole(page)
+    await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+    await connectFreshWorkspace(page, scaffold.workspaceCwd)
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-queue-after-stop'))
+
+    const input = page.locator('[data-composer-input]').first()
+    const editable = page.locator('[data-composer-input][contenteditable="true"]').first()
+    const stop = page.getByRole('button', { name: 'Stop generating', exact: true })
+    await editable.waitFor({ timeout: 10_000 })
+    await input.fill(ACTIVE_PROMPT)
+    await input.press('Enter')
+    await expect.poll(() => existsSync(firstReady), { timeout: 15_000 }).toBe(true)
+
+    await editable.waitFor({ timeout: 10_000 })
+    await input.fill(TAIL)
+    await input.press('Enter')
+    await expect.poll(
+      () => page.locator('[data-queue-dock] li', { hasText: TAIL }).getByRole('button', { name: 'Edit queued message' }).isEnabled(),
+      { timeout: 10_000 },
+    ).toBe(true)
+
+    await stop.click()
+    await expect.poll(() => stop.count(), { timeout: 10_000 }).toBe(0)
+    await expect.poll(() => page.locator('[data-queue-dock] li', { hasText: TAIL }).count(), { timeout: 10_000 }).toBe(1)
+
+    // Sending while idle wakes the preserved row first; the new prompt stays editable and removable in QueueDock.
+    await editable.waitFor({ timeout: 10_000 })
+    await input.fill(WAKE)
+    await input.press('Enter')
+    await expect.poll(() => existsSync(secondReady), { timeout: 15_000 }).toBe(true)
+    const wakeRow = page.locator('[data-queue-dock] li', { hasText: WAKE })
+    await expect.poll(() => wakeRow.count(), { timeout: 10_000 }).toBe(1)
+    await expect.poll(() => wakeRow.getByRole('button', { name: 'Edit queued message' }).isEnabled(), { timeout: 10_000 }).toBe(true)
+    await expect.poll(() => wakeRow.getByRole('button', { name: 'Remove queued message' }).isEnabled(), { timeout: 10_000 }).toBe(true)
+    expect(await page.locator('[data-chat-flow]', { hasText: WAKE }).count()).toBe(0)
+    expect(await page.locator('[data-chat-flow]', { hasText: TAIL }).count()).toBe(1)
+
+    await wakeRow.getByRole('button', { name: 'Remove queued message' }).click()
+    await expect.poll(() => page.locator('[data-queue-dock]').count(), { timeout: 10_000 }).toBe(0)
+    await stop.click()
+    await expect.poll(() => stop.count(), { timeout: 10_000 }).toBe(0)
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
+  }, 120_000)
+
   it.skipIf(MODE === 'record')('appends an unsaved edit to the composer draft when the agent takes its row first', async () => {
     overrideDir = await mkdtemp(join(tmpdir(), 'dsh-web-queue-edit-race-'))
     const overridePath = join(overrideDir, 'replay.override.json')
