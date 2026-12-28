@@ -64,7 +64,7 @@ function requiredFields(product) {
  * @returns {boolean} Whether the dated anchor is supported by this product.
  */
 function isAnchoredNightly(build, product) {
-  const match = /^(0|(?:alpha|beta|rc)\.(?:0|[1-9]\d*))\.(\d{4})(\d{2})(\d{2})\.([1-9]\d*)$/u.exec(build.prerelease.join('.'))
+  const match = /^(.+)\.(\d{4})(\d{2})(\d{2})\.[1-9]\d*$/u.exec(build.prerelease.join('.'))
   if (match === null) return false
   const [, anchor, year, month, day] = match
   const iso = `${year}-${month}-${day}`
