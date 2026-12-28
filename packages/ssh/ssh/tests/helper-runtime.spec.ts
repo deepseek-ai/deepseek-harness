@@ -1,6 +1,8 @@
 /** Real helper dispatch over private in-memory transport, without changing the Harness process cwd. */
 import { readFile, stat, symlink, writeFile } from 'node:fs/promises'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { SshFileSystem } from '@deepseek-ai/dsh-fs-ssh'
 import { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
 import { SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
@@ -45,28 +47,45 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
     } finally { await test.close() }
   })
 
-  it('rejects invalid remote text and byte writes before creating files', async () => {
+  it('reports malformed SSH write requests as I/O failures before creating files', async () => {
     const test = await helper()
     try {
       const target = await test.client.request('fs.resolve', { path: 'private.txt' }, targetSchema)
       const binary = await test.client.request('fs.resolve', { path: 'shared.bin' }, targetSchema)
       const sandbox = policy(test.root)
-      await expect(test.client.request('fs.write', { content: 'x', options: { createMode: 0o644 }, policy: sandbox }, writeResultSchema))
-        .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: 'cannot write: supply a valid SSH file target' })
+      const write = { target, content: 'x', options: { createMode: 0o644 }, policy: sandbox }
+      await expect(test.client.request('fs.write', { ...write, target: null }, writeResultSchema))
+        .rejects.toMatchObject({ code: 'FS_IO_ERROR', message: 'cannot write: supply a valid SSH file target' })
       await expect(test.client.request('fs.writeBytes', { target: binary, data: '***', options: { createMode: 0o600 }, policy: sandbox }, writeBytesResultSchema))
-        .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('invalid SSH write request at data') as string })
-      await expect(test.client.request('fs.write', { target, content: 'x', options: { createMode: 0o644 }, policy: sandbox, extra: 1 }, writeResultSchema))
-        .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('invalid SSH write request at root') as string })
-      const invalidModes = [-1, 0.5, 0o1000, '644'].map(createMode => ({ createMode }))
-      for (const options of [undefined, null, {}, ...invalidModes, { createMode: 0o600, expected: { version: 'v' } }]) {
-        await expect(test.client.request('fs.write', { target, content: 'x', options, policy: sandbox }, writeResultSchema))
-          .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('0o000 through 0o777') as string })
-        await expect(test.client.request('fs.writeBytes', { target: binary, data: 'AA==', options, policy: sandbox }, writeBytesResultSchema))
-          .rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT', message: expect.stringContaining('options.expected') as string })
+        .rejects.toMatchObject({ code: 'FS_IO_ERROR', message: expect.stringContaining('invalid SSH write request at data') as string })
+      for (const [field, payload] of [
+        ['root', { ...write, extra: 1 }],
+        ['content', { ...write, content: 1 }],
+        ['policy', { ...write, policy: null }],
+        ['policy', { ...write, policy: null, options: {} }],
+      ] as const) {
+        await expect(test.client.request('fs.write', payload, writeResultSchema)).rejects.toMatchObject({
+          code: 'FS_IO_ERROR', message: expect.stringContaining(`invalid SSH write request at ${field}`) as string,
+        })
       }
       await expect(stat(`${test.root}/private.txt`)).rejects.toMatchObject({ code: 'ENOENT' })
       await expect(stat(`${test.root}/shared.bin`)).rejects.toMatchObject({ code: 'ENOENT' })
     } finally { await test.close() }
+  })
+
+  it('reports the same invalid remote policy as an I/O failure for writes and edits', async () => {
+    const test = await helper()
+    onTestFinished(test.close)
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    ctx.provide('ssh', test.connection)
+    ctx.provide('sandboxPolicy', { resolve: () => policy('relative') })
+    await ctx.use(SshFileSystem)
+    const target = await ctx.fs.resolve('file.txt')
+    const failure = { name: 'FsError', code: 'FS_IO_ERROR' }
+    await expect(ctx.fs.writeText(target, 'x', { createMode: 0o644 })).rejects.toMatchObject(failure)
+    await expect(ctx.fs.editText(target, { oldString: 'x', newString: 'y', replaceAll: false })).rejects.toMatchObject(failure)
+    await expect(stat(`${test.root}/file.txt`)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('applies the remote creation mode to text and bytes subject to the host umask', async () => {

@@ -38,12 +38,15 @@ function parseWriteRequest<T>(schema: z.ZodType<T>, raw: unknown): T {
   const result = schema.safeParse(raw)
   if (result.success) return result.data
   const subject = z.object({ target: targetSchema }).safeParse(raw)
-  if (!subject.success) throw new FsError('cannot write: supply a valid SSH file target', 'FS_INVALID_ARGUMENT', { cause: result.error })
-  const issues = result.error.issues
-  const reason = issues.some(issue => issue.path[0] === 'options')
-    ? 'set createMode to an integer from 0o000 through 0o777 and put the write guard in options.expected'
-    : `invalid SSH write request at ${issues.map(issue => issue.path.join('.') || 'root').join(', ')}`
-  throw new FsError(`cannot write "${subject.data.target.displayPath}": ${reason}`, 'FS_INVALID_ARGUMENT', { cause: result.error })
+  if (!subject.success) throw new FsError('cannot write: supply a valid SSH file target', 'FS_IO_ERROR', { cause: result.error })
+  const display = subject.data.target.displayPath
+  const protocolIssue = result.error.issues.find(issue => issue.path[0] !== 'options')
+  if (protocolIssue !== undefined) {
+    const field = protocolIssue.path.join('.') || 'root'
+    throw new FsError(`cannot write "${display}": invalid SSH write request at ${field}`, 'FS_IO_ERROR', { cause: result.error })
+  }
+  throw new FsError(`cannot write "${display}": set createMode to an integer from 0o000 through 0o777 and put the write guard in options.expected`,
+    'FS_INVALID_ARGUMENT', { cause: result.error })
 }
 
 async function services() {
