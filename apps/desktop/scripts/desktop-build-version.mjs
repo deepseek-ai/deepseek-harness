@@ -57,7 +57,24 @@ function requiredFields(product) {
 }
 
 /**
- * Validate a build version against the product version it extends.
+ * Recognize a numbered nightly relative to an earlier tag on the same train.
+ * The producer verifies tag reachability against the frozen source commit.
+ * @param {import('semver').SemVer} build - Candidate build version on the same core.
+ * @param {import('semver').SemVer} product - Source manifest version.
+ * @returns {boolean} Whether the dated anchor is supported by this product.
+ */
+function isAnchoredNightly(build, product) {
+  const match = /^(0|(?:alpha|beta|rc)\.(?:0|[1-9]\d*))\.(\d{4})(\d{2})(\d{2})\.([1-9]\d*)$/u.exec(build.prerelease.join('.'))
+  if (match === null) return false
+  const [, anchor, year, month, day] = match
+  const iso = `${year}-${month}-${day}`
+  const date = new Date(`${iso}T00:00:00Z`)
+  if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== iso) return false
+  return product.compare(`${product.major}.${product.minor}.${product.patch}-${anchor}`) >= 0
+}
+
+/**
+ * Validate a product build or a dated nightly derived from a same-core prerelease anchor.
  * @param {string} buildVersion - Version this build publishes.
  * @param {string} productVersion - Version the manifests declare.
  * @returns {string} The version as semver normalizes it, which is what the artifacts will carry.
@@ -72,7 +89,7 @@ export function validateDesktopBuildVersion(buildVersion, productVersion) {
   const required = requiredFields(product)
   const extendsProduct = build.prerelease.length > required.length
     && required.every((field, index) => build.prerelease[index] === field)
-  if (!extendsProduct) {
+  if (!extendsProduct && !isAnchoredNightly(build, product)) {
     throw new Error(`desktop build version: ${buildVersion} must extend ${productVersion} as ${
       desktopBuildVersionPrefix(productVersion)}<date>.<sequence> or ${
       desktopBuildVersionPrefix(productVersion)}<date>.<run>.<attempt>`)
@@ -95,7 +112,7 @@ export function resolveDesktopBuildVersion(env, productVersion) {
 /**
  * Everything a build version carries before its date, including the trailing separator.
  * @param {string} productVersion - Version the manifests declare.
- * @returns {string} The prefix shared by every build version of that product version.
+ * @returns {string} The prefix used for product-relative CI build numbers.
  */
 export function desktopBuildVersionPrefix(productVersion) {
   const product = parseVersion(productVersion, 'product version')
