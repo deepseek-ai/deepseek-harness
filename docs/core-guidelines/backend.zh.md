@@ -161,7 +161,7 @@ preset 遵循这条规则。每个 preset 各占一行。bundle 用 `insert` 补
 
 ### 示例
 
-等待结束后，同时检查本次激活时取得的 `ctx.fiber.signal` 和 `ctx.fiber.isLive`，不要比较 fiber 状态。fiber 不再 live 后，signal 要晚一个微任务才中止；而 fiber 重启后，只有旧执行取得的 signal 能说明这次执行已经结束（[生命周期 getter](../defensive-patterns/general.zh.md#lifecycle-decisions-read-fiber-getters)）。不要因为祖先正在卸载就停止：提供方在依赖方完成清理前要继续为它们服务。只有产品要求在退出期间不能启动的工作（例如新建 Agent），才通过顶层 fiber 的 `isLive` 判断应用是否正在退出。然后在使用处读取 `ctx.sessions.get(id)`，不要把服务存进字段或参数。注册表是必需的，但 Session 仍可能不存在。已经接收的工作仍需完成清理。
+等待结束后，检查本次激活时取得的 `ctx.fiber.signal`，不要比较 fiber 状态。它在这次执行开始卸载时立即中止，fiber 重启后也保持中止（[生命周期 getter](../defensive-patterns/general.zh.md#lifecycle-decisions-read-fiber-getters)）。不要因为祖先正在卸载就停止：提供方在依赖方完成清理前要继续为它们服务。只有产品要求在退出期间不能启动的工作（例如新建 Agent），才通过顶层 fiber 的 `isLive` 判断应用是否正在退出。然后在使用处读取 `ctx.sessions.get(id)`，不要把服务存进字段或参数。注册表是必需的，但 Session 仍可能不存在。已经接收的工作仍需完成清理。
 
 ### 替代方案
 
