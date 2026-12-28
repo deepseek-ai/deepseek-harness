@@ -374,6 +374,45 @@ it('runs a standalone configuration reload whose profile ends before application
   expect(refresh).toHaveBeenCalledOnce()
 })
 
+it('removes the profile provider without waiting for a recomposition that profile started', async () => {
+  const { profile } = await fixture()
+  const ctx = new Context()
+  ctx.baseUrl = pathToFileURL(profile.dir + '/').href
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.use(Loader)
+  await ctx.use(Timer)
+  let commit: (() => void) | undefined
+  ctx.provide('appReady', { onReady: (listener: () => void) => { commit = listener; return () => {} } })
+  const hmr = await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  const active = Promise.withResolvers<undefined>()
+  const off = ctx.on('internal/status', (fiber) => {
+    if (fiber.parent.fiber === hmr && fiber.isReady) active.resolve(undefined)
+  }, { global: true })
+  const start = watchers.length
+  const provider = await ctx.use((host) => { host.provide('profileContext', profile) })
+  await active.promise
+  off()
+  commit?.()
+  const entered = Promise.withResolvers<undefined>()
+  const gate = Promise.withResolvers<undefined>()
+  vi.spyOn(ctx.hmr, 'reconcileProfile').mockImplementation(async () => {
+    entered.resolve(undefined)
+    await gate.promise
+    return { warnings: [], pending: [] }
+  })
+  writeFileSync(profile.patchPath, '[]\n')
+  watchers[start]!.emit('change', profile.patchPath)
+  await entered.promise
+  try {
+    // A recomposition can wait for the provider being removed, so removing it must not wait for the recomposition.
+    const removed = await Promise.race([provider.dispose().then(() => 'removed'), new Promise(resolve => setTimeout(resolve, 1000, 'waiting'))])
+    expect(removed).toBe('removed')
+  } finally {
+    gate.resolve(undefined)
+    await ctx.hmr.runExclusive(async () => {})
+  }
+})
+
 it('rejects a profile launcher that omits application readiness', async () => {
   const ctx = new Context()
   ctx.baseUrl = pathToFileURL(process.cwd() + '/').href

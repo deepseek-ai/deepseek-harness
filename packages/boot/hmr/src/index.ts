@@ -326,8 +326,11 @@ class Hmr extends Service {
       return () => { for (const path of paths) this.configPaths.delete(path) }
     })
     try {
+      // HMR's own disposal drains the operation queue. A profile scope's disposal only closes its watches: an in-flight
+      // recomposition can wait for the provider whose removal ends that scope.
+      const drained = scope === undefined ? () => this.executing.getStore() === true : () => true
       const dispose = await this.executing.exit(() => watchExactConfig(
-        ctx, filename, this.config, () => this.runReload(refresh, scope), () => this.executing.getStore() === true,
+        ctx, filename, this.config, () => this.runReload(refresh, scope), drained,
       ))
       return async () => {
         try { await dispose() } finally { await release() }
