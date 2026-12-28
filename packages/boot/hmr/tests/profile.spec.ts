@@ -315,6 +315,34 @@ it('runs a standalone configuration reload queued before the profile scope ends'
   expect(refresh).toHaveBeenCalledOnce()
 })
 
+it('runs a standalone configuration reload whose profile ends before application readiness', async () => {
+  const { profile } = await fixture()
+  const ctx = new Context()
+  ctx.baseUrl = pathToFileURL(profile.dir + '/').href
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.use(Loader)
+  await ctx.use(Timer)
+  let commit: (() => void) | undefined
+  ctx.provide('appReady', { onReady: (listener: () => void) => { commit = listener; return () => {} } })
+  const hmr = await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  const active = Promise.withResolvers<undefined>()
+  const off = ctx.on('internal/status', (fiber) => {
+    if (fiber.parent.fiber === hmr && fiber.isReady) active.resolve(undefined)
+  }, { global: true })
+  const provider = await ctx.use((host) => { host.provide('profileContext', profile) })
+  await active.promise
+  off()
+  const refresh = vi.fn(async () => {})
+  const start = watchers.length
+  await ctx.hmr.watchConfig(join(profile.home, 'standalone.yml'), refresh)
+  // The reload waits for the profile's startup, which never commits before the profile ends.
+  watchers[start]!.emit('change', join(profile.home, 'standalone.yml'))
+  await provider.dispose()
+  expect(commit).toBeDefined()
+  await vi.waitFor(() => { expect(refresh).toHaveBeenCalledOnce() })
+  expect(refresh).toHaveBeenCalledOnce()
+})
+
 it('rejects a profile launcher that omits application readiness', async () => {
   const ctx = new Context()
   ctx.baseUrl = pathToFileURL(process.cwd() + '/').href

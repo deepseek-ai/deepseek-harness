@@ -290,6 +290,48 @@ it('does not publish or update Include if root teardown starts while computing t
   expect(dispose).toHaveBeenCalledOnce()
 })
 
+it('does not judge entries when root teardown starts during the final Loader wait', async () => {
+  const f = await fixture()
+  addon(f.dir, '2')
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = include.update.bind(include)
+  let waits: number | undefined
+  vi.spyOn(include, 'update').mockImplementationOnce(async (...args) => {
+    await update(...args)
+    waits = 0
+  })
+  let shutdown: Promise<void> | undefined
+  const settle = f.ctx.loader.await.bind(f.ctx.loader)
+  const wait = vi.spyOn(f.ctx.loader, 'await').mockImplementation(async () => {
+    // The retry pass waits once after the update; the next wait is the one before the activation judgment.
+    if (waits !== undefined && ++waits === 2) shutdown = f.ctx.fiber.dispose()
+    await settle()
+  })
+  onTestFinished(() => { wait.mockRestore() })
+  await expect(f.reconcile()).rejects.toMatchObject({ code: 'NOT_LIVE' })
+  expect(shutdown).toBeDefined()
+  await shutdown
+})
+
+it('abandons restoring stopped rows without a warning when root teardown starts during the restore', async () => {
+  const f = await fixture()
+  const warn = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
+  onTestFinished(() => { warn.mockRestore() })
+  resolution(f.ctx, table('/packages/addon-2'), () => { throw new ResolutionRestartRequired('installation mapping changed') })
+  const include = [...f.ctx.loader.entries()].find(entry => entry.options.id === 'include') as Entry
+  const create = include.subgroup!.create.bind(include.subgroup!)
+  let shutdown: Promise<void> | undefined
+  const restoring = vi.spyOn(include.subgroup!, 'create').mockImplementationOnce(async (options) => {
+    shutdown = f.ctx.fiber.dispose()
+    return create(options)
+  })
+  onTestFinished(() => { restoring.mockRestore() })
+  f.select(['addon'])
+  await expect(f.reconcile()).resolves.toEqual({ warnings: [], pending: [], restartReason: 'package-moved' })
+  await shutdown
+  expect(warn).not.toHaveBeenCalled()
+})
+
 it('stops the rows a generation drops before publishing its resolution, then applies it', async () => {
   const f = await fixture()
   f.trace.length = 0

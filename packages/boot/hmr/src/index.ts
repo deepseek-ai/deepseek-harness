@@ -298,11 +298,10 @@ class Hmr extends Service {
       if (scope !== undefined) {
         if (!await scope.ready || scope !== this.profileScope) return
       } else {
-        // A module or standalone configuration reload waits for the current profile's startup, but outlives that profile.
-        for (let current = this.profileScope; current !== undefined; current = this.profileScope) {
-          if (await current.ready) break
-          if (current === this.profileScope) return
-        }
+        // A module or standalone configuration reload waits for the current profile's startup, but outlives that
+        // profile: a scope resolves `ready` to false only when it ends, so the loop moves on to its successor, if any.
+        let current = this.profileScope
+        while (current !== undefined && !await current.ready) current = this.profileScope
       }
       if (!this.isClosing()) await operation()
     })

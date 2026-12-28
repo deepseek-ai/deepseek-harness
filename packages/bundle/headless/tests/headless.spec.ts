@@ -1441,6 +1441,41 @@ describe('headless runner', () => {
     },
   )
 
+  it.each(['create', 'resume'])('stays silent when Agent %s rejects because the tree unloads', async (stage) => {
+    const ctx = new Context()
+    const entered = Promise.withResolvers<undefined>()
+    const settled = Promise.withResolvers<never>()
+    const calls: string[] = []
+    const cwd = process.cwd()
+    const header = { cwd }
+    const setup = (): Promise<never> => { entered.resolve(undefined); return settled.promise }
+    internals.readStdin = () => Promise.resolve('task')
+    internals.stdout = { write: (message: string) => calls.push(message) }
+    internals.stderr = { write: (message: string) => calls.push(message) }
+    ctx.provide('appExit', () => { calls.push('exit') })
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'p', model: 'm' }) } as never)
+    ctx.provide('sessions', {} as never)
+    ctx.provide('permissionPresets', { resolve() {}, set() {} } as never)
+    ctx.provide('agents', { get: () => undefined, create: setup, resume: setup } as never)
+    ctx.provide('sessionPersistence', {} as never)
+    ctx.provide('sessionQuery', {
+      observeSession: () => Promise.resolve({
+        header, projections: { values: { agentPreset: null } }, [Symbol.dispose]: () => {},
+      }),
+    } as never)
+    ctx.provide('agentPresets', { presetForSession: () => null } as never)
+    await ctx.use({ apply, inject, Config }, {
+      permissionMode: 'workspace-write',
+      ...stage === 'resume' ? { sessionId: 'session-exact' } : {},
+    })
+    await entered.promise
+    const disposing = ctx.fiber.dispose()
+    settled.reject(new Error('setup aborted'))
+    await disposing
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(calls).toEqual([])
+  })
+
   it('does not submit a task when applying its permission preset starts shutdown', async () => {
     const afterPrompt = vi.fn()
     const { ctx } = await bench({ afterPrompt })

@@ -423,6 +423,8 @@ async function recompose(
     await Promise.allSettled(previousFibers.map(fiber => fiber.await()))
     assertComposing(ctx)
     await ctx.loader.await()
+    // Entries unloading for shutdown would be judged as failures.
+    assertComposing(ctx)
     const failures = await inactiveEntries(ctx)
     const introduced = failures.filter((failure) => {
       if (requiredIds.includes(failure.id)) return true
@@ -437,24 +439,26 @@ async function recompose(
     return { warnings: failures.map(reloadDiagnostic) }
   } finally {
     // Before the generation applies, the rows removed first and the entries the caller stopped run again.
-    if (!applying && ctx.fiber.isLive && (stopped.length > 0 || running.length > 0)) {
+    if (!applying && (stopped.length > 0 || running.length > 0)) {
       try {
         // Ascending original positions put each row back where it was.
         for (const { group, options, index } of stopped.toSorted((left, right) => left.index - right.index)) {
+          assertComposing(ctx)
           // `create` starts the entry but leaves the group's option list as it is; that list is what the next update
           // compares against to remove the row.
           group.data.splice(index, 0, options)
           await group.create(options)
         }
         await resume(ctx, running)
+        assertComposing(ctx)
         // A restored row is a new Loader entry with the id of the one that ran.
         const ran = new Set(running.map(row => row.options.id))
         for (const failure of await inactiveEntries(ctx)) {
           if (ran.has(failure.id)) ctx.logger.warn(`${binName}: ${reloadDiagnostic(failure)}`)
         }
       } catch (error) {
-        // The recomposition's own failure is the outcome.
-        ctx.logger.warn(error)
+        // The recomposition's own failure is the outcome; shutdown abandons the restore without reporting it.
+        if (ctx.fiber.isLive) ctx.logger.warn(error)
       }
     }
   }

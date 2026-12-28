@@ -269,6 +269,8 @@ async function resolveAgent(
     assertAdoptable(agent.session.header, presets.presetForSession(agent.session), sessionId, cwd)
     return agent
   } catch (error: unknown) {
+    // Agent setup rejects with a cancellation once its owner starts unloading.
+    if (stopped()) return
     if (!(error instanceof SessionQueryError) || error.code !== 'SESSION_QUERY_SESSION_NOT_FOUND') throw error
     // --session-id resumes a conversation that already exists; starting a new
     // one is the no-id path, which generates its own identity and reports it in
@@ -366,12 +368,11 @@ async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> 
   const cwd = fs === undefined ? process.cwd() : fs.processPath(await fs.resolve('.'))
   if (stopped()) return
   const agent = config.sessionId === undefined
-    ? (await ctx.agents.create({
-      sessionId,
-      meta: { cwd },
-      agentOptions,
-      setup,
-    })).agent
+    ? await ctx.agents.create({ sessionId, meta: { cwd }, agentOptions, setup }).then(
+      created => created.agent,
+      // Agent setup rejects with a cancellation once its owner starts unloading.
+      (error: unknown) => { if (!stopped()) throw error },
+    )
     : await resolveAgent(ctx, stopped, sessionId, agentOptions, setup, cwd)
   if (agent === undefined || stopped()) return
   await agent.whenIdle()
