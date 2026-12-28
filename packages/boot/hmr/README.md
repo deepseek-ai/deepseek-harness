@@ -60,7 +60,7 @@ Profile recompositions run by HMR's profile watches and by Plugin Manager also r
 
 App-boot owns profile parsing and patch precedence. HMR can run without a profile. A child scope injects `profileContext` and requires `appReady` to process changes. It watches the profile manifest, both user patches and each `--patch` overlay, watching a file named under several spellings once. Configuration watchers start outside the active transaction context so later notifications can enter the queue. Removing `profileContext` closes these watchers and cancels reloads waiting for startup.
 
-When HMR or an ancestor starts unloading, HMR rejects new and queued transactions and stops starting profile recompositions. Disposal waits for running work unless the transaction itself removes HMR.
+When HMR or an ancestor starts unloading, HMR rejects new and queued transactions and stops starting profile recompositions. Disposal waits for running work unless the transaction itself removes HMR. A profile watch's queued reload is skipped once its `profileContext` scope ends, while module reloads and standalone `watchConfig()` handlers still run; a recomposition already running continues when the scope ends so that the entries it stopped start again.
 
 `reconcileProfile()` is shared by HMR’s profile watches and Plugin Manager; callers hold `runExclusive()`. Config Editor recomposes through app-boot without replacing modules. App-boot prepares and preflights the generation before caches or running entries change.
 

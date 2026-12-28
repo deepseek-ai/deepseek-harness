@@ -60,7 +60,7 @@ HMR 的 profile 监听和 Plugin Manager 执行的 profile 重新组合，还会
 
 App-boot 负责 profile 解析和 patch 优先级规则。HMR 可以在没有 profile 的情况下运行。子作用域注入 `profileContext`，并依赖 `appReady` 在应用就绪后处理更改。它监听 profile manifest、两份用户 patch 与每个 `--patch` overlay，以不同写法指向同一文件的路径只监听一次。配置监听器在当前事务上下文之外启动，使后续通知可以进入队列。移除 `profileContext` 会关闭这些监听器并取消等待启动的重载。
 
-当 HMR 或其祖先作用域开始卸载时，HMR 拒绝新事务和已排队的事务，不再启动 profile 重新组合。除非事务本身移除了 HMR，否则清理会等待正在执行的操作结束。
+当 HMR 或其祖先作用域开始卸载时，HMR 拒绝新事务和已排队的事务，不再启动 profile 重新组合。除非事务本身移除了 HMR，否则清理会等待正在执行的操作结束。profile 监听排队的重载会在其 `profileContext` 作用域结束后跳过，模块重载和独立的 `watchConfig()` 处理器仍会执行；作用域结束时已经开始的重新组合会继续进行，让它停止的条目重新启动。
 
 `reconcileProfile()` 由 HMR 的 profile 监听和 Plugin Manager 共用；调用方持有 `runExclusive()`。Config Editor 通过 app-boot 重新组合，不替换模块。app-boot 在缓存或运行中条目发生变化前准备新一代组合并执行预检。
 
