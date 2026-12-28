@@ -40,6 +40,14 @@ describe('preset display copy', () => {
     expect(bundle.guideAgentExplanation).toContain(permission)
   })
 
+  it.each([
+    [en, 'Standard mode'], [zh, '标准模式'], [ja, '標準モード'], [es, 'Modo estándar'],
+    [fr, 'Mode standard'], [de, 'Standardmodus'], [ru, 'Стандартный режим'], [pt, 'Modo padrão'],
+  ] as const)('identifies the former name $1 on the Legacy switch', (bundle, formerName) => {
+    expect(bundle.legacyEnabled).toContain(formerName)
+    expect(bundle.presetStandardName).not.toContain(formerName)
+  })
+
   it('includes a complete expected result in every Japanese Agent Mode example', () => {
     const examples = ja.guideAgentUsage.split(/^### /m).slice(1)
     expect(examples).toHaveLength(3)

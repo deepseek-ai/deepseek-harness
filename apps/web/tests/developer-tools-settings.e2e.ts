@@ -33,7 +33,7 @@ it('keeps Agent Mode, Chat mode and custom modes available with Coding Tools off
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
   const modes = settings.getByRole('button', { name: 'Session modes', exact: true })
   await modes.click()
-  const legacy = settings.getByRole('switch', { name: 'Enable legacy mode' })
+  const legacy = settings.getByRole('switch', { name: 'Enable legacy mode (formerly Standard mode)', exact: true })
   const visiblePresets = () => settings.locator('[data-agent-preset-id]').evaluateAll(cards => cards.map(card => card.getAttribute('data-agent-preset-id')))
   const current = () => scaffold.ctx.agentPresets.defaultId
   await expect.poll(visiblePresets).toEqual(['ptc', 'chat', 'custom'])

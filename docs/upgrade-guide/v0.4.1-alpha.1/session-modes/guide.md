@@ -17,7 +17,7 @@ Existing Standard and Creator sessions and scheduled tasks use Legacy even with 
 
 ## Migration
 
-1. Choose a default in **Settings → Session modes**. For direct tool calls, turn on **Enable legacy mode**, then select **Legacy mode**. The switch alone preserves the default.
+1. Choose a default in **Settings → Session modes**. For direct tool calls, turn on **Enable legacy mode (formerly Standard mode)**, then select **Legacy mode**. The switch alone preserves the default.
 2. Build menus from `agentPresets/list`. Switchable sessions still accept explicit IDs, including `standard` with the switch off. New plugin tasks use `ptc`.
 3. Check `cordis.patch.yml` and installed bundles. Remove overrides targeting `preset-cordis`. The Loader warns and skips them because the row is gone. Move Agent Mode customizations to `preset-ptc`. Restore and verify tool restrictions before resuming sessions or schedules. To preserve custom behavior for `cordis`, insert a declaration with a unique row ID. This example allows only `read` and hides the preset from the picker.
 
