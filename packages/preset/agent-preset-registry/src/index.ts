@@ -78,28 +78,42 @@ export class AgentPresetRegistry extends TypertRemoteService {
     const ctx = this.owner
     this.agentPresetProjectionHandle = await ctx.sessionProjections.register(agentPresetProjectionDefinition)
     this.selectableProjectionHandle = await ctx.sessionProjections.register(agentPresetSelectableProjectionDefinition)
-    ctx.inject(['settings'], (child) => { child.effect(() => child.settings.configure({ auto: false }, ctx.fiber)) })
-    ctx.on('agent/created', ({ agent }) => {
-      if (!this.config.chatEnabled.get() && this.presetForSession(agent.session) === 'chat') this.enableChat()
+    ctx.inject(['settings'], (child) => {
+      child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
+      child.on('agent/created', ({ agent }) => {
+        if (!this.config.chatEnabled.get() && this.isChat(this.presetForSession(agent.session))) this.enableChat()
+      })
+      child.on('agent-preset/selected', (_, id) => { if (this.isChat(id)) this.enableChat() })
     })
     ctx.on('session/event', (session, event) => {
-      if (event.type !== 'agent-preset/selected') return
-      if (event.data.agentPreset === 'chat') this.enableChat()
-      ctx.emit('agent-preset/selected', session.id, event.data.agentPreset)
+      if (event.type === 'agent-preset/selected') ctx.emit('agent-preset/selected', session.id, event.data.agentPreset)
     })
     // `running` is entered before the driver appends `turn/start`, so the record precedes the turn it covers.
     ctx.on('agent/status', ({ agent, status }) => { if (status === 'running') this.recordComposition(agent) })
+  }
+
+  private isChat(id: string | null | undefined): boolean {
+    return id != null && this.definitions.get(id)?.config.availability === 'chat'
+  }
+
+  private get hasChat(): boolean {
+    return [...this.definitions.values()].some(row => row.config.availability === 'chat')
+  }
+
+  private get chatEnabled(): boolean {
+    return this.config.chatEnabled.get() || this.isChat(this.config.selectedDefault.get()) || this.isChat(this.config.default)
   }
 
   /** Remember a successful import or Chat session without delaying it on a profile edit.
    * A failed write leaves the next import or Chat session free to retry.
    */
   enableChat(): void {
-    if (this.config.chatEnabled.get() || this.enablingChat || this.definitions.get('chat')?.config.availability !== 'chat') return
+    if (this.config.chatEnabled.get() || this.enablingChat || !this.hasChat) return
     const settings = this.owner.get('settings')
     const entry = this.owner.fiber.entry?.options.id
     if (settings === undefined || entry === undefined) return
     this.enablingChat = true
+    // The settings write can itself unload this registry during profile reconciliation.
     void settings.update(entry, { chatEnabled: true })
       .catch((error: unknown) => { this.owner.logger.warn('Could not enable Chat mode in the profile', error) })
       .finally(() => { this.enablingChat = false })
@@ -135,7 +149,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
 
   private offered(id: string): boolean {
     const availability = this.definitions.get(id)?.config.availability
-    if (availability === 'chat') return this.config.chatEnabled.get() || this.config.selectedDefault.get() === id || this.config.default === id
+    if (availability === 'chat') return this.chatEnabled
     return availability === undefined || (availability === 'legacy' && this.config.legacyEnabled.get())
   }
 
@@ -304,7 +318,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
     presets.sort((a, b) => Number(isBuiltInPreset(b)) - Number(isBuiltInPreset(a)))
     return {
       presets,
-      ...this.definitions.get('chat')?.config.availability === 'chat' ? { chatEnabled: this.offered('chat') } : {},
+      ...this.hasChat ? { chatEnabled: this.chatEnabled } : {},
       ...legacyIds.length ? { legacyIds, legacyEnabled: this.config.legacyEnabled.get() } : {},
       ...unavailable.size ? { unavailable: Object.fromEntries(unavailable) } : {},
     }

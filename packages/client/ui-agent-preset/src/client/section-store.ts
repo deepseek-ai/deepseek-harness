@@ -103,7 +103,8 @@ export class AgentPresetSectionController {
    * @returns Once saved and refreshed.
    */
   async makeDefault(id: string, sync?: (id: string) => Promise<string | undefined>): Promise<void> {
-    await this.save(() => writeDefaultPreset(this.ctx, id), sync)
+    const { chatEnabled } = this.store.getSnapshot()
+    await this.save(() => writeDefaultPreset(this.ctx, id, undefined, chatEnabled), sync)
   }
 
   /** Offer Chat without changing the new-task default or the current draft.

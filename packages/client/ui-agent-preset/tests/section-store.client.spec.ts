@@ -122,6 +122,30 @@ describe('Chat availability', () => {
   const disabled = { ok: true as const, value: { chatEnabled: false, presets: [agent] } }
   const enabled = { ok: true as const, value: { chatEnabled: true, presets: [agent, { id: 'chat', isDefault: false }] } }
 
+  it('keeps Chat available when replacing a saved Chat default before opening a session', async () => {
+    const { controller, remote, form, state } = fixture()
+    form.set({ ...form.getSnapshot(), value: { selectedDefault: 'chat', legacyEnabled: false } })
+    remote.agentPresets.list.mockResolvedValueOnce({ ok: true, value: {
+      chatEnabled: true, presets: [{ id: 'ptc', isDefault: false }, { id: 'chat', isDefault: true }],
+    } }).mockResolvedValueOnce(enabled)
+    await controller.load()
+    await controller.makeDefault('ptc')
+    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', {
+      selectedDefault: 'ptc', chatEnabled: true,
+    }, undefined)
+    expect(state().rows).toEqual(enabled.value.presets)
+  })
+
+  it('leaves hidden Chat untouched when changing the default', async () => {
+    const { controller, remote } = fixture()
+    remote.agentPresets.list.mockResolvedValueOnce({ ok: true, value: {
+      chatEnabled: false, presets: [agent, { id: 'team', isDefault: false }],
+    } })
+    await controller.load()
+    await controller.makeDefault('team')
+    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { selectedDefault: 'team' }, undefined)
+  })
+
   it('enables Chat once against the displayed revision and takes the new choices from the Host', async () => {
     const { controller, remote, state } = fixture()
     remote.agentPresets.list.mockResolvedValueOnce(disabled).mockResolvedValueOnce(enabled)
