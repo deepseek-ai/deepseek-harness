@@ -1,4 +1,4 @@
-/** Component mounting through `ctx.use()` and the deprecated `ctx.plugin()` alias (vendor U9 and U11, cordiverse/cordis#307). */
+/** Component mounting through `ctx.use()` and the deprecated `ctx.plugin()` alias (vendor U9, cordiverse/cordis#307). */
 import { Context, type Component, type Fiber } from '@deepseek-ai/cordis'
 import { describe, expect, expectTypeOf, it, onTestFinished } from 'vitest'
 
