@@ -253,7 +253,7 @@ it('falls back to inline guidance when another skill shadows computer-use or dis
   const { agent } = await create('shadow', 'ptc')
   expect(await cuaPromptText(ctx, agent)).toContain('skill({ name: "computer-use" })')
 
-  const removeShadow = agent.ctx.skills.registerProvider(() => ({
+  const removeShadow = agent.ctx.get('skills')!.registerProvider(() => ({
     name: 'workspace',
     list: () => Promise.resolve([{
       name: 'computer-use',
@@ -269,7 +269,7 @@ it('falls back to inline guidance when another skill shadows computer-use or dis
   expect(await cuaPromptText(ctx, agent)).toContain(RAW_GUIDANCE)
 
   removeShadow()
-  const removeForeign = agent.ctx.skills.registerProvider(() => ({
+  const removeForeign = agent.ctx.get('skills')!.registerProvider(() => ({
     name: 'workspace',
     list: () => Promise.resolve([{
       name: 'computer-use',
