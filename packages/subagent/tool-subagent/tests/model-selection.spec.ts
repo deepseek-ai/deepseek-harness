@@ -220,6 +220,35 @@ describe('dsh-tool-subagent model selection', () => {
     }
   })
 
+  it('discovers and authorizes the same parent at each call alongside the fixed default', async () => {
+    const ctx = await setup({
+      provider: 'mock', modelSelection: true, modelDiscovery: true, parentAgentOptions: PARENT_MODEL,
+    })
+    const fixed = { provider: 'alpha', model: 'fixed' }
+    await ctx.plugin(SubagentModelSelectionConfig, {
+      enabled: true, defaultModel: fixed, allowedModels: [], allowParentModel: true,
+    })
+    ctx.llm.registerAdapter(['alpha'], new MockAdapter([], REASONING))
+    const agent = modelSelectionSetupAgent(ctx)
+    const discover = (model: string) => executeToolFixture(ctx, {
+      signal: new AbortController().signal,
+      callId: brandString<ToolCallId>(`discover-${model}`),
+      name: 'list_subagent_models', arguments: { provider: 'alpha', model }, agent,
+    })
+    const start = (model: string) => callSubagent(ctx, {
+      description: 'selected model', prompt: 'do it', provider: 'alpha', model,
+    })
+    expect((await discover('parent-model')).isError).toBe(false)
+    expect((await start('parent-model')).isError).toBe(false)
+    agent.model.select({ provider: 'alpha', model: 'next-parent' })
+    expect((await discover('parent-model')).error?.info).toMatchObject({ code: 'MODEL_ROUTE_NOT_ALLOWED' })
+    expect((await start('parent-model')).error?.info).toMatchObject({ code: 'MODEL_ROUTE_NOT_ALLOWED' })
+    for (const model of ['next-parent', 'fixed']) {
+      expect((await discover(model)).isError).toBe(false)
+      expect((await start(model)).isError).toBe(false)
+    }
+  })
+
   it('uses the parent route when disabled Host settings retain duplicate routes', async () => {
     let starts = 0
     const parentRoute = { provider: 'alpha', model: 'parent-model' }

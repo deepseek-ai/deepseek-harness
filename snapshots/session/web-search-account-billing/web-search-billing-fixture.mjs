@@ -1,5 +1,5 @@
 /**
- * Signed-in DeepSeek account stand-in and Search API endpoint for the billing snapshots. The account releases one fixed
+ * Signed-in DeepSeek account source and Search API endpoint for the billing snapshots. The account releases one fixed
  * token, and the endpoint answers only a request that carries that token and no API key. With the plugin config
  * `signOutDuringSearch: true`, the account signs out when that request arrives and the endpoint leaves it unanswered.
  */
@@ -13,6 +13,9 @@ const ACCOUNT_TOKEN = 'snapshot-account-token'
 
 /** Cordis plugin name. */
 export const name = 'web-search-billing-fixture'
+
+/** The authentication service the account stand-in registers its source with. */
+export const inject = ['deepseekAuth']
 
 function requestUrl(input) {
   if (typeof input === 'string') return input
@@ -32,14 +35,15 @@ function transportInput(input, transportEndpoint) {
   return input
 }
 
-/** Provide the signed-in account and start the Search endpoint; both end with the plugin fiber. */
+/** Register the signed-in account source and start the Search endpoint; both end with the plugin fiber. */
 export async function apply(ctx, config) {
   const signedOut = new AbortController()
-  ctx.provide('deepseekAccount', {
-    resolveRequestCredential: async endpoint => endpoint.startsWith('https://api.deepseek.com/')
+  ctx.effect(() => ctx.deepseekAuth.registerSource({
+    kind: 'account',
+    resolve: async (endpoint) => endpoint.startsWith('https://api.deepseek.com/')
       ? { headers: { 'x-dsh-auth-token': ACCOUNT_TOKEN }, revoked: signedOut.signal, reject: async () => {} }
       : undefined,
-  })
+  }), 'web-search-billing-fixture: account source')
   let restoreFetch = () => {}
   await applyLoopbackServerEffect(ctx, {
     label: 'web-search-billing-fixture',

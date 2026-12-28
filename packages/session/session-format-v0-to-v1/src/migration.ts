@@ -89,7 +89,8 @@ function normalizeReleasedV0Event(
 ): SessionFormatEvent {
   const named = normalizeLegacyCompactionType(event)
   assertSupportedLegacyType(named, sessionId)
-  const start = normalizeLegacyTurnStart(named, sessionId)
+  const permission = normalizeLegacyPermissionPreset(named)
+  const start = normalizeLegacyTurnStart(permission, sessionId)
   const end = normalizeLegacyTurnEnd(start, sessionId)
   const header = normalizeLegacyRequestHeader(end, sessionId)
   const steering = normalizeLegacySteering(header, sessionId)
@@ -258,6 +259,18 @@ function normalizeLegacySteering(event: SessionFormatEvent, sessionId: string): 
       role: 'user',
     },
   }
+}
+
+/** Only 0.1.1-rc.1 recorded how the preset was chosen. The preset and both enforcement events survive. */
+function normalizeLegacyPermissionPreset(event: SessionFormatEvent): SessionFormatEvent {
+  if (event.type !== 'permission/preset') return event
+  const data = releasedV0Record(event.data, `permission/preset ${event.seq} data`)
+  if (!Object.hasOwn(data, 'origin')) return event
+  const { origin, ...current } = data
+  if (origin !== 'default' && origin !== 'selection' && origin !== 'inferred') {
+    throw new SessionFormatError(`permission/preset ${event.seq} origin must be default, selection or inferred`)
+  }
+  return { ...event, data: current }
 }
 
 function normalizeLegacyTurnStart(event: SessionFormatEvent, sessionId: string): SessionFormatEvent {

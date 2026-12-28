@@ -126,13 +126,13 @@ export interface TeamMessageSource {
   readonly senderName: string
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'team-message': TeamMessageSource
   }
 }
 
-/** Team-service defaults and deployment limits. */
+/** Plain Team service options for plugin registration and direct construction. */
 export interface Config {
   /** Enable new roots without a saved selection before their first step; defaults to false. Resumes retain saved mode. */
   readonly defaultEnabled?: boolean

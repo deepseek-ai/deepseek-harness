@@ -6,6 +6,6 @@ recording: authored
 header:
   class: web-ptc-string-editor
   pin: true
-  toolSchemasSource: session/ptc-turn
+  toolSchemasSource: session/ptc-turn-scoped
 workspace:
   final: true

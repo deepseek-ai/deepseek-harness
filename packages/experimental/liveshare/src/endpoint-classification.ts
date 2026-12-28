@@ -98,9 +98,6 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/getBalance': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getProfile': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/getState': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/getNotificationContent': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/getNotifications': 'owner-only', // owner account and sign-in; the served page never reads it
-  'account/reportNotificationEvent': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/hasRunningAccountTasks': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/signOut': 'owner-only', // owner account and sign-in; the served page never reads it
   'userQuestions/watchTimeout': 'owner-only', // only owners receive blocking questions
@@ -108,6 +105,9 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'account/startSignIn': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/watch': 'owner-only', // owner account and sign-in; the served page never reads it
   'account/watchExpiry': 'owner-only', // owner account and sign-in; the served page never reads it
+  'accountNotifications/getNotificationContent': 'owner-only', // owner account notifications; the served page never reads them
+  'accountNotifications/getNotifications': 'owner-only', // owner account notifications; the served page never reads them
+  'accountNotifications/reportNotificationEvent': 'owner-only', // owner account notifications; the served page never reads them
   'commands/execute': 'owner-only', // owner executes a slash command
   'job/kill': 'owner-only', // owner background jobs
   'session/create': 'owner-only', // owner creates a Session

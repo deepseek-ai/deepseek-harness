@@ -443,6 +443,29 @@ describe('web e2e: agent-preset selection', () => {
     expect(snapshot).not.toContain('button "Minimal mode"')
   })
 
+  it('keeps the preset glyph in a phone-width header, where a press names the preset', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-header-phone'))
+    // Continues 'labels a resumed session': the seeded session is open.
+    const viewport = page.viewportSize()!
+    const name = page.locator('[class*="titleRow"]').getByText('Minimal mode', { exact: true })
+    const label = name.locator('xpath=..')
+    await page.setViewportSize({ width: 390, height: 844 })
+    try {
+      // The name is clipped rather than removed, and the glyph keeps a box to press.
+      await expect.poll(async () => (await name.boundingBox())?.width).toBe(1)
+      expect(await label.boundingBox()).toMatchObject({ width: 28, height: 28 })
+
+      await label.click()
+      const tooltip = page.getByRole('tooltip')
+      await tooltip.waitFor({ timeout: 10_000 })
+      expect(await tooltip.textContent()).toMatch(/^Minimal mode\n.+/)
+      await page.keyboard.press('Escape')
+      await tooltip.waitFor({ state: 'detached', timeout: 10_000 })
+    } finally {
+      await page.setViewportSize(viewport)
+    }
+  })
+
   it('drove every surface without a page error or a stream warning', () => {
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])

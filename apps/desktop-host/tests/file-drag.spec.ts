@@ -23,27 +23,36 @@ async function fixture() {
   await createLiveSession(ctx, { id, meta: { cwd: root, origin: 'subagent' } })
   // The workspace file service resolves a live Session's root; its own tests cover that resolution.
   ctx.provide('workspaceFiles', {
-    scopeOf: (sessionId: SessionId) =>
-      Promise.resolve(ctx.sessions.get(sessionId) === undefined ? undefined : { sessionId, workspaceRoot: root }),
+    scopeOf: (sessionId: SessionId) => {
+      if (ctx.sessions.get(sessionId) === undefined) return Promise.resolve(undefined)
+      return Promise.resolve({ sessionId, roots: [{ host: { kind: 'local' as const }, rootDir: root }] })
+    },
   } as never)
   const path = join(root, '报告.pdf')
   const bytes = Buffer.from('%PDF-1.4\n原始内容\n%%EOF')
   await writeFile(path, bytes)
-  return { ctx, root, id, path, bytes, address: sessionFileAddress(id, '报告.pdf') }
+  return { ctx, root, id, path, bytes, address: sessionFileAddress(id, path) }
 }
 
-it('authorizes Session-relative file reads and returns their original digest privately to main', async () => {
+it('authorizes local Session file reads and returns their original digest privately to main', async () => {
   const f = await fixture()
   expect(await localDragResource(f.ctx, f.address)).toEqual({
     path: await realpath(f.path), size: f.bytes.length, sha256: createHash('sha256').update(f.bytes).digest('hex'),
   })
 })
 
-it('rejects unscoped references and missing Sessions', async () => {
+it('rejects unscoped references, missing Sessions, relative paths, and remote hostId', async () => {
   const f = await fixture()
   await expect(localDragResource(f.ctx, f.path)).rejects.toThrow('Session resource')
   await expect(localDragResource(f.ctx, sessionFileAddress('missing', f.path))).rejects.toThrow('Session unavailable')
   await expect(localDragResource(f.ctx, sessionFileAddress(f.id, f.root))).resolves.toBeNull()
+  await expect(localDragResource(f.ctx, sessionFileAddress(f.id, '报告.pdf'))).resolves.toBeNull()
+  await expect(localDragResource(f.ctx, sessionFileAddress(f.id, f.path, 'dev-01'))).resolves.toBeNull()
+  vi.spyOn(f.ctx.workspaceFiles, 'scopeOf').mockResolvedValueOnce({
+    sessionId: f.id,
+    roots: [{ host: { kind: 'exec-host', id: 'dev-01' }, rootDir: '/remote' }],
+  })
+  await expect(localDragResource(f.ctx, f.address)).resolves.toBeNull()
 })
 
 it('does not authorize borrowing when the filesystem has no Host mapping', async () => {
@@ -60,8 +69,9 @@ it('honors filesystem read denial without returning a path', async () => {
 
 it.skipIf(process.platform === 'win32')('declines symlink borrowing so the authorized byte reader can copy it', async () => {
   const f = await fixture()
-  await symlink(f.path, join(f.root, 'linked.pdf'))
-  expect(await localDragResource(f.ctx, sessionFileAddress(f.id, 'linked.pdf'))).toBeNull()
+  const linked = join(f.root, 'linked.pdf')
+  await symlink(f.path, linked)
+  expect(await localDragResource(f.ctx, sessionFileAddress(f.id, linked))).toBeNull()
 })
 
 it('stops a chunked authorization read when the caller cancels', async () => {

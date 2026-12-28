@@ -171,7 +171,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (!config.expandTemplates && !(config.transport === 'streamable-http' && config.oauth !== undefined)) ctx.logger.warn(error)
     })
     return () => {
-      if (ctx.fiber.uid === null) status.detach()
+      if (ctx.fiber.isDisposed) status.detach()
       names.delete(config.serverName)
     }
   }, 'mcp-client.serverName')
@@ -189,7 +189,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // the transport here releases startup requests that are still awaiting a reply.
   // oxlint-disable-next-line typescript/no-misused-promises -- Cordis contains observer failures; the effect also awaits this promise.
   ctx.on('internal/plugin', (fiber) => {
-    if (fiber !== ctx.fiber || fiber.uid !== null) return
+    if (fiber !== ctx.fiber || !fiber.isDisposed) return
     return dispose()
   }, { global: true })
   ctx.effect(() => dispose, 'mcp-client.connection')

@@ -180,10 +180,13 @@ export interface Config {
 ## `@deepseek-ai/dsh-agent-team`
 
 - `inject`: `agents` · `sessions` · `sessionPersistence` · `sessionProjections` · `subagents`
-- `source`: [`packages/team/agent-team/src/types.ts`](../packages/team/agent-team/src/types.ts)
+- `source`: [`packages/team/agent-team/src/index.ts`](../packages/team/agent-team/src/index.ts)
 
 ```ts config-catalog
-/** Team-service defaults and deployment limits. */
+/** Plain options for direct construction or live settings supplied by Cordis. */
+export type TeamServiceConfig = Config | ReturnType<typeof TeamService.Config>
+
+/** Plain Team service options for plugin registration and direct construction. */
 export interface Config {
   /** Enable new roots without a saved selection before their first step; defaults to false. Resumes retain saved mode. */
   readonly defaultEnabled?: boolean
@@ -335,10 +338,18 @@ export interface Config {
 - `source`: [`packages/api/workspace-controller/src/index.ts`](../packages/api/workspace-controller/src/index.ts)
 
 ```ts config-catalog
-/** First-use directory policy for the Host account. */
+/** Workspace directory policy for the Host account. */
 export interface Config {
   /** Override the system Documents directory with a fully qualified path. */
   documentsDirectory?: string
+  /**
+   * Fully qualified Windows path of the directory that an application update replaces as a whole; only the
+   * installed Windows application has one. A request to create a Workspace in it or below it, or to add such a
+   * directory to an environment, is refused as `workspace/installation-directory` until the request accepts that
+   * location; an already registered Workspace still resolves, and a directory an environment already holds
+   * stays. Omitted, no path is refused for this reason.
+   */
+  installationDirectory?: string
   /** Maximum duration of the operating system's Documents lookup. */
   documentsLookupTimeoutMs?: number
 }
@@ -1344,7 +1355,7 @@ export interface Config extends CuaConfig {
 export interface Config {
   /** Platform origin serving auth-api and browser pages. */
   platformOrigin?: string
-  /** Harness API origin for account notifications and chat-history export. */
+  /** Harness API origin: the `harness` domain that `authorize()` serves. */
   harnessOrigin?: string
   /** Native desktop identity for account and embedded Platform requests; null identifies the client as web. */
   desktopPlatform?: 'darwin' | 'win32' | 'linux' | null
@@ -1356,9 +1367,9 @@ export interface Config {
   allowLoopbackHttp?: boolean
   /** Map authorization and completion pages to platformOrigin for private development proxies. */
   rewriteBrowserOrigin?: boolean
-  /** Host-only headers for Platform and notification APIs; account authorization cannot be overridden. */
+  /** Host-only headers for Platform and Harness APIs; account authorization cannot be overridden. */
   requestHeaders?: Record<string, string>
-  /** Overrides for profile, balance, notification and embedded Platform requests;
+  /** Overrides for profile, balance, Harness API and embedded Platform requests;
    * Cookie pairs merge by name. Logout retains requestHeaders.
    */
   accountRequestHeaders?: Record<string, string>
@@ -1375,6 +1386,23 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-deepseek-account -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-deepseek-account-notifications -->
+<a id="deepseek-aidsh-deepseek-account-notifications"></a>
+
+## `@deepseek-ai/dsh-deepseek-account-notifications`
+
+- `inject`: `deepseekAccount`
+- `source`: [`packages/account/deepseek-account-notifications/src/index.ts`](../packages/account/deepseek-account-notifications/src/index.ts)
+
+```ts config-catalog
+/** Deadline of the notification requests. */
+export interface Config {
+  /** Deadline of each notification request, in milliseconds. */
+  requestTimeoutMs?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-deepseek-account-notifications -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-deepseek-chat-import -->
 <a id="deepseek-aidsh-deepseek-chat-import"></a>
@@ -1404,6 +1432,8 @@ export interface Config {
   exportPollIntervalMs: number
   /** Account import: longest wait, in milliseconds, for the server to finish the export; the server-side export continues after it. */
   exportWaitTimeoutMs: number
+  /** Account import: deadline, in milliseconds, of each request that asks for an export or reads its task. */
+  exportRequestTimeoutMs: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-deepseek-chat-import -->
@@ -4099,22 +4129,12 @@ export interface Config {
 export interface Config {
   /** Worker invocation in the subprocess world; omitted selects the local carrier. */
   launch?: LaunchConfig
-  /** persistent-in-memory, the default, retains a REPL per owner; per-call uses fresh async function bodies; vm-script uses VM contexts. */
-  executionMode?: 'per-call' | 'persistent-in-memory' | 'vm-script'
-  /** Retain a Script process and context per stateOwner; only supported with executionMode: vm-script. */
-  scriptPersistence?: boolean
   /**
-   * Run persistent-in-memory programs as scoped REPL statements whose later calls receive copies of earlier top-level bindings;
-   * omitted, it is `SCOPED_REPL_BY_DEFAULT` from configuration.ts, currently true, with persistent-in-memory and false otherwise.
-   */
-  replScoped?: boolean
-  /**
-   * Restrict the program-visible API surface in VM-backed modes (`scoped-repl`, `repl`, `vm-script`) by
+   * Restrict the program-visible API surface in scoped REPL execution by
    * exposing only ECMAScript built-ins, standard timers, `console`, `inspect`, `Image`, and host bindings,
    * rejecting `import`/`import()` (unless satisfied by a runner `ProgramImportHandler`), and disabling
-   * string/Wasm code generation in `scoped-repl` and `vm-script`. This is not a security isolation boundary
+   * string/Wasm code generation. This is not a security isolation boundary
    * (host functions share the process, and OS file/process access is enforced by `sandbox`).
-   * Unsupported with `executionMode: per-call` (rejects at load).
    */
   disableNodeApi?: boolean
   /** Default elapsed deadline, including nested tool and approval waits. */
@@ -4133,6 +4153,12 @@ export interface Config {
   stopGraceMs?: number
   /** Managed process termination and output-drain grace in milliseconds. */
   graceMs?: number
+  /** Removed; only the former default `'persistent-in-memory'` is accepted as a no-op. */
+  executionMode?: 'persistent-in-memory'
+  /** Removed; only the former default `false` is accepted as a no-op. */
+  scriptPersistence?: false
+  /** Removed; only the former default `true` is accepted as a no-op. */
+  replScoped?: true
 }
 
 /** Deployment-owned worker invocation in the subprocess execution world. */
@@ -6821,7 +6847,7 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-conversation` | — | [`packages/client/ui-conversation/src/index.ts`](../packages/client/ui-conversation/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-cordis` | — | [`packages/extensions/ui-cordis/src/index.ts`](../packages/extensions/ui-cordis/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-creation-recommendations` | — | [`packages/client/ui-creation-recommendations/src/index.ts`](../packages/client/ui-creation-recommendations/src/index.ts) |
-| `@deepseek-ai/dsh-client-ui-deliverables` | `connection` · `sessionQuery` · `desktopFiles` · `workspaceFiles` · `fs` · `sandboxPolicy` · `workspaceChanges` | [`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-deliverables` | `connection` · `sessionQuery` · `desktopFiles` · `workspaceFiles` · `fs` · `workspaceChanges` | [`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-device-info` | — | [`packages/client/ui-device-info/src/index.ts`](../packages/client/ui-device-info/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-directory-picker-browse` | — | [`packages/client/ui-directory-picker-browse/src/index.ts`](../packages/client/ui-directory-picker-browse/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-directory-picker-native` | — | [`packages/client/ui-directory-picker-native/src/index.ts`](../packages/client/ui-directory-picker-native/src/index.ts) |
@@ -7036,6 +7062,7 @@ export interface Config {
 | `@deepseek-ai/dsh-ssh-helper-runtime` | — | [`packages/ssh/ssh-helper-runtime/src/index.ts`](../packages/ssh/ssh-helper-runtime/src/index.ts) |
 | `@deepseek-ai/dsh-timeout` | — | [`packages/util/timeout/src/index.ts`](../packages/util/timeout/src/index.ts) |
 | `@deepseek-ai/dsh-tool-testkit` | — | [`packages/test-support/tool-testkit/src/index.ts`](../packages/test-support/tool-testkit/src/index.ts) |
+| `@deepseek-ai/dsh-typert-api-extractor` | — | [`packages/typert/api-extractor/src/index.ts`](../packages/typert/api-extractor/src/index.ts) |
 | `@deepseek-ai/dsh-typert-generator` | — | [`packages/typert/generator/src/index.ts`](../packages/typert/generator/src/index.ts) |
 | `@deepseek-ai/dsh-typert-protocol` | — | [`packages/typert/protocol/src/index.ts`](../packages/typert/protocol/src/index.ts) |
 | `@deepseek-ai/dsh-typert-registry` | — | [`packages/typert/registry/src/index.ts`](../packages/typert/registry/src/index.ts) |
@@ -7045,7 +7072,9 @@ export interface Config {
 | `@deepseek-ai/dsh-util-file-drag` | — | [`packages/util/file-drag/src/index.ts`](../packages/util/file-drag/src/index.ts) |
 | `@deepseek-ai/dsh-util-file-operations` | — | [`packages/util/file-operations/src/index.ts`](../packages/util/file-operations/src/index.ts) |
 | `@deepseek-ai/dsh-util-ripgrep` | — | [`packages/util/ripgrep/src/index.ts`](../packages/util/ripgrep/src/index.ts) |
+| `@deepseek-ai/dsh-util-text-detection` | — | [`packages/util/text-detection/src/index.ts`](../packages/util/text-detection/src/index.ts) |
 | `@deepseek-ai/dsh-util-text-search` | — | [`packages/util/text-search/src/index.ts`](../packages/util/text-search/src/index.ts) |
+| `@deepseek-ai/dsh-util-text-secrets` | — | [`packages/util/text-secrets/src/index.ts`](../packages/util/text-secrets/src/index.ts) |
 | `@deepseek-ai/dsh-util-time` | — | [`packages/util/time/src/index.ts`](../packages/util/time/src/index.ts) |
 | `@deepseek-ai/dsh-util-values` | — | [`packages/util/values/src/index.ts`](../packages/util/values/src/index.ts) |
 | `@deepseek-ai/dsh-util-workspace-path` | — | [`packages/util/workspace-path/src/index.ts`](../packages/util/workspace-path/src/index.ts) |

@@ -13,7 +13,7 @@
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { FiberState, type Context } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
 import {
   boot, getDshRuntimeVersion,
   readProfilePatches,
@@ -353,7 +353,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     })
     app.current = ctx
     if (!signalShutdown.signal.aborted
-      && ctx.fiber.state === FiberState.ACTIVE
+      && ctx.fiber.isReady
       && ctx.get('loader') !== undefined) {
       appReady.commit()
     }

@@ -6,7 +6,7 @@ recording: authored
 header:
   class: ptc-worktree
   pin: true
-  toolSchemasSource: ptc-persistent
+  toolSchemasSource: ptc-turn-scoped
 platform: posix
 permission: workspace-write
 workspace:

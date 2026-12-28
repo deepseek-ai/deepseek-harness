@@ -246,6 +246,27 @@ describe('manifest resolution', () => {
     expect(rows[0]?.disabled).toBeUndefined()
   })
 
+  it.each(['@deepseek-ai/cordis-plugin-include', '@cordisjs/include'])(
+    'checks the rows that an Include row named %s reaches',
+    (name) => {
+      const f = fixture()
+      f.plugin('denied-plugin', { peer: '^9.0.0' })
+      const list = join(f.dir, 'denied.cordis.yml')
+      writeFileSync(list, JSON.stringify([{ id: 'denied', name: 'denied-plugin' }]))
+      const rows = prepareProfileEntries(context(f), [{ id: 'row', name, config: { path: pathToFileURL(list).href } }],
+        pathToFileURL(f.dir).href + '/')
+      expect(rows[0]?.disabled).toBe(true)
+    },
+  )
+
+  it.each(['@deepseek-ai/cordis-plugin-group', '@cordisjs/group'])('checks the rows of a group row named %s', (name) => {
+    const f = fixture()
+    f.plugin('denied-plugin', { peer: '^9.0.0' })
+    const rows = prepareProfileEntries(context(f), [{ id: 'row', name, config: [{ id: 'denied', name: 'denied-plugin' }] }],
+      pathToFileURL(f.dir).href + '/')
+    expect((rows[0]?.config as { disabled?: boolean }[])[0]?.disabled).toBe(true)
+  })
+
   it('leaves an Include whose file is not an entry list undecided', () => {
     const f = fixture()
     const mapping = join(f.dir, 'mapping.cordis.yml')

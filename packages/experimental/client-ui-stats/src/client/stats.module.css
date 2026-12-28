@@ -2,18 +2,23 @@
 
 /* Full-height host: the table owns the viewport scroll and the composer
    overlays its bottom edge, so the content reserves the published height.
-   Isolation keeps the sticky header's z-index inside this view, so the
-   conversation tab row stacked above the view still paints its active bar
-   over the view's top edge. */
+   The host is an ordinary flex item of the Conversation's View area; its
+   negative end margin is that height, so it reaches under the composer and
+   leaves the scrollport nothing to scroll. The start margin keeps clear of the
+   active tab bar, which hangs up to 1px below the header. The rank puts the
+   view above the width handles (0), which would take its clicks, and holds the
+   sticky header's z-index inside. */
 .root {
   isolation: isolate;
+  z-index: 1;
   /* The card layout below is selected by the width this view actually gets. */
   container: stats / inline-size;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  height: 100%;
+  flex: 1 1 0;
   min-height: 0;
+  margin-block: 1px calc(-1 * var(--dsh-composer-height, 152px));
   padding-bottom: calc(var(--dsh-composer-height, 152px) + 8px);
   overflow: hidden;
   color: var(--dsw-alias-label-primary);
@@ -232,7 +237,7 @@
   margin-right: 6px;
   padding: 0 4px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxxs-11);
 }
@@ -373,7 +378,7 @@
   margin-right: 4px;
   padding: 0 4px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxxs-11);
   white-space: nowrap;
@@ -420,7 +425,7 @@
   height: 76px;
   padding: 0;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-bg-layer-2);
   cursor: pointer;
   overflow: hidden;
@@ -464,7 +469,7 @@
   min-height: 76px;
   padding: 4px;
   border: 0.5px dashed var(--dsw-alias-border-l2);
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxxs-11);
   text-align: center;
@@ -594,7 +599,8 @@
   height: 4px;
   max-width: 380px;
   margin-top: 5px;
-  border-radius: 2px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-bg-layer-2);
   overflow: hidden;
 }
@@ -801,7 +807,7 @@
   overflow: auto;
   max-height: 420px;
   padding: 8px;
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   word-break: break-word;
@@ -828,7 +834,7 @@
 .block {
   margin-bottom: 10px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   overflow: hidden;
 }
 
@@ -874,7 +880,7 @@
   margin-left: auto;
   padding: 0 8px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
@@ -1019,7 +1025,7 @@
 .button {
   padding: 4px 10px;
   border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
@@ -1040,7 +1046,7 @@
 .buttonOff {
   padding: 4px 10px;
   border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   cursor: default;

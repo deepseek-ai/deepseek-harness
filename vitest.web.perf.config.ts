@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import { ciResultsReporters } from './scripts/ci-results/vitest-reporter.ts'
 import webConfig from './vitest.web.config.ts'
 import { vitestExecArgv } from './vitest.shared.ts'
 
@@ -12,6 +13,7 @@ export default defineConfig({
   ...webConfig,
   test: {
     ...webTest,
+    ...ciResultsReporters('web-perf'),
     // Memory diagnostics use forced-GC baselines only in this manual inventory.
     execArgv: [...vitestExecArgv, '--expose-gc'],
     include: [

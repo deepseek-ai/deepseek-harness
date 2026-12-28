@@ -150,9 +150,9 @@ export class DockController {
   }
 
   /**
-   * Open content, or focus the tab already showing it.
-   * @param input - consistency id, copy, and optional target pane.
-   * @returns the tab now focused.
+   * Open or reuse a tab, selecting it only for a foreground open.
+   * @param input - content identity, title, placement and opening mode.
+   * @returns the created or reused tab's id.
    */
   openContent(input: OpenContentInput): TabId {
     const planned = planOpenContent(this.state, this.mint, input)

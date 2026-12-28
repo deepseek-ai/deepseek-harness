@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
-import { accountStub } from '../../../account/deepseek-account/tests/account-stub.ts'
+import { registerAccountSource } from '../../../account/deepseek-auth/tests/account-source.ts'
 import * as ApiKey from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import * as Account from '../src/index.ts'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
@@ -52,7 +52,7 @@ async function host(origin: string, token: () => string | undefined = () => 'fix
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(LlmRuntime)
-  ctx.provide('deepseekAccount', accountStub({ token: url => new URL(url).origin === origin ? token() : undefined }))
+  registerAccountSource(ctx, { token: url => new URL(url).origin === origin ? token() : undefined })
   return ctx
 }
 
@@ -222,7 +222,7 @@ it('connects its route id and deployment, so other DeepSeek consumers send the a
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(LlmRuntime)
-  ctx.provide('deepseekAccount', accountStub({ token: (url) => { asked.push(url); return 'fixture-account-token' } }))
+  registerAccountSource(ctx, { token: (url) => { asked.push(url); return 'fixture-account-token' } })
   await ctx.plugin(DeepSeekAuth)
   const search = { consumer: 'web-test', accepts: ['account'], billing: 'account', destination: { path: '/v1/tools/search' } } as const
   const route = await ctx.plugin(Account, { baseURL: 'https://account.deepseek.test/anthropic' })

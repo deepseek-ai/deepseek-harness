@@ -36,12 +36,7 @@ export function apply(ctx: Context): void {
   const grants = new WeakMap<Session, Grant>()
   const warned = new WeakMap<Session, string>()
   const disposed = new WeakSet<Agent>()
-  const reads = new Set<Promise<void>>()
-  const lifetime = new AbortController()
-  ctx.effect(() => async () => {
-    lifetime.abort(new Error('sandbox-policy-git disposed'))
-    await Promise.allSettled(reads)
-  })
+  const lifetime = ctx.fiber.signal
 
   const release = (session: Session): void => {
     grants.get(session)?.dispose()
@@ -67,7 +62,7 @@ export function apply(ctx: Context): void {
     const session = agent.session
     // A grant read for another directory ends before this directory is read.
     if (grants.get(session)?.root !== root) release(session)
-    const signal = caller === undefined ? lifetime.signal : AbortSignal.any([lifetime.signal, caller])
+    const signal = caller === undefined ? lifetime : AbortSignal.any([lifetime, caller])
     let directory: string | undefined
     try {
       const found = await linkedWorktree(ctx.fs, root, signal)
@@ -81,7 +76,7 @@ export function apply(ctx: Context): void {
       }
     }
     // A directory change during the read has its own read after it.
-    if (signal.aborted || disposed.has(agent) || ctx.workingDirectory.get(session) !== root) return
+    if (signal.aborted || ctx.fiber.signal !== lifetime || disposed.has(agent) || ctx.workingDirectory.get(session) !== root) return
     if (grants.get(session)?.directory === directory) return
     release(session)
     if (directory === undefined) return
@@ -94,10 +89,9 @@ export function apply(ctx: Context): void {
   }
 
   /** Start one read that the plugin's unload waits for. */
-  const sync = (agent: Agent, root: string, caller: AbortSignal | undefined): Promise<void> => {
-    const pending = read(agent, root, caller).finally(() => reads.delete(pending))
-    reads.add(pending)
-    return pending
+  const sync = (agent: Agent, root: string, caller: AbortSignal | undefined): Promise<void> | undefined => {
+    if (ctx.fiber.signal !== lifetime) return
+    return ctx.fiber.task<void>(() => read(agent, root, caller))
   }
 
   ctx.on('agent/created', async ({ agent, signal }) => {

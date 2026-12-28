@@ -12,7 +12,9 @@ export interface SubagentCardFace {
   editLimit: SubagentLimitsCardFace['edit']
   resetLimit: SubagentLimitsCardFace['resetField']
   toggleEnabled: SubagentModelSelectionCardFace['toggleEnabled']
+  toggleParentModel: SubagentModelSelectionCardFace['toggleParentModel']
   toggleModel: SubagentModelSelectionCardFace['toggleModel']
+  setProviderModels: SubagentModelSelectionCardFace['setProviderModels']
   selectDefault: SubagentModelSelectionCardFace['selectDefault']
   retryCatalog: SubagentModelSelectionCardFace['retryCatalog']
   /** Save valid drafts through their owning namespace controllers. */
@@ -58,7 +60,9 @@ export function subagentCardFace(
     editLimit: limits.edit,
     resetLimit: limits.resetField,
     toggleEnabled: models.toggleEnabled,
+    toggleParentModel: models.toggleParentModel,
     toggleModel: models.toggleModel,
+    setProviderModels: models.setProviderModels,
     selectDefault: models.selectDefault,
     retryCatalog: models.retryCatalog,
     save: () => {

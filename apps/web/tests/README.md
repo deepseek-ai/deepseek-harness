@@ -30,6 +30,8 @@ State-sensitive cases use Workspace, admission, attachment, and model-stream bar
 
 Plugin-manager and HMR lifecycle switches wait up to `PLUGIN_TOGGLE_SETTLE_MS` (10 seconds) for the Host's profile write and the store's follow-up inventory read, the two steps that republish `aria-checked`; that constant's JSDoc records the measured chain.
 
+Viewport changes call `settleResponsiveLayout` from `support.ts` before reading controls, geometry, or cleanup state: the frame's width observer and the Plugins workspace's compact query commit independently after `setViewportSize`.
+
 Explicit scrolling uses `scrollIntoView` from `support.ts`: it resolves the locator again when its old element detaches and checks connection in the same browser task as native scrolling. Scenarios retain their visibility and geometry assertions after scrolling.
 
 Question-composer resize assertions wait for overflow, the clipping mask, and toggle visibility to agree after CSS scroll timelines update.

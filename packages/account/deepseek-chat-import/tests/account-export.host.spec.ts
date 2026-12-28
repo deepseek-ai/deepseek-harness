@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { strToU8 } from 'fflate'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { downloadAccountExport } from '../src/account-export.ts'
-import type { AccountExportArchive, AccountExportRequest, AccountExportSource } from '../src/account-export.ts'
+import { ExportSourceError } from '../src/archive.ts'
+import type { AccountExportArchive, AccountExportRequest } from '../src/account-export.ts'
+import type { AccountExportSource } from '../src/export-requests.ts'
 import { CLIENT, fileHost, finishedTask, scriptedAccount } from './helpers/account-source.ts'
 import { fileBytes } from './helpers/staged.ts'
 
@@ -94,6 +96,11 @@ describe('downloadAccountExport', () => {
     ['the second export request', { requests: ['created' as const, 'no-chat-user' as const], tasks: [{ status: 'failed' as const }] }],
   ])('stops when %s reports an account without chat history', async (_name, script) => {
     await expect(run(scriptedAccount(script).source).exported).rejects.toMatchObject({ reason: 'no-chat-account' })
+  })
+
+  it('reports a failure the export requests already classified as it is', async () => {
+    const failure = new ExportSourceError('account-request-failed', 'the DeepSeek chat-history API answered a malformed export task')
+    await expect(run(scriptedAccount({ requests: [failure] }).source).exported).rejects.toBe(failure)
   })
 
   it('reports a failed account request with its cause, and a cancelled one as the cancellation', async () => {

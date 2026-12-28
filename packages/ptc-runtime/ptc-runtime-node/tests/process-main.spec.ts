@@ -49,7 +49,7 @@ it('discards output on host request without cancelling binding calls or the next
   const h = await setup()
   await h.peer.discardOutput()
   h.methods.invoke = async () => { await h.peer.discardOutput(); return { value: encodePtcJsonWire(42) } }
-  const result = await h.run('inspect("before"); const value = await tools.echo({}); inspect("dropped"); return value')
+  const result = await h.run('inspect("before"); const value = await tools.echo({}); inspect("dropped"); value')
   expect(decodePtcJsonWire(result.value)).toBe(42)
   expect(h.logs).toEqual(['before\n'])
   await h.run('inspect("next")')
@@ -62,7 +62,7 @@ it('clears the environment and returns a binding result after captured output', 
     const args = decodePtcJsonWire(wire) as { n: number }
     return { value: encodePtcJsonWire(args.n * 2) }
   }
-  const result = await h.run('const doubled = await tools.echo({ n: 21 }); inspect("got", doubled); return { doubled };')
+  const result = await h.run('const doubled = await tools.echo({ n: 21 }); inspect("got", doubled); ({ doubled });')
   expect(decodePtcJsonWire(result.value)).toEqual({ doubled: 42 })
   expect(h.logs).toEqual(['got 42\n'])
   expect(h.state.env).toEqual({})
@@ -83,17 +83,17 @@ it('preserves registered Images while inspecting a binding container', async () 
   h.methods.invoke = async () => ({ value: wire, inspection: 'selected screenshot' })
   const images: string[] = []
   h.methods.image = (id) => { images.push(id) }
-  const result = await h.run('const result = await tools.echo({}); inspect(result); inspect(result.shot); return result.shot.width')
+  const result = await h.run('const result = await tools.echo({}); inspect(result); inspect(result.shot); result.shot.width')
   expect(result.error).toBeUndefined()
   expect(decodePtcJsonWire(result.value)).toBe(8)
   expect(h.logs).toEqual(['selected screenshot\n'])
   expect(images).toEqual(['selected'])
 })
 
-it.each(['function-body', 'repl', 'script'] as const)('provides console in the owning %s realm without replacing the host console', async (format) => {
+it('provides console in the owning scoped-repl realm without replacing the host console', async () => {
   const h = await setup()
   const nativeConsole = Object.getOwnPropertyDescriptor(globalThis, 'console')!
-  const result = await h.run('inspect(typeof console.log, typeof console.dir, typeof console.table);', 1024, format,
+  const result = await h.run('inspect(typeof console.log, typeof console.dir, typeof console.table);', 1024, 'scoped-repl',
     { discardCompletion: true })
   expect(result).toEqual({})
   expect(h.logs).toEqual(['function function function\n'])
@@ -105,7 +105,7 @@ it('keeps unfinished temporary calls pending and suppresses later logs while awa
   const release = Promise.withResolvers<Awaited<ReturnType<HostMethods['invoke']>>>()
   h.methods.invoke = () => release.promise
   try {
-    expect(decodePtcJsonWire((await h.run('void tools.echo({}).catch(() => {}); void tools.echo({}).catch(() => inspect("late rejection")); setImmediate(() => inspect("late timer")); return 42;')).value)).toBe(42)
+    expect(decodePtcJsonWire((await h.run('void tools.echo({}).catch(() => {}); void tools.echo({}).catch(() => inspect("late rejection")); setImmediate(() => inspect("late timer")); 42;')).value)).toBe(42)
     await nextTurn()
     expect(h.child.destroyed).toBe(false)
     release.resolve({ value: encodePtcJsonWire(42) })
@@ -117,17 +117,17 @@ it('keeps unfinished temporary calls pending and suppresses later logs while awa
 it('rejects a binding call that the host fails during the run', async () => {
   const h = await setup()
   h.methods.invoke = async () => { throw new Error('denied by host') }
-  const result = await h.run('try { await tools.echo({}) } catch (error) { return error.message }')
+  const result = await h.run('let msg; try { await tools.echo({}) } catch (error) { msg = error.message }; msg')
   expect(decodePtcJsonWire(result.value)).toBe('denied by host')
 })
 
-it.each(['function-body', 'repl', 'script'] as const)('leaves an unawaited call pending when a temporary %s process closes after the result', async (format) => {
+it('leaves an unawaited call pending when a temporary scoped-repl process closes after the result', async () => {
   const h = await setup()
   const pending = Promise.withResolvers<Awaited<ReturnType<HostMethods['invoke']>>>()
   onTestFinished(() => { pending.resolve({ value: encodePtcJsonWire(null) }) })
   h.methods.invoke = () => pending.promise
-  const code = format === 'function-body' ? 'void tools.echo({}).catch(() => {}); return 42' : 'void tools.echo({}).catch(() => {}); 42'
-  expect(decodePtcJsonWire((await h.run(code, 1024, format)).value)).toBe(42)
+  const code = 'void tools.echo({}).catch(() => {}); 42'
+  expect(decodePtcJsonWire((await h.run(code, 1024, 'scoped-repl')).value)).toBe(42)
   h.peer.$close()
   await h.main
   await nextTurn()
@@ -138,7 +138,7 @@ it.each([4, 64])('reports exhausted output accounting during the run with a %s-b
   const h = await setup()
   const limited = vi.fn()
   h.methods.outputLimit = limited
-  expect(await h.run('inspect("x".repeat(100)); return 0', maxOutputBytes))
+  expect(await h.run('inspect("x".repeat(100)); 0', maxOutputBytes))
     .toEqual({ value: encodePtcJsonWire(0) })
   if (maxOutputBytes === 4) expect(h.logs).toEqual([])
   await vi.waitFor(() => { expect(limited).toHaveBeenCalledOnce() })
@@ -148,7 +148,7 @@ it.each([
   ['throw new Error("boom")', 'boom'],
   ['throw "raw-throw"', 'raw-throw'],
   ['const e = new Error("bare"); e.stack = undefined; throw e', 'bare'],
-  ['delete missing; return 1', 'Delete of an unqualified identifier in strict mode'],
+  ['delete missing; 1', 'Delete of an unqualified identifier in strict mode'],
 ])('returns bounded program exceptions for %s', async (code, message) => {
   const h = await setup(65_536)
   const result = await h.run(code, 65_536)
@@ -171,7 +171,7 @@ it.each([
 ])('injects the declared rejection class for %s', async (global, name, memberNameProperty) => {
   const h = await setup(4096, [{ global, names: ['x'], errorClass: { name, memberNameProperty } }])
   h.methods.invoke = async () => { throw new Error('denied by host') }
-  const result = await h.run(`try { await ${global}.x({}) } catch (error) { return { caught: error instanceof ${name}, name: error.name, member: error.${memberNameProperty}, message: error.message } }`)
+  const result = await h.run(`let details; try { await ${global}.x({}) } catch (error) { details = { caught: error instanceof ${name}, name: error.name, member: error.${memberNameProperty}, message: error.message } }; details`)
   expect(decodePtcJsonWire(result.value)).toEqual({ caught: true, name, member: 'x', message: 'denied by host' })
 })
 
@@ -181,7 +181,7 @@ it('sends no binding calls or output notifications after returning its result', 
   const limited = vi.fn()
   h.methods.invoke = invoked
   h.methods.outputLimit = limited
-  const result = await h.run('setImmediate(() => { void tools.echo({}).catch(() => {}); inspect("x".repeat(2000)) }); return 1', 64)
+  const result = await h.run('setImmediate(() => { void tools.echo({}).catch(() => {}); inspect("x".repeat(2000)) }); 1', 64)
   expect(decodePtcJsonWire(result.value)).toBe(1)
   await nextTurn()
   await nextTurn()
@@ -211,7 +211,7 @@ it('accepts host shutdown before the first evaluation', async () => {
 
 it.each([
   'inspect("x".repeat(2000));',
-  'return "x".repeat(2000)',
+  '"x".repeat(2000)',
 ])('closes on control output overflow: %s', async (code) => {
   const h = await setup(1024)
   await expect(h.run(code, 8000)).rejects.toThrow()
@@ -221,7 +221,7 @@ it.each([
 
 it('records malformed host traffic after completion', async () => {
   const h = await setup()
-  await h.run('return 42')
+  await h.run('42')
   h.host.write(Buffer.from([0xff, 10]))
   await h.main
   expect(h.state.exitCode).toBe(1)
@@ -249,7 +249,7 @@ it('captures image selection during execution and revokes it for late or externa
     inspect(nodeUtil.inspect(process.image));
     inspect({ image: process.image });
     setImmediate(() => { inspect(process.image); process.done(); });
-  `, 1024, 'script', { discardCompletion: true })
+  `, 1024, 'scoped-repl', { discardCompletion: true })
   expect(result.error).toBeUndefined()
   await done.promise
   if (state.savedInspect === undefined) throw new Error('The program did not retain its output function')

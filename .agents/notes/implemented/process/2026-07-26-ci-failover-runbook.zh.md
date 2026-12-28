@@ -40,6 +40,8 @@ Status: implemented
 
 ## 切换期间的容量
 
+为匹配的 PR 的[会话升级报告](../../../../.github/workflows/session-upgrades.yml)额外预留一个 Linux 运行器。构建使用与必需作业相同的 Linux 运行器池选择规则，四个并发回放共用该运行器。
+
 启用 `DSH_CI_FAILOVER_LINUX=selfhosted` 时，除定时演练外，还需为每个符合条件的 PR 或 master 推送预留主 CI 和三个发布演练作业的容量。估算时要计入两个 Node 兼容性作业。每个作业一次只运行一个门禁，并将运行时下载到临时目录；Node 24.22.3 作业还要构建工作区。
 
 连续推送到 master 时，各次推送触发的 [dsh](../../../../.github/workflows/release.yml) 和 [vendor](../../../../.github/workflows/release-vendor.yml) 发布演练可以并行构建、打包和安装。后续推送或手动运行不会替换排队中的推送检查，也不会取消正在执行的推送检查。更新 PR 会取消该 PR 的旧运行。延长自托管运行前，检查当前 CPU、内存、磁盘和队列压力。不能仅凭演练成功就推断还有空闲容量。

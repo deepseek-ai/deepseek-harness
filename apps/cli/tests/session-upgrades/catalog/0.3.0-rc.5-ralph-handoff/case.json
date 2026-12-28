@@ -1,0 +1,15 @@
+{
+  "writer": {
+    "version": "0.3.0-rc.5",
+    "cli": "sha512-EhmlJGikusfAdsk1JNXL6xZB56KL534ABYAzPFAX+/iRoiJuWrFE1ODtIp3goasOMCK6bVOShf0CNhHvO3K85g==",
+    "session": "sha512-Qn2SGaDokCDoc5AFVG3UqkYDPHTvgLxRlGg7kTRXn5uypunW97nafHK3HHEwKER8Yib/MBmGtRB3uhCVgPOb2Q==",
+    "jsonl": "sha512-wWavWFnEn7uvAzOdLLSVBxhyuZc4aNgmJsbma9E8iu8PGYsUyOCio4ynnKg8pv2JSb4FqhaZXND4ehYJlREJeA==",
+    "cordisVersion": "4.2.1"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/sessions/--private-tmp-dsh-upgrade-zLUncn-project--/cbd717c7-ed75-4f4f-8534-808fe0bfae8f/session.v4.jsonl.zstd": "ede88707f9ae1f61d17f5b08edcef82bbbf684d3cfdf577da493a870671cbb1e",
+    "home/sessions/--private-tmp-dsh-upgrade-zLUncn-project--/daa2c8c5-0c65-42a0-8b9a-93f1b88aa359/session.v4.jsonl.zstd": "ca56d272710cd67a7d0eaf09ec05f7d29cdcc966cba2aa034b7fb126d5a78536",
+    "home/sessions/--private-tmp-dsh-upgrade-zLUncn-project--/session-b33820a3-032a-4fe1-ad21-c21fea16f48a/session.v4.jsonl.zstd": "ec8d2da5d9866a992dc29a4428bfc852f5e3847c8df9493b71883205c9db0586"
+  }
+}

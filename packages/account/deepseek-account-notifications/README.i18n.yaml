@@ -1,0 +1,58 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/account/deepseek-account-notifications/README.md
+/:
+  en: 98c96743f43a244a
+  zh: d9e4f26b621c4f2d
+/deepseek-ai-dsh-deepseek-account-notifications:
+  en: e1ad5df6cb65de40
+  zh: 868cb671999c6670
+/deepseek-ai-dsh-deepseek-account-notifications/summary:
+  en: 730f9dd9e650778e
+  zh: f054b36ce7105fa6
+/deepseek-ai-dsh-deepseek-account-notifications/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-deepseek-account-notifications/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/deepseek-ai-dsh-deepseek-account-notifications/use-this-package/when-to-use-it:
+  en: 741da6c43dfa1630
+  zh: 7f8b03a18c5c9aef
+/deepseek-ai-dsh-deepseek-account-notifications/use-this-package/configuration:
+  en: 86091c91ad605808
+  zh: 77a25463e61dd870
+/deepseek-ai-dsh-deepseek-account-notifications/use-this-package/remote-operations:
+  en: 5acf4f84518ab458
+  zh: a554503f39ed03e1
+/deepseek-ai-dsh-deepseek-account-notifications/use-this-package/what-can-go-wrong:
+  en: bde9e4ff835a148b
+  zh: d3c1a44c62095129
+/deepseek-ai-dsh-deepseek-account-notifications/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 4ed0861911abaf5d
+/deepseek-ai-dsh-deepseek-account-notifications/understand-the-implementation/design-philosophy:
+  en: f48b5fca8b851581
+  zh: 7c33459428bd9e08
+/deepseek-ai-dsh-deepseek-account-notifications/understand-the-implementation/source-map:
+  en: ce857f960a898257
+  zh: 1ddfff135c3485d2
+/deepseek-ai-dsh-deepseek-account-notifications/understand-the-implementation/lifecycle:
+  en: 71bfe448b2b45651
+  zh: 2669a7bbbb51b3d6
+/deepseek-ai-dsh-deepseek-account-notifications/further-exploration:
+  en: 18f752fef81f7c9c
+  zh: 7447428a6456aee7
+/deepseek-ai-dsh-deepseek-account-notifications/model-experience:
+  en: 9b5ccb0c2a845c98
+  zh: be800934c07c691f
+/deepseek-ai-dsh-deepseek-account-notifications/model-experience/kv-cache-effect:
+  en: c6baf61b54dd5339
+  zh: 42e14166131ddec5
+/deepseek-ai-dsh-deepseek-account-notifications/known-limitations-and-deferred-work:
+  en: 0c6ec3b54e2f8cbd
+  zh: bc34fb412686a660
+/deepseek-ai-dsh-deepseek-account-notifications/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

@@ -9,7 +9,7 @@ import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { GlobalStandardProps, PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { useEffect, useMemo } from 'react'
+import { StrictMode, useEffect, useMemo } from 'react'
 import { useMarkdownDelegate, type MarkdownDelegateFenceInfo, type MarkdownMenuTarget } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {
   AssistantMessageNode, ChatFlowHookContext, ChatFlowOwnerProps, ChatFlowSlotProps,
@@ -2793,7 +2793,7 @@ describe('ChatView', () => {
     expect(within(cancelledDisclosure).getByRole('status').textContent).toContain('重试已取消')
   })
 
-  it('renders every terminal failure inline with neutral quota copy and no transient notice', () => {
+  it('renders every terminal failure inline with its next step and no transient notice', () => {
     const h = makeHarness({ nodes: [
       user(1, 'try'), turnError(2, 'AUTH'), turnError(3), turnError(4, 'QUOTA'), turnError(5, 'ACCOUNT_QUOTA'),
       turnError(6, 'INTERRUPTED'),
@@ -2801,10 +2801,10 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     const statuses = view.getAllByRole('status')
     expect(statuses.map(status => status.textContent)).toEqual([
-      '本轮运行失败API 密钥无效AUTH',
-      '本轮运行失败plugin exploded',
-      '本轮运行失败当前请求的额度已用尽QUOTA',
-      '本轮运行失败当前请求的额度已用尽ACCOUNT_QUOTA',
+      '本轮运行失败API 密钥无效或没有权限，请在「设置 → 模型」中检查密钥和 API 地址',
+      '本轮运行失败DeepSeek Harness 内部出错，请重新发送；多次出现时，请反馈并附上详情详情plugin exploded',
+      '本轮运行失败API 余额或额度已用完，请到模型服务商处充值，或改选其他模型',
+      '本轮运行失败DeepSeek 账号没有可用余额，请充值后重新发送，或改选其他模型',
       '任务已停止DSH 进程在本轮完成前退出（例如被强制结束、崩溃或关闭超时），重新启动后本轮已中止。未完成的工具调用结果未知。',
     ])
     // The transient notice is the frame-wide host's job; the failure row keeps
@@ -2812,6 +2812,21 @@ describe('ChatView', () => {
     expect(view.queryByRole('alert')).toBeNull()
     expect(view.queryByRole('dialog')).toBeNull()
     expect(view.queryByRole('button', { name: '去充值' })).toBeNull()
+  })
+
+  it('folds the failure code and recorded diagnostic until the user opens the details', () => {
+    const h = makeHarness({ nodes: [user(1, 'try'), turnError(3, 'SERVER')] })
+    const view = render(<h.ChatView {...h.props} />)
+    const toggle = view.getByRole('button', { name: '详情' })
+    const diagnostic = view.getByText('plugin exploded')
+    expect(diagnostic.textContent).toBe('SERVERplugin exploded')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(diagnostic.hidden).toBe(true)
+    fireEvent.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(diagnostic.hidden).toBe(false)
+    fireEvent.click(toggle)
+    expect(diagnostic.hidden).toBe(true)
   })
 
   it('renders the max-tokens notice with localized guidance, distinct from turn errors', () => {
@@ -4478,9 +4493,6 @@ describe('ChatView', () => {
     const backButton = view.getByLabelText('回到底部')
     expect(backButton).toBeTruthy()
     expect(view.container.querySelector('[data-chat-following-tail]')).toBeNull()
-    // A host scrollport keeps its scroll anchoring while the reader is away from the tail.
-    expect(view.container.querySelector('[data-conversation-scroll-anchor]')).toBeNull()
-    expect(view.container.querySelector('[data-conversation-overscroll="none"]')).not.toBeNull()
     // Streaming growth must NOT drag a scrolled-away reader down.
     act(() => {
       h.setChat({ partial: { turn: 1, step: 1, blocks: [{ kind: 'text', text: 'grow' }] } })
@@ -4489,7 +4501,6 @@ describe('ChatView', () => {
     fireEvent.click(backButton)
     expect(scroller.scrollTop).toBe(700)
     expect(view.container.querySelector('[data-chat-following-tail]')).not.toBeNull()
-    expect(view.container.querySelector('[data-conversation-scroll-anchor="none"]')).not.toBeNull()
     // At the bottom again: follow re-arms and the button unmounts.
     expect(view.queryByLabelText('回到底部')).toBeNull()
   })
@@ -4863,6 +4874,31 @@ describe('ChatView', () => {
       expect(host.scrollTop).toBe(1500)
     } finally {
       host.remove()
+    }
+  })
+
+  it('marks only the closest scrollport, for as long as it needs each mark', () => {
+    const outer = document.createElement('div')
+    const host = document.createElement('div')
+    for (const element of [outer, host]) element.setAttribute('data-conversation-scroll', '')
+    outer.append(host)
+    document.body.append(outer)
+    installScrollMetrics(host, 2000, 500)
+    const marks = (element: HTMLElement) => ['overscroll', 'scroll-anchor'].map(name => element.getAttribute(`data-conversation-${name}`))
+    try {
+      const h = makeHarness({ nodes: [user(1, 'q'), assistant(2, 'a')] })
+      const view = render(<StrictMode><h.ChatView {...h.props} /></StrictMode>, { container: host })
+      expect(marks(host)).toEqual(['none', 'none'])
+      // The scrollport keeps its scroll anchoring while the reader is away from the tail.
+      readerScroll(host, 100)
+      expect(marks(host)).toEqual(['none', null])
+      fireEvent.click(view.getByLabelText('回到底部'))
+      expect(marks(host)).toEqual(['none', 'none'])
+      expect(marks(outer)).toEqual([null, null])
+      view.unmount()
+      expect(marks(host)).toEqual([null, null])
+    } finally {
+      outer.remove()
     }
   })
 

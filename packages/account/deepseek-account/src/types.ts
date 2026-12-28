@@ -1,7 +1,6 @@
 /** Client-supplied request identity and client-safe account state; credentials never cross this projection. */
 import type {} from '@deepseek-ai/cordis'
 import type { Branded } from '@deepseek-ai/dsh-brand'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
 /** Identity of the requesting UI for one account operation; the Host derives Platform request headers from it. */
 export interface AccountClientMetadata {
@@ -69,35 +68,6 @@ export interface AccountDetails {
   readonly balance: { readonly status: 'ready'; readonly value: readonly AccountWallet[]; readonly bonusWallets: readonly AccountWallet[] } | { readonly status: 'failed' }
 }
 
-/** Opaque string notification identity; stable across devices, sign-ins, and languages. */
-export type AccountNotificationId = Branded<'AccountNotificationId'>
-/** Presentation, any non-dismiss action click, or explicit dismissal; independent of backend consumption. */
-export type AccountNotificationEvent = 'displayed' | 'cta_clicked' | 'dismissed'
-/** Client action supported by the account notification presentation. */
-export interface AccountNotificationAction {
-  readonly label: string
-  readonly style: 'primary' | 'secondary'
-  readonly target: { readonly type: 'app_route'; readonly name: 'account' } | { readonly type: 'dismiss' }
-}
-/** One account notification with server-localized plain text and actions. */
-export interface AccountNotification {
-  readonly id: AccountNotificationId
-  readonly createdAt: string
-  /** Display deadline; null means the notification never expires. */
-  readonly displayUntil: string | null
-  readonly title: string
-  readonly body: string
-  readonly actions: readonly AccountNotificationAction[]
-  /** Optional business data, retained independently of the localized copy. */
-  readonly data?: JsonValue
-}
-/** Unconsumed notifications in server order, without account-profile data. */
-export interface AccountNotificationBatch {
-  /** Positive delay in seconds before querying again, within the browser timer range. */
-  readonly nextPollAfterSeconds: number
-  readonly notifications: readonly AccountNotification[]
-}
-
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /** Server rejection removed the current account credential; this notification is not replayed.
@@ -112,75 +82,49 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /**
- * The account credential released for one request destination, as the request
- * carries it. Host-only: it holds the token and never crosses the Remote.
+ * A domain whose business APIs the account sign-in authenticates. The account service holds the origin of each
+ * domain and the headers its requests carry; the paths, requests, and answers belong to the package that calls them.
  */
-export interface AccountRequestCredential {
-  /** Request headers ready to send, including the account token and any client identity. */
+export type AccountBizApiDomain = 'harness'
+
+/**
+ * What the account service releases for one business API request. Host-only: `headers` holds the token and never
+ * crosses the Remote. The caller sends the request and reads the answer itself.
+ */
+export interface AccountBizApiAuthorization {
+  /** Absolute URL the request is sent to. */
+  readonly endpoint: string
+  /** Request headers ready to send: the deployment headers, the identity of the requesting UI, and the token. */
   readonly headers: Readonly<Record<string, string>>
-  /** Credential-only headers for cache scopes. When omitted, {@link headers} already contains only credentials. */
-  readonly credentialHeaders?: Readonly<Record<string, string>> | undefined
   /**
-   * Remove the stored token after the destination rejected it, unless a newer
-   * sign-in replaced it. The removal runs on the account service mounted when
-   * this is called, so a reload between the request and the rejection does
-   * not keep the token; without a mounted service the token stays for the
-   * next one to reject. Storage failures are contained: the caller reports
-   * the destination's rejection, and the next rejection retries the removal.
+   * Remove the stored token after the destination rejected it, unless a newer sign-in replaced it. The removal runs
+   * on the account service mounted when this is called. Storage failures are contained: the caller reports the
+   * destination's rejection, and the next rejection retries the removal.
    * @returns settlement after the removal attempt.
    */
   reject(): Promise<void>
   /**
-   * Aborts when the account signs out of the sign-in this token belongs to, by the user or after a rejection, once
-   * `deepseek-account/signed-out` listeners have run. A consumer ends the request that carries the token. It stays
-   * unaborted when the account service that released it has been unloaded, because no sign-out reaches it then.
+   * Aborts when the stored grant is removed or replaced. The caller ends the request that carries the token and
+   * discards an answer that arrives afterwards, which would belong to another sign-in.
    */
   readonly revoked: AbortSignal
 }
 
 /**
- * What the server answered to a chat-history export request: `created` started a new export task, `exists` refused
- * because an earlier task is still running or its result is recent, and `no-chat-user` means the account has never
- * used DeepSeek chat.
+ * What one response in the envelope `{ code, data: { biz_code, biz_data } }` says. It describes only the APIs that
+ * answer with this envelope; the caller of an API with another response format reads that response itself.
+ * `rejected` means the destination refused the sign-in the request carried; otherwise the business code and data are
+ * returned unvalidated, because their meaning belongs to the API that answered.
  */
-export type ChatHistoryExportRequestOutcome = 'created' | 'exists' | 'no-chat-user'
-
-/** The account's latest chat-history export task on the server. */
-export type ChatHistoryExport =
-  /** The account has never used DeepSeek chat. */
-  | { readonly status: 'no-chat-user' }
-  /** No export was ever requested. */
-  | { readonly status: 'none' }
-  /** The latest export's result is past its retention. */
-  | { readonly status: 'expired' }
-  /** The latest export waits for a worker, is being written, or failed. */
-  | { readonly status: 'queued' | 'running' | 'failed' }
+export type AccountApiResponse =
+  | { readonly rejected: true }
   | {
-    readonly status: 'finished'
-    /** Signed link to the export ZIP; fetching it needs no credential. HTTPS, or loopback HTTP under `allowLoopbackHttp`. */
-    readonly downloadUrl: string
-    /** When the server finished the export, in Unix milliseconds. */
-    readonly exportedAt: number
+    readonly rejected: false
+    /** `biz_code` of the answer; zero and the API's documented non-zero codes are all outcomes. */
+    readonly bizCode: number
+    /** `biz_data` of the answer. */
+    readonly bizData: unknown
   }
-
-/**
- * Chat-history export requests of one sign-in. Host-only. Both requests use the grant stored when the access was
- * opened and answer null once that grant is replaced or removed, without sending a request.
- */
-export interface ChatHistoryExportAccess {
-  /**
-   * Ask the server to start a chat-history export.
-   * @param signal - caller cancellation.
-   * @returns what the server answered, or null if signed out or the grant changed.
-   */
-  request(signal: AbortSignal): Promise<ChatHistoryExportRequestOutcome | null>
-  /**
-   * Read the account's latest chat-history export task.
-   * @param signal - caller cancellation.
-   * @returns the task, or null if signed out or the grant changed.
-   */
-  read(signal: AbortSignal): Promise<ChatHistoryExport | null>
-}
 
 /** Host-only credentials for an embedded Platform document; never expose through account RPC. */
 export interface PlatformSession {

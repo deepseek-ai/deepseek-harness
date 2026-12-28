@@ -71,7 +71,9 @@ function relay(event: AuthEvent, session: AuthorizationSession): void {
     case 'device_code':
       session.notify({
         message: 'Enter this code on the verification page to finish signing in.',
-        url: event.verificationUri,
+        // The code stays in the notice so the human can compare it with the
+        // one a prefilled page shows.
+        url: event.verificationUriComplete ?? event.verificationUri,
         code: event.userCode,
       })
       return

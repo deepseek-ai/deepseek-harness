@@ -1,0 +1,16 @@
+{
+  "writer": {
+    "version": "0.1.0-rc.8",
+    "cli": "sha512-VQU5NlomrKLRgcXuOf+sxWFvqxPA8q9vMhrKPlPPXiOJEhGlGlAdiyxZvZxkCVI+v0zbhe21cY3/luLyxpSzzA==",
+    "session": "sha512-Qs5Mgn32WPPVB4rKHjsZBgLOkh0TQurUAcc9GaDVudK4dUkpno2HDh++qu/PrwRA3CZ/iwPAoFHCpB3AMMaoLg==",
+    "jsonl": "sha512-T/Lvh76O2tpVw04FAhgLF3Qovq3SrUnzaywIbB+Uw67a2DD63Qg+cJY9WO6Pu/UowPxbpuUOd12c6iPY5x8d7Q==",
+    "cordisVersion": "4.0.1"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/sessions/--private-tmp-dsh-upgrade-bZSqha-project--/session-16be8c87-f774-4a3b-9aaf-e96cb12a6c49/session.jsonl.zstd": "0751108d1150bfa7eaca01927deacb7c81110fc938f0f49658c8ad957b8af330",
+    "project/copy-1.txt": "900710f3ab0be1f029129655aa5386a2ee2d190da941cee5ebd1f76a111f35f1",
+    "project/copy-3.txt": "10caaa13f34e701cfb702e9ddc679f4d322b6d01259d6a053aafb3b5f6077d52",
+    "project/reef 🌊.txt": "10caaa13f34e701cfb702e9ddc679f4d322b6d01259d6a053aafb3b5f6077d52"
+  }
+}

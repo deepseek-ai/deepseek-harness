@@ -22,7 +22,7 @@ export {
 export type { EnvironmentSource, IWorkspaces, UnavailableDirectorySource, WorkspaceSource } from './service.ts'
 export type {
   DirectoryResource, EnvironmentId, EnvironmentResource, EnvironmentView,
-  SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap,
+  SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, WorkspaceCreateRequest,
   WorkspaceId, WorkspaceView,
 } from '../types.ts'
 

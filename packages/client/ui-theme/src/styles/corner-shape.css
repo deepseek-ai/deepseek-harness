@@ -4,6 +4,14 @@
  * default arc; engines without corner-shape keep circular corners because the
  * token and the rule exist only inside the guard.
  *
+ * Radius tokens are authored as ordinary circular radii. A superellipse(1.5)
+ * fills its corner square more fully than an arc of the same radius, so the
+ * written radius matches the visible corner size of a circular arc only at
+ * 0.72 of its CSS border-radius. The guard multiplies every radius token by
+ * 1 / 0.72, so the engine draws a superellipse whose rounded corner reads as
+ * the radius the author wrote. Engines without corner-shape keep the written
+ * value unchanged.
+ *
  * corner-shape does not inherit, so the universal selector applies the token
  * to elements and their ::before/::after; other pseudo-elements (for example
  * the ::-webkit-scrollbar parts) stay circular.
@@ -12,10 +20,13 @@
  * circle into a squircle and squares off capsule ends, so every effectively
  * uncapped radius (50%, 100%, or a pill radius far above the box size) pairs
  * `corner-shape: round` with its `border-radius` in the owning component
- * sheet. The corner-shape stylesheet spec enforces that pairing. */
+ * sheet. The corner-shape stylesheet spec enforces that pairing. A rule
+ * that inherits its parent's radius also inherits its corner-shape, which the
+ * radius stylesheet spec enforces. */
 @supports (corner-shape: superellipse(1.5)) {
   :root {
     --dsw-corner-shape: superellipse(1.5);
+    --dsw-corner-radius-scale: 1.3889; /* 1 / 0.72 */
   }
 
   *,

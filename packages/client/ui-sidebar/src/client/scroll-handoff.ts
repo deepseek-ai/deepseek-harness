@@ -8,6 +8,8 @@ import type { SectionScroller, UseSectionScroller } from './contract/slots.ts'
 
 /** Sidebar-owned state of one hand-off. */
 export interface ScrollHandoff {
+  /** Show the bound scroller's thumb while the pointer is inside the column. */
+  readonly setPointerInside: (inside: boolean) => void
   /** Ref callback for the sidebar's own viewport; binds the wheel hand-off and the drag edge-scrolling listeners. */
   readonly bindViewportRef: RefCallback<HTMLElement>
   /** Hook handed to the `sidebar.workspaces` occupant through the slot's hookContext. */
@@ -99,6 +101,7 @@ function atEnd(viewport: HTMLElement): boolean {
  */
 export function createScrollHandoff(): ScrollHandoff {
   let scroller: HTMLElement | null = null
+  let pointerInside = false
   let releaseViewport: (() => void) | undefined
   let lastSplit = Number.NEGATIVE_INFINITY
   const handle = (viewport: HTMLElement, event: WheelEvent): void => {
@@ -150,9 +153,18 @@ export function createScrollHandoff(): ScrollHandoff {
     frame = requestAnimationFrame((time) => { step(viewport, time) })
   }
   const sectionScroller: SectionScroller = {
-    bindScrollerRef: (element) => { scroller = element },
+    bindScrollerRef: (element) => {
+      scroller?.removeAttribute('data-sidebar-scrollbar-quiet')
+      scroller = element
+      scroller?.toggleAttribute('data-sidebar-scrollbar-quiet', !pointerInside)
+    },
   }
   return {
+    setPointerInside(inside) {
+      if (pointerInside === inside) return
+      pointerInside = inside
+      scroller?.toggleAttribute('data-sidebar-scrollbar-quiet', !inside)
+    },
     bindViewportRef: (element) => {
       releaseViewport?.()
       releaseViewport = undefined

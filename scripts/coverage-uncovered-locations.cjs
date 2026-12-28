@@ -16,6 +16,10 @@
 
 const path = require('node:path');
 const { ReportBase } = require('istanbul-lib-report');
+const { openResults } = require('./ci-results/results.mjs');
+
+const METRICS = ['lines', 'branches', 'functions', 'statements'];
+const MAX_RESULT_LOCATIONS = 1000;
 
 /**
  * End column of a location that spans to the end of its start line. Whole-line
@@ -63,24 +67,29 @@ class UncoveredLocationsReport extends ReportBase {
     super(opts);
     // Vitest passes the resolved config root alongside reporter options.
     this.projectRoot = opts.projectRoot || process.cwd();
-    this.records = [];
+    this.thresholds = opts.thresholds || {};
+    this.onStart();
   }
 
   onStart() {
     this.records = [];
+    this.files = [];
+    this.locations = [];
   }
 
   onDetail(node) {
     const fc = node.getFileCoverage();
     const rel = path.relative(this.projectRoot, fc.path).split(path.sep).join('/');
+    const summary = node.getCoverageSummary().toJSON();
+    if (METRICS.some(metric => summary[metric].covered < summary[metric].total)) this.files.push({ path: rel, summary });
     const items = [];
-    const add = (loc, text) => items.push({ line: loc.start.line, column: loc.start.column, text });
+    const add = (loc, text, detail) => items.push({ line: loc.start.line, column: loc.start.column, text, detail });
 
     for (const id of Object.keys(fc.statementMap)) {
       if (fc.s[id] !== 0) continue;
       const loc = fc.statementMap[id];
       if (!usable(loc)) continue;
-      add(loc, `${rel}:${pos(loc)} uncovered statement${endSuffix(loc)}`);
+      add(loc, `${rel}:${pos(loc)} uncovered statement${endSuffix(loc)}`, { kind: 'statement' });
     }
 
     for (const id of Object.keys(fc.fnMap)) {
@@ -89,7 +98,7 @@ class UncoveredLocationsReport extends ReportBase {
       const loc = usable(fn.decl) ? fn.decl : fn.loc;
       if (!usable(loc)) continue;
       const name = fn.name ? ` ${fn.name}` : '';
-      add(loc, `${rel}:${pos(loc)} uncovered function${name}`);
+      add(loc, `${rel}:${pos(loc)} uncovered function${name}`, { kind: 'function', name: fn.name });
     }
 
     for (const id of Object.keys(fc.branchMap)) {
@@ -101,16 +110,38 @@ class UncoveredLocationsReport extends ReportBase {
         // fall back to the branch's own span so the record stays clickable.
         const loc = usable(branch.locations && branch.locations[i]) ? branch.locations[i] : branch.loc;
         if (!usable(loc)) continue;
-        add(loc, `${rel}:${pos(loc)} uncovered branch (${branch.type}, path ${i + 1}/${counts.length})`);
+        add(loc, `${rel}:${pos(loc)} uncovered branch (${branch.type}, path ${i + 1}/${counts.length})`, { kind: 'branch', arm: i + 1 });
       }
     }
 
     if (items.length === 0) return;
     items.sort((a, b) => a.line - b.line || a.column - b.column);
-    for (const item of items) this.records.push(item.text);
+    for (const { text, line, column, detail } of items) {
+      this.records.push(text);
+      this.locations.push({ path: rel, line, column: column + 1, ...detail });
+    }
   }
 
-  onEnd() {
+  // The CI result document: merged totals, plus the files and locations with gaps.
+  result(root) {
+    const violations = this.files.flatMap(file => METRICS
+      .filter(metric => file.summary[metric].pct < this.thresholds[metric])
+      .map(metric => ({ path: file.path, metric, threshold: this.thresholds[metric], ...file.summary[metric] })));
+    return {
+      outcome: violations.length === 0 ? 'passed' : 'failed',
+      totals: root.getCoverageSummary().toJSON(),
+      thresholds: this.thresholds,
+      files: this.files,
+      violations,
+      uncovered: {
+        locations: this.locations.slice(0, MAX_RESULT_LOCATIONS),
+        truncated: this.locations.length > MAX_RESULT_LOCATIONS,
+      },
+    };
+  }
+
+  onEnd(root) {
+    openResults('coverage')?.(() => this.result(root));
     if (this.records.length === 0) return;
     console.log(`\nUncovered locations (per-file 100% gate): ${this.records.length}`);
     for (const record of this.records) console.log(record);

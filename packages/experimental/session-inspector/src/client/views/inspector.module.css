@@ -66,7 +66,7 @@
   min-height: 0;
   margin: 0;
 }
-.typeFilterInput { width: 100%; box-sizing: border-box; padding: 5px 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 4px; background: transparent; color: inherit; font: inherit; }
+.typeFilterInput { width: 100%; box-sizing: border-box; padding: 5px 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xs); background: transparent; color: inherit; font: inherit; }
 .typeFilterHelp { margin: 6px 0; color: var(--dsw-alias-label-secondary); }
 .typeFilterOptions { max-height: 180px; overflow: auto; }
 .typeFilterOptions button { display: block; width: 100%; padding: 4px 6px; border: none; background: transparent; color: inherit; font: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
@@ -75,7 +75,7 @@
   .typeFilterOptions button:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-state-business-primary); }
 }
 .typeFilterActions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
-.typeFilterActions button { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 4px; padding: 3px 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.typeFilterActions button { border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xs); padding: 3px 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .contextRow .record { color: var(--dsw-alias-label-tertiary); }
 .locationColumn { width: 65px; }
 .timeColumn { width: 100px; }
@@ -104,15 +104,15 @@
 .details pre { flex: 1; min-height: 0; margin: 0; padding: 8px; font-size: inherit; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .modeSelector { border: none; background: var(--dsw-alias-bg-module-platform); color: inherit; font: inherit; padding: 2px 4px; }
 .modeControls { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
-.pickButton { display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; padding: 3px; }
+.pickButton { display: inline-flex; align-items: center; justify-content: center; border-radius: var(--dsw-radius-xs); padding: 3px; }
 .pickButton[aria-pressed='true'] { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-state-business-primary); }
 @media (hover: hover) {
   .pickButton:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-state-business-primary); }
 }
 .pickNotice { flex: none; padding: 4px 8px; color: var(--dsw-alias-label-secondary); border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
-.chatPick { position: fixed; z-index: 1201; pointer-events: none; background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 15%, transparent); outline: 1px solid var(--dsw-alias-state-business-primary); border-radius: 4px; }
+.chatPick { position: fixed; z-index: 1201; pointer-events: none; background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 15%, transparent); outline: 1px solid var(--dsw-alias-state-business-primary); border-radius: var(--dsw-radius-xs); }
 .chatPickMask { position: fixed; z-index: 1200; pointer-events: auto; background: transparent; cursor: crosshair; touch-action: none; }
-.chatReveal { position: fixed; z-index: 1200; pointer-events: none; border-radius: 6px; background: var(--dsw-specific-bubble-highlight); outline: 1px solid var(--dsw-alias-state-business-primary); }
+.chatReveal { position: fixed; z-index: 1200; pointer-events: none; border-radius: var(--dsw-radius-sm); background: var(--dsw-specific-bubble-highlight); outline: 1px solid var(--dsw-alias-state-business-primary); }
 .objectDetails { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
 .objectTree, .objectTree ul { margin: 0; padding-inline-start: 16px; list-style: none; font-family: monospace; }
 .objectTree li { padding: 2px 0; overflow-wrap: anywhere; white-space: pre-wrap; }

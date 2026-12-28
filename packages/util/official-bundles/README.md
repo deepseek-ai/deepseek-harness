@@ -1,5 +1,5 @@
 ---
-description: "Installation-owned lists of official dsh bundles (shipped profile templates, the default list, and the optional, on-demand, connector, and retired bundles) and the plugin manager's protected and presented packages."
+description: "Installation-owned lists of official dsh bundles (shipped profile templates, the default list, and the optional, on-demand, connector, and retired bundles), the plugin manager's protected and presented packages, and the upstream names of the published Cordis packages."
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`@deepseek-ai/dsh-official-bundles` holds the bundle package names the installation decides on: which bundles each shipped profile starts with, which bundles it ships switched off, which official bundles and connectors install on request, which bundles earlier releases shipped and profiles drop, and which packages the plugin manager protects, hides, orders, or marks experimental. [`dsh-app-boot`](../../boot/app-boot/README.md) applies these lists when loading a profile; the plugin manager, the CLI, Desktop, the image packer, and repository checks read them directly. The package holds data only, so changing a list leaves app-boot and the plugin manager untouched. Use it as a direct library dependency, not through `cordis.yml`.
+`@deepseek-ai/dsh-official-bundles` holds the package names the installation decides on: the bundles each shipped profile starts with, ships switched off, installs on request, or drops after earlier releases; the packages the plugin manager protects, hides, orders, or marks experimental; and the upstream names of published Cordis packages. [`dsh-app-boot`](../../boot/app-boot/README.md) applies these lists when loading a profile; the plugin manager, CLI, Desktop, image packer, and repository checks read them directly. It holds data and pure lookups, so changing a list leaves app-boot and the plugin manager untouched. Use it as a direct library dependency, not through `cordis.yml`.
 
 ## Table of Contents
 
@@ -24,7 +24,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Edit this package when the installation's bundle selection or the plugin manager's protected or presented packages change; read it wherever code must agree with the launcher about that selection.
+Edit this package when the installation's bundle selection, the plugin manager's protected or presented packages, or the aliased Cordis packages change; read it wherever code must agree with the launcher about that selection.
 
 ### Profile templates
 
@@ -47,6 +47,11 @@ Edit this package when the installation's bundle selection or the plugin manager
 
 `CONNECTOR_BUNDLES` names the official connector packages; the installation does not ship them, and each installs separately at the DSH version. `OFFICIAL_CONNECTOR_CATALOG` embeds their package-owned localized metadata and icons in list order, maintained by the same generator and freshness check as the on-demand catalog. The plugin manager reads neither, so an uninstalled connector stays out of the Plugins page's own lists; [plugin recommendations](../../extensions/plugin-recommendations/README.md) read the catalog to name, describe, and install connectors from conversation cards.
 
+<a id="cordis-package-aliases"></a>
+### Cordis package aliases
+
+`CORDIS_PACKAGE_ALIASES` maps the upstream name of each vendored Cordis package to its published `@deepseek-ai` name: `cordis`, `cosmokit`, `schemastery`, the `@cordisjs/` plugins `include`, `group`, `timer`, `hmr`, `http` and `logger-console`, and `@cordisjs/element` and `@cordisjs/fetch-file`. Both names of a pair denote one package, so a plugin may depend on it as `"cordis": "npm:@deepseek-ai/cordis@^4.2.1"` and import `cordis`. `cordisPackageAlias()` returns the other name, `aliasCordisRequest()` renames the package of a specifier and keeps its subpath, and `sameCordisPackage()` compares two names. [App-boot](../../boot/app-boot/README.md) profile resolution, the Web shell's module table, compatibility admission, the plugin manager's protection and the Typert analyzer treat both names as one package. The Loader and the IM packages have no pair ([decision](../../../.agents/notes/implemented/architecture/2026-12-20-cordis-upstream-package-aliases.md)).
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -55,7 +60,7 @@ Edit this package when the installation's bundle selection or the plugin manager
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-Repository checks read the lists in `src/bundles.ts` as TypeScript literals without executing them, so each list stays a static array or object literal of package names. `INLINE_SAFE` in [`tsdown.client.ts`](../../client/tsdown.client.ts) lets Client bundles inline this whole package, so every export stays data with no runtime identity to share. `ui-plugin-manager` imports the Web lists from the package root, and tree-shaking keeps the profile templates and the generated catalogs out of its bundle while no Client code imports them.
+Repository checks read the lists in `src/bundles.ts` as TypeScript literals without executing them, so each list stays a static array or object literal of package names. `INLINE_SAFE` in [`tsdown.client.ts`](../../client/tsdown.client.ts) lets Client bundles inline this whole package, so every export stays data or a pure function over it, with no runtime identity to share. `ui-plugin-manager` imports the Web lists from the package root, and tree-shaking keeps the profile templates and the generated catalogs out of its bundle while no Client code imports them.
 
 ### Source map
 
@@ -63,6 +68,7 @@ Repository checks read the lists in `src/bundles.ts` as TypeScript literals with
 |---|---|
 | [`src/bundles.ts`](src/bundles.ts) | Profile templates and the default, installation-owned, retired, optional, on-demand, and connector bundle lists |
 | [`src/plugin-manager.ts`](src/plugin-manager.ts) | Protected plugin packages and the Web plugin page's hidden, ordered, and experimental bundle lists |
+| [`src/cordis-aliases.ts`](src/cordis-aliases.ts) | Upstream and published names of the aliased Cordis packages, and lookups over them |
 | [`src/catalog.generated.ts`](src/catalog.generated.ts) | Generated offline metadata for the on-demand and connector bundles |
 | [`src/index.ts`](src/index.ts) | Public exports and the catalog entry type |
 

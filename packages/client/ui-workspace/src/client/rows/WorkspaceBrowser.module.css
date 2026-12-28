@@ -369,6 +369,26 @@
   overflow: visible;
 }
 
+/* The shell tracks pointer position. Only the scroller changes colour, and a
+   returning pointer reveals its thumb immediately without changing the gutter. */
+.listArea[data-sidebar-scrollbar-quiet] {
+  --dsh-scrollbar-thumb: transparent;
+  --dsh-scrollbar-thumb-hover: transparent;
+  transition:
+    --dsh-scrollbar-thumb 200ms linear 500ms,
+    --dsh-scrollbar-thumb-hover 200ms linear 500ms;
+}
+
+.listArea.collapsing[data-sidebar-scrollbar-quiet] {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .listArea[data-sidebar-scrollbar-quiet] {
+    transition-duration: 0s;
+  }
+}
+
 /* Expanded, the seat is the section's own vertical scroller below the toolbar;
    its rows keep their natural height. The left margin and padding keep 4px of
    unclipped room for insertion markers. On the right, the seat reaches 2px from
@@ -395,6 +415,9 @@
 
 /* Positions the top insertion marker and the exit overlay of animated rows. */
 .treeBody {
+  /* Keep the scroller's thumb fade out of the rows, including search results. */
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   flex: 1;
   min-height: 0;
   display: flex;
@@ -420,10 +443,16 @@
   padding-bottom: 16px;
 }
 
-.flatList > * + *,
+.flatList > *,
 .searchTree > [role='treeitem'] + [role='treeitem'],
-.groupSection > * + * {
+.groupSection > * {
   margin-top: 2px;
+}
+
+/* `:where()` leaves the first child its own margin, such as `.emptyState`'s. */
+.flatList > :where(:first-child),
+.groupSection > :where(:first-child) {
+  margin-top: 0;
 }
 
 /* The trailing skeleton never anchors scrolling. Otherwise a page inserted above it keeps the list at its bottom,

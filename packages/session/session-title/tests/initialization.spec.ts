@@ -170,6 +170,25 @@ describe('SessionTitleService activation', () => {
     expect(ctx.get('sessionTitle')).toBeUndefined()
   })
 
+  it('ignores a message that arrives while the service unloads', async () => {
+    const { ctx, release } = await setup('title')
+    release.resolve(undefined)
+    const fiber = await ctx.plugin(SessionTitleService, CONFIG)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('title-message-during-unload') })
+    const held = Promise.withResolvers<undefined>()
+    void fiber.task(() => held.promise)
+    const { signal } = fiber
+    const disposal = fiber.dispose()
+    // The pending task keeps the listener mounted after unloading starts.
+    if (!signal.aborted) await new Promise<void>((resolve) => { signal.addEventListener('abort', () => { resolve() }, { once: true }) })
+    expect(fiber.isLive).toBe(false)
+    message(session, 'Arrives during unload')
+    held.resolve(undefined)
+    await disposal
+
+    expect(session.snapshotEvents().filter(event => event.type === 'session/title')).toEqual([])
+  })
+
   it('reports one deferred fallback failure and still titles another Session', async () => {
     const { ctx, entered, release } = await setup('titleInput')
     const warn = vi.spyOn(ctx.logger, 'warn')

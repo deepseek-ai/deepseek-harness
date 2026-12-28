@@ -39,7 +39,7 @@ Cloud recognition is billed by audio duration to the credential that authenticat
 <details>
 <summary>Maintainer details — click to expand</summary>
 
-Readiness is re-inspected when a credential record or reference changes, when the account service is mounted or removed, and on `prepare()`; the latest inspection wins and disposal stops publication. A kind whose route settings do not resolve publishes `failed`, and a recording stops there as `service-error`, as `authorize()` does. There is nothing to download or cancel.
+Readiness is re-inspected when a credential record or reference changes, when a credential source registers with `ctx.deepseekAuth` or is removed, and on `prepare()`; the latest inspection wins and disposal stops publication. A kind whose route settings do not resolve publishes `failed`, and a recording stops there as `service-error`, as `authorize()` does. There is nothing to download or cancel.
 
 A recording is checked as canonical WAV no longer than `maxDurationSeconds` and no larger than `maxRequestBytes`, then sent unchanged as the single multipart field `file`. The body is encoded as bytes, not `FormData`, because undici's `FormData` pump rejects unhandled when an upload is cancelled early. The service detects the language itself, so the provider lists only `auto`. Requests refuse redirects.
 

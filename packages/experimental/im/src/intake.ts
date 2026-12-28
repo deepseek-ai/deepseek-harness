@@ -287,7 +287,7 @@ export class ImIntake {
   /**
    * One own publication, bounded by the budget the intake applies to inbound messages. A publication can carry an
    * inline resource (`data:`) or a body the model wrote, and `im_messages` keeps it for the whole retention window
-   * while the platform already has it — a file sent this way used to leave a multi-megabyte record behind. Over the
+   * while the platform already has it — without the bound, a file sent this way leaves a multi-megabyte record behind. Over the
    * budget, only the head of its text is stored.
    * @param draft - the draft of the message this host published.
    * @returns the draft to store.
@@ -565,8 +565,8 @@ export class ImIntake {
     } catch (error) {
       if (error instanceof ImError && error.code === 'capacity' && error.permanent) {
         // The message can never be dispatched: it is over the size the delivery budget allows. Settling it keeps the
-        // chat draining — one oversized message used to stay pending forever, so every later message of that chat
-        // (including the `/stop` and `/clear` that would have unstuck it) waited behind it.
+        // chat draining — an oversized message that stays pending blocks every later message of that chat
+        // (including the `/stop` and `/clear` that would have unstuck it).
         this.ctx.logger.warn('IM message %s cannot be dispatched and was dropped: %s', message.key, String(error))
         try {
           await this.store.settle(message.key, { kind: 'ignored', reason: error.message })

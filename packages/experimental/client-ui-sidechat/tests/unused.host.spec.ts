@@ -100,6 +100,28 @@ async function seedSideSession(ctx: Context, id: string): Promise<Session> {
 }
 
 describe('SidechatController.deleteUnused', () => {
+  it('waits for an admitted deletion before completing unload', async () => {
+    const h = await createDeleteHarness()
+    const child = await seedSideSession(h.ctx, 'delete-on-unload')
+    const started = Promise.withResolvers<undefined>()
+    const deletion = Promise.withResolvers<undefined>()
+    h.deleteSession.mockImplementationOnce(async (sessionId: SessionId) => {
+      started.resolve(undefined)
+      await deletion.promise
+      return [sessionId]
+    })
+    const result = h.ctx.sidechat.deleteUnused({ sessionId: child.id })
+    await started.promise
+    const order: string[] = []
+    const unloading = h.sidechatFiber.dispose().then(() => order.push('unloaded'))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    order.push('release deletion')
+    deletion.resolve(undefined)
+    await expect(result).resolves.toEqual({ deleted: true })
+    await unloading
+    expect(order).toEqual(['release deletion', 'unloaded'])
+  })
+
   it('deletes an unused side conversation even after cold-restore end-seed markers, model changes, renames, and system injections', async () => {
     const h = await createDeleteHarness()
     const child = await seedSideSession(h.ctx, 'unused-restored')

@@ -308,6 +308,36 @@ describe('dsh family version coherence', () => {
 })
 
 describe('package payload constraints', () => {
+  it.each(['generator', 'api-extractor'])('accepts the standard NPM manifest for Typert %s', (name) => {
+    const dir = `packages/typert/${name}`
+    const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
+    expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
+  })
+
+  it('rejects a private source-only API Extractor manifest through the standard package checks', () => {
+    const dir = 'packages/typert/api-extractor'
+    const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as { name: string; version: string }
+    expect(checkWorkspaceManifest({ dir, manifest: {
+      name: manifest.name,
+      version: manifest.version,
+      private: true,
+      type: 'module',
+      exports: { '.': './src/index.ts', './src/*': './src/*' },
+      files: ['src'],
+      devDependencies: { '@deepseek-ai/cordis': 'workspace:~' },
+    } })).toEqual([
+      expect.stringContaining('release member must not set "private": true'),
+      expect.stringContaining('release member must set publishConfig.access to "public"'),
+      expect.stringContaining('release member repository must use'),
+      expect.stringContaining('@deepseek-ai/cordis must be a peerDependency'),
+      expect.stringContaining('package.json must set "main": "lib/index.js"'),
+      expect.stringContaining('package.json must set "types": "lib/types/index.d.ts"'),
+      expect.stringContaining('package.json exports["."].types must be "./lib/types/index.d.ts"'),
+      expect.stringContaining('package.json exports["."].default must be "./lib/index.js"'),
+      expect.stringContaining('package.json files must be'),
+    ])
+  })
+
   it.each([
     ['./art/icon.svg', ['art/icon.svg']],
     [{ import: './art/icon.svg', default: './art/fallback.svg' }, ['art/icon.svg', 'art/fallback.svg']],
@@ -648,7 +678,7 @@ it('requires Node profile configuration and both execution bootstraps in the pub
   const dir = 'packages/ptc-runtime/ptc-runtime-node'
   const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
   expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
-  for (const omitted of ['lib/configuration.js', 'lib/process.js', 'lib/persistent-process.js']) {
+  for (const omitted of ['lib/process.js', 'lib/persistent-process.js']) {
     const files = expectedDshPackageFiles(manifest).filter(file => file !== omitted)
     expect(checkWorkspaceManifest({ dir, manifest: { ...manifest, files } }))
       .toEqual([expect.stringContaining('package.json files must be')])

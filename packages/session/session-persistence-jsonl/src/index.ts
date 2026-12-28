@@ -19,6 +19,7 @@ import { dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { scheduler } from 'node:timers/promises'
 import { createHash, randomBytes } from 'node:crypto'
+import { zstdDecompressSync } from 'node:zlib'
 import pLimit, { type LimitFunction } from 'p-limit'
 import {
   SessionPersistence, SessionFormatUnsupportedError,
@@ -48,7 +49,7 @@ import {
   type JsonlCompression,
 } from './format.ts'
 import {
-  compressZstdFrame, createZstdFrameDecoder, decompressZstdFrame, decompressZstdPrefix, scanZstdFrames,
+  compressZstdFrame, createZstdFrameDecoder, decompressZstdPrefix, scanZstdFrames,
 } from './zstd.ts'
 import { DURABLE_MKDIR_STAGING_PREFIX, ensureDurableDirectoryWin32, publishNewFileWin32 } from './win32.ts'
 import { verifyCurrentGenerationInWorker } from './migration-verifier.ts'
@@ -1788,7 +1789,7 @@ export class JsonlSessionPersistence extends SessionPersistence {
         try {
           const first = scanZstdFrames(content, 1).frames[0]
           if (first === undefined) continue
-          const plaintext = await decompressZstdFrame(content.subarray(first.start, first.end))
+          const plaintext = zstdDecompressSync(content.subarray(first.start, first.end))
           signal?.throwIfAborted()
           assertZstdHeaderFrame(plaintext)
           return plaintext.subarray(0, -1).toString('utf8')

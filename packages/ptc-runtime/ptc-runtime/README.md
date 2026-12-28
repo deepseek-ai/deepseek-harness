@@ -29,7 +29,7 @@ Choose this package when you compose a deployment that executes model-written pr
 
 ### Run a program
 
-Call `resolve(request)` followed by `run(spec)` with a program and binding namespaces. Resolution validates cwd, timeout and sandbox choices and applies provider defaults. `programFormat: PtcProgramFormat` selects an async function body with top-level `await` and `return`, or REPL/Script statements with top-level declarations, `await`, and a final expression. The Node Script provider lowers top-level await and awaits the completion value; its [declaration limitations](../ptc-runtime-node/README.md#known-limitations-and-deferred-work) apply to transformed programs. Lossless-JSON completion becomes `result.value`, captured text and images become ordered `result.output` entries, and failures become `result.error`.
+Call `resolve(request)` followed by `run(spec)` with a program and binding namespaces. Resolution validates cwd, timeout and sandbox choices and applies provider defaults. `programFormat: PtcProgramFormat` selects an async function body with top-level `await` and `return`, or REPL/Script statements with top-level declarations, `await`, and a final expression; the [Node provider](../ptc-runtime-node/README.md#persistent-repl) evaluates `scoped-repl` statements. Lossless-JSON completion becomes `result.value`, captured text and images become ordered `result.output` entries, and failures become `result.error`.
 
 Set `discardCompletion: true` to omit the successful completion without JSON validation or serialization; captured logs and failures are still returned. PTC tool registries select this option for explicit program output.
 
@@ -39,7 +39,7 @@ Host bindings can return `new PtcInspectableValue(value, text)` to attach inspec
 
 ```text
 const spec = ctx.ptcRuntime.resolve({
-  program: 'return await tools.add({ a: 1, b: 2 })',
+  program: 'await tools.add({ a: 1, b: 2 })',
   bindings: [{ global: 'tools', functions: { add: async (args) => args.a + args.b } }],
 })
 const result = await ctx.ptcRuntime.run(spec)

@@ -133,7 +133,7 @@ describe('continuable policy inheritance', () => {
   it.each([
     { seedPreset: 'auto', preset: 'danger-full-access' },
     { seedPreset: 'danger-full-access', preset: 'auto' },
-  ] as const)('captures $preset before child creation and overrides the $seedPreset fork prefix', { timeout: 20_000 }, async ({ seedPreset, preset }) => {
+  ] as const)('inherits the switch from $seedPreset to $preset and records the delegated preset', { timeout: 20_000 }, async ({ seedPreset, preset }) => {
     const { ctx, parent } = await setup([textResponse('parent turn'), textResponse('forked child')])
     parent.session.append('permission/preset', { preset: seedPreset })
     setSandboxMode(parent.session, 'danger-full-access')
@@ -154,8 +154,11 @@ describe('continuable policy inheritance', () => {
     const started = await starting
     await waitNoActivation(ctx, started.childId)
     const loaded = await loadStoredSession(ctx.sessionPersistence, started.childId)
-    expect(loaded.events.filter(event => event.type === 'permission/preset')).toMatchObject([
+    expect(loaded.events.slice(0, loaded.inheritedEventCount).filter(event => event.type === 'permission/preset')).toMatchObject([
       { data: { preset: seedPreset } },
+      { data: { preset } },
+    ])
+    expect(loaded.events.slice(loaded.inheritedEventCount).filter(event => event.type === 'permission/preset')).toMatchObject([
       { data: { preset } },
     ])
   })
@@ -290,15 +293,14 @@ describe('continuable policy inheritance', () => {
     ])
   })
 
-  it('places inherited events after a fork prefix so fresh policy wins stale seed state', { timeout: 20_000 }, async () => {
-    const { ctx, parent, memoryCtx } = await setup([textResponse('parent turn'), textResponse('forked child')])
-    // The stale mode lands inside the completed turn the fork seed replays.
+  it('persists a sandbox change in the active step as a delegation override', { timeout: 20_000 }, async () => {
+    const { ctx, parent, memoryCtx } = await setup(['hang', textResponse('forked child')])
     setSandboxMode(parent.session, 'workspace-write')
     parent.followup(createUserMessage({
       content: [{ type: 'text', text: 'parent work' }],
       source: { kind: 'user' },
     }))
-    await parent.whenIdle()
+    await vi.waitFor(() => { expect(ctx.agents.turnBoundaryOf(parent.session).lastStepBoundary?.kind).toBe('start') })
     setSandboxMode(parent.session, 'read-only')
 
     const started = await ctx.subagents.startActivation({ ...startSpec(parent, 'fork'), delivery: 'parent' })

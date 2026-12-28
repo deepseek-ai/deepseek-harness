@@ -41,7 +41,7 @@ const IDLE = 'TTS_AUDIO_IDLE'
 const LOG_TAG = '[text-to-speech-deepseek]'
 
 /**
- * Register the cloud synthesizer and re-inspect its credentials whenever a credential or the account service changes.
+ * Register the cloud synthesizer and re-inspect its credentials whenever a credential or a credential source changes.
  * @param ctx - Host registry owner with the synthesis and DeepSeek authentication services.
  * @param config - validated deployment configuration.
  */
@@ -52,7 +52,7 @@ export function apply(ctx: Context, config: Config): void {
   const refresh = (): void => { void availability.refresh() }
   ctx.on('credentials/record-updated', refresh)
   ctx.on('credentials/reference-updated', refresh)
-  ctx.on('internal/service', (service: string) => { if (service === 'deepseekAccount') refresh() })
+  ctx.on('deepseek-auth/sources-changed', refresh)
   ctx.effect(() => ctx.textToSpeech.register({
     info: {
       id: options.providerId, name: 'DeepSeek', location: 'cloud',

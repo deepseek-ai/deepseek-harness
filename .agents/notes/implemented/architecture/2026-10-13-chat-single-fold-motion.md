@@ -21,9 +21,9 @@ When "When to Collapse Work Details" is "On next message", the previous exchange
 | Send from a subagent child's composer in the right Sidebar | No (the composer skipped `beginSubmission`) | Whole viewport blank | Whole viewport blank |
 | Human send after parent messages woke several child Turns | No | Whole viewport blank (about 6000 px of room) | — |
 
-Notice-woken Turns no longer fold anything ([group-tree positions and exchanges](2026-10-11-chat-group-tree-exchanges.md)); the table above covers the human input that still folded through the generic path. The data comes from [fold-blank-matrix.e2e.ts](../../../../apps/web/tests/fold-blank-matrix.e2e.ts).
+Notice-woken Turns fold nothing ([group-tree positions and exchanges](2026-10-11-chat-group-tree-exchanges.md)); the table above covers the human input that folded through the generic path. The data comes from [fold-blank-matrix.e2e.ts](../../../../apps/web/tests/fold-blank-matrix.e2e.ts).
 
-Subagent children showed no local echo because, when echoes were introduced, `subagents.prompt` carried no request id, so an echo could not be matched with the message the child recorded. Subagent control later moved to Remote, and the Host now records `SubagentPromptRequest.requestId` as the child message's `source.rpcId`; the client's `Session.prompt` still minted a separate id.
+Subagent children show no local echo: the Host records `SubagentPromptRequest.requestId` as the child message's `source.rpcId`, and the client's `Session.prompt` mints a separate id, so an echo cannot be matched with the message the child recorded.
 
 ## Decision
 
@@ -87,6 +87,6 @@ Let `start` be the scrollTop when the batch begins, `above` the height of closin
 
 ## Consequences
 
-- Benefit: the source of whole-viewport blanks (the generic path) no longer exists; the landing depends only on whether the input is own input and whether the reader was following, not on which page sent the message or when it was delivered. Child sends show the sender's message immediately.
+- Benefit: the source of whole-viewport blanks (the generic path) does not exist; the landing depends only on whether the input is own input and whether the reader was following, not on which page sent the message or when it was delivered. Child sends show the sender's message immediately.
 - Cost: with a short body, content never sliding back still leaves the deficit until new content fills it.
 - When focus is inside a closing row, focus protection keeps that row open. If it is a height-capped process group, its body shrinks to the cap immediately. That shrink happens before the batch begins, so the reader-content-still landing cannot measure it and the reader's content moves once.

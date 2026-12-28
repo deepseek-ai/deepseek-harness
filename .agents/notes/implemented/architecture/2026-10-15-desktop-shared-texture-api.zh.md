@@ -64,7 +64,7 @@ Native channel reply (released or invalidated) → hop reader → bridge on_sett
 
 ## Alternatives considered
 
-**保留 bundle 声明的 main、preload 和 verify 导出。** 这为一个消费者把主进程和 session 级 preload 的执行权交给每个已安装的 bundle，在多个 bundle 间重复一个单例 Electron API，并强制只能在启动时激活，连带穿透 app-boot、插件管理器、清单类型和 Web 插件列表的重启管线。评审中否决。
+**保留 bundle 声明的 main、preload 和 verify 导出。** 这为一个消费者把主进程和 session 级 preload 的执行权交给每个已安装的 bundle，在多个 bundle 间重复一个单例 Electron API，并强制只能在启动时激活，连带穿透 app-boot、插件管理器、清单类型和 Web 插件列表的重启管线。否决。
 
 **把帧转发作为 Desktop 的固定能力留在 Electron Main。** 这是中间阶段的决定。它把只有一个插件使用的协议和绑定在 Electron 主进程的接收器留在 `apps/desktop`，把协议变更与 Desktop 发版耦合，并让 preload API 成为帧转发 API。它自身否决过的变体出于同样理由仍被否决：从 dsh runtime 内安装的 Kit 加载接收端 SDK 把每次接收器变更绑在 Kit 发版上；libuv 完成信号（`uv_async_t`）在 Node-API 的 ABI 保证之外，会迫使按 Electron 精确头文件构建。
 

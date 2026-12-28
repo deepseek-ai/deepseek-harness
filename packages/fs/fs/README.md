@@ -35,6 +35,8 @@ Pick [`fs-local`](../fs-local/README.md) for ordinary host files or [`fs-sandbox
 
 Through `ctx.fs`, resolve paths, read text or bounded bytes, list direct children, and perform guarded mutations. `writeText` stores UTF-8 text and keeps a LF-normalized diff basis; `writeBytes` stores exact bytes with no decoding, no newline normalization, and no diff basis, which is how a consumer materializes content it already holds inside the execution world. `patchText` applies parsed hunks under the same lock as its version check. `deleteFile` removes a regular file. `moveFile` locks both targets, optionally patches the source text, publishes the destination, then removes the source. Guards are optional: omission mutates the current state unconditionally. Failures carry stable `FsError` codes from the runtime `FS_ERROR_CODES` list, which transport validators reuse. Host-backed providers, currently `dsh-fs-local` and the `dsh-fs-sandbox` containment check, classify errno failures with `fsErrorFromErrno`: `ENOENT` and `ENOTDIR` become `FS_NOT_FOUND`, `EACCES` and `EPERM` become `FS_PERMISSION_DENIED`, `EISDIR` where a file is required becomes `FS_NOT_REGULAR_FILE`, and other errno values become `FS_IO_ERROR`, with the original error as `cause`.
 
+On POSIX, `writeText` requests `0644` for new files, subject to the writing host's umask. New files from `writeBytes` use `0600`. Replacements preserve the target's read, write, and execute bits. Moves preserve the source's bits.
+
 `watch(target, changed, signal)` reports invalidations for one file or a directory's direct entries. It resolves once observation is ready with an asynchronous close function that the caller must await. The signal cancels initialization; unsupported providers reject without polling.
 
 -----

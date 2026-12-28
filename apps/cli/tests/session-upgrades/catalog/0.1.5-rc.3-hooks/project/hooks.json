@@ -1,0 +1,1 @@
+{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"cat >/dev/null"}]}],"UserPromptSubmit":[{"hooks":[{"type":"command","command":"cat >/dev/null"}]}],"PreToolUse":[{"hooks":[{"type":"command","command":"cat >/dev/null"}]}],"PostToolUse":[{"hooks":[{"type":"command","command":"cat >/dev/null"}]}],"Stop":[{"hooks":[{"type":"command","command":"cat >/dev/null"}]}]}}

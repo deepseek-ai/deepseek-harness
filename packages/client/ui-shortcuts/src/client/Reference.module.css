@@ -59,7 +59,7 @@
   padding: 0;
   gap: 0;
   transform: translateY(30px);
-  border-radius: 24px;
+  border-radius: var(--dsw-radius-panel);
   box-shadow: 0 0 1px rgba(0, 0, 0, 0.2), 0 0 4px rgba(0, 0, 0, 0.02), 0 12px 32px rgba(0, 0, 0, 0.08);
 }
 .dialog:focus { outline: none; }
@@ -88,7 +88,8 @@
   height: 28px;
   padding: 6px;
   border: 0;
-  border-radius: 28px;
+  border-radius: 999px;
+  corner-shape: round;
   background: transparent;
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
@@ -112,7 +113,7 @@
   height: 36px;
   padding: 8px 14px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
+  border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-markdown-code-block);
 }
 .searchIcon { flex: none; color: var(--dsw-alias-label-tertiary); }
@@ -156,7 +157,7 @@
   gap: 8px;
   padding: 6px 0;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font: inherit;
@@ -199,21 +200,21 @@ p.hint { margin: 6px 0; }
 @media (hover: hover) {
   .row:hover .rowActions { opacity: 1; }
 }
-.inlineAction:focus-visible { outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; border-radius: 4px; }
-.rowButton { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
+.inlineAction:focus-visible { outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; border-radius: var(--dsw-radius-xs); }
+.rowButton { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; border-radius: inherit; corner-shape: inherit; background: transparent; cursor: pointer; }
 @media (hover: hover) {
   .row:has(.rowButton:enabled):hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 .rowButton:focus-visible { outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -1px; }
 .binding .keyBadge { color: var(--dsw-alias-label-secondary); }
 .binding .fixedKeyBadge { height: 26px; color: var(--dsw-alias-label-tertiary); }
-.keyBadge { box-sizing: border-box; justify-content: center; height: 26px; padding: 0 12px; border-radius: 10px; background: var(--dsw-alias-bg-module-platform); }
-.unbound { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 26px; padding: 6px 16px; border-radius: 10px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 14px; white-space: nowrap; }
+.keyBadge { box-sizing: border-box; justify-content: center; height: 26px; padding: 0 12px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-module-platform); }
+.unbound { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 26px; padding: 6px 16px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 14px; white-space: nowrap; }
 .inlineEditor { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 .binding:has(.inlineEditor) { max-width: 100%; }
 .inlineControls { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
 .inlineAction { padding: 0; border: 0; background: transparent; color: var(--dsw-alias-label-tertiary); font: inherit; font-size: 12px; line-height: 18px; white-space: nowrap; cursor: pointer; }
-.recorder { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 96px; height: 26px; padding: 3px 14px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: 10px; background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 18px; white-space: nowrap; cursor: pointer; }
+.recorder { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 96px; height: 26px; padding: 3px 14px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-module-platform); color: var(--dsw-alias-label-secondary); font: inherit; font-size: 12px; line-height: 18px; white-space: nowrap; cursor: pointer; }
 .recorder:focus-visible { outline: 1px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
 .recorder.invalid { border: 1px solid var(--dsw-alias-state-error-primary); box-shadow: none; }
 .recorded { height: auto; padding: 0; background: transparent; color: inherit; }

@@ -1,0 +1,15 @@
+{
+  "writer": {
+    "version": "0.3.0-rc.3",
+    "cli": "sha512-ASBp5S7iLwPiXq4F2ieQm7dxuXJllid2BcKgxkI2kkOUBIZBXbXblhIBP44Oes+Uq/j5189J6/nIPgcXTNPxUA==",
+    "session": "sha512-PzzxMFg3VtLd7wsBfXx8Ba+Sh0P91uzh8E/gKNMGFg7VodNn0LthUEj4paQ2FaV15G8gsWGRISxE60macwqPFg==",
+    "jsonl": "sha512-w7kIc2JXfxUh7xBrpRt4Bk6pzvcYxuBZzSJw74pWOnusW7+fHNdNzVI6s9CBEFyW9zu4ipLRz9cFp23EXl+igw==",
+    "cordisVersion": "4.2.1"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/attachments/v1/objects/b1/b1ff9c8ea3a780bad09b346c423d2d0e46815926879b18e841d928376a946640": "b1ff9c8ea3a780bad09b346c423d2d0e46815926879b18e841d928376a946640",
+    "home/sessions/--private-tmp-dsh-upgrade-bxYa9n-project--/session-ca364f06-d196-4aa0-8450-a0ce74d8744d/session.v4.jsonl.zstd": "9db7d26de2eb8dac40a787739e4bed080f89e2702777fb572228cb18f3b2736a",
+    "project/red.png": "b1ff9c8ea3a780bad09b346c423d2d0e46815926879b18e841d928376a946640"
+  }
+}

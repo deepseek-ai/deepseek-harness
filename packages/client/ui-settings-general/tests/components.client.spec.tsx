@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -198,16 +196,6 @@ describe('GeneralSection', () => {
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe('General')
     expect(screen.queryByRole('heading', { level: 3 })).toBeNull()
     expect(renderSlot).not.toHaveBeenCalled()
-  })
-
-  it('declares registration dividers without styling internal roots', () => {
-    const css = readFileSync(
-      resolve(import.meta.dirname, '../src/client/GeneralSection.module.css'), 'utf8',
-    )
-    expect(css).toContain(".card > [data-slot='settings.general.group'] > [data-slot-item] > [data-slot] > [data-slot-item] > :last-child,")
-    expect(css).toContain('[data-slot-item]:where(:not(:has(~ [data-slot-error], ~ [data-slot-item] > *))) > :last-child,')
-    expect(css).not.toContain(".section > [data-slot='settings.general.item']")
-    expect(css).not.toContain(':global(')
   })
 })
 

@@ -33,9 +33,9 @@ describe('verify-css-selectors', () => {
   })
 
   it.each([
-    '.a > *', '.a *', '.card *', '.a > *:first-child', '.a :global(:first-child)', '.list > * + *', ':is(.a, .b)',
+    '.a > *', '.a *', '.card *', '.a > *:first-child', '.a :global(:first-child)', '.list > :where(:first-child)', ':is(.a, .b)',
     ':where(.a, .b)', '.a :hover', '.a ::selection', '.a :disabled', ':is(.a, .b) *', ':where([data-x] *)', ':is(.a > *)',
-    ':global(.a) > :global(*)', 'li > .a ~ *', ':is(.x:not(.y) > span, .z)', '.c > :where(.x:not(.y) *)',
+    ':global(.a) > :global(*)', 'li > .a ~ *', '.a > .b + *', ':is(.x:not(.y) > span, .z)', '.c > :where(.x:not(.y) *)',
   ])('accepts the scoped unkeyed subject %s', (selector) => {
     expect(defects(`${selector} { color: red }`)).toEqual([])
   })
@@ -68,6 +68,32 @@ describe('verify-css-selectors', () => {
     ':global(.a:has(.b)) .c', '.c:is(:where(.a:has(.b) .d))',
   ])('rejects :has() outside the subject in %s', (selector) => {
     expect(defects(`${selector} { color: red }`).map(([, defect]) => defect)).toEqual(['has-outside-subject'])
+  })
+
+  it.each([
+    '.list > * + *', '.list > * ~ *', '.copy p + p', '.a > div + div', '.a > span + span::before', '.a input:checked + .b svg',
+    '.a > * + * > .b svg', ':global(.a) > * + *', '.a > :first-child + *', '.a > :is(.b, li) + li', '.a > :is(* + *)', ':where(.a > p + p)',
+    '.a :where(h4) + :where(ul, ol)', '.a > :not(.b) + li', 'p:not(.last) + p',
+  ])('rejects the sibling rule without a key on either side in %s', (selector) => {
+    expect(defects(`${selector} { color: red }`).map(([, defect]) => defect)).toContain('unkeyed-sibling')
+  })
+
+  it.each([
+    '.row + .row', '.row + *', '.row ~ p', '[data-row] + [data-row]', '#a + p', '.list > .row:hover + li', ':is(.a, .b) + li', '.a:not(.b) + p',
+    '.a input:checked + .mark', '.a > * + .b', 'p + .b svg.c', '.a > p:not(:first-child)', '.a > :first-child',
+    '.a:has(+ p)', 'p:has(+ p)', '.a:has(> p + p)', ':global(.a) + p',
+  ])('accepts the sibling rule limited by a key, and rules without a sibling combinator, in %s', (selector) => {
+    expect(defects(`${selector} { color: red }`)).toEqual([])
+  })
+
+  it('applies the sibling rule to framework stylesheets, and lets a reason comment or the baseline keep one', () => {
+    expect(defects('p + p { margin-top: 1em }', 'packages/client/web/src/base.css').map(([, defect]) => defect)).toEqual(['unkeyed-sibling'])
+    expect(defects('/* css-selector-gate: this page never holds a long list */\n.a p + p { color: red }\n')).toEqual([])
+    const file = 'packages/client/x/src/a.module.css'
+    const findings = checkStylesheet(file, '.a p + p { color: red }')
+    expect(countFindings(findings)).toEqual({ [file]: { 'unkeyed-sibling': { '.a p + p': 1 } } })
+    expect(compareBaseline(findings, parseBaseline(countFindings(findings))).added).toEqual([])
+    expect(compareBaseline(findings, {}).added).toHaveLength(1)
   })
 
   it('reports both defects of one selector and each selector of a list', () => {

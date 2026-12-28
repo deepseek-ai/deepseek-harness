@@ -9,8 +9,8 @@
   en: 819d59b8b22bf985
   zh: 3f919581e5639cca
 /deepseek-ai-dsh-deepseek-auth/summary:
-  en: 1a908c504bf5d2cf
-  zh: ed1ab9f528978cdb
+  en: 363d8255824b58f7
+  zh: 1b48a271122ba2a2
 /deepseek-ai-dsh-deepseek-auth/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,32 +18,35 @@
   en: 475c8fce4a8aa18f
   zh: c5a2b3c20dc3ee53
 /deepseek-ai-dsh-deepseek-auth/use-this-package/when-to-use-it:
-  en: 5ae5865ce8e74ca9
-  zh: f35aa7f2742a1e76
+  en: 837591ae45b98320
+  zh: 6f17dc925c9971f0
 /deepseek-ai-dsh-deepseek-auth/use-this-package/authorizing-a-request:
-  en: 22122c78b5e4a242
-  zh: 36a45e3f3816277e
+  en: b7155fe49f8408cc
+  zh: a23471c61948360d
 /deepseek-ai-dsh-deepseek-auth/use-this-package/where-each-kind-s-credential-and-deployment-come-from:
-  en: b909920465406991
-  zh: babec6024f3741a0
+  en: 69a1d8045f72f746
+  zh: 0dc613d81e775a78
+/deepseek-ai-dsh-deepseek-auth/use-this-package/the-account-source:
+  en: 3996f612d447a89f
+  zh: df04de88443ae102
 /deepseek-ai-dsh-deepseek-auth/use-this-package/what-can-go-wrong:
-  en: 6b4a01982c7a435b
-  zh: 188c13fea190a619
+  en: c51cfdb64534bca5
+  zh: 11973a734db5cc38
 /deepseek-ai-dsh-deepseek-auth/understand-the-implementation:
   en: 6133f3219e92d614
   zh: d4f47c8fe96bbb83
 /deepseek-ai-dsh-deepseek-auth/understand-the-implementation/design-philosophy:
-  en: 781040be419e91c6
-  zh: fd7cfff0a180a6ca
+  en: 5b188c36c39873b6
+  zh: d21036a1cc83cad3
 /deepseek-ai-dsh-deepseek-auth/understand-the-implementation/source-map:
-  en: 28159a33fcde18a3
-  zh: 8e29411be0a9efe7
+  en: 246024d0f9d5bb4b
+  zh: 07e038658081a0b1
 /deepseek-ai-dsh-deepseek-auth/understand-the-implementation/lifecycle:
-  en: 410428e4e26f97ee
-  zh: b0fff475dfebe3ad
+  en: e93fe1be83e7c30f
+  zh: f3e0bc6263db07f1
 /deepseek-ai-dsh-deepseek-auth/further-exploration:
-  en: 5925a77ea2bee39c
-  zh: d6797fac65bea282
+  en: 531fd64fabff0bff
+  zh: cb89cf84033f1800
 /deepseek-ai-dsh-deepseek-auth/model-experience:
   en: fe5289b96181fa86
   zh: 186fd56ec8423081

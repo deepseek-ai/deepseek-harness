@@ -198,13 +198,15 @@
 .track {
   height: 4px;
   overflow: hidden;
-  border-radius: var(--dsw-radius-xs);
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-border-l1);
 }
 
 .fill {
   height: 100%;
   border-radius: inherit;
+  corner-shape: inherit;
   background: var(--dsw-alias-brand-primary);
   transition: width 200ms ease-out;
 }

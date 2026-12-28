@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>DSH · Session upgrade coverage</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f5f7f9; --paper: #fff; --ink: #172436; --muted: #51647a; --line: #dbe2eb;
+  --dim: #eef2f6; --brand: #3058be; --tint: #edf2ff; --pass: #00654c; --mint: #ccf1e3;
+  --fail: #a12f22; --rose: #fee4df; --caution: #884d03; --sand: #ffe9b6;
+  --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font: 15px/1.5 system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111821; --paper: #18222e; --ink: #e8eff8; --muted: #b3c0d2; --line: #354356;
+    --dim: #202f40; --brand: #abc6ff; --tint: #263859; --pass: #91ebcd; --mint: #124837;
+    --fail: #ffb3a7; --rose: #522b2b; --caution: #ffda83; --sand: #583f1e;
+  }
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--ink) }
+main { width: min(1510px, 95%); margin: 0 auto; padding: 32px 0 }
+header, .bar, .row, .legend, .filters, nav, .status { display: flex; flex-wrap: wrap; align-items: center; gap: 10px }
+header, .bar, .row { justify-content: space-between }
+p, h1, h2, h3 { margin: 0 }
+h1 { font-size: clamp(25px, 3vw, 38px); letter-spacing: -.04em; line-height: 1.2; margin: 8px 0 }
+h2 { font-size: 20px; line-height: 1.3; letter-spacing: -.02em }
+h3 { font-size: 16px }
+.eyebrow { color: var(--brand); font-weight: 750; font-size: 12px; text-transform: uppercase; letter-spacing: .14em }
+.sub, footer, .legend, #count { color: var(--muted); font-size: 13px }
+code, .number, .id, .tools, .release { font-family: var(--mono) }
+button, select, input { font: inherit; color: inherit; background: var(--paper); border-radius: 7px; border: 1px solid var(--line); padding: 7px 11px }
+button, select, summary { cursor: pointer }
+@media (hover: hover) {
+  button:hover { color: var(--brand); background: var(--tint) }
+  .matrix button:hover { outline: 2px solid var(--brand) }
+  .matrix tr:hover .axis, .cases tr:hover td { background: var(--tint) }
+}
+@media (pointer: coarse) {
+  .filters input, .filters select { font-size: 16px; min-height: 44px }
+}
+:focus-visible { outline: 3px solid var(--brand); outline-offset: 1px }
+.status { padding: 7px 14px; background: var(--mint); color: var(--pass); border-radius: 30px; font-weight: 660; font-size: 14px }
+.status.bad { background: var(--rose); color: var(--fail) }
+.status.neutral { background: var(--tint); color: var(--brand) }
+.metrics { display: grid; grid-template-columns: repeat(5, 1fr); background: var(--paper); border: 1px solid var(--line); border-radius: 14px; margin-top: 24px }
+.metric { padding: 16px 20px 18px }
+.metric + .metric { border-left: 1px solid var(--line) }
+.metric strong { display: block; font-size: 27px; font-weight: 680; font-variant-numeric: tabular-nums; letter-spacing: -.04em }
+.metric span { color: var(--muted); font-size: 13px }
+.metric p { font-size: 14px; font-weight: 590 }
+#alerts:not(:empty) { margin-top: 15px; border-radius: 12px; background: var(--rose); color: var(--fail); padding: 13px 19px }
+#alerts button { background: none; border: none; padding: 0; font-weight: 660; color: inherit; text-decoration: underline; text-underline-offset: 3px }
+.bar { margin: 26px 0 13px }
+nav { gap: 4px }
+nav button { background: transparent; font-size: 14px; border-color: transparent; color: var(--muted); font-weight: 620 }
+nav button[aria-pressed="true"] { color: var(--brand); background: var(--paper); border: 1px solid var(--line); box-shadow: 0 1px 2px #10182a0a }
+.filters { font-size: 14px; gap: 7px }
+input { width: 220px; max-width: 100% }
+select { max-width: 100% }
+.panel { background: var(--paper); border-radius: 14px; border: 1px solid var(--line); overflow: hidden }
+.head { padding: 16px 18px; border-bottom: 1px solid var(--line) }
+.legend { margin-top: 9px; gap: 5px 17px }
+.legend span { display: inline-flex; align-items: center; gap: 6px }
+.legend i { display: inline-grid; place-items: center; font: bold 12px/1 var(--mono); width: 16px; height: 16px; border-radius: 4px; background-color: var(--dim) }
+.scroll { max-height: min(77vh, 1100px); overflow: auto; scrollbar-gutter: stable }
+table { border-collapse: separate; border-spacing: 0; width: 100%; text-align: left; font-size: 13px; font-variant-numeric: tabular-nums }
+th, td { padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--paper) }
+thead { position: sticky; top: 0; z-index: 3 }
+thead th { background: var(--bg); color: var(--muted); font-weight: 600; font-size: 12px }
+thead th + th { border-left: 1px solid var(--line) }
+.matrix :is(th, td) { padding: 2px; border-bottom: none; text-align: center; min-width: 28px }
+.matrix thead th { font: 600 11.5px/1.3 var(--mono); height: 29px; border-bottom: 1px solid var(--line) }
+.matrix thead tr:first-child th { font: 620 12px/1.4 system-ui, sans-serif; height: 32px; white-space: nowrap; padding: 0 6px }
+.matrix tr > .axis { min-width: 242px; width: 242px; position: sticky; left: 0; z-index: 2; padding: 0 13px; text-align: left; border-right: 1px solid var(--line); white-space: nowrap; font-weight: 540 }
+.matrix td.start { border-left: 1px solid var(--line) }
+.matrix .axis span { float: right; font-size: 11px; color: var(--muted); margin-left: 12px }
+.matrix .group th { text-align: left; background: var(--bg); color: var(--muted); font-size: 12px; font-weight: 650; height: 28px }
+.matrix .group span { position: sticky; left: 13px }
+.matrix button, .matrix td > i { display: grid; width: 100%; min-height: 24px; border: 0; padding: 0; border-radius: 4px; font: 600 12px/24px var(--mono); place-content: center }
+.matrix .yes, .legend .yes { color: var(--pass); background: var(--mint) }
+.matrix .no, .legend .no { color: var(--fail); background: var(--rose) }
+.matrix .control, .legend .control { color: var(--caution); background: var(--sand) }
+.matrix .unseen { background: var(--dim) }
+.matrix .absent, .legend .absent { background: repeating-linear-gradient(130deg, transparent 0 4px, var(--line) 4px 5px) }
+.matrix button.release { min-height: 22px; font-size: 11px; background: transparent }
+.cases td, .cases th { vertical-align: top; padding: 10px 14px }
+.cases button { text-align: left; background: transparent; border: 0; padding: 0; color: var(--brand); font-weight: 650 }
+.cases summary { color: var(--brand); white-space: nowrap }
+.cases details p { max-width: 22ch; overflow-wrap: anywhere; margin-top: 6px }
+.tools { font-size: 12px; line-height: 1.7; min-width: 220px; overflow-wrap: anywhere }
+.token { display: inline-block; margin-right: 8px }
+.ok { color: var(--pass) }
+.fault { color: var(--caution) }
+.fail { color: var(--fail) }
+.empty { padding: 52px 20px; color: var(--muted); text-align: center }
+footer { margin: 16px 3px 0; display: grid; gap: 8px }
+footer summary { font-weight: 650 }
+footer details p { margin: 6px 0; max-width: 110ch }
+dialog { border: none; color: var(--ink); width: min(690px, 95vw); max-height: 87vh; padding: 0; border-radius: 16px; background: var(--paper); box-shadow: 0 24px 96px #0003 }
+dialog::backdrop { background: #0c182976 }
+dialog .row { position: sticky; top: 0; background: var(--paper); border-bottom: 1px solid var(--line); padding: 14px 20px }
+dialog h2 { font-size: 18px; max-width: 80%; overflow-wrap: anywhere }
+article { padding: 19px 22px; display: grid; gap: 9px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+article code, pre { display: block; font: 12px/1.55 var(--mono); background: var(--dim); padding: 11px; border-radius: 7px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; margin: 0 }
+pre { background: var(--rose); color: var(--fail); user-select: text }
+article details { font-size: 13px; color: var(--muted) }
+article p { font-size: 14px }
+@media (max-width: 950px) {
+  main { width: 96%; padding: 18px 0 }
+  .metrics { grid-template-columns: repeat(3, 1fr) }
+  .metric { padding: 10px 14px }
+  .metric:nth-child(4) { border-left: 0 }
+  .filters { width: 100% }
+  input { flex: 1 }
+}
+@media (max-width: 580px) {
+  main { width: 94% }
+  .metrics { grid-template-columns: repeat(2, 1fr); margin-top: 14px }
+  .metric strong { font-size: 22px }
+  .metric:nth-child(odd) { border: 0 }
+  .metric:nth-child(4) { border-left: 1px solid var(--line) }
+  .metric:last-child { grid-column: span 2 }
+  .metric:last-child strong { display: inline-block; margin-right: 8px }
+  nav { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr) }
+  nav button { padding: 9px 5px; font-size: 13px }
+  .bar { margin-top: 16px }
+  input { flex-basis: 100%; min-width: 0 }
+  select { flex: 1 }
+  .head { padding: 12px }
+  .matrix tr > .axis { min-width: 144px; max-width: 45vw; white-space: normal; overflow-wrap: anywhere; font-size: 12px; padding: 4px 7px }
+  .matrix :is(th, td) { min-width: 33px }
+  .matrix button, .matrix td > i { min-height: 30px }
+  .matrix .axis span { display: none }
+  dialog .row, article { padding: 13px }
+}
+@media print {
+  .filters, nav, dialog { display: none }
+  .scroll { max-height: none; overflow: visible }
+  .matrix { zoom: .64; print-color-adjust: exact }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <div class="eyebrow">DSH &nbsp; / &nbsp; Release testing</div>
+      <h1>Session upgrade coverage</h1>
+      <p class="sub" id="subtitle">Generate this report with the session:upgrades command.</p>
+    </div>
+    <div id="verdict" class="status"></div>
+  </header>
+  <section class="metrics" aria-label="Run totals"></section>
+  <div id="alerts"></div>
+  <div class="bar">
+    <nav aria-label="Coverage views"></nav>
+    <div class="filters">
+      <input id="search" type="search" placeholder="Search coverage" aria-label="Search rows">
+      <select id="release" aria-label="Filter by writer version"><option value="">All writers</option></select>
+      <button id="reset">Reset</button>
+    </div>
+  </div>
+  <section class="panel" aria-labelledby="heading">
+    <div class="head">
+      <div class="row"><h2 id="heading"></h2><span id="count" aria-live="polite"></span></div>
+      <div class="legend"></div>
+    </div>
+    <div class="scroll" tabindex="0" role="region" aria-label="Coverage table"></div>
+  </section>
+  <footer>
+    <p>Totals cover the selected run. Each cell counts cases with recorded evidence. Select a cell to see Session IDs and commands. In a version heading, r means release candidate and α means alpha.</p>
+    <details>
+      <summary>Scope, evidence and limitations</summary>
+      <p>Each writer is an installed npm release. The alpha supplies V2. No published release wrote V1. Tool names, event types, profiles and presets come from the matching release tags. Coverage measures their union. Gray cells show combinations without a recording. Hatching marks entries absent from that tag’s inventory.</p>
+      <p>Tool coverage requires a successful result in a version that listed the tool. The early followup_task case uses two private Team plugins from the same Git tag alongside the npm CLI. Additional dynamic, generated and MCP tool names appear separately. Events include root, related and child logs, including physical chunk records.</p>
+      <p>Session content comes from isolated example projects. Tool modes, operations and events come from the stored requests and logs. Profile names, external worker types, seeds and recording methods come from the recording plan. Scripted responses trigger real tool execution. External services use local fixtures. Built-checkout replay runs on copies. A second process must recall the follow-up. Interactive chat uses a separate copy and requires a trusted model endpoint.</p>
+    </details>
+  </footer>
+</main>
+<dialog aria-labelledby="detail-title">
+  <div class="row"><h2 id="detail-title"></h2><button id="close">Close</button></div>
+  <div id="details"></div>
+</dialog>
+<script id="data" type="application/json"><!-- REPORT_DATA --></script>
+<script>
+'use strict'
+const $ = selector => document.querySelector(selector)
+const run = JSON.parse($('#data').textContent)
+const { results, inventory } = run
+const releases = inventory.filter(release => results.some(r => r.writerVersion === release.version))
+const newest = inventory.at(-1)
+const all = (items, field) => [...new Set(items.flatMap(item => item[field] ?? []))].sort()
+const reference = field => all(inventory, field)
+const tools = reference('tools')
+const events = reference('events')
+const retired = tools.filter(name => !newest.tools.includes(name))
+const observed = (list, field) => list.filter(name => results.some(r =>
+  r[field]?.includes(name) && inventory.find(v => v.version === r.writerVersion)?.[field].includes(name))).length
+const failures = results.filter(r => !r.passed)
+const checks = run.command === 'replay'
+const problem = failures.length + run.issues.length
+const count = field => results.reduce((n, r) => n + (r[field] ?? 0), 0)
+const node = (parent, tag, value, cls) => {
+  const child = document.createElement(tag)
+  if (value !== undefined) child.textContent = value
+  if (cls) child.className = cls
+  parent.append(child)
+  return child
+}
+function button(parent, value, click, cls) {
+  const b = node(parent, 'button', value, cls)
+  b.onclick = click
+  return b
+}
+function metric(label, value, note) {
+  const block = node($('.metrics'), 'div', undefined, 'metric')
+  node(block, 'p', label)
+  node(block, 'strong', value)
+  node(block, 'span', note)
+}
+const outcome = row => row.passed ? (checks ? 'Passed' : 'Verified') : 'Failed'
+const label = row => row.name.slice(row.writerVersion.length + 1)
+const version = row => row.format === undefined ? '—' : 'V' + row.format
+const context = [checks ? 'Built CLI ' + run.candidate : 'Fixture verification only', run.revision?.slice(0, 10),
+  run.platform, 'Node ' + run.node, checks ? (run.live ? 'Live replay' : 'Keyless replay') : null]
+$('#subtitle').textContent = context.filter(Boolean).join('   ·   ')
+$('#verdict').textContent = problem ? problem + (problem === 1 ? ' issue' : ' issues') : (checks ? 'All cases passed' : 'Files verified')
+$('#verdict').classList.toggle('bad', Boolean(problem))
+$('#verdict').classList.toggle('neutral', !problem && !checks)
+metric(checks ? 'Cases resumed' : 'Cases verified', run.passed + ' / ' + run.total, count('sessions') + ' Session logs')
+metric('npm writers', releases.length + ' / ' + inventory.length, [...new Set(results.filter(r => r.sessionId).map(version))].sort().join(' · '))
+const publishedTools = new Set(results.filter(r => !r.supplemental).flatMap(r => r.tools ?? []))
+const supplemental = tools.filter(name => !publishedTools.has(name) && results.some(r => r.tools?.includes(name)))
+const hits = observed(tools, 'tools')
+metric('Catalog tools', hits + ' / ' + tools.length,
+  supplemental.length ? (hits - supplemental.length) + ' npm · ' + supplemental.length + ' from tags' : 'Successful tool results')
+metric('Removed tools', observed(retired, 'tools') + ' / ' + retired.length, 'Absent from ' + newest.version)
+metric('Event types', observed(events, 'events') + ' / ' + events.length, count('children') + ' children · ' + count('peers') + ' related roots')
+if (problem) {
+  const row = node($('#alerts'), 'div', undefined, 'row')
+  const summary = []
+  if (failures.length) summary.push(failures.length === 1 ? failures[0].name + ' failed' : failures.length + ' cases failed')
+  if (run.issues.length) summary.push(run.issues.length === 1 ? '1 catalog issue' : run.issues.length + ' catalog issues')
+  node(row, 'strong', summary.join(' · '))
+  if (failures.length) button(row, 'View failures and retry commands', () => show('Failures', failures))
+  for (const issue of run.issues) node($('#alerts'), 'p', issue)
+}
+function toolList(parent, row) {
+  const list = node(parent, 'div', undefined, 'tools')
+  if (!row.tools?.length) list.textContent = '—'
+  for (const name of row.tools ?? []) node(list, 'span', name, /[!?]$/.test(name) ? 'fault token' : 'token')
+}
+function show(title, rows) {
+  const panel = $('#details')
+  panel.replaceChildren()
+  $('#detail-title').textContent = title
+  for (const r of rows) {
+    const article = node(panel, 'article')
+    node(article, 'h3', r.name + '  ·  ' + outcome(r), r.passed ? 'ok' : 'fail')
+    if (r.reason) node(article, 'pre', r.stage + ' — ' + r.reason)
+    if (r.sessionId) {
+      node(article, 'div', [version(r), r.profile, r.preset, r.model, r.sessions + (r.sessions === 1 ? ' log' : ' logs')].filter(Boolean).join('   ·   '), 'sub')
+      node(article, 'div', r.sessionId, 'sub id')
+      if (r.supplemental) node(article, 'p', 'The npm CLI loaded two Team plugins built from this release tag.', 'fault')
+      toolList(article, r)
+      node(article, 'p', r.mechanisms.join('   ·   '))
+      const more = node(article, 'details')
+      node(more, 'summary', r.events.length + ' event types')
+      node(more, 'p', r.events.join(' · '), 'id')
+    }
+    node(article, 'code', r.retry)
+  }
+  $('dialog').showModal()
+  $('dialog').scrollTop = 0
+}
+$('#close').onclick = () => $('dialog').close()
+$('dialog').onclick = event => { if (event.target === $('dialog')) $('dialog').close() }
+const views = ['Mechanisms', 'Versions', 'Tools', 'Removed', 'Events', 'Cases']
+let view = views[0]
+for (const name of views) button($('nav'), name, () => {
+  if (view === name) return
+  view = name
+  $('#search').value = ''
+  draw()
+})
+for (const { version } of releases) node($('#release'), 'option', version).value = version
+$('#search').oninput = draw
+$('#release').onchange = draw
+$('#reset').onclick = () => { $('#search').value = $('#release').value = ''; draw() }
+const normalized = name => name.replace(/[!?]$/, '')
+const matches = value => value.toLowerCase().includes($('#search').value.trim().toLowerCase())
+function versions(container, writers) {
+  const rows = writers.filter(w => matches(w.version))
+  $('#count').textContent = rows.length + ' releases'
+  $('.legend').textContent = 'Counts compare the selected cases with each tag’s declarations. Open a release to inspect its cases.'
+  const table = node(container, 'table', undefined, 'cases')
+  const tr = node(node(table, 'thead'), 'tr')
+  for (const text of ['Writer', 'Format', checks ? 'Passed' : 'Verified', 'Logs', 'Profiles', 'Presets', 'Tools', 'Events']) node(tr, 'th', text)
+  const body = node(table, 'tbody')
+  for (const w of rows) {
+    const cases = results.filter(r => r.writerVersion === w.version)
+    const tr = node(body, 'tr')
+    button(node(tr, 'td'), w.version, () => show(w.version, cases), 'release')
+    node(tr, 'td', version(cases.find(r => r.sessionId) ?? {}))
+    const passed = cases.filter(r => r.passed).length
+    node(tr, 'td', passed + ' / ' + cases.length, passed === cases.length ? 'ok' : 'fail')
+    node(tr, 'td', cases.reduce((n, r) => n + (r.sessions ?? 0), 0))
+    for (const [field, key] of [['profiles', 'profile'], ['presets', 'preset'], ['tools', 'tools'], ['events', 'events']]) {
+      const present = all(cases, key)
+      const seen = w[field].filter(item => present.includes(item))
+      const info = node(node(tr, 'td'), 'details')
+      const count = seen.length + ' / ' + w[field].length
+      node(info, 'summary', count).setAttribute('aria-label', w.version + ' ' + field + ', ' + count)
+      node(info, 'p', seen.join(', ') || 'No sample')
+    }
+  }
+  return rows.length
+}
+function cases(container, selected) {
+  const rows = selected.filter(r => matches([r.name, outcome(r), r.profile, r.preset, version(r),
+    ...r.tools ?? [], ...r.mechanisms ?? [], ...r.events ?? []].join(' ')))
+  $('#count').textContent = rows.length + ' cases'
+  $('.legend').textContent = 'Select a case for details. ! marks a recorded tool failure and ? marks an interrupted call.'
+  const table = node(container, 'table', undefined, 'cases')
+  const tr = node(node(table, 'thead'), 'tr')
+  for (const text of ['Case', 'Writer', 'Format', 'Profile', 'Result', 'Tool sequence']) node(tr, 'th', text)
+  const body = node(table, 'tbody')
+  for (const row of rows) {
+    const tr = node(body, 'tr')
+    button(node(tr, 'td'), label(row), () => show(row.writerVersion, [row]))
+    node(tr, 'td', row.writerVersion, 'release')
+    node(tr, 'td', version(row))
+    node(tr, 'td', [row.profile, row.preset].filter(Boolean).join(' / '))
+    node(tr, 'td', outcome(row), row.passed ? 'ok' : 'fail')
+    toolList(node(tr, 'td'), row)
+  }
+  return rows.length
+}
+function matrix(container, writers) {
+  const sources = []
+  function group(label, field, names) {
+    for (const name of names) if (matches(label + ' ' + name)) sources.push({ label, field, name })
+  }
+  if (view === 'Mechanisms') {
+    group('Agent presets', 'presets', reference('presets'))
+    group('Writer profiles', 'profiles', reference('profiles'))
+    for (const entry of all(results, 'mechanisms')) {
+      const [label, name] = entry.split(' / ')
+      group(label, 'mechanisms', [name])
+    }
+  } else if (view === 'Events') {
+    group('Declared Session events', 'events', events)
+    group('Storage and plugin records', 'events', all(results, 'events').filter(n => !events.includes(n)))
+  } else {
+    if (view === 'Tools') group('In ' + newest.version, 'tools', newest.tools)
+    group('Absent from ' + newest.version, 'tools', retired)
+    if (view === 'Tools') group('Additional tools', 'tools', [...new Set(all(results, 'tools').map(normalized))].filter(n => !tools.includes(n)))
+  }
+  $('#count').textContent = sources.length + ' rows  ·  ' + writers.length + ' writers'
+  for (const [cls, glyph, text] of [['yes', '1', checks ? 'Passed' : 'Verified'], ['no', '×', 'Includes failed case'],
+    ['control', '!', 'Only failed or pending tool calls'], ['unseen', '', 'No sample'], ['absent', '', 'Absent from tag']]) {
+    const item = node($('.legend'), 'span')
+    node(item, 'i', glyph, cls).setAttribute('aria-hidden', 'true')
+    item.append(document.createTextNode(text))
+  }
+  const table = node(container, 'table', undefined, 'matrix')
+  const head = node(table, 'thead')
+  const grouped = node(head, 'tr')
+  const tags = node(head, 'tr')
+  node(grouped, 'th', 'Writer release', 'axis').rowSpan = 2
+  const columns = writers.map(w => ({ ...w, rows: results.filter(r => r.writerVersion === w.version), base: w.version.split('-')[0] }))
+  for (const base of new Set(columns.map(w => w.base))) {
+    const group = columns.filter(w => w.base === base)
+    node(grouped, 'th', base).colSpan = group.length
+    for (const w of group) {
+      const tag = w.version.split('-')[1]?.replace('rc.', 'r').replace('alpha.', 'α') ?? w.version
+      const b = button(node(tags, 'th'), tag, () => show(w.version, w.rows), 'release')
+      b.title = w.version + ' · ' + w.rows.length + ' cases'
+      b.setAttribute('aria-label', b.title)
+    }
+  }
+  const body = node(table, 'tbody')
+  let prior
+  for (const { label, field, name } of sources) {
+    if (prior !== label) {
+      const th = node(node(body, 'tr', undefined, 'group'), 'th')
+      th.colSpan = writers.length + 1
+      node(th, 'span', label)
+      prior = label
+    }
+    const tr = node(body, 'tr')
+    const th = node(tr, 'th', name, 'axis')
+    th.scope = 'row'
+    let total = 0
+    for (const [index, w] of columns.entries()) {
+      const cell = node(tr, 'td', undefined, w.base !== columns[index - 1]?.base ? 'start' : '')
+      const rows = w.rows.filter(r => {
+        if (field === 'profiles') return r.profile === name
+        if (field === 'presets') return r.preset === name
+        if (field === 'tools') return r.tools?.some(t => normalized(t) === name)
+        if (field === 'events') return r.events?.includes(name)
+        return r.mechanisms?.includes(label + ' / ' + name)
+      })
+      if (rows.length === 0) {
+        const absent = w[field] && reference(field).includes(name) && !w[field].includes(name)
+        cell.setAttribute('aria-label', w.version + ' · ' + name + ' · ' + (absent ? 'Absent from tag' : 'No sample'))
+        node(cell, 'i', '', absent ? 'absent' : 'unseen').setAttribute('aria-hidden', 'true')
+        continue
+      }
+      total += rows.length
+      const control = field === 'tools' && rows.every(r => !r.tools.includes(name))
+      const bad = rows.some(r => !r.passed)
+      const cls = bad ? 'no' : control ? 'control' : 'yes'
+      const title = w.version + ' · ' + name
+      const b = button(cell, bad ? '×' : control ? '!' : rows.length, () => show(title, rows), cls)
+      b.title = title + ' — ' + rows.map(r => r.name + ' (' + outcome(r) + ')').join(', ')
+      b.setAttribute('aria-label', b.title)
+    }
+    node(th, 'span', total)
+  }
+  return sources.length
+}
+function draw() {
+  for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-pressed', String(b.textContent === view))
+  const hints = { Versions: 'Search version numbers', Cases: 'Search cases and tools', Removed: 'Search removed tools' }
+  const hint = hints[view] ?? 'Search ' + view.toLowerCase()
+  $('#search').placeholder = hint
+  $('#search').setAttribute('aria-label', hint)
+  const writers = releases.filter(r => !$('#release').value || r.version === $('#release').value)
+  const target = $('.scroll')
+  target.replaceChildren()
+  $('.legend').replaceChildren()
+  $('#heading').textContent = view === 'Removed' ? 'Removed or renamed tools' : view
+  let count
+  if (view === 'Cases') count = cases(target, results.filter(r => writers.some(w => w.version === r.writerVersion)))
+  else if (view === 'Versions') count = versions(target, writers)
+  else count = matrix(target, writers)
+  if (!count) node(target, 'div', 'No matching rows. Try another name or reset the filters.', 'empty')
+  target.scrollTop = target.scrollLeft = 0
+}
+draw()
+</script>
+</body>
+</html>

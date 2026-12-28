@@ -8,6 +8,14 @@ body,
   margin: 0;
 }
 
+/* Scroll chaining from nested views stops at the document, so trackpad
+   overscroll neither bounces the page nor navigates history. The document
+   stays scrollable so a zoomed-in visual viewport can still pan. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
 /* Preserve authored text sizes when mobile browsers rotate or unfold. */
 html {
   -webkit-text-size-adjust: 100%;
@@ -36,6 +44,12 @@ body {
   background: var(--dsw-alias-bg-base, #fff);
   /* Supporting browsers insert CJK/Latin spacing in inherited prose. */
   text-autospace: normal;
+}
+
+/* The preload's menu host is outside the plugin tree. Only that host needs
+   the extra 36px for New Session when the sidebar is collapsed. */
+html[data-windows-sidebar-collapsed] [data-windows-menu] {
+  --dsh-windows-menu-start: 84px;
 }
 
 /* macOS desktop (the Electron preload sets data-platform): the window's

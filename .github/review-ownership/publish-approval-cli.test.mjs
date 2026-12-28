@@ -353,6 +353,7 @@ test('refreshes the Operator on the same head and retracts an approval that reli
   assert.equal(stub.state.reviews[0].state, 'DISMISSED')
   assert.equal(stub.state.reviews[1].state, 'APPROVED')
   assert.match(stub.state.comments[0].body, /Counted approvals:\n- \(none\)\n\nOperator: @Turtle1999/u)
+  assert.doesNotMatch(stub.state.comments[0].body, /Operator approval required/u)
   assert.match(stub.state.comments[0].body, /Review coverage\n\nUnavailable/u)
   assert.ok(stub.requestsFor('read').some(request => request.body?.variables?.login === 'turtle1999'))
 
@@ -912,7 +913,7 @@ test('dynamically fetches Product Approver team members and exempts comment-only
   })
   assert.equal(codeStub.state.reviews.find(entry => entry.user.id === MACHINE.id), undefined)
   assert.equal(codeStub.state.comments.length, 1)
-  assert.match(codeStub.state.comments[0].body, /## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team \(1 non-comment product file changed\):/u)
+  assert.match(codeStub.state.comments[0].body, /## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team or their delegate \(1 non-comment product file changed\):/u)
   assert.match(codeStub.state.comments[0].body, /- `packages\/client\/modules\/src\/index\.ts`/u)
 
   codeStub.state.reviews.push({

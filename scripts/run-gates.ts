@@ -10,6 +10,7 @@ import { availableParallelism } from 'node:os'
 import { resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import { parseBenchPhase } from './bench-phase.ts'
+import { openResults } from './ci-results/results.mjs'
 import { CLIENT_BUILD_PROFILE_SELECTOR } from './client-build-environment.ts'
 import { COVERAGE_EXEMPT_ENV, coverageExemptHeavySuites } from './coverage-exempt.ts'
 import { COVERAGE_PARTITIONS_ENV, COVERAGE_SHARD_ENV, parseCoveragePartitionCount, parseCoverageShard } from './coverage-partitions.ts'
@@ -82,6 +83,8 @@ export interface GateResult {
    * was observed; such a result must not be reported as passed, even if the
    * child trapped the signal and exited zero. */
   aborted?: boolean
+  /** Bytes and lines the child wrote, including output streamed past `output`. */
+  outputSize?: Record<GateOutputChunk['stream'], { bytes: number; lines: number }>
 }
 
 interface GateOutputChunk {
@@ -143,11 +146,30 @@ export async function runAggregate(name: string, gates: Gate[], concurrencyDefau
   const startedAt = performance.now()
   console.log(`run-gates: ${name} running ${gates.length} gate(s) with ${maxConcurrency} worker(s) from ${concurrencySource}${failFast ? ', fail-fast after first blocking failure' : ''}.`)
 
-  const results = await runGates(gates, maxConcurrency, runGateWithRetry, printResult, cliGateOptions(failFast))
+  // Each gate is one case of the aggregate's CI result document, rewritten whenever a gate settles.
+  const write = openResults('gate', { scope: name })
+  const attempts = new Map<string, object[]>(gates.map(gate => [gate.id, []]))
+  const tests: object[] = []
+  const execute: GateExecutor = (gate, signal) => runGateWithRetry(gate, signal, async (subject, abort) => {
+    const attemptStartedAt = new Date().toISOString()
+    const result = await runGate(subject, abort)
+    const { status, exitCode, signalCode, aborted, durationMs, outputSize } = result
+    attempts.get(gate.id)?.push({ startedAt: attemptStartedAt, status, exitCode, signalCode, aborted, durationMs, output: outputSize })
+    return result
+  })
+  const observe: ResultObserver = (result) => {
+    const { gate: { id: name }, status, durationMs } = result
+    const runs = attempts.get(name) ?? []
+    const retryCount = Math.max(0, runs.length - 1)
+    tests.push({ file: null, name, line: null, column: null, status, durationMs, retryCount, attempts: runs })
+    write?.(() => ({ outcome: 'started', tests }))
+    printResult(result)
+  }
+  const results = await runGates(gates, maxConcurrency, execute, observe, cliGateOptions(failFast))
   printSummary(results, performance.now() - startedAt)
-  return results.some(result => result.gate.allowFailure !== true && (result.status === 'failed' || result.status === 'skipped'))
-    ? 1
-    : 0
+  const failed = results.some(result => result.gate.allowFailure !== true && (result.status === 'failed' || result.status === 'skipped'))
+  write?.(() => ({ outcome: failed ? 'failed' : 'passed', tests }))
+  return failed ? 1 : 0
 }
 
 /**
@@ -461,7 +483,9 @@ function sharedHygieneGates(): Gate[] {
     pnpmScript('css-selectors', 'verify-css-selectors', { label: 'bucketed CSS selectors' }),
     pnpmScript('theme-attributes', 'verify-theme-attributes', { label: 'no theme attributes in feature plugins' }),
     pnpmScript('cordis-root', 'verify-cordis-root', { label: 'no new Cordis root reads' }),
+    pnpmScript('fiber-state', 'verify-fiber-state', { label: 'Cordis fiber state reads only in allowlisted files' }),
     pnpmScript('cordis-service-keys', 'verify-cordis-service-keys', { label: 'valid colon-joined Cordis service keys' }),
+    pnpmScript('cordis-context-isolation', 'verify-cordis-context-isolation', { label: 'Cordis Context isolation in shared types and Client imports' }),
     pnpmScript('no-top-level-await', 'verify-no-top-level-await', { label: 'no module-scope await' }),
     pnpmScript('plugin-entry-exports', 'verify-plugin-entry-exports', { label: 'plugin entry exports' }),
   ]
@@ -1361,6 +1385,13 @@ function gateFailed(state: GateState | undefined): boolean {
 export async function runGate(gate: Gate, signal?: AbortSignal): Promise<GateResult> {
   const started = performance.now()
   const output: GateOutputChunk[] = []
+  const outputSize = { stdout: { bytes: 0, lines: 0 }, stderr: { bytes: 0, lines: 0 } }
+  const receive = (stream: GateOutputChunk['stream'], text: string): void => {
+    outputSize[stream].bytes += Buffer.byteLength(text)
+    outputSize[stream].lines += text.split('\n').length - 1
+    if (gate.streamOutput === true) process[stream].write(text)
+    else output.push({ stream, text })
+  }
   let spawnError: string | undefined
   let aborted = false
 
@@ -1376,14 +1407,8 @@ export async function runGate(gate: Gate, signal?: AbortSignal): Promise<GateRes
     })
     child.stdout.setEncoding('utf8')
     child.stderr.setEncoding('utf8')
-    child.stdout.on('data', (chunk: string) => {
-      if (gate.streamOutput === true) process.stdout.write(chunk)
-      else output.push({ stream: 'stdout', text: chunk })
-    })
-    child.stderr.on('data', (chunk: string) => {
-      if (gate.streamOutput === true) process.stderr.write(chunk)
-      else output.push({ stream: 'stderr', text: chunk })
-    })
+    child.stdout.on('data', (chunk: string) => { receive('stdout', chunk) })
+    child.stderr.on('data', (chunk: string) => { receive('stderr', chunk) })
     // Deliver one signal to the entire gate tree: the negative pid targets the
     // POSIX process group the detached child leads; Windows has no groups, so
     // taskkill walks the tree rooted at the child and force-terminates (a
@@ -1581,6 +1606,7 @@ export async function runGate(gate: Gate, signal?: AbortSignal): Promise<GateRes
     signalCode,
   }
   result.aborted = aborted
+  result.outputSize = outputSize
   if (spawnError !== undefined) result.error = spawnError
   return result
 }

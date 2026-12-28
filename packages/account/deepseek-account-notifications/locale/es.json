@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Servicio de notificaciones de la cuenta",
+    "description": "Lee las notificaciones de la cuenta de DeepSeek con sesión iniciada e informa de cómo las gestionó el usuario."
+  }
+}

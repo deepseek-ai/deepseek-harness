@@ -33,7 +33,7 @@ const ORDER: readonly DeepSeekAuthKind[] = ['account', 'api-key']
 const LOG_TAG = '[speech-to-text-deepseek]'
 
 /**
- * Register the cloud recognizer and re-inspect its credentials whenever a credential or the account service changes.
+ * Register the cloud recognizer and re-inspect its credentials whenever a credential or a credential source changes.
  * @param ctx - Host registry owner with the speech and DeepSeek authentication services.
  * @param config - validated deployment configuration.
  */
@@ -44,7 +44,7 @@ export function apply(ctx: Context, config: Config): void {
   const refresh = (): void => { void readiness.refresh() }
   ctx.on('credentials/record-updated', refresh)
   ctx.on('credentials/reference-updated', refresh)
-  ctx.on('internal/service', (service: string) => { if (service === 'deepseekAccount') refresh() })
+  ctx.on('deepseek-auth/sources-changed', refresh)
   ctx.effect(() => ctx.speechToText.register({
     info: { id: options.providerId, name: 'DeepSeek', location: 'cloud', languages: ['auto'] },
     preparation: readiness,

@@ -40,6 +40,8 @@ The two switches are independent: flip only the one whose platform is degraded.
 
 ## Capacity during failover
 
+Reserve one additional Linux runner for the [Session upgrade report](../../../../.github/workflows/session-upgrades.yml) on matching pull requests. Its build uses the same Linux pool selector as the required jobs. The four concurrent replays share that runner.
+
 With `DSH_CI_FAILOVER_LINUX=selfhosted`, allow for scheduled drills plus main CI and three release-rehearsal jobs per eligible PR or master push. Include both Node compatibility jobs in the estimate. Each runs one gate at a time and downloads its runtime into a temporary directory; the Node 24.22.3 job also builds the workspace.
 
 The [dsh](../../../../.github/workflows/release.yml) and [vendor](../../../../.github/workflows/release-vendor.yml) rehearsals for successive master pushes can build, pack and install concurrently. A later push or manual run does not displace queued or running push checks. Updating a PR cancels its superseded runs. Check current CPU, memory, disk and queue pressure before extending self-hosted operation. A successful drill alone does not establish spare capacity.

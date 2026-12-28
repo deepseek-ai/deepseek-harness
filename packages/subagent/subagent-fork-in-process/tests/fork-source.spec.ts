@@ -83,15 +83,19 @@ it('transfers delegated creation to its owner', async () => {
   await stored.close()
 })
 
-it('takes the completed parent prefix from the live log without including its in-flight turn', async () => {
+it('forks the live log before the open step of the next turn', async () => {
   const { ctx, parent, adapter } = await fixture([textResponse('parent reply'), 'hang', textResponse('child reply')])
-  const selected = parent.session.snapshotEvents()
   parent.followup(createUserMessage({ content: [{ type: 'text', text: 'parent in-flight prompt' }], source: { kind: 'user' } }))
   await vi.waitFor(() => { expect(adapter.requests).toHaveLength(2) })
+  const live = parent.session.snapshotEvents()
+  const selected = live.slice(0, live.findLast(event => event.type === 'step/start')?.seq)
+  const reading = vi.spyOn(parent.session, 'readEvents')
+  onTestFinished(() => { reading.mockRestore() })
   const flushing = vi.spyOn(ctx.sessions, 'flush')
   const opening = vi.spyOn(ctx.sessionPersistence, 'open')
   const run = await startTestActivation(ctx, 'fork', { parent, prompt: [{ type: 'text', text: 'child task' }] })
   try {
+    expect(reading).not.toHaveBeenCalled()
     expect(flushing).not.toHaveBeenCalledWith(parent.session)
     expect(opening).not.toHaveBeenCalledWith(parent.id, expect.anything(), expect.anything())
     expect((await run.result).stopReason).toBe('completed')
