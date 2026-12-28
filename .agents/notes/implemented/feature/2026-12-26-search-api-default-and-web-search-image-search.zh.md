@@ -54,7 +54,7 @@ Search API 提供方把请求映射为 `text_to_image` 或 `image_to_image`，�
 
 ## 后果
 
-- 默认配置下的每次搜索按成功的 Search API 请求计费，而不是按辅助模型请求的 token 计费，也不再追加 `web/deepseek-search-llm-request` 事件。[升级指南](../../../../docs/upgrade-guide/v0.4.0-alpha.2/web-search-default-search-api/guide.zh.md)列出了继续使用 Messages 搜索，或网关不提供 `/v1/tools/search` 时的步骤。
+- 默认配置下的每次搜索按成功的 Search API 请求计费，而不是按辅助模型请求的 token 计费，也不再追加 `web/deepseek-search-llm-request` 事件。[升级指南](../../../../docs/upgrade-guide/v0.4.1-alpha.1/web-search-default-search-api/guide.zh.md)列出了继续使用 Messages 搜索，或网关不提供 `/v1/tools/search` 时的步骤。
 - 图片搜索在默认组合下可用；用户选择 DeepSeek 服务端搜索时，它会失败并给出指引。
 - 用作查询图片的会话图片会离开本机：它已存储的字节发送给选中的搜索提供方。工具不发送其他本机数据。
 - 用工作区文件搜索需要两次调用：先 `read_image`，再用返回的图片调用 `web_search`。

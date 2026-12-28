@@ -54,7 +54,7 @@ The description of `image` says to omit it for a search from a text description 
 
 ## Consequences
 
-- Every search under the default is billed per successful Search API request instead of by the tokens of an auxiliary model request, and appends no `web/deepseek-search-llm-request` event. The [upgrade guide](../../../../docs/upgrade-guide/v0.4.0-alpha.2/web-search-default-search-api/guide.md) lists the steps for a user who keeps Messages search or runs a gateway without `/v1/tools/search`.
+- Every search under the default is billed per successful Search API request instead of by the tokens of an auxiliary model request, and appends no `web/deepseek-search-llm-request` event. The [upgrade guide](../../../../docs/upgrade-guide/v0.4.1-alpha.1/web-search-default-search-api/guide.md) lists the steps for a user who keeps Messages search or runs a gateway without `/v1/tools/search`.
 - Image search works under the default composition and fails with guidance when the user selects DeepSeek server-side search.
 - A conversation image used as the query image leaves the machine: its stored bytes go to the selected search provider. The tool sends no other local data.
 - A search by a workspace file takes two calls, `read_image` and then `web_search` with the returned image.
