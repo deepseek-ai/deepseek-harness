@@ -45,18 +45,8 @@ describe('historical DSH writers', () => {
     expect(fixture.logs).toHaveLength(1 + (entry.children ?? 0) + Number(Boolean(fixture.peer)))
     for (const log of fixture.logs) {
       const source = fixture.files.get(log.path)!
-      const restore = () => parseSessionLog(decoded(log.path, source))
       try {
-        if ((caseId(entry) === '0.1.1-rc.1-denied' && log.header.id === 'session-701cc9fb-b4c4-4f95-a438-332456d054e6')
-          || (caseId(entry) === '0.1.1-rc.1-permission-pick' && log.header.id === 'session-6371db05-1079-4ce0-92cc-ac2b185164ac')) {
-          expect(log.header.version).toBe(0)
-          assert.throws(restore, {
-            name: 'SessionFormatUnsupportedMigrationError',
-            message: 'session snapshot line 2: @deepseek-ai/dsh-session-format-v0-to-v1 refuses this format v0 Session: permission/preset 0 data has unexpected member "origin"',
-          })
-        } else {
-          expect(restore().length).toBeGreaterThan(0)
-        }
+        expect(parseSessionLog(decoded(log.path, source)).length).toBeGreaterThan(0)
       } finally {
         expect((await readFile(join(catalog, caseId(entry), log.path))).equals(source)).toBe(true)
       }
