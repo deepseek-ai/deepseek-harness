@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using DeepSeek.Cua.Protocol;
 using DeepSeek.Cua.Windows;
 using Json.Schema;
+using Windows.Graphics;
 
 if (args.Length == 3 && args[0] == "--shared-job-child")
 {
@@ -119,8 +120,18 @@ foreach (var invalid in new[] { "null", "false", "0", "-1", "1.5", "2147483648",
     Refuses(() => ReadConfig(), "INVALID_CONFIG");
 }
 handshakeConfig["inputGap"] = validGap;
+
+var surface = new SizeInt32 { Width = 816, Height = 608 };
+foreach (var (width, height) in new[] { (816, 608), (800, 600), (800, 608), (816, 600) })
+{
+    var bounds = CaptureFrames.ContentBounds(surface, new() { Width = width, Height = height });
+    Check(bounds.X == 0 && bounds.Y == 0 && bounds.Width == width && bounds.Height == height,
+        "A complete frame excludes any padding on the right or bottom");
+}
+foreach (var (width, height) in new[] { (817, 600), (800, 609), (0, 600), (800, 0) })
+    Refuses(() => CaptureFrames.ContentBounds(surface, new() { Width = width, Height = height }), "WINDOW_CHANGED");
+
 await ActivityChecks.Run(Check);
-await CaptureFrameChecks.Run(Check, ReadConfig());
 NotificationChecks.Run(Check);
 await NotificationCleanupChecks.Run(Check);
 AccessibilityTraversalChecks.Run(Check);

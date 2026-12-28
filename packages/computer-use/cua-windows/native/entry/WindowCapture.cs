@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using DeepSeek.Cua.Protocol;
@@ -17,20 +18,15 @@ internal sealed class WindowCapture
     internal async Task<object> Capture(AppState app, WindowState window, RequestContext context)
     {
         var geometry = window.Geometry(app, context);
-        WindowGeometry RequireUnchanged()
-        {
-            RequireRestored(window.Handle);
-            var current = window.Geometry(app, context);
-            if (current.Pixels.Width != geometry.Pixels.Width || current.Pixels.Height != geometry.Pixels.Height || current.Dpi != geometry.Dpi)
-                throw new NativeFailure("WINDOW_CHANGED", "The window size or display scale changed during capture; capture the window again");
-            return current;
-        }
+        var capture = await CaptureBitmap(window.Handle, context);
+        using var bitmap = capture.Bitmap;
+        // Capture pixels can differ from the visible window bounds; the Host maps screenshot pixels to those bounds.
 
-        using var bitmap = await CaptureBitmap(window.Handle, context, RequireUnchanged);
         using var stream = new InMemoryRandomAccessStream();
         var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
         context.Check();
         encoder.SetSoftwareBitmap(bitmap);
+        encoder.BitmapTransform.Bounds = capture.Bounds;
         await encoder.FlushAsync();
         context.Check();
         if (4 * ((stream.Size + 2) / 3) > (ulong)context.Config.MaxResponseBytes)
@@ -44,60 +40,63 @@ internal sealed class WindowCapture
         }
 
         DesktopSession.RequireInteractive();
-        // Capture pixels can differ from the visible window bounds; the Host maps screenshot pixels to those bounds.
-        var current = RequireUnchanged();
+        var current = window.Geometry(app, context);
+        if (current.Pixels.Width != geometry.Pixels.Width || current.Pixels.Height != geometry.Pixels.Height || current.Dpi != geometry.Dpi)
+            throw new NativeFailure("WINDOW_CHANGED", "The window size or display scale changed during capture; capture the window again");
         window.Observe(current);
         return new
         {
             mimeType = "image/png", data = Convert.ToBase64String(bytes),
-            pixelWidth = bitmap.PixelWidth, pixelHeight = bitmap.PixelHeight,
+            pixelWidth = capture.Bounds.Width, pixelHeight = capture.Bounds.Height,
             windowId = window.Id.ToString(CultureInfo.InvariantCulture),
             bounds = current.Bounds, coordinateSpace = "window-pixels",
         };
     }
 
-    private static void RequireRestored(nint hwnd)
-    {
-        if (Win32.IsIconic(hwnd))
-            throw new NativeFailure("WINDOW_MINIMIZED", "Cannot capture a minimized window");
-    }
-
-    private static async Task<SoftwareBitmap> CaptureBitmap(nint hwnd, RequestContext context, Func<WindowGeometry> requireUnchanged)
+    // The caller owns the CPU bitmap. The frame wait has its own timeout; request cancellation also covers initialization and encoding.
+    private static async Task<(SoftwareBitmap Bitmap, BitmapBounds Bounds)> CaptureBitmap(nint hwnd, RequestContext context)
     {
         context.Check();
         if (!IsSupported)
             throw new NativeFailure("UNSUPPORTED", "Windows Graphics Capture is not supported on this system");
 
-        RequireRestored(hwnd);
         using var device = CreateCaptureDevice();
         var item = CreateItemForWindow(hwnd);
         var size = item.Size;
         if (size.Width <= 0 || size.Height <= 0)
             throw new NativeFailure("WINDOW_CHANGED", "The window has no usable capture size");
 
-        const DirectXPixelFormat format = DirectXPixelFormat.B8G8R8A8UIntNormalized;
-        const int buffers = 2;
-        using var pool = Direct3D11CaptureFramePool.CreateFreeThreaded(device, format, buffers, size);
+        using var pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
+            device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size);
         using var session = pool.CreateCaptureSession(item);
         session.IsCursorCaptureEnabled = false;
         context.Check();
         session.StartCapture();
 
-        Direct3D11CaptureFrame? NextFrame()
+        var timer = Stopwatch.StartNew();
+        while (timer.Elapsed.TotalMilliseconds < context.Config.ScreenshotTimeoutMs)
         {
-            RequireRestored(hwnd);
-            return pool.TryGetNextFrame();
-        }
+            context.Check();
+            // WGC requires the window to be rendering
+            if (Win32.IsIconic(hwnd))
+                throw new NativeFailure("WINDOW_MINIMIZED", "Cannot capture a minimized window");
+            using var frame = pool.TryGetNextFrame();
+            if (frame is not null)
+            {
+                var bounds = CaptureFrames.ContentBounds(size, frame.ContentSize);
 
-        void Resize(global::Windows.Graphics.SizeInt32 content)
-        {
-            requireUnchanged();
-            pool.Recreate(device, format, buffers, content);
+                // Keep the frame alive until GPU readback settles, even when the request is cancelled.
+                var bitmap = await SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface);
+                if (context.Cancellation.IsCancellationRequested)
+                {
+                    bitmap.Dispose();
+                    context.Check();
+                }
+                return (bitmap, bounds);
+            }
+            await Task.Delay(context.Config.PollIntervalMs, context.Cancellation).ConfigureAwait(false);
         }
-
-        return await CaptureFrames.Read(size, NextFrame, frame => frame.ContentSize, Resize,
-            frame => SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface).AsTask(),
-            context.Config, () => context.Elapsed, context.Cancellation);
+        throw new NativeFailure("SCREENSHOT_TIMEOUT", "No capture frame arrived before the deadline; the window may be minimized, closed, or unavailable for capture");
     }
 
     private static GraphicsCaptureItem CreateItemForWindow(nint hwnd)
