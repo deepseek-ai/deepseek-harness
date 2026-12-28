@@ -1,7 +1,7 @@
 import { queryObjects } from 'node:v8'
 import { runInNewContext } from 'node:vm'
 import { RemoteError, typertOwnedValue } from '@deepseek-ai/dsh-typert-protocol'
-import { Context, FiberState, Service } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import type { Fiber } from '@deepseek-ai/cordis'
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { z } from 'zod'
@@ -765,27 +765,24 @@ describe('Client Remote transport readiness', () => {
     expect(stop).not.toHaveBeenCalled()
   })
 
-  it('refuses dispatch and late Loader startup while the root drains before Gateway unload', async () => {
+  it('dispatches a cleanup call from a dependent of the draining root', async () => {
     const readiness = deferredReadiness()
-    const { ctx, client, call, start } = await loaderReadinessBench(readiness.promise)
-    const release = deferredReadiness()
+    const { ctx, call } = await loaderReadinessBench(readiness.promise)
+    call.mockResolvedValue({ ok: true, value: { ref: 'released' } })
+    await ctx.remote.$mount({ package: '@fixture/probe', descriptors: [directDescriptor()] })
+    const { create } = ctx.remote.probe
+    let release: ReturnType<typeof create> | undefined
     await ctx.plugin({
       inject: ['loader'],
-      apply: () => () => release.promise,
+      apply: (scope: Context) => { scope.effect(() => () => { release = create('agent-1', { objective: 'release' }) }) },
     })
-    await ctx.remote.$mount({ package: '@fixture/probe', descriptors: [directDescriptor(), streamDescriptor()] })
-    const { create, watch } = ctx.remote.probe
+    readiness.resolve()
     const closing = ctx.fiber.dispose()
     try {
-      expect(ctx.fiber.state).toBe(FiberState.UNLOADING)
-      expect(client.state).toBe(FiberState.ACTIVE)
-      readiness.resolve()
-      await expect(create('agent-1', { objective: 'late' })).rejects.toThrow('probe/create has no active Connection')
-      expect(() => watch('late')).toThrow('probe/watch has no active Connection')
-      expect(start).not.toHaveBeenCalled()
-      expect(call).not.toHaveBeenCalled()
+      await vi.waitFor(() => { expect(release).toBeDefined() })
+      await expect(release).resolves.toEqual({ ok: true, value: { ref: 'released' } })
+      expect(call).toHaveBeenCalledWith('/api', 'probe/create', expect.anything(), expect.any(AbortSignal))
     } finally {
-      release.resolve()
       await closing
     }
   })
@@ -2327,11 +2324,11 @@ describe('Client Typert API', () => {
     expect(ctx.get('remote')).toBeUndefined()
   })
 
-  it('rejects new dispatch but keeps cancellation live while Gateway dependents drain', async () => {
+  it('dispatches and cancels calls while Gateway dependents drain', async () => {
     const reply = Promise.withResolvers<Awaited<ReturnType<ConnectionHandle['rpc']['call']>>>()
     const call = vi.fn<ConnectionHandle['rpc']['call']>().mockReturnValue(reply.promise)
     const open = vi.fn<NonNullable<ConnectionHandle['rpc']['open']>>(() => (async function *() { yield 'first' })())
-    const { ctx, client, generation } = await benchFiber(call, 'in-process', open)
+    const { ctx, client } = await benchFiber(call, 'in-process', open)
     const dispose = await ctx.remote.$mount({
       package: '@fixture/probe', descriptors: [directDescriptor(), streamDescriptor()],
     })
@@ -2355,17 +2352,15 @@ describe('Client Typert API', () => {
     try {
       await draining.promise
       expect(ctx.connection).toBeDefined()
-      await expect(create('agent-1', { objective: 'late' })).rejects.toThrow('probe/create has no active Connection')
-      expect(() => watch('late')).toThrow('probe/watch has no active Connection')
-      await expect(generation.start().done).rejects.toThrow('$events has no active Connection')
-      expect(call).toHaveBeenCalledOnce()
-      expect(open).toHaveBeenCalledOnce()
+      const late = create('agent-1', { objective: 'late' })
+      expect(call).toHaveBeenCalledTimes(2)
       abort.abort()
       await stream.return?.()
       expect(call.mock.calls[0]?.[3]?.aborted).toBe(true)
       expect(open.mock.calls[0]?.[3]?.aborted).toBe(true)
       reply.resolve({ ok: true, value: { ref: 'late' } })
       await expect(pending).resolves.toMatchObject({ ok: false, error: { code: 'gateway/cancelled' } })
+      await expect(late).resolves.toEqual({ ok: true, value: { ref: 'late' } })
     } finally {
       release.resolve(undefined)
       await closing

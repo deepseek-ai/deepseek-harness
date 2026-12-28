@@ -294,16 +294,13 @@ function fail(io: HeadlessIo, error: unknown, json: boolean): void {
  * @param io - process-facing effects.
  */
 async function run(ctx: Context, config: Config, io: HeadlessIo): Promise<void> {
-  // This execution's signal stays aborted when a restart reuses the fiber. An
-  // ancestor starts unloading before this fiber does, so check the chain too.
+  // This execution's signal stays aborted when a restart reuses the fiber.
+  // Application exit unloads the top fiber before this one, and a run must
+  // not start new work once the application is exiting.
   const { signal } = ctx.fiber
-  const stopped = (): boolean => {
-    if (signal.aborted) return true
-    for (let owner = ctx.fiber; ; owner = owner.parent.fiber) {
-      if (!owner.isLive) return true
-      if (owner.parent.fiber === owner) return false
-    }
-  }
+  let application = ctx.fiber
+  while (application.parent.fiber !== application) application = application.parent.fiber
+  const stopped = (): boolean => signal.aborted || !application.isLive
   // Loader siblings mount concurrently. Await the complete application before
   // creating an Agent so its scoped tools and adapters are not half-composed.
   await ctx.get('loader')?.await()

@@ -60,7 +60,7 @@ describe('opening the shared Session', () => {
     void ctx.fiber.dispose()
   })
 
-  it('opens nothing for a page with no share, no Session id, or no session service', async () => {
+  it('opens nothing for a page with no share or no Session id', () => {
     const ctx = new Context()
     const openSession = vi.fn()
     ctx.provide('uiWorkspace', { openSession } as never)
@@ -71,10 +71,6 @@ describe('opening the shared Session', () => {
     target('')
     openSharedSession(ctx)
     expect(openSession).not.toHaveBeenCalled()
-    // The page has not listed sessions yet: there is no list to wait on.
-    target(SHARED)
-    await ctx.plugin((child) => { openSharedSession(child) })
-    expect(openSession).not.toHaveBeenCalled()
-    await ctx.fiber.dispose()
+    void ctx.fiber.dispose()
   })
 })

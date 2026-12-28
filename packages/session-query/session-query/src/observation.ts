@@ -92,20 +92,13 @@ export class SessionObservationReader {
   private readonly cache = new Map<SessionId, PreparedEntry>()
 
   /**
-   * @param ctx - context carrying Session and optional persistence/projection services.
+   * @param ctx - context that injects `sessions` and `sessionProjections`; persistence and Session data stay optional.
    * @param cacheCapacity - maximum unpinned cold observations retained for reuse.
-   * @param projections - the registry injected into SessionQuery, if the reader belongs to it.
    */
   constructor(
     private readonly ctx: Context,
     private readonly cacheCapacity: number = SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE,
-    private readonly projections?: Context['sessionProjections'],
   ) {}
-
-  // SessionQuery injects this registry, but a standalone reader can operate without it.
-  private get registry(): Context['sessionProjections'] | undefined {
-    return this.projections ?? this.ctx.get('sessionProjections')
-  }
 
   /**
    * Observe one live-preferred Session and retain a cold preparation until disposal.
@@ -309,7 +302,7 @@ export class SessionObservationReader {
     try {
       projections = projectionMode === 'none'
         ? undefined
-        : this.registry?.getProjections(session)
+        : this.ctx.sessionProjections.getProjections(session)
       // A unit stopped by a failed transition fails the read as its own fold did.
       if (projections !== undefined && 'error' in projections) throw projections.error
     } catch (error: unknown) {
@@ -345,7 +338,7 @@ export class SessionObservationReader {
   }
 
   private preparedProjections(entry: PreparedEntry): ProjectionSnapshot | undefined {
-    return this.registry?.getProjections(entry.data)
+    return this.ctx.sessionProjections.getProjections(entry.data)
   }
 }
 

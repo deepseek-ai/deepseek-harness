@@ -178,15 +178,15 @@ class ClientRemoteService extends Service implements ClientRemote {
     }
     // API callers retain a lifecycle socket even when they do not receive events.
     // HTTP dispatch never waits for this independent connection attempt.
-    if (connection.rpc.open === undefined && !this.stopping) this.streams.start()
+    if (connection.rpc.open === undefined) this.streams.start()
     let loop: ReturnType<ConnectionHandle['start']> | undefined
     const start = (): void => {
-      if (this.stopping || connection.interactions === 'none') return
+      if (this.disposed || connection.interactions === 'none') return
       if (connection.rpc.open === undefined) this.streams.start()
       loop = connection.start({
         onConnected: () => { this.ownerCtx.emit('connection/reset') },
         onReconnectRequested: () => {
-          if (connection.rpc.open === undefined && !this.stopping) this.streams.reconnect()
+          if (connection.rpc.open === undefined && !this.disposed) this.streams.reconnect()
         },
       })
     }
@@ -237,16 +237,10 @@ class ClientRemoteService extends Service implements ClientRemote {
     return this.events.subscribe(this.ctx, event, listener)
   }
 
-  // An ancestor can be draining its dependents while Gateway and Connection are still active.
-  private get stopping(): boolean {
-    for (let fiber = this.ownerCtx.fiber; ; fiber = fiber.parent.fiber) {
-      if (!fiber.isLive) return true
-      if (fiber.parent.fiber === fiber) return this.disposed
-    }
-  }
-
+  // Dependents can still release Host resources while this fiber unloads; the transport closes after they finish.
   private activeConnection(endpoint: string): ConnectionHandle {
-    const connection = this.stopping ? undefined : this.ownerCtx.connection
+    // The launcher can withdraw the Connection value without unloading Gateway.
+    const connection = this.disposed ? undefined : this.ownerCtx.connection
     if (connection === undefined) throw new Error(`client api: ${endpoint} has no active Connection`)
     return connection
   }

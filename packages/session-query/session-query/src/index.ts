@@ -133,7 +133,7 @@ export abstract class SessionQueryEngine extends Service {
       )
     }
     this._corpus = new SessionCorpus(ctx, persistedReadConcurrency)
-    this._observations = new SessionObservationReader(ctx, preparedSessionCacheSize, ctx.sessionProjections)
+    this._observations = new SessionObservationReader(ctx, preparedSessionCacheSize)
   }
 
   /** Register the Session-list metadata projection for this service's lifetime. */

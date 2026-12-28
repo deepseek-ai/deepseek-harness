@@ -161,7 +161,7 @@ After waiting for startup, a plugin that injects `sessions` checks `if (!ctx.get
 
 ### Example
 
-After the wait, check `ctx.fiber.signal` captured for this activation and `isLive` on the owner and its ancestors, not the fiber state ([lifecycle getters](../defensive-patterns/general.md#lifecycle-decisions-read-fiber-getters)). Then read `ctx.sessions.get(id)`. The registry is required; the Session can still be absent. Finish cleanup for work already accepted.
+After the wait, check `ctx.fiber.signal` captured for this activation, not the fiber state ([lifecycle getters](../defensive-patterns/general.md#lifecycle-decisions-read-fiber-getters)). Do not stop because an ancestor is unloading: a provider keeps serving its dependents until their cleanup finishes. Check whether the application is exiting, through the top fiber's `isLive`, only for work the product must not start during exit, such as a new Agent. Then read `ctx.sessions.get(id)` at the point of use instead of keeping the service in a field or parameter. The registry is required; the Session can still be absent. Finish cleanup for work already accepted.
 
 ### Alternative
 
@@ -169,8 +169,8 @@ If only one feature needs a service, register it inside `ctx.inject(['tools'], s
 
 ### Exception
 
-Use `ctx.get(name)` for runtime keys or an optional lookup with a defined response to absence. For example, Plugin Manager requires `ctx.profileContext` but checks `ctx.get('hmr')` to decide whether saved changes can take effect without a restart. Look up Agent-specific services on the Agent's context, even when the Host injects a service with the same name.
+Use `ctx.get(name)` for runtime keys or for a service that a real composition can lack, with a defined response to absence. A test that builds a context without the service does not make it optional: a class or helper that is not a plugin requires its caller's context to inject the services it reads. For example, Plugin Manager requires `ctx.profileContext` but checks `ctx.get('hmr')` to decide whether saved changes can take effect without a restart. Look up Agent-specific services on the Agent's context, even when the Host injects a service with the same name.
 
 ### Enforcement
 
-Review: identify the receiving context and its declared dependencies. Flag `get()` for a service injected in that scope and lookups used as shutdown checks. For asynchronous startup, pause the operation, begin disposal, then release the wait before disposal finishes. Verify that no new work starts and disposal completes.
+Review: identify the receiving context and its declared dependencies. Flag `get()` for a service injected in that scope, lookups used as shutdown checks, service objects kept in fields or parameters, and providers that refuse work because an ancestor is unloading. For asynchronous startup, pause the operation, begin disposal, then release the wait before disposal finishes. Verify that no new work starts and disposal completes.
