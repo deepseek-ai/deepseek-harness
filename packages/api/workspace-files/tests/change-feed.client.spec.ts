@@ -21,8 +21,9 @@ function harness() {
     await feed.settle()
     expect(remote.opened.every(watch => watch.source.aborted)).toBe(true)
   })
-  const follow = (sessionId: SessionId, path: string, controller = new AbortController()) => {
-    const follower = feed.follow(sessionId, path, controller.signal)
+  const follow = (sessionId: SessionId, path: string, controller = new AbortController(), hostId?: string) => {
+    const location = hostId === undefined ? { path } : { hostId, path }
+    const follower = feed.follow(sessionId, location, controller.signal)
     follower.bind(path)
     const result = { it: follower[Symbol.asyncIterator](), controller, ready: follower.ready }
     followers.push(result)
@@ -51,18 +52,21 @@ describe('ChangeFeed — one Host stream per Session and target', () => {
     expect(remote.disposed).toEqual(['workspace file changes of s1'])
   })
 
-  it('shares a stream only when both Session and target match', async () => {
+  it('shares a stream only when Session, hostId, and target all match', async () => {
     const { remote, follow } = harness()
     const one = follow(S1, PATH)
     const twin = follow(S1, PATH)
     const otherPath = follow(S1, '/w/b.txt')
     const otherSession = follow(S2, PATH)
-    await Promise.all([remote.ready(0), remote.ready(1), remote.ready(2)])
-    await expect(Promise.all([one.ready, twin.ready, otherPath.ready, otherSession.ready])).resolves.toEqual([true, true, true, true])
-    expect(remote.opened.map(({ sessionId, path }) => ({ sessionId, path }))).toEqual([
-      { sessionId: S1, path: PATH },
-      { sessionId: S1, path: '/w/b.txt' },
-      { sessionId: S2, path: PATH },
+    const otherHost = follow(S1, PATH, new AbortController(), 'dev-01')
+    await Promise.all([remote.ready(0), remote.ready(1), remote.ready(2), remote.ready(3)])
+    await expect(Promise.all([one.ready, twin.ready, otherPath.ready, otherSession.ready, otherHost.ready]))
+      .resolves.toEqual([true, true, true, true, true])
+    expect(remote.opened.map(({ sessionId, location }) => ({ sessionId, location }))).toEqual([
+      { sessionId: S1, location: { path: PATH } },
+      { sessionId: S1, location: { path: '/w/b.txt' } },
+      { sessionId: S2, location: { path: PATH } },
+      { sessionId: S1, location: { hostId: 'dev-01', path: PATH } },
     ])
   })
 
@@ -202,6 +206,28 @@ describe('ChangeFeed — delivery', () => {
     await expect(two.it.next()).resolves.toEqual({ done: false, value: { kind: 'changed', version: 's2-version' } })
     await firstWatch.source.deliver({ kind: 'change', change: { absolutePath: PATH, version: 's1-version' } })
     await expect(one.it.next()).resolves.toEqual({ done: false, value: { kind: 'changed', version: 's1-version' } })
+  })
+
+  it('keeps local and remote hosts apart under the same Session and path', async () => {
+    const { remote, follow } = harness()
+    const local = follow(S1, PATH)
+    const remoteHost = follow(S1, PATH, new AbortController(), 'dev-01')
+    const execLocalHost = follow(S1, PATH, new AbortController(), 'local')
+    const localWatch = await remote.ready(0)
+    const remoteWatch = await remote.ready(1)
+    const execLocalWatch = await remote.ready(2)
+    expect(localWatch.sessionId).toBe(S1)
+    expect(localWatch.location).toEqual({ path: PATH })
+    expect(remoteWatch.sessionId).toBe(S1)
+    expect(remoteWatch.location).toEqual({ hostId: 'dev-01', path: PATH })
+    expect(execLocalWatch.sessionId).toBe(S1)
+    expect(execLocalWatch.location).toEqual({ hostId: 'local', path: PATH })
+    await remoteWatch.source.deliver({ kind: 'change', change: { absolutePath: PATH, version: 'remote-v1' } })
+    await expect(remoteHost.it.next()).resolves.toEqual({ done: false, value: { kind: 'changed', version: 'remote-v1' } })
+    await execLocalWatch.source.deliver({ kind: 'change', change: { absolutePath: PATH, version: 'exec-local-v1' } })
+    await expect(execLocalHost.it.next()).resolves.toEqual({ done: false, value: { kind: 'changed', version: 'exec-local-v1' } })
+    await localWatch.source.deliver({ kind: 'change', change: { absolutePath: PATH, version: 'local-v1' } })
+    await expect(local.it.next()).resolves.toEqual({ done: false, value: { kind: 'changed', version: 'local-v1' } })
   })
 
   it('emits refresh on a later ready for every follower of that target only', async () => {

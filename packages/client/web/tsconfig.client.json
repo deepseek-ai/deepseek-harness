@@ -1,0 +1,37 @@
+{
+  "extends": "../../../tsconfig.base.client.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.client.tsbuildinfo"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../store"
+    },
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../../vendor/loader"
+    },
+    {
+      "path": "../modules/tsconfig.client.json"
+    },
+    {
+      "path": "../../util/package-manifest"
+    },
+    {
+      "path": "../ui-renderer"
+    },
+    {
+      "path": "../../host/webserver/tsconfig.client.json"
+    }
+  ],
+  "exclude": [
+    "**/*.legacy.*"
+  ]
+}

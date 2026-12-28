@@ -91,7 +91,7 @@ port.on('message', (message: ClientFixtureRequest) => {
     },
   )
 })
-port.postMessage({ type: 'ready', fiberUid: childFiber.uid })
+port.postMessage({ type: 'ready', fiberUid: childFiber.id })
 
 async function dispatch(message: ClientFixtureRequest): Promise<unknown> {
   switch (message.op) {
@@ -127,7 +127,7 @@ async function dispatch(message: ClientFixtureRequest): Promise<unknown> {
     case 'add-fiber':
       addedFiber = context.plugin({ name: 'dynamic-client-child', apply() {} }).ctx.fiber
       await addedFiber.await()
-      return addedFiber.uid
+      return addedFiber.id
     case 'remove-fiber':
       await addedFiber?.dispose()
       addedFiber = undefined

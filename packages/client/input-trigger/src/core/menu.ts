@@ -121,6 +121,14 @@ export const menuReduce: MenuReduce = (state, ev) => {
       const groups = state.groups.map((g, i) =>
         i === idx ? { ...g, status: 'ready' as const, items } : g)
       if (allReadyEmpty(groups)) return closed(state)
+      const previous = state.groups[idx]
+      if (previous?.status === 'ready' && state.highlight?.source === ev.source) {
+        const value = previous.items[state.highlight.index]?.value
+        const index = items.findIndex(item => item.value === value)
+        if (value !== undefined && index >= 0 && index !== state.highlight.index) {
+          return { ...state, groups, highlight: { source: ev.source, index } }
+        }
+      }
       const highlight = settledHighlight(state.highlight, groups)
       return { ...state, groups, highlight }
     }

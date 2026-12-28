@@ -101,7 +101,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     controller.signal.throwIfAborted()
   } else if (helperPath === undefined) {
     helperPath = await locate(nativeHostArchitecture(process.platform, process.arch))
-    ctx.fiber.assertActive()
+    ctx.fiber.assertLive()
   }
   if (helperPath === undefined) return
   if (host === 'windows' && (process.arch === 'x64' || process.arch === 'arm64')) {

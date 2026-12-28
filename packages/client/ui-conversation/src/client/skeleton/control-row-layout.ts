@@ -2,7 +2,7 @@
 
 /**
  * Collapse the model text only when the expanded controls cannot share a line.
- * The model seat consumes the row's inherited display variables; wrapping remains
+ * The model slot supplies display variables to its occupant; wrapping remains
  * available when even the icon cannot fit. Mutations and font loads are measured
  * synchronously; a size notification is measured in the next animation frame, because
  * the toggle resizes the observed row and the browser reports a loop when that happens

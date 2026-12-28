@@ -80,6 +80,6 @@ The [Connection tests](../../../../packages/client/connection/tests/authenticati
 
 Adding a credential implementation does not change Gateway dispatch or the existing Peer protocol. Provider initialization, credential storage, login interaction, and session lifetime remain product responsibilities. Default Token and Desktop use the same interface that a Remote product can adopt, without claiming that invitation or approval UI already exists.
 
-Central route admission changes the default for previously unclassified routes to `required`; public endpoints need explicit policy. Instance-scoped events prevent an isolated WebServer from inheriting another server's ordinary listeners, but a deliberately global listener remains application-wide. A credential-bearing entry URL is sensitive output even though no raw Token getter is exposed.
+Central route admission sets the default for unclassified routes to `required`; public endpoints need explicit policy. Instance-scoped events prevent an isolated WebServer from inheriting another server's ordinary listeners, but a deliberately global listener remains application-wide. A credential-bearing entry URL is sensitive output even though no raw Token getter is exposed.
 
 This decision partially extends the implementation ownership in the browser Token, API connect, and [request-source policy](2026-07-28-api-browser-trust-boundary.md) records. Those records remain active for their credential, lifecycle, and security rationale; none is fully superseded or archived.

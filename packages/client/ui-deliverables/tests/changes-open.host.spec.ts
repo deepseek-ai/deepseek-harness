@@ -6,7 +6,7 @@ import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import { WorkspaceFiles } from '@deepseek-ai/dsh-api-workspace-files'
 import { Context } from '@deepseek-ai/cordis'
 import { ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import type { SessionEventReadRequest } from '@deepseek-ai/dsh-session-query'
 import type { WorkspaceChangedFile, WorkspaceChangesSummary, WorkspaceFileDiff } from '@deepseek-ai/dsh-workspace-changes/types'
@@ -43,7 +43,12 @@ async function fixture() {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(LocalFileSystem, { cwd })
-  ctx.provide('sandboxPolicy', { workspaceRoot: cwd } as never)
+  ctx.provide('sandboxPolicy', { workspaceRoot: cwd, resolve: () => ({ mode: 'workspace-write', workspaceRoot: cwd }) } as never)
+  ctx.provide('sessionPersistence', {
+    stat: async (id: SessionId) => id === 'owner'
+      ? { header: { version: SESSION_FORMAT_VERSION, id, createdAt: 1, isSeeded: false, origin: 'subagent' as const, cwd }, eventCount: 0 }
+      : undefined,
+  } as never)
   await ctx.plugin({
     inject: ['fs', 'sandboxPolicy'],
     apply: (scope) => {
@@ -231,5 +236,18 @@ it('queries handlers only after file authorization and forwards explicit applica
 it('rejects an unsupported changed-file action before invoking the desktop', async () => {
   const { open, opener } = await fixture()
   expect((await open('?sessionId=owner&seq=9&index=0&action=remove')).status).toBe(400)
+  expect(opener).not.toHaveBeenCalled()
+})
+
+it('refuses a remote lookup override before launching a local application', async () => {
+  const { ctx, open, opener } = await fixture()
+  const scope = vi.spyOn(ctx.workspaceFiles, 'scopeOf')
+  scope.mockResolvedValueOnce({
+    sessionId: 'owner' as SessionId,
+    roots: [{ host: { kind: 'exec-host', id: 'build' }, rootDir: '/remote' }],
+  })
+  expect((await open()).status).toBe(409)
+  scope.mockResolvedValueOnce(undefined)
+  expect((await open()).status).toBe(404)
   expect(opener).not.toHaveBeenCalled()
 })

@@ -18,8 +18,8 @@
   en: ac1aa6c2584074b4
   zh: 4e9ffc1a29c91479
 /f-frontend/f-1-use-css-and-browser-mechanisms-for-layout-and-animation-instead-of-real-time-js-calibration/alternative:
-  en: 969a3a258345bb0e
-  zh: ff47b289e9588f4f
+  en: cdee42aefa70b06f
+  zh: 3dda346dccca108e
 /f-frontend/f-1-use-css-and-browser-mechanisms-for-layout-and-animation-instead-of-real-time-js-calibration/exception:
   en: 40c1da51455d546f
   zh: 5b89862318489fa0
@@ -27,5 +27,23 @@
   en: 29af6b0c765e0a12
   zh: 32db61ac8ae63350
 /f-frontend/f-1-use-css-and-browser-mechanisms-for-layout-and-animation-instead-of-real-time-js-calibration/enforcement:
-  en: 6ca50a7ba8691fd5
-  zh: 5d56ba94653b4c77
+  en: c01f1aa004e5cf76
+  zh: ab77d4bb08abaaba
+/f-frontend/f-2-limit-style-recalculation-to-what-the-interaction-changes:
+  en: 600297545c9bd389
+  zh: 516c6be46bfd1578
+/f-frontend/f-2-limit-style-recalculation-to-what-the-interaction-changes/reason:
+  en: 6d045427448ad9df
+  zh: c16b2ef996a22b98
+/f-frontend/f-2-limit-style-recalculation-to-what-the-interaction-changes/example-bad:
+  en: 489398ca5510481f
+  zh: e24b22181175a132
+/f-frontend/f-2-limit-style-recalculation-to-what-the-interaction-changes/example:
+  en: 0fb66fbea48caf27
+  zh: 15bba2ef5181d94a
+/f-frontend/f-2-limit-style-recalculation-to-what-the-interaction-changes/alternative:
+  en: 86b8d36f8d541638
+  zh: 3c698b490f4cd9ac
+/f-frontend/f-2-limit-style-recalculation-to-what-the-interaction-changes/enforcement:
+  en: 4509372e18945201
+  zh: 21b4103197cc7f59

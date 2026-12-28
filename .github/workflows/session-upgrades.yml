@@ -1,0 +1,86 @@
+name: Session upgrade report
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/session-upgrades.yml'
+      - 'apps/cli/tests/session-upgrades/**'
+      - 'apps/cli/src/**'
+      - 'packages/core/agent-loop/**'
+      - 'packages/core/session/**'
+      - 'packages/core/session-*/**'
+      - 'packages/session/session-data-persisted/**'
+      - 'packages/session/session-format*/**'
+      - 'packages/session/session-persistence/**'
+      - 'packages/session/session-persistence-jsonl/**'
+      - 'packages/session/session-projection/**'
+      - 'packages/sdk/client/**'
+      - 'packages/sdk/server/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: session-upgrades-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DSH_TELEMETRY_DISABLED: '1'
+  DSH_LEGACY_TYPESCRIPT_COMPILER: ${{ vars.DSH_LEGACY_TYPESCRIPT_COMPILER }}
+
+jobs:
+  report:
+    name: Historical Session coverage
+    runs-on: >-
+      ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-8vcpu-ubuntu-2404'
+          || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
+          && github.event.pull_request.user.login != 'dependabot[bot]'
+          && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
+          || 'dsh-ubuntu-24-04-16core' }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Restore verified bubblewrap archive
+        if: vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.cache/dsh-ci/bubblewrap
+          key: bubblewrap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/prepare-ci-bubblewrap.sh') }}
+      - run: bash scripts/prepare-ci-bubblewrap.sh
+      - run: pnpm run build:artifacts
+        env:
+          DSH_BUILD_CLIENT_PROFILE: official
+      - name: Resume the npm catalog twice with the built CLI
+        id: replay
+        env:
+          DSH_UPGRADE_REVISION: ${{ github.event.pull_request.head.sha }}
+          DSH_TEST_BWRAP_DIR: ${{ runner.temp }}/dsh-bubblewrap/usr/bin
+        run: |
+          output="$(mktemp -d "$RUNNER_TEMP/session-upgrades.XXXXXXXX")"
+          echo "path=$output" >> "$GITHUB_OUTPUT"
+          pnpm --silent run session:upgrades replay --jobs 4 --html "$output/index.html" --json > "$output/results.json"
+      - name: Publish the complete matrix even on a reader failure
+        if: ${{ !cancelled() && steps.replay.outputs.path != '' }}
+        id: coverage
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: session-upgrade-coverage
+          path: ${{ steps.replay.outputs.path }}
+          if-no-files-found: error
+          overwrite: true
+      - name: Link the downloadable report
+        if: ${{ !cancelled() && steps.coverage.outcome == 'success' }}
+        env:
+          REPORT_URL: ${{ steps.coverage.outputs.artifact-url }}
+        run: echo "[Download Session coverage]($REPORT_URL) and open \`index.html\`." >> "$GITHUB_STEP_SUMMARY"

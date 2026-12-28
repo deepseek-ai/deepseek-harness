@@ -11,7 +11,7 @@ import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { startHttpMcpFixture, type HttpMcpFixture } from '../../../packages/mcp/mcp-client/tests/http-fixture.ts'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { connectFreshWorkspaceZh, ZH_BROWSER_LOCALE } from './support.ts'
+import { connectFreshWorkspaceZh, settleResponsiveLayout, ZH_BROWSER_LOCALE } from './support.ts'
 
 const BUNDLE = '@deepseek-ai/dsh-client-ui-connectors'
 const ROW = 'mcp-server-fixture'
@@ -22,7 +22,7 @@ interface PatchItem {
   readonly insert?: readonly { readonly id: string }[]
 }
 
-it('opens the new server form from the Connectors section `+` button, adds a remote server with a bearer token, switches it off and on, tests it, and removes the row and token', async () => {
+it('opens the new server form from the Connectors section `+` button, adds a remote server with a bearer token, switches it off and on, replaces the token, tests it, and removes the row and token', async () => {
   const owned: { scaffold?: WebScaffold; browser?: Browser; fixture?: HttpMcpFixture } = {}
   onTestFinished(async () => {
     try { await owned.browser?.close() } finally {
@@ -73,6 +73,7 @@ it('opens the new server form from the Connectors section `+` button, adds a rem
   await urlInput.fill(fixture.url)
   for (const width of [1920, 1440, 390]) {
     await page.setViewportSize({ width, height: 900 })
+    await settleResponsiveLayout(page)
     if (!await serverPage.isVisible()) await connectorsSection.getByRole('button', { name: 'fixture', exact: true }).click()
     const geometry = await serverPage.evaluate((element) => {
       const form = element.getBoundingClientRect()
@@ -93,6 +94,7 @@ it('opens the new server form from the Connectors section `+` button, adds a rem
     expect(await editor!.evaluate(element => element.isConnected)).toBe(true)
   }
   await page.setViewportSize({ width: 1440, height: 900 })
+  await settleResponsiveLayout(page)
   const rowButton = connectorsSection.getByRole('button', { name: 'fixture', exact: true })
   await rowButton.waitFor()
   expect(await connectorsSection.locator('[data-enabled] > button').first().textContent()).toBe('fixture')
@@ -116,9 +118,19 @@ it('opens the new server form from the Connectors section `+` button, adds a rem
   await enabled(true).waitFor()
   expect(await patched()).toEqual([added])
 
-  await serverPage.getByRole('button', { name: '测试连接', exact: true }).click()
+  // A save that enters a secret leaves the form without changes, so the test is available on the same page.
+  const test = serverPage.getByRole('button', { name: '测试连接', exact: true })
+  const token = serverPage.getByLabel('令牌', { exact: true })
+  await token.fill('replaced-token')
+  expect(await test.isDisabled()).toBe(true)
+  await serverPage.getByRole('button', { name: '保存', exact: true }).click()
+  await expect.poll(() => test.isDisabled(), { timeout: 10_000 }).toBe(false)
+  expect(await token.inputValue()).toBe('')
+  expect(await home('.credentials.yaml')).toContain('MCP_FIXTURE_TOKEN: replaced-token')
+
+  await test.click()
   await serverPage.getByText('连接成功，共 1 个工具').waitFor()
-  expect(fixture.authorization).toContain('Bearer fixture-token')
+  expect(fixture.authorization).toContain('Bearer replaced-token')
 
   await serverPage.getByRole('button', { name: '删除', exact: true }).click()
   await page.getByRole('dialog', { name: '删除 fixture？' }).getByRole('button', { name: '删除', exact: true }).click()

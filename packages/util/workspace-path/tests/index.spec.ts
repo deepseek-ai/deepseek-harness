@@ -38,6 +38,7 @@ describe('Workspace path helpers', () => {
     expect(fileAddressFor('s', '\\\\server\\share', 'x.ts')).toBe('dsh-resource://file/session/s///server/share/x.ts')
     expect(fileAddressFor('s', '\\\\server\\share', '\\\\server\\share\\x.ts')).toBe('dsh-resource://file/session/s///server/share/x.ts')
     expect(fileAddressFor('s', undefined, '\\\\server\\share\\x.ts')).toBe('dsh-resource://file/session/s///server/share/x.ts')
+    expect(fileAddressFor('s', '/srv/app', 'src/a.ts', 'dev-01')).toBe('dsh-resource://file/session/s//srv/app/src/a.ts?host=dev-01')
   })
 
   it('keeps a relative path relative while the Session directory is unknown', () => {

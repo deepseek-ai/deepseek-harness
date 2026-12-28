@@ -211,7 +211,7 @@ describe('FileNavigator beside a preview', () => {
       autoFullscreen: () => false,
       openWithFocus: (_session, open) => { open() },
       closeWithFocus: (_session, _pane, close) => { close() },
-    })
+    }, () => () => {})
     const store = createSidebarRightStore(() => ({ kind: 'guide', title: 'Start' })).create()
     onTestFinished(sidebar.adopt(SESSION, store))
     sidebar.show(SESSION)

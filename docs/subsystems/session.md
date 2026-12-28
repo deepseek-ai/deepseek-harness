@@ -892,6 +892,11 @@ type ForkPlanner = (source: SessionObservation) => ForkPlan | Promise<ForkPlan>
 
 Both hooks run inside the child's setup, before its Agent is published, and receive the child Agent, whose Session already holds the inherited prefix. `beforePresetMount` runs before model selection is installed and the Agent preset mounts; `afterPresetMount` runs after the preset has mounted its projection units. A hook that throws fails the fork: the child stays a complete stored Session and is not published.
 
+<a id="session-deletion-set"></a>
+## Session deletion set
+
+Permanently deleting a Session ([Workspace subsystem](workspace.md#session-deletion)) also deletes the Sessions that exist only as parts of it. Starting at the requested Session, the deletion set follows `SessionHeader.parentSession` from each member to its children whose `origin` is `subagent` or `side`, transitively. Ordinary forks, including historical ones that still name a source in `parentSession`, and `rewind` children are not members: they are Sessions of their own, and a fork keeps its own copy of the inherited history. A `subagent` Session cannot be the requested Session; it is deleted only with its creator.
+
 <a id="session-data"></a>
 
 ## Session data
@@ -1672,7 +1677,7 @@ Source: [`packages/core/session/src/store.ts`](../../packages/core/session/src/s
 
 ### `ctx.sidechat` — `SidechatController`
 
-Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source's Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `archiveUnused`, and `session/event` admissions, drains in-flight forks and pending source records, and releases the projection last.
+Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source's Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `archiveUnused`, and `session/event` admissions and drains in-flight forks, archives, and pending source records before releasing the projection.
 
 ```ts cordis-catalog
 /**

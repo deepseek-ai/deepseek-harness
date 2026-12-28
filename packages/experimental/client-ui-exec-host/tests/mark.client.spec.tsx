@@ -4,7 +4,7 @@ import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-l
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector } from '@deepseek-ai/dsh-client-test-runtime'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { ExecHostMark, type ExecHostMarkProps } from '../src/client/ExecHostMark.tsx'
 import type { ExecHostListStatus } from '../src/client/hosts.ts'
 import { en, zh, type ExecHostLocaleKey } from '../src/client/locales.ts'

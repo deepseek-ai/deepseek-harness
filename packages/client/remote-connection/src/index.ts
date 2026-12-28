@@ -1,6 +1,6 @@
 /** Remote-owned QR authentication and an independent shortcut to Token login. */
 import { isIPv4 } from 'node:net'
-import { FiberState, Service, type Context } from '@deepseek-ai/cordis'
+import { Service, type Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-host-webserver'
@@ -119,9 +119,7 @@ export default class RemoteConnection extends TypertRemoteService {
   async [Service.init](): Promise<void> {
     const ctx = this.owner
     const auth = await RemoteBrowserAuth.create(ctx.credentials, this.config.cookieMaxAgeDays)
-    if (this.isStopped()) return
     const issue = await registerRemoteSessions(ctx, auth, this.config)
-    if (this.isStopped() || issue === undefined) return
     ctx.effect(function* (this: RemoteConnection) {
       ctx.inject(['deviceHub'], (scope) => {
         scope.effect(() => this.pairing.attach(scope.deviceHub))
@@ -188,7 +186,7 @@ export default class RemoteConnection extends TypertRemoteService {
   }
 
   private isStopped(): boolean {
-    return this.disposed || this.owner.fiber.uid === null || this.owner.fiber.state === FiberState.UNLOADING
+    return this.disposed || !this.owner.fiber.isLive
   }
 
   private async readRoot(request: Request, admitted: PeerScope | undefined, reading: AbortSignal): Promise<Response> {

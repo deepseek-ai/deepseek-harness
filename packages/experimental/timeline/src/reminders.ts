@@ -9,7 +9,7 @@ import { fixedText } from './policy.ts'
 import type { TimelineStorage } from './storage.ts'
 import { prioritizedTasks } from './tasks.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'timeline-priority': { kind: 'timeline-priority'; form: 'notice'; summary: string }
   }

@@ -9,9 +9,9 @@ import { encodePtcJsonWire } from '../src/json-wire.ts'
 describe.each([false, true])('deadline reporting with retained state %s', (retained) => {
   async function setup() {
     const ctx = new Context()
-    const { runtime } = await mountRuntime(ctx, { executionMode: 'vm-script', scriptPersistence: retained, timeoutMs: 100 })
+    const { runtime } = await mountRuntime(ctx, { timeoutMs: 100 })
     const controller = new AbortController()
-    const request: PtcRunRequest = { program: 'while (true) {}', bindings: [], stateOwner: {}, signal: controller.signal }
+    const request: PtcRunRequest = { program: 'while (true) {}', bindings: [], ...retained ? { stateOwner: {} } : {}, signal: controller.signal }
     return { controller, ...fakeChild(ctx, runtime, request), request }
   }
 
@@ -102,7 +102,7 @@ function requestId(messages: unknown[], method: string): string {
 
 async function retainedChild(config: Config = {}) {
   const ctx = new Context()
-  const { runtime } = await mountRuntime(ctx, { executionMode: 'vm-script', scriptPersistence: true, timeoutMs: 100, stopGraceMs: 50, ...config })
+  const { runtime } = await mountRuntime(ctx, { timeoutMs: 100, stopGraceMs: 50, ...config })
   const controller = new AbortController()
   const request = { program: 'while (true) {}', bindings: [], stateOwner: {}, signal: controller.signal }
   const h = fakeChild(ctx, runtime, request)

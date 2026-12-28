@@ -27,6 +27,8 @@ Client plugins can suggest commands after `/` and references after `@`. The sour
 
 Inject `inputTriggers` and register an [input source](src/types.ts) with `ctx.effect(() => ctx.inputTriggers.registerSource(source))`. Each trigger and source name pair must be unique. Disposing the registration removes its candidates from open menus.
 
+For live results, call `request.refreshAfter(delayMs)` during a candidate lookup. The controller schedules the next lookup for that source after the current request finishes. Removing a source cancels its lookup and scheduled refresh independently. Changing the query or closing the menu, including when all groups return no items, cancels them for every source. A stable candidate `value` keeps the same item highlighted across reordering. If the highlighted item stays in place, refreshing the list preserves the user's scroll position.
+
 -----
 
 <a id="understand-the-implementation"></a>

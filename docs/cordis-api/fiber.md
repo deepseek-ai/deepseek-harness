@@ -15,7 +15,7 @@ A fiber is one loaded plugin instance: its lifecycle state, validated config, an
  * run (in reverse order) either when the returned disposer is called or
  * when the fiber unloads, whichever comes first. Calling the disposer twice
  * is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is
- * already disposed, and `TypeError` if `execute` returns an invalid shape.
+ * not live, and `TypeError` if `execute` returns an invalid shape.
  *
  * @param execute — the effect body; see {@link Effect} for accepted shapes.
  * @param label — effect label shown in `getEffects()` diagnostics.
@@ -27,7 +27,7 @@ effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
 
 Register a cleanup-aware effect on this fiber.
 
-`execute` runs immediately; the disposers it produces are collected and run (in reverse order) either when the returned disposer is called or when the fiber unloads, whichever comes first. Calling the disposer twice is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is already disposed, and `TypeError` if `execute` returns an invalid shape.
+`execute` runs immediately; the disposers it produces are collected and run (in reverse order) either when the returned disposer is called or when the fiber unloads, whichever comes first. Calling the disposer twice is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is not live, and `TypeError` if `execute` returns an invalid shape.
 
 - `execute` — the effect body; see `Effect` for accepted shapes.
 - `label` — effect label shown in `getEffects()` diagnostics.
@@ -55,14 +55,14 @@ A fiber tracks dependency state, raw and effective config, lifecycle effects, an
 
 [Source](../../vendor/cordis/src/fiber.ts)
 
-### fiber.uid
+### fiber.id
 
 ```ts cordis-catalog
-/** Unique id within the registry; 0 for the root fiber, `null` once disposed. */
-public uid: number | null
+/** Unique registry id preserved across restarts and disposal; 0 for the root fiber. */
+public readonly id: number
 ```
 
-Unique id within the registry; 0 for the root fiber, `null` once disposed.
+Unique registry id preserved across restarts and disposal; 0 for the root fiber.
 
 [Source](../../vendor/cordis/src/fiber.ts)
 
@@ -154,21 +154,109 @@ The plugin's display name, inherited from the nearest named ancestor, else `'roo
 
 [Source](../../vendor/cordis/src/fiber.ts)
 
+### fiber.isLive
+
+```ts cordis-catalog
+/** Whether this fiber accepts new effects and tasks (LOADING or ACTIVE). */
+get isLive()
+```
+
+Whether this fiber accepts new effects and tasks (LOADING or ACTIVE).
+
+[Source](../../vendor/cordis/src/fiber.ts)
+
+### fiber.isReady
+
+```ts cordis-catalog
+/** Whether this fiber provides its services (ACTIVE). */
+get isReady()
+```
+
+Whether this fiber provides its services (ACTIVE).
+
+[Source](../../vendor/cordis/src/fiber.ts)
+
+### fiber.isDisposed
+
+```ts cordis-catalog
+/** Set as soon as permanent disposal starts, even while the fiber is still live. */
+get isDisposed()
+```
+
+Set as soon as permanent disposal starts, even while the fiber is still live.
+
+[Source](../../vendor/cordis/src/fiber.ts)
+
+### fiber.uid
+
+```ts cordis-catalog
+/**
+ * `null` once permanent disposal starts, otherwise {@link Fiber.id}.
+ * @deprecated Use `id` for identity and `isDisposed` for disposal.
+ */
+get uid(): number | null
+```
+
+`null` once permanent disposal starts, otherwise Fiber.id.
+
+[Source](../../vendor/cordis/src/fiber.ts)
+
+### fiber.assertLive()
+
+```ts cordis-catalog
+/** Throw `CordisError('INACTIVE_EFFECT')` if this fiber is not live. */
+assertLive(): void
+```
+
+Throw `CordisError('INACTIVE_EFFECT')` if this fiber is not live.
+
+[Source](../../vendor/cordis/src/fiber.ts)
+
 ### fiber.assertActive()
 
 ```ts cordis-catalog
 /**
- * Throw if the fiber has already been disposed.
- *
- * @returns nothing when the fiber is still active.
- * @throws {CordisError} `INACTIVE_EFFECT` when the fiber's uid has been cleared.
+ * Same as {@link Fiber.assertLive}.
+ * @deprecated Use `assertLive()`.
  */
-assertActive()
+assertActive(): void
 ```
 
-Throw if the fiber has already been disposed.
+Same as Fiber.assertLive.
 
-**Returns** nothing when the fiber is still active.
+[Source](../../vendor/cordis/src/fiber.ts)
+
+### fiber.signal
+
+```ts cordis-catalog
+/**
+ * Abort signal for this fiber, aborted when the fiber starts unloading.
+ */
+get signal(): AbortSignal
+```
+
+Abort signal for this fiber, aborted when the fiber starts unloading.
+
+[Source](../../vendor/cordis/src/fiber.ts)
+
+### fiber.task(callback)
+
+```ts cordis-catalog
+/**
+ * Run `callback` as an active task on this fiber, delaying effect disposal during unloading until the task settles.
+ *
+ * @param callback — the task body, invoked immediately.
+ * @returns a promise for the task's result.
+ * @throws {CordisError} `INACTIVE_EFFECT` when the fiber is not live.
+ */
+task<T>(callback: () => Awaitable<T>): Promise<T>
+```
+
+Run `callback` as an active task on this fiber, delaying effect disposal during unloading until the task settles.
+
+- `callback` — the task body, invoked immediately.
+
+**Returns** a promise for the task's result.
 
 [Source](../../vendor/cordis/src/fiber.ts)
 
@@ -182,7 +270,7 @@ Throw if the fiber has already been disposed.
  * run (in reverse order) either when the returned disposer is called or
  * when the fiber unloads, whichever comes first. Calling the disposer twice
  * is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is
- * already disposed, and `TypeError` if `execute` returns an invalid shape.
+ * not live, and `TypeError` if `execute` returns an invalid shape.
  *
  * @param execute — the effect body; see {@link Effect} for accepted shapes.
  * @param label — effect label shown in `getEffects()` diagnostics.
@@ -194,7 +282,7 @@ effect(execute: () => Effect, label?: string): AsyncDisposable<Promise<void>>
 
 Register a cleanup-aware effect on this fiber.
 
-`execute` runs immediately; the disposers it produces are collected and run (in reverse order) either when the returned disposer is called or when the fiber unloads, whichever comes first. Calling the disposer twice is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is already disposed, and `TypeError` if `execute` returns an invalid shape.
+`execute` runs immediately; the disposers it produces are collected and run (in reverse order) either when the returned disposer is called or when the fiber unloads, whichever comes first. Calling the disposer twice is a no-op. Throws `CordisError('INACTIVE_EFFECT')` if the fiber is not live, and `TypeError` if `execute` returns an invalid shape.
 
 - `execute` — the effect body; see `Effect` for accepted shapes.
 - `label` — effect label shown in `getEffects()` diagnostics.

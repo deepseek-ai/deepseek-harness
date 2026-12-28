@@ -377,7 +377,7 @@ describe('UiSession bindings', () => {
     expect(source.getSnapshot().key).toBeUndefined()
     expect(service.bindingSource(reference).getSnapshot().key).toBeUndefined()
     expect(bindStoreScope).toHaveBeenCalledOnce()
-    expect(binding.ctx.fiber.uid).not.toBeNull()
+    expect(binding.ctx.fiber.isDisposed).toBe(false)
   })
 
   it('assembles all descriptor snapshots before notifying independent Session sources', () => {

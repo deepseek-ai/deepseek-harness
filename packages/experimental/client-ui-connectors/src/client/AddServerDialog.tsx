@@ -29,8 +29,10 @@ export function AddServerDialog(props: AddServerDialogProps): ReactNode {
   const { t, save, closeAdd, added, retry, dismissFailure } = props
   const open = props.useAddServer(value => value)
   const state = props.useCustomServers(value => value)
-  const onSave = useCallback((draft: ServerDraft): void => {
-    void save(draft).then((saved) => { if (saved) added(draft.name.trim()) })
+  const onSave = useCallback(async (draft: ServerDraft): Promise<boolean> => {
+    const saved = await save(draft)
+    if (saved) added(draft.name.trim())
+    return saved
   }, [save, added])
   if (!open || state.status === 'unavailable') return null
   return (

@@ -572,10 +572,10 @@ export async function apply(ctx: ClientContext): Promise<void> {
     try {
       value = await bridge.read()
     } catch (error) {
-      if (ctx.fiber.uid === null) return
+      if (ctx.fiber.isDisposed) return
       throw error
     }
-    if (ctx.fiber.uid === null) return
+    if (ctx.fiber.isDisposed) return
     bootstrap = parseLocaleBootstrap(value)
   }
   const host = ctx.configForms.get<LocaleSettings>(LOCALE_SETTINGS_NAMESPACE)

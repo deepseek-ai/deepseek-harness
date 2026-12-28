@@ -127,30 +127,41 @@ describe('subagent execution hosts', () => {
     await run.dispose()
   })
 
-  it('gives a fork child the hosts its parent has when the delegation starts, over those its prefix inherited', async () => {
+  it('applies host changes during the current step over the inherited hosts', async () => {
     const { ctx, parent } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
-    // The parent changes after the turn the child's prefix ends at.
+    parent.session.append('turn/start', { turn: 2 })
+    parent.session.append('step/start', { turn: 2, step: 1 })
     await useHosts(ctx, parent, [CI_HOST], CI_HOST)
-    const run = await start(ctx, 'fork', parent)
+    const starting = start(ctx, 'fork', parent)
+    parent.session.append('step/end', { turn: 2, step: 1 })
+    parent.session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
+    const run = await starting
     await run.result
     const child = run.localAgent
     expect(child.session.header.isSeeded).toBe(true)
-    expect(recorded(child.session.snapshotEvents().slice(0, child.session.inheritedEventCount)).lists).toEqual([[BUILD_HOST, LOCAL_HOST]])
+    expect(recorded(await child.session.readEvents(undefined, child.session.inheritedEventCount))).toEqual({
+      lists: [[BUILD_HOST, LOCAL_HOST]], selections: ['build'],
+    })
     expect(ownRecords(child.session)).toEqual({ lists: [[CI_HOST]], selections: ['ci'] })
     expect(ctx.execHostPolicy.allowedHosts(child.session)).toEqual([CI_HOST])
     expect(ctx.workingDirectory.host(child.session)).toEqual({ id: 'ci', cwd: '/srv/ci' })
     await run.dispose()
   })
 
-  it('gives a fork child the local host its parent uses now over the host its prefix inherited', async () => {
+  it('inherits a switch to the local host after the last turn without recording it again', async () => {
     const { ctx, parent } = await fixture([textResponse('child')], [BUILD_HOST, LOCAL_HOST])
     await useHosts(ctx, parent, [LOCAL_HOST], LOCAL_HOST)
-    const run = await start(ctx, 'fork', parent)
+    const starting = start(ctx, 'fork', parent)
+    ctx.execHostPolicy.setAllowedHosts(parent.session, [CI_HOST])
+    const run = await starting
     await run.result
     const child = run.localAgent
     expect(child.session.header.isSeeded).toBe(true)
-    expect(recorded(child.session.snapshotEvents().slice(0, child.session.inheritedEventCount)).selections).toEqual(['build'])
-    expect(ownRecords(child.session)).toEqual({ lists: [[LOCAL_HOST]], selections: [null] })
+    expect(recorded(await child.session.readEvents(undefined, child.session.inheritedEventCount))).toEqual({
+      lists: [[BUILD_HOST, LOCAL_HOST], [LOCAL_HOST]], selections: ['build', null],
+    })
+    expect(ownRecords(child.session)).toEqual({ lists: [], selections: [] })
+    expect(ctx.execHostPolicy.allowedHosts(child.session)).toEqual([LOCAL_HOST])
     expect(ctx.workingDirectory.host(child.session)).toBeUndefined()
     await run.dispose()
   })

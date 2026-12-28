@@ -22,16 +22,21 @@ it('keeps file-tool instructions in PTC and limits the program guidance to avail
 })
 
 it('places observation chapters before simulated input with screenshots in their own chapter', () => {
+  expect(COMMON_GUIDANCE.match(/^## .+$/gm)).toEqual(['## Accessibility tree', '## Screenshots', '## Simulated mouse', '## Simulated keyboard'])
   for (const catalog of [COMMON_GUIDANCE, GUIDANCE, PROGRAM_GUIDANCE]) {
-    expect(catalog.match(/^## .+$/gm)).toEqual(['## Accessibility tree', '## Screenshots', '## Simulated mouse', '## Simulated keyboard'])
+    const headings = catalog.match(/^## .+$/gm)
+    if (catalog !== COMMON_GUIDANCE) {
+      expect(headings).toEqual(['## Accessibility tree', '## Screenshots', '## Simulated mouse', '## Simulated keyboard', '## Platform rules'])
+    }
     const screenshots = catalog.slice(catalog.indexOf('## Screenshots'), catalog.indexOf('## Simulated mouse'))
     expect(screenshots).toContain('- getScreenshot() -> Image')
     expect(catalog.slice(catalog.indexOf('## Simulated mouse'))).not.toContain('- getScreenshot(')
   }
 })
 
-it('prefixes concise platform guidance before the shared catalog', () => {
-  expect(GUIDANCE.startsWith(`${PLATFORM_GUIDANCE}\n\nUse cua`)).toBe(true)
+it('places concise platform guidance after the shared catalog', () => {
+  expect(GUIDANCE.startsWith('Use cua')).toBe(true)
+  expect(GUIDANCE).toContain(`\n\n## Platform rules\n\n${PLATFORM_GUIDANCE}`)
   expect(PLATFORM_GUIDANCE).not.toContain('##')
 })
 

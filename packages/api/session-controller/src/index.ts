@@ -156,9 +156,9 @@ export class SessionController extends TypertRemoteService {
     this.webController = new WebController(ctx, this.historyController, (observation) => { this.promote(observation) })
     this.listState = new ApiSessionList(ctx, this.listWorkSliceMs, this.searchExpandedLimit)
     await this.commands.initialize()
-    ctx.fiber.assertActive()
+    ctx.fiber.assertLive()
     await this.listState.initialize()
-    ctx.fiber.assertActive()
+    ctx.fiber.assertLive()
     ctx.plugin(SessionMediaReferences)
     ctx.plugin(SessionSkillCatalog)
     // An archived Session, or a subagent descendant of one, runs no model step

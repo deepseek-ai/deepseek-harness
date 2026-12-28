@@ -947,7 +947,8 @@ def smoke_cua_skill(base_url: str, executable: Path | None) -> None:
         assert not reply.get("is_error"), reply
         expected = asset.read_text(encoding="utf-8").rstrip()
         content = message_text(reply["content"]).replace("\r\n", "\n")
-        assert f"<skill_instructions>\n{expected}\n</skill_instructions>" in content
+        assert "<skill_instructions>\n# CUA API reference and platform rules\n\n" in content
+        assert f"\n\n{expected}\n</skill_instructions>" in content
 
 
 def smoke_sdk_authoring(base_url: str, executable: Path, update_snapshots: bool) -> None:

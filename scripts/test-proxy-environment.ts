@@ -61,3 +61,6 @@ export function clearAmbientProxyEnv(env: NodeJS.ProcessEnv): string[] {
 }
 
 clearAmbientProxyEnv(process.env)
+
+// CI results belong to the run's own reporter; a runner that a test starts must not add documents to them.
+Reflect.deleteProperty(process.env, 'DSH_CI_RESULTS_DIR')

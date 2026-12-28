@@ -13,8 +13,6 @@ describe.skipIf(runtimePath === '')('packaged embedded carrier', () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose(); await rm(cwd, { recursive: true, force: true }) })
     const { runtime } = await mountRuntime(ctx, {
-      executionMode: 'persistent-in-memory',
-      replScoped: false,
       launch: { kind: 'embedded', executable: runtimePath },
     })
     const owner = {}
@@ -37,7 +35,7 @@ describe.skipIf(runtimePath === '')('packaged embedded carrier', () => {
     const run = (program: string) =>
       runtime.run(runtime.resolve({ program, bindings: [], cwd }))
 
-    expect((await run('var retained = 40; return retained')).value).toBe(40)
-    expect((await run('return typeof retained')).value).toBe('undefined')
+    expect((await run('var retained = 40; retained')).value).toBe(40)
+    expect((await run('typeof retained')).value).toBe('undefined')
   }, 120_000)
 })

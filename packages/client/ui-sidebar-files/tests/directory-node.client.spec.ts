@@ -23,9 +23,9 @@ function mount(path = ROOT, restore: readonly string[] = []) {
   const reported = Promise.withResolvers<readonly [string, unknown]>()
   const failed = vi.fn((path: string, error: unknown) => { reported.resolve([path, error]) })
   const node = new DirectoryNode(path, async (path, signal) => {
-    const result = await script.list(SESSION, path, signal)
+    const result = await script.list(SESSION, { path }, signal)
     return result.ok ? result.value : undefined
-  }, (path, signal) => script.watch(SESSION, path, signal), failed, lifetime.signal, restore)
+  }, (path, signal) => script.watch(SESSION, { path }, signal), failed, lifetime.signal, restore)
   onTestFinished(async () => {
     const closing = node.close()
     lifetime.abort()
@@ -85,7 +85,7 @@ describe('DirectoryNode', () => {
     expect(node.find(COMPONENTS)).toBeUndefined()
     expect(script.list).toHaveBeenCalledTimes(1)
     const stream = await listReady(child, script, SRC_LEVEL)
-    expect(script.list).toHaveBeenLastCalledWith(SESSION, SRC, stream.signal)
+    expect(script.list).toHaveBeenLastCalledWith(SESSION, { path: SRC }, stream.signal)
     expect(script.watches.opened.map(stream => stream.path)).toEqual([ROOT, SRC])
     expect(child.children.size).toBe(0)
   })

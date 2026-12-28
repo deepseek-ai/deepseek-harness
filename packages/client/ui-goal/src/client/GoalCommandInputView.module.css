@@ -10,10 +10,8 @@
   flex-direction: column;
   align-items: flex-end;
   min-width: 0;
-  /* Mirrors the user bubble in ui-conversation MessageItem.module.css: the
-     figma 525px cap as a share of the width axis (525/748 ≈ 0.702), with the
-     same 748px fallback outside the conversation column. */
-  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%);
+  /* The user bubble's cap; see ui-chat's MessageItem.module.css. */
+  max-width: min(var(--dsh-chat-bubble-max-width, calc(748px * 0.702)), 82%);
 }
 
 .bubble {

@@ -8,10 +8,10 @@
    past its width handle, 8px from the end edge, and at least 300px wide. The
    panel's width, the dock probe, and the reserve it asks the Conversation
    body for all derive from them, so the gutter that docks the panel is
-   exactly the one that holds its minimum width. */
-:global([data-conversation-content]),
-.panel,
-.dockProbe {
+   exactly the one that holds its minimum width. They are constants of the
+   document: .body of ui-conversation's ConversationRoot.module.css explains
+   why that element must not add inherited names. */
+:global(:root) {
   --panel-clear: 40px;
   --panel-edge: 8px;
   --panel-min-width: 300px;
@@ -49,13 +49,13 @@
   );
 }
 
-/* While the docking preference is on, the dock probe carries a mark, and
-   the panel asks the Conversation body to keep the gutter that docks it:
+/* While the docking preference is on, the panel marks the Conversation body
+   and asks it to keep the gutter that docks it:
    the three metrics above, 348px. Where the gutter is narrower, the body
    moves the transcript and the composer into the start gutter for it
    (ui-conversation's end reserve) and makes no room when the start gutter
    cannot give it. */
-:global([data-conversation-content]):has(.dockProbe[data-session-panel-reserve]) {
+:global([data-conversation-content][data-session-panel-reserve]) {
   --dsh-chat-end-reserve: calc(var(--panel-clear) + var(--panel-edge) + var(--panel-min-width));
 }
 

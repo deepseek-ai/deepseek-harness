@@ -91,6 +91,27 @@ async function seedSideSession(ctx: Context, id: string): Promise<Session> {
 }
 
 describe('SidechatController.archiveUnused', () => {
+  it('waits for an admitted archive before completing unload', async () => {
+    const h = await createArchiveHarness()
+    const child = await seedSideSession(h.ctx, 'archive-on-unload')
+    const started = Promise.withResolvers<undefined>()
+    const archive = Promise.withResolvers<undefined>()
+    h.archiveSession.mockImplementationOnce(() => {
+      started.resolve(undefined)
+      return archive.promise
+    })
+    const result = h.ctx.sidechat.archiveUnused({ sessionId: child.id })
+    await started.promise
+    const order: string[] = []
+    const unloading = h.sidechatFiber.dispose().then(() => order.push('unloaded'))
+    await new Promise<void>(resolve => setImmediate(resolve))
+    order.push('release archive')
+    archive.resolve(undefined)
+    await expect(result).resolves.toEqual({ archived: true })
+    await unloading
+    expect(order).toEqual(['release archive', 'unloaded'])
+  })
+
   it('archives an unused side conversation even after cold-restore end-seed markers, model changes, renames, and system injections', async () => {
     const h = await createArchiveHarness()
     const child = await seedSideSession(h.ctx, 'unused-restored')

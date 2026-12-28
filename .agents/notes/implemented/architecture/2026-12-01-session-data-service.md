@@ -26,7 +26,7 @@ A Session's data is a first-class service seam, and the Session Store is its fir
 
 `ReadonlySessionData` is one Session's validated, deeply frozen header, its inherited fork cut, its committed event log, and its derived reads. `readEvents(range)` and `readonlyView()` are the stable reads; `eventAt` and `snapshotEvents` remain transitional for the projection registry. `SessionData` adds the write side the Session class drives: `append(events)` after validation, `flush()` for events storage has not received yet, and an idempotent `close()` that releases the write handle while the view stays readable. Writable data is owned by whoever acquired it and released with `close()` at teardown; it exists, and can be durably seeded, before any `Session` is constructed.
 
-The data layer's state computation is the State Map of [session state ownership](2026-12-07-session-state-ownership.md): a `SessionStateDefinition<K, S>` — a `key`, an `init(header, inheritedEventCount)`, and a pure `apply(state, event)` that returns the same reference when the event does not change the state — is registered on the service and read by key through `getState(key)`, which folds the data's committed events incrementally. `apply` is a pure transition: when an event changes the state it only allocates the next state object and never freezes it. `getState` returns the reference the data holds internally without freezing it; callers must treat the returned state as read-only. Code that needs an immutable kernel view reads it through `Session.requestHeader()` or `Session.requestContext()`. This change shipped the definition-taking `evaluateState(definition)` instead, a local fold keyed by the definition object with no registration; the State Map replaced it.
+The data layer's state computation is the State Map of [session state ownership](2026-12-07-session-state-ownership.md): a `SessionStateDefinition<K, S>` — a `key`, an `init(header, inheritedEventCount)`, and a pure `apply(state, event)` that returns the same reference when the event does not change the state — is registered on the service and read by key through `getState(key)`, which folds the data's committed events incrementally. `apply` is a pure transition: when an event changes the state it only allocates the next state object and never freezes it. `getState` returns the reference the data holds internally without freezing it; callers must treat the returned state as read-only. Code that needs an immutable kernel view reads it through `Session.requestHeader()` or `Session.requestContext()`.
 
 ### The persisted provider
 
@@ -78,7 +78,7 @@ The data package augments `@deepseek-ai/dsh-session` with `Session.readonlyView(
 - The Session Store reads both request states by their stable keys.
 - The four private fold fields and the two hand-written loops are replaced by two kernel state definitions; the class keeps `frozenHeader` and `frozenContext` so it can freeze each new kernel state once and then hand the same object to readers.
 - No persisted format changes: header, events, markers, and closers are written exactly as before.
-- The series also carries the empty-seed behaviour change from a separately reviewed PR, documented in its own upgrade guide.
+- The series also carries the empty-seed behaviour change, documented in its own [upgrade guide](../../../../docs/upgrade-guide/v0.2.3-alpha.3/session-empty-seed/guide.md).
 
 ## Related
 

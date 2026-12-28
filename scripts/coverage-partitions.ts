@@ -9,6 +9,7 @@ import { globSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { copyFile, lstat, mkdir, readdir, readFile, rm, unlink, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import type { TestUserConfig } from 'vitest/config'
+import { ciResultsReporterArgs } from './ci-results/vitest-reporter.ts'
 import { coverageExemptHeavySuites } from './coverage-exempt.ts'
 import { pnpmInvocation } from './pnpm-invocation.ts'
 
@@ -748,6 +749,7 @@ export class CoveragePartitionCoordinator {
       `--reporter=${SHARD_BLOB_REPORTER}`,
       `--reporter=${FILE_TIMES_REPORTER}`,
       `--reporter=${CANONICAL_LOCATIONS_REPORTER}`,
+      ...ciResultsReporterArgs(),
       `--outputFile.blob=${this.relativePath(blobPath)}`,
       `--outputFile.fileTimes=${this.relativePath(timingReportPath)}`,
       `--coverage.reportsDirectory=${this.relativePath(reportsDirectory)}`,

@@ -8,7 +8,6 @@
 
 import { isAbsolute, resolve as resolvePath } from 'node:path'
 import type {} from '@deepseek-ai/dsh-working-directory'
-import { FiberState } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { defineTool, TOOL_ABORTED, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
@@ -632,7 +631,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     const unregister = ctx.tools.register(pwshTool(jobCtx.jobs))
     jobCtx.effect(() => () => {
       unregister()
-      if (ctx.fiber.state === FiberState.ACTIVE) foregroundOnly = ctx.tools.register(pwshTool(undefined))
+      if (ctx.fiber.isLive) foregroundOnly = ctx.tools.register(pwshTool(undefined))
     })
   })
 }

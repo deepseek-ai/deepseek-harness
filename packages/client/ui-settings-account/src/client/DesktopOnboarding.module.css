@@ -208,7 +208,7 @@
 .card[aria-disabled='true'] { cursor: wait; }
 .cardTop { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; height: 40px; margin-bottom: 12px; }
 .cardCheckbox { position: static; }
-.card .cardCheckbox input:focus-visible, .card .cardCheckbox input:focus-visible + span { outline: none; }
+.card .cardCheckbox input:focus-visible, .card .cardCheckbox input:focus-visible + .indicator { outline: none; }
 .cardCheckbox::after { content: ''; position: absolute; inset: 0; z-index: 1; cursor: pointer; }
 .fileIcons { display: flex; align-items: center; gap: clamp(2px, 0.56vw, 8px); }
 .fileIcons > svg { flex: none; transform-origin: left center; }
@@ -346,4 +346,4 @@
   border-color: var(--dsw-alias-brand-primary);
   background: var(--dsw-alias-brand-primary);
 }
-.cardCheckbox input:checked + .indicator svg { visibility: visible; }
+.selected .indicator svg { visibility: visible; }

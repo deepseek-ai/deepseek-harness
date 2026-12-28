@@ -18,16 +18,16 @@ export const TEXTPREVIEW_KIND = 'text'
 export const TEXTPREVIEW_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview'
 
 /**
- * The tab title for one `file:` address: its decoded basename.
- *
- * The whole address stays the content identity, so two files with one name in
- * different directories are two tabs; only the chip text is shortened. Decoding
- * is per segment, matching how the address was built, so a name carrying `#`,
- * `?`, or a space reads as itself.
- * @param address - a `file:`-shaped address.
- * @returns the decoded last path segment, or the address itself when it has none.
+ * The full address identifies the tab. Only the decoded filename determines its title and icon.
+ * @param address - File resource address or an unrecognized address for best-effort display.
+ * @returns The final path segment, or the address itself when the segment is empty.
  */
 export function basenameOf(address: string): string {
+  const parsed = parseFileAddress(address)
+  if (parsed !== undefined) {
+    const path = parsed.path.replaceAll('\\', '/')
+    return path.slice(path.lastIndexOf('/') + 1) || address
+  }
   const name = address.slice(address.lastIndexOf('/') + 1)
   if (name === '') return address
   try {

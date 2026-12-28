@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { FaceModelEmitter, TypertEmitError } from '../src/emitter.ts'
+import { FaceModelEmitter, TypertEmitError } from '../src/emit/emitter.ts'
 import type {
   FaceModel,
   KeywordTypeName,
@@ -11,7 +11,7 @@ import type {
   SignatureModel,
   TypeDeclarationModel,
   TypeNodeModel,
-} from '../src/model.ts'
+} from '../src/model/model.ts'
 
 const temporaryRoots: string[] = []
 const location = { file: 'fixture.ts', line: 1, column: 1 } as const

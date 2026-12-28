@@ -1,7 +1,5 @@
 - id: ptc-runtime
-  config:
-    executionMode: vm-script
-    scriptPersistence: true
+  config: {}
 - id: tool-registry-ptc
   disabled: true
 - insert:

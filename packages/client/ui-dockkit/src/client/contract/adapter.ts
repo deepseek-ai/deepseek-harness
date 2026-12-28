@@ -88,6 +88,8 @@ export interface DockIntents {
   readonly closeTab: (tabId: TabId) => void
   /** Copy a tab beside itself. No kit control drives this; embedders reach it through their own API. */
   readonly duplicateTab: (tabId: TabId) => void
+  /** Return true if a destination outside the surface accepts the tab at these viewport coordinates. */
+  readonly dropOutside?: ((tabId: TabId, x: number, y: number) => boolean) | undefined
   /** Float a tab, at `rect` when the release point decided one (a drag released clear of the surface). */
   readonly floatTab: (tabId: TabId, rect?: FloatRect) => void
   /** Return a floating panel's tab to the docked tree. */
