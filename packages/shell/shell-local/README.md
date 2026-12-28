@@ -25,7 +25,7 @@ The Bash and PowerShell providers use this library to run each local command in 
 <a id="use-this-package"></a>
 ## Use this package
 
-`dsh-shell-local` supplies the abstract `LocalShellExecutor` base. It has no plugin entry to mount. Select [Bash](../bash-local/README.md) or [PowerShell](../pwsh-local/README.md) as the `ctx.shell` provider. Both require `ctx.subprocess`. PowerShell also supports `pwshPath`. If you manage peer dependencies manually, follow the [provider upgrade guide](../../../docs/upgrade-guide/v0.3.0-rc.4/local-shell-providers/guide.md).
+`dsh-shell-local` supplies the abstract `LocalShellExecutor` base. It has no plugin entry to mount. Select [Bash](../bash-local/README.md) or [PowerShell](../pwsh-local/README.md) as the `ctx.shell` provider. Both require `ctx.subprocess`. PowerShell also supports `pwshPath`. If you manage peer dependencies manually, follow the [provider upgrade guide](../../../docs/upgrade-guide/v0.4.1-alpha.1/local-shell-providers/guide.md).
 
 Provider authors can build the common configuration schema from `LocalShellConfigFields`.
 

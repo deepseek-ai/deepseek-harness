@@ -25,7 +25,7 @@ Bash 和 PowerShell 提供方通过本库执行单条本地命令。两者共用
 <a id="use-this-package"></a>
 ## 使用本包
 
-`dsh-shell-local` 提供抽象基类 `LocalShellExecutor`，没有可直接挂载的插件入口。请选择 [Bash](../bash-local/README.zh.md) 或 [PowerShell](../pwsh-local/README.zh.md) 作为 `ctx.shell` 提供方。两者都依赖 `ctx.subprocess`，PowerShell 还支持 `pwshPath`。如果手动管理对等依赖（peer dependency），请参阅[提供方升级指南](../../../docs/upgrade-guide/v0.3.0-rc.4/local-shell-providers/guide.zh.md)。
+`dsh-shell-local` 提供抽象基类 `LocalShellExecutor`，没有可直接挂载的插件入口。请选择 [Bash](../bash-local/README.zh.md) 或 [PowerShell](../pwsh-local/README.zh.md) 作为 `ctx.shell` 提供方。两者都依赖 `ctx.subprocess`，PowerShell 还支持 `pwshPath`。如果手动管理对等依赖（peer dependency），请参阅[提供方升级指南](../../../docs/upgrade-guide/v0.4.1-alpha.1/local-shell-providers/guide.zh.md)。
 
 编写提供方时，用 `LocalShellConfigFields` 创建共用的配置 schema。
 
