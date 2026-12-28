@@ -484,7 +484,7 @@ class FiberError extends Error {
   static readonly is = defineError(this.prototype, 'FiberError')
 
   /**
-   * @param code — the stable error code; also the default message.
+   * @param code — the stable error code.
    * @param message — optional human-readable override.
    */
   constructor(public code: FiberError.Code, message = FiberError.messages[code])
