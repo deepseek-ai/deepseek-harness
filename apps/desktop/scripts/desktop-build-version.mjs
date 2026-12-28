@@ -61,13 +61,15 @@ function requiredFields(product) {
  * The producer verifies tag reachability against the frozen source commit.
  * @param {import('semver').SemVer} build - Candidate build version on the same core.
  * @param {import('semver').SemVer} product - Source manifest version.
- * @returns {boolean | undefined} Verdict for a dated nightly, or undefined for another build shape.
+ * @returns {boolean | undefined} Verdict for a dated nightly, or undefined for another build version format.
  */
 function isAnchoredNightly(build, product) {
   const match = /^(.+)\.(\d{4})(\d{2})(\d{2})\.([^.]+)$/u.exec(build.prerelease.join('.'))
   if (match === null) return undefined
   const [, anchor, year, month, day, sequence] = match
   if (!/^[1-9]\d*$/u.test(sequence)) return false
+  if (anchor === STABLE_TEST_FIELD) return undefined
+  if (!/^(?:0|(?:alpha|beta|canary|rc)\.[1-9]\d*)$/u.test(anchor)) return false
   const iso = `${year}-${month}-${day}`
   const date = new Date(`${iso}T00:00:00Z`)
   if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== iso) return false
