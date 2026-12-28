@@ -33,7 +33,7 @@ it('announces each registration and each disposal', async () => {
 
 it('removes a source registered as an effect when its owner is disposed', async () => {
   const ctx = await mount()
-  const owner = ctx.plugin({
+  const owner = ctx.use({
     inject: ['deepseekAuth'],
     apply(scope: Context) { scope.effect(() => scope.deepseekAuth.registerSource(accountSource({ token: () => 'account-token' }))) },
   })

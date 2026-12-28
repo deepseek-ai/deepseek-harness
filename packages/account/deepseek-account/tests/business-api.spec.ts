@@ -36,12 +36,12 @@ async function mount(config: ConstructorParameters<typeof DeepSeekAccount>[1] = 
   cleanups.push(() => rm(home, { recursive: true, force: true }))
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
-  await ctx.plugin(AuthorizationService)
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
+  await ctx.use(AuthorizationService)
+  await ctx.use(DeepSeekAuth)
   const registered = Promise.withResolvers<undefined>()
   const stop = ctx.on('deepseek-auth/sources-changed', () => { registered.resolve(undefined) })
-  const plugin = ctx.plugin(DeepSeekAccount, {
+  const plugin = ctx.use(DeepSeekAccount, {
     platformOrigin: PLATFORM, harnessOrigin: HARNESS, inferenceOrigin: INFERENCE, desktopPlatform: null, ...config,
   })
   await plugin

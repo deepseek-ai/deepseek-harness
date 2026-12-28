@@ -131,7 +131,7 @@ async function fixture() {
     platformOrigin: origin, harnessOrigin: origin, allowLoopbackHttp: true, requestTimeoutMs: 5_000, desktopPlatform: null,
   })
   await provider
-  const service = ctx.plugin(DeepSeekAccountNotifications, { requestTimeoutMs: 5_000 })
+  const service = ctx.use(DeepSeekAccountNotifications, { requestTimeoutMs: 5_000 })
   await service
   cleanups.push(async () => {
     await service.dispose(); await provider.dispose(); await authorization.dispose(); await credentials.dispose()
