@@ -42,25 +42,26 @@ jobs:
         shell: pwsh
     timeout-minutes: 15
     steps:
+      # Keep the isolated checkout short enough for the original Session store paths on Git for Windows.
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-          path: publisher-isolated
+          path: pub
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: '^24.22.3'
       - name: Check preflights before dependency installation
-        working-directory: publisher-isolated
+        working-directory: pub
         run: node apps/desktop-publisher/tests/preinstall.mjs
       - uses: pnpm/action-setup@v5.0.0
         with:
-          package_json_file: publisher-isolated/package.json
+          package_json_file: pub/package.json
           dest: ${{ runner.temp }}/setup-pnpm-js-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
       - name: Install only publisher production dependencies
-        working-directory: publisher-isolated
+        working-directory: pub
         run: pnpm --filter @deepseek-ai/dsh-desktop-publisher --fail-if-no-match install --prod --frozen-lockfile --ignore-scripts
       - name: Load publisher without Desktop or root development dependencies
-        working-directory: publisher-isolated/apps/desktop-publisher
+        working-directory: pub/apps/desktop-publisher
         run: node --import tsx tests/isolated-install.mjs
 
   # Observational checks reuse the successful build and remain non-blocking.

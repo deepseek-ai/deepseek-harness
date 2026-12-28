@@ -2,7 +2,7 @@
 
 [English](testing.md) | 中文
 
-本文说明本仓库的分层测试方式，以及保持绿色测试套件有意义的规则。命令见根目录 [AGENTS.md](../AGENTS.md)。
+测试命令见 [AGENTS.md](../AGENTS.md)，用 npm 历史版本生成的数据执行发布检查的方法见[会话升级样本集](../apps/cli/tests/session-upgrades/README.zh.md)。
 
 ## 层级
 

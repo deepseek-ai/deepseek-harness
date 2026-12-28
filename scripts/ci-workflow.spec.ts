@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -29,7 +30,7 @@ function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], pref
 }
 
 describe('CI workflow', () => {
-  it('keeps at most twenty-two worker jobs active across PR workflows while Python runtime targets follow the SDK suite', () => {
+  it('bounds required PR jobs at twenty-two and budgets one optional Session report', () => {
     const ci = loadWorkflow('.github/workflows/ci.yml')
     const ciWindows = loadWorkflow('.github/workflows/ci-windows.yml')
     const ciPython = loadWorkflow('.github/workflows/ci-python.yml')
@@ -179,6 +180,11 @@ describe('CI workflow', () => {
     const afterSdk = linuxActive + compatibilityLimit + windowsActive + Math.max(1, pullRequestTargets.split(',').length)
     expect(beforeSdk).toBeLessThanOrEqual(22)
     expect(afterSdk).toBeLessThanOrEqual(22)
+    const upgrades = loadWorkflow('.github/workflows/session-upgrades.yml')
+    if (!isRecord(upgrades.jobs)) throw new Error('Missing Session workflow jobs')
+    expect(Object.keys(upgrades.jobs)).toEqual(['report'])
+    expect(workflowJob(upgrades, 'report')).not.toHaveProperty('strategy')
+    expect(Math.max(beforeSdk, afterSdk) + Object.keys(upgrades.jobs).length).toBeLessThanOrEqual(23)
   })
 
   it('keeps required PR verdicts covering runtime and publisher jobs', () => {
@@ -2964,6 +2970,63 @@ function workflowJob(workflow: Record<string, unknown>, job: string): Record<str
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
+
+describe('Session upgrade report', () => {
+  it('only warns for clean V0 refusals and fails when cleanup or integrity checks also failed', () => {
+    const job = workflowJob(loadWorkflow('.github/workflows/session-upgrades.yml'), 'report')
+    const source = nodeStepSource(job, 'replay')
+    const reason = 'JsonRpcResponseError -32603 @deepseek-ai/dsh-session-format-v0-to-v1 refuses this format v0 Session: permission/preset 0 data has unexpected member "origin"; source v0 artifact remains unchanged (raw log: /tmp/dsh-upgrade-abc/home/sessions/project/session-1/session.jsonl.zstd)'
+    const evaluate = (second: string, stage = 'replay', issues: string[] = [], extra = false) => {
+      runInNewContext(source, {
+        assert, process: { argv: ['node', '-', 'results.json'] }, console: { log: vi.fn() },
+        readFileSync: () => JSON.stringify({ issues, results: [
+          { passed: false, name: '0.1.1-rc.1-denied', stage: 'replay', reason },
+          { passed: false, name: '0.1.1-rc.1-permission-pick', stage, reason: second },
+          { passed: !extra, name: 'unexpected-case' },
+        ] }),
+      }, { timeout: 1000 })
+    }
+    expect(() => { evaluate(reason) }).not.toThrow()
+    expect(() => { evaluate(reason + ' / close failed') }).toThrow()
+    expect(() => { evaluate('Operation and cleanup both failed / ' + reason) }).toThrow()
+    expect(() => { evaluate(reason + ' / Resume refusal changed session.jsonl.zstd') }).toThrow()
+    expect(() => { evaluate(reason, 'verify') }).toThrow()
+    expect(() => { evaluate(reason, 'replay', ['unlisted directory']) }).toThrow()
+    expect(() => { evaluate(reason, 'replay', [], true) }).toThrow()
+  })
+
+  it('runs the built PR head without credentials and publishes the HTML report after reader failures', () => {
+    const workflow = loadWorkflow('.github/workflows/session-upgrades.yml')
+    expect(workflow.permissions).toEqual({ contents: 'read' })
+    expect(workflowEvent(workflow, 'pull_request').paths).toEqual(expect.arrayContaining([
+      'apps/cli/tests/session-upgrades/**', 'packages/session/session-format*/**',
+    ]))
+    expect(workflow.concurrency).toMatchObject({ 'cancel-in-progress': true })
+    const steps = workflowJob(workflow, 'report').steps
+    if (!Array.isArray(steps)) throw new Error('Missing report steps')
+    const rows = steps.filter(isRecord)
+    expect(rows[0]).toMatchObject({ with: { 'persist-credentials': false, ref: '${{ github.event.pull_request.head.sha }}' } })
+    const build = rows.findIndex(row => row.run === 'pnpm run build:artifacts')
+    const replay = rows.findIndex(row => row.id === 'replay')
+    const artifact = rows.findIndex(row => row.uses === 'actions/upload-artifact@v7.0.1')
+    expect(build).toBeGreaterThan(0)
+    expect(replay).toBeGreaterThan(build)
+    expect(rows[build]?.env).toEqual({ DSH_BUILD_CLIENT_PROFILE: 'official' })
+    expect(rows[replay]?.run).toContain('session:upgrades replay --jobs 4 --html "$output/index.html" --json')
+    expect(rows[replay]?.env).toMatchObject({ DSH_TEST_BWRAP_DIR: '${{ runner.temp }}/dsh-bubblewrap/usr/bin' })
+    expect(JSON.stringify(workflow)).not.toMatch(/secrets\.|--live|pull_request_target/)
+    expect(artifact).toBeGreaterThan(replay)
+    expect(rows[artifact]?.if).toContain('!cancelled()')
+    expect(rows[artifact]).toMatchObject({
+      with: { name: 'session-upgrade-coverage', path: '${{ steps.replay.outputs.path }}', 'if-no-files-found': 'error' },
+    })
+    if (process.platform !== 'win32') {
+      for (const step of rows) {
+        if (typeof step.run === 'string') expect(spawnSync('bash', ['-n'], { input: step.run }).status).toBe(0)
+      }
+    }
+  })
+})
 
 describe('Policy workflow shells', () => {
   it.each(['pr-check-on-head-branch.yml', 'pr-check-after-approve.yml', 'pr-check-on-base-branch.yml'])(

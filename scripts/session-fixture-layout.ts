@@ -29,6 +29,10 @@ const WEBWORKER_PHYSICAL_SESSION_FIXTURE_ROOT =
 const PYTHON_RUNTIME_PHYSICAL_SESSION_FIXTURE_ROOT =
   'scripts/snapshots/python-sdk-single-exe/'
 
+/** Original on-disk generations from npm writers, checked by the upgrade catalog. */
+const HISTORICAL_SESSION =
+  /^apps\/cli\/tests\/session-upgrades\/catalog\/[^/]+\/(?:home|worker)\/sessions\/[^/]+\/[^/]+\/session(?:\.v[1-9]\d*)?\.jsonl$/
+
 /** One repository session fixture and its canonical projected representation. */
 export interface SessionFixtureLayout {
   /** Repository-relative path with `/` separators. */
@@ -43,9 +47,10 @@ export interface SessionFixtureLayout {
  * Whether a repository JSONL preserves physical persistence encoding rather
  * than the logical event projection owned by this script.
  * @param path - Repository-relative path with `/` separators.
- * @returns True for physical WebWorker and installed-runtime session logs.
+ * @returns True for physical WebWorker, installed-runtime and upgrade Session logs.
  */
 export function isPhysicalSessionFixture(path: string): boolean {
+  if (HISTORICAL_SESSION.test(path)) return true
   if (path.startsWith(WEBWORKER_PHYSICAL_SESSION_FIXTURE_ROOT)) {
     return /\/session(?:\.v[1-9]\d*)?\.jsonl$/.test(path)
   }

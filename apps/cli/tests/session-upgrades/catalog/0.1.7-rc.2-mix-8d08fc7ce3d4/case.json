@@ -1,0 +1,14 @@
+{
+  "writer": {
+    "version": "0.1.7-rc.2",
+    "cli": "sha512-SQFhriLvza8GnFApnC5/32AgpcyKxrWnYXhvwDOLJdgWpkCX2EexyR9c8kCkMITJXnFLEN3Qb2CEh0W36vkLyw==",
+    "session": "sha512-0dXv1t4Zox/yHkZ4PfPNSBWJfIc72PDqOvjz43EMoHpbmoKTVpit2UpUI+yTtX01e4MVBbDMxBZ95oJW/Oydnw==",
+    "jsonl": "sha512-Dymapt+M11rJKQgsisfod2LSf0HvyUN/8QTv+g3BAXlRh5YFXvRcSVsY3XWj5NnUs3tlbU2aauBE7OXbMSP4vQ==",
+    "cordisVersion": "4.0.4"
+  },
+  "model": "scripted",
+  "sha256": {
+    "home/sessions/--private-tmp-dsh-upgrade-L0AUBS-project--/session-b364244c-2e6e-47f2-850c-f096d35e9a9f/session.v4.jsonl.zstd": "f560e35265990e265499924f8c9d6257e7f3d98dad2286c5933af9343e95a01b",
+    "project/field notes.txt": "bd77bb3c80bd55eb500f391841463217f1cee0a88b54db719e391a11c927ebc8"
+  }
+}

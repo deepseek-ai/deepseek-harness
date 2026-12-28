@@ -799,6 +799,9 @@ importers:
       '@deepseek-ai/dsh-util-bwrap':
         specifier: workspace:*
         version: link:../../packages/util/bwrap
+      '@deepseek-ai/dsh-util-text-secrets':
+        specifier: workspace:*
+        version: link:../../packages/util/text-secrets
       '@deepseek-ai/dsh-webhook':
         specifier: workspace:*
         version: link:../../packages/experimental/webhook

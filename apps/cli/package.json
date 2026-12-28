@@ -177,7 +177,8 @@
     "execa": "^10.0.1",
     "ws": "8.21.3",
     "@deepseek-ai/dsh-deepseek-auth": "workspace:*",
-    "@deepseek-ai/dsh-util-bwrap": "workspace:*"
+    "@deepseek-ai/dsh-util-bwrap": "workspace:*",
+    "@deepseek-ai/dsh-util-text-secrets": "workspace:*"
   },
   "exports": {
     "./profile-boot": {
