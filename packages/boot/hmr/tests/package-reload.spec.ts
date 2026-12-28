@@ -313,7 +313,7 @@ it('does not judge entries when root teardown starts during the final Loader wai
   await shutdown
 })
 
-it('does not judge activation or announce a reload when root teardown starts while reading failures', async () => {
+it('stops reading failures without judging activation when root teardown starts during a re-import', async () => {
   const f = await fixture()
   quiet(f.ctx)
   // An entry whose import fails keeps the judgment importing it again.
@@ -335,9 +335,13 @@ it('does not judge activation or announce a reload when root teardown starts whi
   let shutdown: Promise<void> | undefined
   const tree = f.ctx.loader
   const load = tree.import.bind(tree)
+  const gate = Promise.withResolvers<undefined>()
   const importing = vi.spyOn(tree, 'import').mockImplementation(async (...args): Promise<unknown> => {
-    // The judgment re-imports the failed entry after the final Loader wait.
-    if (waits === 2) shutdown ??= f.ctx.fiber.dispose()
+    // The judgment re-imports the failed entry after the final Loader wait; this import is still running when teardown starts.
+    if (waits === 2 && shutdown === undefined) {
+      shutdown = f.ctx.fiber.dispose()
+      await gate.promise
+    }
     const loaded: unknown = await load(...args)
     return loaded
   })
@@ -345,9 +349,13 @@ it('does not judge activation or announce a reload when root teardown starts whi
   const reloaded = vi.fn()
   f.ctx.on('app-boot/config-reload', reloaded)
   addon(f.dir, '2')
-  await expect(f.reconcile()).rejects.toMatchObject({ code: 'NOT_LIVE' })
-  expect(shutdown).toBeDefined()
-  await shutdown
+  try {
+    await expect(f.reconcile()).rejects.toMatchObject({ code: 'NOT_LIVE' })
+    expect(shutdown).toBeDefined()
+  } finally {
+    gate.resolve(undefined)
+    await shutdown
+  }
   expect(reloaded).not.toHaveBeenCalled()
 })
 
