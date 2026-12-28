@@ -272,25 +272,19 @@ internal static class Windows
             if (!Win32.ShowWindowAsync(handle, command)) throw ForegroundDenied();
         }
 
-        // A restored window on another virtual desktop can stay cloaked until activation.
-        await WaitUntil(() => Win32.IsWindowVisible(handle) && !Win32.IsIconic(handle));
+        RequireActivationTarget(app, target, context);
         if (Win32.GetForegroundWindow() != handle && !Win32.SetForegroundWindow(handle))
             await context.Mta.Invoke(() => TryFocusRoot(app, target, context), context.Cancellation);
 
-        await WaitUntil(InFront);
-        return true;
-
-        async Task WaitUntil(Func<bool> ready)
+        // A restored window on another virtual desktop can stay cloaked until activation.
+        while (true)
         {
-            while (true)
-            {
-                RequireActivationTarget(app, target, context);
-                if (ready()) return;
-                var remaining = deadline - context.Elapsed.TotalMilliseconds;
-                if (remaining <= 0) throw ForegroundDenied();
-                var delay = Math.Min(remaining, context.Config.PollIntervalMs);
-                await Task.Delay((int)Math.Ceiling(delay), context.Cancellation);
-            }
+            RequireActivationTarget(app, target, context);
+            if (InFront()) return true;
+            var remaining = deadline - context.Elapsed.TotalMilliseconds;
+            if (remaining <= 0) throw ForegroundDenied();
+            var delay = Math.Min(remaining, context.Config.PollIntervalMs);
+            await Task.Delay((int)Math.Ceiling(delay), context.Cancellation);
         }
     }
 
