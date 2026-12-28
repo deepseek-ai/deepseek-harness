@@ -1217,14 +1217,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'cuaTools',
-    summary: 'Native tool contributions for a preset or an Agent without a preset.',
-    description: 'Native tool contributions for a preset or an Agent without a preset.',
+    summary: 'Native tool contributions for Agent presets.',
+    description: 'Native tool contributions for Agent presets.',
     methods: [
       {
-        signature: 'mount(scope: Context, exposedTool: \'cua\' | \'cua_run_code\'): () => void | Promise<void>',
-        description: 'Install one tool form and its instructions while the provider is available.',
-        parameters: [{ name: 'scope', description: 'Registration context of the preset or uncomposed Agent.' }, { name: 'exposedTool', description: 'Requested tool name. A provider configured with `agentPreset: false` always supplies `cua`.' }],
-        returns: 'Disposer withdrawing this scope\'s tool, instructions and optional skill.',
+        signature: 'mount(scope: Context, exposedTool: \'cua\' | \'cua_run_code\'): void',
+        description: 'Install the tool, instructions and optional skill for the lifetime of the preset\'s provider injection.',
+        parameters: [{ name: 'scope', description: 'Preset context that injected this service and owns the registrations.' }, { name: 'exposedTool', description: 'Requested tool name. A provider configured with `agentPreset: false` always supplies `cua`.' }],
       },
     ],
   },

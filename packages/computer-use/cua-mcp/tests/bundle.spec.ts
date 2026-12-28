@@ -82,12 +82,12 @@ describe('cua-mcp bundle', () => {
     }
   })
 
-  it('mounts one native provider per Host, each with a fixed screenshot target and the PTC raw-tool preset', () => {
+  it('mounts one native provider per Host with a fixed screenshot target', () => {
     const providers = { darwin: row('cua-mcp-provider'), win32: row('cua-mcp-provider-windows') }
     expect(providers.darwin?.name).toBe('@deepseek-ai/dsh-cua-macos')
     expect(providers.win32?.name).toBe('@deepseek-ai/dsh-cua-windows')
     for (const [host, provider] of Object.entries(providers)) {
-      expect(provider?.config).toEqual({ agentPreset: 'ptc', screenshotTarget: { longEdge: 2048, maxBytes: 2_097_152 } })
+      expect(provider?.config).toEqual({ screenshotTarget: { longEdge: 2048, maxBytes: 2_097_152 } })
       // Each row loads on its own Host only: elsewhere its optional provider package can be absent.
       for (const platform of ['darwin', 'linux', 'win32']) {
         expect(Boolean(interpolate({ process: { platform } }, provider?.disabled))).toBe(platform !== host)

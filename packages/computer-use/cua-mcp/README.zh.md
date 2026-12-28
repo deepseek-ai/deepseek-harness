@@ -78,7 +78,6 @@ claude mcp add-json dsh_cua '{"type":"stdio","command":"/absolute/path/to/dsh","
 ```yaml
 - id: cua-mcp-provider-windows
   config:
-    agentPreset: ptc
     screenshotTarget:
       longEdge: 2048
       maxBytes: 2097152

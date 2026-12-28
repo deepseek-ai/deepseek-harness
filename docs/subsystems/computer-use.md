@@ -285,16 +285,15 @@ Source: [`packages/computer-use/cua/src/tool-registration.ts`](../../packages/co
 
 ### `ctx.cuaTools` — `CuaTools`
 
-Native tool contributions for a preset or an Agent without a preset.
+Native tool contributions for Agent presets.
 
 ```ts cordis-catalog
 /**
- * Install one tool form and its instructions while the provider is available.
- * @param scope - Registration context of the preset or uncomposed Agent.
+ * Install the tool, instructions and optional skill for the lifetime of the preset's provider injection.
+ * @param scope - Preset context that injected this service and owns the registrations.
  * @param exposedTool - Requested tool name. A provider configured with `agentPreset: false` always supplies `cua`.
- * @returns Disposer withdrawing this scope's tool, instructions and optional skill.
  */
-mount(scope: Context, exposedTool: 'cua' | 'cua_run_code'): () => void | Promise<void>
+mount(scope: Context, exposedTool: 'cua' | 'cua_run_code'): void
 ```
 
 Source: [`packages/computer-use/cua/src/tool-registration.ts`](../../packages/computer-use/cua/src/tool-registration.ts)

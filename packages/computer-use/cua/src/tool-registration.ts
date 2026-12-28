@@ -84,15 +84,14 @@ export interface CuaPrograms {
   registerExtension(extension: CuaProgramExtension): () => void
 }
 
-/** Native tool contributions for a preset or an Agent without a preset. */
+/** Native tool contributions for Agent presets. */
 export interface CuaTools {
   /**
-   * Install one tool form and its instructions while the provider is available.
-   * @param scope - Registration context of the preset or uncomposed Agent.
+   * Install the tool, instructions and optional skill for the lifetime of the preset's provider injection.
+   * @param scope - Preset context that injected this service and owns the registrations.
    * @param exposedTool - Requested tool name. A provider configured with `agentPreset: false` always supplies `cua`.
-   * @returns Disposer withdrawing this scope's tool, instructions and optional skill.
    */
-  mount(scope: Context, exposedTool: 'cua' | 'cua_run_code'): () => void | Promise<void>
+  mount(scope: Context, exposedTool: 'cua' | 'cua_run_code'): void
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -242,7 +241,8 @@ var cua = connectCua(() => tools.cua);
       })
     })
   }
-  if (config.agentPreset !== false && config.agentPreset !== 'ptc') {
+  const programEnabled = config.agentPreset !== false
+  if (programEnabled && config.agentPreset !== 'ptc') {
     ctx.logger.warn('CUA agentPreset no longer selects a preset. Add @deepseek-ai/dsh-tool-cua with exposedTool: cua to the target preset.')
   }
   const register = (scope: Context, source: ToolDefinition | PtcToolRegistry) =>
@@ -269,17 +269,15 @@ var cua = connectCua(() => tools.cua);
     // Cordis drains injected consumers before running the provider's own disposers.
     const isClosing = () => closing || !base.fiber.isLive
     const scheduleReload = (): void => { if (!isClosing()) reload?.() }
-    let ready: () => Promise<void>
-    const mount: CuaTools['mount'] = (scope, exposedTool) => {
-      if (config.agentPreset === false || exposedTool === 'cua') return register(scope, tool)
-      return scope.effect(function* () {
+    let ready: () => Promise<undefined>
+    const mountProgram = (scope: Context): void => {
+      scope.effect(() => {
         consumers.set(scope, program && register(scope, program))
-        yield () => {
+        return () => {
           const remove = consumers.get(scope)
           consumers.delete(scope)
           return remove?.()
         }
-        yield scope.on('agent/created', async () => { await ready() })
       }, 'cua.program-consumer')
     }
     const attachUncomposed = (agent: Agent): void => {
@@ -288,13 +286,23 @@ var cua = connectCua(() => tools.cua);
       const scope = createScope(agent.ctx, agent)
       uncomposed.set(agent, scope)
       scope.ctx.effect(() => () => { uncomposed.delete(agent) }, 'cua.uncomposed')
-      mount(scope.ctx, 'cua_run_code')
+      if (programEnabled) mountProgram(scope.ctx)
+      else register(scope.ctx, tool)
     }
     base.effect(function* () {
       yield async () => { await Promise.all([...uncomposed.values()].map(scope => scope.dispose())) }
       // Cancel and drain program calls before waiting for preset consumers to release the service.
-      yield base.provide('cuaTools', { mount } satisfies CuaTools)
-      if (config.agentPreset !== false) {
+      yield base.provide('cuaTools', {
+        mount(scope, exposedTool) {
+          if (programEnabled && exposedTool === 'cua_run_code') {
+            mountProgram(scope)
+            scope.on('agent/created', ready)
+          } else {
+            register(scope, tool)
+          }
+        },
+      } satisfies CuaTools)
+      if (programEnabled) {
         // Hosts without a model (MCP frontends) and companion plugins share cuaPrograms across runtime reloads.
         base.provide('cuaPrograms', {
           release: async (agent: Agent) => {
@@ -452,7 +460,7 @@ var cua = connectCua(() => tools.cua);
       }
       yield base.on('agent/created', async ({ agent }) => {
         if (isClosing() || scopeParentOf(agent) !== undefined) return
-        if (config.agentPreset !== false) await ready()
+        if (programEnabled) await ready()
         if (!isClosing()) attachUncomposed(agent)
       })
       yield base.on('agent-preset/selected', (id) => {

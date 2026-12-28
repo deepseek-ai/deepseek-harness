@@ -38,6 +38,6 @@ export function apply(ctx: Context, config: Config): void {
     }
   }
   ctx.inject(['cuaTools'], (scope) => {
-    scope.effect(() => scope.cuaTools.mount(scope, config.exposedTool), 'tool-cua.mount')
+    scope.cuaTools.mount(scope, config.exposedTool)
   })
 }

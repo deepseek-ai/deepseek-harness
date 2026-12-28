@@ -70,7 +70,7 @@ it.each(['darwin', 'win32', 'linux'])('loads the exported patch directly on %s a
   for (const id of ['cua-macos', 'cua-windows']) {
     const row = rows.find(entry => entry.id === id)
     expect(row?.name).toBe(`@deepseek-ai/dsh-${id}`)
-    expect(row?.config).toEqual({ agentPreset: 'ptc' })
+    expect(row).not.toHaveProperty('config.agentPreset')
   }
   const ctx = new Context()
   await ctx.use(Loader)

@@ -78,7 +78,6 @@ On native Windows the [Windows provider](../cua-windows/README.md) uses the help
 ```yaml
 - id: cua-mcp-provider-windows
   config:
-    agentPreset: ptc
     screenshotTarget:
       longEdge: 2048
       maxBytes: 2097152

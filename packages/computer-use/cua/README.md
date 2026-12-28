@@ -121,12 +121,11 @@ Simulated actions reset the `all` idle interval for other connections. Keyboard 
 <a id="computer-use-skill-switch"></a>
 ### Computer-use skill switch
 
-When a skill registry is mounted, presets with Computer use and Agents without a preset receive the [`computer-use` skill](#model-experience) by default. To disable it, set `offerSkill` to `false` on the provider entry in `$DSH_HOME/cordis.patch.yml`. On Windows, replace `cua-macos` in this example with `cua-windows`. A patch replaces the entire entry configuration, so the example repeats the setting the Web and Desktop profiles ship; keep any others the entry already has.
+When a skill registry is mounted, presets with Computer use and Agents without a preset receive the [`computer-use` skill](#model-experience) by default. To disable it, set `offerSkill` to `false` on the provider entry in `$DSH_HOME/cordis.patch.yml`. On Windows, replace `cua-macos` in this example with `cua-windows`. A patch replaces the entire entry configuration, so include any other settings you want to keep.
 
 ```yaml
 - id: cua-macos
   config:
-    agentPreset: ptc
     offerSkill: false
 ```
 

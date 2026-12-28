@@ -125,7 +125,6 @@
       name: '@deepseek-ai/dsh-cua-macos'
       disabled: !!js process.platform !== 'darwin'
       config:
-        agentPreset: ptc
         screenshotTarget:
           longEdge: 2048
           maxBytes: 2097152
@@ -134,7 +133,6 @@
       name: '@deepseek-ai/dsh-cua-windows'
       disabled: !!js process.platform !== 'win32'
       config:
-        agentPreset: ptc
         screenshotTarget:
           longEdge: 2048
           maxBytes: 2097152

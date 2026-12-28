@@ -186,12 +186,15 @@ it('skips the standalone environment reminder when a fork uses raw CUA', async (
   }, async () => ({ kind: 'enter' as const, messages: [] }))).resolves.toEqual({ kind: 'enter', messages: [] })
 })
 
-it('uses only raw tools for opted-in presets under a raw-only provider', async () => {
+it('limits opted-in presets and Agents without a preset to cua under a raw-only provider', async () => {
   const { ctx, create } = await setup()
   const mounted = await ctx.use(provider, { agentPreset: false })
   const handle = await create('cua-global', 'standard')
-  expect(ctx.tools.get('cua', handle.agent)).toBeDefined()
-  expect(ctx.tools.get('cua_run_code', handle.agent)).toBeUndefined()
+  const uncomposed = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-raw-uncomposed') })
+  for (const { agent } of [handle, uncomposed]) {
+    expect(ctx.tools.get('cua', agent)).toBeDefined()
+    expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
+  }
   const guidance = (await cuaPrompts(ctx, handle.agent)).join('\n')
   expect(guidance).toContain('Fixture CUA guidance')
   expect(guidance).not.toContain('Raw tools use { method, params }')
@@ -199,6 +202,7 @@ it('uses only raw tools for opted-in presets under a raw-only provider', async (
   expect(ctx.get('cuaPrograms')).toBeUndefined()
   await mounted.dispose()
   expect(ctx.tools.get('cua', handle.agent)).toBeUndefined()
+  expect(ctx.tools.get('cua', uncomposed.agent)).toBeUndefined()
 })
 
 it('gives Agents a program tool in a composition without a preset registry', async () => {
@@ -207,7 +211,10 @@ it('gives Agents a program tool in a composition without a preset registry', asy
   const existing = await ctx.agents.create({ sessionId: brandString<SessionId>('no-registry-existing') })
   const mounted = await ctx.use(provider, {})
   await expect.poll(() => ctx.tools.get('cua_run_code', existing.agent)).toBeDefined()
+  const creationListeners = () => ctx.events.dispatch('serial', ['agent/created']).length
+  const before = creationListeners()
   const fresh = await ctx.agents.create({ sessionId: brandString<SessionId>('no-registry-fresh') })
+  expect(creationListeners()).toBe(before)
   expect(ctx.tools.getAll(fresh.agent).map(tool => tool.name)).toContain('cua_run_code')
   expect(ctx.tools.get('cua', fresh.agent)).toBeUndefined()
   expect(await cuaPrompts(ctx, fresh.agent)).toEqual([programPrompt])
