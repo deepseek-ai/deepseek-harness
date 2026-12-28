@@ -185,6 +185,12 @@ internal static class Program
                             case "release-input": SendMouse(0x0004, 0x0010, 0x0040); Write(form.Inspect()); break;
                             case "minimize": form.WindowState = FormWindowState.Minimized; Write(form.Inspect()); break;
                             case "hide": form.Hide(); Write(form.Inspect()); break;
+                            case "offscreen":
+                                form.Left = SystemInformation.VirtualScreen.Left - form.Width * 2;
+                                Write(new { offscreen = Win32.MonitorFromWindow(form.Handle, Win32.MONITOR_DEFAULTTONULL) == 0 });
+                                break;
+                            case "disable": form.Enabled = false; Write(form.Inspect()); break;
+                            case "enable": form.Enabled = true; Write(form.Inspect()); break;
                             case "resize": form.Width += 50; Write(form.Inspect()); break;
                             case "clipboard-digest":
                                 Write(new { digest = Convert.ToHexString(SHA256.HashData(Encoding.Unicode.GetBytes(Clipboard.GetText()))) });

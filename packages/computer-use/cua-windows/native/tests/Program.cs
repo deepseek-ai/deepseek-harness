@@ -59,6 +59,12 @@ var handshakeConfig = new JsonObject
     ["inputGap"] = JsonNode.Parse("""{"show":{"quietForMs":500,"maxWaitMs":2000,"events":"keyboard"},"activate":{"quietForMs":1000,"maxWaitMs":4000,"events":"keyboard"},"useSystemInput":{"quietForMs":500,"maxWaitMs":1000,"events":"all"}}"""),
 };
 NativeConfig ReadConfig() => NativeConfig.Parse(JsonSerializer.SerializeToElement(handshakeConfig));
+Check(ReadConfig().ActivationWaitMs == 2000, "Activation waits for up to two seconds by default");
+handshakeConfig["activationWaitMs"] = 350;
+Check(ReadConfig().ActivationWaitMs == 350, "A client can set its foreground confirmation budget");
+handshakeConfig["activationWaitMs"] = 0;
+Refuses(() => ReadConfig(), "INVALID_CONFIG");
+handshakeConfig.Remove("activationWaitMs");
 Check(ReadConfig().MaxDiffNotifications == 50, "An existing handshake defaults to 50 distinct notifications");
 handshakeConfig["maxDiffNotifications"] = 2;
 Check(ReadConfig().MaxDiffNotifications == 2, "The handshake overrides the diff limit independently of tree traversal");

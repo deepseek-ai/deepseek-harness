@@ -2,6 +2,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows.Automation;
 using DeepSeek.Cua.Protocol;
 using Forms = System.Windows.Forms;
 
@@ -245,22 +246,81 @@ internal static class Windows
         var before = Win32.GetForegroundWindow();
         RequireControllable(app, target, context);
         context.Check();
-        if (!Win32.ShowWindowAsync(target.Handle, 4)) throw new NativeFailure("UNSUPPORTED", "Windows refused background restoration; explicitly activate the application if needed");
+        if (!Win32.ShowWindowAsync(target.Handle, Win32.SW_SHOWNOACTIVATE))
+            throw new NativeFailure("UNSUPPORTED", "Windows refused background restoration; explicitly activate the application if needed");
         var after = Win32.GetForegroundWindow();
         return new { dispatched = true, windowId = target.Id.ToString(CultureInfo.InvariantCulture),
             foregroundChanged = before == 0 || after == 0 ? (bool?)null : before != after };
     }
 
-    internal static bool Activate(AppState app, WindowState target, RequestContext context)
+    /// <summary>Returns false when the target was already in front. A successful foreground request
+    /// can precede both the target's activation and the virtual desktop switch.</summary>
+    internal static async Task<bool> Activate(AppState app, WindowState target, RequestContext context)
     {
         RequireControllable(app, target, context);
-        context.Check();
-        var restored = Win32.IsIconic(target.Handle) && Win32.ShowWindowAsync(target.Handle, 9);
-        if (Win32.GetForegroundWindow() == target.Handle) return restored;
-        if (!Win32.SetForegroundWindow(target.Handle))
-            throw new NativeFailure("FOREGROUND_DENIED", "Windows refused foreground access; ask the user to focus the target window");
+        var handle = target.Handle;
+        var deadline = context.Elapsed.TotalMilliseconds + context.Config.ActivationWaitMs;
+        bool InFront() => Win32.GetForegroundWindow() == handle && WindowState.IsOnScreen(handle)
+            && Win32.MonitorFromWindow(handle, Win32.MONITOR_DEFAULTTONULL) != 0;
+
+        void CheckTarget()
+        {
+            target.RequireCurrent(app, context);
+            DesktopSession.RequireInteractive();
+            if (!Win32.IsWindowEnabled(handle)) throw ForegroundDenied();
+        }
+        async Task WaitForChange()
+        {
+            var remaining = deadline - context.Elapsed.TotalMilliseconds;
+            if (remaining <= 0) throw ForegroundDenied();
+            await Task.Delay((int)Math.Ceiling(Math.Min(remaining, context.Config.PollIntervalMs)), context.Cancellation);
+            CheckTarget();
+        }
+
+        CheckTarget();
+        if (InFront()) return false;
+
+        // Restoration may itself activate the window. A window on another virtual desktop can stay
+        // cloaked until foreground activation switches desktops, so wait only for the show state here.
+        var minimized = Win32.IsIconic(handle);
+        if (minimized || !Win32.IsWindowVisible(handle))
+        {
+            if (!Win32.ShowWindowAsync(handle, minimized ? Win32.SW_RESTORE : Win32.SW_SHOWNA))
+                throw ForegroundDenied();
+            while (Win32.IsIconic(handle) || !Win32.IsWindowVisible(handle)) await WaitForChange();
+        }
+
+        CheckTarget();
+        if (Win32.GetForegroundWindow() != handle && !Win32.SetForegroundWindow(handle))
+            await context.Mta.Invoke(FocusRoot, context.Cancellation);
+
+        CheckTarget();
+        while (!InFront()) await WaitForChange();
         return true;
+
+        bool FocusRoot()
+        {
+            CheckTarget();
+            if (Win32.GetForegroundWindow() == handle) return true;
+            try
+            {
+                var root = context.Ax(() => AutomationElement.FromHandle(handle));
+                CheckTarget();
+                if (Win32.GetForegroundWindow() != handle)
+                    context.Ax(() => { root.SetFocus(); return true; });
+            }
+            catch (Exception error) when (error is ElementNotAvailableException or InvalidOperationException or COMException)
+            {
+                // A restore already in progress can activate the window even if its UIA provider refuses focus.
+                CheckTarget();
+                if (Win32.GetForegroundWindow() != handle) throw ForegroundDenied();
+            }
+            return true;
+        }
     }
+
+    private static NativeFailure ForegroundDenied() => new("FOREGROUND_DENIED",
+        "Could not confirm the target window is visible and in front. Check for an open dialog or focus the target before sending input.");
 
     internal static void RequireForeground(AppState app, WindowState target, RequestContext context)
     {

@@ -351,9 +351,9 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
             case "activate":
             {
                 var target = Windows.ShowTarget(app, WindowId(parameters), context);
-                return Acting(() =>
+                return new(async () =>
                 {
-                    if (Windows.Activate(app, target, context)) record(target);
+                    if (await Windows.Activate(app, target, context)) record(target);
                     return new ActivateResult(SampleActionResult(foreground), target.Id);
                 });
             }

@@ -1326,8 +1326,10 @@ export interface Config extends CuaConfig {
   recentActivityWindowMs: number | 'off'
   /** Windows PowerShell executable used to query WSL interoperation and the Windows architecture. */
   windowsPowerShellPath: string
-  /** Milliseconds between application-readiness and clipboard-release observations. */
+  /** Milliseconds between application readiness, activation and clipboard release checks. */
   pollIntervalMs: number
+  /** Polling budget in milliseconds for window restoration and foreground confirmation. Defaults to 2000. */
+  activationWaitMs?: number
   /** Maximum distinct UIA notifications per diff read. The Windows helper defaults to 50. */
   maxDiffNotifications?: number
 }

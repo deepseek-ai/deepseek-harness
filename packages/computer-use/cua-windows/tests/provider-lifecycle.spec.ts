@@ -41,7 +41,7 @@ it('rejects relative overrides before installing a native provider', async () =>
   expect(native.install).not.toHaveBeenCalled()
 })
 it('provides the Host runtime cleanup to CUA when using an absolute helper override', async () => {
-  const ctx = owner(), config = Config({ helperPath: resolve('fixture.exe'), pollIntervalMs: 13, maxDiffNotifications: 7 })
+  const ctx = owner(), config = Config({ helperPath: resolve('fixture.exe'), pollIntervalMs: 13, maxDiffNotifications: 7, activationWaitMs: 350 })
   await apply(ctx, config)
   expect(native.prepare).not.toHaveBeenCalled()
   expect(native.construct).toHaveBeenCalledWith(ctx, 13, 'pipe')
@@ -66,7 +66,7 @@ it('provides the Host runtime cleanup to CUA when using an absolute helper overr
   native.connect.mockReturnValue(channel)
   const options = { ...Config({}), helperPath: backend.helperPath, cwd: process.cwd() }
   expect(backend.createChannel(ctx, options)).toBe(channel)
-  expect(native.connect).toHaveBeenCalledWith({ ...options, maxDiffNotifications: 7 })
+  expect(native.connect).toHaveBeenCalledWith({ ...options, maxDiffNotifications: 7, activationWaitMs: 350 })
   await backend.disposeNative?.()
   expect(native.dispose).toHaveBeenCalledOnce()
 })

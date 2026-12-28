@@ -86,8 +86,8 @@ export function watchWindowActivity(ctx: Context, config: Config, runtime: Windo
   })
   const createChannel: NativeChannelFactory = (owner, native) => {
     const call = calls.getStore()
-    const { recentActivityWindowMs, inputGap, maxDiffNotifications } = config
-    const bounds = { ...native, inputGap, recentActivityWindowMs, maxDiffNotifications }
+    const { recentActivityWindowMs, inputGap, maxDiffNotifications, activationWaitMs } = config
+    const bounds = { ...native, inputGap, recentActivityWindowMs, maxDiffNotifications, activationWaitMs }
     if (!call) return runtime.connect(bounds)
     const readKey = randomUUID()
     const closed = new AbortController()

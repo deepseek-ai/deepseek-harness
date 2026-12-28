@@ -63,7 +63,8 @@ The approval card and permission list use the shared Computer Use presentation a
 - Use `getActionSchema(action)` to query an action's parameter JSON Schema.
 - `window.getScreenshot()` captures that explicit window and does not read or replace its accessibility tree. Screenshots can remain usable when an accessibility read fails.
 - `app.launch()` requests a new application instance and waits for the selected application's HWND set to change or the launch wait limit to expire. A single-instance program may only activate its existing instance, and a launched instance may belong to another application ID.
-- `app.activate()` explicitly requests foreground activation. `app.show()` restores a default window without requesting activation; `window.show()` restores the named window. An absent default returns `WINDOW_NOT_FOUND`; an ambiguous default returns `AMBIGUOUS_WINDOW`.
+- `app.activate()` restores a minimized window or shows a known hidden window and requests foreground focus. If Windows refuses the request, the helper tries UI Automation on the same window. Activation can switch virtual desktops. The helper checks that the window is enabled, on screen and in the foreground before reporting success. If it cannot confirm activation (`FOREGROUND_DENIED`), check for a dialog before sending input. `activationWaitMs` sets the polling budget for restoration and foreground confirmation (default 2000 ms). UI Automation calls and the whole request retain their own timeouts.
+- `app.show()` restores a default window without requesting activation. `window.show()` restores the named window. An absent default returns `WINDOW_NOT_FOUND`; an ambiguous default returns `AMBIGUOUS_WINDOW`.
 
 <a id="permission-attributes"></a>
 ### Permission attributes
