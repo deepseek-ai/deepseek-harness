@@ -12,26 +12,32 @@ export const inject = ['tools', 'systemPrompt']
 
 /** Tool exposed by this preset when native Computer use is available. */
 export interface Config {
-  /** Whether this preset accepts Computer use when the Host enables it. Defaults to true. */
-  enabled: boolean
-  /** Use `program` for cua_run_code or `raw` for cua, including tools.cua in PTC. */
-  mode: 'program' | 'raw'
+  /** Defaults to `cua_run_code`. Select `cua` for direct calls or `tools.cua` inside PTC. */
+  exposedTool: 'cua' | 'cua_run_code'
 }
 
-/** Use the standalone program unless the preset requests the raw tool. */
-export const Config: Schema<Partial<Config>, Config> = Schema.object({
-  enabled: Schema.boolean().default(true),
-  mode: Schema.union(['program', 'raw']).default('program'),
-})
+const fields = {
+  exposedTool: Schema.union(['cua', 'cua_run_code']).default('cua_run_code'),
+}
+
+/** Register the standalone program by default. */
+export const Config: Schema<Partial<Config>, Config> = Schema.object(fields)
 
 /**
  * Mount the tool, guidance and optional skill together for this preset revision.
  * @param ctx - Preset scope owning the contributions.
- * @param config - Preset switch and requested form. A raw-only provider always supplies cua when enabled.
+ * @param config - Tool name requested by this preset.
+ * @throws Schema.ValidationError for unknown fields, including a misplaced disable switch.
  */
 export function apply(ctx: Context, config: Config): void {
-  if (!config.enabled) return
+  for (const key of Object.keys(config)) {
+    if (!Object.hasOwn(fields, key)) {
+      throw new Schema.ValidationError(
+        `Unknown tool-cua config field "${key}". Use exposedTool in config or disabled: true on the plugin row.`, {},
+      )
+    }
+  }
   ctx.inject(['cuaTools'], (scope) => {
-    scope.effect(() => scope.cuaTools.mount(scope, config.mode), 'tool-cua.mount')
+    scope.effect(() => scope.cuaTools.mount(scope, config.exposedTool), 'tool-cua.mount')
   })
 }

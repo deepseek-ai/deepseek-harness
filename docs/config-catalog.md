@@ -5954,10 +5954,8 @@ export interface Config {
 ```ts config-catalog
 /** Tool exposed by this preset when native Computer use is available. */
 export interface Config {
-  /** Whether this preset accepts Computer use when the Host enables it. Defaults to true. */
-  enabled: boolean
-  /** Use `program` for cua_run_code or `raw` for cua, including tools.cua in PTC. */
-  mode: 'program' | 'raw'
+  /** Defaults to `cua_run_code`. Select `cua` for direct calls or `tools.cua` inside PTC. */
+  exposedTool: 'cua' | 'cua_run_code'
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-cua -->

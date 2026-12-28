@@ -68,7 +68,7 @@ async function setup(options: { withSkills?: boolean; withSkillTool?: boolean; w
         inject: ['agentPresets'],
         async* apply(owner: Context) {
           yield await owner.agentPresets.register({ id, plugins: [{
-            name: 'cordis:tool-cua', config: { mode: id === 'ptc' ? 'raw' : 'program' },
+            name: 'cordis:tool-cua', config: { exposedTool: id === 'ptc' ? 'cua' : 'cua_run_code' },
           }] })
         },
       })

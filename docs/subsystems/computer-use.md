@@ -291,10 +291,10 @@ Native tool contributions for a preset or an Agent without a preset.
 /**
  * Install one tool form and its instructions while the provider is available.
  * @param scope - Registration context of the preset or uncomposed Agent.
- * @param mode - Requested form. A raw-only provider always supplies cua.
+ * @param exposedTool - Requested tool name. A provider configured with `agentPreset: false` always supplies `cua`.
  * @returns Disposer withdrawing this scope's tool, instructions and optional skill.
  */
-mount(scope: Context, mode: 'raw' | 'program'): () => void | Promise<void>
+mount(scope: Context, exposedTool: 'cua' | 'cua_run_code'): () => void | Promise<void>
 ```
 
 Source: [`packages/computer-use/cua/src/tool-registration.ts`](../../packages/computer-use/cua/src/tool-registration.ts)

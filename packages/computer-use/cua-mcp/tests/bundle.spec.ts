@@ -52,7 +52,7 @@ describe('cua-mcp bundle', () => {
     expect(row('agent-loop')?.config).toBeUndefined()
     expect(row('cua-mcp-presets')?.config).toEqual({ default: 'cua-mcp' })
     expect(row('cua-mcp-preset')?.config).toEqual({
-      id: 'cua-mcp', plugins: [{ id: 'tool-cua', name: '@deepseek-ai/dsh-tool-cua', config: { enabled: true } }],
+      id: 'cua-mcp', plugins: [{ id: 'tool-cua', name: '@deepseek-ai/dsh-tool-cua', config: { exposedTool: 'cua_run_code' } }],
     })
     for (const name of inserted.map(entry => entry.name)) {
       if (name === manifest.name) continue

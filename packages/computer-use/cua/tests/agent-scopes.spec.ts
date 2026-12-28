@@ -50,7 +50,7 @@ const provider = {
 }
 
 const programRow = { name: 'cordis:tool-cua' }
-const rawRow = { ...programRow, config: { mode: 'raw' } }
+const rawRow = { ...programRow, config: { exposedTool: 'cua' } }
 
 async function setup(presetIds: readonly string[] | false = ['standard', 'ptc'], withSandbox = true) {
   const ctx = new Context()
@@ -273,13 +273,30 @@ it.each(['ptc', false] as const)('withdraws calls, guidance and the skill togeth
   expect(await ctx.skills.get('computer-use', { scope: enabled.agent })).toBeUndefined()
 })
 
-it.each(['program', 'raw'] as const)('requires both the Host and preset switches for %s tools', async (mode) => {
+it.each([
+  { enabled: false },
+  { disabled: true },
+  { mode: 'raw' },
+  { exposedTool: 'raw' },
+  { exposedTool: 'program' },
+  { exposedTool: 'tools.cua' },
+])('refuses invalid tool-cua settings %j instead of exposing the default tool', async (config) => {
+  const { ctx, create } = await setup([])
+  await ctx.use(provider, {})
+  await ctx.use({ inject: ['agentPresets'], async* apply(owner: Context) {
+    yield await owner.agentPresets.register({ id: 'invalid', plugins: [{ ...programRow, config }] })
+  } })
+  expect((await ctx.agentPresets.resolve('invalid')).broken).toContain('tool-cua')
+  await expect(create('bad-setting', 'invalid')).rejects.toThrow()
+})
+
+it.each(['cua_run_code', 'cua'] as const)('requires the Host switch and an active preset row for %s', async (exposedTool) => {
   const { ctx, create } = await setup(['standard'])
   await ctx.use(SkillRegistry)
-  for (const enabled of [true, false]) {
+  for (const disabled of [false, true]) {
     await ctx.use({ inject: ['agentPresets'], async* apply(owner: Context) {
       yield await owner.agentPresets.register({
-        id: enabled ? 'on' : 'opt-out', plugins: [{ ...programRow, config: { enabled, mode } }],
+        id: disabled ? 'opt-out' : 'on', plugins: [{ ...programRow, disabled, config: { exposedTool } }],
       })
     } })
   }
@@ -292,9 +309,8 @@ it.each(['program', 'raw'] as const)('requires both the Host and preset switches
   const defaults = await create('implicit-on', 'standard')
   const toolNames = (agent: Agent) => ctx.tools.getAll(agent).map(tool => tool.name)
     .filter(name => name === 'cua' || name === 'cua_run_code')
-  const selected = mode === 'raw' ? 'cua' : 'cua_run_code'
   const check = async (enabled: boolean) => {
-    await expect.poll(() => toolNames(active.agent)).toEqual(enabled ? [selected] : [])
+    await expect.poll(() => toolNames(active.agent)).toEqual(enabled ? [exposedTool] : [])
     expect(toolNames(defaults.agent)).toEqual(enabled ? ['cua_run_code'] : [])
     expect(toolNames(inactive.agent)).toEqual([])
     expect(await cuaPrompts(ctx, inactive.agent)).toEqual([])
@@ -646,7 +662,7 @@ it('reports a legacy raw preset ID and uses the tool form selected by each row',
     const warn = vi.spyOn(owner.logger, 'warn').mockImplementation((message) => { warnings.push(String(message)) })
     try { provider.apply(owner, config) } finally { warn.mockRestore() }
   } }, { agentPreset: 'standard' })
-  expect(warnings).toEqual([expect.stringContaining('mode: raw')])
+  expect(warnings).toEqual([expect.stringContaining('exposedTool: cua')])
   expect(ctx.tools.get('cua_run_code', (await create('program', 'standard')).agent)).toBeDefined()
 })
 

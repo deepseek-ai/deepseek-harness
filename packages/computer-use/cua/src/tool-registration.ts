@@ -89,10 +89,10 @@ export interface CuaTools {
   /**
    * Install one tool form and its instructions while the provider is available.
    * @param scope - Registration context of the preset or uncomposed Agent.
-   * @param mode - Requested form. A raw-only provider always supplies cua.
+   * @param exposedTool - Requested tool name. A provider configured with `agentPreset: false` always supplies `cua`.
    * @returns Disposer withdrawing this scope's tool, instructions and optional skill.
    */
-  mount(scope: Context, mode: 'raw' | 'program'): () => void | Promise<void>
+  mount(scope: Context, exposedTool: 'cua' | 'cua_run_code'): () => void | Promise<void>
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -243,7 +243,7 @@ var cua = connectCua(() => tools.cua);
     })
   }
   if (config.agentPreset !== false && config.agentPreset !== 'ptc') {
-    ctx.logger.warn('CUA agentPreset no longer selects a preset. Add @deepseek-ai/dsh-tool-cua with mode: raw to the target preset.')
+    ctx.logger.warn('CUA agentPreset no longer selects a preset. Add @deepseek-ai/dsh-tool-cua with exposedTool: cua to the target preset.')
   }
   const register = (scope: Context, source: ToolDefinition | PtcToolRegistry) =>
     scope.effect(function* () {
@@ -270,8 +270,8 @@ var cua = connectCua(() => tools.cua);
     const isClosing = () => closing || !base.fiber.isLive
     const scheduleReload = (): void => { if (!isClosing()) reload?.() }
     let ready: () => Promise<void>
-    const mount: CuaTools['mount'] = (scope, mode) => {
-      if (config.agentPreset === false || mode === 'raw') return register(scope, tool)
+    const mount: CuaTools['mount'] = (scope, exposedTool) => {
+      if (config.agentPreset === false || exposedTool === 'cua') return register(scope, tool)
       return scope.effect(function* () {
         consumers.set(scope, program && register(scope, program))
         yield () => {
@@ -288,7 +288,7 @@ var cua = connectCua(() => tools.cua);
       const scope = createScope(agent.ctx, agent)
       uncomposed.set(agent, scope)
       scope.ctx.effect(() => () => { uncomposed.delete(agent) }, 'cua.uncomposed')
-      mount(scope.ctx, 'program')
+      mount(scope.ctx, 'cua_run_code')
     }
     base.effect(function* () {
       yield async () => { await Promise.all([...uncomposed.values()].map(scope => scope.dispose())) }

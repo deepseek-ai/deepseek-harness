@@ -37,8 +37,7 @@
           - id: tool-cua
             name: '@deepseek-ai/dsh-tool-cua'
             config:
-              enabled: true
-              mode: raw
+              exposedTool: cua
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
           - id: skill-filesystem

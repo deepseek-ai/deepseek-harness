@@ -389,7 +389,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       })
       await ctx.use(ToolCua)
     },
-    note: 'The default program mode provides cua_run_code. Raw mode provides cua directly or as tools.cua under PTC. Presets without this plugin receive neither form from the native provider.',
+    note: 'The exposedTool setting defaults to cua_run_code. Select cua for direct calls or tools.cua in PTC. Omit the plugin or set disabled: true on its row to turn off both forms.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-document',

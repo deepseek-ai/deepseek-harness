@@ -1221,9 +1221,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Native tool contributions for a preset or an Agent without a preset.',
     methods: [
       {
-        signature: 'mount(scope: Context, mode: \'raw\' | \'program\'): () => void | Promise<void>',
+        signature: 'mount(scope: Context, exposedTool: \'cua\' | \'cua_run_code\'): () => void | Promise<void>',
         description: 'Install one tool form and its instructions while the provider is available.',
-        parameters: [{ name: 'scope', description: 'Registration context of the preset or uncomposed Agent.' }, { name: 'mode', description: 'Requested form. A raw-only provider always supplies cua.' }],
+        parameters: [{ name: 'scope', description: 'Registration context of the preset or uncomposed Agent.' }, { name: 'exposedTool', description: 'Requested tool name. A provider configured with `agentPreset: false` always supplies `cua`.' }],
         returns: 'Disposer withdrawing this scope\'s tool, instructions and optional skill.',
       },
     ],

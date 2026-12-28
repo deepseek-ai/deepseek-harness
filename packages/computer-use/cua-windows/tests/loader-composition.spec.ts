@@ -99,7 +99,9 @@ async function setup(allow: boolean, history: number | 'off' = 30_000, simulateU
 
 it.each([false, true])('shows and dispatches explicit Windows system input only when allowed=%s', async (allow) => {
   const { ctx, agent, call } = await setup(allow)
+  expect(ctx.tools.get('cua')).toBeUndefined()
   expect(ctx.tools.get('cua', agent)).toBeDefined()
+  expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
   const prompt = await ctx.systemPrompt.assemble({ scope: agent })
   const promptText = prompt.sections.find(section => section.name === 'computer-use:dsh-cua')?.text
   if (promptText === undefined) throw new Error('Windows CUA prompt section is missing')
