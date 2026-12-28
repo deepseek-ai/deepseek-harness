@@ -219,7 +219,7 @@ type FsMoveOutcome =
   | { sourceBefore: string | null; destination: FsWriteOutcome; sourceDeleted: false; sourceFailure: FsMoveSourceFailure }
 ```
 
-`writeText` 和 `writeBytes` 都要求传入 `FsWriteOptions`。调用方独立于文件内容选择 `createMode`。可用 `isFsCreateMode` 检查动态计算的数值。在 POSIX 系统上，执行写入的宿主在新建文件时应用其 umask。替换文件时保留原有权限。可选的 `expected` 守卫决定操作能否继续。使用 `createIfAbsent` 时，即使目标在初次检查后才出现，发布操作也必须以 `FS_NOT_OBSERVED` 拒绝覆盖已有目标。使用 `replaceIfVersion` 时，目标缺失或版本不匹配会报 `FS_STALE_VERSION`。省略守卫时无条件创建或替换文件。`editText` 的版本守卫也是可选的。
+`writeText` 和 `writeBytes` 都要求传入 `FsWriteOptions`。调用方独立于文件内容选择 `createMode`。可用 `isFsCreateMode` 检查动态计算的数值。在 POSIX 系统上，执行写入的宿主在新建文件时应用其 umask。替换文件时保留目标文件的读、写和执行权限位。可选的 `expected` 守卫决定操作能否继续。使用 `createIfAbsent` 时，即使目标在初次检查后才出现，发布操作也必须以 `FS_NOT_OBSERVED` 拒绝覆盖已有目标。使用 `replaceIfVersion` 时，目标缺失或版本不匹配会报 `FS_STALE_VERSION`。省略守卫时无条件创建或替换文件。`editText` 的版本守卫也是可选的。
 
 ```ts type-equiv
 /**
@@ -234,7 +234,7 @@ type FsWriteIntent =
 
 ```ts type-equiv
 /** POSIX read, write, and execute bits for the owner, group, and others. */
-type FsCreateMode = IntClosedRange<0o000, 0o777>
+type FsCreateMode = import('type-fest').IntClosedRange<0o000, 0o777>
 ```
 
 ```ts type-equiv
@@ -574,7 +574,9 @@ abstract listDir(target: FsTarget, signal?: AbortSignal): Promise<FsDirEntry[]>
  * Atomically create or replace UTF-8 text.
  * @param target - the resolved target to write.
  * @param content - the full new file content.
- * @param options - the new file mode and optional write guard.
+ * @param options - `createMode` is an integer from 0o000 through 0o777. It applies only to new files,
+ *   subject to the POSIX host's umask. Replacements preserve the target's read, write, and execute bits.
+ *   Omit `options.expected` to allow unconditional creation or replacement.
  * @param signal - aborts before atomic publication takes effect.
  * @param sandboxPolicy - the per-call mode and workspace root this write
  *   runs under; a sandboxing backend fences the write by it, the bare backend
@@ -591,7 +593,9 @@ abstract writeText( target: FsTarget, content: string, options: FsWriteOptions, 
  * that cannot store arbitrary bytes keep this default rejection.
  * @param target - the resolved target to write.
  * @param data - the exact bytes to store.
- * @param options - the new file mode and optional write guard.
+ * @param options - `createMode` is an integer from 0o000 through 0o777. It applies only to new files,
+ *   subject to the POSIX host's umask. Replacements preserve the target's read, write, and execute bits.
+ *   Omit `options.expected` to allow unconditional creation or replacement.
  * @param signal - aborts before atomic publication takes effect.
  * @param sandboxPolicy - the per-call mode and workspace root this write
  *   runs under; a sandboxing backend fences the write by it, the bare backend

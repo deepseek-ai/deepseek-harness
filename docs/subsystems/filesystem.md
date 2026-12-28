@@ -219,7 +219,7 @@ type FsMoveOutcome =
   | { sourceBefore: string | null; destination: FsWriteOutcome; sourceDeleted: false; sourceFailure: FsMoveSourceFailure }
 ```
 
-Both `writeText` and `writeBytes` require `FsWriteOptions`. The caller selects `createMode` independently of the content. Use `isFsCreateMode` to check a dynamically computed number. On POSIX the writing host applies its umask when creating a file. Replacements keep the existing permissions. The optional `expected` guard controls whether the operation may proceed. With `createIfAbsent`, publication must reject an existing target with `FS_NOT_OBSERVED`, even if it appears after the initial check. With `replaceIfVersion`, a missing or changed target fails with `FS_STALE_VERSION`. Omit the guard for unconditional creation or replacement. The version guard on `editText` is also optional.
+Both `writeText` and `writeBytes` require `FsWriteOptions`. The caller selects `createMode` independently of the content. Use `isFsCreateMode` to check a dynamically computed number. On POSIX the writing host applies its umask when creating a file. Replacements preserve the target's read, write, and execute bits. The optional `expected` guard controls whether the operation may proceed. With `createIfAbsent`, publication must reject an existing target with `FS_NOT_OBSERVED`, even if it appears after the initial check. With `replaceIfVersion`, a missing or changed target fails with `FS_STALE_VERSION`. Omit the guard for unconditional creation or replacement. The version guard on `editText` is also optional.
 
 ```ts type-equiv
 /**
@@ -234,7 +234,7 @@ type FsWriteIntent =
 
 ```ts type-equiv
 /** POSIX read, write, and execute bits for the owner, group, and others. */
-type FsCreateMode = IntClosedRange<0o000, 0o777>
+type FsCreateMode = import('type-fest').IntClosedRange<0o000, 0o777>
 ```
 
 ```ts type-equiv
@@ -574,7 +574,9 @@ abstract listDir(target: FsTarget, signal?: AbortSignal): Promise<FsDirEntry[]>
  * Atomically create or replace UTF-8 text.
  * @param target - the resolved target to write.
  * @param content - the full new file content.
- * @param options - the new file mode and optional write guard.
+ * @param options - `createMode` is an integer from 0o000 through 0o777. It applies only to new files,
+ *   subject to the POSIX host's umask. Replacements preserve the target's read, write, and execute bits.
+ *   Omit `options.expected` to allow unconditional creation or replacement.
  * @param signal - aborts before atomic publication takes effect.
  * @param sandboxPolicy - the per-call mode and workspace root this write
  *   runs under; a sandboxing backend fences the write by it, the bare backend
@@ -591,7 +593,9 @@ abstract writeText( target: FsTarget, content: string, options: FsWriteOptions, 
  * that cannot store arbitrary bytes keep this default rejection.
  * @param target - the resolved target to write.
  * @param data - the exact bytes to store.
- * @param options - the new file mode and optional write guard.
+ * @param options - `createMode` is an integer from 0o000 through 0o777. It applies only to new files,
+ *   subject to the POSIX host's umask. Replacements preserve the target's read, write, and execute bits.
+ *   Omit `options.expected` to allow unconditional creation or replacement.
  * @param signal - aborts before atomic publication takes effect.
  * @param sandboxPolicy - the per-call mode and workspace root this write
  *   runs under; a sandboxing backend fences the write by it, the bare backend

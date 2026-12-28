@@ -51,7 +51,9 @@ export class SandboxedFileSystem extends LocalFileSystem {
    * atomic write. See {@link checkedTarget}.
    * @param target - the resolved target to write.
    * @param content - the full new file content.
-   * @param options - the new file mode and optional write guard.
+   * @param options - `createMode` is an integer from 0o000 through 0o777. It applies only to new files,
+   *   subject to the POSIX host's umask. Replacements preserve the target's read, write, and execute bits.
+   *   Omit `options.expected` to allow unconditional creation or replacement.
    * @param signal - aborts before atomic publication takes effect.
    * @param sandboxPolicy - the per-call mode and workspace root; omit to use
    *   the deployment fallback.
@@ -72,7 +74,9 @@ export class SandboxedFileSystem extends LocalFileSystem {
    * atomic write. See {@link checkedTarget}.
    * @param target - the resolved target to write.
    * @param data - the exact bytes to store.
-   * @param options - the new file mode and optional write guard.
+   * @param options - `createMode` is an integer from 0o000 through 0o777. It applies only to new files,
+   *   subject to the POSIX host's umask. Replacements preserve the target's read, write, and execute bits.
+   *   Omit `options.expected` to allow unconditional creation or replacement.
    * @param signal - aborts before atomic publication takes effect.
    * @param sandboxPolicy - the per-call mode and workspace root; omit to use
    *   the deployment fallback.
