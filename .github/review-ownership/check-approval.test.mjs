@@ -1554,7 +1554,7 @@ test('skips Product Approval team lookup and diff inspection when DSH_PRODUCT_AP
   assert.equal(result.productApproval, null)
 })
 
-test('blocks two-point non-Product-Approver approval when non-comment product files changed', async () => {
+test('blocks two-point non-Product-Approver approval when non-exempt product files changed', async () => {
   let seenPatterns
   const result = await evaluateApproval({
     event: pullRequestEvent({ author: 'product-author' }),

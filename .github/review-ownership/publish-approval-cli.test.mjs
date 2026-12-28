@@ -894,6 +894,7 @@ test('requires Product approval to list a bundle by default even with [no-tech-c
   assert.match(body, /Weighted approval: 2\/2 points/u)
   assert.match(body, /Tech approval waived/u)
   assert.match(body, /## Product approval required/u)
+  assert.match(body, /1 non-exempt product file changed/u)
   assert.ok(body.includes(path))
 
   stub.state.reviews.push({ ...humanReview('APPROVED', 11), user: PRODUCT_HUMAN, commit_id: gitRemote.headSha })
@@ -946,7 +947,7 @@ test('dynamically fetches Product Approver team members and exempts comment-only
   })
   assert.equal(codeStub.state.reviews.find(entry => entry.user.id === MACHINE.id), undefined)
   assert.equal(codeStub.state.comments.length, 1)
-  assert.match(codeStub.state.comments[0].body, /## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team or their delegate \(1 non-comment product file changed\):/u)
+  assert.match(codeStub.state.comments[0].body, /## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team or their delegate \(1 non-exempt product file changed\):/u)
   assert.match(codeStub.state.comments[0].body, /- `packages\/client\/modules\/src\/index\.ts`/u)
 
   codeStub.state.reviews.push({

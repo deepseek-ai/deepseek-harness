@@ -436,21 +436,28 @@ test('inspectApprovalDiff exempts comment-only .ts edits and catches code, .tsx,
 test('Product reviews plugin display and visibility changes independently of Tech', async t => {
   const { root, write, commit } = await createTempGitRepo(t)
   const bundle = { patch: './cordis.patch.yml' }
-  const visible = { dsh: { bundle } }
-  const hidden = { dsh: { bundle: { ...bundle, listedByDefault: false } } }
+  const withBundle = fields => ({ dsh: { bundle: { ...bundle, ...fields } } })
+  const visible = withBundle({})
+  const hidden = withBundle({ listedByDefault: false })
   const cases = [
     ['session-search', hidden, visible, true],
     ['hide', visible, hidden, true],
-    ['platform', visible, { dsh: { bundle: { ...bundle, platforms: ['darwin'] } } }, true],
+    ['platform', visible, withBundle({ platforms: ['darwin'] }), true],
+    ['platform-order', withBundle({ platforms: ['darwin', 'linux'] }), withBundle({ platforms: ['linux', 'darwin'] }), true],
     ['remove-bundle', visible, {}, true],
     ['remove-patch', visible, { dsh: { bundle: {} } }, true],
-    ['patch-list', visible, { dsh: { bundle: { patch: [bundle.patch] } } }, false],
+    ['patch-list', visible, withBundle({ patch: [bundle.patch] }), false],
+    ['switch-patch', visible, withBundle({ patch: './other.yml' }), true],
+    ['append-patch', visible, withBundle({ patch: [bundle.patch, './other.yml'] }), true],
+    ['empty-patch', withBundle({ patch: [] }), { ...withBundle({ patch: [] }), version: '2' }, true],
+    ['blank-patch', withBundle({ patch: '' }), { ...withBundle({ patch: [''] }), version: '2' }, true],
     ['rename', { name: 'old' }, { name: 'new' }, true],
     ['description', {}, { description: 'New description' }, true],
     ['icon', { icon: 'icon.svg' }, {}, true],
     ['release', { ...hidden, version: '1.0.0' }, { version: '1.0.1', ...hidden }, false],
     ['dependency', {}, { dependencies: { example: '1.0.0' } }, false],
-    ['default', visible, { dsh: { bundle: { ...bundle, listedByDefault: true } } }, false],
+    ['default', visible, withBundle({ listedByDefault: true }), false],
+    ['technical', {}, { exports: './lib/index.js', dsh: { client: { platform: 'web' } } }, false],
     ['im-bundle', visible, hidden, false],
   ]
   const techFiles = []
@@ -469,6 +476,25 @@ test('Product reviews plugin display and visibility changes independently of Tec
   const result = await inspectApprovalDiff(root, base, head, { productPatterns: policyPaths, techPatterns: techApprovalPaths })
   assert.deepEqual(result.productFiles, productFiles.sort())
   assert.deepEqual(result.techFiles, techFiles.sort())
+})
+
+test('Product reviews manifests above 1 MiB on either side of the diff', async t => {
+  const { root, write, commit } = await createTempGitRepo(t)
+  const atLimit = '{}'.padEnd(1024 * 1024)
+  const oversized = atLimit + ' '
+  const grow = 'packages/client/grow/package.json'
+  const shrink = 'packages/client/shrink/package.json'
+  const limit = 'packages/client/limit/package.json'
+  await write(grow, '{}')
+  await write(shrink, oversized)
+  await write(limit, '{}')
+  const base = await commit('base')
+  await write(grow, oversized)
+  await write(shrink, '{}')
+  await write(limit, atLimit)
+  const head = await commit('format manifests')
+  const result = await inspectApprovalDiff(root, base, head, { productPatterns: policyPaths })
+  assert.deepEqual(result.productFiles, [grow, shrink])
 })
 
 test('Product requires review when package metadata cannot be compared safely', async t => {
