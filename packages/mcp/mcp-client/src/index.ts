@@ -185,8 +185,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const connection = startConnection(ctx, config, reconnect, status, oauth)
   let stopping: Promise<void> | undefined
   const dispose = (): Promise<void> => stopping ??= connection.dispose()
-  // The fiber signal aborts before effect cleanup runs. Closing the transport
-  // here releases startup requests that are still awaiting a reply.
+  // The fiber signal aborts when the fiber enters unloading, before effect
+  // cleanup runs; closing the transport here releases requests still awaiting a reply.
   ctx.fiber.signal.addEventListener('abort', () => {
     void dispose().catch(ctx.logger.error)
   }, { once: true })

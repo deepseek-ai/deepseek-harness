@@ -115,7 +115,7 @@ async function registerUi(ctx: Context, lifetime: AbortController, owner: Fiber)
  */
 export async function mountTranslation(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const lifetime = new AbortController()
-  // Effect cleanup waits for pending setup; the fiber signal cancels its query before it runs.
+  // Effect cleanup waits for pending setup; the fiber signal aborts when the fiber enters unloading, before cleanup runs.
   ctx.fiber.signal.addEventListener('abort', () => { lifetime.abort() }, { once: true })
   ctx.effect(() => () => { lifetime.abort() }, 'cot-translation: query cancellation')
   const unmountRemote = await ctx.remote.$mount(contribution)

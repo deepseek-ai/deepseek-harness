@@ -236,13 +236,21 @@ export class AgentRegistry extends Service {
     })
     // Reject new initiator boundaries as soon as this service's fiber or any
     // lifecycle ancestor starts unloading.
-    const close = (): void => { this.closeInitiators() }
-    for (let fiber = ctx.fiber; ;) {
-      fiber.signal.addEventListener('abort', close, { once: true })
-      const parent = fiber.parent.fiber
-      if (parent === fiber) break
-      fiber = parent
-    }
+    ctx.effect(() => {
+      const close = (): void => { this.closeInitiators() }
+      const signals: AbortSignal[] = []
+      for (let fiber = ctx.fiber; ;) {
+        const { signal } = fiber
+        signal.addEventListener('abort', close, { once: true })
+        signals.push(signal)
+        const parent = fiber.parent.fiber
+        if (parent === fiber) break
+        fiber = parent
+      }
+      return () => {
+        for (const signal of signals) signal.removeEventListener('abort', close)
+      }
+    }, 'agents.initiatorUnload()')
     ctx.effect(function* (this: AgentRegistry) {
       yield () => this.disposeInitiators()
       yield () => { this.closeInitiators() }
