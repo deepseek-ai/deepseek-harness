@@ -119,10 +119,12 @@ test('long lines keep word marks through 4,096 characters and full text above it
 
 test('single-line replacements keep both lines without marks above 256 word edits', async (t) => {
   const words = (name: string, length: number) => Array.from({ length }, (_, i) => `${name}${i}`).join(' ')
-  const atLimit = await longLiteralPreview(t, words('old', 128), words('new', 128))
+  const before = words('old', 128)
+  const after = words('new', 128)
+  const atLimit = await longLiteralPreview(t, before, after)
   assert.equal(atLimit.match(/<mark>(?:old|new)\d+<\/mark>/g)?.length, 256)
-  const over = await longLiteralPreview(t, words('old', 129), words('new', 129))
-  assertUnmarkedLiterals(over, words('old', 129), words('new', 129))
+  const over = await longLiteralPreview(t, before, after + ',')
+  assertUnmarkedLiterals(over, before, after + ',')
 })
 
 test('large API changes share the header through 256 line edits and keep both versions above it', async (t) => {
@@ -132,8 +134,8 @@ test('large API changes share the header through 256 line edits and keep both ve
   assert.equal(atLimit.match(/signature-line same/g)?.length, 1)
   assert.equal(atLimit.match(/signature-line remove/g)?.length, 128)
   assert.equal(atLimit.match(/signature-line add/g)?.length, 128)
-  const html = await signaturePreview(t, tags('old', 129), tags('new', 129))
-  assert.equal(html.match(/signature-line remove/g)?.length, 130)
+  const html = await signaturePreview(t, tags('old', 128), tags('new', 129))
+  assert.equal(html.match(/signature-line remove/g)?.length, 129)
   assert.equal(html.match(/signature-line add/g)?.length, 130)
-  assert(html.includes('old128') && html.includes('new128'))
+  assert(html.includes('old127') && html.includes('new128'))
 })
