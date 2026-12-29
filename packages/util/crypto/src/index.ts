@@ -12,12 +12,23 @@
 /** RFC 9562 UUID string, the shape `crypto.randomUUID` declares. */
 export type Uuid = `${string}-${string}-${string}-${string}-${string}`
 
+/** ES2026 `Uint8Array.prototype.toBase64`, which the ES2024 compiler library does not declare. */
+interface NativeBase64Encoder {
+  toBase64(): string
+}
+
+function hasNativeBase64Encoder(data: Uint8Array): data is Uint8Array & NativeBase64Encoder {
+  return 'toBase64' in data
+}
+
 /**
- * Encode bytes as canonical base64 without overflowing function argument limits.
+ * Encode bytes as canonical base64. Uses `Uint8Array.prototype.toBase64` when the runtime provides it, which takes a
+ * small fraction of the time on large input, and `btoa` over bounded chunks otherwise; both produce the same text.
  * @param data - Bytes to encode.
  * @returns base64 text.
  */
 export function bytesToBase64(data: Uint8Array): string {
+  if (hasNativeBase64Encoder(data)) return data.toBase64()
   let binary = ''
   const chunk = 0x8000
   for (let offset = 0; offset < data.length; offset += chunk) {
