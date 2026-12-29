@@ -702,6 +702,23 @@ describe('page close and refresh', () => {
     expect(h.layout().tabs[tab]).toBeUndefined()
   })
 
+  it('reports a page that its owner keeps open and leaves the window alone', () => {
+    const h = harness()
+    h.controller.openTab('files')
+    const tab = h.controller.active()!.id
+    const target = h.controller.focusedTarget(h.tabElement(tab))!
+    const closeWindow = vi.fn()
+    const registry = new ShortcutRegistry('desktop', 'macos')
+    releases.push(
+      registerSidebarShortcuts({ register: command => registry.register(command), runtime: 'desktop' }, h.controller, makeTranslate(en), closeWindow),
+      h.controller.registerCloseHandler('files', () => false),
+    )
+    registry.invoke('page.close' as ShortcutCommandId, { target: h.tabElement(tab), region: 'page' as const, modal: null })
+    expect(h.controller.closeTarget(target)).toBe('unavailable')
+    expect(h.layout().tabs[tab]).toBeDefined()
+    expect(closeWindow).not.toHaveBeenCalled()
+  })
+
   it('releases page capabilities on unmount and abort without removing a newer registration', () => {
     const h = harness()
     h.controller.openTab('files')

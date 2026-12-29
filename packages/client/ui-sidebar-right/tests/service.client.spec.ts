@@ -920,6 +920,27 @@ describe('explicit tab resource cleanup', () => {
     perform()
     expect(h.layout().tabs[tabId]).toBeUndefined()
   })
+
+  it.each(['close', 'replace'] as const)('keeps a tab while its %s handler returns false', (operation) => {
+    const h = harness()
+    h.adopt(SESSION, h.instance)
+    h.publish()
+    h.controller.openResource('dsh-resource://file/session/s-test/draft')
+    const tabId = h.tabOf('draft')
+    const handler = vi.fn<SidebarRightCloseHandler>(() => false)
+    h.controller.registerCloseHandler('text', handler)
+    const perform = () => {
+      if (operation === 'close') h.controller.closeIn(SESSION, tabId)
+      else h.controller.openTab('guide', { replaceTab: tabId, revealIfOpened: false })
+    }
+    const before = h.entries()
+    perform()
+    expect(h.layout().tabs[tabId]).toBeDefined()
+    expect(h.entries()).toBe(before)
+    handler.mockReturnValue(undefined)
+    perform()
+    expect(h.layout().tabs[tabId]).toBeUndefined()
+  })
 })
 
 it('releases close handlers without a stale disposer removing a replacement', () => {
