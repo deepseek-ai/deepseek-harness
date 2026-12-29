@@ -132,6 +132,18 @@ describe('bots', () => {
     failing()
   })
 
+  it('keeps a bot starting while its adapter waits for a service, then reports the adapter activation', async () => {
+    const harness = await mount()
+    class WaitingAdapter extends FakeAdapter {
+      static override inject = [...FakeAdapter.inject, 'imConnectorWaitingService']
+    }
+    await harness.register({ ...fakePlatform(), adapter: WaitingAdapter })
+    const bot = await harness.connector.create(input())
+    expect(harness.connector.state(bot.id)).toEqual({ kind: 'starting' })
+    harness.ctx.provide('imConnectorWaitingService', {})
+    await vi.waitFor(() => { expect(harness.connector.state(bot.id).kind).toBe('running') })
+  })
+
   it('stores a bot and its secret, runs its adapter and admits its chats through its own dispatcher', async () => {
     const harness = await mount()
     const configs: unknown[] = []

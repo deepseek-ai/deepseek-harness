@@ -18,8 +18,7 @@ import type {
   ImBot, ImBotAccess, ImBotId, ImBotInput, ImBotPatch, ImBotReadiness, ImBotState, ImConnectorPlatform, ImProvisionRequest,
 } from './types.ts'
 
-/** Value mirrors of the `FiberState` const enum members, which have no runtime object to import. */
-const FIBER_PENDING = 0 as FiberState.PENDING
+/** Value mirrors of `FiberState` const enum members, which have no runtime object to import. */
 const FIBER_ACTIVE = 2 as FiberState.ACTIVE
 const FIBER_FAILED = 3 as FiberState.FAILED
 
@@ -184,11 +183,16 @@ export class ImConnector extends Service {
    * Run state of one bot.
    * @param id - the bot id.
    * @returns its state; a running bot reports the current Satori status of its adapter and its own user's avatar.
+   *   A starting bot whose adapter waited for services reports the adapter's current activation or failure.
    * @throws ImConnectorError `not-found` for an unknown bot.
    */
   state(id: ImBotId): ImBotState {
-    const { bot, state } = this.require(id)
-    if (state.kind !== 'running') return state
+    const { bot, state, run } = this.require(id)
+    if (state.kind === 'starting' && run !== undefined) {
+      const snapshot = run.fiber.snapshot
+      if ('reason' in snapshot) return { kind: 'failed', error: messageOf(snapshot.reason) }
+      if (!run.fiber.isReady) return state
+    } else if (state.kind !== 'running') return state
     const running = this.home.bots.find(candidate => candidate.id === bot.satoriId)
     const avatar = running?.user?.avatar
     return { kind: 'running', status: running?.status, ...avatar === undefined ? {} : { avatar } }
@@ -490,9 +494,9 @@ export class ImConnector extends Service {
     const settled = await fiber.settle()
     // A stop or restart during startup disposed this run and already set the state.
     if (entry.run !== run) return
+    // An adapter waiting for services stays `starting`; `state()` reports its later activation or failure.
     if (settled.state === FIBER_ACTIVE) entry.state = { kind: 'running', status: undefined }
     else if (settled.state === FIBER_FAILED) entry.state = { kind: 'failed', error: messageOf(settled.reason) }
-    else if (settled.state === FIBER_PENDING) entry.state = { kind: 'failed', error: `adapter is waiting for ${settled.inject.join(', ')}` }
   }
 
   private async stop(entry: Entry): Promise<void> {
