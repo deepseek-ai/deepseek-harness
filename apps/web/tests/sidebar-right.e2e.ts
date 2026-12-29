@@ -1020,7 +1020,7 @@ describe('web e2e: shipped right Sidebar', () => {
       await column.locator('[data-textpreview-state="text"]')
         .waitFor({ timeout: 15_000 })
         .catch(() => { throw new Error(`preview never settled; wire=${JSON.stringify(wire)}`) })
-      expect(await column.locator('pre').first().innerText()).toContain('produced by the seeded turn')
+      expect(await column.locator('[data-code-viewer] .cm-line').first().innerText()).toContain('produced by the seeded turn')
       // The whole batch-E chain in one frame: a file mention in the
       // conversation, the tab it opened, and the file's real content read over
       // the workspace endpoint.
@@ -1124,12 +1124,12 @@ describe('web e2e: shipped right Sidebar', () => {
         expect(await column.locator('[data-sidebar-right-open]').count()).toBe(1)
         // The settled Session stayed a recent view, so its preview keeps the wrap choice made before switching.
         expect(await wrap.getAttribute('aria-pressed')).toBe('false')
-        expect(await column.locator('pre').first().innerText()).toContain('produced by the seeded turn')
+        expect(await column.locator('[data-code-viewer] .cm-line').first().innerText()).toContain('produced by the seeded turn')
         let warningStart = fxTripwire.warnings.length
         await fx.reload({ waitUntil: 'load' })
         acknowledgeReloadConnectionLoss(fxTripwire, warningStart)
         await expect.poll(records, { timeout: 15_000 }).toEqual(before)
-        await expect.poll(async () => await column.locator('pre').first().innerText()).toContain('produced by the seeded turn')
+        await expect.poll(async () => await column.locator('[data-code-viewer] .cm-line').first().innerText()).toContain('produced by the seeded turn')
         await column.locator('[data-sidebar-right-toggle]').click()
         warningStart = fxTripwire.warnings.length
         await fx.reload({ waitUntil: 'load' })

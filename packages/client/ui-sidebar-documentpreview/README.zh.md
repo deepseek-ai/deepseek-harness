@@ -1,5 +1,5 @@
 ---
-description: "右侧 Sidebar 的文档预览：共享文件加载与控件，可选 Markdown、代码、图片、PDF、Office 和 HTML 渲染器，并以纯文本兜底。"
+description: "右侧 Sidebar 的文档预览：共享文件加载与控件，可选 Markdown、代码、图片、PDF、Office 和 HTML 渲染器，普通文本使用代码查看器。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在右侧 Sidebar 预览文件，并切换已注册的渲染器。Markdown 和代码支持分页文本；PDF、HTML、常见图片和表格接收完整字节；未知扩展名使用纯文本。Word 与 PowerPoint 文档在本地转换为 PDF；表格在浏览器内打开。tab 提供文件状态、渲染器选择、换行以及自动或手动重新载入。插件可在头部和不支持预览的空态中添加本地打开控件。
+在右侧 Sidebar 预览文件，并切换已注册的渲染器。Markdown 和代码支持分页文本；PDF、HTML、常见图片和表格接收完整字节；普通文本和未知扩展名的文本文件使用代码查看器。Word 与 PowerPoint 文档在本地转换为 PDF；表格在浏览器内打开。tab 提供文件状态、渲染器选择、换行以及自动或手动重新载入。插件可在头部和不支持预览的空态中添加本地打开控件。
 
 ## 目录
 
@@ -33,10 +33,10 @@ kind: "package-reference"
 图片拖放回调通过图片入口的注入接口从 [ui-file-drag](../ui-file-drag/README.zh.md) 获取。
 
 - **类型** —— `ctx.sidebarRightTabs.register(...)`，id 为 `@deepseek-ai/dsh-client-ui-sidebar-documentpreview`（这个实现在 tab 系统中的身份，也是其正文注册所用的键），kind `text`，匹配完整文件资源地址的 pattern，档位 `fallback`。`canOpen` 只接受 Session 地址，其中路径可为相对或绝对路径；不认领裸 `absolute` 地址。在 `extension` 或 `builtin` 档以更窄 pattern（比如 `*.png`）注册的类型接走那些地址；其他受支持文件落到这里。完整地址标识 tab，因此不同主机或不同 Session 中的同一路径会打开各自的 tab。标题只显示解码后的文件名，不含主机查询参数。keyed slot `sidebar.right.pane.tab.title` 会在标题前放置按扩展名选择的 `FileTypeIcon`。
-- **正文** —— keyed slot `sidebar.right.pane.tab`，键为类型的 id。固定头部在可用时显示 Host 的绝对路径，否则显示请求路径；共享的 [`PathLabel`](../ui-primitives/README.zh.md#component-catalog) 弱化目录颜色，以左侧渐隐保留被裁剪路径的尾部字符，并在悬停时展示完整值。有多个受支持的渲染器时才显示下拉菜单。仅文本兼容的源文件提供纯文本选项；只有一个渲染器时不显示查看器控件。已知的二进制容器后缀没有注册渲染器时，在路径头部下方显示文件类型图标和不支持预览的说明，并且不会发起读取。两个 Session 作用域的 list 子 slot 在文件元数据报出 Host 路径后把当前文件交给其他插件，owner prop 为 `absolutePath`：`sidebar.right.tab.document.actions` 在每个显示头部的状态里渲染在头部自有控件之后、导航栏开关之前，位置在各状态间相同，因此状态切换时不会重新挂载；`sidebar.right.tab.document.unpreviewable` 渲染在不支持预览的空态里，以及可读但本预览无法渲染的文件（`not-text`、`too-large`）的空态里，占据原本放重试的位置；载体或未分类的读取失败仍保留重试，不存在或非普通文件的路径只给说明；属于本会话工作区的目录例外：该 `files` 页已注册时，预览把它交给 [`ui-sidebar-files`](../ui-sidebar-files/README.zh.md) 的这个页：`tab.actions.openTab('files', { params: { path }, replaceTab: true })` 让该页顶替本 tab 的位置并定位到该目录，若该页原本已打开则只聚焦它，本 tab 随即关闭；该页无法接下的目录保留上面的说明。两者已发布的占位者都是 [`ui-open-in-app`](../ui-open-in-app/README.zh.md)。预览直接渲染 [`ui-sidebar-files`](../ui-sidebar-files/README.zh.md#the-navigator) 的 Session 作用域 Factory：`sidebar.files.navigator` 位于内容行的正文之后（导航栏铺满该行时，该行隐藏正文），传入 `{ useTabInfo, page: false, onOpen }`，其中 `onOpen(address)` 调用 `tab.actions.openResource(address, { replaceTab: true })`；`sidebar.files.navigator.toggle` 位于头部末端，传入 `{ useTabInfo }`。两者在停靠与浮动分栏中从加载到完成保持挂载；未注册的 Factory 不绘制内容。导航栏在内容行的定位框与层叠上下文内决定宽度，让正文变窄或覆盖正文，不遮挡浮窗缩放手柄。自行处理 Escape 的渲染器浮层需调用 `preventDefault()`，避免同时关闭导航栏。仅当所选渲染器声明 `wrap: true` 时显示换行开关；图标表示点击后切换到的模式，该偏好按 tab 保存，初始开启。重新载入仍在此头部，不放入 Sidebar 的 tab 条。自动刷新默认开启；独立开关暂时隐藏，状态、文案、样式与切换逻辑保留。正文贴合格的每条边，各渲染器自行提供内容留白，并可拥有内部滚动区。这与文件树右侧预留 2px 滚动条间距的布局有意不同：Preview 使用格的完整宽度，使贴边 HTML 与代码滚动区终止于格的边缘。
+- **正文** —— keyed slot `sidebar.right.pane.tab`，键为类型的 id。固定头部在可用时显示 Host 的绝对路径，否则显示请求路径；共享的 [`PathLabel`](../ui-primitives/README.zh.md#component-catalog) 弱化目录颜色，以左侧渐隐保留被裁剪路径的尾部字符，并在悬停时展示完整值。有多个受支持的渲染器时才显示下拉菜单。可按文本读取的文件提供「代码」选项。只有一个渲染器时不显示查看器控件。已知的二进制容器后缀没有注册渲染器时，在路径头部下方显示文件类型图标和不支持预览的说明，并且不会发起读取。两个 Session 作用域的 list 子 slot 在文件元数据报出 Host 路径后把当前文件交给其他插件，owner prop 为 `absolutePath`：`sidebar.right.tab.document.actions` 在每个显示头部的状态里渲染在头部自有控件之后、导航栏开关之前，位置在各状态间相同，因此状态切换时不会重新挂载；`sidebar.right.tab.document.unpreviewable` 渲染在不支持预览的空态里，以及可读但本预览无法渲染的文件（`not-text`、`too-large`）的空态里，占据原本放重试的位置；载体或未分类的读取失败仍保留重试，不存在或非普通文件的路径只给说明；属于本会话工作区的目录例外：该 `files` 页已注册时，预览把它交给 [`ui-sidebar-files`](../ui-sidebar-files/README.zh.md) 的这个页：`tab.actions.openTab('files', { params: { path }, replaceTab: true })` 让该页顶替本 tab 的位置并定位到该目录，若该页原本已打开则只聚焦它，本 tab 随即关闭；该页无法接下的目录保留上面的说明。两者已发布的占位者都是 [`ui-open-in-app`](../ui-open-in-app/README.zh.md)。预览直接渲染 [`ui-sidebar-files`](../ui-sidebar-files/README.zh.md#the-navigator) 的 Session 作用域 Factory：`sidebar.files.navigator` 位于内容行的正文之后（导航栏铺满该行时，该行隐藏正文），传入 `{ useTabInfo, page: false, onOpen }`，其中 `onOpen(address)` 调用 `tab.actions.openResource(address, { replaceTab: true })`；`sidebar.files.navigator.toggle` 位于头部末端，传入 `{ useTabInfo }`。两者在停靠与浮动分栏中从加载到完成保持挂载；未注册的 Factory 不绘制内容。导航栏在内容行的定位框与层叠上下文内决定宽度，让正文变窄或覆盖正文，不遮挡浮窗缩放手柄。自行处理 Escape 的渲染器浮层需调用 `preventDefault()`，避免同时关闭导航栏。仅当所选渲染器声明 `wrap: true` 时显示换行开关；图标表示点击后切换到的模式，该偏好按 tab 保存，初始开启。重新载入仍在此头部，不放入 Sidebar 的 tab 条。自动刷新默认开启；独立开关暂时隐藏，状态、文案、样式与切换逻辑保留。正文贴合格的每条边，各渲染器自行提供内容留白，并可拥有内部滚动区。这与文件树右侧预留 2px 滚动条间距的布局有意不同：Preview 使用格的完整宽度，使贴边 HTML 与代码滚动区终止于格的边缘。
 - **共享加载与视图状态**，会话作用域、按 tab id 分桶。store 持有累计页或完整字节、读取与观察版本、待处理 Resource 变化、自动刷新状态、加载/失败状态、渲染器选择、滚动位置、换行和已响应的导航 revision。普通 inject face 调用 Remote 读取，并经声明的 store action 写入。重新载入和加载模式变化会淘汰旧请求；tab 的中止信号清理其状态。
 
-文档实现在 `ctx.documentPreviews.register({ id, extensions, binaryExtensions?, priority, title, loading, wrap?, sourceLines? })` 注册元数据，并以相同 `id` 向 keyed、Session 作用域的子 slot `sidebar.right.tab.document` 注册正文。`binaryExtensions` 列出 `extensions` 中不可按文本阅读的后缀，这些后缀不提供纯文本选项。`sourceLines` 声明 `text-pages` 正文为[导航](#navigation)提供源码行锚点。两处注册都由 effect 持有，通过 `ctx.slots.inject` 等待子 slot。正文接收 `resourceAddress`、`content`、`wrap`、`scrollportRef`、`addResource`、`setResources` 和标准 `useTabInfo`/`useResource` 钩子。依赖成员由 tab 持有的 `ResourceGroup` 管理；替换依赖始终保留根 Resource。内部滚动元素挂载 `scrollportRef`；虚拟化渲染器还传入第二个参数 `{ revealLine, restoreScroll }`，用于显示指定行和布局完成后恢复滚动位置。卸载时恢复共享正文的滚动职责。注册表保留所有匹配备选：`extension`（默认）优先于 `builtin`，随后按更长的后缀、再按注册顺序排列。所选实现仍可用时，下拉选择保持不变。HTML、SVG 和未匹配的扩展名保留纯文本回退，与加载方式无关。
+文档实现在 `ctx.documentPreviews.register({ id, extensions, binaryExtensions?, priority, title, loading, wrap?, sourceLines? })` 注册元数据，并以相同 `id` 向 keyed、Session 作用域的子 slot `sidebar.right.tab.document` 注册正文。`binaryExtensions` 列出 `extensions` 中不可按文本阅读的后缀，这些后缀不提供「代码」选项。`sourceLines` 声明 `text-pages` 正文为[导航](#navigation)提供源码行锚点。两处注册都由 effect 持有，通过 `ctx.slots.inject` 等待子 slot。正文接收 `resourceAddress`、`content`、`wrap`、`scrollportRef`、`addResource`、`setResources` 和标准 `useTabInfo`/`useResource` 钩子。依赖成员由 tab 持有的 `ResourceGroup` 管理；替换依赖始终保留根 Resource。内部滚动元素挂载 `scrollportRef`；虚拟化渲染器还传入第二个参数 `{ revealLine, restoreScroll }`，用于显示指定行和布局完成后恢复滚动位置。卸载时恢复共享正文的滚动职责。注册表保留所有匹配备选：`extension`（默认）优先于 `builtin`，随后按更长的后缀、再按注册顺序排列。所选实现仍可用时，下拉选择保持不变。HTML 和 SVG 也可选择「代码」。没有匹配渲染器的可读文本文件默认用代码查看器打开。
 
 `loading: 'text-pages'` 和 `'bytes-complete'` 使用共享文件读取器。选择 `'renderer'` 时，所选正文在读取任何字节前挂载，并接收 `content: { kind: 'renderer', revision, loaded, failed, reload }`。其注入 face 负责内容加载、错误、store 更新和取消。`loaded(version)` 记录已展示的源版本并结束加载。`failed()` 结束加载但不记录成功版本，使后续文件变化可以重试；已被替换的 revision 所发出的报告会被忽略。`reload()` 增加 revision，正文据此取消并替换当前请求。正文也在卸载和 tab 关闭时取消请求，将已完成内容保留在自己声明的 tab store 中，并在 tab 结束时释放。[Office 预览](#office-preview) 使用此模式，转换后的字节和字体元数据不会进入共享文件 store。
 
@@ -57,7 +57,7 @@ Web 和桌面端均通过代码工作工具选择 HTML 预览策略。渲染器�
 正文通过 `useTabInfo().tab` 读取记录、导航和生命周期。`useResource<'file'>(tab.contentId)` 提供元数据，普通 inject 回调提供内容读取：
 
 - 资源快照仅包含 `status`、`value` 和 `failure`；`value` 是 `WorkspaceFileStat` 元数据。提供方可用后，内容读取无需等待首个元数据帧。观察失败优先于 Preview 的变更提示显示；元数据不可用时保留已加载内容。
-- **文本页** —— 纯文本、Markdown 和代码通过 inject 回调调用 `remote.workspaceFiles.read(sessionId, { path, hostId? }, { offset }, signal)`。首次挂载读取第一页；滚动到正文末尾或点击 **加载更多** 会读取下一页，直到 `eof`。owner 以 `{ kind: 'text', text, pages, eof }` 提供累计前缀，包含源码偏移和行数。Markdown 和代码增量渲染此前缀，不把每页当成独立文档。第一页之后到达的更新版本页会使读取从头开始，避免混合版本。尚无内容时，失败会以文件类型图标、说明和该失败对应的出路（重试、unpreviewable 子 slot，或什么都不给）填满正文；较晚的失败保留已有内容并在其下提供重试。
+- **文本页** —— Markdown 和代码通过 inject 回调调用 `remote.workspaceFiles.read(sessionId, { path, hostId? }, { offset }, signal)`。首次挂载读取第一页；滚动到正文末尾或点击 **加载更多** 会读取下一页，直到 `eof`。owner 以 `{ kind: 'text', text, pages, eof }` 提供累计前缀，包含源码偏移和行数。Markdown 和代码增量渲染此前缀，不把每页当成独立文档。第一页之后到达的更新版本页会使读取从头开始，避免混合版本。尚无内容时，失败会以文件类型图标、说明和该失败对应的出路（重试、unpreviewable 子 slot，或什么都不给）填满正文；较晚的失败保留已有内容并在其下提供重试。
 - **完整字节** —— PDF、HTML、常见图片和表格调用 `remote.workspaceFiles.readBytes(sessionId, { path, hostId? }, {}, signal)`。二进制 Remote 直接返回 `data: Blob`，供 `{ kind: 'bytes', data }` 使用。Host 的 `maxFileBytes` 上限拒绝超大文件，不截断。PDF.js 接管从 Blob 读取的独立缓冲区。表格 Worker 自行读取 Blob。字节仅保存在临时视图状态中，绝不进入持久布局或 Session JSONL。加载模式变化会淘汰先前结果。
 - **重新载入** —— 手动重新载入仅让当前 Preview tab 通过自己的 Remote 回调重读，保留滚动偏好并淘汰旧请求。`ResourceGroup` 成员变化后，自动刷新使用相同回调。每个 tab 记忆自己的滚动偏移；新内容到达时，若记忆偏移在当前位置之下，视图移到该偏移，文本预览会继续读取后续页，直到该偏移可达或文件结束。内容短于记忆偏移时，停在内容末尾的滚动事件属于布局夹紧，不改写记忆偏移，因此文件变短后再变长仍会回到该位置。记忆的是像素距离，前文变化导致段落移动时不跟随段落。各成员首次元数据仅建立基线，不触发重新载入或首读版本对账；后续在读取期间收到的变化仍会留待下一次刷新。读取既不刷新共享元数据，也不清除其它 tab 的提示。
 
@@ -75,7 +75,7 @@ PNG、JPEG、GIF、WebP、BMP、ICO 和 SVG 通过 Blob URL 在 `<img>` 静态�
 
 PDF.js 在文档外排版文字层，完成后才挂载供用户选择。文字层会随页面单位、旋转角度和面板尺寸变化而对齐。两种主题均使用半透明蓝色选区，画布上的原文保持可见，换行处不高亮。复制时会规范化选中的文字，改变倍率会清除选区。纯图片 PDF 没有可选文字。
 
-**代码** 通过 [`ui-code-viewer`](../ui-code-viewer/README.zh.md) 的 `code.viewer` Component Factory 渲染已加载的页面，向其传入累计源码文本、解码后的文件路径、文档工具栏的自动换行状态、未加载完标记（`!eof`）、滚动容器与导航回调以及加载失败回调。已有的 profile 仍可指定 `newFilePreview`（默认 `false`），两种取值都使用同一个代码正文。语法高亮、差异行样式、复制、文件内查找与按焦点转发的快捷键均由 [`ui-code-viewer`](../ui-code-viewer/README.zh.md) 负责。页面尚未读到 EOF 时，查看器显示仅搜索已加载内容的提示，并在后续页到达时直接追加而不重置查询和选区。如果 `code.viewer` Factory 未注册或通过 `onLoadFailure` 报告加载/挂载失败，代码正文会对当前文件地址回退到纯文本查看器（`TextBody`），并在切换文件时重置失败状态。
+**代码** 通过 [`ui-code-viewer`](../ui-code-viewer/README.zh.md) 的 `code.viewer` Component Factory 渲染普通文本和源文件，向其传入累计文本、解码后的文件路径、文档工具栏的自动换行状态、未加载完标记（`!eof`）、滚动容器与导航回调以及加载失败回调。已有的 profile 仍可指定 `newFilePreview`（默认 `false`），两种取值都使用同一个代码正文。语法高亮、差异行样式、复制、文件内查找与按焦点转发的快捷键均由 [`ui-code-viewer`](../ui-code-viewer/README.zh.md) 负责。页面尚未读到 EOF 时，查看器显示仅搜索已加载内容的提示，并在后续页到达时直接追加而不重置查询和选区。
 
 文档开头的 YAML frontmatter（首行 `---` 开始，以 `---` 或 `...` 结束）在 Markdown 正文上方显示为键值列表。字符串值显示解析后的文本，包括折叠与多行字符串；其他标量、列表、映射与别名保留原始 YAML 写法。无效 YAML 或非映射文档原样显示整个块，没有内容的块不显示。未闭合的块仍按 Markdown 渲染。YAML 解析器位于包内 `client.frontmatter-fields.js` 分块，仅在文档含 frontmatter 时加载；加载期间或加载失败时显示原样块。源文件不会被修改。
 
@@ -86,7 +86,7 @@ PDF.js 在文档外排版文字层，完成后才挂载供用户选择。文字�
 
 XLSX 预览在解析前从内存副本中移除 DrawingML 部件，并忽略工作表的绘图引用。原文件和工作表 XML 保持不变。表格上方的提示列出实际检测到但未展示的图表、图片、形状和条件格式，并建议使用系统应用打开工作簿。未检测到这些内容的文件不显示此提示；公式提示保持独立。
 
-CSV 和 TSV 默认使用表格查看器，也可选择纯文本；CSV 还可选择代码预览。两者分别以逗号和制表符分隔字段，支持引号内分隔符、转义引号、多行字段、空字段和不等长行。首行仍作为数据。值保持为字面字符串，包括前导零、日期、布尔值和类似公式的文本。文本文件支持 UTF-8 或带 BOM 的 UTF-16；无效编码会显示转换提示。引号字段格式错误会使表格预览失败，不会静默丢弃数据。
+CSV 和 TSV 默认使用表格查看器，选择「代码」可查看源文件。两者分别以逗号和制表符分隔字段，支持引号内分隔符、转义引号、多行字段、空字段和不等长行。首行仍作为数据。值保持为字面字符串，包括前导零、日期、布尔值和类似公式的文本。文本文件支持 UTF-8 或带 BOM 的 UTF-16；无效编码会显示转换提示。引号字段格式错误会使表格预览失败，不会静默丢弃数据。
 
 在同一个 `ui-sidebar-documentpreview` 条目上配置 `excel`。这些限制补充 Host 的完整文件读取限制，但不限制浏览器进程内存或解压分配量。浏览器应用这些限制的方式与 [`office`](#office-preview) 相同。
 
@@ -138,9 +138,9 @@ Office 预览缓存会在授权读取之间复用 Office Remote 返回的 PDF Bl
 <a id="navigation"></a>
 ## 导航
 
-`ctx.sidebarRight.openResource(address, { params: { line } })` 指定从 1 起算的源码行号。在 `text-pages` 模式下，预览按顺序加载各页，直到读到目标行或 EOF。纯文本和代码渲染器都声明 `sourceLines`。纯文本等待目标行渲染完成。CodeMirror 根据文档位置滚动内部视口，也能定位到视口外的行。Markdown 和字节模式预览保持原位。切换查看器不会重放已完成的导航。打开同一文件时，如未指定 `revealIfOpened: false`，会聚焦已有标签页并送达新的导航 revision。
+`ctx.sidebarRight.openResource(address, { params: { line } })` 指定从 1 起算的源码行号。在 `text-pages` 模式下，预览按顺序加载各页，直到读到目标行或 EOF。代码渲染器声明 `sourceLines`。CodeMirror 根据文档位置滚动内部视口，也能定位到视口外的行。Markdown 和字节模式预览保持原位。切换查看器不会重放已完成的导航。打开同一文件时，如未指定 `revealIfOpened: false`，会聚焦已有标签页并送达新的导航 revision。
 
-目标行高亮停留 0.6 秒，再用 1.4 秒渐隐。切换自动换行会清除高亮。调整预览尺寸时，纯文本会清除高亮，CodeMirror 保留对应源码行的高亮。标签页重新挂载并恢复滚动位置时不显示高亮。
+目标行高亮停留 0.6 秒，再用 1.4 秒渐隐。切换自动换行会清除高亮。调整预览尺寸时，CodeMirror 保留对应源码行的高亮。标签页重新挂载并恢复滚动位置时不显示高亮。
 
 文档路径标签提供文件[右键菜单](../ui-context-menu/README.zh.md)，保留选中行号与当前窗格。
 
@@ -156,17 +156,17 @@ Office 预览缓存会在授权读取之间复用 Office Remote 返回的 PDF Bl
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>
-- **只读预览。** 查看器不提供文件编辑或共享搜索接口。只有代码预览提供文件内查找。属于本会话工作区的目录地址会交给 `files` 页，而不是在这里预览；其他情况下——没有注册 `files` 页、地址属于另一个会话的目录、目录落在本会话工作区树之外、地址就是工作区根自身（如 `[配置](.)`）、路径含 `..` 段——该标签页保留说明「该路径不是普通文件」的失败提示。未知扩展名使用纯文本读取，仍受其 UTF-8/NUL 检查限制。
+- **只读预览。** 查看器不提供文件编辑或共享搜索接口。只有代码预览提供文件内查找。属于本会话工作区的目录地址会交给 `files` 页，而不是在这里预览；其他情况下——没有注册 `files` 页、地址属于另一个会话的目录、目录落在本会话工作区树之外、地址就是工作区根自身（如 `[配置](.)`）、路径含 `..` 段——该标签页保留说明「该路径不是普通文件」的失败提示。读取未知扩展名的文本文件时仍会检查 UTF-8 编码和 NUL 字节。
 - **Office 转换限制。** 预览不启动原生 Office 编辑器，也不下载引擎。二进制 `.doc` 和 `.ppt` 文件不返回缺失字体诊断。转换保真度与资源限制由 [LibreOffice 提供方](../../document/office-kit/README.zh.md)负责。
 - **文本顺序分页，完整文件受限。** 定位到较深处的源码行需要先加载此前各页；PDF、HTML 和图片必须取得 Host `maxFileBytes` 上限内的完整结果。
 - **PDF 位图限制。** PDF.js 以可用屏幕面积（CSS 像素数）的三倍乘以设备像素比的平方作为整页位图上限，同时限制总像素数不超过 33,554,432（iOS 和 Android 为 5,242,880），单边不超过 32,767 像素。超限时，PDF.js 降低整页位图的分辨率，再叠加一块覆盖可见区域的高清画布。
 - **PDF 交互与滚动。** 链接、注释和表单不可交互，注释与表单的外观仍绘制在画布上。文档超过 10,000 页时，PDF.js 强制使用单页滚动模式；预览不提供翻页控件。
 - **滚动位置的恢复取决于格式。** PDF 预览按 PDF 页面点坐标独立恢复阅读位置，不使用文本预览的像素滚动偏移。HTML 与图片预览在重新挂载或重新载入时回到左上角。PDF 与图片使用固定倍率时可能横向溢出，HTML iframe 的滚动由其不透明浏览上下文管理。
 - **本地 HTML 依赖集合有限。** 只打包直接引用的经典 `.js` 脚本和 `.css` 样式表。浏览器解析的资源仍受浏览器源与网络规则限制；iframe 不获得运行时文件读取桥接。
-- **滚动写入未节流。** 除布局夹紧外，每次滚动事件都把偏移记进 store；行块已 memo 化，于是由此引发的重渲染交还给 React 的是同一批元素。
+- **滚动写入未节流。** 除布局夹紧外，每次滚动事件都把偏移记进 store。
 - **重载代码预览会重置其搜索。** 重载或自动刷新会丢弃已加载的页并重新挂载 `code.viewer` 实例；滚动位置会恢复，但搜索面板、查询和选区不会恢复。
 - **PDF chunk 加载失败后需要刷新页面。** React 会在页面生命周期内缓存被拒绝的 lazy import；已加载正文中的普通 PDF 打开或渲染失败仍可重试。
-- **代码查看器缺失或失败时回退到纯文本。** `code.viewer` Factory 未注册时，预览用纯文本查看器显示已加载的页面，不提供 CodeMirror 的查找和复制控件，但仍会滚动到请求的目标源码行并高亮该行，且在 Factory 稍后注册时自动切换到代码查看器。已注册的 `code.viewer` 报告加载或挂载失败时，预览切换到纯文本查看器，仍会滚动到并高亮尚未完成的本次打开目标行，并在当前文件地址下保持纯文本，直到切换文件、重新加载预览或重新打开标签页。CodeMirror 的语法打包、正则搜索、语法配色与物理键位限制见 [`ui-code-viewer`](../ui-code-viewer/README.zh.md#known-limitations-and-deferred-work)。
+- **查看器可用性。** 如果 `code.viewer` 未注册、加载失败或挂载失败，预览区会显示错误提示。加载或挂载失败只影响当前文件。CodeMirror 的语法打包、正则搜索、语法配色与物理键位限制见 [`ui-code-viewer`](../ui-code-viewer/README.zh.md#known-limitations-and-deferred-work)。
 
 <a id="dev-note"></a>
 ### 开发备注
