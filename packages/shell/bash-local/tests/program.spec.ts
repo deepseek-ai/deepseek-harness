@@ -5,7 +5,12 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { LocalBashExecutor } from '@deepseek-ai/dsh-bash-local'
 import type { ShellProgram } from '@deepseek-ai/dsh-shell'
+import { LocalShellExecutor } from '@deepseek-ai/dsh-shell-local'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
+
+it('declares every service required by the shared executor', () => {
+  expect(LocalBashExecutor.inject).toEqual(expect.arrayContaining(LocalShellExecutor.inject))
+})
 
 describe('LocalBashExecutor.program', () => {
   it('identifies the PATH-resolved bash dialect', async () => {

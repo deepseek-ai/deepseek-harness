@@ -5417,16 +5417,6 @@
     "ee11d981daf00e84fa42481014a7be3c02e6ee9313a1427b1c34f0a9d75bd1a6": 1,
     "ef13a9dd6bd64017c2a733a0253c8ad288aa7f3e9047197d3fcfe5852accba1f": 1
   },
-  "packages/shell/bash-local/src/index.ts": {
-    "5589f210c42bfeec3fb9488da2cdba02fa4c40f40836931c8ac507f936388686": 1,
-    "c2e33975fbbd504a9d4a26154c3794dc397a4f8d2df4fe94e014314c6c39e757": 1,
-    "cdb1a0d5c6452ec429507025c1c1245cacfab23295ae112f4f0a19a3cd943fb9": 1
-  },
-  "packages/shell/pwsh-local/src/index.ts": {
-    "b1e268c14c9b90865a9377f546ffdde7cf93e64d602aba75c6b79111db1cab34": 1,
-    "e3f47ef329a05ac190a7028b5107ccd2f34e29bd0d5529a54e84f7054c6805db": 1,
-    "ed12305de3b5ce55a2737635a1ebbd595cca323e07a9b41fb17ece8b9605da01": 1
-  },
   "packages/shell/shell-env/src/index.ts": {
     "01dedbbef1bb5e8a0e33d20d6ed903681aab349d89fa72e10c58e72f1b098b7b": 1,
     "256bb46123ae0d9a05660b5b4abb6a79388695d639959227aed965631c7ee08d": 1,

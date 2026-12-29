@@ -21801,6 +21801,9 @@ importers:
       '@deepseek-ai/dsh-shell':
         specifier: workspace:*
         version: link:../shell
+      '@deepseek-ai/dsh-shell-local':
+        specifier: workspace:*
+        version: link:../shell-local
       '@deepseek-ai/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
@@ -21859,6 +21862,9 @@ importers:
       '@deepseek-ai/dsh-shell':
         specifier: workspace:*
         version: link:../shell
+      '@deepseek-ai/dsh-shell-local':
+        specifier: workspace:*
+        version: link:../shell-local
       '@deepseek-ai/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
@@ -21944,6 +21950,28 @@ importers:
       '@deepseek-ai/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
+
+  packages/shell/shell-local:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@deepseek-ai/dsh-shell':
+        specifier: workspace:*
+        version: link:../shell
+      '@deepseek-ai/dsh-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@deepseek-ai/dsh-timeout':
+        specifier: workspace:*
+        version: link:../../util/timeout
 
   packages/shell/tool-bash:
     dependencies:
@@ -25349,6 +25377,9 @@ importers:
       '@deepseek-ai/dsh-shell-env':
         specifier: workspace:*
         version: link:../../packages/shell/shell-env
+      '@deepseek-ai/dsh-shell-local':
+        specifier: workspace:*
+        version: link:../../packages/shell/shell-local
       '@deepseek-ai/dsh-skill':
         specifier: workspace:*
         version: link:../../packages/skill/skill

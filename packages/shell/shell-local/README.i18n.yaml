@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/shell/shell-local/README.md
+/:
+  en: 9dcb6e27879ce679
+  zh: 1d7b3eb24af96c4e
+/deepseek-ai-dsh-shell-local:
+  en: eee04ba5f4844b77
+  zh: 28e76704c80a563e
+/deepseek-ai-dsh-shell-local/summary:
+  en: c0497ba071bd0dfe
+  zh: 36b7249fbbff694a
+/deepseek-ai-dsh-shell-local/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-shell-local/use-this-package:
+  en: 7a9356a14e63ae52
+  zh: 6fa3aa3d9902441f
+/deepseek-ai-dsh-shell-local/understand-the-implementation:
+  en: 928ab81c0f470a8e
+  zh: 3d701636e24bb7ff
+/deepseek-ai-dsh-shell-local/further-exploration:
+  en: 4b42bf8759307720
+  zh: 6f80c7f8e2a1fcfc
+/deepseek-ai-dsh-shell-local/model-experience:
+  en: 4c003f41d79009b4
+  zh: 15964022a3ac8ffb
+/deepseek-ai-dsh-shell-local/model-experience/kv-cache-effect:
+  en: c9ef0ee514668c41
+  zh: 5a62081174b08a3f
+/deepseek-ai-dsh-shell-local/known-limitations-and-deferred-work:
+  en: 3f52ce5f7480afc5
+  zh: bec171d4aa0dfe5b
+/deepseek-ai-dsh-shell-local/known-limitations-and-deferred-work/dev-note:
+  en: 1634fe28b7b165ec
+  zh: 3b77b1e340470c31

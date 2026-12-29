@@ -25,6 +25,7 @@ shell 组为 agent（智能体）提供命令执行能力：运行前台命令�
 | 包 | 职责 | ctx key |
 |---|---|---|
 | [`shell`](shell/README.zh.md) | 定义执行器约定：前台运行、后台句柄与请求解析 | `ctx.shell` |
+| [`shell-local`](shell-local/README.zh.md) | 为两种本地执行器提供共享配置和单次命令的进程管理 | 由具体的 `ctx.shell` 提供方继承 |
 | [`bash-local`](bash-local/README.zh.md) | 在 POSIX 上以全新 `bash -c` 进程运行 Bash 命令 | 注册 `ctx.shell` |
 | [`bash-sandbox`](bash-sandbox/README.zh.md) | 通过沙箱能力限制 Bash 命令运行，并把拒绝报告为事实 | 注册 `ctx.shell` |
 | [`pwsh-local`](pwsh-local/README.zh.md) | 在 Windows 上以全新 `pwsh -Command` 进程运行 PowerShell 命令 | 注册 `ctx.shell` |
