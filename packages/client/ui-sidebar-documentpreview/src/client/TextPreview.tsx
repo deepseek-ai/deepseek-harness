@@ -24,7 +24,7 @@ import { emptyFailureRecourse, failureLine, namesDirectory } from './failure-lin
 import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
 import { hostFileOf } from './rpc.ts'
-import { diskChanged, type TextStore } from './store.ts'
+import { diskChanged, editPhase, type TextStore } from './store.ts'
 import type { DocumentContent, DocumentEditController, DocumentScrollNavigation } from './document/contract.ts'
 import { binaryDocumentPath, matchingDocumentPreviews } from './document/registry.ts'
 import type { DocumentPreviewDefinition } from './document/registry.ts'
@@ -207,23 +207,22 @@ export function TextPreview({
   const observedVersion = meta.value?.version
   const edit = state?.edit
   const editing = edit !== undefined
-  const dirty = edit?.dirty === true
+  const phase = editPhase(edit)
+  const conflict = phase === 'conflict'
   const missing = meta.failure?.code === 'workspace-file/not-found'
   const disk = missing ? null : observedVersion
-  // While a save is pending, metadata may already report the version it is writing.
-  const diverged = current?.version !== undefined && disk !== undefined && edit?.saving !== true && diskChanged(current, disk)
-  // Text that is not the disk's may only stay while it holds unsaved changes.
-  const outdated = edit !== undefined && (edit.conflict || edit.expectedVersion !== state?.version)
+  const diverged = current?.version !== undefined && disk !== undefined && diskChanged(current, disk)
+  // A draft that was kept over other content and then undone shows text that is no longer on disk.
+  const outdated = edit !== undefined && edit.expectedVersion !== state?.version
   const changed = diverged || outdated || state?.resourcesDirty === true
   // A version that could not be read is not read again until the user asks.
   const unreadable = state?.editFailure !== undefined && state.editFailure.observedVersion === observedVersion
-  const conflict = dirty && (edit.conflict || (diverged && (missing || unreadable)))
   // An action that drops unsaved text waits until the user agrees or a pending save stores the text.
   const [waiting, setWaiting] = useState<(() => void) | undefined>(undefined)
   const guardUnsaved = useCallback((action: () => void): void => {
-    if (dirty) setWaiting(() => action)
-    else action()
-  }, [dirty])
+    if (phase === 'clean') action()
+    else setWaiting(() => action)
+  }, [phase])
   const reloadNow = useCallback((): void => {
     if (!canRead) return
     if (editing) loadEdit(tab.id, file, signal, observedVersion, true)
@@ -283,27 +282,28 @@ export function TextPreview({
     tab.actions.close()
   }, [handOver, tab.actions, file])
   useEffect(() => {
-    if (dirty) return
+    if (phase !== 'clean') return
     if (state?.closing) tab.actions.close()
     if (waiting === undefined) return
     setWaiting(undefined)
     waiting()
-  }, [state?.closing, dirty, waiting, tab.actions])
-  // A new version may hold the content that unsaved text is based on, which only reading it tells.
-  const refreshes = current !== undefined && meta.status === 'live' && !unreadable
-    && (dirty ? diverged : current.autoRefresh && changed)
+  }, [state?.closing, phase, waiting, tab.actions])
+  // Clean text follows the disk. Unsaved text is compared with it, since a new version may hold the content it is based
+  // on; any other outcome is a conflict. A pending save and a conflict wait for their own end.
+  const follows = phase === 'clean' && current?.autoRefresh === true && changed && !unreadable && meta.status === 'live'
+  const compares = phase === 'dirty' && diverged && (missing || meta.status === 'live')
   useEffect(() => {
-    if (!refreshes || current.loading) return
-    if (dirty) loadEdit(tab.id, file, signal, observedVersion)
-    else reloadNow()
-  }, [refreshes, dirty, current?.loading, reloadNow, loadEdit, tab.id, file, signal, observedVersion])
-  const saving = edit?.saving === true
+    if (current === undefined || current.loading) return
+    if (follows) reloadNow()
+    if (compares) loadEdit(tab.id, file, signal, observedVersion)
+  }, [follows, compares, current?.loading, reloadNow, loadEdit, tab.id, file, signal, observedVersion])
+  const saving = phase === 'saving'
   const replacing = state?.editLoading === 'replace'
   const editController = useMemo((): DocumentEditController | undefined => {
     // Metadata may go away while the file is edited, which must not drop the text.
     if (selected?.loading !== 'text-pages' || (!canRead && !editing)) return undefined
     return {
-      editing, baseRevision: edit?.baseRevision, dirty, saving, loading: replacing, conflict,
+      editing, baseRevision: edit?.baseRevision, dirty: edit?.dirty, saving, loading: replacing, conflict,
       onEnterEdit: () => {
         // The edited text belongs to this viewer, so one registered later must not take the tab over.
         actions.selected(tab.id, selected.id)
@@ -314,7 +314,7 @@ export function TextPreview({
       onSave: text => saveEdit(tab.id, file, signal, text),
     }
   }, [
-    canRead, selected, editing, edit?.baseRevision, dirty, saving, replacing, conflict,
+    canRead, selected, editing, edit?.baseRevision, edit?.dirty, saving, replacing, conflict,
     actions, loadEdit, exitEdit, setDirty, saveEdit, guardUnsaved, tab.id, file, signal, observedVersion,
   ])
   const content = useMemo((): DocumentContent | undefined => {
@@ -423,7 +423,7 @@ export function TextPreview({
             </button>
           </p>
         )
-        : changed && !conflict && state.editLoading === undefined && !(editing && (dirty || refreshes)) && (
+        : changed && state.editLoading === undefined && phase === 'clean' && !(editing && follows) && (
           <p className={css.changed} data-textpreview-changed>
             <span>{t('changed')}</span>
             <button
@@ -588,7 +588,7 @@ export function TextPreview({
       </div>
       <UnsavedDialog
         t={t}
-        open={dirty && (waiting !== undefined || state.closing === true)}
+        open={phase !== 'clean' && (waiting !== undefined || state.closing === true)}
         onCancel={keepEditing}
         onDiscard={discard}
       />

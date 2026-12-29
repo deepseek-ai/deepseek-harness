@@ -26,10 +26,27 @@ export interface EditDraft {
   readonly baseRevision: number
   /** Disk state the next save replaces: a version, or `null` for a missing file. */
   readonly expectedVersion: string | null
+  /** Whether the editor's text differs from the last loaded or stored one. */
   readonly dirty: boolean
   readonly saving: boolean
-  /** Whether the disk holds other content than the draft is based on. */
+  /** Whether the disk holds other content than the draft is based on, until the user keeps the draft or drops it. */
   readonly conflict: boolean
+}
+
+/** The state that decides what a draft allows; only a `clean` one can be left without a question or follow the disk. */
+export type EditPhase = 'clean' | 'dirty' | 'saving' | 'conflict'
+
+/**
+ * Tell a draft's state. A pending save outranks `dirty`, because the disk may already hold its text when the user undoes
+ * the change, and a conflict outranks both, because only the user ends it.
+ * @param edit - the draft, or `undefined` outside edit mode.
+ * @returns the one state that every decision about the draft reads.
+ */
+export function editPhase(edit: EditDraft | undefined): EditPhase {
+  if (edit === undefined) return 'clean'
+  if (edit.conflict) return 'conflict'
+  if (edit.saving) return 'saving'
+  return edit.dirty ? 'dirty' : 'clean'
 }
 
 /** Why the complete file could not be loaded for editing, or not be saved. */
@@ -48,7 +65,7 @@ export interface EditResult {
   readonly version?: string
   /** That content's text, unless the preview shows it already. */
   readonly text?: string
-  /** Metadata version when the read that found the disk's content started. */
+  /** Metadata version when the read of that content started; recorded with `version` only, so other content still counts as a change. */
   readonly observedVersion?: string | undefined
 }
 
@@ -209,9 +226,9 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
         else state.edit = edit
         if (failure === undefined) delete state.editFailure
         else state.editFailure = failure
-        if (observedVersion !== undefined) state.observedVersion = observedVersion
         if (version !== undefined) {
           state.version = version
+          if (observedVersion !== undefined) state.observedVersion = observedVersion
           state.resourcesDirty = false
           state.failure = undefined
         }

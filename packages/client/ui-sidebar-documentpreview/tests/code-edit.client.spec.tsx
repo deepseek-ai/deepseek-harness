@@ -175,18 +175,14 @@ describe('editing a code preview', () => {
     expect(h.get('code-viewer-save')).toHaveProperty('disabled', false)
   })
 
-  it('tries a version it cannot read once, keeps reporting the change, and reads the next version', async () => {
+  it('does not repeat a failed read of the same version, and reads the next version', async () => {
     const h = openPreview()
     await h.edit()
     h.bytes.mockResolvedValue(refused(offline))
     h.disk('v2')
     await waitFor(() => { expect(h.get('textpreview-edit-failed')).not.toBeNull() })
     expect(h.get('textpreview-changed')).not.toBeNull()
-    h.type('mine\n')
-    expect(h.get('textpreview-conflict')).not.toBeNull()
-    h.type('const a = 1\nconst b = 2\n')
-    expect(h.get('textpreview-conflict')).toBeNull()
-    expect(h.get('textpreview-edit-failed')).not.toBeNull()
+    h.rerender()
     expect(h.bytes).toHaveBeenCalledTimes(2)
 
     h.bytes.mockResolvedValue(complete('theirs\n', 'v3'))
@@ -219,6 +215,98 @@ describe('editing a code preview', () => {
     expect(h.get('code-viewer-dirty')).not.toBeNull()
     act(() => { expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(true) })
     expect(h.tabActions.close).not.toHaveBeenCalled()
+  })
+
+  it('ends a conflict only by the choice of the user, whatever happens to the text or the file', async () => {
+    const h = openPreview()
+    await h.edit()
+    h.bytes.mockResolvedValue(refused(offline))
+    h.disk('v2')
+    await waitFor(() => { expect(h.get('textpreview-edit-failed')).not.toBeNull() })
+    // Unsaved text over a version that cannot be read is a conflict, too.
+    h.type('mine\n')
+    await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
+    expect(h.bytes).toHaveBeenCalledTimes(3)
+
+    h.bytes.mockResolvedValue(complete('const a = 1\nconst b = 2\n', 'v3'))
+    h.undo()
+    h.disk('v3')
+    await act(async () => {})
+    expect(h.get('textpreview-conflict')).not.toBeNull()
+    expect(h.get('textpreview-changed')).toBeNull()
+    expect(h.bytes).toHaveBeenCalledTimes(3)
+    await h.click('code-viewer-exit-edit')
+    await h.click('textpreview-unsaved-cancel')
+
+    await h.click('textpreview-conflict-reload')
+    await waitFor(() => { expect(h.get('textpreview-conflict')).toBeNull() })
+    expect(h.get('textpreview-edit-failed')).toBeNull()
+    await h.click('code-viewer-exit-edit')
+    expect(h.get('textpreview-unsaved-discard')).toBeNull()
+  })
+
+  it('asks before leaving while a save is pending, also once its change is undone, and then keeps the undone text unsaved', async () => {
+    const h = openPreview()
+    await h.edit()
+    h.type('mine\n')
+    const answer = Promise.withResolvers<ReturnType<typeof stat>>()
+    h.write.mockReturnValueOnce(answer.promise)
+    await h.click('code-viewer-save')
+    h.undo()
+    expect(h.text()).toBe('const a = 1\nconst b = 2\n')
+    await h.click('code-viewer-exit-edit')
+    expect(h.get('textpreview-unsaved-discard')).not.toBeNull()
+
+    // The disk holds the change now, so the text without it is what a departure would lose.
+    await act(async () => { answer.resolve(stat('v2')) })
+    await waitFor(() => { expect(h.get('code-viewer-save')).toHaveProperty('disabled', false) })
+    expect(h.get('textpreview-unsaved-discard')).not.toBeNull()
+    expect(h.get('code-viewer-dirty')).not.toBeNull()
+    expect(h.text()).toBe('const a = 1\nconst b = 2\n')
+  })
+
+  it('finishes a save over an outside change when the text is undone meanwhile', async () => {
+    const h = openPreview()
+    await h.edit()
+    h.type('mine\n')
+    h.bytes.mockResolvedValue(complete('theirs\n', 'theirs'))
+    h.disk('theirs')
+    await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
+    h.stat.mockResolvedValueOnce(stat('theirs'))
+    await h.click('textpreview-conflict-keep')
+    const answer = Promise.withResolvers<ReturnType<typeof stat>>()
+    h.write.mockReturnValueOnce(answer.promise)
+    await h.click('code-viewer-save')
+    h.undo()
+    await act(async () => {})
+    expect(h.write.mock.lastCall?.[3].aborted).toBe(false)
+    expect(h.bytes).toHaveBeenCalledTimes(2)
+    expect(h.get('textpreview-changed')).toBeNull()
+
+    // Metadata still reports the version that the save replaced.
+    h.bytes.mockResolvedValue(complete('mine\n', 'v2'))
+    await act(async () => { answer.resolve(stat('v2')) })
+    await waitFor(() => { expect(h.get('code-viewer-save')).toHaveProperty('disabled', false) })
+    expect(h.get('textpreview-conflict')).toBeNull()
+    expect(h.text()).toBe('const a = 1\nconst b = 2\n')
+  })
+
+  it.each(['the conflict', 'the choice to keep the draft'] as const)('shows the file on disk when edit mode ends after %s', async (last) => {
+    const h = openPreview()
+    await h.edit()
+    h.type('mine\n')
+    h.bytes.mockResolvedValue(complete('theirs\n', 'theirs'))
+    h.disk('theirs')
+    await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
+    if (last !== 'the conflict') {
+      h.stat.mockResolvedValueOnce(stat('theirs'))
+      await h.click('textpreview-conflict-keep')
+      await waitFor(() => { expect(h.get('textpreview-conflict')).toBeNull() })
+    }
+    h.base.script(1, page(1, ['theirs'], true, 'theirs'))
+    await h.click('code-viewer-exit-edit')
+    await h.click('textpreview-unsaved-discard')
+    await waitFor(() => { expect(h.text()).toBe('theirs') })
   })
 
   it('keeps the draft when a plugin takes the metadata away or offers a preferred viewer', async () => {
@@ -324,9 +412,12 @@ describe('editing a code preview', () => {
     h.disk('v2')
     h.type('mine again\n')
     expect(h.get('textpreview-conflict')).toBeNull()
+    h.bytes.mockResolvedValueOnce(refused(deleted))
     h.disk(deleted)
-    expect(h.get('textpreview-conflict')?.textContent).toContain('conflictDeleted')
+    await waitFor(() => { expect(h.get('textpreview-conflict')?.textContent).toContain('conflictDeleted') })
+    expect(h.get('textpreview-edit-failed')).toBeNull()
     h.disk('v5')
+    expect(h.get('textpreview-conflict')?.textContent).toContain('conflictNotice')
     h.bytes.mockResolvedValueOnce(complete('disk\n', 'v5'))
     await h.click('textpreview-conflict-reload')
     await waitFor(() => { expect(h.text()).toBe('disk\n') })

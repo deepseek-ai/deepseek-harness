@@ -12,7 +12,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import {
   locationOf, type ReadDocumentBytes, type ReadWorkspaceFilePage, type SessionFile, type StatDocument, type WriteDocumentBytes,
 } from './rpc.ts'
-import type { EditDraft, EditFailure, EditResult, TextStore } from './store.ts'
+import { editPhase, type EditDraft, type EditFailure, type EditResult, type TextStore } from './store.ts'
 import type { UnsavedTabs } from './unsaved.ts'
 import { decodeUtf8, encodeUtf8, sameBytes, type TextFormat } from './utf8.ts'
 import type { DocumentLoadMode } from './document/registry.ts'
@@ -158,7 +158,7 @@ export function textFace(
   const create = (sessionId: SessionId, actions: BoundActions<TextStore>): TextInjected => {
     const tabs = new Map<TabId, TabReads>()
     const trackUnsaved = (tabId: TabId, reads: TabReads): void => {
-      if (reads.edit?.draft.dirty === true) {
+      if (editPhase(reads.edit?.draft) !== 'clean') {
         reads.unsaved ??= editing.unsaved.add(sessionId, tabId, (closing) => { actions.closing(tabId, closing) })
       } else {
         reads.unsaved?.()
@@ -324,11 +324,13 @@ export function textFace(
           const { edit } = reads
           // Text typed since the read started counts as well.
           const unsaved = !replaces && edit?.draft.dirty === true
-          const fail = (failure: EditFailure): void => {
+          const fail = (failure: EditFailure | undefined): void => {
             settleEdit(tabId, reads, unsaved ? { conflict: true } : {}, { failure })
           }
           if (!result.ok) {
-            fail({ kind: 'load', error: result.error, observedVersion })
+            // The question about a conflict already says that the file is gone.
+            const told = unsaved && result.error.code === 'workspace-file/not-found'
+            fail(told ? undefined : { kind: 'load', error: result.error, observedVersion })
             return
           }
           const { data, version } = result.value
@@ -337,7 +339,7 @@ export function textFace(
             return
           }
           if (unsaved) {
-            settleEdit(tabId, reads, { conflict: true }, { observedVersion })
+            settleEdit(tabId, reads, { conflict: true })
             return
           }
           const decoded = decodeUtf8(data)
@@ -381,8 +383,8 @@ export function textFace(
           return false
         }
         const { version } = result.value
-        // Text typed since the save started stays unsaved, as `dirty` tells once the viewer has compared it.
-        const draft = { ...reads.edit.draft, expectedVersion: version, saving: false }
+        // Text typed or undone since the save started is unsaved; `dirty` holds until the viewer has compared it.
+        const draft = { ...reads.edit.draft, expectedVersion: version, saving: false, dirty: true }
         publishEdit(tabId, reads, { draft, format, data }, { version, text })
         return true
       },

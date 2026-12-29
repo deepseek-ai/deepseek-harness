@@ -11,7 +11,7 @@ import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { textFace } from '../src/client/face.ts'
 import type { DocumentFileBytes, ReadDocumentBytes, ReadWorkspaceFilePage, StatDocument, WriteDocumentBytes } from '../src/client/rpc.ts'
-import { createTextStore, diskChanged } from '../src/client/store.ts'
+import { createTextStore, diskChanged, editPhase } from '../src/client/store.ts'
 import { UnsavedTabs } from '../src/client/unsaved.ts'
 import { ABSOLUTE_PATH, ADDRESS, FILE, PATH, SESSION, TAB_ID, complete, page, sessionHolds, stat } from './fixtures.client.ts'
 
@@ -115,6 +115,20 @@ async function saveOver(h: Bench, text: string, disk: RemoteResult<DocumentFileB
   return saved
 }
 const theirs = complete('theirs\n', 'theirs')
+const unreadable: RemoteResult<DocumentFileBytes> = { ok: true, value: {
+  absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0, eof: true, bytes: 1,
+  data: Object.assign(new Blob(), { arrayBuffer: () => Promise.reject(new Error('gone')) }),
+} }
+
+it('has one state at a time, and only a clean draft can be left or follow the disk', () => {
+  const draft = { baseRevision: 1, expectedVersion: 'v1', dirty: false, saving: false, conflict: false }
+  expect([undefined, draft].map(editPhase)).toEqual(['clean', 'clean'])
+  expect(editPhase({ ...draft, dirty: true })).toBe('dirty')
+  for (const dirty of [false, true]) {
+    expect(editPhase({ ...draft, dirty, saving: true })).toBe('saving')
+    expect(editPhase({ ...draft, dirty, conflict: true })).toBe('conflict')
+  }
+})
 
 describe('starting to edit', () => {
   it('replaces the loaded pages with the complete text, and drops a page that arrives later', async () => {
@@ -141,6 +155,7 @@ describe('starting to edit', () => {
   it.each([
     ['the Host cannot read it', offline, { kind: 'load', error: { message: 'offline' } }],
     ['it is not UTF-8', complete(Uint8Array.of(0x61, 0xff)), { kind: 'not-utf8' }],
+    ['the browser cannot read the answer', unreadable, { kind: 'load', error: { message: 'Error: gone' } }],
   ] as const)('keeps the read-only preview when %s, and clears the reason with the next attempt', async (_case, answer, failure) => {
     const h = bench()
     h.face.loadPage(TAB_ID, FILE, 1, h.signal, 'v1')
@@ -275,18 +290,24 @@ describe('a version that changed', () => {
   })
 
   it.each([
-    ['holds other content', theirs, { observedVersion: 'theirs' }],
-    ['cannot be read', offline, { editFailure: { kind: 'load', observedVersion: 'theirs' } }],
-  ] as const)('is a conflict with unsaved text when it %s', async (_case, answer, recorded) => {
+    ['holds other content', theirs, undefined],
+    ['is gone', missing, undefined],
+    ['cannot be read', offline, { kind: 'load', observedVersion: 'theirs' }],
+  ] as const)('is a conflict with unsaved text when it %s', async (_case, answer, editFailure) => {
     const h = await editing()
     h.face.setDirty(TAB_ID, true)
     h.face.loadEdit(TAB_ID, FILE, h.signal, 'theirs')
     h.reads.take().resolve(answer)
     await drain()
-    expect(h.tab()).toMatchObject({ ...recorded, pages: { 1: { text: 'one\n' } }, edit: { dirty: true, conflict: true, expectedVersion: 'v1' } })
-    // Undoing the changes ends no failure, or the preview would try the same version again.
+    expect(h.tab()).toMatchObject({ pages: { 1: { text: 'one\n' } }, edit: { dirty: true, conflict: true, expectedVersion: 'v1' } })
+    // Undoing the changes ends neither the conflict nor the reason why the file could not be read.
     h.face.setDirty(TAB_ID, false)
-    expect(h.tab()).toMatchObject(recorded)
+    expect(editPhase(h.tab()?.edit)).toBe('conflict')
+    if (editFailure === undefined) expect(h.tab()?.editFailure).toBeUndefined()
+    else expect(h.tab()?.editFailure).toMatchObject(editFailure)
+    // The preview still has to show the other content once edit mode has ended.
+    h.face.exitEdit(TAB_ID)
+    expect(diskChanged(h.tab()!, 'theirs')).toBe(true)
   })
 
   it('is replaced by a save once the content turns out to be the same', async () => {
@@ -383,15 +404,18 @@ describe('races', () => {
     expect(h.tab()?.edit).toMatchObject({ dirty: false, conflict: false, expectedVersion: 'v2' })
   })
 
-  it('LT-07: typing right after a save began never cancels it', async () => {
+  it.each(['typing', 'undoing the change'] as const)('LT-03: %s during a save neither cancels it nor lets the tab go', async (then) => {
     const h = await editing()
     const { saved, write } = startSave(h, 'two\n')
     h.face.setDirty(TAB_ID, false)
-    h.face.setDirty(TAB_ID, true)
+    if (then === 'typing') h.face.setDirty(TAB_ID, true)
     expect(write.signal.aborted).toBe(false)
+    expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(true)
     write.resolve(stat('v2'))
     await expect(saved).resolves.toBe(true)
-    expect(h.tab()?.edit).toMatchObject({ dirty: true, saving: false })
+    // The disk holds the saved text; the viewer has not compared its own with that yet.
+    expect(editPhase(h.tab()?.edit)).toBe('dirty')
+    expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(true)
   })
 
   it('LT-01: metadata that lags behind a reload reports no change', async () => {
