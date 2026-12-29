@@ -98,22 +98,30 @@ export class AgentPresetSectionController {
   /** Close the viewer. */
   closeView(): void { this.viewRequest++; this.set({ view: null }) }
 
+  private currentSettings() {
+    const state = this.store.getSnapshot()
+    const settings = this.ctx.configForms.get<{ selectedDefault?: string }>(AGENT_PRESET_SETTINGS_NS).getSnapshot()
+    if (state.status !== 'ready' || settings.status !== 'ready' || !settings.writable
+      || settings.revision === undefined || settings.revision !== state.settingsRevision) return undefined
+    return settings
+  }
+
   /** Set the default and synchronize the current blank task when supplied.
    * @param id Selected default.
    * @param sync Blank-session synchronization callback.
    * @returns Once saved and refreshed.
    */
   async makeDefault(id: string, sync?: (id: string) => Promise<string | undefined>): Promise<void> {
+    const settings = this.currentSettings()
+    if (!settings) return
     await this.save(async () => {
-      const defaults = this.ctx.configForms.get<{ selectedDefault?: string }>(AGENT_PRESET_SETTINGS_NS)
-      const previous = defaults.getSnapshot().value?.selectedDefault
       // A previous version could save Chat as the default before the UI preference existed.
-      if (this.store.getSnapshot().chatEnabled && previous === 'chat'
+      if (this.store.getSnapshot().chatEnabled && settings.value?.selectedDefault === 'chat'
         && chatSettings(this.ctx).getSnapshot().value?.chatEnabled === undefined) {
         const error = await this.writeChat(true)
         if (error) return error
       }
-      return writeDefaultPreset(this.ctx, id)
+      return writeDefaultPreset(this.ctx, id, settings.revision)
     }, sync)
   }
 
@@ -144,10 +152,8 @@ export class AgentPresetSectionController {
    */
   async setLegacy(enabled: boolean, sync?: (id: string) => Promise<string | undefined>): Promise<void> {
     const state = this.store.getSnapshot()
-    const settings = this.ctx.configForms.get(AGENT_PRESET_SETTINGS_NS).getSnapshot()
-    if (state.status !== 'ready' || state.settingsRevision !== settings.revision
-      || state.legacyEnabled === undefined || state.legacyEnabled === enabled || settings.status !== 'ready'
-      || !settings.writable || settings.revision === undefined) return
+    const settings = this.currentSettings()
+    if (!settings || state.legacyEnabled === undefined || state.legacyEnabled === enabled) return
     const current = state.rows.find(row => row.isDefault)?.id
     const patch: { legacyEnabled: boolean; selectedDefault?: string } = { legacyEnabled: enabled }
     if (enabled && current !== undefined) patch.selectedDefault = current

@@ -42,20 +42,26 @@ function rowFor(id: string): HTMLElement {
   if (row === null) throw new Error(`no card for ${id}`)
   return row
 }
-function openAdvancedSettings() {
-  const trigger = screen.getByRole('button', { name: en.advancedSettings, expanded: false })
+function openAdvancedSettings(locale = en) {
+  const trigger = screen.getByRole('button', { name: locale.advancedSettings, expanded: false })
   trigger.focus()
   fireEvent.click(trigger)
-  const panel = screen.getByRole('dialog', { name: en.advancedSettings })
-  const toggle = within(panel).getByRole<HTMLButtonElement>('switch', { name: en.legacyEnabled, description: en.legacyHint })
-  return { trigger, panel, toggle }
+  const panel = screen.getByRole('dialog', { name: locale.advancedSettings })
+  return { trigger, panel }
 }
-it('switches Chat on and off under Built-in without changing the default or closing Settings', () => {
+function legacySwitch(panel: HTMLElement) {
+  return within(panel).getByRole<HTMLButtonElement>('switch', { name: en.legacyEnabled, description: en.legacyHint })
+}
+it('offers Chat before Legacy in Advanced settings without changing the default or closing Settings', () => {
   const agent = { id: 'ptc', isDefault: true }
   const actions = view({ rows: [agent], chatEnabled: false, chatWritable: true, legacyEnabled: false }, vi.fn())
   const group = screen.getByRole('heading', { name: en.builtInGroup }).closest('section')!
-  const toggle = within(group).getByRole('switch', { name: en.enableChat, checked: false })
+  expect(screen.queryByRole('switch')).toBeNull()
   expect(screen.queryByRole('dialog')).toBeNull()
+  const { panel } = openAdvancedSettings()
+  const toggle = within(panel).getByRole('switch', { name: en.enableChat, description: en.chatHint, checked: false })
+  expect(within(panel).getAllByRole('switch')).toEqual([toggle, legacySwitch(panel)])
+  expect(document.activeElement).toBe(toggle)
   fireEvent.click(toggle)
   expect(actions.setChat).toHaveBeenCalledWith(true)
   expect(toggle.getAttribute('aria-checked')).toBe('false')
@@ -76,7 +82,8 @@ it('switches Chat on and off under Built-in without changing the default or clos
 it.each([en, zh, ja, es, fr, de, ru, pt])('explains why the default mode locks “$enableChat”', (locale) => {
   const actions = view({ rows: [{ id: 'chat', isDefault: true }, { id: 'ptc', isDefault: false }],
     chatEnabled: true, chatWritable: true }, undefined, undefined, { locale })
-  const toggle = screen.getByRole<HTMLButtonElement>('switch', {
+  const { panel } = openAdvancedSettings(locale)
+  const toggle = within(panel).getByRole<HTMLButtonElement>('switch', {
     name: locale.enableChat, description: locale.chatDefaultHint, checked: true,
   })
   expect(toggle.disabled).toBe(true)
@@ -85,14 +92,16 @@ it.each([en, zh, ja, es, fr, de, ru, pt])('explains why the default mode locks �
   const rows = [{ id: 'chat', isDefault: false }, { id: 'ptc', isDefault: true }]
   act(() => { actions.store.set({ ...actions.store.getSnapshot(), rows }) })
   expect(toggle.disabled).toBe(false)
+  expect(within(panel).getByRole('switch', { name: locale.enableChat, description: locale.chatHint })).toBe(toggle)
   expect(screen.queryByText(locale.chatDefaultHint)).toBeNull()
 })
 it('allows retrying Chat independently of the preset settings document', () => {
   const actions = view({ rows: [], chatEnabled: false, chatWritable: true, error: en.chatSaveError },
     undefined, undefined, { writable: false })
-  expect(screen.queryByRole('button', { name: en.advancedSettings })).toBeNull()
   expect(screen.getByRole('alert').textContent).toBe(en.chatSaveError)
-  fireEvent.click(screen.getByRole('switch', { name: en.enableChat }))
+  const { panel } = openAdvancedSettings()
+  expect(within(panel).queryByRole('switch', { name: en.legacyEnabled })).toBeNull()
+  fireEvent.click(within(panel).getByRole('switch', { name: en.enableChat }))
   expect(actions.setChat).toHaveBeenCalledWith(true)
 })
 it('keeps Legacy under Built-in and waits for the Host before updating the roster', () => {
@@ -100,7 +109,8 @@ it('keeps Legacy under Built-in and waits for the Host before updating the roste
     { id: 'ptc', isDefault: true }, { id: 'chat', isDefault: false }, { id: 'mine', name: 'Mine', isDefault: false },
   ], legacyEnabled: false }, vi.fn())
   expect(screen.queryByRole('switch')).toBeNull()
-  const { trigger, toggle } = openAdvancedSettings()
+  const { trigger, panel } = openAdvancedSettings()
+  const toggle = legacySwitch(panel)
   expect(trigger.closest('section')).toBe(screen.getByRole('heading', { name: en.builtInGroup }).closest('section'))
   fireEvent.click(toggle)
   expect(actions.setLegacy).toHaveBeenCalledWith(true)
@@ -122,7 +132,8 @@ it('keeps Legacy under Built-in and waits for the Host before updating the roste
 })
 it('keeps the Legacy switch reachable when only custom modes are visible', () => {
   view({ legacyEnabled: false, rows: [{ id: 'mine', name: 'Mine', isDefault: true }] })
-  const { trigger, panel, toggle } = openAdvancedSettings()
+  const { trigger, panel } = openAdvancedSettings()
+  const toggle = legacySwitch(panel)
   expect(screen.getByRole('heading', { name: en.builtInGroup })).toBeTruthy()
   expect(trigger.getAttribute('aria-expanded')).toBe('true')
   expect(trigger.getAttribute('aria-controls')).toBe(panel.id)
@@ -135,7 +146,8 @@ it('keeps the Legacy switch reachable when only custom modes are visible', () =>
 it('keeps Tab on the switch and returns Escape to the advanced settings button before closing Settings', () => {
   const closeSettings = vi.fn()
   view({ legacyEnabled: true }, undefined, closeSettings)
-  const { trigger, toggle } = openAdvancedSettings()
+  const { trigger, panel } = openAdvancedSettings()
+  const toggle = legacySwitch(panel)
   expect(document.activeElement).toBe(toggle)
   fireEvent.keyDown(toggle, { key: 'Tab' })
   expect(document.activeElement).toBe(toggle)
@@ -153,11 +165,16 @@ it.each([
 ] as const)('prevents mode updates when %o', ({ status, saving, writable }) => {
   const actions = view({ legacyEnabled: false, chatEnabled: false, chatWritable: writable, saving, status },
     undefined, undefined, { writable })
-  const chat = screen.getByRole<HTMLButtonElement>('switch', { name: en.enableChat })
+  const card = screen.getByRole<HTMLButtonElement>('button', { name: `${en.setDefault}: Mine` })
+  expect(card.disabled).toBe(true)
+  fireEvent.click(card)
+  expect(actions.makeDefault).not.toHaveBeenCalled()
+  const { panel, trigger } = openAdvancedSettings()
+  const chat = within(panel).getByRole<HTMLButtonElement>('switch', { name: en.enableChat })
   expect(chat.disabled).toBe(true)
   fireEvent.click(chat)
   expect(actions.setChat).not.toHaveBeenCalled()
-  const { panel, toggle, trigger } = openAdvancedSettings()
+  const toggle = legacySwitch(panel)
   expect(toggle.disabled).toBe(true)
   fireEvent.click(toggle)
   expect(actions.setLegacy).not.toHaveBeenCalled()
@@ -165,12 +182,26 @@ it.each([
   fireEvent.keyDown(panel, { key: 'Escape' })
   expect(document.activeElement).toBe(trigger)
 })
-it('keeps the toggle disabled until the roster and settings share a revision', () => {
+it('keeps Legacy and default changes disabled until the roster and settings share a revision', () => {
   const actions = view({ legacyEnabled: false, settingsRevision: 0 })
-  const { toggle } = openAdvancedSettings()
+  const card = screen.getByRole<HTMLButtonElement>('button', { name: `${en.setDefault}: Mine` })
+  const toggle = legacySwitch(openAdvancedSettings().panel)
   expect(toggle.disabled).toBe(true)
+  expect(card.disabled).toBe(true)
   act(() => { actions.store.set({ ...actions.store.getSnapshot(), settingsRevision: 1 }) })
   expect(toggle.disabled).toBe(false)
+  expect(card.disabled).toBe(false)
+})
+it('waits for Chat preferences before replacing a built-in Chat default', () => {
+  const rows = [{ id: 'chat', isDefault: true }, { id: 'ptc', isDefault: false }]
+  const actions = view({ rows, chatEnabled: true, chatWritable: false })
+  const card = screen.getByRole<HTMLButtonElement>('button', { name: `${en.setDefault}: ${en.presetAgentName}` })
+  expect(card.disabled).toBe(true)
+  fireEvent.click(card)
+  expect(actions.makeDefault).not.toHaveBeenCalled()
+  act(() => { actions.store.set({ ...actions.store.getSnapshot(), chatWritable: true }) })
+  fireEvent.click(card)
+  expect(actions.makeDefault).toHaveBeenCalledWith('ptc')
 })
 it.each(['ptc', 'minimal'])('keeps a named custom %s override selectable', (id) => {
   const actions = view({ rows: [{ id, name: 'My mode', isDefault: false }] })

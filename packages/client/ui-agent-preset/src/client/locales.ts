@@ -31,6 +31,7 @@ export type AgentPresetSettingsKey =
   | 'switchRefused'
   | 'advancedSettings'
   | 'enableChat'
+  | 'chatHint'
   | 'chatDefaultHint'
   | 'chatSaveError'
   | 'legacyEnabled'
@@ -83,6 +84,7 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   switchRefused: 'Could not switch to {name}: {reason}',
   advancedSettings: 'Advanced settings',
   enableChat: 'Enable Chat mode',
+  chatHint: 'When enabled, you can select Chat mode for new tasks.',
   chatDefaultHint: 'Choose another default mode before turning off Chat.',
   chatSaveError: 'Could not save the Chat mode setting. Try again.',
   legacyEnabled: 'Enable legacy mode (formerly Standard mode)',
@@ -137,6 +139,7 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   switchRefused: '无法切换到「{name}」：{reason}',
   advancedSettings: '高级设置',
   enableChat: '启用聊天模式',
+  chatHint: '启用后，可在新任务中选择聊天模式。',
   chatDefaultHint: '请先选择其他默认模式，再关闭聊天模式',
   chatSaveError: '无法保存聊天模式设置，请重试',
   legacyEnabled: '启用传统模式（原标准模式）',
@@ -192,6 +195,7 @@ export const ja = {
   'switchRefused': '{name} に切り替えられませんでした: {reason}',
   advancedSettings: '詳細設定',
   enableChat: 'チャットモードを有効にする',
+  chatHint: '有効にすると、新しいタスクでチャットモードを選べます。',
   chatDefaultHint: 'チャットモードを無効にするには、先に別のモードを既定に設定してください。',
   chatSaveError: 'チャットモードの設定を保存できませんでした。再試行してください。',
   legacyEnabled: 'レガシーモード（旧標準モード）を有効にする',
@@ -245,6 +249,7 @@ export const es = {
   switchRefused: 'No se pudo cambiar a {name}: {reason}',
   advancedSettings: 'Configuración avanzada',
   enableChat: 'Activar el modo chat',
+  chatHint: 'Al activarlo, podrá elegir el modo chat para las tareas nuevas.',
   chatDefaultHint: 'Elija otro modo predeterminado antes de desactivar el modo chat.',
   chatSaveError: 'No se pudo guardar la configuración del modo chat. Inténtelo de nuevo.',
   legacyEnabled: 'Activar el modo clásico (antes Modo estándar)',
@@ -300,6 +305,7 @@ export const fr = {
   switchRefused: 'Impossible de passer à {name} : {reason}',
   advancedSettings: 'Paramètres avancés',
   enableChat: 'Activer le mode discussion',
+  chatHint: 'Une fois cette option activée, vous pouvez choisir le mode discussion pour les nouvelles tâches.',
   chatDefaultHint: 'Choisissez un autre mode par défaut avant de désactiver le mode discussion.',
   chatSaveError: 'Impossible d’enregistrer le réglage du mode discussion. Réessayez.',
   legacyEnabled: 'Activer le mode classique (anciennement Mode standard)',
@@ -355,6 +361,7 @@ export const de = {
   switchRefused: 'Konnte nicht zu {name} wechseln: {reason}',
   advancedSettings: 'Erweiterte Einstellungen',
   enableChat: 'Chatmodus aktivieren',
+  chatHint: 'Nach der Aktivierung können Sie den Chatmodus für neue Aufgaben auswählen.',
   chatDefaultHint: 'Wählen Sie einen anderen Standardmodus, bevor Sie den Chatmodus deaktivieren.',
   chatSaveError: 'Die Einstellung für den Chatmodus konnte nicht gespeichert werden. Versuchen Sie es erneut.',
   legacyEnabled: 'Klassischen Modus aktivieren (zuvor Standardmodus)',
@@ -410,6 +417,7 @@ export const ru = {
   switchRefused: 'Не удалось переключиться на {name}: {reason}',
   advancedSettings: 'Дополнительные настройки',
   enableChat: 'Включить режим чата',
+  chatHint: 'После включения режим чата можно выбрать для новых задач.',
   chatDefaultHint: 'Перед отключением режима чата выберите другой режим по умолчанию.',
   chatSaveError: 'Не удалось сохранить настройку режима чата. Повторите попытку.',
   legacyEnabled: 'Включить классический режим (ранее «Стандартный режим»)',
@@ -465,6 +473,7 @@ export const pt = {
   switchRefused: 'Não foi possível mudar para {name}: {reason}',
   advancedSettings: 'Configurações avançadas',
   enableChat: 'Ativar modo de conversa',
+  chatHint: 'Quando ativado, você pode escolher o modo de conversa para novas tarefas.',
   chatDefaultHint: 'Escolha outro modo padrão antes de desativar o modo de conversa.',
   chatSaveError: 'Não foi possível salvar a configuração do modo de conversa. Tente novamente.',
   legacyEnabled: 'Ativar modo clássico (antes Modo padrão)',

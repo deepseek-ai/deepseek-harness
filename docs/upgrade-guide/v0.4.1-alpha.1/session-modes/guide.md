@@ -17,7 +17,7 @@ Existing Standard and Creator sessions and scheduled tasks use Legacy even with 
 
 ## Migration
 
-1. In **Settings → Session modes**, use **Enable Chat mode**. If Chat is the default, choose another default before turning it off. To show Legacy, open **Advanced settings** beside **Built-in** and select **Enable legacy mode (formerly Standard mode)**.
+1. In **Settings → Session modes**, open **Advanced settings** beside **Built-in**. Use **Enable Chat mode** and **Enable legacy mode (formerly Standard mode)** independently. If Chat is the default, choose another default before turning it off.
 2. `agentPresets/list` still includes Chat when the UI hides it. Switchable sessions accept explicit IDs, including `standard` with Legacy off. New plugin tasks use `ptc`.
 3. Check `cordis.patch.yml` and installed bundles. Remove overrides targeting `preset-cordis`. The Loader warns and skips them because the row is gone. Move Agent Mode customizations to `preset-ptc`. Restore and verify tool restrictions before resuming sessions or schedules. To preserve custom behavior for `cordis`, insert a declaration with a unique row ID. This example allows only `read` and hides the preset from the picker.
 

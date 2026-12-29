@@ -226,6 +226,19 @@ async function menuOptions(page: Page): Promise<string[]> {
   return await menu.getByRole('option').allTextContents()
 }
 
+/** The mode switches live in a portal outside the Settings dialog. */
+async function openAdvancedSettings(page: Page) {
+  await page.getByRole('button', { name: 'Advanced settings', exact: true }).click()
+  const panel = page.getByRole('dialog', { name: 'Advanced settings', exact: true })
+  const chat = panel.getByRole('switch', { name: 'Enable Chat mode', exact: true })
+  await chat.waitFor()
+  const close = async (): Promise<void> => {
+    await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'detached' })
+  }
+  return { panel, chat, close }
+}
+
 describe('web e2e: agent-preset selection', () => {
   let scaffold: WebScaffold
   let browser: Browser
@@ -379,9 +392,11 @@ describe('web e2e: agent-preset selection', () => {
     await dialog.getByRole('button', { name: 'Set as new task default: Chat mode' }).click()
     await dialog.getByRole('button', { name: 'New task default: Chat mode' }).waitFor({ timeout: 10_000 })
     await expect.poll(() => livePreset(scaffold), { timeout: 15_000 }).toBe('chat')
-    const chat = dialog.getByRole('switch', { name: 'Enable Chat mode', exact: true, checked: true })
-    await dialog.getByText('Choose another default mode before turning off Chat.', { exact: true }).waitFor()
-    expect(await chat.isDisabled()).toBe(true)
+    const advanced = await openAdvancedSettings(page)
+    await advanced.panel.getByText('Choose another default mode before turning off Chat.', { exact: true }).waitFor()
+    expect(await advanced.chat.getAttribute('aria-checked')).toBe('true')
+    expect(await advanced.chat.isDisabled()).toBe(true)
+    await advanced.close()
     await dialog.getByRole('button', { name: 'General', exact: true }).click()
     const developerTools = dialog.getByRole('switch', { name: 'Show coding view' })
     await developerTools.click()
@@ -507,10 +522,11 @@ it('offers Chat after opening a stored Chat session and remembers when the user 
   const card = dialog.getByRole('button', { name: 'Set as new task default: Chat mode' })
   await card.waitFor({ timeout: 15_000 })
   expect(scaffold.ctx.agentPresets.defaultId).toBe('ptc')
-  const chat = dialog.getByRole('switch', { name: 'Enable Chat mode', exact: true })
-  await chat.click()
+  const advanced = await openAdvancedSettings(page)
+  await advanced.chat.click()
+  await expect.poll(() => advanced.chat.getAttribute('aria-checked')).toBe('false')
+  await advanced.close()
   await card.waitFor({ state: 'detached' })
-  expect(await chat.getAttribute('aria-checked')).toBe('false')
   await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
   await page.locator(`[data-row-key="session:${second}"]`).click()
   await page.getByText('Other seeded turn.', { exact: true }).waitFor({ timeout: 15_000 })
@@ -689,10 +705,11 @@ it.skipIf(MODE === 'record')('shows the picker after enabling Chat and keeps it 
     await openSettings(page, 'en')
     const settings = page.getByRole('dialog', { name: 'Settings' })
     await settings.getByRole('button', { name: 'Session modes' }).click()
-    const enableChat = settings.getByRole('switch', { name: 'Enable Chat mode', exact: true })
-    await enableChat.waitFor()
+    const advanced = await openAdvancedSettings(page)
     expect(await hero.locator('button').count()).toBe(0)
-    await enableChat.click()
+    await advanced.chat.click()
+    await expect.poll(() => advanced.chat.getAttribute('aria-checked')).toBe('true')
+    await advanced.close()
     await settings.getByRole('button', { name: 'Set as new task default: Chat mode' }).waitFor()
     await settings.getByRole('button', { name: 'Close', exact: true }).last().click()
     await hero.getByRole('button', { name: 'Agent Mode', exact: true }).click()

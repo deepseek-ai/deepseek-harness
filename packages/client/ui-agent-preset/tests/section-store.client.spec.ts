@@ -13,7 +13,7 @@ function fixture() {
     status: 'ready', writable: true, revision: 2, value: {}, base: {}, user: {},
   })
   const preference = {
-    getSnapshot: chat.getSnapshot,
+    getSnapshot: () => chat.getSnapshot(),
     set: vi.fn(async (_field: string, enabled: boolean) => {
       chat.set({ ...chat.getSnapshot(), value: { chatEnabled: enabled } })
       return true
@@ -94,8 +94,9 @@ describe('the preset roster', () => {
   it('keeps default selection and blank-session synchronization on their existing settings path', async () => {
     const { controller, remote, state } = fixture()
     const sync = vi.fn(async () => undefined)
+    await controller.load()
     await controller.makeDefault('standard', sync)
-    expect(remote.settings.update).toHaveBeenCalledWith('agent-preset-registry', { selectedDefault: 'standard' }, undefined)
+    expect(remote.settings.update).toHaveBeenCalledWith('agent-preset-registry', { selectedDefault: 'standard' }, 7)
     expect(sync).toHaveBeenCalledWith('standard')
     remote.settings.update.mockRejectedValueOnce(new Error('read only'))
     await controller.makeDefault('minimal')
@@ -107,6 +108,7 @@ describe('the preset roster', () => {
     let release!: () => void
     const wait = new Promise<void>((resolve) => { release = resolve })
     remote.settings.update.mockImplementationOnce(async () => { await wait; return { ok: true, value: {} } })
+    await controller.load()
     const pending = controller.makeDefault('standard', async () => 'Session already started')
     await controller.makeDefault('standard')
     expect(remote.settings.update).toHaveBeenCalledOnce()
@@ -118,6 +120,7 @@ describe('the preset roster', () => {
   it('skips blank-session synchronization when the roster marks no default', async () => {
     const { controller, remote } = fixture()
     const sync = vi.fn(async () => undefined)
+    await controller.load()
     remote.agentPresets.list.mockResolvedValueOnce({ ok: true, value: { presets: [{ id: 'standard', isDefault: false }] } })
 
     await controller.makeDefault('standard', sync)
@@ -133,6 +136,23 @@ describe('Chat availability', () => {
   const roster = { ok: true as const, value: { presets: [agent, chat] } }
   const chatDefault = { ok: true as const, value: { presets: [{ id: 'ptc', isDefault: false }, { id: 'chat', isDefault: true }] } }
 
+  it('waits for saved preferences before replacing a Chat default', async () => {
+    const { controller, remote, form, preference } = fixture()
+    const saved = form.getSnapshot()
+    form.set({ ...saved, status: 'loading', revision: undefined, value: undefined })
+    remote.agentPresets.list.mockResolvedValue(chatDefault)
+    await controller.load()
+    await controller.makeDefault('ptc')
+    expect(remote.settings.update).not.toHaveBeenCalled()
+    form.set({ ...saved, value: { selectedDefault: 'chat', legacyEnabled: false } })
+    await controller.makeDefault('ptc')
+    expect(remote.settings.update).not.toHaveBeenCalled()
+    await controller.load()
+    await controller.makeDefault('ptc')
+    expect(preference.set).toHaveBeenCalledExactlyOnceWith('chatEnabled', true)
+    expect(remote.settings.update).toHaveBeenCalledOnce()
+  })
+
   it.each(['chat', undefined])('preserves a saved Chat preference without copying a deployment default (%s)', async (selectedDefault) => {
     const { controller, remote, form, preference, state } = fixture()
     form.set({ ...form.getSnapshot(), value: { legacyEnabled: false, ...selectedDefault ? { selectedDefault } : {} } })
@@ -142,7 +162,7 @@ describe('Chat availability', () => {
     await controller.setChat(false)
     expect(preference.set).not.toHaveBeenCalled()
     await controller.makeDefault('ptc')
-    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { selectedDefault: 'ptc' }, undefined)
+    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { selectedDefault: 'ptc' }, 7)
     expect(state().chatEnabled).toBe(selectedDefault === 'chat')
   })
 
