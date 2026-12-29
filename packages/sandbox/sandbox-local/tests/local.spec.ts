@@ -8,9 +8,9 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { LAUNCHER_FAILURE_EXIT } from '@deepseek-ai/node-addon-system/landlock-run'
@@ -331,6 +331,24 @@ describe('the platform chains', () => {
 })
 
 describe('the default landlock probe (launcher CLI contract)', () => {
+  it('probes and runs the packaged launcher beside the executable', async () => {
+    const launcher = fakeLauncher()
+    const execPath = process.execPath
+    try {
+      process.execPath = join(dirname(launcher), 'runtime')
+      const sidecar = `${process.execPath}-landlock-run`
+      renameSync(launcher, sidecar)
+      Reflect.defineProperty(process, 'pkg', { configurable: true, value: {} })
+      const { sandbox } = await setup({}, { platform: 'linux', probeBwrap: () => false })
+      const confined = await sandbox.confine(['true'], RO)
+      expect(confined.argv[0]).toBe(sidecar)
+      expect(confined.enforcement).toBe('full')
+    } finally {
+      Reflect.deleteProperty(process, 'pkg')
+      process.execPath = execPath
+    }
+  })
+
   it('parses a fully-enforced probe report as full enforcement', async () => {
     const { sandbox } = await setup({}, { platform: 'linux', probeBwrap: () => false, landlockLauncher: fakeLauncher() })
     expect((await sandbox.confine(['true'], RO)).enforcement).toBe('full')
