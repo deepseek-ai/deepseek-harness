@@ -6,7 +6,7 @@ export const DEVELOPER_TOOLS_NAMESPACE = 'ui-settings'
 
 /** Persisted developer-tool choice. */
 export interface DeveloperToolsSettings {
-  /** Enable diagnostic views, preset selection, change summaries and scripted HTML previews. */
+  /** Enable diagnostic views, change summaries and scripted HTML previews. */
   enabled: boolean
 }
 

@@ -83,7 +83,7 @@ describe('interface creation', () => {
     expect(catalog.map(entry => entry.name)).toEqual(['listed', 'unlisted-enabled', 'unlisted-installed', ...desktopOnly])
   })
 
-  it('requires a logged proposal and explicit user creation, then reuses Creator with the chosen location', async () => {
+  it('requires a logged proposal and explicit user creation, then starts a subagent in Agent Mode with the chosen location', async () => {
     const f = await fixture()
     expect(await f.act('create')).toEqual({ status: 'refused', reason: 'unknown' })
     await f.propose()
@@ -95,7 +95,7 @@ describe('interface creation', () => {
     await writeFile(join(spec.cwd!, 'draft.ts'), 'unfinished work')
     await f.complete()
     expect(spec).not.toHaveProperty('outputSchema')
-    expect(spec).toMatchObject({ provider: 'spawn', delivery: 'caller', agentPreset: 'cordis' })
+    expect(spec).toMatchObject({ provider: 'spawn', delivery: 'caller', agentPreset: 'ptc' })
     expect(spec.parent).toBe(f.agent)
     const prompt = spec.prompt.find(block => block.type === 'text')!.text
     expect(prompt).toContain('Load the dsh-doc skill and read references/plugin-development.md from its reported base directory.')

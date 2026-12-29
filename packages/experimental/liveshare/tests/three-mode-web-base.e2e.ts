@@ -14,7 +14,13 @@ import { bootWebOwner, openStream, redact, wireList, wireObject, type Wire } fro
 describe('three-mode acceptance: real web-profile base', () => {
   // A flake here is a real failure of the base, so the driver never retries it.
   it('drives two prompts through one real Session', { timeout: 150_000, retry: 0 }, async () => {
-    const owner = await bootWebOwner()
+    // The fixture sends a native write call and checks its own tool/result on disk.
+    const owner = await bootWebOwner({ patchLines: [
+      '- id: agent-preset-registry',
+      '  config:',
+      '    default: standard',
+      '    legacyEnabled: true',
+    ] })
     const sessionId = await owner.createSession()
 
     // The two prompts are separated by the first turn's real end, not by a promise receipt.

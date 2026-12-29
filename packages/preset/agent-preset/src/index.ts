@@ -3,7 +3,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { EntryGroup } from '@deepseek-ai/cordis-plugin-loader'
 import z from '@deepseek-ai/schemastery'
 import type { PresetDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
-import type {} from '@deepseek-ai/dsh-agent-preset-registry'
+import { PRESET_AVAILABILITIES } from '@deepseek-ai/dsh-agent-preset-registry/display'
 
 /** Definition submitted to the preset registry. */
 export type Config = PresetDefinition
@@ -18,6 +18,7 @@ export default class AgentPreset {
     name: z.string(),
     description: z.string(),
     order: z.number(),
+    availability: z.union(PRESET_AVAILABILITIES.map(value => z.const(value))),
     // Cordis owns individual plugin schemas; the registry validates entry structure.
     plugins: z.array(z.any()).required(),
   }) as z<Config>

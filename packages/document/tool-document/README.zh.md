@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-加载 Office 技能后，模型获得三个工具。`document_render` 将文档页面、幻灯片或工作表区域作为图片返回，用于检查版式，无需临时图片文件或单独读取图片。`document_convert` 生成另一种格式的文档；`document_recalculate` 刷新工作簿公式。二者都返回临时文件，由模型用 shell 复制到目标位置。工具不修改输入，也不写工作区文件，标准模式与 PTC 模式行为相同。
+加载 Office 技能后，模型获得三个工具。`document_render` 将文档页面、幻灯片或工作表区域作为图片返回，用于检查版式，无需临时图片文件或单独读取图片。`document_convert` 生成另一种格式的文档；`document_recalculate` 刷新工作簿公式。二者都返回临时文件，由模型用 shell 复制到目标位置。工具不修改输入，也不写工作区文件，智能体模式与传统模式行为相同。
 
 ## 目录
 

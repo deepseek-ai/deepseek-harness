@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Standardschnittstelle des Agenten",
-    "description": "Wählen Sie Agent-Standardeinstellungen für aktuelle und neue Sitzungen aus und bearbeiten Sie die von den Standardeinstellungen verwendeten Plugins."
+    "title": "Sitzungsmodi",
+    "description": "Wechseln Sie den Modus, wählen Sie den Standard für neue Aufgaben und prüfen Sie die Konfiguration der Modi."
   }
 }

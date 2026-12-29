@@ -1,5 +1,6 @@
 {
   "meta": {
-    "title": "ui-agent-preset"
+    "title": "Session modes",
+    "description": "Choose a mode for new tasks and inspect each mode’s tools and configuration."
   }
 }

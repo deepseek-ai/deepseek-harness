@@ -1,4 +1,4 @@
-/** Create a plugin through the existing Creator flow from the Add plugin menu. */
+/** Start an Agent Mode draft from the Add plugin menu. */
 import { useCallback, useEffect } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -13,22 +13,22 @@ export interface CreatePluginMenuItemInjected {
     agentPresets: SnapshotStore<AgentPresetSettingsState>
   }
   load: () => Promise<void>
-  startCreatorDraft: () => void
+  startPluginDraft: () => void
 }
 
 type CreatePluginMenuItemProps = PropsRuntime<'plugins.add.actions'>
   & PropsLocale<'settings.agentPreset'> & InjectFace<CreatePluginMenuItemInjected>
 
 /**
- * Close the Add plugin menu before opening Creator without sending a message.
+ * Close the Add plugin menu before opening Agent Mode without sending a message.
  * @param props - locale, roster, dismissal and navigation callbacks.
- * @returns a stable menu item that explains why Creator is unavailable.
+ * @returns a stable menu item that explains why Agent Mode is unavailable.
  */
 export function CreatePluginMenuItem({
-  t, useAgentPresets, load, onDismiss, startCreatorDraft,
+  t, useAgentPresets, load, onDismiss, startPluginDraft,
 }: CreatePluginMenuItemProps) {
   const roster = useAgentPresets(state => state)
-  const enabled = roster.status === 'ready' && roster.options.some(option => option.id === 'cordis')
+  const enabled = roster.status === 'ready' && roster.options.some(option => option.id === 'ptc')
   useEffect(() => { void load() }, [load])
 
   let description = t('createPluginDescription')
@@ -37,8 +37,8 @@ export function CreatePluginMenuItem({
   else if (!enabled) description = t('createPluginMissing')
   const onSelect = useCallback((): void => {
     onDismiss()
-    startCreatorDraft()
-  }, [onDismiss, startCreatorDraft])
+    startPluginDraft()
+  }, [onDismiss, startPluginDraft])
 
   return (
     <MenuItemButton icon={<IconAgentPresetOutlineRegular size={14} />} disabled={!enabled} onSelect={onSelect}>

@@ -27,7 +27,7 @@ const fixturePlugin = pathToFileURL(fileURLToPath(new URL('./fixtures/base-llm.m
 async function run(cwd: string, home: string, args: readonly string[]) {
   const launch = resolveExampleLaunch({
     srcBin: dshBinScript,
-    configArgs: ['--profile', 'headless', ...args],
+    configArgs: ['--profile', 'headless', '--patch', fileURLToPath(new URL('../../../../apps/cli/config/examples/native.patch.yml', import.meta.url)), ...args],
     tsconfigPath,
     // Source diagnostics use the hook the launch contract names; artifact acceptance uses built lib.
     sourceImport: 'tsx/esm',

@@ -157,7 +157,7 @@ describe('web e2e: settings modal and General preferences', () => {
     await openSettings(pluginsPage, 'zh')
     const dialog = pluginsPage.getByRole('dialog', { name: '设置', exact: true })
     const navigation = dialog.getByRole('navigation')
-    await navigation.getByRole('button', { name: 'Agent 预设', exact: true }).waitFor()
+    await navigation.getByRole('button', { name: '会话模式', exact: true }).waitFor()
     const sections = await navigation.getByRole('button').allTextContents()
     expect(sections).not.toContain('插件管理')
     expect(sections).toContain('模型')
@@ -923,7 +923,7 @@ describe('web e2e: settings modal and General preferences', () => {
       await dialog.waitFor({ timeout: 10_000 })
       await dialog.getByRole('button', { name: 'English' }).waitFor({ timeout: 10_000 })
       // A locale-owned nav label proves the dictionaries resolved to en.
-      await dialog.getByRole('button', { name: 'Agent presets' }).waitFor({ timeout: 10_000 })
+      await dialog.getByRole('button', { name: 'Session modes' }).waitFor({ timeout: 10_000 })
       // The markup already ships `en`, so this alone cannot prove the sync ran
       // — the zh scenario above is the discriminating half. Asserted here too
       // so a future change that resolves en but writes the wrong tag is caught.

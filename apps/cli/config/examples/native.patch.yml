@@ -1,0 +1,5 @@
+- id: tool-registry-ptc
+  disabled: true
+
+- id: tool-registry-native
+  disabled: false

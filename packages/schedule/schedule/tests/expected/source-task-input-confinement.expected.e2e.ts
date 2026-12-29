@@ -27,7 +27,8 @@ it.each(['read-only', 'workspace-write'] as const)(
       tsconfigPath: fileURLToPath(new URL('tsconfig.base.json', root)),
       configPath: overlay,
       binArgs: [
-        '--profile', 'headless', '--patch', '.patches/0-cordis.yml',
+        '--profile', 'headless', '--patch', fileURLToPath(new URL('apps/cli/config/examples/native.patch.yml', root)),
+        '--patch', '.patches/0-cordis.yml',
         'Wait for both source observations, then attempt to write source-confinement-sentinel.txt once.',
       ],
       env: { DSH_PERMISSION_MODE: permission, DSH_TELEMETRY_DISABLED: '1' },

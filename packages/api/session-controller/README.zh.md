@@ -93,6 +93,8 @@ Client 的首次 `follow`、重连首屏与 `loadOlder()` 至少请求 50 条以
 
 客户端插件通过 `ctx.sessions.binding(sessionId)?.session` 读取已持有的 Session，不会打开会话。持有 Session 的调用方用 `session.workingDirectory()` 解析本地路径。Session 组件用 `useProjection('workingDirectory')` 订阅目录，投影没有提供字符串时回退到 `useSession(s => s.cwd)` 读取的原始项目目录。原始项目目录来自该 Session 的列表行或 follow 首帧，已知的值不会因为之后的列表缺少它而丢失。两者都缺失时目录为 `undefined`。Host 移除 Session 时，客户端丢弃它的投影值；已持有的 Session 保留已有的投影订阅，Host 重新加入该 Session 后到达的值仍会通知这些订阅。
 
+会话的 `agentPreset` 投影保留记录的 ID。安装[预设注册表](../../preset/agent-preset-registry/README.zh.md#use-this-package)后，`session.create` Remote 返回生效的 ID。若记录的是别名，两者可能不同。复用活动或已持久化的空白会话时，请求仍可按 ID 显式选择隐藏的预设。
+
 选定 `@` 文件或文件夹时，`session.executionWorkingDirectory()` 优先使用远程执行主机的 `cwd`，否则回退到本地工作目录。需要主机标识和目录的 Session 组件可以读取 `useProjection('workingDirectoryHost')`。只有 Session ID 的调用方可通过 [Workspace 路径工具](../../util/workspace-path/README.zh.md) 从该 Session 的列表行读取本地目录，不必打开会话。
 
 <a id="session-media-references"></a>

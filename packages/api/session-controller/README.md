@@ -93,6 +93,8 @@ References keep local Session data, scoped Contexts, and history streams alive, 
 
 Client plugins can borrow an already retained Session through `ctx.sessions.binding(sessionId)?.session` without opening it. A caller that holds the Session resolves local paths with `session.workingDirectory()`. Session components subscribe with `useProjection('workingDirectory')` and fall back to the original project directory from `useSession(s => s.cwd)` when the projection has no string value. The Session’s list row or its follow opening supplies that directory, and a known value stays when a later list omits it. The directory is `undefined` when neither is known. When the Host removes a Session, the Client discards its projection values; a retained Session keeps its projection subscriptions, so values that arrive after the Host adds it again reach them.
 
+The Session's `agentPreset` projection gives the recorded ID. With the [preset registry](../../preset/agent-preset-registry/README.md#use-this-package) installed, the `session.create` Remote returns the effective ID, which can differ for an alias. An explicit request can select a hidden preset when reusing a live or persisted blank Session.
+
 For a selected `@` file or folder, `session.executionWorkingDirectory()` uses the remote execution host’s `cwd` when selected and otherwise returns the local working directory. Session components that need the host ID and directory can read `useProjection('workingDirectoryHost')`. A caller that holds only a Session ID reads the local directory from that Session’s list row with the [Workspace path helpers](../../util/workspace-path/README.md), without opening the Session.
 
 <a id="session-media-references"></a>

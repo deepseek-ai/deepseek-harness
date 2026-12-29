@@ -4,7 +4,7 @@
 import { resolveConfigPath } from '@deepseek-ai/dsh-app-boot'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { runFixtureTurn } from '@deepseek-ai/dsh-loader-smoke'
-import { bootProductionProfile } from '../../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
+import { bootProductionProfile, NATIVE_TOOLS_PATCH } from '../../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const configPath = process.argv[2]
@@ -13,7 +13,7 @@ if (configPath === undefined) throw new Error('acp-subagent cwd driver requires 
 const ctx = await bootProductionProfile({
   binName: 'acp-subagent-cwd-e2e',
   profile: 'headless',
-  overlayPaths: [resolveConfigPath(configPath, undefined)],
+  overlayPaths: [NATIVE_TOOLS_PATCH, resolveConfigPath(configPath, undefined)],
 })
 try {
   const result = await runFixtureTurn(ctx, { task: 'delegate' })

@@ -521,3 +521,133 @@ it('reports every process-global service published by a preset', async () => {
   await declare(ctx, { id: 'leaks', plugins: [{ name: 'cordis:leaks' }] })
   expect((await ctx.agentPresets.resolve('leaks')).broken).toContain('presetAlpha, presetZulu')
 })
+
+it('offers Agent Mode and Chat mode while retaining the old compositions for recovery', async () => {
+  const ctx = await harness({ live: true })
+  contexts.push(ctx)
+  const live = liveRegistries.get(ctx)!
+  await declare(ctx, { ...contribution('chat'), order: 2 })
+  await declare(ctx, { ...contribution('ptc'), order: 1 })
+  await declare(ctx, { ...contribution('standard'), order: 3, availability: 'legacy' })
+  await declare(ctx, { ...contribution('minimal'), availability: 'hidden' })
+  await declare(ctx, { ...contribution('private'), name: 'Private', order: 0 })
+  const registry = ctx.agentPresets
+  expect(await registry.remoteExportList()).toMatchObject({
+    legacyEnabled: false,
+    legacyIds: ['standard', 'cordis'],
+    unavailable: { standard: { id: 'standard' }, cordis: { id: 'standard' }, minimal: { id: 'minimal' } },
+    presets: [{ id: 'ptc', isDefault: true }, { id: 'chat', isDefault: false }, { id: 'private', isDefault: false }],
+  })
+  const agent = await agentOn(ctx, 'empty')
+  for (const selectedDefault of ['standard', 'minimal', 'cordis']) {
+    await live.update({ selectedDefault })
+    expect(registry.defaultId).toBe('ptc')
+    const id = selectedDefault === 'cordis' ? 'standard' : selectedDefault
+    expect(await registry.select(agent, selectedDefault)).toBe(id)
+    expect((await registry.readDocument(selectedDefault)).agentPreset).toBe(id)
+    expect(await registry.resolve(selectedDefault)).toEqual({ id })
+    expect(registry.composedPreset((await agentOn(ctx, selectedDefault, selectedDefault)).ctx)).toBe(id)
+  }
+  for (const selectedDefault of ['chat', 'private', 'ptc']) {
+    await live.update({ selectedDefault })
+    expect(registry.defaultId).toBe(selectedDefault)
+  }
+  await live.update({ legacyEnabled: true, selectedDefault: 'standard' })
+  expect(await registry.remoteExportList()).toMatchObject({
+    legacyEnabled: true, presets: [{ id: 'ptc' }, { id: 'chat' }, { id: 'standard', isDefault: true }, { id: 'private' }],
+  })
+  expect(await registry.select(agent, 'standard')).toBe('standard')
+  await live.update({ legacyEnabled: false })
+  expect(registry.defaultId).toBe('ptc')
+  expect(registry.composedPreset(agent.ctx)).toBe('standard')
+  expect(registry.remoteLabel(agent)).toEqual({ id: 'standard' })
+  expect(await registry.select(agent, 'minimal')).toBe('minimal')
+  expect(registry.presetForSession(agent.session)).toBe('minimal')
+  agent.session.append('turn/start', { turn: 1 })
+  await expect(registry.select(agent, 'standard')).rejects.toMatchObject({ code: 'agent-preset/locked' })
+  agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+})
+
+it('uses the profile default for hidden saved choices and does not assume Agent Mode is installed', async () => {
+  const ctx = await harness({ live: true })
+  contexts.push(ctx)
+  const live = liveRegistries.get(ctx)!
+  await declare(ctx, contribution('chat'))
+  await declare(ctx, { ...contribution('standard'), availability: 'legacy' })
+  await declare(ctx, { ...contribution('minimal'), availability: 'hidden' })
+  await expect(ctx.agentPresets.resolve()).rejects.toMatchObject({ code: 'agent-preset/no-default' })
+  await live.update({ default: 'chat', selectedDefault: 'minimal' })
+  expect(ctx.agentPresets.defaultId).toBe('chat')
+  await declare(ctx, { ...contribution('ptc'), availability: 'hidden' })
+  await live.replace({ selectedDefault: 'minimal' })
+  expect(ctx.agentPresets.defaultId).toBeUndefined()
+  await live.replace({ default: 'cordis' })
+  expect(ctx.agentPresets.defaultId).toBeUndefined()
+})
+
+it('resolves an aliased profile default after a hidden choice and honors a custom declaration', async () => {
+  const ctx = await harness({ live: true })
+  contexts.push(ctx)
+  const live = liveRegistries.get(ctx)!
+  await declare(ctx, contribution('ptc'))
+  await declare(ctx, { ...contribution('standard'), availability: 'legacy' })
+  await declare(ctx, { ...contribution('minimal'), availability: 'hidden' })
+  await live.update({ default: 'cordis', selectedDefault: 'minimal', legacyEnabled: true })
+  expect(await ctx.agentPresets.resolve()).toEqual({ id: 'standard' })
+  await live.update({ legacyEnabled: false })
+  expect(await ctx.agentPresets.resolve()).toEqual({ id: 'ptc' })
+  await declare(ctx, contribution('cordis'))
+  expect(await ctx.agentPresets.resolve()).toEqual({ id: 'cordis' })
+})
+
+it('keeps an unknown saved id visible as a configuration error even with an available default', async () => {
+  const ctx = await harness({ live: true })
+  contexts.push(ctx)
+  await declare(ctx, contribution('ptc'))
+  const live = liveRegistries.get(ctx)!
+  await live.update({ default: 'ptc', selectedDefault: 'missing' })
+  await expect(ctx.agentPresets.resolve()).rejects.toMatchObject({
+    code: 'agent-preset/not-found', details: { agentPreset: 'missing' },
+  })
+  await live.replace({})
+  await expect(ctx.agentPresets.resolve()).rejects.toMatchObject({ code: 'agent-preset/no-default' })
+})
+
+it('resolves Creator from either recorded location without replacing a custom declaration', async () => {
+  const ctx = await setup()
+  await declare(ctx, contribution('standard'))
+  const registry = ctx.agentPresets
+  const agent = await agentOn(ctx, 'from-selection', 'cordis')
+  agent.session.append('agent-preset/selected', { agentPreset: 'cordis' })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('from-header'), meta: { agentPreset: 'cordis' } })
+  expect(registry.presetForSession(session)).toBe('standard')
+  expect(registry.remoteLabel(agent)).toEqual({ id: 'standard' })
+  expect(await registry.select(agent, 'standard')).toBe('standard')
+  expect(await registry.select(agent, 'cordis')).toBe('standard')
+  expect(session.header.agentPreset).toBe('cordis')
+  expect(agent.session.readonlyView().getState('agentPreset')?.value).toBe('cordis')
+  await declare(ctx, { ...contribution('cordis'), name: 'Custom' })
+  expect(registry.presetForSession(session)).toBe('cordis')
+  expect(await registry.resolve('cordis')).toEqual({ id: 'cordis' })
+})
+
+it('keeps the metadata of a hidden Creator override separate from custom Legacy choices', async () => {
+  const ctx = await setup()
+  const registry = ctx.agentPresets
+  await declare(ctx, contribution('standard'))
+  await declare(ctx, { ...contribution('cordis'), name: 'Private mode', availability: 'hidden' })
+  await declare(ctx, { ...contribution('classic'), name: 'Classic', availability: 'legacy' })
+  const roster = await registry.remoteExportList()
+  expect(roster.legacyIds).toEqual(['classic'])
+  expect(roster.unavailable).toEqual({ classic: { id: 'classic', name: 'Classic' }, cordis: { id: 'cordis', name: 'Private mode' } })
+  expect(roster.presets).toEqual([{ id: 'standard', isDefault: true }])
+})
+
+it('recovers a retired default in a deployment with only Agent Mode but cannot restore Legacy sessions there', async () => {
+  const ctx = await harness({ live: true })
+  contexts.push(ctx)
+  await declare(ctx, contribution('ptc'))
+  await liveRegistries.get(ctx)!.update({ default: 'cordis' })
+  expect(ctx.agentPresets.defaultId).toBe('ptc')
+  await expect(ctx.agentPresets.resolve('cordis')).rejects.toMatchObject({ code: 'agent-preset/not-found' })
+})

@@ -132,11 +132,11 @@ it.each([false, true])('warns at provider startup only when user simulation is e
 })
 
 it('gives every Agent off the configured preset a program tool without changing the shared runtime', async () => {
-  const { ctx, create } = await setup(['standard', 'ptc', 'cordis', 'minimal', 'custom'])
+  const { ctx, create } = await setup(['standard', 'ptc', 'minimal', 'custom'])
   const shared = { programFormat: 'function-body', retainsState: false }
   ctx.provide('ptcRuntime', shared)
   const mounted = await ctx.use(provider, {})
-  for (const preset of ['standard', 'cordis', 'minimal', 'custom']) {
+  for (const preset of ['standard', 'minimal', 'custom']) {
     const handle = await create(`cua-${preset}`, preset)
     expect(ctx.tools.getAll(handle.agent).map(tool => tool.name)).toContain('cua_run_code')
     expect(ctx.tools.get('cua', handle.agent)).toBeUndefined()
