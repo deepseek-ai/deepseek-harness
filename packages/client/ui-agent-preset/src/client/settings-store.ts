@@ -10,10 +10,41 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the ctx.remote merge into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+import { isBuiltInPreset } from './locales.ts'
 import type { AgentPresetRoster } from '@deepseek-ai/dsh-agent-preset-registry/types'
 
 /** The agent-preset settings namespace on the host wire. */
 export const AGENT_PRESET_SETTINGS_NS = 'agent-preset-registry'
+
+/** Read and update Chat visibility through the profile settings form.
+ * @param ctx Client settings service.
+ * @returns The profile preference for showing built-in Chat in this UI.
+ */
+export function chatSettings(ctx: ClientContext): ConfigForm<{ chatEnabled?: boolean }> {
+  return ctx.configForms.get('ui-agent-preset')
+}
+
+/** Limit the Chat preference to new choices. Existing sessions retain their labels.
+ * @param ctx Client settings service.
+ * @param presets Host selection roster.
+ * @returns The rows to display and the state of the optional Chat switch.
+ */
+export function visibleModes(ctx: ClientContext, presets: AgentPresetRoster['presets']): {
+  rows: AgentPresetRoster['presets']
+  chatEnabled: boolean | undefined
+  chatWritable: boolean
+} {
+  const chat = presets.find(row => row.id === 'chat' && isBuiltInPreset(row))
+  if (!chat) return { rows: presets, chatEnabled: undefined, chatWritable: false }
+  const settings = chatSettings(ctx).getSnapshot()
+  const chatEnabled = chat.isDefault || settings.value?.chatEnabled === true
+  return {
+    rows: chatEnabled ? presets : presets.filter(row => row !== chat),
+    chatEnabled,
+    chatWritable: settings.status === 'ready' && settings.writable,
+  }
+}
 
 /**
  * Persist one preset as the default for sessions created later.

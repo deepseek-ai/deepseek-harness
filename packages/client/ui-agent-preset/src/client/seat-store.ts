@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
-import { presetOptions, readRoster } from './settings-store.ts'
+import { presetOptions, readRoster, visibleModes } from './settings-store.ts'
 import type { AgentPresetOption, PresetDisplayRoster } from './settings-store.ts'
 
 /** Hero-chip snapshot. */
@@ -108,7 +108,9 @@ export class AgentPresetSeatController {
       }
       return
     }
-    const { presets, unavailable, legacyEnabled, legacyIds } = roster.value
+    const { unavailable, legacyEnabled, legacyIds } = roster.value
+    const { rows: presets, chatEnabled } = visibleModes(this.ctx, roster.value.presets)
+    if (chatEnabled === false && this.staged.id === 'chat') this.clearStage()
     if (legacyEnabled === false && this.staged.id !== undefined && legacyIds?.includes(this.staged.id)) this.clearStage()
     this.fallback = presets.find(preset => preset.isDefault)?.id ?? ''
     const session = this.currentSession()

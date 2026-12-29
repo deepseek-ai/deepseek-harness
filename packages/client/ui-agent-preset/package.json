@@ -53,6 +53,7 @@
   "devDependencies": {
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-agent-preset-registry": "workspace:*",
     "@deepseek-ai/dsh-api-remotes": "workspace:*",
     "@deepseek-ai/dsh-api-session-controller": "workspace:*",
@@ -70,6 +71,7 @@
     "@deepseek-ai/dsh-client-ui-slots": "workspace:*",
     "@deepseek-ai/dsh-client-ui-workspace": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-settings": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
     "react": "^19.3.1",
     "@deepseek-ai/dsh-client-ui-responsive": "workspace:*"
@@ -83,5 +85,7 @@
     "lib/**/*.js.map",
     "src"
   ],
-  "dependencies": {}
+  "dependencies": {
+    "@deepseek-ai/schemastery": "workspace:~"
+  }
 }

@@ -10,11 +10,13 @@ A Session or a scheduled task can outlive a choice in the mode picker. Removing 
 
 ## Decision
 
-The [preset registry](../../../../packages/preset/agent-preset-registry/README.md) keeps the set of available choices separate from the declarations it can mount by id. Web and Desktop offer Chat mode and Agent Mode. Agent Mode handles documents, data analysis, software development and plugin creation. With Computer Use enabled, it can also operate authorized apps. The coding view changes presentation independently. The Legacy switch exposes direct tool calls for workflows that depend on them. Minimal remains available for recorded sessions and SDK comparisons.
+The [preset registry](../../../../packages/preset/agent-preset-registry/README.md) keeps the set of available choices separate from the declarations it can mount by id. Web and Desktop start with Agent Mode. The [session mode UI](../../../../packages/client/ui-agent-preset/README.md) owns Chat visibility. A manual choice takes precedence over automatic activation. Other clients still receive the registry’s full selection roster. Agent Mode handles documents, data analysis, software development and plugin creation. With Computer Use enabled, it can also operate authorized apps. The coding view changes presentation independently. The Legacy switch exposes direct tool calls for workflows that depend on them. Minimal remains available for recorded sessions and SDK comparisons.
 
 A profile declaration wins over the built-in interpretation. Without a Creator declaration, the registry resolves a recorded Creator selection to Legacy for execution and display. The original id remains in the Session header, selection events and exports. This decision concerns which available plugins run a Session. It leaves the [versioned Session transformations](2026-08-31-released-session-format-migrations.md) independent of the installed profile.
 
 ## Alternatives considered
+
+**Scan session history for Chat.** The UI plugin checks only the session in use. This covers conversations imported before the upgrade and keeps startup independent of the number of stored sessions.
 
 **Rewrite recorded selections.** A stored id alone cannot distinguish a custom declaration from the former built-in. Rewriting that id would prevent the original profile from resolving it.
 

@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { AgentPresetRow } from '@deepseek-ai/dsh-agent-preset-registry/types'
-import { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.ts'
+import { AGENT_PRESET_SETTINGS_NS, chatSettings, visibleModes, writeDefaultPreset } from './settings-store.ts'
 
 /** The read-only composition viewer over one preset. */
 export interface PresetView {
@@ -20,6 +20,9 @@ export interface AgentPresetSectionState {
   error: string | null
   saving: boolean
   rows: readonly AgentPresetRow[]
+  /** Effective visibility, absent when the roster contains no built-in Chat mode. */
+  chatEnabled?: boolean | undefined
+  chatWritable?: boolean
   /** Undefined when the deployment has no optional Legacy mode. */
   legacyEnabled?: boolean | undefined
   /** Stored selections controlled by the deployment's switch. */
@@ -68,7 +71,7 @@ export class AgentPresetSectionController {
           const result = await this.ctx.remote.agentPresets.list()
           if (!result.ok) throw new Error(result.error.message)
           const { presets, legacyEnabled, legacyIds } = result.value
-          next = { status: 'ready', error: null, rows: presets, legacyEnabled, legacyIds, settingsRevision }
+          next = { status: 'ready', error: null, ...visibleModes(this.ctx, presets), legacyEnabled, legacyIds, settingsRevision }
         } catch (error) {
           next = { status: 'error', error: message(error) }
         }
@@ -95,13 +98,51 @@ export class AgentPresetSectionController {
   /** Close the viewer. */
   closeView(): void { this.viewRequest++; this.set({ view: null }) }
 
+  private currentSettings() {
+    const state = this.store.getSnapshot()
+    const settings = this.ctx.configForms.get<{ selectedDefault?: string }>(AGENT_PRESET_SETTINGS_NS).getSnapshot()
+    if (state.status !== 'ready' || settings.status !== 'ready' || !settings.writable
+      || settings.revision === undefined || settings.revision !== state.settingsRevision) return undefined
+    return settings
+  }
+
   /** Set the default and synchronize the current blank task when supplied.
    * @param id Selected default.
    * @param sync Blank-session synchronization callback.
    * @returns Once saved and refreshed.
    */
   async makeDefault(id: string, sync?: (id: string) => Promise<string | undefined>): Promise<void> {
-    await this.save(() => writeDefaultPreset(this.ctx, id), sync)
+    const settings = this.currentSettings()
+    if (!settings) return
+    await this.save(async () => {
+      // A previous version could save Chat as the default before the UI preference existed.
+      if (this.store.getSnapshot().chatEnabled && settings.value?.selectedDefault === 'chat'
+        && chatSettings(this.ctx).getSnapshot().value?.chatEnabled === undefined) {
+        const error = await this.writeChat(true)
+        if (error) return error
+      }
+      return writeDefaultPreset(this.ctx, id, settings.revision)
+    }, sync)
+  }
+
+  /** Set the UI preference without changing a default or a started session.
+   * @param enabled Whether to offer Chat.
+   * @param sync Synchronize a blank Chat task when hiding Chat.
+   * @returns Once the preference and roster settle.
+   */
+  async setChat(enabled: boolean, sync?: (id: string) => Promise<string | undefined>): Promise<void> {
+    const state = this.store.getSnapshot()
+    if (state.status !== 'ready' || !state.chatWritable || state.chatEnabled === enabled
+      || state.rows.some(row => row.id === 'chat' && row.isDefault)) return
+    await this.save(() => this.writeChat(enabled), sync)
+  }
+
+  private async writeChat(enabled: boolean): Promise<string | undefined> {
+    const form = chatSettings(this.ctx)
+    const saved = await form.set('chatEnabled', enabled)
+    // Opening a conversation can save the same preference while this form is open.
+    if (!saved && form.getSnapshot().value?.chatEnabled !== enabled) return this.ctx.locale.bind('settings.agentPreset')('chatSaveError')
+    return undefined
   }
 
   /** Change Legacy availability without restoring a previous default on enable.
@@ -111,10 +152,8 @@ export class AgentPresetSectionController {
    */
   async setLegacy(enabled: boolean, sync?: (id: string) => Promise<string | undefined>): Promise<void> {
     const state = this.store.getSnapshot()
-    const settings = this.ctx.configForms.get(AGENT_PRESET_SETTINGS_NS).getSnapshot()
-    if (state.status !== 'ready' || state.settingsRevision !== settings.revision
-      || state.legacyEnabled === undefined || state.legacyEnabled === enabled || settings.status !== 'ready'
-      || !settings.writable || settings.revision === undefined) return
+    const settings = this.currentSettings()
+    if (!settings || state.legacyEnabled === undefined || state.legacyEnabled === enabled) return
     const current = state.rows.find(row => row.isDefault)?.id
     const patch: { legacyEnabled: boolean; selectedDefault?: string } = { legacyEnabled: enabled }
     if (enabled && current !== undefined) patch.selectedDefault = current

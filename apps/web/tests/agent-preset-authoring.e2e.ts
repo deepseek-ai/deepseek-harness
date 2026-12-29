@@ -29,11 +29,14 @@ describe('web e2e: preset roster guidance', () => {
 
   it('shows the shipped roster with mode help and a read-only view, and no editing actions', async () => {
     onTestFailed(() => saveFailureShot(page, 'preset-roster-section'))
-    await expect.poll(() => page.locator('[data-agent-preset-id]').count()).toBe(2)
+    await page.getByRole('button', { name: '高级设置', exact: true, expanded: false }).waitFor()
+    await expect.poll(() => page.locator('[data-agent-preset-id]').count()).toBe(1)
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(join(EXPECTED, 'section.expected.md'), snapshot, mode)
     expect(snapshot).toContain('让 Agent 创建会话模式')
     expect(snapshot).toContain('查看配置: 智能体模式')
+    expect(snapshot).not.toContain('启用聊天模式')
+    expect(snapshot).not.toContain('设为新任务默认: 聊天模式')
     expect(snapshot).toContain('高级设置')
     expect(snapshot).not.toContain('启用传统模式')
     expect(snapshot).not.toContain('复制预设')
@@ -42,7 +45,7 @@ describe('web e2e: preset roster guidance', () => {
     expect(snapshot).not.toContain('删除')
   })
 
-  it('keeps the Legacy option under Advanced settings on a narrow screen', async () => {
+  it('lists Chat before Legacy under Advanced settings on a narrow screen', async () => {
     onTestFailed(() => saveFailureShot(page, 'preset-advanced'))
     const viewport = page.viewportSize()!
     const button = page.getByRole('button', { name: '高级设置', exact: true })
@@ -50,8 +53,10 @@ describe('web e2e: preset roster guidance', () => {
     try {
       await page.setViewportSize({ width: 390, height: 844 })
       await button.press('Enter')
-      const toggle = panel.getByRole('switch', { name: '启用传统模式（原标准模式）', exact: true })
-      expect(await toggle.getAttribute('aria-checked')).toBe('false')
+      await expect.poll(() => panel.getByRole('switch').evaluateAll(switches =>
+        switches.map(item => [item.getAttribute('aria-label'), item.getAttribute('aria-checked')]),
+      )).toEqual([['启用聊天模式', 'false'], ['启用传统模式（原标准模式）', 'false']])
+      await panel.getByText('启用后，可在新任务中选择聊天模式。', { exact: true }).waitFor()
       await panel.getByText('启用后，可在新任务中选择传统模式。', { exact: true }).waitFor()
       await expect.poll(() => panel.evaluate((element) => {
         const rect = element.getBoundingClientRect()

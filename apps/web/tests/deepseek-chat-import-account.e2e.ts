@@ -162,7 +162,7 @@ it('refreshes the Session list after account import and shows both titles after 
       { mode: 0o600 })
     const overlay = join(root, 'account-import.overlay.yml')
     await writeFile(overlay, (await readFile(OVERLAY_TEMPLATE, 'utf8')).replaceAll('{{origin}}', account.origin))
-    scaffold = await launchWebScaffold({ harnessHome: home, extraOverlayPath: overlay })
+    scaffold = await launchWebScaffold({ harnessHome: home, extraOverlayPath: overlay, agentPresets: { default: 'ptc' } })
 
     browser = await chromium.launch()
     const page = await newEnglishPage(browser)
@@ -173,6 +173,11 @@ it('refreshes the Session list after account import and shows both titles after 
     await connectFreshWorkspace(page, scaffold.workspaceCwd)
     const rows = page.getByRole('treeitem')
     await rows.filter({ has: page.getByText('New Session', { exact: true }) }).waitFor({ timeout: 15_000 })
+    const picker = page.getByRole('button', { name: 'Agent Mode', exact: true })
+    const profileSettings = scaffold.ctx.settings
+    const preferences = () => profileSettings.describe().find(row => row.ns === 'ui-agent-preset')?.value
+    expect(preferences()).not.toHaveProperty('chatEnabled')
+    expect(await picker.count()).toBe(0)
     await openSettings(page, 'en')
     const settings = page.getByRole('dialog', { name: 'Settings' })
     await settings.getByRole('button', { name: 'General', exact: true }).click()
@@ -199,6 +204,7 @@ it('refreshes the Session list after account import and shows both titles after 
     await dialog.waitFor({ state: 'detached' })
     await page.keyboard.press('Escape')
     await settings.waitFor({ state: 'detached', timeout: 10_000 })
+    expect(await picker.count()).toBe(0)
 
     const stored = await scaffold.ctx.sessionPersistence.list()
     const imported = stored.filter(snapshot => snapshot.header.createdAt < Date.UTC(2026, 10, 12))
@@ -229,6 +235,14 @@ it('refreshes the Session list after account import and shows both titles after 
         await handle.close()
       }
     }
+
+    expect(preferences()).not.toHaveProperty('chatEnabled')
+    await rows.filter({ has: page.getByText(ROUTE_TITLE, { exact: true }) }).click()
+    await page.getByRole('button', { name: 'Session mode: Agent Mode', exact: true }).click({ timeout: 15_000 })
+    await page.getByRole('menuitem', { name: /^Chat mode/ }).waitFor()
+    await page.keyboard.press('Escape')
+    expect(preferences()).toMatchObject({ chatEnabled: true })
+    expect(scaffold.ctx.agentPresets.defaultId).toBe('ptc')
 
     const exportRequests = account.requests.filter(request => request.path.startsWith('/api/v0/chat_history/'))
     expect(exportRequests.map(request => request.path)).toEqual([

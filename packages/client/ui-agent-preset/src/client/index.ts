@@ -34,7 +34,7 @@ import type { AgentPresetSectionInjected } from './AgentPresetSection.tsx'
 import { AgentPresetSeatController, type AgentPresetStage } from './seat-store.ts'
 import { AgentPresetSectionController } from './section-store.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type AgentPresetSettingsKey } from './locales.ts'
-import { AGENT_PRESET_SETTINGS_NS, AgentPresetSettingsController } from './settings-store.ts'
+import { AGENT_PRESET_SETTINGS_NS, AgentPresetSettingsController, chatSettings } from './settings-store.ts'
 import { analyticsMode } from './analytics.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -120,7 +120,15 @@ export function apply(ctx: ClientContext): void {
       void unboundSeat.load()
       for (const seat of seats.values) void seat.load()
     }
+    const chat = chatSettings(ctx)
+    let previous = chat.getSnapshot()
     const disposers = [
+      chat.subscribe(() => {
+        const current = chat.getSnapshot()
+        if (current.revision === previous.revision && current.status === previous.status && current.writable === previous.writable) return
+        previous = current
+        refresh()
+      }),
       ctx.remote.$on('settings/document-updated', (ns) => {
         if (ns !== AGENT_PRESET_SETTINGS_NS) return
         refresh()
@@ -253,6 +261,10 @@ export function apply(ctx: ClientContext): void {
     view: (id: string) => section.view(id),
     closeView: () => { section.closeView() },
     ...startModeDraft === undefined ? {} : { startModeDraft },
+    setChat: (enabled) => {
+      const resetBlank = !enabled && mainBlankSeat()?.store.getSnapshot().current === 'chat'
+      return section.setChat(enabled, resetBlank ? captureBlankSessionSync() : undefined)
+    },
     setLegacy: (enabled) => {
       const current = mainBlank()?.projectionValues?.agentPreset
       const resetBlank = !enabled && typeof current === 'string' && section.store.getSnapshot().legacyIds?.includes(current)

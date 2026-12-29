@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-Web and Desktop offer Agent Mode (`ptc`) and Chat mode (`chat`). Agent Mode is the default. Write code, draft documents, and analyze data. With Computer Use enabled, the agent can work in apps you authorize. **Settings → General → Show coding view** controls the trajectory and diffs independently of mode selection.
+Web and Desktop start in Agent Mode (`ptc`). The picker appears when another mode is available. Unless you turned Chat off, using Chat mode (`chat`) or opening an imported DeepSeek conversation with no mode set enables Chat. This includes conversations imported before the upgrade. Saved Chat defaults still apply. **Show coding view** remains independent.
 
 Standard becomes Legacy (`standard`), disabled by default. Minimal (`minimal`) is hidden. The built-in Creator preset (`cordis`) is removed. On Web and Desktop, saved Standard, Minimal and Creator defaults now select Agent Mode. Available custom defaults still apply.
 
@@ -17,8 +17,8 @@ Existing Standard and Creator sessions and scheduled tasks use Legacy even with 
 
 ## Migration
 
-1. Choose a default in **Settings → Session modes**. Beside **Built-in**, open **Advanced settings** and turn on **Enable legacy mode (formerly Standard mode)** to show Legacy. This preserves the default.
-2. Build menus from `agentPresets/list`. Switchable sessions still accept explicit IDs, including `standard` with the switch off. New plugin tasks use `ptc`.
+1. In **Settings → Session modes**, open **Advanced settings** beside **Built-in**. Use **Enable Chat mode** and **Enable legacy mode (formerly Standard mode)** independently. If Chat is the default, choose another default before turning it off.
+2. `agentPresets/list` still includes Chat when the UI hides it. Switchable sessions accept explicit IDs, including `standard` with Legacy off. New plugin tasks use `ptc`.
 3. Check `cordis.patch.yml` and installed bundles. Remove overrides targeting `preset-cordis`. The Loader warns and skips them because the row is gone. Move Agent Mode customizations to `preset-ptc`. Restore and verify tool restrictions before resuming sessions or schedules. To preserve custom behavior for `cordis`, insert a declaration with a unique row ID. This example allows only `read` and hides the preset from the picker.
 
    ```yaml
