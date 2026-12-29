@@ -961,7 +961,7 @@ export interface DocumentPreviewConfig {
   office: Volatile<OfficeLimits>
   /** Browser spreadsheet parser limits. */
   excel: Volatile<ExcelLimits>
-  /** Legacy profile field, accepted for compatibility. Code always opens in the read-only CodeMirror viewer. */
+  /** Legacy profile field, accepted for compatibility. Code always opens in the CodeMirror viewer. */
   newFilePreview: Volatile<boolean>
 }
 

@@ -6,8 +6,8 @@ import type { WorkspaceFileStat } from '@deepseek-ai/dsh-api-workspace-files/typ
 export class ResourceGroup {
   private readonly members = new Map<string, () => void>()
 
-  /** @param resources - shared file sources. @param changed - marks the owning preview stale. */
-  constructor(private readonly resources: Resources, private readonly changed: () => void) {}
+  /** @param resources - shared file sources. @param changed - marks the owning preview stale; receives the new version of a live member. */
+  constructor(private readonly resources: Resources, private readonly changed: (version?: string) => void) {}
 
   /**
    * Subscribe once; initial metadata establishes the baseline for later changes.
@@ -23,7 +23,7 @@ export class ResourceGroup {
       const key = next.status === 'live' ? `live:${next.value?.version}` : `failed:${next.failure?.code}`
       const changed = previous !== undefined && key !== previous
       previous = key
-      if (changed) this.changed()
+      if (changed) this.changed(next.status === 'live' ? next.value?.version : undefined)
     }
     this.members.set(address, source.subscribe(observe))
     observe()

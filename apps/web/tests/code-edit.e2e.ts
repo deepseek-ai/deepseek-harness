@@ -1,0 +1,273 @@
+/** Editing code files through the shipped Web composition, a replayed Session, and real workspace files. */
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium, type Browser, type Locator, type Page } from 'playwright'
+import { expect, it } from 'vitest'
+import { launchWebScaffold, watchConsole, webSnapshotMode } from './scaffold.ts'
+import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
+
+const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/lifecycle-chrome/session.v3.jsonl', import.meta.url))
+const PAGING_PATCH = fileURLToPath(new URL('../../../snapshots/web/document-preview/paging.patch.yml', import.meta.url))
+const SHOT_DIR = fileURLToPath(new URL('../../../.artifacts/screenshots/code-edit', import.meta.url))
+/** More lines than the two pages that `PAGING_PATCH` allows, so a preview starts out incomplete. */
+const LINES = Array.from({ length: 130 }, (_, index) => `export const value${index + 1} = '行 ${index + 1}'`)
+
+/** The previewed file and its controls. */
+interface Preview {
+  readonly page: Page
+  readonly cwd: string
+  readonly column: Locator
+  readonly code: Locator
+  readonly source: Locator
+  readonly save: Locator
+  readonly dirty: Locator
+  readonly dialog: Locator
+  /** Expand the right sidebar of the Session on screen and show its workspace files. */
+  showFiles: () => Promise<void>
+  /** Open a workspace file in its own tab. */
+  open: (name: string) => Promise<void>
+  /** Open a workspace file and start editing it, with the cursor at its start. */
+  edit: (name: string) => Promise<void>
+  tab: (name: string) => Locator
+  disk: (name: string) => Promise<string>
+  firstLine: () => Promise<string | null>
+}
+
+/** Run `scenario` beside a finished Session whose workspace holds `files`. */
+async function withWorkspace(
+  name: string, files: Record<string, string | Uint8Array>, scenario: (preview: Preview) => Promise<void>,
+): Promise<void> {
+  const scaffold = await launchWebScaffold({
+    replayFixture: FIXTURE, paceMs: 5, compareReplaySession: false, extraOverlayPath: PAGING_PATCH,
+  })
+  let browser: Browser | undefined
+  try {
+    const cwd = join(scaffold.workspaceCwd, 'workspace')
+    await mkdir(cwd, { recursive: true })
+    for (const [file, content] of Object.entries(files)) await writeFile(join(cwd, file), content)
+    browser = await chromium.launch()
+    const page = await newEnglishPage(browser)
+    const tripwire = watchConsole(page)
+    try {
+      await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      await connectFreshWorkspace(page, scaffold.workspaceCwd)
+      const settled = scaffold.whenTurnSettled()
+      const input = page.locator('[data-composer-input]').first()
+      await input.fill('Reply with the single word LIGHTHOUSE and stop.')
+      await input.press('Enter')
+      await settled
+      const column = page.locator('[data-rightbar-col]')
+      const showFiles = async () => {
+        await page.locator('[data-sidebar-right-expand]').click()
+        await column.locator('[data-sidebar-right-guide-entry="files"]').click()
+      }
+      await showFiles()
+      const code = column.locator('[data-code-viewer]')
+      const source = code.getByRole('textbox', { name: 'Code', exact: true })
+      const tab = (title: string) => column.locator('[data-dockkit-tab]').filter({ has: page.getByText(title, { exact: true }) })
+      const open = async (file: string) => {
+        await tab('Files').click()
+        await column.locator('[data-files-entry="file"]').getByRole('button', { name: file, exact: true }).click()
+        await code.locator('.cm-line').first().waitFor()
+      }
+      await scenario({
+        page, cwd, column, code, source, tab, open, showFiles,
+        save: code.locator('[data-code-viewer-save]'),
+        dirty: code.locator('[data-code-viewer-dirty]'),
+        dialog: page.getByRole('dialog', { name: 'Unsaved changes' }),
+        edit: async (file) => {
+          await open(file)
+          await code.locator('[data-code-viewer-edit]').click()
+          await code.locator('[data-code-viewer-exit-edit]').waitFor()
+          // Edit mode starts with the text focused, so typing needs no click.
+          await expect.poll(() => source.evaluate(node => node === document.activeElement)).toBe(true)
+          await source.press('ControlOrMeta+Home')
+        },
+        disk: file => readFile(join(cwd, file), 'utf8'),
+        firstLine: () => code.locator('.cm-line').first().textContent(),
+      })
+      expect(tripwire.pageErrors).toEqual([])
+      expect(tripwire.warnings).toEqual([])
+    } catch (error) {
+      await mkdir(SHOT_DIR, { recursive: true })
+      await saveFailureShot(page, `screenshots/code-edit/${name}-failure-${process.pid}`)
+      throw error
+    }
+  } finally {
+    try { await browser?.close() } finally { await scaffold.close() }
+  }
+}
+
+it.skipIf(webSnapshotMode() === 'record')('edits a complete file after previewing part of it, and saves it with its BOM and line endings', async () => {
+  const long = `\ufeff${LINES.join('\r\n')}\r\n`
+  // The GBK bytes come long after the first page, which therefore still shows.
+  const legacy = Buffer.concat([Buffer.from('const ascii = 0\n'.repeat(20_000)), Buffer.of(0xd6, 0xd0)])
+  await withWorkspace('save', { 'long.ts': long, 'legacy.ts': legacy }, async (preview) => {
+    const { page, column, code, source, save, dirty, tab, open, edit, disk, firstLine } = preview
+    await open('long.ts')
+    await column.locator('[data-textpreview-more]').waitFor()
+    await edit('long.ts')
+    expect(await column.locator('[data-textpreview-more]').count()).toBe(0)
+    expect(await save.isDisabled()).toBe(true)
+    expect(await dirty.count()).toBe(0)
+
+    await page.keyboard.type('// edited')
+    await source.press('Enter')
+    await dirty.waitFor()
+    await mkdir(SHOT_DIR, { recursive: true })
+    await column.screenshot({ path: join(SHOT_DIR, `editing-${process.pid}.png`) })
+    await source.press('ControlOrMeta+s')
+    await expect.poll(() => disk('long.ts')).toBe(`\ufeff// edited\r\n${LINES.join('\r\n')}\r\n`)
+    await expect.poll(() => dirty.count()).toBe(0)
+
+    // A key of the app's shortcuts reaches the app instead of the text.
+    await source.press('ControlOrMeta+/')
+    const shortcuts = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+    await shortcuts.waitFor()
+    await page.keyboard.press('Escape')
+    await expect.poll(() => shortcuts.count()).toBe(0)
+    expect(await firstLine()).toBe('// edited')
+    await source.focus()
+
+    // Undo stops at the saved text first; the text there is clean, and on both sides of it is not.
+    await page.keyboard.type('x')
+    await dirty.waitFor()
+    await source.press('ControlOrMeta+z')
+    await expect.poll(() => dirty.count()).toBe(0)
+    await source.press('ControlOrMeta+z')
+    await dirty.waitFor()
+    await source.press('ControlOrMeta+Shift+z')
+    await expect.poll(() => dirty.count()).toBe(0)
+
+    // Unsaved text, its undo history, and the find panel survive hiding the tab.
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin })
+    await page.evaluate(() => navigator.clipboard.writeText('// pasted\r\n// twice\r\n'))
+    await source.press('ControlOrMeta+Home')
+    await source.press('ControlOrMeta+v')
+    await dirty.waitFor()
+    await source.press('ControlOrMeta+f')
+    const find = code.getByRole('textbox', { name: 'Find', exact: true })
+    await find.fill('twice')
+    await tab('Files').click()
+    await expect.poll(() => code.count()).toBe(0)
+    await tab('long.ts').click()
+    await dirty.waitFor()
+    expect(await firstLine()).toBe('// pasted')
+    expect(await find.inputValue()).toBe('twice')
+    await find.press('ControlOrMeta+s')
+    await expect.poll(() => disk('long.ts')).toBe(`\ufeff// pasted\r\n// twice\r\n// edited\r\n${LINES.join('\r\n')}\r\n`)
+    await expect.poll(() => dirty.count()).toBe(0)
+    await source.press('ControlOrMeta+z')
+    await dirty.waitFor()
+    expect(await firstLine()).toBe('// edited')
+
+    await open('legacy.ts')
+    await code.locator('[data-code-viewer-edit]').click()
+    await column.getByRole('alert').filter({ hasText: 'Not a UTF-8 text file, so it cannot be edited.' }).waitFor()
+    expect(await source.getAttribute('aria-readonly')).toBe('true')
+  })
+})
+
+it.skipIf(webSnapshotMode() === 'record')('asks before an outside change, a closed tab, or a reloaded page drops unsaved text', async () => {
+  await withWorkspace('keep', { 'draft.ts': 'export const value = 1\n', 'other.ts': 'export const other = 2\n' }, async (preview) => {
+    const { page, cwd, column, source, save, dirty, dialog, tab, open, edit, disk, firstLine } = preview
+    const write = (content: string) => writeFile(join(cwd, 'draft.ts'), content)
+    const conflict = column.locator('[data-textpreview-conflict]')
+    await edit('draft.ts')
+
+    // Nothing is unsaved, so the outside change replaces the text and edit mode goes on.
+    await write('// theirs 1\n')
+    await expect.poll(firstLine).toBe('// theirs 1')
+    expect(await source.getAttribute('aria-readonly')).toBe('false')
+
+    await page.keyboard.type('/* mine */ ')
+    await dirty.waitFor()
+    await write('// theirs 2\n')
+    await conflict.filter({ hasText: 'The file changed on disk while you were editing it.' }).waitFor()
+    expect(await save.isDisabled()).toBe(true)
+    expect(await source.evaluate(node => node === document.activeElement)).toBe(true)
+    await mkdir(SHOT_DIR, { recursive: true })
+    await column.screenshot({ path: join(SHOT_DIR, `conflict-${process.pid}.png`) })
+    await conflict.getByRole('button', { name: 'Keep my changes' }).click()
+    await expect.poll(() => conflict.count()).toBe(0)
+    expect(await disk('draft.ts')).toBe('// theirs 2\n')
+    await source.focus()
+    await save.click()
+    await expect.poll(() => disk('draft.ts')).toBe('/* mine */ // theirs 1\n')
+    await expect.poll(() => dirty.count()).toBe(0)
+
+    // Clicking Save leaves the cursor in the text.
+    await page.keyboard.type('again ')
+    await rm(join(cwd, 'draft.ts'))
+    await conflict.filter({ hasText: 'The file was deleted on disk while you were editing it.' }).waitFor()
+    await conflict.getByRole('button', { name: 'Keep my changes' }).click()
+    await expect.poll(() => conflict.count()).toBe(0)
+    await source.focus()
+    await save.click()
+    await expect.poll(() => disk('draft.ts').catch(() => undefined)).toBe('/* mine */ again // theirs 1\n')
+
+    await page.keyboard.type('dropped ')
+    await write('// theirs 3\n')
+    await conflict.getByRole('button', { name: 'Discard & reload' }).click()
+    await expect.poll(firstLine).toBe('// theirs 3')
+    expect(await dirty.count()).toBe(0)
+
+    // Closing the hidden tab selects it to ask.
+    await source.press('ControlOrMeta+Home')
+    await page.keyboard.type('// kept ')
+    await open('other.ts')
+    await tab('draft.ts').hover()
+    await tab('draft.ts').locator('[data-dockkit-tab-close]').click()
+    await dialog.waitFor()
+    await page.screenshot({ path: join(SHOT_DIR, `close-${process.pid}.png`) })
+    await dialog.getByRole('button', { name: 'Cancel' }).last().click()
+    await expect.poll(() => dialog.count()).toBe(0)
+    expect(await firstLine()).toBe('// kept // theirs 3')
+
+    // The page asks before it unloads.
+    await source.click()
+    const leaving = page.waitForEvent('dialog')
+    await page.evaluate(() => { setTimeout(() => { location.reload() }) })
+    const question = await leaving
+    expect(question.type()).toBe('beforeunload')
+    await question.dismiss()
+    expect(await firstLine()).toBe('// kept // theirs 3')
+
+    // The keyboard closes the tab through the same question; the disk keeps the last saved text.
+    await page.keyboard.press('ControlOrMeta+Alt+w')
+    await dialog.getByRole('button', { name: 'Discard', exact: true }).click()
+    await expect.poll(() => tab('draft.ts').count()).toBe(0)
+    expect(await disk('draft.ts')).toBe('// theirs 3\n')
+  })
+})
+
+it.skipIf(webSnapshotMode() === 'record')('keeps unsaved text while another session shows', async () => {
+  await withWorkspace('switch', { 'draft.ts': 'export const value = 1\n' }, async (preview) => {
+    const { page, source, dirty, dialog, tab, showFiles, edit, firstLine } = preview
+    const finished = page.getByRole('treeitem').filter({ hasText: 'Reply with the single word' }).last()
+    // No recent view keeps a session without messages, so only its unsaved text does.
+    const blank = page.getByRole('button', { name: 'New session', exact: true }).last()
+    await blank.click()
+    await expect.poll(() => finished.getAttribute('aria-selected')).toBe('false')
+    await showFiles()
+    await edit('draft.ts')
+    await page.keyboard.type('// kept ')
+    await dirty.waitFor()
+
+    await finished.click()
+    await expect.poll(() => tab('draft.ts').count()).toBe(0)
+    await blank.click()
+    await dirty.waitFor()
+    expect(await firstLine()).toBe('// kept export const value = 1')
+    await source.press('ControlOrMeta+z')
+    await expect.poll(() => dirty.count()).toBe(0)
+    await source.press('ControlOrMeta+Shift+z')
+    await dirty.waitFor()
+
+    await tab('draft.ts').hover()
+    await tab('draft.ts').locator('[data-dockkit-tab-close]').click()
+    await dialog.getByRole('button', { name: 'Discard', exact: true }).click()
+    await expect.poll(() => tab('draft.ts').count()).toBe(0)
+  })
+})

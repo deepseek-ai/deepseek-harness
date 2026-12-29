@@ -12,6 +12,7 @@
 ## Preview sample.pyi
 
 - text: python
+- button "Edit"
 - button "Find in file"
 - button "Copy"
 - textbox "Code"
@@ -30,6 +31,7 @@
 ## Preview deploy.ps1
 
 - text: powershell
+- button "Edit"
 - button "Find in file"
 - button "Copy"
 - textbox "Code"
@@ -48,6 +50,7 @@
 ## Preview table.csv
 
 - text: csv
+- button "Edit"
 - button "Find in file"
 - button "Copy"
 - textbox "Code"

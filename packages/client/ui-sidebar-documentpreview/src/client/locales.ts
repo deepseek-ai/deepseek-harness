@@ -29,6 +29,17 @@ export const zh = {
   'error.notRegularFile': '该路径不是普通文件，没有可显示的内容',
   'error.unavailable': '读取失败：{message}',
   retry: '重试',
+  unsavedTitle: '有未保存的改动',
+  unsavedMessage: '放弃后，这个文件中未保存的改动会丢失。',
+  unsavedDiscard: '放弃改动',
+  unsavedCancel: '取消',
+  'error.saveFailed': '保存失败：{message}',
+  'error.editTooLarge': '文件超过 {limit}，无法编辑或保存',
+  'error.notUtf8': '文件不是 UTF-8 文本，无法编辑',
+  conflictNotice: '磁盘上的文件已被外部修改，保存前请选择处理方式',
+  conflictDeleted: '磁盘上的文件已被删除，保存前请选择处理方式',
+  reloadFromDisk: '放弃改动并重新载入',
+  keepMine: '保留我的改动',
 } satisfies Record<string, string>
 
 /** Text-preview dictionary key union. */
@@ -57,6 +68,17 @@ export const en = {
   'error.notRegularFile': 'Not a regular file, nothing to display.',
   'error.unavailable': 'Read failed: {message}',
   retry: 'Retry',
+  unsavedTitle: 'Unsaved changes',
+  unsavedMessage: 'Your unsaved changes to this file will be lost if you discard them.',
+  unsavedDiscard: 'Discard',
+  unsavedCancel: 'Cancel',
+  'error.saveFailed': 'Save failed: {message}',
+  'error.editTooLarge': 'Files above {limit} cannot be edited or saved.',
+  'error.notUtf8': 'Not a UTF-8 text file, so it cannot be edited.',
+  conflictNotice: 'The file changed on disk while you were editing it.',
+  conflictDeleted: 'The file was deleted on disk while you were editing it.',
+  reloadFromDisk: 'Discard & reload',
+  keepMine: 'Keep my changes',
 } satisfies Record<SidebarDocumentPreviewKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -82,6 +104,17 @@ export const ja = {
   'error.notRegularFile': '通常のファイルではないため、表示する内容がありません。',
   'error.unavailable': '読み込みに失敗しました: {message}',
   'retry': '再試行',
+  unsavedTitle: '未保存の変更があります',
+  unsavedMessage: '破棄すると、このファイルの未保存の変更は失われます。',
+  unsavedDiscard: '破棄',
+  unsavedCancel: 'キャンセル',
+  'error.saveFailed': '保存に失敗しました: {message}',
+  'error.editTooLarge': '{limit} を超えるファイルは編集・保存できません。',
+  'error.notUtf8': 'UTF-8 テキストではないため、編集できません。',
+  conflictNotice: '編集中のファイルがディスク上で変更されました。',
+  conflictDeleted: '編集中のファイルがディスク上から削除されました。',
+  reloadFromDisk: '破棄して再読み込み',
+  keepMine: '自分の変更を保持',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -107,6 +140,17 @@ export const es = {
   'error.notRegularFile': 'No es un archivo normal, no hay nada que mostrar.',
   'error.unavailable': 'Error de lectura: {message}',
   retry: 'Reintentar',
+  unsavedTitle: 'Cambios sin guardar',
+  unsavedMessage: 'Si descartas los cambios, se perderán las ediciones sin guardar de este archivo.',
+  unsavedDiscard: 'Descartar',
+  unsavedCancel: 'Cancelar',
+  'error.saveFailed': 'Error al guardar: {message}',
+  'error.editTooLarge': 'Los archivos de más de {limit} no se pueden editar ni guardar.',
+  'error.notUtf8': 'No es un archivo de texto UTF-8, así que no se puede editar.',
+  conflictNotice: 'El archivo cambió en el disco mientras lo editabas.',
+  conflictDeleted: 'El archivo se eliminó del disco mientras lo editabas.',
+  reloadFromDisk: 'Descartar y recargar',
+  keepMine: 'Conservar mis cambios',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -132,6 +176,17 @@ export const fr = {
   'error.notRegularFile': "Ce n'est pas un fichier normal, rien à afficher.",
   'error.unavailable': 'Échec de lecture : {message}',
   retry: 'Réessayer',
+  unsavedTitle: 'Modifications non enregistrées',
+  unsavedMessage: 'Vos modifications non enregistrées dans ce fichier seront perdues si vous les abandonnez.',
+  unsavedDiscard: 'Abandonner',
+  unsavedCancel: 'Annuler',
+  'error.saveFailed': 'Échec de l’enregistrement : {message}',
+  'error.editTooLarge': 'Les fichiers de plus de {limit} ne peuvent être ni modifiés ni enregistrés.',
+  'error.notUtf8': 'Ce fichier n’est pas du texte UTF-8, il ne peut pas être modifié.',
+  conflictNotice: 'Le fichier a été modifié sur le disque pendant votre édition.',
+  conflictDeleted: 'Le fichier a été supprimé du disque pendant votre édition.',
+  reloadFromDisk: 'Abandonner et recharger',
+  keepMine: 'Conserver mes modifications',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -157,6 +212,17 @@ export const de = {
   'error.notRegularFile': 'Keine normale Datei, nichts zum Anzeigen.',
   'error.unavailable': 'Lesen fehlgeschlagen: {message}',
   retry: 'Erneut versuchen',
+  unsavedTitle: 'Ungespeicherte Änderungen',
+  unsavedMessage: 'Beim Verwerfen gehen Ihre ungespeicherten Änderungen an dieser Datei verloren.',
+  unsavedDiscard: 'Verwerfen',
+  unsavedCancel: 'Abbrechen',
+  'error.saveFailed': 'Speichern fehlgeschlagen: {message}',
+  'error.editTooLarge': 'Dateien über {limit} können nicht bearbeitet oder gespeichert werden.',
+  'error.notUtf8': 'Keine UTF-8-Textdatei, Bearbeiten nicht möglich.',
+  conflictNotice: 'Die Datei wurde während der Bearbeitung auf dem Datenträger geändert.',
+  conflictDeleted: 'Die Datei wurde während der Bearbeitung vom Datenträger gelöscht.',
+  reloadFromDisk: 'Verwerfen & neu laden',
+  keepMine: 'Meine Änderungen behalten',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -182,6 +248,17 @@ export const ru = {
   'error.notRegularFile': 'Не обычный файл, отображать нечего.',
   'error.unavailable': 'Не удалось прочитать: {message}',
   retry: 'Повторить',
+  unsavedTitle: 'Несохранённые изменения',
+  unsavedMessage: 'Если сбросить изменения, несохранённые правки в этом файле будут потеряны.',
+  unsavedDiscard: 'Сбросить изменения',
+  unsavedCancel: 'Отмена',
+  'error.saveFailed': 'Не удалось сохранить: {message}',
+  'error.editTooLarge': 'Файлы больше {limit} нельзя редактировать и сохранять.',
+  'error.notUtf8': 'Это не текст в кодировке UTF-8, редактирование недоступно.',
+  conflictNotice: 'Файл был изменён на диске во время редактирования.',
+  conflictDeleted: 'Файл был удалён с диска во время редактирования.',
+  reloadFromDisk: 'Сбросить и обновить',
+  keepMine: 'Оставить мои изменения',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -207,4 +284,15 @@ export const pt = {
   'error.notRegularFile': 'Não é um arquivo normal, nada para exibir.',
   'error.unavailable': 'Falha na leitura: {message}',
   retry: 'Tentar novamente',
+  unsavedTitle: 'Alterações não salvas',
+  unsavedMessage: 'As alterações não salvas neste arquivo serão perdidas se você descartá-las.',
+  unsavedDiscard: 'Descartar',
+  unsavedCancel: 'Cancelar',
+  'error.saveFailed': 'Falha ao salvar: {message}',
+  'error.editTooLarge': 'Arquivos acima de {limit} não podem ser editados nem salvos.',
+  'error.notUtf8': 'Não é um arquivo de texto UTF-8, por isso não pode ser editado.',
+  conflictNotice: 'O arquivo foi alterado no disco enquanto você o editava.',
+  conflictDeleted: 'O arquivo foi excluído do disco enquanto você o editava.',
+  reloadFromDisk: 'Descartar e recarregar',
+  keepMine: 'Manter minhas alterações',
 } satisfies Record<keyof typeof en, string>

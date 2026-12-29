@@ -67,6 +67,9 @@
       "path": "../../typert/protocol"
     },
     {
+      "path": "../../util/crypto"
+    },
+    {
       "path": "../../util/workspace-path"
     },
     {

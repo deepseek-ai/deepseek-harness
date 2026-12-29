@@ -20,14 +20,17 @@ import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-api-remotes/c
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceFileStat, WorkspaceFileText } from '@deepseek-ai/dsh-api-workspace-files/types'
-import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { ISessions, SessionReference, SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-store/client'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
 import { textFace } from '../src/client/face.ts'
 import type { TextInjected } from '../src/client/face.ts'
-import type { DocumentFileBytes, ReadDocumentBytes, ReadWorkspaceFilePage, SessionFile } from '../src/client/rpc.ts'
+import type {
+  DocumentFileBytes, ReadDocumentBytes, ReadWorkspaceFilePage, SessionFile, StatDocument, WriteDocumentBytes,
+} from '../src/client/rpc.ts'
 import { createTextStore } from '../src/client/store.ts'
 import type { TextStore } from '../src/client/store.ts'
+import { UnsavedTabs } from '../src/client/unsaved.ts'
 import type { DocumentPreviewProps } from '../src/client/document/contract.ts'
 import type { CodeViewerInput } from '@deepseek-ai/dsh-client-ui-code-viewer/client'
 import { LazyCodeViewer } from '@deepseek-ai/dsh-client-ui-code-viewer/src/client/LazyCodeViewer.tsx'
@@ -43,7 +46,9 @@ export function createResources(): ResourceRegistry {
 }
 
 const noopRegisterEditor = () => () => {}
-const emptyFindShortcut: <T>(select: (value: undefined) => T) => T = select => select(undefined)
+const destroyEditor = (editor: { destroy: () => void }) => { editor.destroy() }
+const noopAdoptEditor = () => undefined
+const emptyShortcut: <T>(select: (value: undefined) => T) => T = select => select(undefined)
 const lightColorScheme: <T>(select: (value: 'light') => T) => T = select => select('light')
 const echoTranslate = (key: string): string => key
 
@@ -53,7 +58,10 @@ export const codeViewerFactory: PropsRenderFactories['renderFactorySlot'] = (nam
   return createElement(LazyCodeViewer, {
     ...(input as CodeViewerInput),
     registerEditor: noopRegisterEditor,
-    useFindShortcut: emptyFindShortcut,
+    retainEditor: destroyEditor,
+    adoptEditor: noopAdoptEditor,
+    useFindShortcut: emptyShortcut,
+    useSaveShortcut: emptyShortcut,
     useColorScheme: lightColorScheme,
     t: echoTranslate,
   })
@@ -81,6 +89,33 @@ export const FILE: SessionFile = { sessionId: SESSION, path: PATH }
 /** One page the Host would return: the lines joined without a terminator, and their count. */
 export function page(offset: number, lines: readonly string[], eof: boolean, version = 'v1'): RemoteResult<WorkspaceFileText> {
   return { ok: true, value: { absolutePath: ABSOLUTE_PATH, version, offset, text: lines.join('\n'), lines: lines.length, eof, bytes: 100 } }
+}
+
+/** One complete file the Host would return. */
+export function complete(body: string | Uint8Array, version = 'v1'): RemoteResult<DocumentFileBytes> {
+  const data = Uint8Array.from(typeof body === 'string' ? new TextEncoder().encode(body) : body)
+  return { ok: true, value: { absolutePath: ABSOLUTE_PATH, version, offset: 0, eof: true, bytes: data.byteLength, data } }
+}
+
+/** One answered write or version check. */
+export function stat(version: string): RemoteResult<WorkspaceFileStat> {
+  return { ok: true, value: { absolutePath: ABSOLUTE_PATH, version, bytes: 1 } }
+}
+
+/** Session references taken through `retain`, and which Sessions they still keep. */
+export function sessionHolds() {
+  const held: SessionId[] = []
+  const retain = vi.fn<ISessions['retain']>((target) => {
+    const sessionId = target as SessionId
+    held.push(sessionId)
+    return { release: () => { held.splice(held.indexOf(sessionId), 1) } } as SessionReference
+  })
+  return { retain, held }
+}
+
+/** Host access for edit mode, scripted by the spec. */
+export function editAccess() {
+  return { write: vi.fn<WriteDocumentBytes>(), stat: vi.fn<StatDocument>(), unsaved: new UnsavedTabs(sessionHolds()) }
 }
 
 /** One failed page read. */
@@ -136,6 +171,8 @@ export interface Harness {
   read: Mock<ReadWorkspaceFilePage>
   /** The complete byte reader. */
   bytes: Mock<ReadDocumentBytes>
+  /** The scripted writes, version checks, and unsaved-tab records. */
+  access: ReturnType<typeof editAccess>
   /** The tab record's lifetime. */
   controller: AbortController
   /** Current file metadata. */
@@ -154,6 +191,8 @@ export interface Harness {
   setFileBrowser(registered: boolean): void
   /** Move the session's directory, which roots the file browser's tree; `undefined` for an unknown one. */
   setDirectory(directory: string | undefined): void
+  /** Addresses that already have a tab in the session. */
+  openAddresses: Set<string>
 }
 
 /**
@@ -174,7 +213,8 @@ export function harness(
   const read = vi.fn<ReadWorkspaceFilePage>((_session, _path, offset) =>
     Promise.resolve(pages[offset] ?? failure('workspace-file/not-found', { path: PATH })))
   const bytes = vi.fn<ReadDocumentBytes>()
-  const face = textFace(read, bytes, createResources())(SESSION, instance.actions)
+  const access = editAccess()
+  const face = textFace(read, bytes, createResources(), access)(SESSION, instance.actions)
   const current = { version: 'v1' as string | undefined, failure: undefined as RemoteFailure | undefined, snapshot: meta('v1', undefined) }
   const refresh = (): void => { current.snapshot = meta(current.version, current.failure) }
   const useResource = vi.fn<() => ResourceSnapshot<WorkspaceFileStat>>(() => current.snapshot)
@@ -182,6 +222,7 @@ export function harness(
   onTestFinished(() => { controller.abort() })
   const tabActions = { bindCommands: vi.fn(() => vi.fn()), openResource: vi.fn(), openTab: vi.fn(), close: vi.fn(), replace: vi.fn() }
   const browser = { registered: true, directory: ROOT as string | undefined }
+  const openAddresses = new Set([address])
   const useSession: SnapshotSelectorHook<SessionSnapshot> = select => select(sessionSnapshot(SESSION))
   const definitions = [rowDefinition]
   const renderSlot: TextPreviewProps['renderSlot'] = (key: string, owner: unknown) => {
@@ -210,11 +251,8 @@ export function harness(
     useContextMenu: contextMenuHook(),
     useStore: hookOf(instance),
     actions: instance.actions,
-    loadPage: face.loadPage,
-    reloadPages: face.reloadPages,
-    prepareRenderer: face.prepareRenderer, loadAll: face.loadAll,
-    reloadAll: face.reloadAll,
-    addResource: face.addResource, setResources: face.setResources,
+    ...face,
+    isOpen: (target: string) => openAddresses.has(target),
     useDirectoryPreviews: (select: (registered: boolean) => unknown) => select(browser.registered),
     useSession,
     useProjection: (key: string) => key === 'workingDirectory' ? browser.directory : host,
@@ -229,6 +267,7 @@ export function harness(
     tabActions,
     read,
     bytes,
+    access,
     controller,
     get file() { return current.snapshot.value },
     useResource,
@@ -238,6 +277,7 @@ export function harness(
     setFailure(failure) { current.failure = failure; refresh() },
     setFileBrowser(registered) { browser.registered = registered },
     setDirectory(directory) { browser.directory = directory },
+    openAddresses,
   }
 }
 

@@ -20,6 +20,35 @@ export interface TextPage {
   readonly lines: number
 }
 
+/** Edit state of a tab in edit mode; the code viewer's editor holds the unsaved text itself. */
+export interface EditDraft {
+  /** Changes when the editor must take the loaded text and drop its own text and undo history. */
+  readonly baseRevision: number
+  /** Disk state the next save replaces: a version, or `null` for a missing file. */
+  readonly expectedVersion: string | null
+  readonly dirty: boolean
+  readonly saving: boolean
+  /** Whether the Host refused the last save because the disk no longer holds `expectedVersion`. */
+  readonly conflict: boolean
+}
+
+/** Why the complete file could not be loaded for editing, or not be saved. */
+export type EditFailure = {
+  /** Metadata version when the failed load started; an automatic reload waits for another one. */
+  readonly observedVersion?: string | undefined
+} & (
+  | { readonly kind: 'not-utf8' }
+  | { readonly kind: 'load' | 'save'; readonly error: RemoteFailure }
+)
+
+/** The complete text that an edited file has on disk. */
+export interface EditedFile {
+  readonly text: string
+  readonly version: string
+  /** Older versions, which metadata may still report. */
+  readonly replaced: readonly string[]
+}
+
 /** One tab's pages and view. */
 export interface TextTabState {
   autoRefresh: boolean
@@ -42,6 +71,16 @@ export interface TextTabState {
   pages: Record<number, TextPage>
   /** Whether the last loaded page reached the end of the file. */
   eof: boolean
+  /** Edit state; present only in edit mode, when one page holds the complete saved text. */
+  edit?: EditDraft
+  /** Whether the read in flight is a complete one that starts edit mode or reloads an edited file. */
+  editLoading?: boolean
+  /** Why the last load or save for editing failed. */
+  editFailure?: EditFailure
+  /** Versions older than the edited text, which metadata may still report. */
+  replaced?: readonly string[]
+  /** Whether the user is closing this tab: it closes once nothing is unsaved. */
+  closing?: boolean
   /** A page read is in flight. */
   loading: boolean
   /** Why the last page read failed; cleared by the next page. */
@@ -85,10 +124,24 @@ function bucket(state: TextState, tabId: TabId): TextTabState {
   return state.byTab[tabId] ??= fresh()
 }
 
+/**
+ * Whether metadata reports a disk state that this tab has neither read, written, nor agreed to overwrite.
+ * @param state - tab holding loaded content.
+ * @param disk - reported version, or `null` for a missing file.
+ * @returns false for the tab's own versions and for older ones that metadata still reports.
+ */
+export function diskChanged(state: TextTabState, disk: string | null): boolean {
+  return disk !== state.version && disk !== state.observedVersion && disk !== state.edit?.expectedVersion
+    && (disk === null || state.replaced?.includes(disk) !== true)
+}
+
 /** The preview store's write set; every action names the tab it writes. */
 type TextActions = {
   toggledAutoRefresh: (draft: TextState, tabId: TabId) => void
-  resourceChanged: (draft: TextState, tabId: TabId) => void
+  resourceChanged: (draft: TextState, tabId: TabId, version?: string) => void
+  editLoading: (draft: TextState, tabId: TabId) => void
+  edited: (draft: TextState, tabId: TabId, edit: EditDraft | undefined, failure?: EditFailure, file?: EditedFile) => void
+  closing: (draft: TextState, tabId: TabId, closing: boolean) => void
   selected: (draft: TextState, tabId: TabId, rendererId: string | undefined) => void
   loading: (draft: TextState, tabId: TabId, mode?: DocumentLoadMode, observedVersion?: string, contentRendererId?: string) => void
   rendered: (draft: TextState, tabId: TabId, revision: number, version: string) => void
@@ -118,7 +171,50 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
         const state = bucket(d, tabId)
         state.autoRefresh = !state.autoRefresh
       },
-      resourceChanged: (d, tabId: TabId) => { bucket(d, tabId).resourcesDirty = true },
+      /** @param d - draft. @param tabId - owning tab. @param version - new version of a live file; absent after a failure. */
+      resourceChanged: (d, tabId: TabId, version?: string) => {
+        const state = bucket(d, tabId)
+        // An edited file has no other resources, and the preview compares its version while a save may be pending.
+        if (state.edit !== undefined) return
+        // Metadata may report this tab's own save only after edit mode has ended.
+        if (version !== undefined && state.replaced !== undefined && !diskChanged(state, version)) return
+        state.resourcesDirty = true
+      },
+      /**
+       * Start a complete read. An outside change stays reported until the read succeeds, since typing may cancel it.
+       * @param d - draft. @param tabId - owning tab.
+       */
+      editLoading: (d, tabId: TabId) => {
+        const state = bucket(d, tabId)
+        state.loading = true
+        state.editLoading = true
+        delete state.editFailure
+      },
+      /**
+       * Settle an edit operation.
+       * @param d - draft state.
+       * @param tabId - the edited tab.
+       * @param edit - new edit state, or `undefined` once edit mode has ended.
+       * @param failure - why the operation failed.
+       * @param file - complete text now on disk, when the operation loaded or stored it.
+       */
+      edited: (d, tabId: TabId, edit: EditDraft | undefined, failure?: EditFailure, file?: EditedFile) => {
+        const state = bucket(d, tabId)
+        if (state.editLoading === true) state.loading = false
+        delete state.editLoading
+        if (edit === undefined) delete state.edit
+        else state.edit = edit
+        if (failure === undefined) delete state.editFailure
+        else state.editFailure = failure
+        if (file === undefined) return
+        state.pages = { 1: { text: file.text, lines: file.text.split('\n').length } }
+        state.eof = true
+        state.version = file.version
+        state.replaced = file.replaced
+        state.resourcesDirty = false
+        state.failure = undefined
+      },
+      closing: (d, tabId: TabId, closing: boolean) => { bucket(d, tabId).closing = closing },
       /** @param d - draft. @param tabId - owning tab. @param rendererId - manual choice, or automatic selection. */
       selected: (d, tabId: TabId, rendererId: string | undefined) => {
         if (rendererId === undefined) delete bucket(d, tabId).rendererId
@@ -201,6 +297,10 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
       reset: (d, tabId: TabId) => {
         const state = bucket(d, tabId)
         state.resourcesDirty = false
+        delete state.edit
+        delete state.editLoading
+        delete state.editFailure
+        delete state.replaced
         state.loadRevision++
         state.pages = {}
         delete state.complete

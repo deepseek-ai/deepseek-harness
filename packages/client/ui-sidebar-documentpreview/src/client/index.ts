@@ -1,7 +1,7 @@
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 /**
  * Registers the text tab body and title under the same definition ID. The file resource supplies
- * metadata while the preview owns page reads.
+ * metadata while the preview owns page reads and the writes of edited files.
  * @see [What it registers](../../README.md#what-it-registers)
  */
 import { Context as ClientContext } from '@deepseek-ai/cordis'
@@ -14,15 +14,17 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-api-gateway/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-files/remote'
 import type { WorkspaceFileParams } from '@deepseek-ai/dsh-api-workspace-files/client'
+import { bytesToBase64 } from '@deepseek-ai/dsh-util-crypto'
 import { SummaryPreview, SummaryTitle } from './SummaryPreview.tsx'
 import { TextPreview } from './TextPreview.tsx'
 import type { TextPreviewInjected } from './TextPreview.tsx'
 import { TextTitle } from './TextTitle.tsx'
-import { TEXTPREVIEW_ID, textDefinition } from './definition.ts'
+import { TEXTPREVIEW_ID, TEXTPREVIEW_KIND, textDefinition } from './definition.ts'
 import { FILES_PAGE_KIND } from './directory-handoff.ts'
 import { textFace } from './face.ts'
 import { createReadPage, locationOf } from './rpc.ts'
 import { createTextStore } from './store.ts'
+import { UnsavedTabs } from './unsaved.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { DocumentPreviewRegistry } from './document/registry.ts'
 import { documentTabInfoFactory } from './document/contract.ts'
@@ -45,7 +47,9 @@ export type { TextPreviewProps } from './TextPreview.tsx'
 export type { TextInjected } from './face.ts'
 export type { ReadDocumentBytes, DocumentFileBytes, ReadWorkspaceFilePage, SessionFile, WorkspaceFilesReadRemote } from './rpc.ts'
 export type { TextPage, TextState, TextStore, TextTabState } from './store.ts'
-export type { DocumentContent, DocumentPreviewProps, DocumentScrollNavigation, DocumentTextPage } from './document/contract.ts'
+export type {
+  DocumentContent, DocumentEditController, DocumentPreviewProps, DocumentScrollNavigation, DocumentTextPage,
+} from './document/contract.ts'
 export type { DocumentLoadMode, DocumentPreviewDefinition } from './document/registry.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -78,14 +82,16 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 }
 
 /**
- * Required browser services: the tab registry, the slot registry, copy, and the
- * workspace Remote for bytes and paged text reads.
+ * Required browser services: the tab registry and its controller, the slot registry, copy, the
+ * workspace Remote for bytes, paged text reads, and writes, and the Sessions that unsaved changes keep.
  */
-export const inject = ['slots', 'locale', 'sidebarRightTabs', 'remote', 'remote:workspaceFiles', 'configForms', 'resources', 'fileDrag']
+export const inject = [
+  'slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'remote', 'remote:workspaceFiles', 'configForms', 'resources', 'fileDrag', 'sessions',
+]
 
 /**
  * Client plugin body: register the type, its dictionaries, its body, and its chip title.
- * @param ctx - client root context carrying the registry, slots, copy, and file readers.
+ * @param ctx - client root context carrying the registry, slots, copy, and file access.
  * @param config - Host-synced Office and Excel limits, read once here; an absent value uses the schema defaults.
  */
 export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewConfig>): void {
@@ -96,10 +102,25 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-documentpreview: dictionaries')
 
   const store = createTextStore()
+  const unsaved = new UnsavedTabs(ctx.sessions)
+  ctx.effect(() => unsaved.guardPage(), 'ui-sidebar-documentpreview: leaving the page')
+  ctx.effect(() => ctx.sidebarRight.registerCloseHandler(TEXTPREVIEW_KIND, (sessionId, tab) => {
+    if (!unsaved.ask(sessionId, tab.id)) return undefined
+    // The question shows in the tab's body, which only the selected tab renders.
+    if (ctx.sidebarRight.mounted.getSnapshot() === sessionId) ctx.sidebarRight.focus(tab.id, { reveal: true })
+    return false
+  }), 'ui-sidebar-documentpreview: closing an unsaved tab')
   const face = textFace(
     createReadPage(ctx.remote),
     (file, signal) => ctx.remote.workspaceFiles.readBytes(file.sessionId, locationOf(file), {}, signal),
     ctx.resources,
+    {
+      write: (file, data, expectedVersion, signal) => ctx.remote.workspaceFiles.writeBytes(
+        file.sessionId, locationOf(file), bytesToBase64(data), { expectedVersion }, signal,
+      ),
+      stat: (file, signal) => ctx.remote.workspaceFiles.stat(file.sessionId, locationOf(file), signal),
+      unsaved,
+    },
   )
   const source = { getSnapshot: previews.getSnapshot, subscribe: previews.subscribe }
   const directorySource = {
@@ -118,6 +139,10 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
       },
       inject: (sessionId, actions): TextPreviewInjected => ({
         ...face(sessionId, actions),
+        isOpen: (address) => {
+          const { kind } = ctx.sidebarRightTabs.claim(address)
+          return ctx.sidebarRight.tabsIn(sessionId).some(tab => tab.contentId === address && tab.kind === kind)
+        },
         hooks,
       }),
     },

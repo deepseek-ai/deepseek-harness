@@ -108,6 +108,20 @@
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
 }
 
+/* In a narrow pane both buttons move below the text together. */
+.conflict {
+  flex-wrap: wrap;
+}
+
+.question {
+  flex: 1 1 220px;
+}
+
+.answers {
+  display: flex;
+  gap: 10px;
+}
+
 .body {
   /* Lines are positioned against the scroller, so a line's offset is its scroll target. */
   position: relative;
@@ -274,8 +288,13 @@
   cursor: pointer;
 }
 
+.action:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+
 @media (hover: hover) {
-  .action:hover {
+  .action:hover:not(:disabled) {
     background: var(--dsw-alias-bg-layer-3);
   }
 }
@@ -352,4 +371,9 @@
   font-size: 12px;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.discard {
+  color: var(--dsw-alias-state-error-primary);
+  --dsh-button-outline-color: var(--dsw-alias-state-error-primary);
 }
