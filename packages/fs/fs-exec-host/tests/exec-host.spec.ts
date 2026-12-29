@@ -305,7 +305,7 @@ describe.each([
   describe('writeText', () => {
     it('creates files and parent directories, then replaces them keeping their mode', async () => {
       const target = await at('sub/dir/a.txt')
-      const created = await files.writeText(target, 'one\r\n', { kind: 'createIfAbsent' })
+      const created = await files.writeText(target, 'one\r\n', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })
       expect(created).toEqual({ operation: 'create', version: expect.any(String) as string, before: null, after: 'one\n' })
       expect(await readFile(file('sub/dir/a.txt'), 'utf8')).toBe('one\r\n')
       if (modesObservable) {
@@ -316,30 +316,38 @@ describe.each([
 
       await chmod(file('sub/dir/a.txt'), 0o640)
       const { version } = (await files.stat(target))!
-      const replaced = await files.writeText(target, 'two', { kind: 'replaceIfVersion', version })
+      const replaced = await files.writeText(target, 'two', { createMode: 0o644, expected: { kind: 'replaceIfVersion', version } })
       expect(replaced).toEqual({ operation: 'update', version: expect.any(String) as string, before: 'one\n', after: 'two' })
       if (modesObservable) expect((await stat(file('sub/dir/a.txt'))).mode & 0o777).toBe(0o640)
-      expect(await files.writeText(target, 'three')).toMatchObject({ operation: 'update', before: 'two' })
+      expect(await files.writeText(target, 'three', { createMode: 0o644 })).toMatchObject({ operation: 'update', before: 'two' })
+    })
+
+    it.skipIf(!modesObservable)('uses the requested creation mode independently of the content type', async () => {
+      await writeFile(file('reference'), '', { mode: 0o755 })
+      await files.writeText(await at('private.txt'), 'private', { createMode: 0o600 })
+      await files.writeBytes(await at('shared.bin'), Uint8Array.of(0, 255), { createMode: 0o755 })
+      expect((await stat(file('private.txt'))).mode & 0o777).toBe(0o600)
+      expect((await stat(file('shared.bin'))).mode & 0o777).toBe((await stat(file('reference'))).mode & 0o777)
     })
 
     it('omits a diff basis that is not text, too large or unreadable', async () => {
       await writeFile(file('bin'), Buffer.from([0]))
       await writeFile(file('big'), 'x'.repeat(maxMessageBytes / 2))
-      expect(await files.writeText(await at('bin'), 'a')).toMatchObject({ operation: 'update', before: null })
-      expect(await files.writeText(await at('big'), 'a')).toMatchObject({ operation: 'update', before: null })
+      expect(await files.writeText(await at('bin'), 'a', { createMode: 0o644 })).toMatchObject({ operation: 'update', before: null })
+      expect(await files.writeText(await at('big'), 'a', { createMode: 0o644 })).toMatchObject({ operation: 'update', before: null })
       if (!cannotDenyByMode) {
         await writeFile(file('secret'), 'x', { mode: 0 })
-        expect(await files.writeText(await at('secret'), 'a')).toMatchObject({ operation: 'update', before: null })
+        expect(await files.writeText(await at('secret'), 'a', { createMode: 0o644 })).toMatchObject({ operation: 'update', before: null })
       }
     })
 
     it('enforces write intents', async () => {
       await writeFile(file('a.txt'), 'a')
       const target = await at('a.txt')
-      await expect(files.writeText(target, 'b', { kind: 'createIfAbsent' })).rejects.toEqual(rejectsWith('FS_NOT_OBSERVED'))
-      await expect(files.writeText(target, 'b', { kind: 'replaceIfVersion', version: FsVersion('old') })).rejects.toThrow('file changed since it was read')
-      await expect(files.writeText(await at('gone'), 'b', { kind: 'replaceIfVersion', version: FsVersion('old') })).rejects.toThrow('file no longer exists')
-      await expect(files.writeText(await at('.'), 'b')).rejects.toEqual(rejectsWith('FS_NOT_REGULAR_FILE'))
+      await expect(files.writeText(target, 'b', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })).rejects.toEqual(rejectsWith('FS_NOT_OBSERVED'))
+      await expect(files.writeText(target, 'b', { createMode: 0o644, expected: { kind: 'replaceIfVersion', version: FsVersion('old') } })).rejects.toThrow('file changed since it was read')
+      await expect(files.writeText(await at('gone'), 'b', { createMode: 0o644, expected: { kind: 'replaceIfVersion', version: FsVersion('old') } })).rejects.toThrow('file no longer exists')
+      await expect(files.writeText(await at('.'), 'b', { createMode: 0o644 })).rejects.toEqual(rejectsWith('FS_NOT_REGULAR_FILE'))
       expect(await readFile(file('a.txt'), 'utf8')).toBe('a')
     })
 
@@ -347,7 +355,7 @@ describe.each([
       await mkdir(file('ro'))
       const target = await at('ro/a.txt')
       await chmod(file('ro'), 0o500)
-      await expect(files.writeText(target, 'a')).rejects.toEqual(rejectsWith('FS_PERMISSION_DENIED'))
+      await expect(files.writeText(target, 'a', { createMode: 0o644 })).rejects.toEqual(rejectsWith('FS_PERMISSION_DENIED'))
       await chmod(file('ro'), 0o700)
       expect(await readdir(file('ro'))).toEqual([])
     })
@@ -504,8 +512,8 @@ describe('exec-host file operations take the sandbox policy per mutation', () =>
 
     runs.length = 0
     const policy: SandboxExecutionPolicy = { mode: 'workspace-write', workspaceRoot: dir }
-    await files.writeText(b, 'two\n', undefined, undefined, policy)
-    await files.writeBytes(b, new TextEncoder().encode('two\n'), undefined, undefined, policy)
+    await files.writeText(b, 'two\n', { createMode: 0o644 }, undefined, policy)
+    await files.writeBytes(b, new TextEncoder().encode('two\n'), { createMode: 0o600 }, undefined, policy)
     await files.editText(a, { oldString: 'one', newString: 'uno', replaceAll: false }, undefined, undefined, policy)
     await files.patchText(a, hunks('@@\n-uno\n+eins'), undefined, undefined, policy)
     await files.deleteFile(b, undefined, undefined, policy)
@@ -529,9 +537,9 @@ describe('exec-host file operations take the sandbox policy per mutation', () =>
     const writable: SandboxExecutionPolicy = { mode: 'workspace-write', workspaceRoot: dir }
     await Promise.all([
       files.patchText(a, hunks('@@\n-one\n+uno'), undefined, undefined, readOnly),
-      files.writeText(b, 'b', undefined, undefined, writable),
+      files.writeText(b, 'b', { createMode: 0o644 }, undefined, writable),
     ])
-    await files.writeText(b, 'c')
+    await files.writeText(b, 'c', { createMode: 0o644 })
     expect(runs).toHaveLength(4)
     expect(runs).toEqual(expect.arrayContaining([
       { op: 'load', sandbox: readOnly }, { op: 'store', sandbox: readOnly }, { op: 'write', sandbox: writable },
@@ -547,7 +555,7 @@ describe('exec-host file operations take the sandbox policy per mutation', () =>
     })
     const files = new ExecHostFiles(execHost.execHosts).files(execHost.handle)
     const target = await files.resolve('a.txt', { cwd: dir })
-    await expect(files.writeText(target, 'a', undefined, undefined, { mode: 'read-only', workspaceRoot: dir }))
+    await expect(files.writeText(target, 'a', { createMode: 0o644 }, undefined, { mode: 'read-only', workspaceRoot: dir }))
       .rejects.toMatchObject({ name: 'FsError', code: 'FS_SANDBOX_DENIED', message })
     expect(await readdir(dir)).toEqual([])
   })
@@ -566,8 +574,8 @@ describe('exec-host file operations take the sandbox policy per mutation', () =>
     const denied = (message: string): Record<string, unknown> =>
       expect.objectContaining({ name: 'FsError', code: 'FS_SANDBOX_DENIED', message }) as Record<string, unknown>
     const publication = denied(`cannot mkdir "${dir}": file access denied under read-only mode`)
-    await expect(files.writeText(target, 'replaced', undefined, undefined, readOnly)).rejects.toEqual(publication)
-    await expect(files.writeBytes(other, Uint8Array.of(97), undefined, undefined, readOnly)).rejects.toEqual(publication)
+    await expect(files.writeText(target, 'replaced', { createMode: 0o644 }, undefined, readOnly)).rejects.toEqual(publication)
+    await expect(files.writeBytes(other, Uint8Array.of(97), { createMode: 0o600 }, undefined, readOnly)).rejects.toEqual(publication)
     await expect(files.editText(target, { oldString: 'kept', newString: 'edited', replaceAll: false }, undefined, undefined, readOnly))
       .rejects.toEqual(publication)
     await expect(files.patchText(target, hunks('@@\n-kept\n+patched'), undefined, undefined, readOnly)).rejects.toEqual(publication)
@@ -579,8 +587,8 @@ describe('exec-host file operations take the sandbox policy per mutation', () =>
     expect(await readFile(path.join(dir, 'a.txt'), 'utf8')).toBe('kept\n')
 
     // The same operations write under a policy that admits the write, and under none.
-    await files.writeText(target, 'written\n', undefined, undefined, { mode: 'workspace-write', workspaceRoot: dir })
-    await files.writeText(other, 'other\n')
+    await files.writeText(target, 'written\n', { createMode: 0o644 }, undefined, { mode: 'workspace-write', workspaceRoot: dir })
+    await files.writeText(other, 'other\n', { createMode: 0o644 })
     expect([await readFile(path.join(dir, 'a.txt'), 'utf8'), await readFile(path.join(dir, 'b.txt'), 'utf8')]).toEqual(['written\n', 'other\n'])
   })
 
@@ -677,9 +685,9 @@ describe('exec-host file operations around concurrent changes and failures', () 
     await writeFile(path.join(dir, 'kept.txt'), 'kept')
     const target = await files.resolve('kept.txt', { cwd: dir })
     const other = await files.resolve('new.txt', { cwd: dir })
-    await expect(files.writeText(target, 'replaced')).rejects.toEqual(rejectsWith('FS_ABORTED'))
+    await expect(files.writeText(target, 'replaced', { createMode: 0o644 })).rejects.toEqual(rejectsWith('FS_ABORTED'))
     await expect(files.editText(target, { oldString: 'kept', newString: 'edited', replaceAll: false })).rejects.toEqual(rejectsWith('FS_ABORTED'))
-    await expect(files.writeText(other, 'new', { kind: 'createIfAbsent' })).rejects.toEqual(rejectsWith('FS_ABORTED'))
+    await expect(files.writeText(other, 'new', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })).rejects.toEqual(rejectsWith('FS_ABORTED'))
     await expect(files.patchText(target, hunks('@@\n-kept\n+patched'))).rejects.toEqual(rejectsWith('FS_ABORTED'))
     await expect(files.deleteFile(target)).rejects.toEqual(rejectsWith('FS_ABORTED'))
     await expect(files.moveFile(target, other, {})).rejects.toEqual(rejectsWith('FS_ABORTED'))

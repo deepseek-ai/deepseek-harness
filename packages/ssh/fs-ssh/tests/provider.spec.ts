@@ -112,8 +112,8 @@ describe('SSH filesystem provider', () => {
     const policy: SandboxExecutionPolicy = { mode: 'workspace-write', workspaceRoot: '/remote/link/..' }
     const expected = { kind: 'replaceIfVersion' as const, version: brandString<FsVersion>('v1') }
     const edit = { oldString: 'new', newString: 'next', replaceAll: false }
-    expect(await fs.writeText(target, 'new', expected, signal, policy)).toEqual(written)
-    expect(dispatch).toHaveBeenLastCalledWith('fs.write', { target, content: 'new', expected, policy }, signal)
+    expect(await fs.writeText(target, 'new', { createMode: 0o644, expected }, signal, policy)).toEqual(written)
+    expect(dispatch).toHaveBeenLastCalledWith('fs.write', { target, content: 'new', options: { createMode: 0o644, expected }, policy }, signal)
     expect(await fs.editText(target, edit, { version: brandString<FsVersion>('v2') }, signal, policy)).toEqual(edited)
     expect(dispatch).toHaveBeenLastCalledWith('fs.edit', { target, edit, expected: { version: 'v2' }, policy }, signal)
   })
@@ -123,11 +123,11 @@ describe('SSH filesystem provider', () => {
     const outcome = { operation: 'create', version: 'v1' }
     dispatch.mockResolvedValueOnce(outcome)
     const data = new Uint8Array([0, 255, 128])
-    expect(await fs.writeBytes(target, data)).toEqual(outcome)
+    expect(await fs.writeBytes(target, data, { createMode: 0o600 })).toEqual(outcome)
     expect(dispatch).toHaveBeenLastCalledWith('fs.writeBytes', {
       target,
       data: Buffer.from(data).toString('base64'),
-      expected: undefined,
+      options: { createMode: 0o600 },
       policy: { mode: 'read-only', workspaceRoot: '/remote/work' },
     }, undefined)
   })
@@ -135,18 +135,18 @@ describe('SSH filesystem provider', () => {
   it('refuses a byte write above the 8 MiB limit before encoding or sending it', async () => {
     const { fs, dispatch } = await setup()
     // 48 MiB encodes to 64 MiB of base64, past the transport frame limit.
-    await expect(fs.writeBytes(target, new Uint8Array(48 * 1024 * 1024))).rejects.toMatchObject({ code: 'FS_TOO_LARGE' })
-    await expect(fs.writeBytes(target, new Uint8Array(8 * 1024 * 1024 + 1))).rejects.toMatchObject({ code: 'FS_TOO_LARGE' })
+    await expect(fs.writeBytes(target, new Uint8Array(48 * 1024 * 1024), { createMode: 0o600 })).rejects.toMatchObject({ code: 'FS_TOO_LARGE' })
+    await expect(fs.writeBytes(target, new Uint8Array(8 * 1024 * 1024 + 1), { createMode: 0o600 })).rejects.toMatchObject({ code: 'FS_TOO_LARGE' })
     expect(dispatch).not.toHaveBeenCalled()
     dispatch.mockResolvedValueOnce({ operation: 'create', version: 'v1' })
-    await expect(fs.writeBytes(target, new Uint8Array(8 * 1024 * 1024))).resolves.toEqual({ operation: 'create', version: 'v1' })
+    await expect(fs.writeBytes(target, new Uint8Array(8 * 1024 * 1024), { createMode: 0o600 })).resolves.toEqual({ operation: 'create', version: 'v1' })
   })
 
   it('resolves deployment policy for mutations without an explicit policy', async () => {
     const { fs, dispatch } = await setup()
     dispatch.mockResolvedValueOnce({ operation: 'create', version: 'v1', before: null, after: 'new' })
       .mockResolvedValueOnce({ version: 'v2', before: 'new', after: 'next' })
-    await fs.writeText(target, 'new', { kind: 'createIfAbsent' })
+    await fs.writeText(target, 'new', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })
     await fs.editText(target, { oldString: 'new', newString: 'next', replaceAll: true })
     for (const [, params] of dispatch.mock.calls) expect(params).toMatchObject({ policy: { mode: 'read-only', workspaceRoot: '/remote/work' } })
   })
@@ -189,11 +189,11 @@ describe('SSH filesystem provider', () => {
     expect(dispatch).toHaveBeenLastCalledWith('fs.streamClose', { id: streamId }, undefined)
   })
 
-  it.each(['FS_STALE_VERSION', 'FS_SANDBOX_DENIED', 'FS_NOT_OBSERVED'] as const)('preserves remote %s failures', async (code) => {
+  it.each(['FS_INVALID_ARGUMENT', 'FS_STALE_VERSION', 'FS_SANDBOX_DENIED', 'FS_NOT_OBSERVED'] as const)('preserves remote %s failures', async (code) => {
     const { fs, dispatch } = await setup()
     const cause = new RemoteOperationError('remote mutation rejected', code)
     dispatch.mockRejectedValueOnce(cause)
-    await expect(fs.writeText(target, 'new')).rejects.toMatchObject({ code, message: cause.message, cause })
+    await expect(fs.writeText(target, 'new', { createMode: 0o644 })).rejects.toMatchObject({ name: 'FsError', code, message: cause.message, cause })
     expect(dispatch).toHaveBeenCalledTimes(1)
   })
 
@@ -207,7 +207,7 @@ describe('SSH filesystem provider', () => {
     const { fs, dispatch } = await setup()
     const controller = new AbortController()
     dispatch.mockImplementationOnce(async () => { controller.abort(); throw new Error('request cancelled') })
-    await expect(fs.writeText(target, 'new', undefined, controller.signal)).rejects.toMatchObject({ code: 'FS_ABORTED' })
+    await expect(fs.writeText(target, 'new', { createMode: 0o644 }, controller.signal)).rejects.toMatchObject({ code: 'FS_ABORTED' })
     expect(dispatch).toHaveBeenCalledTimes(1)
   })
 

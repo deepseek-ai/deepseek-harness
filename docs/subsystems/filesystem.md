@@ -219,18 +219,29 @@ type FsMoveOutcome =
   | { sourceBefore: string | null; destination: FsWriteOutcome; sourceDeleted: false; sourceFailure: FsMoveSourceFailure }
 ```
 
-Both `writeText` and `editText` take their version guard OPTIONALLY: omit it for an unconditional (bare-provider) mutation, supply it to guard. `writeText`'s guard is an `FsWriteIntent` — `createIfAbsent` creates a missing target and rejects an existing one with `FS_NOT_OBSERVED`, including a target that appears after the provider's initial probe because publication itself must be no-replace; `replaceIfVersion` replaces only when the target exists at the observed version, else `FS_STALE_VERSION`. Omitting `expected` unconditionally creates-or-overwrites. The union itself carries only the two guarded intents; "no guard" is expressed by omission, so write and edit both use the same optional `expected` field.
+Both `writeText` and `writeBytes` require `FsWriteOptions`. The caller selects `createMode` independently of the content. Use `isFsCreateMode` to check a dynamically computed number. On POSIX the writing host applies its umask when creating a file. Replacements preserve the target's read, write, and execute bits. The optional `expected` guard controls whether the operation may proceed. With `createIfAbsent`, publication must reject an existing target with `FS_NOT_OBSERVED`, even if it appears after the initial check. With `replaceIfVersion`, a missing or changed target fails with `FS_STALE_VERSION`. Omit the guard for unconditional creation or replacement. The version guard on `editText` is also optional.
 
 ```ts type-equiv
 /**
  * Guarded write intent. `createIfAbsent` rejects an existing target with
  * `FS_NOT_OBSERVED`; `replaceIfVersion` rejects absence or mismatch with
- * `FS_STALE_VERSION`. Omitting the intent from `writeText` means unconditional
- * create-or-overwrite, not a third union arm.
+ * `FS_STALE_VERSION`. Omitting the intent allows unconditional creation or replacement.
  */
 type FsWriteIntent =
   | { kind: 'createIfAbsent' }
   | { kind: 'replaceIfVersion'; version: FsVersion }
+```
+
+[`FsCreateMode`](../../packages/fs/fs/src/create-mode.ts) accepts the 512 integers from `0o000` through `0o777`. Each octal digit specifies read, write, and execute permissions for the owner, group, or others, in that order.
+
+```ts type-equiv
+/** Permissions for a new file and the optional guard for a full-file write. */
+interface FsWriteOptions {
+  /** POSIX creation mode before the host umask. Replacements preserve the target's rwx bits. */
+  readonly createMode: FsCreateMode
+  /** Reject an unexpected target or version. Omit to allow unconditional creation or replacement. */
+  readonly expected?: FsWriteIntent | undefined
+}
 ```
 
 ```ts type-equiv
@@ -256,7 +267,7 @@ interface FsWriteOutcome {
 
 `editText` is a provider-level mutation, not a `read` plus `write` composed elsewhere. When guarded it verifies the expected version BEFORE literal matching (so a stale edit reports `FS_STALE_VERSION`, not a match failure against newer content); unguarded it edits the current content. Either way it applies the replacement and writes atomically — keeping matching, line-ending handling, the stale check, and atomic replacement inside one mutation critical section — and a missing target reports `FS_STALE_VERSION` on both paths.
 
-`writeBytes` stores exact bytes: no decoding, no newline normalization, no diff basis. It is how a consumer materializes content it already holds — a downloaded attachment, a rendered document — inside the execution world, and it takes the same optional intent guard and per-call policy as `writeText`. A provider that cannot store arbitrary bytes keeps the base rejection (`FS_IO_ERROR`, naming the missing capability) rather than degrading the write.
+`writeBytes` stores exact bytes: no decoding, no newline normalization, no diff basis. It is how a consumer materializes content it already holds — a downloaded attachment, a rendered document — inside the execution world, and it takes the same `FsWriteOptions` and per-call policy as `writeText`. A provider that cannot store arbitrary bytes keeps the base rejection (`FS_IO_ERROR`, naming the missing capability) rather than degrading the write.
 
 ```ts type-equiv
 /**
@@ -381,6 +392,8 @@ The `apply_patch` tool returns strict commit values with per-operation diagnosti
 Filesystem failures use stable `FsErrorCode` strings carried by `FsError` (`HarnessError`). The tool registry preserves `{ name, code }` on error results, so retry, permission, and UI layers can branch without parsing text.
 
 `FS_PATCH_MISMATCH` means a hunk failed inside the provider commit; its message names the patch line and failed search stage. `FS_SAME_TARGET` means a move source and destination share the resolved identity. Delete intent follows edit intent: unseen is `FS_NOT_OBSERVED`, observed absence is `FS_NOT_FOUND`, and present state supplies a version. Provider-side missing patch/delete/move sources use `FS_STALE_VERSION` even without a guard.
+
+`FS_INVALID_ARGUMENT` indicates invalid write options. Pass an integer from `0o000` through `0o777` as `options.createMode` and put any write guard in `options.expected`.
 
 ```ts
 import { FS_ERROR_CODES } from '@deepseek-ai/dsh-fs'
@@ -555,18 +568,19 @@ abstract readByteRange(target: FsTarget, range: { offset: number; length: number
 abstract listDir(target: FsTarget, signal?: AbortSignal): Promise<FsDirEntry[]>
 
 /**
- * Atomically create or replace UTF-8 text. `expected` guards intent and
- * staleness; omission allows unconditional overwrite.
+ * Atomically create or replace UTF-8 text.
  * @param target - the resolved target to write.
  * @param content - the full new file content.
- * @param expected - the write intent guarding the write; omit for unconditional.
+ * @param options - `createMode` is an integer from 0o000 through 0o777. It applies only to new files,
+ *   subject to the POSIX host's umask. Replacements preserve the target's read, write, and execute bits.
+ *   Omit `options.expected` to allow unconditional creation or replacement.
  * @param signal - aborts before atomic publication takes effect.
  * @param sandboxPolicy - the per-call mode and workspace root this write
  *   runs under; a sandboxing backend fences the write by it, the bare backend
  *   ignores it. Omit to leave the backend its own default.
  * @returns the outcome, including the version the write produced.
  */
-abstract writeText( target: FsTarget, content: string, expected?: FsWriteIntent, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteOutcome>
+abstract writeText( target: FsTarget, content: string, options: FsWriteOptions, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteOutcome>
 
 /**
  * Atomically create or replace one file from exact bytes: no decoding, no
@@ -576,14 +590,16 @@ abstract writeText( target: FsTarget, content: string, expected?: FsWriteIntent,
  * that cannot store arbitrary bytes keep this default rejection.
  * @param target - the resolved target to write.
  * @param data - the exact bytes to store.
- * @param expected - the write intent guarding the write; omit for unconditional.
+ * @param options - `createMode` is an integer from 0o000 through 0o777. It applies only to new files,
+ *   subject to the POSIX host's umask. Replacements preserve the target's read, write, and execute bits.
+ *   Omit `options.expected` to allow unconditional creation or replacement.
  * @param signal - aborts before atomic publication takes effect.
  * @param sandboxPolicy - the per-call mode and workspace root this write
  *   runs under; a sandboxing backend fences the write by it, the bare backend
  *   ignores it. Omit to leave the backend its own default.
  * @returns the outcome, including the version the write produced.
  */
-writeBytes( target: FsTarget, data: Uint8Array, expected?: FsWriteIntent, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteBytesOutcome>
+writeBytes( target: FsTarget, data: Uint8Array, options: FsWriteOptions, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteBytesOutcome>
 
 /**
  * Atomically edit literal text. When supplied, the version guard is checked
@@ -725,11 +741,12 @@ Source: [`packages/fs/fs/src/index.ts`](../../packages/fs/fs/src/index.ts)
 
 #### `fs/write-intent` — waterfall
 
-Single-slot decision for the next FileSystem.writeText. Calling `next()` yields the bare provider's unconditional write; the first listener that returns an intent owns the decision rather than composing with peers.
+Select only the optional write guard for FileSystem.writeText. The caller chooses the creation mode independently. Calling `next()` yields the bare provider's unconditional write; the first listener that returns an intent owns the decision rather than composing with peers.
 
 ```ts cordis-catalog
 /**
- * Single-slot decision for the next {@link FileSystem.writeText}. Calling
+ * Select only the optional write guard for {@link FileSystem.writeText}.
+ * The caller chooses the creation mode independently. Calling
  * `next()` yields the bare provider's unconditional write; the first listener
  * that returns an intent owns the decision rather than composing with peers.
  * @param target - the resolved target about to be written.

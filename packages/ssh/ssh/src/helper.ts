@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import type { Readable, Writable } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { FsError, type FsTarget, type FsWriteIntent, type FsVersion } from '@deepseek-ai/dsh-fs'
+import { FsError, isFsCreateMode, type FsCreateMode, type FsTarget, type FsWriteIntent, type FsWriteOptions, type FsVersion } from '@deepseek-ai/dsh-fs'
 import { SandboxedFileSystem } from '@deepseek-ai/dsh-fs-sandbox'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import { LocalSubprocessRuntime } from '@deepseek-ai/dsh-subprocess-local'
@@ -23,8 +23,31 @@ import type { SshTextStreamId } from './schemas.ts'
 const MAX_FRAME_BYTES = 64 * 1024 * 1024
 const MAX_TEXT_BYTES = 8 * 1024 * 1024
 const object = z.object({}).strict()
+const writeOptions = z.object({ createMode: z.custom<FsCreateMode>(isFsCreateMode), expected: intentSchema.optional() }).strict()
+const writeRequest = z.object({
+  target: targetSchema,
+  options: writeOptions,
+  policy: policySchema,
+}).strict()
+const writeTextRequest = writeRequest.extend({ content: z.string() })
+const writeBytesRequest = writeRequest.extend({ data: z.base64() })
 const processIdRequest = z.object({ id: processIdSchema }).strict()
 const textStreamIdRequest = z.object({ id: textStreamIdSchema }).strict()
+
+function parseWriteRequest<T>(schema: z.ZodType<T>, raw: unknown): T {
+  const result = schema.safeParse(raw)
+  if (result.success) return result.data
+  const subject = z.object({ target: targetSchema }).safeParse(raw)
+  if (!subject.success) throw new FsError('cannot write: supply a valid SSH file target', 'FS_IO_ERROR', { cause: result.error })
+  const display = subject.data.target.displayPath
+  const protocolIssue = result.error.issues.find(issue => issue.path[0] !== 'options')
+  if (protocolIssue !== undefined) {
+    const field = protocolIssue.path.join('.') || 'root'
+    throw new FsError(`cannot write "${display}": invalid SSH write request at ${field}`, 'FS_IO_ERROR', { cause: result.error })
+  }
+  throw new FsError(`cannot write "${display}": set createMode to an integer from 0o000 through 0o777 and put the write guard in options.expected`,
+    'FS_INVALID_ARGUMENT', { cause: result.error })
+}
 
 async function services() {
   const ctx = new Context()
@@ -236,37 +259,26 @@ export async function runSshHelper(transport: HelperTransport): Promise<void> {
         }, signal)
       return Buffer.from(bytes).toString('base64')
     }
+    if (method === 'fs.write') {
+      const input = parseWriteRequest(writeTextRequest, raw)
+      return ctx.fs.writeText(asTarget(input.target), input.content, input.options as FsWriteOptions,
+        signal, await policy(input.policy, signal))
+    }
     if (method === 'fs.writeBytes') {
-      const input = z.object({
-        target: targetSchema, data: z.base64(), expected: intentSchema.optional(), policy: policySchema,
-      }).strict().parse(raw)
+      const input = parseWriteRequest(writeBytesRequest, raw)
       const bytes = Buffer.from(input.data, 'base64')
       if (bytes.byteLength > MAX_BYTE_WRITE_BYTES) {
         throw new FsError('SSH byte write exceeds the 8 MiB limit', 'FS_TOO_LARGE')
       }
-      const resolved = await policy(input.policy, signal)
-      return await ctx.fs.writeBytes(
-        asTarget(input.target), bytes,
-        input.expected === undefined ? undefined : intentSchema.parse(input.expected) as FsWriteIntent, signal, resolved,
-      )
+      return ctx.fs.writeBytes(asTarget(input.target), bytes, input.options as FsWriteOptions,
+        signal, await policy(input.policy, signal))
     }
-    if (method === 'fs.write' || method === 'fs.edit') {
+    if (method === 'fs.edit') {
       const input = z.object({
-        target: targetSchema, content: z.string().optional(), edit: editSchema.optional(),
-        expected: z.union([intentSchema, z.object({ version: z.string() }).strict()]).optional(), policy: policySchema,
+        target: targetSchema, edit: editSchema, expected: versionGuardSchema.optional(), policy: policySchema,
       }).strict().parse(raw)
-      const target = asTarget(input.target)
-      const resolved = await policy(input.policy, signal)
-      if (method === 'fs.write') return ctx.fs.writeText(
-        target, z.string().parse(input.content),
-        input.expected === undefined ? undefined : intentSchema.parse(input.expected) as FsWriteIntent, signal, resolved,
-      )
-      return ctx.fs.editText(
-        target, editSchema.parse(input.edit),
-        input.expected === undefined
-          ? undefined : z.object({ version: z.string() }).strict().parse(input.expected) as { version: FsVersion },
-        signal, resolved,
-      )
+      return ctx.fs.editText(asTarget(input.target), input.edit, input.expected as { version: FsVersion } | undefined,
+        signal, await policy(input.policy, signal))
     }
     if (method === 'fs.patch' || method === 'fs.delete') {
       const schema = z.object({ target: targetSchema, expected: versionGuardSchema.optional(), policy: policySchema }).strict()

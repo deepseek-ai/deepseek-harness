@@ -54,7 +54,7 @@ async function writeFileAtomic(
 ): Promise<void> {
   await localFileOperation({
     op: 'write', path, display: options.displayPath ?? path, content, basisMaxBytes: 0,
-    expected: options.createIfAbsent === true ? { kind: 'createIfAbsent' } : undefined,
+    options: { createMode: 0o644, expected: options.createIfAbsent === true ? { kind: 'createIfAbsent' } : undefined },
   }, signal, hooks)
 }
 
@@ -1133,7 +1133,7 @@ describe('publication staging', () => {
     const file = join(dir, 'a.txt')
     const staging: string[] = []
     for (const content of ['one', 'two']) {
-      await localFileOperation({ op: 'write', path: file, display: file, content, expected: undefined, basisMaxBytes: 0 }, undefined, {
+      await localFileOperation({ op: 'write', path: file, display: file, content, options: { createMode: 0o644 }, basisMaxBytes: 0 }, undefined, {
         inspectTemp: ({ stagingDir }) => { staging.push(stagingDir) },
       })
     }

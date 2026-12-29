@@ -56,10 +56,10 @@ const files = fileOperations(run, {
   keyOf: real => real, pathOf: target => target.targetKey, cwd: undefined, basisMaxBytes: 10 * 1024 * 1024,
 })
 const target = await files.resolve('notes.txt')
-await files.writeText(target, 'hello\n', { kind: 'createIfAbsent' })
+await files.writeText(target, 'hello\n', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })
 ```
 
-On POSIX, `writeText` requests mode `0644` for new files. The host's `umask` can restrict this mode. For example, `077` gives `0600`. New files from `writeBytes` use `0600`. Replacements preserve the target's read, write, and execute bits. Moves preserve the source's bits.
+The `write` request carries the caller's [`FsWriteOptions`](../../fs/fs/README.md#use-this-package) in `options`. Put the guard in `options.expected`. A top-level guard causes `FS_INVALID_ARGUMENT` before publication even when `options.createMode` is valid. The same error covers missing options, invalid modes, malformed guards, and unknown option keys. On POSIX, the host's umask applies to `options.createMode` when writing text or bytes to a new file. Replacements preserve the target's read, write, and execute bits. Moves preserve the source's bits.
 
 Each method returns the `FileSystem` outcome of [`dsh-fs`](../../fs/fs/README.md). Every filesystem failure rejects as an `FsError` with a stable `FS_*` code; a thrown value without such a code is a defect and propagates unchanged. `FileOperationHooks` in `env.hooks` add native publication steps, such as the Windows DACL copy and security-preserving replacement, override the staging names and the no-replace link, and expose checkpoints for tests; an omitted hook uses portable `node:fs/promises` behavior.
 
