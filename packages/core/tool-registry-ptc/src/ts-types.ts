@@ -297,6 +297,14 @@ function renderType(schema: unknown, indent: number, aliases?: Map<string, strin
   }
 }
 
+// FIXME: Derive program return types from tool-declared adaptations, together with the binding adapter in ptc.ts.
+function renderSdkOutput(schema: ToolSdkSchema, aliases: Map<string, string>): string {
+  if (schema.name === 'read_image') return 'Image'
+  const value = renderType(schema.output, 0, aliases)
+  if (schema.name === 'cua') return `Image | ${value}`
+  return value
+}
+
 /** Render the argument and call instructions for the selected execution syntax. */
 function renderSdkInstructions(programFormat: PtcProgramFormat): string {
   const programDescription = programFormat === 'function-body'
@@ -417,9 +425,7 @@ export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat:
       ? `tools.${schema.name}`
       : `tools[${JSON.stringify(schema.name)}]`
     const params = jsonSchemaToTs(schema.parameters, 0)
-    // FIXME: Derive program return types from tool-declared adaptations, together with the binding adapter in ptc.ts.
-    const output = schema.name === 'read_image' ? 'Image'
-      : `${schema.name === 'cua' ? 'Image | ' : ''}${renderType(schema.output, 0, aliases)}`
+    const output = renderSdkOutput(schema, aliases)
     const signature = `\`\`\`ts\n${binding}: (args: ${params}) => Promise<${output}>\n\`\`\``
     const heading = `Available \`run_code\` tool \`${collapseProse(schema.name).replaceAll('`', '\\`')}\`:`
     const description = collapseProse(schema.description).replace(/^(?:#|```)/, '\\$&')
