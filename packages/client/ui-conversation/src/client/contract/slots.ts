@@ -141,7 +141,7 @@ export interface MessageImagesOwnerProps {
   compact?: boolean
   /** Fixed, uncropped thumbnail for an attachment list row. */
   thumbnail?: boolean
-  /** Text-height thumbnails for the end of a one-line row, each magnified on hover; the first three, then a count. */
+  /** Text-height thumbnails for the end of a one-line row, each magnified on hover; the first three distinct images, then a count. */
   inline?: boolean
 }
 

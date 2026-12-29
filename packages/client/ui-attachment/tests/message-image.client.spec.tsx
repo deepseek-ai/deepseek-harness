@@ -379,9 +379,9 @@ describe('ImageGallery', () => {
       expect(container.querySelector('[data-align="end"]')).not.toBeNull()
     }
     expect(loadImage).toHaveBeenCalledOnce()
-    slot.update({ images: [{ attachment }, { attachment }, { attachment }, { attachment }], loadImage, align: 'end', inline: true })
-    await waitFor(() => { expect(view.getAllByRole('button', { name: 'history.png，点击查看原图' })).toHaveLength(3) })
-    expect(view.getByText('+1')).toBeTruthy()
+    slot.update({ images: [{ attachment }, { preview: { url: 'blob:echo', name: 'echo.png' } }], loadImage, align: 'end', inline: true })
+    await waitFor(() => { expect(view.getByRole('button', { name: 'history.png，点击查看原图' })).toBeTruthy() })
+    expect(view.getByRole('button', { name: 'echo.png，点击查看原图' }).hasAttribute('data-variant')).toBe(false)
   })
 })
 
@@ -420,6 +420,16 @@ describe('inline thumbnails', () => {
     ]) })
     expect(view.getByText('+2')).toBeTruthy()
     expect(load.mock.calls.map(([ref]) => ref.name)).toEqual(['a.png', 'b.png', 'c.png'])
+  })
+
+  it('draws a repeated image once and leaves repeats out of the count', () => {
+    const [a, b, c, d] = [shot('a.png', '1'), shot('b.png', '2'), shot('c.png', '3'), shot('d.png', '4')]
+    const load = Object.assign(async () => 'blob:x', { peek: () => 'blob:x' })
+    const view = inline([a, a, b, { attachment: { ...b.attachment } }, c, a, d], load)
+    expect(view.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([
+      'a.png，点击查看原图', 'b.png，点击查看原图', 'c.png，点击查看原图',
+    ])
+    expect(view.getByText('+1')).toBeTruthy()
   })
 
   it('magnifies the image under the pointer with its name, then opens the original', async () => {

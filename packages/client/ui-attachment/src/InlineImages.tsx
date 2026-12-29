@@ -97,20 +97,24 @@ function InlineImage({ image, load, labels, fileDrag, getTriggerProps }: Omit<In
   )
 }
 
+/** What an image shows: its content address, or the address of a local preview. */
+function imageId(image: MessageImageSpec): string {
+  return 'attachment' in image ? image.attachment.attachmentId : image.preview.url
+}
+
 /**
- * Render inline thumbnails. Pointing at one shows it magnified with its name;
- * activating it opens the original.
- * @param props - images in order and the gallery's loader, labels, drag, and menu services.
+ * Render inline thumbnails, one per distinct image, so an image read twice takes one place.
+ * Pointing at one shows it magnified with its name; activating it opens the original.
+ * @param props - images in order, repeats included, and the gallery's loader, labels, drag, and menu services.
  * @returns the first thumbnails and a count of the others.
  */
 export function InlineImages({ images, ...services }: InlineImagesProps) {
-  const hidden = images.length - VISIBLE_IMAGES
+  const seen = new Set<string>()
+  const distinct = images.filter(image => !seen.has(imageId(image)) && seen.add(imageId(image)))
+  const hidden = distinct.length - VISIBLE_IMAGES
   return (
     <span className={css.group}>
-      {images.slice(0, VISIBLE_IMAGES).map((image, index) => (
-        <InlineImage key={`${'attachment' in image ? image.attachment.attachmentId : image.preview.url}:${index}`}
-          image={image} {...services} />
-      ))}
+      {distinct.slice(0, VISIBLE_IMAGES).map(image => <InlineImage key={imageId(image)} image={image} {...services} />)}
       {hidden > 0 && <span className={css.more}>{`+${hidden}`}</span>}
     </span>
   )
