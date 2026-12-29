@@ -77,10 +77,20 @@ describe('draft pull requests', () => {
       const github = { event_name: 'pull_request', event: { action, pull_request: { draft } }, run_attempt: attempt }
       for (const [id, job] of Object.entries(jobs)) {
         if (typeof job.if !== 'string') throw new Error(`Missing event guard for ${id}`)
-        const expensive = id === verdict || deferred.some(key => key === id)
+        const expensive = deferred.some(key => key === id)
         expect(evaluate(job.if, github), `${action} attempt ${attempt}: ${id}`).toBe(full || !expensive)
       }
       expect(evaluate(name, github) === required).toBe(!draft)
+    }
+    const aggregate = jobs[verdict]!
+    const check = aggregate.steps!.find(step => step.name === 'Fail if any needed job did not succeed')!.if!
+    // A failed-jobs-only rerun keeps the independent draft skips from attempt 1.
+    const retry = { event_name: 'pull_request', event: { pull_request: { draft: true } }, run_attempt: '2' }
+    const results: string[] = aggregate.needs!.map(id => deferred.some(key => key === id) ? 'skipped' : 'success')
+    expect(evaluate(check, retry, false, results)).toBe(false)
+    for (const result of ['failure', 'cancelled']) {
+      results[0] = result
+      expect(evaluate(check, retry, false, results)).toBe(true)
     }
   })
 })

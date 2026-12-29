@@ -308,7 +308,7 @@ jobs:
   # succeed. The merge converts every shard's V8 coverage to per-file reports
   # and needs several GB of heap: a 2-vCPU runner took 154s against ~30s on the
   # former 16-vCPU lane (run 44667701311), so this job uses an 8-vCPU runner.
-  # A failed shard skips this job, and the skipped result fails all-checks-passed.
+  # A failed shard skips this job. The verdict checks both the shards and the report.
   node-24-coverage-report:
     needs: node-24-coverage
     if: *full
@@ -1221,7 +1221,7 @@ jobs:
   # passed" instead of enumerating matrix legs whose names change as lanes and
   # node versions evolve. Every blocking job in THIS workflow must be listed in
   # `needs` or be needed by a listed job: a failed node-24-coverage shard skips
-  # node-24-coverage-report, and a skipped need fails this verdict. `needs`
+  # node-24-coverage-report, so the verdict also needs the shards directly. `needs`
   # cannot cross workflow files: native Windows jobs report
   # the separate "windows checks passed" verdict from ci-windows.yml, Python
   # jobs report "python checks passed" from ci-python.yml, and Wine plus the
@@ -1229,7 +1229,7 @@ jobs:
   # An explicit status function runs the verdict after failed/skipped needs
   # without keeping a cancelled workflow alive for an obsolete verdict.
   all-checks-passed:
-    # Skipped checks can satisfy branch protection. Reserve the required name for full validation after readiness.
+    # Draft runs can omit checks and must never supply the protected name.
     name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'draft Linux checks' || 'all checks passed' }}
     # This bookkeeping-only verdict must not depend on custom-pool
     # provisioning — and under Linux failover it follows the same selector as
@@ -1246,16 +1246,16 @@ jobs:
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'ubuntu-latest' }}
-    needs: [publisher-isolated, node-24, node-24-coverage-report, node-24-lint, node-24-bench, node-24-build, node-24-typecheck-cross-check, node-24-consumers, node-24-web-snapshot, node-compat]
-    if: >-
-      ${{ !cancelled() &&
-          ((github.event_name == 'pull_request' && (!github.event.pull_request.draft || github.run_attempt > 1))
-          || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
+    needs: [publisher-isolated, node-24, node-24-coverage, node-24-coverage-report, node-24-lint, node-24-bench, node-24-build, node-24-typecheck-cross-check, node-24-consumers, node-24-web-snapshot, node-compat]
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
     steps:
+      # Re-running only failed jobs can leave the draft's deferred jobs skipped.
       - name: Fail if any needed job did not succeed
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        if: >-
+          contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+          || (contains(needs.*.result, 'skipped') && !(github.event_name == 'pull_request' && github.event.pull_request.draft))
         run: |
           echo "::error::Needed job results: ${{ join(needs.*.result, ', ') }}"
           exit 1
-      - name: All checks passed
-        run: echo "All needed jobs succeeded (${{ join(needs.*.result, ', ') }})"
+      - name: Report job results
+        run: echo "Job results ${{ join(needs.*.result, ', ') }}"

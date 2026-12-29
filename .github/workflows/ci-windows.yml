@@ -412,7 +412,7 @@ jobs:
   # ci.yml's "all checks passed": every blocking job in THIS workflow is
   # listed in `needs`. The bookkeeping job follows the Linux failover switch.
   windows-checks-passed:
-    # Skipped checks can satisfy branch protection. Reserve the required name for full validation after readiness.
+    # Draft runs can omit checks and must never supply the protected name.
     name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'draft Windows checks' || 'windows checks passed' }}
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404'
@@ -421,15 +421,15 @@ jobs:
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'ubuntu-latest' }}
     needs: [windows-publisher, windows-build, windows-coverage, windows-coverage-report, windows-native-tests]
-    if: >-
-      ${{ !cancelled() &&
-          ((github.event_name == 'pull_request' && (!github.event.pull_request.draft || github.run_attempt > 1))
-          || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
     steps:
+      # Re-running only failed jobs can leave the draft's deferred jobs skipped.
       - name: Fail if any needed job did not succeed
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        if: >-
+          contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+          || (contains(needs.*.result, 'skipped') && !(github.event_name == 'pull_request' && github.event.pull_request.draft))
         run: |
           echo "::error::Needed job results: ${{ join(needs.*.result, ', ') }}"
           exit 1
-      - name: Windows checks passed
-        run: echo "All needed jobs succeeded (${{ join(needs.*.result, ', ') }})"
+      - name: Report job results
+        run: echo "Job results ${{ join(needs.*.result, ', ') }}"
