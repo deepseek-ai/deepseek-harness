@@ -34,9 +34,10 @@ const SECOND_PROMPT = 'Now give the final answer.'
 const NEXT_PROMPT = 'Keep this later input in the original conversation.'
 
 /**
- * Adapt the borrowed recording into response -> tools -> interrupted Think,
- * followed by two ordinary completed responses. The first response keeps
- * copy/clock but is not a legal branch point; the second is the real turn tail.
+ * Adapt the borrowed recording into response -> tools -> interrupted Think
+ * closed by a stored `aborted` turn end, followed by two ordinary completed
+ * responses. Every durably closed turn with a text response exposes branch at
+ * its turn-tail footer.
  * @param raw - Recorded seeded-history JSONL.
  * @returns A contiguous, closed three-turn fixture.
  */
@@ -232,7 +233,7 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     }
   })
 
-  it.skipIf(MODE === 'record')('enables branch only on the completed transcript tail', async () => {
+  it.skipIf(MODE === 'record')('enables branch on every durably closed turn footer, including stopped turns with trailing work', async () => {
     onTestFailed(() => saveFailureShot(page, 'screenshots/non-migrating-session-reads/web-e2e-message-actions'))
     const groupRow = page.locator('[role="treeitem"]').first()
     await groupRow.waitFor({ timeout: 15_000 })
@@ -248,8 +249,8 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     ).toBe(0)
 
     // Focus-reveal the footers (hover:hover keeps them opacity-hidden until
-    // hover/focus-within). Branch renders only under assistant answers — user
-    // bubbles carry none — and only a completed transcript tail enables it.
+    // hover/focus-within). Branch renders only on durably closed turn footers;
+    // user bubbles carry none.
     const copyButtons = page.getByRole('button', { name: 'Copy' })
     await expect.poll(() => copyButtons.count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(4)
     await copyButtons.first().focus()
@@ -258,11 +259,11 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     await expect.poll(
       () => branchButtons.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-disabled'))),
       { timeout: 5_000 },
-    ).toEqual(['true', null, null])
+    ).toEqual([null, null, null])
     await branchButtons.first().press('Shift+Tab')
     await page.keyboard.press('Tab')
     await expect.poll(() => page.getByRole('tooltip').allTextContents(), { timeout: 5_000 })
-      .toEqual(['Available only on the last message of a completed turn'])
+      .toEqual(['Branch into a new conversation'])
     await expect.poll(() => page.getByRole('button', { name: 'Edit' }).count(), { timeout: 5_000 }).toBe(0)
   }, 60_000)
 
