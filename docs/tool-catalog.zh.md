@@ -29,6 +29,7 @@
 | `@deepseek-ai/dsh-tool-registry-ptc` | `run_code` | `ctx.workingDirectory (Agent executions)`、`ctx.tools`、`ctx.ptcRuntime`、`ctx.systemPrompt` | `tool/call`、`one tool/ptc-dispatch-start + tool/ptc-dispatch pair per bridged sub-call`、`tool/result` | - | PTC 根注册表只向模型公开 run_code，并在生成的 TypeScript SDK 中声明其作用域提供的其他工具。程序绑定按提交顺序进入共享的受守卫工具流水线；并行安全的函数体最多重叠 maxParallelSubCalls 个，嵌套结果保持与外层程序关联。最终超时时间与 maxSubCallsPerMinute 决定调用总额度；超限会终止程序。 |
 | `@deepseek-ai/dsh-plan-mode` | `exit_plan_mode` | `ctx.tools`、`ctx.systemPrompt`、`ctx.agents`、`ctx.userQuestions (execution time, opportunistic)` | `tool/call`、`plan/mode inactive on an approved review`、`tool/result` | - | 规划未激活时，exit_plan_mode 仍保留在面向模型的 schema 中，这样状态转换不会在规划策略变更之外额外造成工具目录变动。其执行路径会拒绝规划模式之外的调用；在规划模式下，它通过用户交互 seam 提交计划（批准／根据反馈继续规划），批准后会在步骤边界记录规划模式已停用。 |
 | `@deepseek-ai/dsh-tool-bash` | `bash` | `ctx.workingDirectory`、`ctx.tools`、`ctx.shell`、`ctx.systemPrompt`、`ctx.shellEnv`、`ctx.jobs for run_in_background and the job-backed foreground path` | `tool/call`、`tool/result` | - | bash 工具是 bash 执行器 seam 面向模型的消费方。组合中有 job 注册表时，每次调用一启动就注册到通用 `ctx.jobs` 运行时，并通过 `job_*` 工具（来自 `@deepseek-ai/dsh-tool-jobs`）收集／停止；没有注册表或 `enableRunInBackground: false` 时，工具注册不带 `run_in_background` 参数的纯前台 schema。 |
+| `@deepseek-ai/dsh-tool-cua` | `cua_run_code` | `ctx.tools`, `ctx.systemPrompt`, `ctx.cuaTools` | `tool/call`, `tool/ptc-dispatch-start`, `tool/ptc-dispatch`, `tool/result` | `cua` | exposedTool 默认为 cua_run_code。选用 cua 后可直接调用，或在 PTC 中通过 tools.cua 调用。省略插件或在条目上设置 disabled: true 即可关闭两种工具。 |
 | `@deepseek-ai/dsh-tool-document` | `document_convert`、`document_recalculate`、`document_render` | `ctx.workingDirectory`、`ctx.tools`、`ctx.fs`、`ctx.agents`、`ctx.officeKit`、`ctx.attachments and ctx.llm for document_render` | `tool/call`、`tool/result with rendered image attachments`、`temporary converted files in the Office kit output store` | - | Agent 成功加载 Office 技能后，从下一步起向其声明这些工具；上一次请求头已声明 Office 工具时继续保留。未安装 LibreOffice Kit 时，已声明工具的调用以 Office 服务的 unavailable 错误失败。 |
 | `@deepseek-ai/dsh-tool-present` | `present` | `ctx.workingDirectory`、`ctx.tools`, `ctx.fs`, `ctx.agents` | `tool/call`, `deliverables/presented 在成功的最终结果之后`, `tool/result` | - | 交付归调用方 Session 所有；Web ui-deliverables 提供源文件打开与卡片。 |
 | `@deepseek-ai/dsh-tool-pwsh` | `pwsh` | `ctx.workingDirectory`、`ctx.tools`、`ctx.shell`、`ctx.systemPrompt`、`ctx.shellEnv`、`ctx.jobs for run_in_background and the job-backed foreground path` | `tool/call`、`tool/result` | - | pwsh 工具是 Windows 组合中 bash 执行器 seam 的 PowerShell 方言消费方（由 `@deepseek-ai/dsh-pwsh-local` 等 PowerShell 执行器为 `ctx.shell` 提供后端）；除沙箱接口外，它逐项对应 bash 工具调用。使用 `run_in_background` 的运行会注册到通用 `ctx.jobs` 运行时，并通过 `job_*` 工具收集／停止；托管的 `DSH_*` 环境来自 `@deepseek-ai/dsh-shell-env`。每次调用都在新进程中运行，不使用持久 PTY 会话。路径采用原生 `C:\...` 形式，变量采用 `$env:NAME`。 |
@@ -945,6 +946,54 @@ PTC 根注册表只向模型公开 run_code，并在生成的 TypeScript SDK 中
 来源：[`packages/shell/tool-bash/src/index.ts`](../packages/shell/tool-bash/src/index.ts)
 
 bash 工具是 bash 执行器 seam 面向模型的消费方。组合中有 job 注册表时，每次调用一启动就注册到通用 `ctx.jobs` 运行时，并通过 `job_*` 工具（来自 `@deepseek-ai/dsh-tool-jobs`）收集／停止；没有注册表或 `enableRunInBackground: false` 时，工具注册不带 `run_in_background` 参数的纯前台 schema。
+
+<a id="deepseek-aidsh-tool-cua"></a>
+
+## `@deepseek-ai/dsh-tool-cua`
+
+### `cua_run_code`
+
+运行 TypeScript 程序来观察和操作桌面应用。全局 cua 对象可以直接使用。可以保留应用和窗口对象供下次调用。其他会话工具请在 cua_run_code 外直接调用。用 inspect(...values) 显示所选的文本和图像。程序由 TypeScript REPL 语句组成，只支持可擦除的语法，不支持枚举和命名空间。类型注解仅供参考。顶层支持声明和 await，不支持 return。用 inspect(...values) 显示输出，避免使用 console。只有短文本中的反斜杠需要原样保留时才用原始模板字符串，例如正则表达式。其余文本使用普通字符串。写入文件时，用带引号的字符串数组逐行表示内容，再用换行符连接。程序使用严格模式，给未声明的名字赋值会抛出异常。需要全局变量时请使用 globalThis。不能使用 eval 和 new Function。该 Agent 的变量、函数和导入的模块会在调用之间保留。每个程序都有自己的顶层作用域。后续程序会复制先前程序中的顶层 let、const、var、类和函数声明，以及先前程序从更早的程序接收的名字。复制的是变量的值，因此对象仍然共享。同一程序中不要一边使用复制的值一边重新声明同名变量。给复制的变量赋值只改变当前程序中的副本，即使它原先由 const 声明，后续程序也会收到新值。不要在块内声明 var，它会影响后续程序复制的值。早先的函数和仍在运行的代码保留它们捕获的值，后续赋值不会被复制。请用对象保存共享的可变状态。重新声明已有名字时如果程序在声明完成前失败，后续程序保留原值。使用 await import(...) 导入模块，不能使用 require 和 module。相对导入路径以环境中第一个程序的工作目录为准。process.cwd() 和相对文件路径使用各程序自己的工作目录。直接访问文件系统要遵守环境启动时的沙箱策略，process.env 初始为空。超时和取消结果会说明变量是否保留。重启、沙箱变化或进程故障会清除变量。需要重新创建缺失的变量和资源，会话历史无法恢复状态。先前的修改和工具操作不会回滚。获准扩大权限的程序在新环境中运行，结束后丢弃变量。程序结束前要等待工具调用和清理完成，否则未完成的调用会失败。程序结束、超时或取消后会拒绝新的调用并丢弃捕获的输出，后台任务仍可能改变状态。程序结束前要等待子进程完成，原始输出归当前求值过程所有。每个程序从会话当前目录启动，运行中的程序保留初始目录。扩大沙箱权限的批准只对本次完整程序和嵌套工具调用生效。只有确认访问被拒绝后才请求扩大权限。重试前先检查已经完成的操作，程序不会自动重放。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "code": {
+      "type": "string",
+      "description": "The TypeScript program to execute, following this tool's execution instructions."
+    },
+    "description": {
+      "type": "string",
+      "description": "Clear, concise description of what this program does in active voice, 5-10 words (shown in the UI). Examples: \"Count TODO markers across packages\"; \"Read failing test and its fixture\"; \"Rename config key in every cordis.yml\"."
+    },
+    "timeoutMs": {
+      "type": "number",
+      "description": "Positive elapsed-time budget in milliseconds, including nested tool and approval waits. Default 120000; capped at 600000. Zero does not disable the deadline."
+    },
+    "sandbox_permissions": {
+      "type": "string",
+      "description": "Wider sandbox mode for this complete program execution; requires justification and approval.",
+      "enum": [
+        "workspace-write",
+        "danger-full-access"
+      ]
+    },
+    "justification": {
+      "type": "string",
+      "description": "Reason this complete program needs wider access, shown to the user for approval. Use the language of the user’s current request."
+    }
+  },
+  "required": [
+    "code",
+    "description"
+  ]
+}
+```
+
+Source: [`packages/computer-use/cua/src/tool-registration.ts`](../packages/computer-use/cua/src/tool-registration.ts)
+
+exposedTool 默认为 cua_run_code。选用 cua 后可直接调用，或在 PTC 中通过 tools.cua 调用。省略插件或在条目上设置 disabled: true 即可关闭两种工具。
 
 <a id="deepseek-aidsh-tool-document"></a>
 

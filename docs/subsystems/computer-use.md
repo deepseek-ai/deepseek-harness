@@ -6,6 +6,8 @@ Computer use lets a model observe and operate the local desktop through a config
 
 [Computer Use](../../packages/computer-use/cua/README.md) is available on macOS and Windows and on by default. Turn it on or off with the **Computer use** switch under **Plugins → Built-in plugin settings**.
 
+Each preset opts into native Computer use through [`tool-cua`](../../packages/computer-use/tool-cua/README.md). Turning off Computer use on the Host withdraws it from all presets.
+
 Both native providers use the [shared CUA library](../../packages/computer-use/cua/README.md#use-this-package) to check configured and saved application grants. When a decision is needed, the library asks the user through User Questions.
 
 The CUA provider owns `ctx.cuaAccess` for system-permission status, explicit system requests, application revocation, live Session application streaming, and per-Session application icon lookup. Its [permission page](../../packages/computer-use/cua/README.md) projects permission controls, and the Session panel displays its live application activity; app/window operations enforce the provider's consent policy before dispatch.
@@ -276,6 +278,23 @@ registerExtension(extension: CuaProgramExtension): () => void
 ```
 
 Types: [Agent](core.md) · [ImageAttachmentRef](attachment.md) · [ImageRequestTarget](attachment.md)
+
+Source: [`packages/computer-use/cua/src/tool-registration.ts`](../../packages/computer-use/cua/src/tool-registration.ts)
+
+<a id="ctxcuatools--cuatools"></a>
+
+### `ctx.cuaTools` — `CuaTools`
+
+Native tool contributions for Agent presets.
+
+```ts cordis-catalog
+/**
+ * Install the tool, instructions and optional skill for the lifetime of the preset's provider injection.
+ * @param scope - Preset context that injected this service and owns the registrations.
+ * @param exposedTool - Requested tool name. A provider configured with `agentPreset: false` always supplies `cua`.
+ */
+mount(scope: Context, exposedTool: 'cua' | 'cua_run_code'): void
+```
 
 Source: [`packages/computer-use/cua/src/tool-registration.ts`](../../packages/computer-use/cua/src/tool-registration.ts)
 

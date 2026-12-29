@@ -1216,6 +1216,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'cuaTools',
+    summary: 'Native tool contributions for Agent presets.',
+    description: 'Native tool contributions for Agent presets.',
+    methods: [
+      {
+        signature: 'mount(scope: Context, exposedTool: \'cua\' | \'cua_run_code\'): void',
+        description: 'Install the tool, instructions and optional skill for the lifetime of the preset\'s provider injection.',
+        parameters: [{ name: 'scope', description: 'Preset context that injected this service and owns the registrations.' }, { name: 'exposedTool', description: 'Requested tool name. A provider configured with `agentPreset: false` always supplies `cua`.' }],
+      },
+    ],
+  },
+  {
     key: 'deepseekAccount',
     summary: 'Account login, credentials, and client-safe Remote operations.',
     description: 'Account login, credentials, and client-safe Remote operations.',

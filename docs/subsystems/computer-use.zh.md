@@ -6,6 +6,8 @@
 
 [Computer Use](../../packages/computer-use/cua/README.zh.md) 支持 macOS 和 Windows，默认开启。可在“插件”的“内置插件配置”下用**自动电脑操作**开关开启或关闭。
 
+预设通过 [`tool-cua`](../../packages/computer-use/tool-cua/README.zh.md) 选择是否启用原生电脑操作。Host 关闭电脑操作后，所有预设都会停用该工具。
+
 两个原生提供方都通过[共享 CUA 库](../../packages/computer-use/cua/README.zh.md#use-this-package)检查配置中指定或已保存的应用授权。需要用户决定时，共享库通过 User Questions 询问用户。
 
 CUA provider 通过 `ctx.cuaAccess` 提供系统权限状态、用户主动申请、应用授权撤销、会话活跃应用流式推送与按会话查询应用图标。[权限页面](../../packages/computer-use/cua/README.zh.md)投影权限控件，会话面板展示实时应用活动；app/window 操作在分派前执行 provider 的授权检查。
@@ -276,6 +278,23 @@ registerExtension(extension: CuaProgramExtension): () => void
 ```
 
 Types: [Agent](core.zh.md) · [ImageAttachmentRef](attachment.zh.md) · [ImageRequestTarget](attachment.zh.md)
+
+Source: [`packages/computer-use/cua/src/tool-registration.ts`](../../packages/computer-use/cua/src/tool-registration.ts)
+
+<a id="ctxcuatools--cuatools"></a>
+
+### `ctx.cuaTools` — `CuaTools`
+
+Native tool contributions for Agent presets.
+
+```ts cordis-catalog
+/**
+ * Install the tool, instructions and optional skill for the lifetime of the preset's provider injection.
+ * @param scope - Preset context that injected this service and owns the registrations.
+ * @param exposedTool - Requested tool name. A provider configured with `agentPreset: false` always supplies `cua`.
+ */
+mount(scope: Context, exposedTool: 'cua' | 'cua_run_code'): void
+```
 
 Source: [`packages/computer-use/cua/src/tool-registration.ts`](../../packages/computer-use/cua/src/tool-registration.ts)
 
