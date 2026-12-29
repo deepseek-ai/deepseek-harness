@@ -6,7 +6,9 @@
  */
 import type { BoundActions } from '@deepseek-ai/dsh-client-store'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import {
   locationOf, type ReadDocumentBytes, type ReadWorkspaceFilePage, type SessionFile, type StatDocument, type WriteDocumentBytes,
 } from './rpc.ts'
@@ -180,9 +182,20 @@ export function textFace(
       reads.editWork = new AbortController()
       return AbortSignal.any([signal, reads.editWork.signal])
     }
+    /** Read the complete file into memory; a Blob that cannot be read fails like the request for it. */
+    const readContent = async (file: SessionFile, signal: AbortSignal): Promise<RemoteResult<{ data: Uint8Array; version: string }>> => {
+      const result = await readAll(file, signal)
+      if (!result.ok) return result
+      const { data, version } = result.value
+      try {
+        return { ok: true, value: { data: new Uint8Array(await data.arrayBuffer()), version } }
+      } catch (error) {
+        return { ok: false, error: new RemoteError('gateway/internal', String(error), {}) }
+      }
+    }
     /** The version now on disk if the file still holds `base`: a change of its metadata alone also changes the version. */
     const unchangedVersion = async (file: SessionFile, base: Uint8Array, signal: AbortSignal): Promise<string | undefined> => {
-      const disk = await readAll(file, signal)
+      const disk = await readContent(file, signal)
       return !signal.aborted && disk.ok && sameBytes(disk.value.data, base) ? disk.value.version : undefined
     }
     const endEdit = (tabId: TabId, reads: TabReads): void => {
@@ -306,7 +319,7 @@ export function textFace(
         const replaces = reads.edit === undefined || (discard && reads.edit.draft.dirty)
         const lifetime = beginEditWork(reads, signal)
         actions.editLoading(tabId, replaces ? 'replace' : 'refresh')
-        void readAll(file, lifetime).then((result) => {
+        void readContent(file, lifetime).then((result) => {
           if (lifetime.aborted) return
           const { edit } = reads
           // Text typed since the read started counts as well.

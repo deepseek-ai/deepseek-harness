@@ -93,8 +93,10 @@ export function page(offset: number, lines: readonly string[], eof: boolean, ver
 
 /** One complete file the Host would return. */
 export function complete(body: string | Uint8Array, version = 'v1'): RemoteResult<DocumentFileBytes> {
-  const data = Uint8Array.from(typeof body === 'string' ? new TextEncoder().encode(body) : body)
-  return { ok: true, value: { absolutePath: ABSOLUTE_PATH, version, offset: 0, eof: true, bytes: data.byteLength, data } }
+  const bytes = Uint8Array.from(typeof body === 'string' ? new TextEncoder().encode(body) : body)
+  // Settling at once keeps the order of a staged race apart from how long this environment takes to read a Blob.
+  const data = Object.assign(new Blob([bytes]), { arrayBuffer: () => Promise.resolve(bytes.slice().buffer) })
+  return { ok: true, value: { absolutePath: ABSOLUTE_PATH, version, offset: 0, eof: true, bytes: bytes.byteLength, data } }
 }
 
 /** One answered write or version check. */
