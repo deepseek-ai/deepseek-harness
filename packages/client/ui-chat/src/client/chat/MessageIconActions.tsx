@@ -19,7 +19,7 @@ export interface MessageIconActionsProps {
   clock: 'start' | 'end'
   /** Fork the session at this message; omission hides the branch action. */
   onBranch?: (() => void) | undefined
-  /** The message is not a completed transcript tail, so branch stays visible but unavailable. */
+  /** The Turn has no stored completion event to fork at, so branch stays visible but unavailable. */
   branchUnavailable?: boolean | undefined
   /** Parent layout class composed onto the actions row. */
   className?: string | undefined

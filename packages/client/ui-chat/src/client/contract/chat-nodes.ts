@@ -102,7 +102,7 @@ export interface TurnTailChatData {
   readonly time: number
   /** Last finalized content-bearing Assistant in this Turn. */
   readonly closing: FinalAssistantChatData | null
-  /** Whether non-rendered later evidence makes the closing seq non-tail. */
+  /** Whether the Turn lacks a stored completion event to fork at (an unresumed interrupted Turn or no closing reply). */
   readonly branchUnavailable: boolean
   /** Exact per-Turn accounting; absent when the loaded evidence is incomplete. */
   readonly tokenUsage?: TurnTokenUsage
