@@ -37,6 +37,10 @@ export function apply(ctx: Context, config: Config): void {
       )
     }
   }
+  // TODO(preset-subtree-removal): Once #9741 adds preset intercepts, remove this package and
+  // let dsh-cua resolve `intercept.cua.exposedTool` per Agent. Support `off` (preset default),
+  // `cua_run_code` and `cua`. Keep the tool inherited so `tools.deny` applies.
+  // Hide the tool, guidance and skill together when the Host switch or preset disables CUA.
   ctx.inject(['cuaTools'], (scope) => {
     scope.cuaTools.mount(scope, config.exposedTool)
   })
