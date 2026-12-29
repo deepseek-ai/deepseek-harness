@@ -2,11 +2,12 @@
 import { extname } from 'node:path'
 import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createScope, scopeOf, scopeParentOf, type Scope, type ScopeKey } from '@deepseek-ai/dsh-scope'
+import { scopeOf, scopeParentOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
 import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import type { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
+import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import { longEdgeDimensions, type ImageAttachmentRef, type ImageRequestTarget } from '@deepseek-ai/dsh-attachment'
 import type { SkillCandidate, SkillProvider } from '@deepseek-ai/dsh-skill'
 import type { PromptSection } from '@deepseek-ai/dsh-system-prompt'
@@ -245,19 +246,25 @@ var cua = connectCua(() => tools.cua);
   if (programEnabled && config.agentPreset !== 'ptc') {
     ctx.logger.warn('CUA agentPreset no longer selects a preset. Add @deepseek-ai/dsh-tool-cua with exposedTool: cua to the target preset.')
   }
-  const register = (scope: Context, source: ToolDefinition | PtcToolRegistry) =>
+  const instructions = (scope: Context, standalone: boolean) =>
     scope.effect(function* () {
-      const standalone = source instanceof PtcToolRegistry
       if (config.progressiveDisclosure) {
         yield mountCuaSkill(scope, standalone ? () => programGuidance : rawText).dispose
       } else if (config.offerSkill) {
         yield scope.inject(['skills'], registerComputerUseSkill).dispose
       }
-      yield standalone ? scope.tools.include(source) : scope.tools.register(source)
       yield scope.systemPrompt.section(standalone ? programInstructions(scope) : rawInstructions(scope))
+    }, 'cua.instructions')
+  const register = (scope: Context, source: ToolDefinition | PtcToolRegistry) =>
+    scope.effect(function* () {
+      const standalone = source instanceof PtcToolRegistry
+      yield instructions(scope, standalone)
+      yield standalone ? scope.tools.include(source) : scope.tools.register(source)
     }, 'cua.tool')
   return ctx.inject(['tools', 'agents', 'systemPrompt'], (base) => {
-    const uncomposed = new Map<Agent, Scope>()
+    const defaults = new AgentToolRegistry()
+    const defaultName = programEnabled ? 'cua_run_code' : tool.name
+    const uncomposed = new Map<Agent, { refresh: () => void; dispose: () => Promise<void> }>()
     const consumers = new Map<Context, ReturnType<typeof register> | undefined>()
     const registrations = new Map<CuaProgramExtension, { count: number }>()
     let program: PtcToolRegistry | undefined
@@ -283,14 +290,39 @@ var cua = connectCua(() => tools.cua);
     const attachUncomposed = (agent: Agent): void => {
       // A retired preset still owns its scope. Losing the registry must never enable an omitted tool.
       if (scopeParentOf(agent) !== undefined || uncomposed.has(agent)) return
-      const scope = createScope(agent.ctx, agent)
-      uncomposed.set(agent, scope)
-      scope.ctx.effect(() => () => { uncomposed.delete(agent) }, 'cua.uncomposed')
-      if (programEnabled) mountProgram(scope.ctx)
-      else register(scope.ctx, tool)
+      let remove: ReturnType<typeof instructions> | undefined
+      const dispose = agent.ctx.effect(() => () => {
+        uncomposed.delete(agent)
+        defaults.set(agent, [])
+        return remove?.()
+      }, 'cua.uncomposed')
+      const refresh = (): void => {
+        if (scopeParentOf(agent) !== undefined) {
+          void dispose()
+          return
+        }
+        const entry = defaults.get(defaultName)
+        if (entry && !defaults.get(defaultName, agent)) defaults.set(agent, [defaultName])
+        if (entry && base.tools.getRegistration(defaultName, agent) === entry) {
+          remove ??= instructions(agent.ctx, programEnabled)
+        } else {
+          void remove?.()
+          remove = undefined
+        }
+      }
+      uncomposed.set(agent, { refresh, dispose })
+      refresh()
     }
     base.effect(function* () {
-      yield async () => { await Promise.all([...uncomposed.values()].map(scope => scope.dispose())) }
+      yield async () => { await Promise.all([...uncomposed.values()].map(binding => binding.dispose())) }
+      if (!programEnabled) {
+        yield defaults.register(tool)
+        yield base.tools.include(defaults)
+      }
+      // Re-evaluate the instructions on restrictions and on the first preset binding.
+      yield base.on('tools/change', () => {
+        for (const binding of uncomposed.values()) binding.refresh()
+      }, { prepend: true })
       // Cancel and drain program calls before waiting for preset consumers to release the service.
       yield base.provide('cuaTools', {
         mount(scope, exposedTool) {
@@ -395,6 +427,16 @@ var cua = connectCua(() => tools.cua);
                         await Promise.all(pending)
                       }
                       program = registry
+                      yield defaults.include(registry)
+                      // The unscoped catalog also lists the program, but only an Agent may run it.
+                      yield consumer.tools.guard((exec) => {
+                        if (exec.name !== 'cua_run_code' || exec.agent !== undefined) return undefined
+                        return {
+                          reason: 'cua_run_code requires an agent-owned execution.',
+                          info: { name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' },
+                        }
+                      })
+                      yield consumer.tools.include(defaults)
                       for (const scope of consumers.keys()) consumers.set(scope, register(scope, registry))
                     }, 'cua.program-publication')
                   },
@@ -462,10 +504,6 @@ var cua = connectCua(() => tools.cua);
         if (isClosing() || scopeParentOf(agent) !== undefined) return
         if (programEnabled) await ready()
         if (!isClosing()) attachUncomposed(agent)
-      })
-      yield base.on('agent-preset/selected', (id) => {
-        const agent = base.agents.get(id)
-        if (agent !== undefined) void uncomposed.get(agent)?.dispose()
       })
       yield () => { closing = true }
       for (const agent of base.agents.list()) attachUncomposed(agent)

@@ -867,7 +867,7 @@ it('rejects malformed and unowned operations before acquiring a helper', async (
   expect(malformed.isError).toBe(true)
   expect(malformed.error?.info).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
   const definition = f.ctx.tools.get('cua', f.handle.agent)!
-  expect(f.ctx.tools.get('cua')).toBeUndefined()
+  expect(f.ctx.tools.get('cua')).toBe(definition)
   const unowned = await executeDefinitionFixture(f.ctx, definition, {
     signal: new AbortController().signal, callId: brandString<ToolCallId>('unowned'), name: 'cua', arguments: { method: 'listApps', params: {} },
   })

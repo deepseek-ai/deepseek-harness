@@ -341,15 +341,73 @@ it('does not wait for a missing program runtime when the preset omits CUA', asyn
   await expect(create('enabled-no-runtime', 'standard')).rejects.toThrow('CUA program tool is unavailable')
 })
 
-it('withdraws the preset-free tool when a previously uncomposed Agent selects a preset', async () => {
-  const { ctx } = await setup(['off'])
+it.each([
+  { agentPreset: 'ptc', name: 'cua_run_code', args: { code: 'inspect(1)', description: 'Check admission' } },
+  { agentPreset: false, name: 'cua', args: { method: 'getCapabilities', params: {} } },
+] as const)('applies restrictions to inherited $name before and after Agent creation', async ({ agentPreset, name, args }) => {
+  const { ctx } = await setup(false)
+  await ctx.use(SkillRegistry)
+  await ctx.use(provider, { agentPreset })
+  const { agent: other } = await ctx.agents.create({ sessionId: brandString<SessionId>('other') })
+  const { agent } = await ctx.agents.create({
+    sessionId: brandString<SessionId>('restricted'),
+    setup: (scope) => { scope.tools.restrict({ allow: [name] }) },
+  })
+  const call = { type: 'tool-call' as const, id: brandString<ToolCallId>('restricted-cua'), name, arguments: JSON.stringify(args) }
+  const request = { calls: [call], signal: new AbortController().signal }
+  const unowned = await ctx.tools.execute(request)
+  expect(unowned.results[0]?.result.error?.info?.code).toBe('TOOL_CONTEXT_UNAVAILABLE')
+  const definition = ctx.tools.get(name, agent)
+  expect(definition).toBeDefined()
+  await expect.poll(() => ctx.skills.get('computer-use', { scope: agent })).toBeDefined()
+  const restore = agent.ctx.tools.restrict({ deny: [name] })
+  expect(ctx.tools.get(name, agent)).toBeUndefined()
+  expect(ctx.tools.getAll(agent).map(tool => tool.name)).not.toContain(name)
+  expect((await ctx.tools.execute({ ...request, agent })).results[0]?.result.error?.info?.code).toBe('UNKNOWN_TOOL')
+  expect(await cuaPrompts(ctx, agent)).toEqual([])
+  await expect.poll(() => ctx.skills.get('computer-use', { scope: agent })).toBeUndefined()
+  expect(ctx.tools.get(name, other)).toBe(definition)
+  expect(await cuaPrompts(ctx, other)).toHaveLength(1)
+  restore()
+  expect(ctx.tools.get(name, agent)).toBe(definition)
+  expect(await cuaPrompts(ctx, agent)).toHaveLength(1)
+  await expect.poll(() => ctx.skills.get('computer-use', { scope: agent })).toBeDefined()
+})
+
+it('preserves restrictions for Agents without a preset across program reloads', async () => {
+  const { ctx } = await setup(false)
+  const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('pre-existing') })
+  const restore = agent.ctx.tools.restrict({ deny: ['cua_run_code'] })
   await ctx.use(provider, {})
-  const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('uncomposed-off') })
-  expect(ctx.tools.get('cua_run_code', agent)).toBeDefined()
-  ctx.emit('agent-preset/selected', brandString<SessionId>('absent'), 'off')
-  expect(ctx.tools.get('cua_run_code', agent)).toBeDefined()
-  await ctx.agentPresets.select(agent, 'off')
+  const { agent: other } = await ctx.agents.create({ sessionId: brandString<SessionId>('available') })
+  const previous = ctx.tools.get('cua_run_code', other)
+  expect(previous).toBeDefined()
   expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
+  const remove = ctx.cuaPrograms.registerExtension(extension)
+  onTestFinished(remove)
+  await expect.poll(() => {
+    const current = ctx.tools.get('cua_run_code', other)
+    return current !== undefined && current !== previous
+  }).toBe(true)
+  expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
+  expect(await cuaPrompts(ctx, agent)).toEqual([])
+  restore()
+  expect(ctx.tools.get('cua_run_code', agent)).toBe(ctx.tools.get('cua_run_code', other))
+  expect(await cuaPrompts(ctx, agent)).toEqual([programPrompt])
+})
+
+it.each(['ptc', false] as const)('withdraws the default tool before reporting the first preset binding (%s)', async (agentPreset) => {
+  const { ctx } = await setup(['off'])
+  await ctx.use(provider, { agentPreset })
+  const name = agentPreset === false ? 'cua' : 'cua_run_code'
+  const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('uncomposed-off') })
+  expect(ctx.tools.get(name, agent)).toBeDefined()
+  const changes: boolean[] = []
+  ctx.on('tools/change', () => { changes.push(ctx.tools.get(name, agent) !== undefined) })
+  await ctx.agentPresets.select(agent, 'off')
+  expect(changes.length).toBeGreaterThan(0)
+  expect(changes).not.toContain(true)
+  expect(ctx.tools.get(name, agent)).toBeUndefined()
   expect(await cuaPrompts(ctx, agent)).toEqual([])
 })
 
