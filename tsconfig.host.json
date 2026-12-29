@@ -21,6 +21,7 @@
     "apps/desktop-publisher/src/**/*.ts",
     "apps/desktop-publisher/tests/**/*.ts",
     "apps/desktop/native/**/*.ts",
+    "apps/desktop/packaging/**/*.ts",
     "apps/desktop/tests/**/*.ts",
     "apps/desktop-host/tests/**/*.ts",
     "benchmarks/**/*.ts",

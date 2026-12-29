@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write apps/desktop/packaging/electron-focus-patch/README.md
+/:
+  en: 15623f9daafc40e8
+  zh: 90492b737037d5f5
+/electron-focus-patch:
+  en: 1615e006998c7609
+  zh: 48e58e05c2568484
+/electron-focus-patch/summary:
+  en: 1694a901b269ceb8
+  zh: d073a37fe91bb34c
+/electron-focus-patch/table-of-contents:
+  en: a34ff9412326b4a3
+  zh: 63ef3942a659d7a0
+/electron-focus-patch/build-behavior:
+  en: 87e48f27f4ebd43f
+  zh: 88820d49c7d50d4a
+/electron-focus-patch/development-launches:
+  en: ef6de646952ce948
+  zh: 4e161c9dbaf93313
+/electron-focus-patch/supported-targets:
+  en: 783a845a1e720fab
+  zh: 68c291c8f55c37b6
+/electron-focus-patch/changing-the-stubs:
+  en: a13894c07f84fef3
+  zh: 24d35336d1312940
+/electron-focus-patch/dev-note:
+  en: b75c8458928b72b9
+  zh: b75c8458928b72b9
