@@ -188,7 +188,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // The fiber signal aborts when the fiber enters unloading, before effect
   // cleanup runs; closing the transport here releases requests still awaiting a reply.
   ctx.fiber.signal.addEventListener('abort', () => {
-    void dispose().catch(ctx.logger.error)
+    void dispose().catch(ctx.logger.error.bind(ctx.logger))
   }, { once: true })
   ctx.effect(() => dispose, 'mcp-client.connection')
   registerServerContext(ctx, config.serverName, connection)

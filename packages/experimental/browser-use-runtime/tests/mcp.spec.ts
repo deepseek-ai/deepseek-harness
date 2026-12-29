@@ -40,6 +40,8 @@ const activations: Promise<void>[] = []
 const TOOL = 'mcp__browser-fixture__visit'
 
 afterEach(async () => {
+  // Let gate-mode discovery settle before disposing so a failed assertion cannot leave a pending MCP load.
+  await Promise.allSettled(roots.map(root => writeFile(join(root, 'release'), '')))
   const disposed = await Promise.allSettled(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
   await Promise.all(activations.splice(0))
   const removed = await Promise.allSettled(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
