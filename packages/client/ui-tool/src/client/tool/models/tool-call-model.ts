@@ -300,9 +300,9 @@ const SUMMARY_KEYS: Record<ToolRowVariant, readonly string[]> = {
 
 /**
  * Name the query image of a search call that searches by image: the host of an
- * http(s) source, otherwise the last segment of the source. A sha256 id,
- * written with or without its prefix or as the last segment of a read-only
- * path, is cut to its first eight digits.
+ * http(s) source. An image of the conversation is named in the call by a content
+ * id or a read-only path, which is no name for a reader, so it yields an empty
+ * name and the search row words the summary.
  * @param image - the call's `image` argument.
  * @returns the name, or undefined when the call names no image source.
  */
@@ -310,17 +310,13 @@ function searchImageName(image: unknown): string | undefined {
   if (typeof image !== 'object' || image === null) return undefined
   const { source } = image as Record<string, unknown>
   if (typeof source !== 'string' || source.trim() === '') return undefined
-  if (/^https?:\/\//iu.test(source)) {
-    try {
-      return new URL(source).hostname
-    } catch {
-      // An address that does not parse names itself.
-      return source
-    }
+  if (!/^https?:\/\//iu.test(source)) return ''
+  try {
+    return new URL(source).hostname
+  } catch {
+    // An address that does not parse names itself.
+    return source
   }
-  const name = source.split(/[\\/]/u).filter(segment => segment !== '').at(-1) ?? source
-  const digest = /^(?:sha256:)?([0-9a-f]{8})[0-9a-f]{56}$/u.exec(name)
-  return digest === null ? name : `sha256:${digest[1]}`
 }
 
 function deriveSummary(variant: ToolRowVariant, argsRaw: string): string {

@@ -154,13 +154,13 @@ describe('tool-call-model', () => {
     })).summary).toBe('first query, second')
   })
 
-  it('names a web search by image by its query image', () => {
+  it('names a web search by an image address by its host, and leaves an image of the conversation to the search row', () => {
     const summary = (source: string) =>
       toolRowModel('web_search', running({ name: 'web_search', argsRaw: JSON.stringify({ image: { source } }) })).summary
     expect(summary('https://img.example.com/a/b.png')).toBe('img.example.com')
     const digest = 'ab'.repeat(32)
-    for (const source of [`sha256:${digest}`, digest, `/store/objects/ab/${digest}`]) expect(summary(source)).toBe('sha256:abababab')
-    expect(summary('/store/objects/b9/b970cd')).toBe('b970cd')
+    // The call names such an image by a content id or a read-only path; neither is shown.
+    for (const source of [`sha256:${digest}`, digest, `/store/objects/ab/${digest}`, '/store/objects/b9/b970cd']) expect(summary(source)).toBe('')
   })
 
   it('exposes filePath for path/file_path args and skips URL-only reads', () => {

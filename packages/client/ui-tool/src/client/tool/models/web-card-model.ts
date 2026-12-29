@@ -110,12 +110,13 @@ function webSources(value: unknown): WebSource[] | null {
 }
 
 /**
- * Derive a settled root web-search or web-fetch card from persisted metadata.
+ * Derive a settled web-search or web-fetch card from persisted metadata, for a root call and for a call a
+ * program made. A nested record without that metadata keeps the generic path, as a malformed one does.
  * @param block - running or settled Tool block.
  * @returns web-card props, or null for the generic path.
  */
 export function webCardModel(block: ToolCallBlock): WebCardModelProps | null {
-  if (block.parentCallId !== undefined || !('kind' in block) || block.isError) return null
+  if (!('kind' in block) || block.isError) return null
   const tool = validWebCall(block)
   if (tool === null || typeof block.meta !== 'object' || block.meta === null || Array.isArray(block.meta)) return null
   const meta = block.meta as Record<string, unknown>
@@ -147,6 +148,21 @@ export function webCardModel(block: ToolCallBlock): WebCardModelProps | null {
  */
 export function webPreviewImages(web: WebCardModelProps | null): MessageImageSource[] {
   return web?.kind === 'search' ? webImagePreviews(web.sources).map(remote => ({ remote })) : []
+}
+
+/**
+ * Tell whether a `web_search` call searches by an image of the conversation and carries no query text. Such a
+ * call names its image by a content id or a read-only path, which says nothing to a reader, so its row words
+ * the summary itself.
+ * @param block - running or settled Tool block.
+ * @returns true when the call's only search input is a conversation image.
+ */
+export function searchesByConversationImage(block: ToolCallBlock): boolean {
+  const call = parsedToolCall(block)
+  if (call?.name !== 'web_search') return false
+  const { queries, image } = call.args
+  if (Array.isArray(queries) && queries.some(nonBlank)) return false
+  return isRecord(image) && nonBlank(image.source) && !/^https?:\/\//iu.test(image.source.trim())
 }
 
 /**

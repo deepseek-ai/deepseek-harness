@@ -8,7 +8,7 @@ import type { ToolCallOwnerProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { MessageImagesContentInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { IconGlobeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { webCardModel, webFetchHref, webPreviewImages } from '../src/client/tool/models/web-card-model.ts'
+import { searchesByConversationImage, webCardModel, webFetchHref, webPreviewImages } from '../src/client/tool/models/web-card-model.ts'
 import { GenericToolCard } from '../src/client/tool/toolviews/GenericToolCard.tsx'
 import { WebRow, webToolview } from '../src/client/tool/toolviews/web-row.tsx'
 import { contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -185,14 +185,20 @@ describe('webCardModel', () => {
     expect(webCardModel(runningSearch())).toBeNull()
   })
 
-  it('returns null for missing calls, errors, malformed args/meta, unrelated tools, and children', () => {
+  it('returns null for missing calls, errors, malformed args/meta, and unrelated tools', () => {
     expect(webCardModel(settledSearch({ call: null }))).toBeNull()
     expect(webCardModel(settledSearch({ isError: true }))).toBeNull()
     expect(webCardModel(settledSearch({ call: { name: 'web_search', argsRaw: '{' } }))).toBeNull()
     expect(webCardModel(settledSearch({ meta: undefined }))).toBeNull()
     expect(webCardModel(settledSearch({ meta: { sources: [], truncated: 'yes' } }))).toBeNull()
     expect(webCardModel(settledSearch({ call: { name: 'echo', argsRaw: '{}' } }))).toBeNull()
-    expect(webCardModel(settledSearch({ parentCallId: 'parent' }))).toBeNull()
+  })
+
+  it('derives the same cards for the calls a program made, and none for a nested record without metadata', () => {
+    expect(webCardModel(settledSearch({ parentCallId: 'program' }))).toEqual(webCardModel(settledSearch()))
+    expect(webCardModel(settledSearch({ parentCallId: 'program', meta: imageSearchMeta() }))).toEqual(webCardModel(settledSearch({ meta: imageSearchMeta() })))
+    expect(webCardModel(settledFetch({ parentCallId: 'program' }))).toEqual(webCardModel(settledFetch()))
+    expect(webCardModel(settledSearch({ parentCallId: 'program', meta: undefined }))).toBeNull()
   })
 
   it('accepts open-root extensions while validating declared web arguments', () => {
@@ -219,6 +225,28 @@ describe('webPreviewImages', () => {
     expect(webPreviewImages(webCardModel(settledSearch()))).toEqual([])
     expect(webPreviewImages(webCardModel(settledFetch()))).toEqual([])
     expect(webPreviewImages(null)).toEqual([])
+  })
+})
+
+describe('searchesByConversationImage', () => {
+  const search = (argsRaw: string) => settledSearch({ call: { name: 'web_search', argsRaw } })
+  const digest = 'ab'.repeat(32)
+
+  it('is true for a search whose only input is an image of the conversation, however the call names it', () => {
+    for (const source of [`sha256:${digest}`, digest, `/dsh/attachments/${digest}.webp`]) {
+      expect(searchesByConversationImage(search(JSON.stringify({ image: { source } })))).toBe(true)
+      expect(searchesByConversationImage(search(JSON.stringify({ image: { source }, queries: [] })))).toBe(true)
+    }
+    expect(searchesByConversationImage(runningSearch({ argsRaw: JSON.stringify({ image: { source: digest } }) }))).toBe(true)
+  })
+
+  it('is false when query text, an image address, or no image names the search, and for other tools', () => {
+    expect(searchesByConversationImage(search(JSON.stringify({ image: { source: digest }, queries: ['at night'] })))).toBe(false)
+    expect(searchesByConversationImage(search('{"image":{"source":"https://images.example.com/full.jpg"}}'))).toBe(false)
+    expect(searchesByConversationImage(search('{"image":{"source":" "}}'))).toBe(false)
+    expect(searchesByConversationImage(settledSearch())).toBe(false)
+    expect(searchesByConversationImage(settledFetch())).toBe(false)
+    expect(searchesByConversationImage(settledSearch({ call: null }))).toBe(false)
   })
 })
 
@@ -321,17 +349,41 @@ describe('chat row web body', () => {
   })
 
   it.each([
-    ['the file name of a path image', '{"image":{"source":"/work/photos/bridge.png"}}', 'bridge.png'],
-    ['the file name of a Windows path image', '{"image":{"source":"C:\\\\photos\\\\bridge.png"},"type":"image"}', 'bridge.png'],
+    ['words for an image of the conversation named by its id', `{"image":{"source":"sha256:${'ab'.repeat(32)}"}}`, '会话里的图片'],
+    ['words for an image of the conversation named by a read-only path', '{"image":{"source":"/dsh/attachments/abab.webp"},"type":"image"}', '会话里的图片'],
     ['the host of a URL image', '{"image":{"source":"https://images.example.com/full.jpg?size=3000"}}', 'images.example.com'],
-    ['its queries when it has both', '{"image":{"source":"/work/photos/bridge.png"},"queries":["at night"]}', 'at night'],
+    ['its queries when it has both', `{"image":{"source":"${'ab'.repeat(32)}"},"queries":["at night"]}`, 'at night'],
   ])('a search by image is summarized by %s', (_label, argsRaw, summary) => {
     const view = render(<WebRow {...rowProps(settledSearch({
       call: { name: 'web_search', argsRaw }, meta: imageSearchMeta(),
     }), 'web_search')} renderFactorySlot={renderFactorySlot} useContextMenu={contextMenuHook()} />)
     expect(view.getByText(summary)).toBeTruthy()
+    // The id the call names the image by is never shown.
+    expect(view.container.textContent).not.toContain('abab')
     toggleRow(view)
     expect(view.getByRole('img', { name: 'A bridge' })).toBeTruthy()
+  })
+
+  it('a search a program made has the same row: its images at the end while collapsed, its card when open', () => {
+    const props = rowProps(settledSearch({
+      parentCallId: 'program',
+      call: { name: 'web_search', argsRaw: '{"queries":["bridge at sunset"],"type":"image"}' },
+      meta: imageSearchMeta(),
+    }), 'web_search')
+    const view = render(<WebRow {...props} renderFactorySlot={renderFactorySlot} useContextMenu={contextMenuHook()} />)
+    expect(previewed).toHaveBeenLastCalledWith('conversation.images.content', {
+      images: [{ remote: {
+        url: 'https://images.example.com/thumb.webp', name: 'Bridge at sunset', href: 'https://photos.example.com/bridge',
+      } }],
+      loadImage: props.loadImage, align: 'start', inline: true,
+    })
+    expect(view.getByTestId('preview')).toBeTruthy()
+    toggleRow(view)
+    expect(view.queryByTestId('preview')).toBeNull()
+    expect(view.container.querySelector('[data-web="search"]')).not.toBeNull()
+    expect(view.getByRole('link', { name: /Bridge at sunset/u }).getAttribute('href')).toBe('https://photos.example.com/bridge')
+    // The text the model received is not what the row opens to.
+    expect(view.queryByText('search text')).toBeNull()
   })
 
   it('the WebRow expands to the fetch card, titled Fetch', () => {
