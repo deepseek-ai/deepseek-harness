@@ -48,6 +48,6 @@ export function CodeBody(props: CodeBodyProps): ReactNode {
       `ui-sidebar-documentpreview: not a file address "${props.resourceAddress}"`)
   }
   // Tab ids are unique within one Session only.
-  const retain = { key: `${props.sessionId}\u0000${tab.id}`, address: props.resourceAddress, signal: tab.signal }
+  const retain = { key: JSON.stringify([props.sessionId, tab.id]), address: props.resourceAddress, signal: tab.signal }
   return <CodeFile key={props.resourceAddress} {...props} content={props.content} path={file.path} retain={retain} />
 }
