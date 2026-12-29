@@ -36,6 +36,4 @@ Use list_mcp_resources, list_mcp_resource_templates, or read_mcp_resource with o
 
 ### MCP server: catalog
 
-MCP_RESOURCE
-
-[The remaining instructions from this server were cut off.]
+MCP_RESOURCE_INSTRUCTION: keep {{braces}} literal. Read resources from...

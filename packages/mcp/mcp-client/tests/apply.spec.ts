@@ -492,7 +492,7 @@ describe('apply (plugin lifecycle)', () => {
 
 describe('server instruction limits', () => {
   const header = '### MCP server: srv\n\n'
-  const cutNotice = '\n\n[The remaining instructions from this server were cut off.]'
+  const cutNotice = '...'
   const fixedBytes = Buffer.byteLength(header + cutNotice)
   const longText = '服务器指南'.repeat(10)
 
@@ -517,7 +517,7 @@ describe('server instruction limits', () => {
 
     expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
     expect(prompt).toContain(header + text)
-    expect(prompt).not.toContain(cutNotice)
+    expect(prompt).not.toContain(text + cutNotice)
     expect(warnings.filter(message => message.includes('maxInstructionBytes'))).toEqual([])
   })
 

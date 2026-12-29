@@ -9,7 +9,7 @@ description: "超过 maxInstructionBytes 的 MCP 服务器指令改为截断，�
 
 ## 变更
 
-服务器指令连同 `### MCP server: <name>` 标题超过 `maxInstructionBytes`（默认 32,768）时，`@deepseek-ai/dsh-mcp-client` 不再使连接失败。服务器照常连接并注册工具，系统提示词保留能与结尾行 `[The remaining instructions from this server were cut off.]` 一同放入上限的最长完整字符前缀。上限放不下任何一个指令字符时，不发布该服务器的指令。此前连接会以 code 为 `MCP_INSTRUCTIONS_TOO_LARGE` 的 `McpLocalError` 失败；该 code 已从 `McpLocalErrorCode` 中移除。处理该 code 的代码，以及依靠这一失败让此类服务器保持断开的配置会受影响。
+服务器指令连同 `### MCP server: <name>` 标题超过 `maxInstructionBytes`（默认 32,768）时，`@deepseek-ai/dsh-mcp-client` 不再使连接失败。服务器照常连接并注册工具，系统提示词保留能与结尾的 `...` 一同放入上限的最长完整字符前缀。上限放不下任何一个指令字符时，不发布该服务器的指令。此前连接会以 code 为 `MCP_INSTRUCTIONS_TOO_LARGE` 的 `McpLocalError` 失败；该 code 已从 `McpLocalErrorCode` 中移除。处理该 code 的代码，以及依靠这一失败让此类服务器保持断开的配置会受影响。
 
 ## 迁移
 

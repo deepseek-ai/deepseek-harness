@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-`@deepseek-ai/dsh-mcp-client` no longer fails a connection whose server instructions, counted with the `### MCP server: <name>` label, exceed `maxInstructionBytes` (default 32,768). The server connects, its tools register, and the system prompt keeps the longest prefix of whole characters that fits together with the closing line `[The remaining instructions from this server were cut off.]`. A limit that fits no character of the instructions publishes none of them. Previously the connection failed with `McpLocalError` code `MCP_INSTRUCTIONS_TOO_LARGE`; that code is removed from `McpLocalErrorCode`. Code that handles the removed code, and configurations that relied on the failure to keep such a server disconnected, are affected.
+`@deepseek-ai/dsh-mcp-client` no longer fails a connection whose server instructions, counted with the `### MCP server: <name>` label, exceed `maxInstructionBytes` (default 32,768). The server connects, its tools register, and the system prompt keeps the longest prefix of whole characters that fits together with a closing `...`. A limit that fits no character of the instructions publishes none of them. Previously the connection failed with `McpLocalError` code `MCP_INSTRUCTIONS_TOO_LARGE`; that code is removed from `McpLocalErrorCode`. Code that handles the removed code, and configurations that relied on the failure to keep such a server disconnected, are affected.
 
 ## Migration
 

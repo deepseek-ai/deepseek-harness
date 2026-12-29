@@ -49,8 +49,8 @@ export const RECONNECT_DEFAULTS: Required<ReconnectConfig> = Object.freeze({
 /** Default UTF-8 byte limit for attributed server instructions. */
 export const DEFAULT_MAX_INSTRUCTION_BYTES = 32_768
 
-/** Closing line of a server's instructions cut at `maxInstructionBytes`; the model reads it in that server's prompt section. */
-const INSTRUCTIONS_CUT = '\n\n[The remaining instructions from this server were cut off.]'
+/** Ends a server's instructions cut at `maxInstructionBytes`; the model reads it in that server's prompt section. */
+const INSTRUCTIONS_CUT = '...'
 
 /**
  * Cut labeled server instructions that exceed the byte limit.
