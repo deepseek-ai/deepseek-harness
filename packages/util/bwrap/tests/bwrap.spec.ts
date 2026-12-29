@@ -16,6 +16,7 @@ import {
   bwrapProfileArgs,
   bwrapRunnerArgv,
 } from '@deepseek-ai/dsh-util-bwrap'
+import { temporaryRuntimeMount } from '../src/runtime.ts'
 
 const RO: SandboxPolicy = { mode: 'read-only', workspaceRoot: '/ws' }
 const WW: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: '/ws' }
@@ -68,6 +69,22 @@ describe('bwrapProfileArgs', () => {
     const file = join(tempDir('dsh-bwrap-file-'), 'file.txt')
     writeFileSync(file, 'file')
     expect(() => bwrapProfileArgs({ ...WW, additionalWritableRoots: [file] })).toThrow(SandboxInvalidRootError)
+  })
+})
+
+describe('temporaryRuntimeMount', () => {
+  it.each(['/tmp/.mount_dsh123', '/tmp/appimage_extracted_123'])('restores only the packaged runtime at %s read-only', (root) => {
+    expect(temporaryRuntimeMount(`${root}/deepseek-harness`, `${root}/resources/app.asar/dsh/index.js`))
+      .toEqual(['--ro-bind', root, root])
+  })
+
+  it.each([
+    ['/tmp', '/tmp/resources/app.asar/index.js'],
+    ['/opt/app', '/opt/app/resources/app.asar/index.js'],
+    ['/tmp/node', '/tmp/project/node_modules/index.js'],
+    ['/tmp/app', '/tmp/app-other/resources/app.asar/index.js'],
+  ])('leaves the private temp directory unchanged for %s with module %s', (root, moduleFile) => {
+    expect(temporaryRuntimeMount(`${root}/node`, moduleFile)).toEqual([])
   })
 })
 
