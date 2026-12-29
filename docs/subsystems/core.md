@@ -704,18 +704,12 @@ composedPreset(ctx: Context): string | undefined
  */
 serviceFor<K extends string & keyof Context>(agent: { ctx: Context }, name: K): Context[K] | undefined
 
-/** Rebind an Agent whose preset can still change; the caller owns that check.
- * @param ctx Agent context.
- * @param id Requested preset.
- * @returns The bound identity.
- */
-async recompose(ctx: Context, id: string): Promise<AgentPreset>
-
 /** Select a preset while no turn is running and none has started under the
  * Session's recorded preset. A Session that records no preset stays
  * selectable whatever turns its log holds. A Session whose log records the
  * preset and whose Agent runs its current revision keeps its composition;
- * nothing is logged or announced.
+ * nothing is logged or announced. A change binds the preset and emits
+ * `tools/change` before recording `agent-preset/selected` in the Session.
  * @param agent Target Agent.
  * @param agentPreset Requested identity.
  * @returns Committed preset identity.

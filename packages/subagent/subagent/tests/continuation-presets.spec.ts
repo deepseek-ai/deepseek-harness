@@ -202,7 +202,7 @@ describe('continuable child presets', () => {
     parkParent(ctx, parent)
     const started = await ctx.subagents.startActivation(startSpec(parent, 'coding'))
     await settled(ctx, started.childId)
-    await ctx.agentPresets.recompose(parent.ctx, 'reviewing')
+    await ctx.agentPresets.select(parent, 'reviewing')
     await spawn.dispose()
     expect(ctx.subagents.getProvider('separate')).toBeUndefined()
 
@@ -285,7 +285,7 @@ describe('continuable child presets', () => {
       mode: 'continuable', label: 'historical',
     })
     await historical.dispose()
-    await ctx.agentPresets.recompose(parent.ctx, 'reviewing')
+    await ctx.agentPresets.select(parent, 'reviewing')
 
     await continueChild(ctx, childId)
     const stored = await settled(ctx, childId)
