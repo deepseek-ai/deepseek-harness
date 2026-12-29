@@ -10,7 +10,9 @@ Pull-request checks queued independent jobs behind serialization introduced for 
 
 ## Decision
 
-The planned peak in [ci-workflow.spec.ts](../../../../scripts/ci-workflow.spec.ts) rises from seventeen to twenty-two worker jobs. Twenty-one of them count the two publisher smokes, both compatibility legs, and the Windows build running beside the Windows publisher smoke in the existing phase model. The twenty-second is the third benchmark job, which checks the macOS and Windows layouts of the [transcript restyle benchmark](../testing/2026-12-26-transcript-restyle-counts.md) on a standard hosted runner. It runs only after the build, when the build job has released its runner, and shortens the longest Linux job by the 200 seconds those layouts take.
+The [workflow test](../../../../scripts/ci-workflow.spec.ts) budgets up to 23 concurrent worker jobs for the three required PR workflows with Blacksmith Linux and 22 on other Linux pools. Three 8-vCPU coverage workers on Blacksmith use 24 vCPUs in total, down from 32 on two 16-vCPU workers. The extra job keeps the report close to its original completion time. In two paired trials (run 52507425642), three 8-vCPU workers delivered the report 145 seconds sooner on average than two at an estimated additional cost of $0.04 per report. The [fallback pools](2026-07-26-ci-failover-runbook.md) keep their existing concurrency.
+
+The third benchmark job checks the macOS and Windows layouts of the [transcript restyle benchmark](../testing/2026-12-26-transcript-restyle-counts.md) on a standard hosted runner. It starts after the build releases its runner and shortens the longest Linux job by the 200 seconds those layouts take.
 
 Concurrency-only serialization is removed from [ci.yml](../../../../.github/workflows/ci.yml) and [ci-windows.yml](../../../../.github/workflows/ci-windows.yml):
 
@@ -30,10 +32,10 @@ The peak covers full validation. [Draft pull requests](../../../../docs/developm
 
 **Raise the GitHub or Blacksmith runner-concurrency allocation.** Not repository state, and it does not remove dependencies that hide independent work. It remains a separate operator action for pool saturation.
 
-**Drop the ceiling guard.** Rejected because it bounds shared-runner load and makes the workflow topology reviewable; twenty-two is the planned maximum.
+**Drop the ceiling guard.** Rejected because the guard bounds shared-runner load and makes the workflow topology reviewable.
 
 ## Consequences
 
-The [Session upgrade report](../../../../.github/workflows/session-upgrades.yml) can add one Linux worker on pull requests that touch the catalog or its reader. The three required CI workflows keep their limit of twenty-two. The [workflow test](../../../../scripts/ci-workflow.spec.ts) also counts the optional report for a combined peak of twenty-three. One runner builds the submitted head and runs four independent cases at a time so the report can publish failed upgrades without making the release checks depend on it.
+The [Session upgrade report](../../../../.github/workflows/session-upgrades.yml) can add one Linux worker on pull requests that touch the catalog or its reader. Including that job, the planned peak is 24 with Blacksmith Linux and 23 on the other Linux pools. One runner builds the submitted head and runs four independent cases at a time so the report can publish failed upgrades without making the release checks depend on it.
 
-Independent publish, compatibility, build, and Windows jobs start together, so the check list no longer waits on concurrency-only dependencies. The stated maximum active worker jobs rises to twenty-two, and further additions must update the spec formula and shared-resource rationale. Necessary queues remain for artifact consumers, Python plan and wheel stages, coverage reports, and required verdicts. Queueing caused by actual runner availability is not changed by repository workflow edits.
+Independent publish, compatibility, build, and Windows jobs start together, so the check list no longer waits on concurrency-only dependencies. Further additions must update the test calculation and shared-resource rationale. Necessary queues remain for artifact consumers, Python plan and wheel stages, coverage reports, and required verdicts. Queueing caused by actual runner availability is not changed by repository workflow edits.

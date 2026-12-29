@@ -10,7 +10,9 @@ PR 检查把相互独立的作业排在为资源规划而非数据依赖引入�
 
 ## 决策
 
-[ci-workflow.spec.ts](../../../../scripts/ci-workflow.spec.ts) 中的计划峰值从十七个 worker job 提高到二十二个。其中二十一个按现有阶段模型计入两个 publisher smoke、两条 compatibility 腿，以及和 Windows publisher smoke 并行的 Windows build。第二十二个是第三个基准作业，它在标准托管运行器上检查[对话样式重算基准](../testing/2026-12-26-transcript-restyle-counts.zh.md)的 macOS 和 Windows 布局。它在构建完成、构建作业已释放运行器之后才运行，使最长的 Linux 作业缩短这两种布局所需的 200 秒。
+[工作流测试](../../../../scripts/ci-workflow.spec.ts)为三个必需的 PR 工作流设置并发作业上限。Linux 使用 Blacksmith 时上限为 23 个，其他 Linux 池为 22 个。Blacksmith 上三个 8 vCPU 的覆盖率作业共使用 24 个 vCPU，原先两个 16 vCPU 的作业共使用 32 个。多用一个作业可以让报表的完成时间接近原先的水平。在两轮配对实验（运行编号 52507425642）中，与两个 8 vCPU 的作业相比，三个作业让报表平均提前 145 秒完成，每份报表的估算费用增加了 0.04 美元。[备用池](2026-07-26-ci-failover-runbook.zh.md)的并发数不变。
+
+第三个基准作业在标准托管运行器上检查[对话样式重算基准](../testing/2026-12-26-transcript-restyle-counts.zh.md)的 macOS 和 Windows 布局。它在构建释放运行器后才启动，使最长的 Linux 作业缩短这两种布局所需的 200 秒。
 
 从 [ci.yml](../../../../.github/workflows/ci.yml) 与 [ci-windows.yml](../../../../.github/workflows/ci-windows.yml) 中移除仅为并发而设的串行关系：
 
@@ -30,10 +32,10 @@ PR 检查把相互独立的作业排在为资源规划而非数据依赖引入�
 
 **提高 GitHub 或 Blacksmith 的运行器并发额度。** 这并非仓库状态，也不能消除掩盖独立工作的依赖；运行器池饱和仍需单独由运维处理。
 
-**取消上限守卫。** 不采用，因为该守卫限制共享运行器负载并使工作流拓扑可审查；计划最大值为二十二。
+**取消上限守卫。** 不采用，因为该守卫限制共享运行器负载并使工作流拓扑可审查。
 
 ## 影响
 
-[会话升级报告](../../../../.github/workflows/session-upgrades.yml)在修改样本集或读取端的 PR 中最多增加一个 Linux 作业。三个必需 CI 工作流仍以二十二个作业为上限。[工作流测试](../../../../scripts/ci-workflow.spec.ts)还计入可选的报告作业，合计峰值为二十三个。一个运行器构建提交的代码并同时回放四个独立用例，报告可以发布失败的升级结果，发布检查无需依赖它。
+[会话升级报告](../../../../.github/workflows/session-upgrades.yml)在修改样本集或读取端的 PR 中最多增加一个 Linux 作业。计入该作业后，Linux 使用 Blacksmith 时计划峰值为 24 个，其他 Linux 池为 23 个。一个运行器构建提交的代码并同时回放四个独立用例，报告可以发布失败的升级结果，发布检查无需依赖它。
 
-相互独立的发布、兼容性、构建与 Windows 作业同时启动，检查列表不再等待仅为并发而设的依赖。声明的最大活跃 worker job 提高到二十二个，后续新增必须更新 spec 公式与共享资源理由。artifact 消费者、Python plan 与 wheel 阶段、覆盖率报表及必需判定仍保留必要排队。实际运行器可用性造成的排队不会因仓库工作流改动而消失。
+相互独立的发布、兼容性、构建与 Windows 作业同时启动，检查列表不再等待仅为并发而设的依赖。后续新增作业时必须更新测试中的计算方式与共享资源理由。artifact 消费者、Python plan 与 wheel 阶段、覆盖率报表及必需判定仍保留必要排队。实际运行器可用性造成的排队不会因仓库工作流改动而消失。
