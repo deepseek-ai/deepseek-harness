@@ -2,7 +2,7 @@ import { defineProperty, isNullable } from '@deepseek-ai/cosmokit'
 import type { Awaitable, Dict } from '@deepseek-ai/cosmokit'
 import { Context } from './context.ts'
 import type { Plugin } from './registry.ts'
-import { buildOuterStack, composeError, DisposableList, getTraceable, isConstructor, isObject, symbols } from './utils.ts'
+import { buildOuterStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, symbols } from './utils.ts'
 import type { Impl } from './reflect.ts'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
@@ -253,7 +253,7 @@ export class Fiber {
   // Same as `this.ctx`, but with a more specific type.
   protected context: Context
 
-  private _error: any
+  private _failure: { error: unknown } | undefined
   private _disposed = false
   private _execution: Execution | undefined
   private _revision = 0
@@ -313,6 +313,7 @@ export class Fiber {
         runtime.fibers.add(this)
         return async () => {
           this._disposed = true
+          this._failure = undefined
           emitPluginDisposed(this.context, this)
           runtime.fibers.delete(this)
           if (!runtime.fibers.size && this.ctx.registry.get(runtime.callback) === runtime) {
@@ -657,7 +658,7 @@ export class Fiber {
 
   private _getState() {
     if (this.isDisposed) return FiberState.DISPOSED
-    if (this._error) return FiberState.FAILED
+    if (this._failure) return FiberState.FAILED
     if (this._runner.epoch !== INACTIVE) return FiberState.ACTIVE
     return FiberState.PENDING
   }
@@ -710,8 +711,8 @@ export class Fiber {
   private _setEpoch(epoch: string) {
     const oldEpoch = this._runner.epoch
     if (epoch === oldEpoch) return
-    // a failed fiber only recovers through update(), which clears _error
-    if (this._error) return
+    // a failed fiber only recovers through update(), which clears the failure
+    if (this._failure) return
     this._runner.epoch = epoch
     if (this.inertia) return
     this._updateState(() => {
@@ -771,11 +772,10 @@ export class Fiber {
         await this._execute(this._runner)
       }
     } catch (reason) {
-      // impl guarantees that the error is non-null (?)
-      this.ctx.logger.error(reason)
+      this.ctx.logger.error(formatError(reason, this._runner.getOuterStack))
       // A superseded load still needs cleanup, but cannot fail the new target.
       if (this._runner.epoch === oldEpoch) {
-        this._error = reason
+        this._failure = { error: reason }
         this._runner.epoch = INACTIVE
       }
     }
@@ -813,7 +813,7 @@ export class Fiber {
           await runDisposable(dispose)
         }, this._runner.getOuterStack)
       } catch (reason) {
-        this.ctx.logger.error(reason)
+        this.ctx.logger.error(formatError(reason, this._runner.getOuterStack))
       }
     }))
     // release the providers waiting for this fiber to unload
@@ -834,16 +834,16 @@ export class Fiber {
   }
 
   /**
-   * Wait for current lifecycle work and rethrow startup errors.
+   * Wait for current lifecycle work and rethrow the startup failure.
    *
    * @returns this fiber, once it has settled into a stable state.
-   * @throws the config-validation or plugin-startup error, if any.
+   * @throws the config-validation or plugin-startup value that failed this fiber, unchanged.
    */
   async await() {
     while (this.inertia) {
       await this.inertia
     }
-    if (this._error) throw this._error
+    if (this._failure) throw this._failure.error
     return this
   }
 
@@ -875,7 +875,7 @@ export class Fiber {
     const resolved = loaded ? fiber.resolveConfig(config) : undefined
     if (!noSave) fiber.context.emit('internal/commit', fiber, config)
     fiber.config = config
-    fiber._error = undefined
+    fiber._failure = undefined
     const configRevision = ++fiber._configRevision
     const epoch = fiber._runner.epoch
     const committed = fiber.committed

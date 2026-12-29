@@ -365,15 +365,15 @@ Evaluate and validate a candidate using this fiber's `internal/config` hooks and
 
 ```ts cordis-catalog
 /**
- * Wait for current lifecycle work and rethrow startup errors.
+ * Wait for current lifecycle work and rethrow the startup failure.
  *
  * @returns this fiber, once it has settled into a stable state.
- * @throws the config-validation or plugin-startup error, if any.
+ * @throws the config-validation or plugin-startup value that failed this fiber, unchanged.
  */
 async await()
 ```
 
-Wait for current lifecycle work and rethrow startup errors.
+Wait for current lifecycle work and rethrow the startup failure.
 
 **Returns** this fiber, once it has settled into a stable state.
 

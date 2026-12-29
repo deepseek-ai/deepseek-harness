@@ -707,13 +707,9 @@ class Hmr extends Service {
         const path = relative(this.baseDir, fileURLToPath(filename))
 
         removed.add(plugin)
-        try {
-          this.ctx.registry.delete(plugin)
-          await Promise.all(fibers.map(({ fiber }) => fiber.await()))
-        } catch (err) {
-          this.ctx.logger.warn('failed to dispose plugin at %C', path)
-          this.ctx.logger.warn(err)
-        }
+        // Disposal clears a fiber's stored failure, so awaiting a deleted fiber only waits for its teardown.
+        this.ctx.registry.delete(plugin)
+        await Promise.all(fibers.map(({ fiber }) => fiber.await()))
 
         try {
           await reload(replacement, fibers, replacements, activated)
@@ -734,8 +730,7 @@ class Hmr extends Service {
             if (runtime && this.ctx.registry.get(runtime.callback) === runtime) {
               const replacementFibers = [...runtime.fibers]
               this.ctx.registry.delete(runtime.callback)
-              // Failed startup errors remain on fibers after their teardown finishes.
-              await Promise.allSettled(replacementFibers.map(fiber => fiber.await()))
+              await Promise.all(replacementFibers.map(fiber => fiber.await()))
             }
           }
           await reload(plugin, fibers)

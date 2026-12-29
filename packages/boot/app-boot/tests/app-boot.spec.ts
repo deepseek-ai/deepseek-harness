@@ -1079,6 +1079,16 @@ describe('boot', () => {
     expect(error.startup?.messages.some(message => message.args.some(arg => arg instanceof Error && arg.message.includes('missing.mjs')))).toBe(true)
   })
 
+  it('reports a module that throws undefined as an import failure', async () => {
+    const dir = tmp()
+    const config = join(dir, 'cordis.yml')
+    writeFileSync(join(dir, 'throws.mjs'), 'throw undefined\n')
+    writeFileSync(config, '- id: webserver\n  name: ./throws.mjs\n')
+    const failure = await boot(NAME, config).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(StartupError)
+    expect((failure as StartupError).entries[0]?.outcome).toStrictEqual({ kind: 'failed', error: undefined, phase: 'failed to import' })
+  })
+
   it('retains warnings and errors from asynchronous failed-startup cleanup', async () => {
     const dir = tmp()
     const marker = join(dir, 'cleanup.txt')
