@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import { LocalSandboxProvider } from '@deepseek-ai/dsh-sandbox-local'
-import { bwrapProfileArgs } from '@deepseek-ai/dsh-util-bwrap'
+import { bwrapProfileArgs, bwrapRunnerArgv } from '@deepseek-ai/dsh-util-bwrap'
 import { temporaryRuntimeMount } from '@deepseek-ai/dsh-util-bwrap/src/runtime.ts'
 import { checkExtraWrites, checkRedirectedRoot } from './extra-roots.ts'
 
@@ -165,7 +165,7 @@ describe.skipIf(!bwrapUsable)('sandbox-local: real bwrap confinement', () => {
     const sibling = join(siblingDir, 'host-temp.txt')
     writeFileSync(sibling, 'host-only\n')
 
-    const profile = bwrapProfileArgs({ mode: 'workspace-write', workspaceRoot: workspace })
+    const profile = bwrapRunnerArgv({ mode: 'workspace-write', workspaceRoot: workspace })
     const tmpfs = profile.indexOf('--tmpfs')
     const privateTmpFile = `/tmp/dsh-bwrap-e2e-private-${process.pid}.txt`
     tempFiles.push(privateTmpFile)
