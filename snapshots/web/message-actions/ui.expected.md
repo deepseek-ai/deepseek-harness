@@ -22,8 +22,8 @@
 - button "Copy"
 - button "Good response"
 - button "Bad response"
-- button "Branch into a new conversation" [disabled]
-- text: Available only on the last message of a completed turn {{clock}} Now give the final answer. {{clock}}
+- button "Branch into a new conversation"
+- text: {{clock}} Now give the final answer. {{clock}}
 - button "Copy"
 - status: Completed
 - button "Completed in {{duration}}" [disabled]
