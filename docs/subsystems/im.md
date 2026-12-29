@@ -236,6 +236,7 @@ get(id: ImBotId): ImBot | undefined
  * Run state of one bot.
  * @param id - the bot id.
  * @returns its state; a running bot reports the current Satori status of its adapter and its own user's avatar.
+ *   A starting bot whose adapter waited for services reports the adapter's current activation or failure.
  * @throws ImConnectorError `not-found` for an unknown bot.
  */
 state(id: ImBotId): ImBotState

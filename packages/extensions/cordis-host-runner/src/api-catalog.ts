@@ -3040,7 +3040,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'state(id: ImBotId): ImBotState',
         description: 'Run state of one bot.',
         parameters: [{ name: 'id', description: 'the bot id.' }],
-        returns: 'its state; a running bot reports the current Satori status of its adapter and its own user\'s avatar.',
+        returns: 'its state; a running bot reports the current Satori status of its adapter and its own user\'s avatar. A starting bot whose adapter waited for services reports the adapter\'s current activation or failure.',
         throws: ['ImConnectorError `not-found` for an unknown bot.'],
       },
       {
