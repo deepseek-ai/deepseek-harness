@@ -1006,15 +1006,6 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
 
-      # Self-hosted runners retain their own browser cache between jobs.
-      - uses: actions/cache/restore@v6.1.0
-        if: vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
-        with:
-          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
-          key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-playwright-
-
       # The persistent self-hosted pool keeps ~/.cache between jobs on its own
       # layout, so the archive cache follows the hosted-only pnpm store guard.
       - name: Restore verified bubblewrap archive
@@ -1044,6 +1035,24 @@ jobs:
         with:
           path: ~/.cache/dsh-ci/bubblewrap
           key: bubblewrap-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/prepare-ci-bubblewrap.sh') }}
+
+      # Key on the browser revisions selected by apps/web, independent of unrelated lockfile edits.
+      - name: Read Playwright version
+        id: playwright
+        continue-on-error: true
+        if: vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        working-directory: apps/web
+        run: |
+          node -p '"version=" + (require("playwright/package.json").version || "")' >> "$GITHUB_OUTPUT"
+
+      - name: Restore Playwright browsers
+        id: browsers
+        if: steps.playwright.outcome == 'success' && steps.playwright.outputs.version != ''
+        uses: actions/cache/restore@v6.1.0
+        continue-on-error: true
+        with:
+          path: &browser-path ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: &browser-key playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24-${{ steps.playwright.outputs.version }}-chromium-webkit
 
       # Ubuntu HTTP archive mirrors can stall for tens of seconds per package
       # (Blacksmith lists http://azure.archive.ubuntu.com first), so every
@@ -1099,6 +1108,17 @@ jobs:
             echo "::error::Playwright browser install failed with status $status"
             exit 1
           fi
+
+      # One master shard populates the default-branch cache before browser tests run.
+      - name: Save Playwright browsers
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/master' && matrix.shard == 1
+          && steps.browsers.outcome == 'success' && steps.browsers.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        continue-on-error: true
+        with:
+          path: *browser-path
+          key: *browser-key
 
       - name: Run web browser snapshot shard
         run: pnpm run check:ci:web-snapshot-prebuilt
