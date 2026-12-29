@@ -14,7 +14,7 @@ Each package entry labels its data with three identifiers: `inject` lists the se
 
 ## `@deepseek-ai/dsh-acp`
 
-- `inject`: `agents` · `llm` · `sessionPersistence` · `sessions`
+- `inject`: `agents` · `llm` · `sessionPersistence` · `sessions` · `tools`
 - `refs`: `Stream` (`@agentclientprotocol/sdk`)
 - `source`: [`packages/acp/acp/src/index.ts`](../packages/acp/acp/src/index.ts)
 
@@ -1675,7 +1675,7 @@ interface BinaryBootstrapConfig {
 
 ## `@deepseek-ai/dsh-exec-host-ssh-config`
 
-- `inject`: `execHosts`
+- `inject`: `execHosts` · `subprocess`
 - `refs`: [`SshExecHost`](../packages/experimental/exec-host-ssh/src/index.ts)
 - `source`: [`packages/experimental/exec-host-ssh-config/src/index.ts`](../packages/experimental/exec-host-ssh-config/src/index.ts)
 

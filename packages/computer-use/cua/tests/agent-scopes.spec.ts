@@ -1,6 +1,6 @@
 /** CUA tool and prompt ownership follows live Agent presets and provider disposal. */
 import { resolve } from 'node:path'
-import { Context, FiberState } from '@deepseek-ai/cordis'
+import { Context, Fiber, FiberState } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import * as ToolCua from '@deepseek-ai/dsh-tool-cua'
@@ -848,6 +848,20 @@ it.each(['resolves', 'rejects'])('waits for the replacement when superseded runt
   expect(waiting).toHaveBeenCalled()
   expect(ctx.tools.get('cua_run_code', agent)).toBeDefined()
   expect(await cuaPrompts(ctx, agent)).toEqual([programPrompt])
+})
+
+it('reports the startup failure of the program tools after the initializer settles', async () => {
+  const { ctx, create } = await setup()
+  await ctx.use(provider, {})
+  const failure = new Error('program tools failed')
+  const settle = Fiber.prototype.settle
+  const waiting = vi.spyOn(Fiber.prototype, 'settle').mockImplementation(function (this: Fiber) {
+    if (this.runtime?.name === 'cua-program-tools') return Promise.resolve({ state: FiberState.FAILED, reason: failure })
+    return settle.call(this)
+  })
+  onTestFinished(() => { waiting.mockRestore() })
+  ctx.cuaPrograms.registerExtension(extension)
+  await expect(create('cua-program-tools-failure', 'standard')).rejects.toThrow('program tools failed')
 })
 
 function failFirstInitializerRemoval(ctx: Context) {

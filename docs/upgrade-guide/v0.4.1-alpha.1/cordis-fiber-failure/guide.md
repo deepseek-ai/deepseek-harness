@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-A fiber that fails because a plugin threw a non-`Error` value now reports that exact value from `fiber.await()` instead of an `Error` wrapping it. Values such as `undefined`, `null`, `0`, `''` and symbols are valid failures and place the fiber in `FAILED`. The fiber's own error log still wraps such a value in an `Error` with a stack. Disposing a fiber clears its stored failure, so awaiting a fiber disposed while its failed load was unloading resolves instead of rethrowing. Plugins that catch rejections from `fiber.await()` or log rejected plugin values are affected.
+A fiber that fails because a plugin threw a non-`Error` value now reports that exact value from `fiber.await()` instead of an `Error` wrapping it. Values such as `undefined`, `null`, `0`, `''` and symbols are valid failures and place the fiber in `FAILED`. The fiber's own error log still wraps such a value in an `Error` with a stack. Disposing a fiber clears its stored failure, so the deprecated `fiber.await()` of a fiber disposed while its failed load was unloading resolves instead of rethrowing, and `await fiber` rejects with `FiberError('DISPOSED')` rather than the old failure. Plugins that catch rejections from `fiber.await()` or log rejected plugin values are affected.
 
 ## Migration
 
