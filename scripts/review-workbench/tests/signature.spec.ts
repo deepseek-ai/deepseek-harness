@@ -1,5 +1,5 @@
 /** TypeScript presentation must preserve literal values and original source positions. */
-import { test } from 'vitest'
+import { test, type TestContext } from 'vitest'
 import assert from 'node:assert/strict'
 import { formatSignature } from '../src/signature.ts'
 import { fixture } from './fixture.ts'
@@ -63,8 +63,37 @@ test('formatting preserves the Git coordinates of each side and escapes declarat
   assert(!html.includes('<script>oops</script>'))
   assert(html.includes('read  file'))
   assert(html.includes('View context · L2'))
-  assert(html.includes('class="signature after"'))
+  assert(html.includes('<del class="signature-line remove">'))
+  assert(html.includes('<ins class="signature-line add">'))
   assert(html.includes('class="lit"'))
   assert(html.includes('class="kw"'))
   assert(html.includes('class="type"'))
+})
+
+async function signaturePreview(t: TestContext, before: string, after: string) {
+  const f = fixture()
+  t.onTestFinished(f.dispose)
+  const pull: Pull = {
+    number: 91, baseRefOid: f.base, headRefOid: f.head, baseRefName: 'base', headRefName: 'head',
+    title: 'Test', state: 'open', isDraft: false,
+  }
+  const report = buildReport(new Repository(f.dir), pull)
+  const source = report.declarations[0]!.source
+  report.declarations = [{ name: 'Tag', scope: 'entry', form: 'statement', source, before, after }]
+  const html = await render({ initial: 91, repository: 'example/project', layers: [pull] }, [report], true)
+  return html.split('<script id="payload"')[0]!
+}
+
+test('the static API diff highlights word changes without interpreting source as markup', async (t) => {
+  const html = await signaturePreview(t, "export type Tag = 'a & b <old>'", "export type Tag = 'a & b <new>'")
+  assert(html.includes('a &amp; b &lt;<mark>old</mark>&gt;'))
+  assert(html.includes('a &amp; b &lt;<mark>new</mark>&gt;'))
+})
+
+test('large API changes retain both full signatures when line alignment exceeds its budget', async (t) => {
+  const tags = (name: string) => 'export type Tag = ' + Array.from({ length: 129 }, (_, i) => `'${name}${i}'`).join(' | ')
+  const html = await signaturePreview(t, tags('old'), tags('new'))
+  assert.equal(html.match(/signature-line remove/g)?.length, 130)
+  assert.equal(html.match(/signature-line add/g)?.length, 130)
+  assert(html.includes('old128') && html.includes('new128'))
 })
