@@ -791,7 +791,7 @@ describe('CI workflow', () => {
         DSH_PUBLINT_CONCURRENCY: "${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '8' || '' }}",
       },
     })
-    expect(observational?.if).toBeUndefined()
+    expect(observational?.if).toBe(windowsCoverage.if)
     expect(buildCommands.findIndex(step => step.id === 'observational'))
       .toBeGreaterThan(buildCommands.findIndex(step => step.run === 'pnpm run check:ci:windows-blocking'))
     const report = buildCommands.find(step => step.name === 'Report Windows observational failures')
@@ -838,7 +838,6 @@ describe('CI workflow', () => {
 
     expect(aggregate.needs).not.toContain('windows')
     expect(windowsAggregate.needs).toEqual(['windows-publisher', 'windows-build', 'windows-coverage', 'windows-coverage-report', 'windows-native-tests'])
-    expect(windowsAggregate.name).toBe('windows checks passed')
     expect(windowsAggregate['runs-on']).toBe(aggregate['runs-on'])
     expect(windowsAggregate.if).toBe(aggregate.if)
     // The benchmark lane is a required verdict input and runs alone so its
@@ -1216,7 +1215,10 @@ describe('CI workflow', () => {
       if (file === 'ci-python.yml') {
         expect(Object.keys(child.on as Record<string, unknown>).sort()).toEqual(['pull_request', 'workflow_call'])
       } else {
-        expect(child.on).toEqual({ pull_request: null, workflow_call: null })
+        expect(child.on).toEqual({
+          pull_request: { types: ['opened', 'synchronize', 'reopened', 'ready_for_review', 'converted_to_draft'] },
+          workflow_call: null,
+        })
       }
       expect(child.permissions).toEqual({ contents: 'read' })
       expect(child.env).toEqual(linux.env)
@@ -1228,7 +1230,7 @@ describe('CI workflow', () => {
           ['pull_request', 'refs/pull/42/merge', true], ['push', 'refs/heads/master', true],
           ['push', 'refs/heads/topic', false], ['workflow_dispatch', 'refs/heads/master', false],
         ] as const) {
-          const github = { event_name: event, ref }
+          const github = { event_name: event, ref, event: { pull_request: { draft: false } } }
           expect(runInNewContext(job.if, { github }, { timeout: 1000 }), `${name}: ${event} ${ref}`).toBe(expected)
         }
       }

@@ -1,4 +1,4 @@
-/** Scheduling policy for post-merge native runtime carriers and Wine. */
+/** Pull request and master scheduling for platform checks and their verdicts. */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -12,6 +12,7 @@ const runtimeBuilder = './.github/workflows/build-exe-for-python-sdk.yml'
 
 interface Job {
   if?: string | boolean
+  name?: string
   uses?: string
   needs?: string[]
   with?: Record<string, unknown>
@@ -36,7 +37,7 @@ function commands(job: Job): string[] {
 
 // These boolean/string cases share Actions and JavaScript semantics. GitHub
 // supplies status functions; this probe is not a general Actions interpreter.
-function evaluateCondition(expression: string, cancelled: boolean, results: string[], event = 'pull_request', ref = 'refs/pull/42/merge'): boolean {
+function evaluate(expression: string, github: Record<string, unknown>, cancelled = false, results: string[] = []): unknown {
   const source = expression.trim().replace(/^[$][{][{]|[}][}]$/g, '')
     .replaceAll('needs.*.result', 'results')
   return runInNewContext(source, {
@@ -44,11 +45,45 @@ function evaluateCondition(expression: string, cancelled: boolean, results: stri
     always: () => true,
     contains: (values: string[], value: string) => values.includes(value),
     results,
-    github: { event_name: event, ref },
-  }, { timeout: 1000 }) as boolean
+    github,
+  }, { timeout: 1000 })
+}
+
+function evaluateCondition(expression: string, cancelled: boolean, results: string[], event = 'pull_request', ref = 'refs/pull/42/merge'): unknown {
+  const payload = event === 'pull_request' ? { pull_request: { draft: false } } : {}
+  return evaluate(expression, { event_name: event, ref, event: payload }, cancelled, results)
 }
 
 const verdicts = [['ci.yml', 'all-checks-passed'], ['ci-windows.yml', 'windows-checks-passed'], ['ci-python.yml', 'python-checks-passed']] as const
+
+describe('draft pull requests', () => {
+  it.each([
+    ['ci.yml', 'all-checks-passed', 'all checks passed', ['node-24-coverage', 'node-24-coverage-report', 'node-24-web-snapshot']],
+    ['ci-windows.yml', 'windows-checks-passed', 'windows checks passed', ['windows-coverage', 'windows-coverage-report']],
+  ] as const)('%s defers expensive jobs without satisfying a protected check on drafts', (file, verdict, required, deferred) => {
+    const { jobs } = workflow(file)
+    const name = jobs[verdict]!.name!
+    expect(name).toMatch(/^[$][{][{].*[}][}]$/)
+    expect(evaluate(name, { event_name: 'push', event: {} })).toBe(required)
+    for (const [action, draft, attempt, full] of [
+      ['opened', true, '1', false],
+      ['synchronize', true, '1', false],
+      ['reopened', true, '1', false],
+      ['converted_to_draft', true, '1', false],
+      ['synchronize', true, '2', true],
+      ['ready_for_review', false, '1', true],
+      ['synchronize', false, '1', true],
+    ] as const) {
+      const github = { event_name: 'pull_request', event: { action, pull_request: { draft } }, run_attempt: attempt }
+      for (const [id, job] of Object.entries(jobs)) {
+        if (typeof job.if !== 'string') throw new Error(`Missing event guard for ${id}`)
+        const expensive = id === verdict || deferred.some(key => key === id)
+        expect(evaluate(job.if, github), `${action} attempt ${attempt}: ${id}`).toBe(full || !expensive)
+      }
+      expect(evaluate(name, github) === required).toBe(!draft)
+    }
+  })
+})
 
 describe('master-only platform scheduling', () => {
   it.each(verdicts.flatMap(([file, job]) => ['success', 'failure', 'skipped', 'cancelled'].map(result => [file, job, result] as const)))(

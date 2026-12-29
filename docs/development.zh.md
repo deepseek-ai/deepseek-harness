@@ -193,6 +193,8 @@ pi-ai 检查会在内存中重新生成预期元数据。数据过期时，检�
 
 keyless [CI 工作流](../.github/workflows/ci.yml) 将独立门禁分组到若干宽粒度 lane，并在受支持的 Node 版本上运行一组较小的兼容性检查。产物消费方在各自 lane 内等待一次 build。覆盖率分区复用按平台和运行器池隔离的文件耗时，在配置的 worker 上限内均衡工作量。在拉取请求上，[CI Windows](../.github/workflows/ci-windows.yml) 和 [CI Python](../.github/workflows/ci-python.yml) 是独立的工作流，你可以分别重新运行。必需 benchmark 在标准 GitHub 托管 Linux 上独立运行；[benchmark 运行器说明](../benchmarks/AGENTS.md)拥有路由及 job 超时。单独的真实 API 工作流按其配置的 worker 上限运行 `pnpm run test:e2e`。当前门禁和 job 清单以 [scripts/run-gates.ts](../scripts/run-gates.ts) 和工作流文件为准。
 
+草稿拉取请求首次运行 CI 时，会推迟 Linux 和 Windows 覆盖率检查、Web 快照测试以及 Windows 观察性检查。Windows 阻断性构建和原生测试照常运行。若要提前检查草稿，请在所需平台最近一次 **CI** 或 **CI Windows** 运行中选择 **Re-run all jobs**。草稿的汇总检查使用单独的名称。将拉取请求标记为可供评审时，两个完整工作流都会在同一版本上运行并报告必需的检查结果。
+
 每次推送到 master 时，[CI master](../.github/workflows/ci-master.yml) 都会运行 Wine，并调用与拉取请求相同的 Linux、Windows 和 Python 工作流。[Python 运行时 CI](../.github/workflows/build-exe-for-python-sdk.yml) 在拉取请求上只检查 Linux x64 和 Windows x64，使用 `build:artifacts` 构建。推送到 master 时，这两个目标采用相同的构建方式，其余三个目标（Linux ARM64 和两种 macOS 架构）执行完整构建。
 
 [Sandbox](../.github/workflows/sandbox.yml) 在搭载 Apple 芯片和 Intel 处理器的 Mac 上分别用独立任务运行全套单元测试和 Seatbelt 测试。在 Linux 上，它验证 bubblewrap 和 Landlock 的隔离效果。两个 Landlock 任务还会测试从打包生成的 tarball 安装。

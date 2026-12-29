@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   workflow_call:
 permissions:
   contents: read
@@ -171,7 +172,9 @@ jobs:
           job-index: ${{ strategy.job-index || 0 }}
 
   node-24-coverage:
-    if: *validate
+    if: &full >-
+      (github.event_name == 'pull_request' && (!github.event.pull_request.draft || github.run_attempt > 1))
+      || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-16vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -308,7 +311,7 @@ jobs:
   # A failed shard skips this job, and the skipped result fails all-checks-passed.
   node-24-coverage-report:
     needs: node-24-coverage
-    if: *validate
+    if: *full
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-8vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -938,7 +941,7 @@ jobs:
 
   node-24-web-snapshot:
     needs: node-24-build
-    if: *validate
+    if: *full
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-16vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -1226,7 +1229,8 @@ jobs:
   # An explicit status function runs the verdict after failed/skipped needs
   # without keeping a cancelled workflow alive for an obsolete verdict.
   all-checks-passed:
-    name: all checks passed
+    # Skipped checks can satisfy branch protection. Reserve the required name for full validation after readiness.
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'draft Linux checks' || 'all checks passed' }}
     # This bookkeeping-only verdict must not depend on custom-pool
     # provisioning — and under Linux failover it follows the same selector as
     # the worker jobs it aggregates, so a standard-hosted outage cannot strand
@@ -1243,7 +1247,10 @@ jobs:
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'ubuntu-latest' }}
     needs: [publisher-isolated, node-24, node-24-coverage-report, node-24-lint, node-24-bench, node-24-build, node-24-typecheck-cross-check, node-24-consumers, node-24-web-snapshot, node-compat]
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
+    if: >-
+      ${{ !cancelled() &&
+          ((github.event_name == 'pull_request' && (!github.event.pull_request.draft || github.run_attempt > 1))
+          || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
     steps:
       - name: Fail if any needed job did not succeed
         if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
