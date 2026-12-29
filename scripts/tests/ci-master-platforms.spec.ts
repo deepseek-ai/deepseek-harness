@@ -1,4 +1,5 @@
 /** Pull request and master scheduling for platform checks and their verdicts. */
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -17,7 +18,7 @@ interface Job {
   needs?: string[]
   with?: Record<string, unknown>
   secrets?: Record<string, string>
-  steps?: Array<{ name?: string; run?: string; if?: string; uses?: string; with?: Record<string, unknown> }>
+  steps?: Array<{ name?: string; run?: string; if?: string; uses?: string; with?: Record<string, unknown>; env?: Record<string, string> }>
   'runs-on'?: string | string[]
   'continue-on-error'?: boolean
 }
@@ -57,6 +58,44 @@ function evaluateCondition(expression: string, cancelled: boolean, results: stri
 const verdicts = [['ci.yml', 'all-checks-passed'], ['ci-windows.yml', 'windows-checks-passed'], ['ci-python.yml', 'python-checks-passed']] as const
 
 describe('draft pull requests', () => {
+  it('defers native macOS only on the first attempt of a draft run', () => {
+    const { on, jobs } = workflow('node-addon-system.yml')
+    expect(on.pull_request).toHaveProperty('types', ['opened', 'synchronize', 'reopened', 'ready_for_review'])
+    expect(on.pull_request).toHaveProperty('paths', expect.arrayContaining(['native/system/**', 'pnpm-lock.yaml']))
+    const step = jobs.matrix!.steps!.find(step => step.env?.MATRIX_TARGET)!
+    expect(step.run).toContain('node ./scripts/github-matrix.mjs "$MATRIX_TARGET"')
+    const target = step.env!.MATRIX_TARGET!
+    for (const action of ['opened', 'synchronize', 'reopened', 'ready_for_review']) {
+      const select = (draft: boolean, attempt: string) => evaluate(target, {
+        event_name: 'pull_request', event: { action, pull_request: { draft } }, run_attempt: attempt,
+      })
+      if (action !== 'ready_for_review') expect(select(true, '1')).toBe('ci-draft')
+      expect(select(false, '1')).toBe('ci')
+      expect(select(true, '2')).toBe('ci')
+    }
+    for (const event_name of ['push', 'workflow_dispatch']) {
+      expect(evaluate(target, { event_name, event: {}, run_attempt: '1' })).toBe('ci')
+    }
+  })
+
+  it('keeps both native Linux builders on drafts and restores both Macs for full CI', () => {
+    function matrix(target: string): unknown {
+      return JSON.parse(execFileSync(process.execPath, ['./scripts/github-matrix.mjs', target], {
+        cwd: resolve(root, 'native/system'), encoding: 'utf8',
+      }))
+    }
+    const linux = [
+      { platform: 'linux-arm64', runner: 'ubuntu-24.04-arm' },
+      { platform: 'linux-x64', runner: 'ubuntu-24.04' },
+    ]
+    expect(matrix('ci-draft')).toEqual({ include: linux })
+    expect(matrix('ci')).toEqual({ include: [
+      { platform: 'darwin-arm64', runner: 'macos-latest' },
+      { platform: 'darwin-x64', runner: 'macos-15-intel' },
+      ...linux,
+    ] })
+  })
+
   it.each([
     ['ci.yml', 'all-checks-passed', 'all checks passed', ['node-24-coverage', 'node-24-coverage-report', 'node-24-web-snapshot']],
     ['ci-windows.yml', 'windows-checks-passed', 'windows checks passed', ['windows-coverage', 'windows-coverage-report']],

@@ -193,9 +193,11 @@ pi-ai 检查会在内存中重新生成预期元数据。数据过期时，检�
 
 keyless [CI 工作流](../.github/workflows/ci.yml) 将独立门禁分组到若干宽粒度 lane，并在受支持的 Node 版本上运行一组较小的兼容性检查。产物消费方在各自 lane 内等待一次 build。覆盖率分区复用按平台和运行器池隔离的文件耗时，在配置的 worker 上限内均衡工作量。在拉取请求上，[CI Windows](../.github/workflows/ci-windows.yml) 和 [CI Python](../.github/workflows/ci-python.yml) 是独立的工作流，你可以分别重新运行。必需 benchmark 在标准 GitHub 托管 Linux 上独立运行；[benchmark 运行器说明](../benchmarks/AGENTS.md)拥有路由及 job 超时。单独的真实 API 工作流按其配置的 worker 上限运行 `pnpm run test:e2e`。当前门禁和 job 清单以 [scripts/run-gates.ts](../scripts/run-gates.ts) 和工作流文件为准。
 
-创建、推送更新或重新打开草稿拉取请求时，每次运行的首次尝试都会推迟 Linux 和 Windows 覆盖率检查、Web 快照测试以及 Windows 观察性检查。构建、基准测试和 Python 检查照常运行。若要提前检查某个平台，请在该平台最近一次 **CI** 或 **CI Windows** 运行中选择 **Re-run all jobs**。仅重跑部分任务时，依赖这些任务的推迟项可能会运行，其他推迟项仍可跳过。
+创建、推送更新或重新打开草稿拉取请求时，每次运行的首次尝试都会推迟 Linux 和 Windows 覆盖率检查、Web 快照测试以及 Windows 观察性检查。主构建、基准测试和 Python 检查照常运行。若要提前检查某个平台，请在该平台最近一次 **CI** 或 **CI Windows** 运行中选择 **Re-run all jobs**。仅重跑部分任务时，依赖这些任务的推迟项可能会运行，其他推迟项仍可跳过。
 
 草稿的汇总检查名为 `draft Linux checks` 和 `draft Windows checks`。将拉取请求标记为可供评审时，会触发两个完整工作流，无需再次推送。若有合并冲突，请先解决冲突，GitHub 才能启动工作流。只有可供评审的拉取请求上的完整检查才能提供必需的 Linux 和 Windows 检查结果。
+
+独立的[原生扩展工作流](../native/system/README.zh.md#development)会推迟草稿拉取请求的 macOS 构建。
 
 托管 Linux 运行器上的 Web 快照任务会复用与 `apps/web` 中安装的 Playwright 版本对应的 Chromium 和 WebKit 二进制文件。缓存缺失时，只有推送到 master 触发的第一个分片会写入缓存。Playwright 仍会安装系统依赖和缺失的浏览器。
 
