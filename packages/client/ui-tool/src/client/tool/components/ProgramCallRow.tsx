@@ -130,10 +130,12 @@ export function ProgramCallRow({
               <TextShimmer className={css.count}>{`×${subCallCount}`}</TextShimmer>
             )}
             {subCallCount > 0 && description !== '' && (
-              <>
-                <span className={rowCss.sep} data-shimmer-decoration aria-hidden />
-                <TextShimmer className={css.description}>{description}</TextShimmer>
-              </>
+              <span className={css.descriptionSeat}>
+                <span className={css.descriptionLine}>
+                  <span className={rowCss.sep} data-shimmer-decoration aria-hidden />
+                  <TextShimmer className={css.description}>{description}</TextShimmer>
+                </span>
+              </span>
             )}
             {stateDetail !== null && (
               <>

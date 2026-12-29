@@ -164,4 +164,23 @@ describe('web e2e: images read inside a program', () => {
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
   })
+
+  it('drops the description with its separator once the row has no room for its text', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-program-image-preview-separators'))
+    const row = page.locator('[data-program-call]').nth(1).locator('[data-disclosure-row]').first()
+    /** Texts and separators inside the row's visible box, in order. */
+    const shown = () => row.evaluate((element) => {
+      const clip = element.getBoundingClientRect()
+      return [...element.querySelectorAll('span')].flatMap((node) => {
+        const box = node.getBoundingClientRect()
+        if (node.childElementCount > 0 || box.width === 0 || box.top >= clip.bottom || box.left >= clip.right) return []
+        if (node.hasAttribute('data-shimmer-decoration')) return ['·']
+        return node.textContent === '' ? [] : [node.textContent]
+      })
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(shown).toEqual(['Read file', '×3', '·', 'Read the workspace images', '·', 'Failed'])
+    await page.setViewportSize({ width: 260, height: 844 })
+    await expect.poll(shown).toEqual(['Read file', '×3', '·', 'Failed'])
+  })
 })
