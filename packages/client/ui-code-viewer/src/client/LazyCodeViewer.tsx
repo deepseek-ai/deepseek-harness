@@ -12,12 +12,17 @@ import type {} from './index.ts'
 import type { PreviewEditor } from './editor.ts'
 import css from './LazyCodeViewer.module.css'
 
-/** Navigation callbacks exposed by the code viewer's virtualized viewport. */
+/** Actions of one mounted code viewer that its caller can perform. */
 export interface CodeViewerScrollNavigation {
   /** Reveal and highlight a 1-based loaded source line. */
   readonly revealLine: (line: number) => void
   /** Restore a vertical scroll offset in pixels after viewport measurement. */
   readonly restoreScroll: (top: number) => void
+  /**
+   * Save the edited text through `onSave`, also while `conflict` disables the viewer's own controls: the caller calls
+   * this once the user has chosen to overwrite the outside change.
+   */
+  readonly save?: () => void
 }
 
 /** Keycaps and ARIA combination of the find or save shortcut listed in the shortcut reference. */

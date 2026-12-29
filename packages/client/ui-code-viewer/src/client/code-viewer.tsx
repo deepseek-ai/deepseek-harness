@@ -51,15 +51,14 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
     onHighlightFailure: () => { setHighlightFailureKey(pathKey) },
     onSearchOpenChange: setSearchOpen,
     onDirtyChange: (dirty: boolean) => { latest.current.edit?.onDirtyChange(dirty) },
+    onSave: (text: string) => latest.current.edit?.onSave(text) ?? false,
   }
   const latest = useRef({ options, edit, canSave, onLoadFailure, retain })
   latest.current = { options, edit, canSave, onLoadFailure, retain }
   const save = useCallback((): void => {
     const instance = editor.current
-    const { edit, canSave } = latest.current
-    if (instance === null || edit === undefined || !canSave) return
-    const { text, stored } = instance.captureSave()
-    void Promise.resolve(edit.onSave(text)).then((saved) => { if (saved) stored() })
+    if (instance === null || !latest.current.canSave) return
+    instance.save()
   }, [])
   const mount = useCallback((node: HTMLDivElement | null) => {
     releaseKeys.current?.()

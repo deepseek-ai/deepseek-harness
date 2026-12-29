@@ -60,6 +60,8 @@ export interface DocumentScrollNavigation {
   readonly revealLine: (line: number) => void
   /** Restore a vertical offset in pixels after the renderer measures its layout. */
   readonly restoreScroll: (top: number) => void
+  /** Save the text being edited through the edit controller, whatever the disk holds; absent without an editor. */
+  readonly save?: () => void
 }
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {

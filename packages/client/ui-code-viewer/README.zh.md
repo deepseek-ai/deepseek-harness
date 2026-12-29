@@ -27,7 +27,7 @@ kind: "package-reference"
 
 组合 web-app bundle 或在客户端名册中加入 `@deepseek-ai/dsh-client-ui-code-viewer`。调用方仅做类型导入（`import type {} from '@deepseek-ai/dsh-client-ui-code-viewer/client'`），再通过 `renderFactorySlot('code.viewer', props, { fallback })` 渲染实例。
 
-`CodeViewerInput` 接收 `code`（源码文本）、可选 `path`（用于推断语言与匹配已打包语法的文件路径）、`wrap`（默认 `false`）、`partial`（为 `true` 时显示仅搜索已加载内容的提示）、可选 `edit`（[编辑](#editing)）、可选 `retain`（标签页隐藏时保留正在编辑的文本）、`scrollportRef`（报告 CodeMirror 的 `.cm-scroller` 和 `{ revealLine, restoreScroll }` 导航句柄，卸载时传 `null`）以及必填的 `onLoadFailure`（惰性编辑器分块加载或挂载失败时调用，随后组件不渲染任何内容，由调用方切换到回退视图）。
+`CodeViewerInput` 接收 `code`（源码文本）、可选 `path`（用于推断语言与匹配已打包语法的文件路径）、`wrap`（默认 `false`）、`partial`（为 `true` 时显示仅搜索已加载内容的提示）、可选 `edit`（[编辑](#editing)）、可选 `retain`（标签页隐藏时保留正在编辑的文本）、`scrollportRef`（报告 CodeMirror 的 `.cm-scroller` 和 `{ revealLine, restoreScroll, save }` 句柄，卸载时传 `null`）以及必填的 `onLoadFailure`（惰性编辑器分块加载或挂载失败时调用，随后组件不渲染任何内容，由调用方切换到回退视图）。
 
 `retain` 的内容为 `{ key, address, signal }`。查看器在编辑模式下卸载时，插件保留其编辑器，包括未保存的文本、撤销历史、选区和查找面板，交给下一个以相同 key 和 address 挂载的查看器。`signal` 中止、同一 key 下挂载了另一个 address 的查看器，或插件卸载时，编辑器被销毁。不传 `retain` 或不在编辑模式时，卸载即销毁。
 
@@ -39,7 +39,7 @@ kind: "package-reference"
 - `editing` 切换模式。调用方在 `code` 已是完整文本后响应 `onEnterEdit` 进入编辑模式，并响应 `onExitEdit` 退出。退出编辑会丢弃已输入的文本，重新显示 `code`。
 - 文本与上次保存或载入的内容由相同变为不同，或由不同变回相同时，`onDirtyChange` 发出通知；撤销全部改动后即视为没有改动。调用方以 `dirty` 传回该状态，语言名称旁随之显示圆点。
 - 点击**保存**或按 Mod+S 时，若文本有改动、没有输入法正在组字，且 `saving`、`loading` 和 `conflict` 均未设置，则调用 `onSave(text)`。文本存好后它返回 `true`，查看器随即报告没有改动，除非其间又有输入。此后仍可撤销保存之前的改动。
-- 保存尚未完成时，`saving` 禁止再次**保存**；其间仍可输入，新输入的内容仍算未保存。为进入编辑或替换正在编辑的文本而载入时，`loading` 使文本暂时不能修改。两者都不改变文本的位置和外观。`conflict` 禁用**保存**，直到调用方处理好外部改动。
+- 保存尚未完成时，`saving` 禁止再次**保存**；其间仍可输入，新输入的内容仍算未保存。为进入编辑或替换正在编辑的文本而载入时，`loading` 使文本暂时不能修改。两者都不改变文本的位置和外观。`conflict` 禁用**保存**，直到调用方处理好外部改动；要覆盖外部改动时，调用方调用 `scrollportRef` 所报告句柄上的 `save()`，它同样经 `onSave` 保存。
 - `document` 标识 `code` 所属的那份已载入文档。换成另一个对象时，即使文本相同（例如重新载入之后），也用 `code` 替换文本并清空撤销历史。保存后调用方沿用同一个对象。
 
 编辑器保留 `code` 中的每个回车符，而只读视图会隐藏行尾的回车符。新输入和粘贴的换行均为 LF。Tab 和 Shift+Tab 用于缩进；按 Ctrl+M（macOS 上为 Shift+Option+M）可让它们改为移动焦点，再按一次恢复。

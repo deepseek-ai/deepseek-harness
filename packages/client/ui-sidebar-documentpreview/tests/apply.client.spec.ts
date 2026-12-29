@@ -278,15 +278,19 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(focus).toHaveBeenCalledExactlyOnceWith(TAB_ID, { reveal: true })
     expect(leavesPage()).toBe(false)
 
-    await face.keepDraft(TAB_ID, FILE, signal)
-    expect(stat).toHaveBeenCalledExactlyOnceWith(FILE.sessionId, { path: FILE.path }, expect.any(AbortSignal))
+    // The file changed on disk, so the first save is refused and the second one overwrites it.
+    writeBytes.mockResolvedValueOnce({ ok: false, error: new RemoteError('workspace-file/conflict', 'changed', { path: FILE.path }) })
+    readBytes.mockResolvedValueOnce(complete('theirs\n', 'v2'))
+    await expect(face.saveEdit(TAB_ID, FILE, signal, 'é')).resolves.toBe(false)
+    expect(stat).not.toHaveBeenCalled()
     expect(held).toEqual([SESSION])
     await expect(face.saveEdit(TAB_ID, FILE, signal, 'é')).resolves.toBe(true)
+    expect(stat).toHaveBeenCalledExactlyOnceWith(FILE.sessionId, { path: FILE.path }, expect.any(AbortSignal))
     face.setDirty(TAB_ID, false)
     expect(held).toEqual([])
-    expect(writeBytes).toHaveBeenCalledExactlyOnceWith(
-      FILE.sessionId, { path: FILE.path }, 'w6k=', { expectedVersion: 'v3' }, expect.any(AbortSignal),
-    )
+    expect(writeBytes.mock.calls.map(call => call.slice(0, 4))).toEqual(['v1', 'v3'].map(
+      expectedVersion => [FILE.sessionId, { path: FILE.path }, 'w6k=', { expectedVersion }],
+    ))
     expect(close(SESSION)).toBeUndefined()
     expect(leavesPage()).toBe(true)
 

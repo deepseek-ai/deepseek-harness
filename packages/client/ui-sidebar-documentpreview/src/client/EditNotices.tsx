@@ -24,8 +24,8 @@ export interface EditNoticeProps extends Localized {
   readonly failure: EditFailure | undefined
   /** Replace the draft with the file on disk. */
   readonly onReload: () => void
-  /** Let the next save replace what the disk holds now. */
-  readonly onKeep: () => void
+  /** Save the draft over what the disk holds now. */
+  readonly onOverwrite: () => void
 }
 
 /**
@@ -33,7 +33,7 @@ export interface EditNoticeProps extends Localized {
  * @param props - what to show, and what its buttons do.
  * @returns the notices, or nothing.
  */
-export function EditNotice({ t, conflict, missing, locked, failure, onReload, onKeep }: EditNoticeProps): ReactNode {
+export function EditNotice({ t, conflict, missing, locked, failure, onReload, onOverwrite }: EditNoticeProps): ReactNode {
   return (
     <>
       {conflict && (
@@ -43,8 +43,10 @@ export function EditNotice({ t, conflict, missing, locked, failure, onReload, on
             <button type="button" className={css.action} disabled={locked} data-textpreview-conflict-reload onClick={onReload}>
               {t('reloadFromDisk')}
             </button>
-            <button type="button" className={css.action} disabled={locked} data-textpreview-conflict-keep onClick={onKeep}>
-              {t('keepMine')}
+            <button type="button" className={css.action} disabled={locked} data-textpreview-conflict-overwrite onClick={onOverwrite}
+              // The notice goes away with the save, and a press would take the cursor out of the text for that.
+              onMouseDown={(event) => { event.preventDefault() }}>
+              {t('overwrite')}
             </button>
           </span>
         </p>

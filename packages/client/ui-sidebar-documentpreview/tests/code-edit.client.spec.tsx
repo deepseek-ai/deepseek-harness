@@ -274,10 +274,11 @@ describe('editing a code preview', () => {
     h.disk('theirs')
     await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
     h.stat.mockResolvedValueOnce(stat('theirs'))
-    await h.click('textpreview-conflict-keep')
     const answer = Promise.withResolvers<ReturnType<typeof stat>>()
     h.write.mockReturnValueOnce(answer.promise)
-    await h.click('code-viewer-save')
+    await h.click('textpreview-conflict-overwrite')
+    await waitFor(() => { expect(h.write).toHaveBeenCalledOnce() })
+    expect(h.get('textpreview-conflict')).toBeNull()
     h.undo()
     await act(async () => {})
     expect(h.write.mock.lastCall?.[3].aborted).toBe(false)
@@ -292,18 +293,32 @@ describe('editing a code preview', () => {
     expect(h.text()).toBe('const a = 1\nconst b = 2\n')
   })
 
-  it.each(['the conflict', 'the choice to keep the draft'] as const)('shows the file on disk when edit mode ends after %s', async (last) => {
+  it('overwrites with the text on screen, also when every change to it was undone', async () => {
     const h = openPreview()
     await h.edit()
     h.type('mine\n')
     h.bytes.mockResolvedValue(complete('theirs\n', 'theirs'))
     h.disk('theirs')
     await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
-    if (last !== 'the conflict') {
-      h.stat.mockResolvedValueOnce(stat('theirs'))
-      await h.click('textpreview-conflict-keep')
-      await waitFor(() => { expect(h.get('textpreview-conflict')).toBeNull() })
-    }
+    h.undo()
+    h.stat.mockResolvedValueOnce(stat('theirs'))
+    h.write.mockResolvedValueOnce(stat('v2'))
+    h.bytes.mockResolvedValue(complete('const a = 1\nconst b = 2\n', 'v2'))
+    await h.click('textpreview-conflict-overwrite')
+    await waitFor(() => { expect(h.base.instance.getSnapshot().byTab[TAB_ID]).toMatchObject({ version: 'v2', edit: { dirty: false } }) })
+    expect(h.write.mock.lastCall?.slice(0, 3)).toEqual([FILE, new TextEncoder().encode('const a = 1\nconst b = 2\n'), 'theirs'])
+    expect(h.text()).toBe('const a = 1\nconst b = 2\n')
+    await h.click('code-viewer-exit-edit')
+    expect(h.get('textpreview-unsaved-discard')).toBeNull()
+  })
+
+  it('shows the file on disk when edit mode ends in a conflict', async () => {
+    const h = openPreview()
+    await h.edit()
+    h.type('mine\n')
+    h.bytes.mockResolvedValue(complete('theirs\n', 'theirs'))
+    h.disk('theirs')
+    await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
     h.base.script(1, page(1, ['theirs'], true, 'theirs'))
     await h.click('code-viewer-exit-edit')
     await h.click('textpreview-unsaved-discard')
@@ -377,7 +392,7 @@ describe('editing a code preview', () => {
     expect(h.get('code-viewer-save')).toHaveProperty('disabled', false)
   })
 
-  it('stops at an outside change until the user keeps the draft or takes the file on disk', async () => {
+  it('stops at an outside change until the user overwrites it or takes the file on disk', async () => {
     const h = openPreview()
     await h.edit()
     h.type('mine\n')
@@ -389,25 +404,25 @@ describe('editing a code preview', () => {
     expect(h.get('textpreview-unsaved-discard')).toBeNull()
     expect(h.get('code-viewer-save')).toHaveProperty('disabled', true)
 
-    h.stat.mockResolvedValueOnce(stat('theirs'))
-    await h.click('textpreview-conflict-keep')
-    await waitFor(() => { expect(h.get('textpreview-conflict')).toBeNull() })
-    expect(h.text()).toBe('mine\n')
+    // The file changes again and then disappears before the overwrite reaches it; the next one creates the file.
     expect(h.write).not.toHaveBeenCalled()
-
-    // The file disappears before the save; keeping the draft again creates the file.
+    h.stat.mockResolvedValueOnce(stat('theirs'))
     h.write.mockResolvedValueOnce(refused(changed))
-    await h.click('code-viewer-save')
+    // The press keeps focus in the text, so typing goes on after the save.
+    expect(fireEvent.mouseDown(h.get('textpreview-conflict-overwrite')!)).toBe(false)
+    await h.click('textpreview-conflict-overwrite')
+    await waitFor(() => { expect(h.write).toHaveBeenCalledOnce() })
     await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
     h.disk(deleted)
     expect(h.get('textpreview-conflict')?.textContent).toContain('conflictDeleted')
     expect(h.get('textpreview-meta-failed')).toBeNull()
     h.stat.mockResolvedValueOnce(refused(deleted))
-    await h.click('textpreview-conflict-keep')
-    await waitFor(() => { expect(h.get('textpreview-conflict')).toBeNull() })
     h.write.mockResolvedValueOnce(stat('v2'))
-    await h.click('code-viewer-save')
+    h.bytes.mockResolvedValue(complete('mine\n', 'v2'))
+    await h.click('textpreview-conflict-overwrite')
     await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
+    expect(h.get('textpreview-conflict')).toBeNull()
+    expect(h.text()).toBe('mine\n')
     expect(h.write.mock.calls.map(call => call[2])).toEqual(['theirs', null])
 
     h.disk('v2')

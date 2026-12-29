@@ -93,7 +93,8 @@ export interface TextInjected {
   /** Record whether the editor's text differs from the one on disk. @param tabId - owning tab. @param dirty - whether it differs. */
   readonly setDirty: (tabId: TabId, dirty: boolean) => void
   /**
-   * Save the draft with the BOM and line ending of the loaded file, replacing only the content it is based on. The draft
+   * Save the draft with the BOM and line ending of the loaded file. This replaces only the content that the draft is
+   * based on, or in a conflict, where saving is the user's choice to overwrite, whatever the disk holds now. The draft
    * stays dirty until {@link TextInjected.setDirty} reports that nothing was typed after `text` was read.
    * @param tabId - owning tab.
    * @param file - the session and workspace path the tab's address names.
@@ -102,13 +103,6 @@ export interface TextInjected {
    * @returns whether the text reached the disk; the store records why it did not.
    */
   readonly saveEdit: (tabId: TabId, file: SessionFile, signal: AbortSignal, text: string) => Promise<boolean>
-  /**
-   * Base the draft on what the disk holds now, so the next save replaces it.
-   * @param tabId - owning tab.
-   * @param file - the session and workspace path the tab's address names.
-   * @param signal - tab lifetime.
-   */
-  readonly keepDraft: (tabId: TabId, file: SessionFile, signal: AbortSignal) => Promise<void>
 }
 
 /** Host access and unsaved-tab records for edit mode. */
@@ -334,7 +328,7 @@ export function textFace(
           }
           const { data, version } = result.value
           if (!replaces && edit !== undefined && sameBytes(data, edit.data)) {
-            settleEdit(tabId, reads, { expectedVersion: version, conflict: false }, { version, observedVersion })
+            settleEdit(tabId, reads, { conflict: false }, { version, observedVersion })
             return
           }
           if (unsaved) {
@@ -347,7 +341,7 @@ export function textFace(
             return
           }
           const { text, ...document } = decoded
-          const draft = { document, expectedVersion: version, dirty: false, saving: false, conflict: false }
+          const draft = { document, dirty: false, saving: false, conflict: false }
           publishEdit(tabId, reads, { draft, data }, { version, text, observedVersion })
         })
       },
@@ -365,12 +359,22 @@ export function textFace(
       },
       saveEdit: async (tabId, file, signal, text) => {
         const reads = tabs.get(tabId)
-        if (signal.aborted || reads?.edit === undefined || reads.edit.draft.saving) return false
-        const { draft: { document, expectedVersion }, data: base } = reads.edit
+        if (signal.aborted || reads?.edit === undefined || reads.version === undefined || reads.edit.draft.saving) return false
+        const { draft: { document, conflict }, data: base } = reads.edit
+        let replaced: string | null = reads.version
         const lifetime = beginEditWork(reads, signal)
         settleEdit(tabId, reads, { saving: true })
+        if (conflict) {
+          const disk = await editing.stat(file, lifetime)
+          if (lifetime.aborted) return false
+          if (!disk.ok && disk.error.code !== 'workspace-file/not-found') {
+            settleEdit(tabId, reads, {}, { failure: { kind: 'save', error: disk.error } })
+            return false
+          }
+          replaced = disk.ok ? disk.value.version : null
+        }
         const data = encodeUtf8(text, document)
-        let result = await editing.write(file, data, expectedVersion, lifetime)
+        let result = await editing.write(file, data, replaced, lifetime)
         if (!lifetime.aborted && !result.ok && result.error.code === 'workspace-file/conflict') {
           const unchanged = await unchangedVersion(file, base, lifetime)
           if (unchanged !== undefined) result = await editing.write(file, data, unchanged, lifetime)
@@ -383,21 +387,9 @@ export function textFace(
         }
         const { version } = result.value
         // Text typed or undone since the save started is unsaved; `dirty` holds until the viewer has compared it.
-        const draft = { ...reads.edit.draft, expectedVersion: version, saving: false, dirty: true }
+        const draft = { ...reads.edit.draft, saving: false, conflict: false, dirty: true }
         publishEdit(tabId, reads, { draft, data }, { version, text })
         return true
-      },
-      keepDraft: async (tabId, file, signal) => {
-        const reads = tabs.get(tabId)
-        if (signal.aborted || reads?.edit === undefined) return
-        const lifetime = beginEditWork(reads, signal)
-        const result = await editing.stat(file, lifetime)
-        if (lifetime.aborted) return
-        if (!result.ok && result.error.code !== 'workspace-file/not-found') {
-          settleEdit(tabId, reads, {}, { failure: { kind: 'load', error: result.error } })
-          return
-        }
-        settleEdit(tabId, reads, { expectedVersion: result.ok ? result.value.version : null, conflict: false })
       },
     }
   }

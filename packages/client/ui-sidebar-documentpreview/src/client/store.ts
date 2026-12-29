@@ -28,12 +28,10 @@ export interface EditDraft {
    * which tells the editor to take the loaded text and to drop its own text and undo history.
    */
   readonly document: TextFormat
-  /** Disk state the next save replaces: a version, or `null` for a missing file. */
-  readonly expectedVersion: string | null
   /** Whether the editor's text differs from the last loaded or stored one. */
   readonly dirty: boolean
   readonly saving: boolean
-  /** Whether the disk holds other content than the draft is based on, until the user keeps the draft or drops it. */
+  /** Whether the disk holds other content than the draft is based on, until the user overwrites it or drops the draft. */
   readonly conflict: boolean
 }
 
@@ -41,15 +39,15 @@ export interface EditDraft {
 export type EditPhase = 'clean' | 'dirty' | 'saving' | 'conflict'
 
 /**
- * Tell a draft's state. A pending save outranks `dirty`, because the disk may already hold its text when the user undoes
- * the change, and a conflict outranks both, because only the user ends it.
+ * Tell a draft's state. A pending save outranks the others, because its result decides about them: the disk may already
+ * hold its text when the user undoes the change. A conflict outranks `dirty`, because only the user ends it.
  * @param edit - the draft, or `undefined` outside edit mode.
  * @returns the one state that every decision about the draft reads.
  */
 export function editPhase(edit: EditDraft | undefined): EditPhase {
   if (edit === undefined) return 'clean'
-  if (edit.conflict) return 'conflict'
   if (edit.saving) return 'saving'
+  if (edit.conflict) return 'conflict'
   return edit.dirty ? 'dirty' : 'clean'
 }
 
@@ -150,13 +148,13 @@ function bucket(state: TextState, tabId: TabId): TextTabState {
 }
 
 /**
- * Whether metadata reports a disk state that this tab has neither read, written, nor agreed to overwrite.
+ * Whether metadata reports a disk state that this tab has neither read nor written.
  * @param state - tab holding loaded content.
  * @param disk - reported version, or `null` for a missing file.
- * @returns false for the version last read, written, or agreed to; metadata that lags further behind counts as a change.
+ * @returns false for the version last read or written; metadata that lags further behind counts as a change.
  */
 export function diskChanged(state: TextTabState, disk: string | null): boolean {
-  return disk !== state.version && disk !== state.observedVersion && disk !== state.edit?.expectedVersion
+  return disk !== state.version && disk !== state.observedVersion
 }
 
 /** The preview store's write set; every action names the tab it writes. */

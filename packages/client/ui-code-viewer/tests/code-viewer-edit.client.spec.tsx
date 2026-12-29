@@ -12,7 +12,7 @@ import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client
 import ShortcutsService from '@deepseek-ai/dsh-client-shortcuts/src/client/index.ts'
 import { apply, inject } from '../src/client/index.ts'
 import { CodeViewer } from '../src/client/code-viewer.tsx'
-import type { CodeViewerEditState, CodeViewerProps } from '../src/client/LazyCodeViewer.tsx'
+import type { CodeViewerEditState, CodeViewerProps, CodeViewerScrollNavigation } from '../src/client/LazyCodeViewer.tsx'
 import { en } from '../src/client/locales.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
 
@@ -33,8 +33,10 @@ function viewer(code = 'one\ntwo\n') {
     onEnterEdit: vi.fn(), onExitEdit: vi.fn(), onDirtyChange: vi.fn<(dirty: boolean) => void>(),
     onSave: vi.fn<CodeViewerEditState['onSave']>(() => true),
   }
+  let handle: CodeViewerScrollNavigation | undefined
+  const scrollportRef: CodeViewerProps['scrollportRef'] = (_scrollport, navigation) => { handle = navigation }
   let props: CodeViewerProps = {
-    code, path: 'demo.ts', onLoadFailure: vi.fn(), t: translate,
+    code, path: 'demo.ts', scrollportRef, onLoadFailure: vi.fn(), t: translate,
     registerEditor: () => () => {}, retainEditor: (editor) => { editor.destroy() }, adoptEditor: () => undefined,
     useFindShortcut: select => select(undefined),
     useSaveShortcut: select => select({ keys: ['⌘', 'S'], aria: 'Meta+S' }),
@@ -46,11 +48,13 @@ function viewer(code = 'one\ntwo\n') {
   const button = (name: string): HTMLElement => view.getByRole('button', { name })
   return {
     ...calls, cm, button, container: view.container,
+    /** What the viewer lets its caller do. */
+    handle: () => handle,
     text: () => cm.state.doc.toString(),
     type: (from: number, to: number, insert: string) => { act(() => { cm.dispatch({ changes: { from, to, insert } }) }) },
     /** What the caller passes next: edit state, and the text it holds. */
-    set: (edit: Partial<CodeViewerEditState>, code = props.code) => {
-      props = { ...props, code, edit: { ...props.edit!, ...edit } }
+    set: (edit: Partial<CodeViewerEditState> | undefined, code = props.code) => {
+      props = { ...props, code, edit: edit && { ...calls, editing: false, ...props.edit, ...edit } }
       view.rerender(<CodeViewer {...props} />)
     },
   }
@@ -117,7 +121,7 @@ describe('edit mode', () => {
     fireEvent.click(v.button('Save'))
     v.type(0, 1, '2')
     await act(async () => { stored.resolve(true) })
-    expect(v.onDirtyChange.mock.calls).toEqual([[true]])
+    expect(v.onDirtyChange).toHaveBeenLastCalledWith(true)
     act(() => { undo(v.cm) })
     expect(v.onDirtyChange).toHaveBeenLastCalledWith(false)
   })
@@ -140,6 +144,20 @@ describe('edit mode', () => {
     // CodeMirror finds the unshifted key by its code. `fireEvent` returns false once a handler prevented the default.
     expect(fireEvent.keyDown(v.cm.contentDOM, { key: 'Z', keyCode: 90, ctrlKey: true, shiftKey: true })).toBe(false)
     expect(v.text()).toBe('  one\ntwo\n')
+  })
+
+  it('saves for its caller in a conflict, also text without a change, and reports the outcome', async () => {
+    const v = viewer()
+    v.set(undefined)
+    await act(async () => { v.handle()!.save!() })
+    expect(v.onSave).not.toHaveBeenCalled()
+
+    v.set({ editing: true, document: loaded, dirty: false, conflict: true })
+    expect(v.button('Save')).toHaveProperty('disabled', true)
+    await act(async () => { v.handle()!.save!() })
+    expect(v.onSave).toHaveBeenCalledExactlyOnceWith('one\ntwo\n')
+    // The caller counts the text as unsaved until the viewer has compared it with the stored one.
+    expect(v.onDirtyChange.mock.calls).toEqual([[false]])
   })
 
   it('undoes typing after a save back to the saved text first, and then the saved change', async () => {

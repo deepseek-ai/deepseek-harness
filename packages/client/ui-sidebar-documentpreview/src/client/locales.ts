@@ -39,7 +39,7 @@ export const zh = {
   conflictNotice: '磁盘上的文件已被外部修改，保存前请选择处理方式',
   conflictDeleted: '磁盘上的文件已被删除，保存前请选择处理方式',
   reloadFromDisk: '放弃改动并重新载入',
-  keepMine: '保留我的改动',
+  overwrite: '覆盖保存',
 } satisfies Record<string, string>
 
 /** Text-preview dictionary key union. */
@@ -78,7 +78,7 @@ export const en = {
   conflictNotice: 'The file changed on disk while you were editing it.',
   conflictDeleted: 'The file was deleted on disk while you were editing it.',
   reloadFromDisk: 'Discard & reload',
-  keepMine: 'Keep my changes',
+  overwrite: 'Overwrite',
 } satisfies Record<SidebarDocumentPreviewKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -114,7 +114,7 @@ export const ja = {
   conflictNotice: '編集中のファイルがディスク上で変更されました。',
   conflictDeleted: '編集中のファイルがディスク上から削除されました。',
   reloadFromDisk: '破棄して再読み込み',
-  keepMine: '自分の変更を保持',
+  overwrite: '上書き保存',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -150,7 +150,7 @@ export const es = {
   conflictNotice: 'El archivo cambió en el disco mientras lo editabas.',
   conflictDeleted: 'El archivo se eliminó del disco mientras lo editabas.',
   reloadFromDisk: 'Descartar y recargar',
-  keepMine: 'Conservar mis cambios',
+  overwrite: 'Sobrescribir',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -186,7 +186,7 @@ export const fr = {
   conflictNotice: 'Le fichier a été modifié sur le disque pendant votre édition.',
   conflictDeleted: 'Le fichier a été supprimé du disque pendant votre édition.',
   reloadFromDisk: 'Abandonner et recharger',
-  keepMine: 'Conserver mes modifications',
+  overwrite: 'Écraser',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -222,7 +222,7 @@ export const de = {
   conflictNotice: 'Die Datei wurde während der Bearbeitung auf dem Datenträger geändert.',
   conflictDeleted: 'Die Datei wurde während der Bearbeitung vom Datenträger gelöscht.',
   reloadFromDisk: 'Verwerfen & neu laden',
-  keepMine: 'Meine Änderungen behalten',
+  overwrite: 'Überschreiben',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -258,7 +258,7 @@ export const ru = {
   conflictNotice: 'Файл был изменён на диске во время редактирования.',
   conflictDeleted: 'Файл был удалён с диска во время редактирования.',
   reloadFromDisk: 'Сбросить и обновить',
-  keepMine: 'Оставить мои изменения',
+  overwrite: 'Перезаписать',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -294,5 +294,5 @@ export const pt = {
   conflictNotice: 'O arquivo foi alterado no disco enquanto você o editava.',
   conflictDeleted: 'O arquivo foi excluído do disco enquanto você o editava.',
   reloadFromDisk: 'Descartar e recarregar',
-  keepMine: 'Manter minhas alterações',
+  overwrite: 'Sobrescrever',
 } satisfies Record<keyof typeof en, string>

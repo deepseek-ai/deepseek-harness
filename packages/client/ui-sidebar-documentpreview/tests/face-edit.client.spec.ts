@@ -121,11 +121,11 @@ const unreadable: RemoteResult<DocumentFileBytes> = { ok: true, value: {
 } }
 
 it('has one state at a time, and only a clean draft can be left or follow the disk', () => {
-  const draft = { document: { bom: '', eol: '\n' } as const, expectedVersion: 'v1', dirty: false, saving: false, conflict: false }
+  const draft = { document: { bom: '', eol: '\n' } as const, dirty: false, saving: false, conflict: false }
   expect([undefined, draft].map(editPhase)).toEqual(['clean', 'clean'])
   expect(editPhase({ ...draft, dirty: true })).toBe('dirty')
   for (const dirty of [false, true]) {
-    expect(editPhase({ ...draft, dirty, saving: true })).toBe('saving')
+    for (const conflict of [false, true]) expect(editPhase({ ...draft, dirty, conflict, saving: true })).toBe('saving')
     expect(editPhase({ ...draft, dirty, conflict: true })).toBe('conflict')
   }
 })
@@ -147,7 +147,7 @@ describe('starting to edit', () => {
     await drain()
     expect(h.tab()).toMatchObject({
       pages: { 1: { text: 'one\ntwo\nthree', lines: 3 } }, eof: true, version: 'v2', loading: false,
-      edit: { dirty: false, saving: false, conflict: false, expectedVersion: 'v2' },
+      edit: { dirty: false, saving: false, conflict: false },
     })
     expect(Object.keys(h.tab()!.pages)).toEqual(['1'])
   })
@@ -200,7 +200,7 @@ describe('saving', () => {
     const { saved, write } = startSave(h, 'two\n')
     write.resolve(stat('v2'))
     await expect(saved).resolves.toBe(true)
-    expect(h.tab()).toMatchObject({ version: 'v2', edit: { dirty: true, saving: false, expectedVersion: 'v2' } })
+    expect(h.tab()).toMatchObject({ version: 'v2', edit: { dirty: true, saving: false } })
     expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(true)
   })
 
@@ -217,7 +217,7 @@ describe('saving', () => {
     expect(await save(h, 'two\n', offline)).toBe(false)
     expect(h.tab()).toMatchObject({
       pages: { 1: { text: 'one\n' } }, version: 'v1', editFailure: { kind: 'save', error: { message: 'offline' } },
-      edit: { dirty: true, saving: false, conflict: false, expectedVersion: 'v1' },
+      edit: { dirty: true, saving: false, conflict: false },
     })
     expect(await save(h, 'two\n', stat('v2'))).toBe(true)
     expect(h.tab()?.editFailure).toBeUndefined()
@@ -231,7 +231,6 @@ describe('saving', () => {
     const before = h.tabs()
     h.face.setDirty(tabId, true)
     h.face.exitEdit(tabId)
-    await h.face.keepDraft(tabId, FILE, h.signal)
     await expect(h.face.saveEdit(tabId, FILE, h.signal, 'two')).resolves.toBe(false)
     if (state === 'closed') h.face.loadEdit(tabId, FILE, h.signal)
     expect(h.tabs()).toEqual(before)
@@ -239,39 +238,74 @@ describe('saving', () => {
   })
 })
 
-describe('resolving a conflict', () => {
-  it.each([
-    ['the version now on disk', stat('theirs'), 'theirs'],
-    ['nothing after a deletion', missing, null],
-  ] as const)('keeps the draft and replaces %s with the next save', async (_case, found, expectedVersion) => {
-    const h = await editing()
-    expect(await saveOver(h, 'mine\n', theirs)).toBe(false)
-    expect(h.tab()?.edit).toMatchObject({ dirty: true, saving: false, conflict: true, expectedVersion: 'v1' })
+/** Save `text` in a conflict, which overwrites what the disk holds; the check of its version waits for the spec. */
+async function overwrite(h: Bench, text: string) {
+  await saveOver(h, text, theirs)
+  expect(editPhase(h.tab()?.edit)).toBe('conflict')
+  const saved = h.face.saveEdit(TAB_ID, FILE, h.signal, text)
+  expect(editPhase(h.tab()?.edit)).toBe('saving')
+  return { saved, check: h.stats.take() }
+}
 
-    const kept = h.face.keepDraft(TAB_ID, FILE, h.signal)
-    h.stats.take().resolve(found)
-    await kept
-    expect(h.tab()?.edit).toMatchObject({ dirty: true, conflict: false, expectedVersion })
-    expect(h.write).toHaveBeenCalledOnce()
-    expect(diskChanged(h.tab()!, expectedVersion)).toBe(false)
-    expect(await save(h, 'mine\n', stat('v2'))).toBe(true)
-    expect(h.write.mock.lastCall?.[2]).toBe(expectedVersion)
-    expect(diskChanged(h.tab()!, expectedVersion)).toBe(true)
+describe('saving in a conflict', () => {
+  it.each([
+    ['the version now on disk', stat('latest'), 'latest'],
+    ['nothing after a deletion', missing, null],
+  ] as const)('replaces %s, and ends the conflict', async (_case, found, replaced) => {
+    const h = await editing()
+    const { saved, check } = await overwrite(h, 'mine\n')
+    check.resolve(found)
+    await drain()
+    expect(h.write.mock.lastCall?.[2]).toBe(replaced)
+    h.writes.take().resolve(stat('v2'))
+    await expect(saved).resolves.toBe(true)
+    expect(h.tab()).toMatchObject({ pages: { 1: { text: 'mine\n' } }, version: 'v2', edit: { saving: false, conflict: false } })
+    await save(h, 'mine again\n', stat('v3'))
+    expect(h.write.mock.lastCall?.[2]).toBe('v2')
   })
 
-  it('keeps the conflict when the disk can neither be checked nor read', async () => {
+  it.each(['the check fails', 'the write fails', 'the file changes again'] as const)('stays in conflict when %s', async (outcome) => {
     const h = await editing()
-    await saveOver(h, 'mine\n', offline)
-    const kept = h.face.keepDraft(TAB_ID, FILE, h.signal)
-    h.stats.take().resolve(offline)
-    await kept
-    const failed = { editFailure: { kind: 'load', error: { message: 'offline' } }, edit: { dirty: true, conflict: true, expectedVersion: 'v1' } }
-    expect(h.tab()).toMatchObject(failed)
+    const { saved, check } = await overwrite(h, 'mine\n')
+    check.resolve(outcome === 'the check fails' ? offline : stat('latest'))
+    await drain()
+    if (outcome !== 'the check fails') h.writes.take().resolve(outcome === 'the write fails' ? offline : conflicting)
+    await drain()
+    if (outcome === 'the file changes again') h.reads.take().resolve(complete('theirs again\n', 'later'))
+    await expect(saved).resolves.toBe(false)
+    expect(h.write).toHaveBeenCalledTimes(outcome === 'the check fails' ? 1 : 2)
+    expect(editPhase(h.tab()?.edit)).toBe('conflict')
+    expect(h.tab()).toMatchObject({ pages: { 1: { text: 'one\n' } }, version: 'v1' })
+    if (outcome === 'the file changes again') expect(h.tab()?.editFailure).toBeUndefined()
+    else expect(h.tab()?.editFailure).toMatchObject({ kind: 'save', error: { message: 'offline' } })
+  })
 
+  it.each(['a reload', 'the end of edit mode'] as const)('LT-01: writes nothing once %s has replaced it while it checks the disk', async (then) => {
+    const h = await editing()
+    const { saved, check } = await overwrite(h, 'mine\n')
+    if (then === 'a reload') {
+      h.face.loadEdit(TAB_ID, FILE, h.signal, 'v5', true)
+      h.reads.take().resolve(complete('disk\n', 'v5'))
+      await drain()
+    } else {
+      h.face.exitEdit(TAB_ID)
+    }
+    const after = h.tab()
+    check.resolve(stat('latest'))
+    await expect(saved).resolves.toBe(false)
+    expect(h.write).toHaveBeenCalledOnce()
+    expect(h.tab()).toBe(after)
+  })
+
+  it('leaves the conflict when the file cannot be read instead', async () => {
+    const h = await editing()
+    await saveOver(h, 'mine\n', theirs)
     h.face.loadEdit(TAB_ID, FILE, h.signal, 'theirs', true)
     h.reads.take().resolve(offline)
     await drain()
-    expect(h.tab()).toMatchObject({ ...failed, loading: false })
+    expect(h.tab()).toMatchObject({
+      editFailure: { kind: 'load', error: { message: 'offline' } }, loading: false, edit: { dirty: true, conflict: true },
+    })
     expect(diskChanged(h.tab()!, 'theirs')).toBe(true)
   })
 })
@@ -285,7 +319,7 @@ describe('a version that changed', () => {
     h.reads.take().resolve(complete('one\n', 'touched'))
     await drain()
     expect(h.tab()).toMatchObject({
-      version: 'touched', loading: false, edit: { dirty, conflict: false, expectedVersion: 'touched' },
+      version: 'touched', loading: false, edit: { dirty, conflict: false },
     })
     expect(h.tab()?.edit?.document).toBe(document)
     expect(diskChanged(h.tab()!, 'touched')).toBe(false)
@@ -303,7 +337,7 @@ describe('a version that changed', () => {
     h.face.loadEdit(TAB_ID, FILE, h.signal, 'theirs')
     h.reads.take().resolve(answer)
     await drain()
-    expect(h.tab()).toMatchObject({ pages: { 1: { text: 'one\n' } }, edit: { dirty: true, conflict: true, expectedVersion: 'v1' } })
+    expect(h.tab()).toMatchObject({ pages: { 1: { text: 'one\n' } }, edit: { dirty: true, conflict: true } })
     // Undoing the changes ends neither the conflict nor the reason why the file could not be read.
     h.face.setDirty(TAB_ID, false)
     expect(editPhase(h.tab()?.edit)).toBe('conflict')
@@ -374,7 +408,7 @@ describe('races', () => {
     write.resolve(stat('v2'))
     await expect(saved).resolves.toBe(false)
     expect(h.tab()).toMatchObject({
-      pages: { 1: { text: 'one\n' } }, version: 'v1', loading: false, edit: { dirty: true, saving: false, expectedVersion: 'v1' },
+      pages: { 1: { text: 'one\n' } }, version: 'v1', loading: false, edit: { dirty: true, saving: false },
     })
   })
 
@@ -385,7 +419,7 @@ describe('races', () => {
     h.reads.take().resolve(complete('disk\n', 'v5'))
     await drain()
     const reloaded = h.tab()
-    expect(reloaded).toMatchObject({ pages: { 1: { text: 'disk\n' } }, edit: { dirty: false, saving: false, expectedVersion: 'v5' } })
+    expect(reloaded).toMatchObject({ pages: { 1: { text: 'disk\n' } }, edit: { dirty: false, saving: false } })
     write.resolve(stat('v2'))
     await expect(saved).resolves.toBe(false)
     expect(h.tab()).toBe(reloaded)
@@ -400,7 +434,7 @@ describe('races', () => {
     h.reads.take().resolve(complete('disk\n', 'v2'))
     await drain()
     expect(h.tab()).toMatchObject({
-      pages: { 1: { text: 'one\n' } }, loading: false, edit: { dirty: true, conflict: true, expectedVersion: 'v1' },
+      pages: { 1: { text: 'one\n' } }, loading: false, edit: { dirty: true, conflict: true },
     })
   })
 
@@ -414,7 +448,7 @@ describe('races', () => {
     h.face.setDirty(TAB_ID, true)
     h.reads.take().resolve(complete('one\n', 'v2'))
     await drain()
-    expect(h.tab()?.edit).toMatchObject({ dirty: false, conflict: false, expectedVersion: 'v2' })
+    expect(h.tab()?.edit).toMatchObject({ dirty: false, conflict: false })
     // The text is the one it was before, so only another object tells the editor to drop what was typed.
     expect(h.tab()).toMatchObject({ pages: { 1: { text: 'one\n' } }, edit: { document } })
     expect(h.tab()?.edit?.document).not.toBe(document)
@@ -472,19 +506,6 @@ describe('races', () => {
     await drain()
     expect(h.tab()).toBe(left)
     expect(h.tab()?.edit).toBeUndefined()
-  })
-
-  it('LT-01: a reload overrides an earlier choice to keep the draft', async () => {
-    const h = await editing()
-    await saveOver(h, 'mine\n', theirs)
-    const kept = h.face.keepDraft(TAB_ID, FILE, h.signal)
-    const check = h.stats.take()
-    h.face.loadEdit(TAB_ID, FILE, h.signal, 'v5', true)
-    h.reads.take().resolve(complete('disk\n', 'v5'))
-    await drain()
-    check.resolve(stat('v4'))
-    await kept
-    expect(h.tab()?.edit).toMatchObject({ dirty: false, conflict: false, expectedVersion: 'v5' })
   })
 })
 

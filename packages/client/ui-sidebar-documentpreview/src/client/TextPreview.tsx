@@ -67,7 +67,7 @@ export type TextPreviewProps =
  */
 export function TextPreview({
   useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
-  loadAll, reloadAll, prepareRenderer, loadEdit, exitEdit, setDirty, saveEdit, keepDraft, isOpen,
+  loadAll, reloadAll, prepareRenderer, loadEdit, exitEdit, setDirty, saveEdit, isOpen,
   useDocumentPreviews, renderSlot, renderFactorySlot, t,
   addResource, setResources, useContextMenu, sessionId, useDirectoryPreviews, useSession, useProjection,
 }: TextPreviewProps): ReactNode {
@@ -212,9 +212,7 @@ export function TextPreview({
   const missing = meta.failure?.code === 'workspace-file/not-found'
   const disk = missing ? null : observedVersion
   const diverged = current?.version !== undefined && disk !== undefined && diskChanged(current, disk)
-  // A draft that was kept over other content and then undone shows text that is no longer on disk.
-  const outdated = edit !== undefined && edit.expectedVersion !== state?.version
-  const changed = diverged || outdated || state?.resourcesDirty === true
+  const changed = diverged || state?.resourcesDirty === true
   // A version that could not be read is not read again until the user asks.
   const unreadable = state?.editFailure !== undefined && state.editFailure.observedVersion === observedVersion
   // An action that drops unsaved text waits until the user agrees or a pending save stores the text.
@@ -251,7 +249,7 @@ export function TextPreview({
       open()
     })
   }, [tab.id, tab.actions, guardUnsaved, exitEdit, isOpen])
-  const keepMine = useCallback((): void => { void keepDraft(tab.id, file, signal) }, [keepDraft, tab.id, file, signal])
+  const overwrite = useCallback((): void => { navigationRef.current?.save?.() }, [])
   const keepEditing = useCallback((): void => {
     setWaiting(undefined)
     actions.closing(tab.id, false)
@@ -404,7 +402,9 @@ export function TextPreview({
       data-textpreview-state="text"
       data-textpreview-url={tab.contentId}
       data-document-preview={selected.id}
-      editNotice={{ t, conflict, missing, locked: saving || replacing, failure: state.editFailure, onReload: reloadNow, onKeep: keepMine }}
+      editNotice={{
+        t, conflict, missing, locked: saving || replacing, failure: state.editFailure, onReload: reloadNow, onOverwrite: overwrite,
+      }}
       banner={meta.failure !== undefined && hasContent && !conflict
         ? (
           // The file's metadata failed — gone, or its workspace unknown — which

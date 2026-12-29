@@ -189,23 +189,19 @@ it.skipIf(webSnapshotMode() === 'record')('asks before an outside change, a clos
     expect(await source.evaluate(node => node === document.activeElement)).toBe(true)
     await mkdir(SHOT_DIR, { recursive: true })
     await column.screenshot({ path: join(SHOT_DIR, `conflict-${process.pid}.png`) })
-    await conflict.getByRole('button', { name: 'Keep my changes' }).click()
-    await expect.poll(() => conflict.count()).toBe(0)
     expect(await disk('draft.ts')).toBe('// theirs 2\n')
-    await source.focus()
-    await save.click()
+    await conflict.getByRole('button', { name: 'Overwrite' }).click()
     await expect.poll(() => disk('draft.ts')).toBe('/* mine */ // theirs 1\n')
     await expect.poll(() => dirty.count()).toBe(0)
+    expect(await conflict.count()).toBe(0)
 
-    // Clicking Save leaves the cursor in the text.
+    // The click leaves the cursor in the text.
     await page.keyboard.type('again ')
     await rm(join(cwd, 'draft.ts'))
     await conflict.filter({ hasText: 'The file was deleted on disk while you were editing it.' }).waitFor()
-    await conflict.getByRole('button', { name: 'Keep my changes' }).click()
-    await expect.poll(() => conflict.count()).toBe(0)
-    await source.focus()
-    await save.click()
+    await conflict.getByRole('button', { name: 'Overwrite' }).click()
     await expect.poll(() => disk('draft.ts').catch(() => undefined)).toBe('/* mine */ again // theirs 1\n')
+    await expect.poll(() => dirty.count()).toBe(0)
 
     await page.keyboard.type('dropped ')
     await write('// theirs 3\n')

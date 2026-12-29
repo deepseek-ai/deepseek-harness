@@ -384,6 +384,8 @@ interface PreviewEditorOptions {
   readonly onSearchOpenChange?: ((open: boolean) => void) | undefined
   /** Reports that the edited text started or stopped differing from the last saved or loaded one. */
   readonly onDirtyChange?: ((dirty: boolean) => void) | undefined
+  /** Stores the edited text, and resolves to whether it did. */
+  readonly onSave?: ((text: string) => Promise<boolean> | boolean) | undefined
 }
 
 /** One source document, including its selection, search query, virtualized viewport, and edits. */
@@ -400,6 +402,7 @@ export class PreviewEditor {
   private onHighlightFailure: () => void
   private onSearchOpenChange: PreviewEditorOptions['onSearchOpenChange']
   private onDirtyChange: PreviewEditorOptions['onDirtyChange']
+  private onSave: PreviewEditorOptions['onSave']
   private editing: boolean
   private locked: boolean
   private document: object | undefined
@@ -430,6 +433,7 @@ export class PreviewEditor {
     this.onHighlightFailure = options.onHighlightFailure
     this.onSearchOpenChange = options.onSearchOpenChange
     this.onDirtyChange = options.onDirtyChange
+    this.onSave = options.onSave
     const path = options.path ?? ''
     this.path = path
     this.view = new EditorView({
@@ -491,27 +495,26 @@ export class PreviewEditor {
     return searchPanelOpen(this.view.state)
   }
 
-  private reportDirty(): void {
+  private reportDirty(stored = false): void {
     const dirty = this.editing && !this.view.state.doc.eq(this.savedDoc)
-    if (dirty === this.dirty) return
+    if (dirty === this.dirty && !stored) return
     this.dirty = dirty
     this.onDirtyChange?.(dirty)
   }
 
   /**
-   * Read the text to save, and end the undo group so that undoing later typing stops at this text.
-   * @returns the edited text, and a callback for the caller to run once that text is stored.
+   * Hand the edited text to `onSave`, and end the undo group so that undoing later typing stops at this text. Once it is
+   * stored, the editor is clean unless more was typed meanwhile.
    */
-  captureSave(): { readonly text: string; readonly stored: () => void } {
+  save: () => void = (): void => {
     this.view.dispatch({ annotations: isolateHistory.of('full') })
     const { doc } = this.view.state
-    return {
-      text: doc.toString(),
-      stored: () => {
-        this.savedDoc = doc
-        this.reportDirty()
-      },
-    }
+    void Promise.resolve(this.onSave?.(doc.toString())).then((stored) => {
+      if (stored !== true) return
+      this.savedDoc = doc
+      // The caller counts the text as unsaved until it hears how it compares with the stored one.
+      this.reportDirty(true)
+    })
   }
 
   /** Take the editor out of the page without destroying it, for {@link attach} to put it back later. */
@@ -571,6 +574,7 @@ export class PreviewEditor {
     this.onHighlightFailure = options.onHighlightFailure ?? this.onHighlightFailure
     this.onSearchOpenChange = options.onSearchOpenChange ?? this.onSearchOpenChange
     this.onDirtyChange = options.onDirtyChange ?? this.onDirtyChange
+    this.onSave = options.onSave ?? this.onSave
     const wasEditing = this.editing
     const wasWritable = this.isWritable()
     this.editing = options.editing === true
