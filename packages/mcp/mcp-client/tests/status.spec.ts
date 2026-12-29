@@ -359,11 +359,15 @@ describe('connection status surface', () => {
       if (status.state === 'connecting') disposing = fiber.dispose()
     })
     try {
-      await fiber.restart()
+      const restarting = fiber.restart()
+      await vi.waitFor(() => { expect(disposing).toBeDefined() })
+      // The disposal waits for the in-flight reload; the fiber signal only aborts once unloading starts.
+      connect.resolve()
+      await restarting
       await disposing
       expect(fiber.isDisposed).toBe(true)
       expect(handle.current()).toEqual({ state: 'closed', result: { closeConfirmed: true } })
-      expect(mockConnect).toHaveBeenCalledTimes(1)
+      expect(mockConnect).toHaveBeenCalledTimes(2)
       expect(ctx.tools.getAll()).toEqual([])
     } finally {
       connect.resolve()

@@ -185,13 +185,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const connection = startConnection(ctx, config, reconnect, status, oauth)
   let stopping: Promise<void> | undefined
   const dispose = (): Promise<void> => stopping ??= connection.dispose()
-  // Cordis announces unload before awaiting an unfinished apply(). Closing
-  // the transport here releases startup requests that are still awaiting a reply.
-  // oxlint-disable-next-line typescript/no-misused-promises -- Cordis contains observer failures; the effect also awaits this promise.
-  ctx.on('internal/plugin', (fiber) => {
-    if (fiber !== ctx.fiber || !fiber.isDisposed) return
-    return dispose()
-  }, { global: true })
+  // The fiber signal aborts before effect cleanup runs. Closing the transport
+  // here releases startup requests that are still awaiting a reply.
+  ctx.fiber.signal.addEventListener('abort', () => {
+    void dispose().catch(ctx.logger.error)
+  }, { once: true })
   ctx.effect(() => dispose, 'mcp-client.connection')
   registerServerContext(ctx, config.serverName, connection)
 

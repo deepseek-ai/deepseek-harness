@@ -6,7 +6,6 @@
  */
 
 import { Context, getTraceable, Service, symbols } from '@deepseek-ai/cordis'
-import type { Fiber } from '@deepseek-ai/cordis'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
 import { isPromise } from 'node:util/types'
@@ -235,11 +234,15 @@ export class AgentRegistry extends Service {
         resolve: sessionId => this.get(sessionId)?.ctx,
       })
     })
-    ctx.on('internal/status', (fiber) => {
-      if (!fiber.isLive && this.hasLifecycleAncestor(fiber)) {
-        this.closeInitiators()
-      }
-    })
+    // Reject new initiator boundaries as soon as this service's fiber or any
+    // lifecycle ancestor starts unloading.
+    const close = (): void => { this.closeInitiators() }
+    for (let fiber = ctx.fiber; ;) {
+      fiber.signal.addEventListener('abort', close, { once: true })
+      const parent = fiber.parent.fiber
+      if (parent === fiber) break
+      fiber = parent
+    }
     ctx.effect(function* (this: AgentRegistry) {
       yield () => this.disposeInitiators()
       yield () => { this.closeInitiators() }
@@ -604,17 +607,6 @@ export class AgentRegistry extends Service {
       this.releaseInitiatorRun(run)
     }
     return result
-  }
-
-  /** Whether one unloading fiber owns this service's lifecycle. */
-  private hasLifecycleAncestor(candidate: Fiber): boolean {
-    let fiber = this.ctx.fiber
-    while (true) {
-      if (fiber === candidate) return true
-      const parent = fiber.parent.fiber
-      if (parent === fiber) return false
-      fiber = parent
-    }
   }
 
   private assertInitiatorsReadable(): void {
