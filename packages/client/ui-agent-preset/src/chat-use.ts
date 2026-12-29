@@ -28,6 +28,8 @@ export function observeChatUse(ctx: Context, onUse: () => void): void {
           && event.data.reason.error.code.startsWith('DEEPSEEK_EXPORT_')
       },
     })
+    // Activation reports registration errors. A concurrent resume can still proceed.
+    const optionalHistory = imported.catch(() => undefined)
     const isChat = (agent: Agent): boolean => {
       const preset = scope.agentPresets.remoteLabel(agent)
       return preset?.id === 'chat' && preset.name === undefined
@@ -38,9 +40,8 @@ export function observeChatUse(ctx: Context, onUse: () => void): void {
         return
       }
       if (source !== 'resume' || scope.agentPresets.presetForSession(agent.session) !== null) return
-      // A resume can arrive while registration is folding existing history.
-      const history = await imported
-      if (!scope.fiber.isDisposed && history.stateOf(agent.session)) onUse()
+      const history = await optionalHistory
+      if (scope.fiber.isLive && !scope.fiber.isDisposed && history?.stateOf(agent.session)) onUse()
     })
     scope.on('agent-preset/selected', (sessionId, id) => {
       if (id !== 'chat') return

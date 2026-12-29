@@ -145,3 +145,34 @@ it('skips a missing settings entry and stops observing Chat after unload', async
   await ctx.agents.create({ meta: { agentPreset: 'chat' } })
   expect(update).not.toHaveBeenCalled()
 })
+
+it.each(['ready', 'failed', 'disposed'])('keeps resume independent of a %s registration', async (outcome) => {
+  const ctx = await harness()
+  const { agent } = await ctx.agents.create()
+  agent.session.append('turn/start', { turn: 1 })
+  agent.session.append('turn/end', {
+    turn: 1, reason: { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_NO_REPLY', message: 'No reply' } },
+  })
+  const registered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const register = ctx.sessionProjections.register.bind(ctx.sessionProjections)
+  const spy = vi.spyOn(ctx.sessionProjections, 'register').mockImplementationOnce(async (definition) => {
+    const reader = await register(definition)
+    registered.resolve(undefined)
+    await release.promise
+    return reader
+  })
+  onTestFinished(() => {
+    release.resolve(undefined)
+    spy.mockRestore()
+  })
+  const { live, update } = await mount(ctx)
+  await registered.promise
+  const resuming = agentEvents(ctx, agent).serial('agent/created', { source: 'resume' })
+  const disposal = outcome === 'disposed' ? live.fiber.dispose() : undefined
+  if (outcome === 'failed') release.reject(new Error('Registration failed'))
+  else release.resolve(undefined)
+  await expect(resuming).resolves.toBeUndefined()
+  await disposal
+  expect(update).toHaveBeenCalledTimes(outcome === 'ready' ? 1 : 0)
+})
