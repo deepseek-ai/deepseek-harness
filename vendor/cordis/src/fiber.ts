@@ -959,6 +959,8 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     if (fiber.isDisposed) throw new FiberError('DISPOSED')
     fiber._revision++
     fiber._refresh()
+    // An unchanged inactive epoch starts no transition, so derive the state again, e.g. for a cleared failure.
+    if (!fiber.inertia) fiber._updateState(() => {})
     const settled = await fiber.settle()
     if (settled.state === FiberState.FAILED) throw settled.reason
   }

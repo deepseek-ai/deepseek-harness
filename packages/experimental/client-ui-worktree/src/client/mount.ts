@@ -230,14 +230,8 @@ function registerUi(ctx: Context): void {
 export async function mountWorktreeUi(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
   const ui = ctx.inject(['remote:worktreeUi', ...inject.slice(1)], registerUi)
+  const dispose = async (): Promise<void> => { await ui.dispose(); await unmountRemote() }
   const settled = await ui.settle()
-  if (settled.state === FIBER_FAILED) {
-    await ui.dispose()
-    await unmountRemote()
-    throw settled.reason
-  }
-  return async () => {
-    await ui.dispose()
-    await unmountRemote()
-  }
+  if (settled.state === FIBER_FAILED) { await dispose(); throw settled.reason }
+  return dispose
 }

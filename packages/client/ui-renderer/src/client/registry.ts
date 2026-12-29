@@ -267,6 +267,9 @@ export class SlotRegistry extends Service {
               case 'DISPOSED':
                 stop()
                 return
+              // Only awaiting a fiber rejects with PENDING; a reconcile cannot throw it.
+              case 'PENDING':
+                break
             }
           }
           stop()

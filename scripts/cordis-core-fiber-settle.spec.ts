@@ -100,6 +100,23 @@ describe('Cordis fiber settlement', () => {
     await expect(fiber).resolves.toBeUndefined()
   })
 
+  it('returns a failed fiber to PENDING when an update finds its dependency gone', async () => {
+    const ctx = root()
+    let calls = 0
+    const fiber = ctx.inject(['fiberSettleFoo'], () => {
+      if (calls++ === 0) throw new Error('first start failed')
+    })
+    const dispose = ctx.provide('fiberSettleFoo', { value: 1 })
+    expect((await fiber.settle()).state).toBe(FiberState.FAILED)
+    dispose()
+    await fiber.update(undefined)
+    expect(fiber.snapshot).toEqual({ state: FiberState.PENDING, inject: ['fiberSettleFoo'] })
+    expect(await fiber.settle()).toEqual({ state: FiberState.PENDING, inject: ['fiberSettleFoo'] })
+
+    ctx.provide('fiberSettleFoo', { value: 2 })
+    await expect(fiber).resolves.toBeUndefined()
+  })
+
   it('rejects a disposed fiber', async () => {
     const ctx = root()
     const fiber = ctx.use(Counter)
