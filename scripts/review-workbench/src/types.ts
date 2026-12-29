@@ -31,14 +31,19 @@ export type Difference =
   | { before?: undefined; after: string }
 
 export type Change = Difference & { name: string; source: Ref }
-/** A run of formatted lines. Word offsets refer to a single replaced line. */
-export interface SignatureRun {
-  op: 'same' | 'remove' | 'add'
-  count: number
-  marks?: [start: number, end: number][]
-}
+/**
+ * Runs consume all formatted lines in order. Removals read before, additions read after,
+ * and shared lines advance both. Marks use half-open UTF-16 offsets in one unescaped line.
+ */
+export type SignatureRun =
+  | { op: 'same' | 'remove' | 'add'; count: number; marks?: never }
+  | { op: 'remove' | 'add'; count: 1; marks: [start: number, end: number][] }
 export type Declaration = Change & {
-  /** Display alignment only. The original Git coordinates remain on the declaration. */
+  /**
+   * Aligns displayed lines and marks changed words in single-line replacements.
+   * When absent, the viewer shows each available side in full without alignment or word marks.
+   * Source links always use the original Git coordinates.
+   */
   signatureRuns?: SignatureRun[] | undefined
   scope: 'entry' | 'augmentation'
   form: 'header' | 'member' | 'binding' | 'statement'

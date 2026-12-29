@@ -90,9 +90,49 @@ test('the static API diff highlights word changes without interpreting source as
   assert(html.includes('a &amp; b &lt;<mark>new</mark>&gt;'))
 })
 
-test('large API changes retain both full signatures when line alignment exceeds its budget', async (t) => {
-  const tags = (name: string) => 'export type Tag = ' + Array.from({ length: 129 }, (_, i) => `'${name}${i}'`).join(' | ')
-  const html = await signaturePreview(t, tags('old'), tags('new'))
+test('comment lines mark the original word after escaped and non-BMP characters', async (t) => {
+  const tag = (word: string) => `// 🐙 & <${word}>\nexport type Tag = string`
+  const html = await signaturePreview(t, tag('old'), tag('new'))
+  for (const word of ['old', 'new']) {
+    assert(html.includes(`<span class="comment">// 🐙 &amp; &lt;<mark>${word}</mark>&gt;</span>`))
+  }
+})
+
+function longLiteralPreview(t: TestContext, before: string, after: string) {
+  const tag = (value: string) => `export type Tag =\n  '${value}'`
+  return signaturePreview(t, tag(before), tag(after))
+}
+
+function assertUnmarkedLiterals(html: string, before: string, after: string) {
+  assert(html.includes(`signature-line remove"><code>  &#39;${before}&#39;</code>`))
+  assert(html.includes(`signature-line add"><code>  &#39;${after}&#39;</code>`))
+}
+
+test('long lines keep word marks through 4,096 characters and full text above it', async (t) => {
+  const prefix = 'x'.repeat(2048 - "  ' old'".length)
+  const atLimit = await longLiteralPreview(t, prefix + ' old', prefix + ' new')
+  assert(atLimit.includes(' <mark>old</mark>&#39;'))
+  assert(atLimit.includes(' <mark>new</mark>&#39;'))
+  const over = await longLiteralPreview(t, prefix + ' old', prefix + ' next')
+  assertUnmarkedLiterals(over, prefix + ' old', prefix + ' next')
+})
+
+test('single-line replacements keep both lines without marks above 256 word edits', async (t) => {
+  const words = (name: string, length: number) => Array.from({ length }, (_, i) => `${name}${i}`).join(' ')
+  const atLimit = await longLiteralPreview(t, words('old', 128), words('new', 128))
+  assert.equal(atLimit.match(/<mark>(?:old|new)\d+<\/mark>/g)?.length, 256)
+  const over = await longLiteralPreview(t, words('old', 129), words('new', 129))
+  assertUnmarkedLiterals(over, words('old', 129), words('new', 129))
+})
+
+test('large API changes share the header through 256 line edits and keep both versions above it', async (t) => {
+  const tags = (name: string, length: number) =>
+    'export type Tag = ' + Array.from({ length }, (_, i) => `'${name}${i}'`).join(' | ')
+  const atLimit = await signaturePreview(t, tags('old', 128), tags('new', 128))
+  assert.equal(atLimit.match(/signature-line same/g)?.length, 1)
+  assert.equal(atLimit.match(/signature-line remove/g)?.length, 128)
+  assert.equal(atLimit.match(/signature-line add/g)?.length, 128)
+  const html = await signaturePreview(t, tags('old', 129), tags('new', 129))
   assert.equal(html.match(/signature-line remove/g)?.length, 130)
   assert.equal(html.match(/signature-line add/g)?.length, 130)
   assert(html.includes('old128') && html.includes('new128'))
