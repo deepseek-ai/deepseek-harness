@@ -21,6 +21,6 @@ Plugins using `@deepseek-ai/cordis` observe these changes:
 
 1. Replace `const fiber = await ctx.use(plugin)` with `const fiber = ctx.use(plugin)` followed by `await fiber`. Use the resolved value only as the plugin instance.
 2. Where a fiber may legitimately wait for services, replace `await fiber` or `await fiber.await()` with `await fiber.settle()` and inspect the returned snapshot. Keep `await fiber` where the fiber must become active.
-3. Replace remaining `fiber.await()` calls with `await fiber` or `fiber.settle()`. To read the error of a failed fiber, use `(await fiber.settle()).reason` instead of catching `fiber.await()`.
+3. Replace remaining `fiber.await()` calls with `await fiber` or `fiber.settle()`. To read the error of a failed fiber, store `const settled = await fiber.settle()` and read `settled.reason` when `'reason' in settled`, instead of catching `fiber.await()`.
 4. Return fibers from `async` functions inside an object, or return them from a synchronous function, so promise resolution does not await them.
 5. Type-check the plugin; a `const fiber = await ctx.use(...)` that still expects a fiber fails to compile. Then load it with a missing dependency and confirm the code that awaits its fiber handles the `PENDING` rejection or uses `settle()`.

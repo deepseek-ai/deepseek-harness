@@ -140,8 +140,12 @@ describe('bots', () => {
     await harness.register({ ...fakePlatform(), adapter: WaitingAdapter })
     const bot = await harness.connector.create(input())
     expect(harness.connector.state(bot.id)).toEqual({ kind: 'starting' })
+    const seen: string[] = []
+    const stop = harness.connector.observe(() => { seen.push(harness.connector.state(bot.id).kind) })
     harness.ctx.provide('imConnectorWaitingService', {})
-    await vi.waitFor(() => { expect(harness.connector.state(bot.id).kind).toBe('running') })
+    // Observers learn of the activation through the adapter's Satori login, without another connector operation.
+    await vi.waitFor(() => { expect(seen).toContain('running') })
+    stop()
   })
 
   it('stores a bot and its secret, runs its adapter and admits its chats through its own dispatcher', async () => {

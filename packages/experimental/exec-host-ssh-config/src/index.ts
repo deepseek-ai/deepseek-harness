@@ -12,8 +12,8 @@ import { DirectoryWatch } from './watch.ts'
 
 /** Cordis plugin name. */
 export const name = 'exec-host-ssh-config'
-/** Registry populated by the SSH child providers. */
-export const inject = ['execHosts']
+/** Registry populated by the SSH child providers, and the subprocess runtime every child provider injects. */
+export const inject = ['execHosts', 'subprocess']
 
 /** Discovery source and common SSH-provider configuration. */
 export interface Config {

@@ -39,6 +39,30 @@ describe('Cordis fiber settlement', () => {
     await expect(ctx.use(() => {})).resolves.toBeUndefined()
   })
 
+  it('resolves a constructible function plugin to undefined', async () => {
+    const ctx = root()
+    let constructed = false
+    const fiber = ctx.use(function apply() { constructed = new.target !== undefined })
+    await expect(fiber).resolves.toBeUndefined()
+    expect(constructed).toBe(true)
+    expect(fiber.snapshot).toEqual({ state: FiberState.ACTIVE, value: undefined })
+    await expect(ctx.use({ apply: function apply() {} })).resolves.toBeUndefined()
+  })
+
+  it('keeps the failure readable while a failed fiber publishes its disposal', async () => {
+    const ctx = root()
+    const reason = new Error('startup failed')
+    const fiber = ctx.use(() => { throw reason })
+    await fiber.settle()
+    const observed: unknown[] = []
+    ctx.on('internal/plugin', (target) => {
+      if (target === fiber) observed.push(target.snapshot)
+    })
+    await fiber.dispose()
+    expect(observed).toEqual([{ state: FiberState.FAILED, reason }])
+    expect(fiber.snapshot).toEqual({ state: FiberState.DISPOSED })
+  })
+
   it('passes a thenable instance to onFulfilled without unwrapping it', async () => {
     const ctx = root()
     class Thenable {

@@ -247,6 +247,11 @@ export namespace Fiber {
 
 const INACTIVE = '__INACTIVE__'
 
+/** Whether `func` is declared with `class` syntax, as opposed to a constructible `function`. */
+function isClassSyntax(func: Function): boolean {
+  return /^class\b/.test(Function.prototype.toString.call(func))
+}
+
 /**
  * Runtime instance of one plugin application.
  *
@@ -327,7 +332,9 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
           this._instance = undefined
           if (isConstructor(runtime.callback)) {
             // eslint-disable-next-line new-cap
-            const instance = this._instance = new runtime.callback(this.ctx, config)
+            const instance = new runtime.callback(this.ctx, config)
+            // A constructible function plugin is called with `new` too, but only a class plugin has an instance.
+            if (isClassSyntax(runtime.callback)) this._instance = instance
             for (const hook of instance?.[symbols.initHooks] ?? []) {
               hook()
             }
@@ -343,7 +350,6 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
         runtime.fibers.add(this)
         return async () => {
           this._disposed = true
-          this._failure = undefined
           emitPluginDisposed(this.context, this)
           runtime.fibers.delete(this)
           if (!runtime.fibers.size && this.ctx[Context.components].get(runtime.callback) === runtime) {
@@ -356,6 +362,8 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
           while (this.inertia) {
             await this.inertia
           }
+          // Clear the failure only with the transition out of FAILED, so a snapshot read before it still has a reason.
+          this._failure = undefined
           // A pending fiber has no execution to unload, so refresh its state here.
           this._updateState(() => {})
         }

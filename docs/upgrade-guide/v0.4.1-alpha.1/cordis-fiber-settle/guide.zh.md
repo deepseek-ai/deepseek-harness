@@ -21,6 +21,6 @@ description: "Cordis 的 fiber 变为 thenable：await ctx.use() 解析为插件
 
 1. 将 `const fiber = await ctx.use(plugin)` 改为 `const fiber = ctx.use(plugin)`，再单独写 `await fiber`。解析得到的值只能当作插件实例使用。
 2. 若 fiber 可能合理地等待服务，将 `await fiber` 或 `await fiber.await()` 改为 `await fiber.settle()`，并检查返回的快照。fiber 必须激活的地方保留 `await fiber`。
-3. 将剩余的 `fiber.await()` 调用改为 `await fiber` 或 `fiber.settle()`。读取失败 fiber 的错误时，使用 `(await fiber.settle()).reason`，不要再捕获 `fiber.await()` 的异常。
+3. 将剩余的 `fiber.await()` 调用改为 `await fiber` 或 `fiber.settle()`。读取失败 fiber 的错误时，先写 `const settled = await fiber.settle()`，在 `'reason' in settled` 时读取 `settled.reason`，不要再捕获 `fiber.await()` 的异常。
 4. 从 `async` 函数返回 fiber 时，将其放入对象中返回，或改为从同步函数返回，避免被 Promise 解析等待。
 5. 对插件运行类型检查；仍期望得到 fiber 的 `const fiber = await ctx.use(...)` 会编译失败。然后在缺少依赖的情况下加载插件，确认等待其 fiber 的代码处理了 `PENDING` 拒绝或使用了 `settle()`。
