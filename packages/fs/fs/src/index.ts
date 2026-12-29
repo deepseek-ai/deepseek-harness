@@ -30,7 +30,8 @@ import type {
 } from './types.ts'
 import type { FsWriteOptions } from './write-options.ts'
 
-export { isFsCreateMode, type FsCreateMode, type FsWriteOptions } from './write-options.ts'
+export type { FsCreateMode } from './create-mode.ts'
+export { isFsCreateMode, type FsWriteOptions } from './write-options.ts'
 export { fsErrorFromErrno } from './errno.ts'
 export {
   FS_ERROR_CODES,

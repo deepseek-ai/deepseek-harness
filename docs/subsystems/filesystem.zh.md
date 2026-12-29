@@ -232,10 +232,7 @@ type FsWriteIntent =
   | { kind: 'replaceIfVersion'; version: FsVersion }
 ```
 
-```ts type-equiv
-/** POSIX read, write, and execute bits for the owner, group, and others. */
-type FsCreateMode = import('type-fest').IntClosedRange<0o000, 0o777>
-```
+[`FsCreateMode`](../../packages/fs/fs/src/create-mode.ts) 接受 `0o000` 到 `0o777` 之间的 512 个整数。三个八进制数字依次指定所有者、所属组和其他用户的读、写和执行权限。
 
 ```ts type-equiv
 /** Permissions for a new file and the optional guard for a full-file write. */

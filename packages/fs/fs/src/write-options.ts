@@ -1,8 +1,6 @@
 /** Creation permissions and guards for full-file writes. */
+import type { FsCreateMode } from './create-mode.ts'
 import type { FsWriteIntent } from './types.ts'
-
-/** POSIX read, write, and execute bits for the owner, group, and others. */
-export type FsCreateMode = import('type-fest').IntClosedRange<0o000, 0o777>
 
 /**
  * Check a creation mode before passing it to a filesystem provider.

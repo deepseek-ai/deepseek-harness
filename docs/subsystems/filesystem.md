@@ -232,10 +232,7 @@ type FsWriteIntent =
   | { kind: 'replaceIfVersion'; version: FsVersion }
 ```
 
-```ts type-equiv
-/** POSIX read, write, and execute bits for the owner, group, and others. */
-type FsCreateMode = import('type-fest').IntClosedRange<0o000, 0o777>
-```
+[`FsCreateMode`](../../packages/fs/fs/src/create-mode.ts) accepts the 512 integers from `0o000` through `0o777`. Each octal digit specifies read, write, and execute permissions for the owner, group, or others, in that order.
 
 ```ts type-equiv
 /** Permissions for a new file and the optional guard for a full-file write. */

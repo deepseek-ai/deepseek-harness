@@ -30,7 +30,7 @@ SSH protocol 4 and execution host protocol 2.0 reject incompatible peers during 
 
 ## Consequences
 
-`FsCreateMode` uses `IntClosedRange` from `type-fest` so TypeScript rejects invalid literals without a hand-maintained union of 512 values. Consumers need `type-fest` to resolve the published declarations, so `dsh-fs` lists it in `dependencies` even though the import is type-only.
+`FsCreateMode` lists the 512 octal literals in [one file](../../../../packages/fs/fs/src/create-mode.ts). Consumers can check the published type without installing a range utility or computing the union during type checking.
 
 A user who can traverse the directory can read new workspace files under `umask 022`. A private directory protects the files even when the user cannot change the writing process's mask. Windows keeps directory inheritance and replacement security descriptors.
 

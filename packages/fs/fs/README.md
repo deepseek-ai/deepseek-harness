@@ -66,7 +66,8 @@ The contract is built on one separation and three commitments:
 |---|---|
 | [`src/index.ts`](src/index.ts) | Service definition: the abstract `FileSystem` class, the `ctx.fs` declaration, and the `fs/*` event vocabulary |
 | [`src/types.ts`](src/types.ts) | Vocabulary: `FsTarget`/`FsTargetKey`, `FsVersion`, `FsObservation`, `FsWriteIntent`, `FsError` and its codes |
-| [`src/write-options.ts`](src/write-options.ts) | `FsWriteOptions`, the `FsCreateMode` type, and the `isFsCreateMode` validator |
+| [`src/create-mode.ts`](src/create-mode.ts) | The 512 permission modes in `FsCreateMode` |
+| [`src/write-options.ts`](src/write-options.ts) | `FsWriteOptions` and the `isFsCreateMode` validator |
 | [`src/errno.ts`](src/errno.ts) | `fsErrorFromErrno`: errno classification into `FsError` codes |
 
 ### How a call flows

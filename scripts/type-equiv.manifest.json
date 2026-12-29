@@ -1405,11 +1405,6 @@
     },
     {
       "doc": "docs/subsystems/filesystem.md",
-      "symbol": "FsCreateMode",
-      "source": "packages/fs/fs/src/write-options.ts"
-    },
-    {
-      "doc": "docs/subsystems/filesystem.md",
       "symbol": "FsWriteOptions",
       "source": "packages/fs/fs/src/write-options.ts"
     },
