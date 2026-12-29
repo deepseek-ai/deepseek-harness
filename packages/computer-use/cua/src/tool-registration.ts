@@ -453,10 +453,13 @@ var cua = connectCua(() => tools.cua);
           return {
             async awaitReady(): Promise<void> {
               // Program tools wait for `workingDirectory`, which may be absent; only failed starts reject readiness.
-              for (const fiber of [runtime.isDisposed ? undefined : runtime, initializer, programs]) {
+              for (const fiber of [runtime.isDisposed ? undefined : runtime, initializer]) {
                 const settled = await fiber?.settle()
                 if (settled?.state === FIBER_FAILED) throw settled.reason
               }
+              // The initializer creates `programs` while it activates, so read it only after the initializer settled.
+              const settled = await programs?.settle()
+              if (settled?.state === FIBER_FAILED) throw settled.reason
               if (failedRemoval) throw failedRemoval.error
             },
             async dispose(): Promise<void> {

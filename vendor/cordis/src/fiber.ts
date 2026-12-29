@@ -738,7 +738,12 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     if (wasReady === this.isReady) return
     for (const impl of this.provisions) {
       if (this.ctx[Context.services].store[impl.isolate] !== impl) continue
-      this.ctx.isolate(impl.name, impl.isolate)[symbols.services].notify([impl.name])
+      // as with `internal/status`, an `internal/service` listener cannot interrupt the transition or later notifications
+      try {
+        this.ctx.isolate(impl.name, impl.isolate)[symbols.services].notify([impl.name])
+      } catch (error) {
+        this.ctx.logger.error(formatError(error, this._runner.getOuterStack))
+      }
     }
   }
 

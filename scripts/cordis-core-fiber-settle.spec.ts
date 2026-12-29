@@ -129,6 +129,19 @@ describe('Cordis fiber settlement', () => {
     expect(ctx.logger.buffer.some(message => message.type === 'error' && message.args[0] === failure)).toBe(true)
   })
 
+  it('settles when an internal/service listener throws as a provider becomes ready', async () => {
+    const ctx = root()
+    const failure = new Error('service listener failed')
+    const stop = ctx.on('internal/service', (name) => {
+      if (name === 'fiberSettleFoo') throw failure
+    })
+    const fiber = ctx.use((inner) => { inner.provide('fiberSettleFoo', { value: 1 }) })
+    await expect(fiber).resolves.toBeUndefined()
+    stop()
+    expect(ctx.fiberSettleFoo).toEqual({ value: 1 })
+    expect(ctx.logger.buffer.some(message => message.type === 'error' && message.args[0] === failure)).toBe(true)
+  })
+
   it('rejects a disposed fiber', async () => {
     const ctx = root()
     const fiber = ctx.use(Counter)
