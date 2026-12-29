@@ -7,6 +7,7 @@ name: Node Addon System
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - '.github/workflows/node-addon-system.yml'
       - '.github/workflows/node-addon-system-release.yml'
@@ -67,7 +68,13 @@ jobs:
       - uses: actions/checkout@v7.0.1
 
       - id: matrix
-        run: echo "ci=$(node ./scripts/github-matrix.mjs ci)" >> "$GITHUB_OUTPUT"
+        env:
+          MATRIX_TARGET: >-
+            ${{ github.event_name == 'pull_request' && github.event.pull_request.draft
+                && github.run_attempt == 1 && 'ci-draft' || 'ci' }}
+        run: |
+          ci=$(node ./scripts/github-matrix.mjs "$MATRIX_TARGET")
+          echo "ci=$ci" >> "$GITHUB_OUTPUT"
 
   native:
     name: ${{ matrix.platform }}
