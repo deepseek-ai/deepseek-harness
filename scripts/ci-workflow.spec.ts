@@ -326,6 +326,35 @@ describe('CI workflow', () => {
     expect(String(start.run)).toContain('exec playwright install "${deps[@]}" chromium webkit')
   })
 
+  it('shares the installed Playwright version only from the first hosted master shard', () => {
+    const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24-web-snapshot')
+    if (!Array.isArray(job.steps)) throw new TypeError('node-24-web-snapshot must define steps')
+    const steps = job.steps.filter(isRecord)
+    const path = '${{ env.PLAYWRIGHT_BROWSERS_PATH }}'
+    const cache = steps.filter(step => isRecord(step.with) && step.with.path === path)
+    expect(cache).toHaveLength(2)
+    const [restore, save] = cache
+    if (!restore || !save) throw new TypeError('Playwright must have a cache reader and writer')
+    const hosted = "vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'"
+    const version = steps.findIndex(step => step.id === 'playwright')
+    expect(steps[version]).toMatchObject({ if: hosted, 'working-directory': 'apps/web' })
+    expect(steps[version]?.run).toContain('require("playwright/package.json").version')
+    expect(restore).toMatchObject({ id: 'browsers', if: hosted, uses: 'actions/cache/restore@v6.1.0', 'continue-on-error': true })
+    expect(restore.with).toEqual({ path, key: 'playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24-${{ steps.playwright.outputs.version }}-chromium-webkit' })
+    expect(save).toMatchObject({
+      uses: 'actions/cache/save@v6.1.0',
+      if: "github.event_name == 'push' && github.ref == 'refs/heads/master' && matrix.shard == 1 && steps.browsers.outcome == 'success' && steps.browsers.outputs.cache-hit != 'true'",
+      'continue-on-error': true,
+      with: restore.with,
+    })
+    const index = (name: string) => steps.findIndex(step => step.name === name)
+    expect(version).toBeGreaterThan(index('Install dependencies and prepare bubblewrap'))
+    expect(steps.indexOf(restore)).toBeGreaterThan(version)
+    expect(steps.indexOf(restore)).toBeLessThan(index('Start Playwright browser install'))
+    expect(steps.indexOf(save)).toBeGreaterThan(index('Wait for Playwright browsers'))
+    expect(steps.indexOf(save)).toBeLessThan(index('Run web browser snapshot shard'))
+  })
+
   it('writes the web snapshot shard shares once for every shard', () => {
     const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24-web-snapshot')
     expect(job.name).toBe('node 24 / web snapshots ${{ matrix.shard }}/2')

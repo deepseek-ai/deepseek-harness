@@ -197,6 +197,8 @@ keyless [CI 工作流](../.github/workflows/ci.yml) 将独立门禁分组到若�
 
 草稿的汇总检查名为 `draft Linux checks` 和 `draft Windows checks`。将拉取请求标记为可供评审时，会触发两个完整工作流，无需再次推送。若有合并冲突，请先解决冲突，GitHub 才能启动工作流。只有可供评审的拉取请求上的完整检查才能提供必需的 Linux 和 Windows 检查结果。
 
+托管 Linux 运行器上的 Web 快照任务会复用与 `apps/web` 中安装的 Playwright 版本对应的 Chromium 和 WebKit 二进制文件。缓存缺失时，只有推送到 master 触发的第一个分片会写入缓存。Playwright 仍会安装系统依赖和缺失的浏览器。
+
 每次推送到 master 时，[CI master](../.github/workflows/ci-master.yml) 都会运行 Wine，并调用与拉取请求相同的 Linux、Windows 和 Python 工作流。[Python 运行时 CI](../.github/workflows/build-exe-for-python-sdk.yml) 在拉取请求上只检查 Linux x64 和 Windows x64，使用 `build:artifacts` 构建。推送到 master 时，这两个目标采用相同的构建方式，其余三个目标（Linux ARM64 和两种 macOS 架构）执行完整构建。
 
 [Sandbox](../.github/workflows/sandbox.yml) 在搭载 Apple 芯片和 Intel 处理器的 Mac 上分别用独立任务运行全套单元测试和 Seatbelt 测试。在 Linux 上，它验证 bubblewrap 和 Landlock 的隔离效果。两个 Landlock 任务还会测试从打包生成的 tarball 安装。
