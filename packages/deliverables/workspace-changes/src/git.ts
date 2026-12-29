@@ -101,9 +101,9 @@ function ok(result: GitRunResult, what: string): GitRunResult {
 interface PrivateIndex {
   directory: string
   /** File metadata of the private index after its last write. */
-  identity: string
+  indexFingerprint: string
   /** Repository index/exclude metadata and staging configuration digest the private index was built from. */
-  source: string
+  sourceFingerprint: string
   tree: string
 }
 
@@ -247,7 +247,7 @@ async function renormalize(
 }
 
 /** Metadata that changes when an index file is written or replaced; empty when unreadable. */
-async function fileIdentity(path: string): Promise<string> {
+async function fileFingerprint(path: string): Promise<string> {
   try {
     const stats = await stat(path, { bigint: true })
     return [stats.dev, stats.ino, stats.mode, stats.size, stats.mtimeNs, stats.ctimeNs].join(' ')
@@ -309,8 +309,8 @@ export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, sign
   if (config === null) return null
   const { drivers } = config
   const pathspec = workspace.excludes.length === 0 ? [] : ['--', '.', ...workspace.excludes.map(path => `:(exclude,literal)${path}`)]
-  const source = config.reusable ? [
-    ...await Promise.all([join(workspace.gitDir, 'index'), workspace.excludePath].map(fileIdentity)), config.digest,
+  const sourceFingerprint = config.reusable ? [
+    ...await Promise.all([join(workspace.gitDir, 'index'), workspace.excludePath].map(fileFingerprint)), config.digest,
   ].join('\0') : undefined
   const previous = workspace.privateIndex
   // An interrupted or non-reusable snapshot leaves no retained index behind.
@@ -319,7 +319,7 @@ export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, sign
   try {
     if (previous !== undefined) {
       const index = join(previous.directory, 'index')
-      const intact = previous.source === source && previous.identity === await fileIdentity(index)
+      const intact = previous.sourceFingerprint === sourceFingerprint && previous.indexFingerprint === await fileFingerprint(index)
       const decision = intact ? await inspectPrivateIndex(git, workspace, index, pathspec, signal) : 'rebuild'
       if (decision === 'reuse') {
         workspace.privateIndex = previous
@@ -345,9 +345,9 @@ export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, sign
     if (drivers.size > 0 && !(await renormalize(git, options, overrides, drivers))) return null
     // write-tree can recheck file content when index timestamps are ambiguous.
     const tree = ok(await git.run([...overrides, 'write-tree'], options), 'git write-tree').stdout.trim()
-    if (source !== undefined && added.exitCode === 0) {
-      const identity = await fileIdentity(index)
-      if (identity !== '') workspace.privateIndex = { directory, identity, source, tree }
+    if (sourceFingerprint !== undefined && added.exitCode === 0) {
+      const indexFingerprint = await fileFingerprint(index)
+      if (indexFingerprint !== '') workspace.privateIndex = { directory, indexFingerprint, sourceFingerprint, tree }
     }
     return tree
   } finally {
