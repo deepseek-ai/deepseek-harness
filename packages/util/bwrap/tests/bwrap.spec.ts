@@ -73,18 +73,22 @@ describe('bwrapProfileArgs', () => {
 })
 
 describe('temporaryRuntimeMount', () => {
-  it.each(['/tmp/.mount_dsh123', '/tmp/appimage_extracted_123'])('restores only the packaged runtime at %s read-only', (root) => {
-    expect(temporaryRuntimeMount(`${root}/deepseek-harness`, `${root}/resources/app.asar/dsh/index.js`))
-      .toEqual(['--ro-bind', root, root])
+  it.each([
+    ['/tmp/.mount_dsh123', '/tmp/.mount_dsh123/deepseek-harness', '/tmp/.mount_dsh123/resources/app.asar/dsh/index.js'],
+    ['/tmp/appimage_extracted_123', '/tmp/appimage_extracted_123/deepseek-harness', '/tmp/appimage_extracted_123/resources/app.asar/dsh/index.js'],
+    ['/tmp/.mount_dsh123/resources', '/tmp/.mount_dsh123/resources/primary-runtime/dependencies/node/bin/node', '/tmp/.mount_dsh123/resources/app.asar/dsh/index.js'],
+    ['/tmp/myapp', '/tmp/myapp/bin/node', '/tmp/myapp/share/app/app.js'],
+  ])('restores the shared application directory %s read-only', (root, executable, moduleFile) => {
+    expect(temporaryRuntimeMount(executable, moduleFile)).toEqual(['--ro-bind', root, root])
   })
 
   it.each([
-    ['/tmp', '/tmp/resources/app.asar/index.js'],
-    ['/opt/app', '/opt/app/resources/app.asar/index.js'],
+    ['/tmp/node', '/tmp/resources/app.asar/index.js'],
+    ['/opt/app/node', '/opt/app/resources/app.asar/index.js'],
     ['/tmp/node', '/tmp/project/node_modules/index.js'],
-    ['/tmp/app', '/tmp/app-other/resources/app.asar/index.js'],
-  ])('leaves the private temp directory unchanged for %s with module %s', (root, moduleFile) => {
-    expect(temporaryRuntimeMount(`${root}/node`, moduleFile)).toEqual([])
+    ['/tmp/app/bin/node', '/tmp/app-other/resources/app.asar/index.js'],
+  ])('leaves the private temp directory unchanged for %s with module %s', (executable, moduleFile) => {
+    expect(temporaryRuntimeMount(executable, moduleFile)).toEqual([])
   })
 })
 
