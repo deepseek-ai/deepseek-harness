@@ -39,7 +39,15 @@ async function nativeTree(cwd: string): Promise<string> {
   const objects = join(temp, 'objects')
   await mkdir(objects, { recursive: true })
   const [gitDir, repoObjects] = git(cwd, 'rev-parse', '--absolute-git-dir', '--git-path', 'objects').trim().split('\n')
-  await copyFile(join(gitDir!, 'index'), index).catch(() => undefined)
+  const source = join(gitDir!, 'index')
+  const times = await stat(source).catch((error: unknown) => {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') return undefined
+    throw error
+  })
+  if (times) {
+    await copyFile(source, index)
+    await utimes(index, times.atime, times.mtime)
+  }
   const env = {
     ...process.env,
     GIT_INDEX_FILE: index,
