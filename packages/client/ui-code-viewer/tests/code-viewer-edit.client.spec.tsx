@@ -158,7 +158,7 @@ describe('edit mode', () => {
     expect(v.onDirtyChange).toHaveBeenLastCalledWith(false)
   })
 
-  it('takes a reloaded text only with a new base revision, and keeps the cursor and scroll offset', () => {
+  it('takes a loaded text only with another document, and keeps the cursor and scroll offset', () => {
     const lines = Array.from({ length: 200 }, (_, index) => `line ${index}`).join('\n')
     const v = viewer(lines)
     v.set({ editing: true, document: loaded })
@@ -177,6 +177,12 @@ describe('edit mode', () => {
 
     v.set({ document: {} }, 'short')
     expect(v.cm.state.selection.main.head).toBe(5)
+
+    // Dropping the typed text of a file that did not change loads the text that the viewer already has.
+    v.type(0, 5, 'typed')
+    v.set({ document: {} }, 'short')
+    expect(v.text()).toBe('short')
+    expect(undoDepth(v.cm.state)).toBe(0)
   })
 
   it('takes text during a save, and looks the same whether a save or load is pending or not', () => {
