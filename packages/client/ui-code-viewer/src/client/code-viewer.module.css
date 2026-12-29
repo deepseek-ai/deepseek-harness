@@ -20,10 +20,22 @@
 }
 
 .language {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--dsw-alias-label-tertiary);
   font-family: var(--ds-font-family-code);
+}
+
+.dirtyDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-state-business-primary);
 }
 
 .actions {
@@ -46,6 +58,11 @@
   cursor: pointer;
 }
 
+.action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .action[data-active] {
   color: var(--dsw-alias-state-business-primary);
   background: var(--dsw-alias-interactive-bg-hover-accent);
@@ -57,7 +74,7 @@
 }
 
 @media (hover: hover) {
-  .action:not([data-active]):hover {
+  .action:not(:disabled):not([data-active]):hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }

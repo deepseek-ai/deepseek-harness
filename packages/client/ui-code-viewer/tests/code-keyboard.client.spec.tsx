@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, waitFor } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
+import { redo, undo } from '@codemirror/commands'
 import { EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { getSearchQuery } from '@codemirror/search'
@@ -18,12 +19,14 @@ import type { ShortcutCommandId, ShortcutFixedInput, ShortcutGesture } from '@de
 import { initialShortcutConfig, type ShortcutConfigSnapshot, type ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import ShortcutsService from '@deepseek-ai/dsh-client-shortcuts/src/client/index.ts'
 import { apply, inject } from '../src/client/index.ts'
+import { PreviewEditor } from '../src/client/editor.ts'
 import { apply as hostApply } from '../src/index.ts'
 import type { CodeViewerInput } from '../src/client/index.ts'
 import { en } from '../src/client/locales.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
 
 const FIND_ID = 'codeViewer.find'
+const SAVE_ID = 'codeViewer.save'
 type Platform = 'macos' | 'linux'
 
 let runtime: SlotTestRuntime | undefined
@@ -114,6 +117,17 @@ async function keyboard(rt: SlotTestRuntime, platform: Platform) {
   return await rt.mount(ShortcutsService, syncedConfig({}))
 }
 
+/** Start the runtime that `afterEach` disposes, with English copy. */
+async function createRuntime() {
+  const rt = await SlotTestRuntime.create()
+  runtime = rt
+  const locale = new LocaleRuntime(rt.ctx)
+  rt.ctx.provide('locale', locale)
+  rt.slots.installLocale(locale)
+  locale.setLocale('en')
+  return { rt, locale }
+}
+
 /**
  * Mount the code viewer plugin, under the keyboard service of `platform` when one is given, and render one viewer per source.
  * @param sources - text of each viewer, in render order.
@@ -121,12 +135,7 @@ async function keyboard(rt: SlotTestRuntime, platform: Platform) {
  * @returns the runtime, the rendered page, and controls over the rendered viewers.
  */
 async function open(sources: readonly string[], platform: Platform | null = 'linux') {
-  const rt = await SlotTestRuntime.create()
-  runtime = rt
-  const locale = new LocaleRuntime(rt.ctx)
-  rt.ctx.provide('locale', locale)
-  rt.slots.installLocale(locale)
-  locale.setLocale('en')
+  const { rt, locale } = await createRuntime()
   if (platform !== null) await keyboard(rt, platform)
   const shortcuts = rt.ctx.get('shortcuts')
   const observe = shortcuts === undefined ? undefined : vi.spyOn(shortcuts, 'observeFixedInput')
@@ -580,7 +589,7 @@ describe('code.viewer factory and keyboard forwarding', () => {
     await waitFor(() => {
       expect(shortcuts.catalog.getSnapshot().find(row => row.id === ('custom.chord' as ShortcutCommandId))?.modified).toBe(true)
     })
-    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([])
+    expect(shortcuts.fixedCatalog.getSnapshot().map(row => row.id)).toEqual([SAVE_ID])
     expect(shortcuts.catalog.getSnapshot().find(row => row.id === ('custom.chord' as ShortcutCommandId))?.conflicts).toEqual([])
     await act(async () => {
       await shortcuts.edit(
@@ -588,7 +597,7 @@ describe('code.viewer factory and keyboard forwarding', () => {
         shortcuts.config.getSnapshot().revision,
       )
     })
-    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([])
+    expect(shortcuts.fixedCatalog.getSnapshot().map(row => row.id)).toEqual([SAVE_ID])
     const findButton = view.getByRole('button', { name: 'Find in file' })
     expect(findButton.hasAttribute('aria-keyshortcuts')).toBe(false)
     const cm = EditorView.findFromDOM(view.container.querySelector<HTMLElement>('.cm-editor')!)!
@@ -605,7 +614,7 @@ describe('code.viewer factory and keyboard forwarding', () => {
     await act(async () => {
       await shortcuts.edit({ type: 'reset-all' }, revision)
     })
-    expect(shortcuts.fixedCatalog.getSnapshot().map(row => row.id)).toEqual([FIND_ID])
+    expect(shortcuts.fixedCatalog.getSnapshot().map(row => row.id)).toEqual([SAVE_ID, FIND_ID])
     expect(findButton.getAttribute('aria-keyshortcuts')).toBe('Meta+F')
     cm.focus()
     expect(press(cm.contentDOM, 'KeyF', { metaKey: true })).toBe(true)
@@ -680,13 +689,19 @@ describe('code.viewer factory and keyboard forwarding', () => {
     expect(deliver(observer, remounted.contentDOM, 'ArrowRight')).toBe(true)
   })
 
-  it('lists only Find in file and releases the row, keycaps, factory, and forwarding with the plugin', async () => {
+  it('lists Find in file and Save and releases the rows, keycaps, factory, and forwarding with the plugin', async () => {
     const h = await open(['alpha'], 'macos')
     const shortcuts = h.shortcuts as NonNullable<typeof h.shortcuts>
-    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([{
-      id: FIND_ID, label: 'Find in file', keys: ['⌘', 'F'], bindings: [{ code: 'KeyF', modifiers: ['meta'] }], group: 'application',
-    }])
+    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([
+      {
+        id: FIND_ID, label: 'Find in file', keys: ['⌘', 'F'], bindings: [{ code: 'KeyF', modifiers: ['meta'] }], group: 'application',
+      },
+      {
+        id: SAVE_ID, label: 'Save', keys: ['⌘', 'S'], bindings: [{ code: 'KeyS', modifiers: ['meta'] }], group: 'application',
+      },
+    ])
     expect(shortcuts.describeBinding({ code: 'KeyF', modifiers: ['primary'] }).conflicts).toEqual([FIND_ID])
+    expect(shortcuts.describeBinding({ code: 'KeyS', modifiers: ['primary'] }).conflicts).toEqual([SAVE_ID])
     // The other keys stay assignable to editable commands.
     for (const binding of [{ code: 'KeyC', modifiers: ['primary'] }, { code: 'KeyA', modifiers: ['primary'] },
       { code: 'KeyV', modifiers: ['primary'] }, { code: 'KeyD', modifiers: ['primary'] }, { code: 'ArrowLeft', modifiers: [] },
@@ -694,13 +709,14 @@ describe('code.viewer factory and keyboard forwarding', () => {
       expect(shortcuts.describeBinding(binding).conflicts, binding.code).toEqual([])
     }
     await act(async () => { h.locale.setLocale('zh') })
-    expect(shortcuts.fixedCatalog.getSnapshot()[0]?.label).toBe('在文件中查找')
+    expect(shortcuts.fixedCatalog.getSnapshot().map(row => row.label)).toEqual(['在文件中查找', '保存'])
     const observer = h.observer()
     const content = h.editor(0).contentDOM
     await h.feature.dispose()
     expect(h.view.container.querySelector('.cm-editor')).toBeNull()
     expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([])
     expect(shortcuts.describeBinding({ code: 'KeyF', modifiers: ['primary'] }).conflicts).toEqual([])
+    expect(shortcuts.describeBinding({ code: 'KeyS', modifiers: ['primary'] }).conflicts).toEqual([])
     expect(deliver(observer, content, 'KeyA', { meta: true })).toBe(false)
     expect(h.locale.bind('codeViewer')('search')).toBe('search')
   })
@@ -780,5 +796,173 @@ describe('code.viewer factory and keyboard forwarding', () => {
       h.rt.ctx.emit('theme/change', themeSnapshot({ colorScheme: 'dark' }))
     })
     expect(cm.state.facet(EditorView.darkTheme)).toBe(false)
+  })
+})
+
+/** Mount the plugin with one viewer whose tab lifetime the spec controls. */
+async function openRetained() {
+  await runtime?.dispose()
+  const { rt } = await createRuntime()
+  await keyboard(rt, 'linux')
+  const feature = await rt.mount({ inject: [...inject], apply })
+  const controller = new AbortController()
+  const scrollportRef = vi.fn<NonNullable<CodeViewerInput['scrollportRef']>>()
+  const page = createSnapshotStore({
+    address: 'file:///source.ts',
+    code: 'const alpha = 1\nconst beta = 2',
+    editing: false,
+    visible: true,
+    signal: controller.signal,
+  }, { flush: 'sync' })
+  const onDirtyChange = vi.fn<(dirty: boolean) => void>()
+  function Frame({ renderFactorySlot }: PropsRenderFactories) {
+    const current = useSyncExternalStore(l => page.subscribe(l), () => page.getSnapshot())
+    return (
+      <div>
+        {current.visible && renderFactorySlot('code.viewer', {
+          code: current.code,
+          path: 'source.ts',
+          wrap: false,
+          scrollportRef,
+          onLoadFailure: vi.fn(),
+          edit: current.editing
+            ? { editing: true, onEnterEdit: vi.fn(), onExitEdit: vi.fn(), onSave: vi.fn(), onDirtyChange }
+            : undefined,
+          retain: { key: 'session-1\0tab1', address: current.address, signal: current.signal },
+        })}
+      </div>
+    )
+  }
+  await rt.root.declare({}, Frame)
+  const view = rt.renderRoot()
+  const dom = (): HTMLElement | undefined => view.container.querySelector<HTMLElement>('.cm-editor') ?? undefined
+  const editor = (): EditorView => EditorView.findFromDOM(dom() as HTMLElement) as EditorView
+  await waitFor(() => { expect(dom()).toBeDefined() })
+  return {
+    rt, feature, view, controller, scrollportRef, onDirtyChange, dom, editor,
+    update: (patch: Partial<ReturnType<typeof page.getSnapshot>>) => {
+      act(() => { page.set({ ...page.getSnapshot(), ...patch }) })
+    },
+  }
+}
+
+describe('editor retention across tab remounts', () => {
+  it('keeps no read-only editor', async () => {
+    const h = await openRetained()
+    const first = h.editor()
+    const destroy = vi.spyOn(PreviewEditor.prototype, 'destroy')
+    h.update({ visible: false })
+    await waitFor(() => { expect(h.dom()).toBeUndefined() })
+    expect(destroy).toHaveBeenCalledOnce()
+    h.update({ visible: true })
+    await waitFor(() => { expect(h.dom()).toBeDefined() })
+    expect(h.editor()).not.toBe(first)
+  })
+
+  it('adopts the same editor with its search panel and selection after remounts, also when edit mode ended meanwhile', async () => {
+    const h = await openRetained()
+    h.update({ editing: true })
+    const first = h.editor()
+    const dom = h.dom()
+    const destroy = vi.spyOn(PreviewEditor.prototype, 'destroy')
+    act(() => { first.dispatch({ selection: { anchor: 6, head: 11 } }) })
+    fireEvent.click(h.view.getByRole('button', { name: 'Find in file' }))
+    fireEvent.input(h.view.getByRole('textbox', { name: 'Find' }), { target: { value: 'alpha' } })
+
+    h.update({ visible: false })
+    await waitFor(() => { expect(h.dom()).toBeUndefined() })
+    expect(first.dom.parentNode).toBeNull()
+    expect(destroy).not.toHaveBeenCalled()
+
+    h.update({ visible: true })
+    await waitFor(() => { expect(h.dom()).toBe(dom) })
+    expect(h.editor()).toBe(first)
+    expect((h.view.getByRole('textbox', { name: 'Find' }) as HTMLInputElement).value).toBe('alpha')
+    expect(first.state.selection.main).toMatchObject({ from: 6, to: 11 })
+    expect(h.view.getByRole('button', { name: 'Find in file' }).hasAttribute('data-active')).toBe(true)
+
+    fireEvent.click(h.view.getByRole('button', { name: 'Find in file' }))
+    expect(h.view.queryByRole('textbox', { name: 'Find' })).toBeNull()
+    first.focus()
+    expect(press(first.contentDOM, 'KeyF', { ctrlKey: true })).toBe(true)
+    expect(h.view.getByRole('textbox', { name: 'Find' })).not.toBeNull()
+
+    h.update({ visible: false })
+    await waitFor(() => { expect(h.dom()).toBeUndefined() })
+    h.update({ code: 'const gamma = 3', editing: false, visible: true })
+    await waitFor(() => { expect(h.dom()).toBe(dom) })
+    expect(first.state.doc.toString()).toBe('const gamma = 3')
+    expect(first.state.readOnly).toBe(true)
+  })
+
+  it('keeps edit mode, unsaved buffer, selection, search panel, and full undo/redo stack across a tab remount', async () => {
+    const h = await openRetained()
+    h.update({ editing: true })
+    await waitFor(() => { expect(h.editor().state.readOnly).toBe(false) })
+    const first = h.editor()
+    const dirtyOf = () => h.onDirtyChange.mock.calls.at(-1)?.[0]
+    expect(dirtyOf()).toBeUndefined()
+    act(() => { first.dispatch({ changes: { from: 14, to: 15, insert: '9' } }) })
+    expect(dirtyOf()).toBe(true)
+    fireEvent.click(h.view.getByRole('button', { name: 'Find in file' }))
+    fireEvent.input(h.view.getByRole('textbox', { name: 'Find' }), { target: { value: 'beta' } })
+    act(() => { first.dispatch({ selection: { anchor: 6, head: 11 } }) })
+
+    h.update({ visible: false })
+    await waitFor(() => { expect(h.dom()).toBeUndefined() })
+    h.update({ visible: true })
+    await waitFor(() => { expect(h.dom()).not.toBeUndefined() })
+    expect(h.editor()).toBe(first)
+    expect(first.state.doc.toString()).toBe('const alpha = 9\nconst beta = 2')
+    expect(first.state.selection.main).toMatchObject({ from: 6, to: 11 })
+    expect((h.view.getByRole('textbox', { name: 'Find' }) as HTMLInputElement).value).toBe('beta')
+    act(() => { expect(undo(first)).toBe(true) })
+    expect(dirtyOf()).toBe(false)
+    act(() => { expect(redo(first)).toBe(true) })
+    expect(dirtyOf()).toBe(true)
+  })
+
+  it('destroys retained editors on tab abort, content-address change, or plugin unload', async () => {
+    const h1 = await openRetained()
+    h1.update({ editing: true })
+    const first = h1.editor()
+    const destroy = vi.spyOn(PreviewEditor.prototype, 'destroy')
+    h1.update({ visible: false })
+    await waitFor(() => { expect(h1.dom()).toBeUndefined() })
+    act(() => { h1.controller.abort() })
+    expect(destroy).toHaveBeenCalledTimes(1)
+    h1.update({ visible: true })
+    await waitFor(() => { expect(h1.dom()).not.toBeUndefined() })
+    expect(h1.editor()).not.toBe(first)
+    // Unmounting after the tab signal already aborted destroys immediately without retaining.
+    h1.update({ visible: false })
+    await waitFor(() => { expect(h1.dom()).toBeUndefined() })
+    expect(destroy).toHaveBeenCalledTimes(2)
+
+    const h2 = await openRetained()
+    h2.update({ editing: true })
+    const second = h2.editor()
+    h2.update({ visible: false })
+    await waitFor(() => { expect(h2.dom()).toBeUndefined() })
+    h2.update({ address: 'file:///other.ts', visible: true })
+    await waitFor(() => { expect(h2.dom()).not.toBeUndefined() })
+    expect(h2.editor()).not.toBe(second)
+    expect(destroy).toHaveBeenCalledTimes(3)
+
+    h2.update({ visible: false })
+    await waitFor(() => { expect(h2.dom()).toBeUndefined() })
+    await h2.feature.dispose()
+    expect(destroy).toHaveBeenCalledTimes(4)
+
+    // Unloading the plugin while a retained viewer is still mounted destroys its editor on unmount while signal stays open.
+    const h3 = await openRetained()
+    h3.update({ editing: true })
+    expect(h3.controller.signal.aborted).toBe(false)
+    await h3.feature.dispose()
+    await waitFor(() => {
+      expect(h3.dom()).toBeUndefined()
+      expect(destroy).toHaveBeenCalledTimes(5)
+    })
+    expect(h3.controller.signal.aborted).toBe(false)
   })
 })

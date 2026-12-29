@@ -21,6 +21,11 @@ export const zh = {
   noResults: '无结果',
   partial: '搜索仅包含已加载内容',
   highlightFailed: '语法高亮加载失败',
+  edit: '编辑',
+  save: '保存',
+  saving: '保存中...',
+  exitEdit: '退出编辑',
+  unsaved: '未保存',
 }
 
 /** Dictionary keys of the `codeViewer` locale namespace. */
@@ -47,6 +52,11 @@ export const en = {
   noResults: 'No results',
   partial: 'Search includes loaded content only',
   highlightFailed: 'Syntax highlighting failed to load.',
+  edit: 'Edit',
+  save: 'Save',
+  saving: 'Saving...',
+  exitEdit: 'Exit edit mode',
+  unsaved: 'Unsaved changes',
 } satisfies Record<CodeViewerLocaleKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -70,6 +80,11 @@ export const ja = {
   noResults: '結果なし',
   partial: '読み込み済みの内容のみを検索します',
   highlightFailed: '構文ハイライトの読み込みに失敗しました。',
+  edit: '編集',
+  save: '保存',
+  saving: '保存中...',
+  exitEdit: '編集を終了',
+  unsaved: '未保存の変更',
 } satisfies Record<CodeViewerLocaleKey, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -93,6 +108,11 @@ export const es = {
   noResults: 'Sin resultados',
   partial: 'La búsqueda solo incluye el contenido cargado',
   highlightFailed: 'No se pudo cargar el resaltado de sintaxis.',
+  edit: 'Editar',
+  save: 'Guardar',
+  saving: 'Guardando...',
+  exitEdit: 'Salir de edición',
+  unsaved: 'Cambios sin guardar',
 } satisfies Record<CodeViewerLocaleKey, string>
 
 /** French dictionary, checked against the English keys. */
@@ -116,6 +136,11 @@ export const fr = {
   noResults: 'Aucun résultat',
   partial: 'La recherche porte uniquement sur le contenu chargé',
   highlightFailed: 'Impossible de charger la coloration syntaxique.',
+  edit: 'Modifier',
+  save: 'Enregistrer',
+  saving: 'Enregistrement...',
+  exitEdit: 'Quitter la modification',
+  unsaved: 'Modifications non enregistrées',
 } satisfies Record<CodeViewerLocaleKey, string>
 
 /** German dictionary, checked against the English keys. */
@@ -139,6 +164,11 @@ export const de = {
   noResults: 'Keine Ergebnisse',
   partial: 'Die Suche umfasst nur geladene Inhalte',
   highlightFailed: 'Syntaxhervorhebung konnte nicht geladen werden.',
+  edit: 'Bearbeiten',
+  save: 'Speichern',
+  saving: 'Speichern...',
+  exitEdit: 'Bearbeitung beenden',
+  unsaved: 'Ungespeicherte Änderungen',
 } satisfies Record<CodeViewerLocaleKey, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -162,6 +192,11 @@ export const ru = {
   noResults: 'Нет результатов',
   partial: 'Поиск выполняется только по загруженному содержимому',
   highlightFailed: 'Не удалось загрузить подсветку синтаксиса.',
+  edit: 'Редактировать',
+  save: 'Сохранить',
+  saving: 'Сохранение…',
+  exitEdit: 'Выйти из редактирования',
+  unsaved: 'Несохранённые изменения',
 } satisfies Record<CodeViewerLocaleKey, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -185,4 +220,9 @@ export const pt = {
   noResults: 'Sem resultados',
   partial: 'A pesquisa inclui apenas o conteúdo carregado',
   highlightFailed: 'Falha ao carregar o realce de sintaxe.',
+  edit: 'Editar',
+  save: 'Salvar',
+  saving: 'Salvando...',
+  exitEdit: 'Sair da edição',
+  unsaved: 'Alterações não salvas',
 } satisfies Record<CodeViewerLocaleKey, string>
