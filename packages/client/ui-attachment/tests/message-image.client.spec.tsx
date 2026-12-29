@@ -595,6 +595,8 @@ describe('inline thumbnails', () => {
     const pair = inline([found('x'), found('y')], cached)
     expect([...pair.container.querySelectorAll('[data-layout]')].map(count => [count.getAttribute('data-layout'), count.textContent]))
       .toEqual([['narrow', '+1']])
+    // A lone image has nothing to count at either width.
+    expect(inline([shot('z.png', '8')], cached).container.querySelectorAll('[data-layout]')).toHaveLength(0)
 
     const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/InlineImages.module.css'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')

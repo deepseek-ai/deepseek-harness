@@ -15,53 +15,55 @@ const SEED_ID = 'program-image-preview'
 const RED = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'
 const BLUE = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC'
 
-/** Build one closed Turn whose program reads the images in order. */
+/** Build one closed Turn with two programs that each read the images in order: one succeeds, then one fails. */
 async function programFixture(images: readonly ImageAttachmentRef[]): Promise<string> {
   await using fixture = await openSyntheticSession('program-image-preview-source')
   const { session } = fixture
-  const callId = brandString<ToolCallId>('program')
   const args = JSON.stringify({ code: '', description: 'Read the workspace images' })
   session.append('turn/start', { turn: 1 })
   session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: 'Read the workspace images in one program.' }], source: { kind: 'user' },
   }), { surfaceOp: 'append' })
-  session.append('step/start', { turn: 1, step: 1 })
-  session.append('assistant/message', {
-    stream: [], turn: 1, step: 1,
-    message: createAssistantMessage({
-      content: [{ type: 'tool-call', id: callId, name: 'run_code', arguments: args }],
-      source: { provider: 'fixture', model: 'fixture' },
-    }),
-  }, { surfaceOp: 'append' })
-  const source = session.append('tool/call', { turn: 1, step: 1, callId, name: 'run_code', arguments: args })
-  for (const [index, attachment] of images.entries()) {
-    const path = attachment.name!
-    const call = {
-      rootCallId: callId, parentCallId: callId, subCallId: brandString<ToolCallId>(`${callId}:ptc:${String(index + 1)}`),
-      name: 'read_image', arguments: { file_path: path },
+  for (const [step, isError] of [[1, false], [2, true]] as const) {
+    const callId = brandString<ToolCallId>(`program-${String(step)}`)
+    session.append('step/start', { turn: 1, step })
+    session.append('assistant/message', {
+      stream: [], turn: 1, step,
+      message: createAssistantMessage({
+        content: [{ type: 'tool-call', id: callId, name: 'run_code', arguments: args }],
+        source: { provider: 'fixture', model: 'fixture' },
+      }),
+    }, { surfaceOp: 'append' })
+    const source = session.append('tool/call', { turn: 1, step, callId, name: 'run_code', arguments: args })
+    for (const [index, attachment] of images.entries()) {
+      const path = attachment.name!
+      const call = {
+        rootCallId: callId, parentCallId: callId, subCallId: brandString<ToolCallId>(`${callId}:ptc:${String(index + 1)}`),
+        name: 'read_image', arguments: { file_path: path },
+      }
+      session.append('tool/ptc-dispatch-start', call)
+      session.append('tool/ptc-dispatch', {
+        ...call, isError: false, meta: { path },
+        content: [
+          { type: 'text', text: `<path>${path}</path>\n<type>image</type>\n<content>\nimage/png image, 1x1 px, 69 bytes\n</content>` },
+          { type: 'image', attachment },
+        ],
+      })
     }
-    session.append('tool/ptc-dispatch-start', call)
-    session.append('tool/ptc-dispatch', {
-      ...call, isError: false, meta: { path },
-      content: [
-        { type: 'text', text: `<path>${path}</path>\n<type>image</type>\n<content>\nimage/png image, 1x1 px, 69 bytes\n</content>` },
-        { type: 'image', attachment },
-      ],
-    })
+    session.append('tool/result', {
+      turn: 1, step, message: createToolResultMessage({ callId, content: [{ type: 'text', text: isError ? 'Error: stopped halfway' : 'done' }], isError }),
+    }, { surfaceOp: 'append', sourceEventSeqs: [source.seq] })
+    session.append('step/end', { turn: 1, step })
   }
-  session.append('tool/result', {
-    turn: 1, step: 1, message: createToolResultMessage({ callId, content: [{ type: 'text', text: 'done' }], isError: false }),
-  }, { surfaceOp: 'append', sourceEventSeqs: [source.seq] })
-  session.append('step/end', { turn: 1, step: 1 })
-  session.append('step/start', { turn: 1, step: 2 })
+  session.append('step/start', { turn: 1, step: 3 })
   session.append('assistant/message', {
-    stream: [], turn: 1, step: 2,
+    stream: [], turn: 1, step: 3,
     message: createMessage({
       role: 'assistant', content: [{ type: 'text', text: 'PROGRAM_IMAGES_DONE' }],
       source: { kind: 'model', provider: 'fixture', model: 'fixture' },
     }),
   }, { surfaceOp: 'append' })
-  session.append('step/end', { turn: 1, step: 2 })
+  session.append('step/end', { turn: 1, step: 3 })
   session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   const header = {
     type: 'session', version: SESSION_FORMAT_VERSION, id: '{{sessionId}}', createdAt: 0,
@@ -114,7 +116,7 @@ describe('web e2e: images read inside a program', () => {
     await expect.poll(() => names(group)).toEqual(distinct)
 
     await title.click()
-    const program = group.locator('[data-program-call]')
+    const program = group.locator('[data-program-call]').first()
     const header = program.locator('[data-disclosure-header]').first()
     const row = header.locator('[data-disclosure-row]')
     await row.waitFor()
@@ -136,5 +138,49 @@ describe('web e2e: images read inside a program', () => {
     expect(await thumbnails(header).count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
+  })
+
+  it('keeps one thumbnail in a narrow window, and none beside a failed state', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-program-image-preview-narrow'))
+    const programs = page.locator('[data-program-call]')
+    const row = programs.first().locator('[data-disclosure-row]').first()
+    if (await row.getAttribute('aria-expanded') === 'true') await row.click()
+    const shown = (index: number) => programs.nth(index).locator('[data-disclosure-header]').first().evaluate(header => ({
+      images: [...header.querySelectorAll('button')].filter(button => button.checkVisibility()).map(button => button.getAttribute('aria-label')),
+      counts: [...header.querySelectorAll('[data-layout]')].filter(count => count.checkVisibility()).map(count => count.textContent),
+    }))
+    const red = 'red.png, click to view original'
+    const both = { images: [red, 'blue.png, click to view original'], counts: [] }
+    await expect.poll(() => shown(0)).toEqual(both)
+    expect(await shown(1)).toEqual(both)
+
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(() => shown(0)).toEqual({ images: [red], counts: ['+1'] })
+    expect(await shown(1)).toEqual({ images: [], counts: [] })
+    const failed = programs.nth(1).getByText('Failed', { exact: true }).last()
+    const line = await programs.nth(1).locator('[data-disclosure-row]').first().boundingBox()
+    const state = await failed.boundingBox()
+    expect(state!.x + state!.width).toBeLessThanOrEqual(line!.x + line!.width)
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
+  })
+
+  it('drops the description with its separator once the row has no room for its text', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-program-image-preview-separators'))
+    const row = page.locator('[data-program-call]').nth(1).locator('[data-disclosure-row]').first()
+    /** Texts and separators inside the row's visible box, in order. */
+    const shown = () => row.evaluate((element) => {
+      const clip = element.getBoundingClientRect()
+      return [...element.querySelectorAll('span')].flatMap((node) => {
+        const box = node.getBoundingClientRect()
+        if (node.childElementCount > 0 || box.width === 0 || box.top >= clip.bottom || box.left >= clip.right) return []
+        if (node.hasAttribute('data-shimmer-decoration')) return ['·']
+        return node.textContent === '' ? [] : [node.textContent]
+      })
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect.poll(shown).toEqual(['Read file', '×3', '·', 'Read the workspace images', '·', 'Failed'])
+    await page.setViewportSize({ width: 260, height: 844 })
+    await expect.poll(shown).toEqual(['Read file', '×3', '·', 'Failed'])
   })
 })

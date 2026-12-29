@@ -68,8 +68,8 @@ type ProgramCallRowProps = Pick<ToolRowProps, 't'> & Pick<ToolTreeProps, 'loadIm
  * description, or by the generic tool title when the description has not arrived. A failed or
  * interrupted call shows that state last; a call that Auto mode kept from running keeps its
  * description and shows the failed or stopped state Auto mode left it in. While the row is closed,
- * thumbnails of the images its nested calls read or found follow it, outside its toggle. Preparation has no
- * disclosure.
+ * thumbnails of the images its nested calls read or found follow it, outside its toggle; a narrow container
+ * leaves them out beside a failed or interrupted state. Preparation has no disclosure.
  * @param props - Program call stage, open state, and the nested rows.
  * @returns The header row with its nested rows while open.
  */
@@ -100,11 +100,16 @@ export function ProgramCallRow({
   const status = stateDetail === null ? stateStatus(state, t) : null
   const disclosed = state !== 'preparing'
   const open = expanded && disclosed
+  const besideState = stateDetail !== null
   const imagePreview = useMemo(() => {
     const images = open ? [] : programImages(block)
-    return images.length === 0 ? undefined
-      : renderFactorySlot('conversation.images.content', { images, loadImage, align: 'start', inline: true })
-  }, [open, block, renderFactorySlot, loadImage])
+    if (images.length === 0) return undefined
+    return (
+      <span className={css.images} data-beside-state={besideState || undefined}>
+        {renderFactorySlot('conversation.images.content', { images, loadImage, align: 'start', inline: true })}
+      </span>
+    )
+  }, [open, block, besideState, renderFactorySlot, loadImage])
   return (
     <div className={css.root} data-program-call={toolName} data-state={state}>
       {status !== null && <span className={rowCss.visuallyHidden}>{status}</span>}
@@ -125,10 +130,12 @@ export function ProgramCallRow({
               <TextShimmer className={css.count}>{`×${subCallCount}`}</TextShimmer>
             )}
             {subCallCount > 0 && description !== '' && (
-              <>
-                <span className={rowCss.sep} data-shimmer-decoration aria-hidden />
-                <TextShimmer className={css.description}>{description}</TextShimmer>
-              </>
+              <span className={css.descriptionSeat}>
+                <span className={css.descriptionLine}>
+                  <span className={rowCss.sep} data-shimmer-decoration aria-hidden />
+                  <TextShimmer className={css.description}>{description}</TextShimmer>
+                </span>
+              </span>
             )}
             {stateDetail !== null && (
               <>

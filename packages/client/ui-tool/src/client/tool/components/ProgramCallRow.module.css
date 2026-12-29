@@ -2,7 +2,8 @@
    [16 leading] gap6 [activity][5 count] gap8 [2x2 dot] gap8 [description] gap8 [2x2 dot] gap8 [state].
    The count appears from the second sub-call, and the state only on a failed or interrupted call.
    Without sub-calls the description is the title and directly follows the leading icon.
-   A narrow row truncates the description and keeps everything else whole. */
+   A narrow row truncates the description, then drops it with its separator, and keeps everything else
+   whole. Image thumbnails after the row give their place to the state there, because they do not shrink. */
 
 /* Scoped under the root so the shrink overrides the DisclosureRow title's `flex: none`. */
 .root .description {
@@ -15,6 +16,33 @@
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
 }
 
+/* The description and the separator before it leave the row together, so the separators around the
+   description never meet. Below 50px, the separator and 32px of text, their line wraps under the empty
+   first line and is clipped. */
+.descriptionSeat {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: calc(24px + var(--dsh-content-font-delta, 0px));
+  overflow: hidden;
+}
+
+.descriptionSeat::before {
+  flex: none;
+  width: 0;
+  height: 100%;
+  content: '';
+}
+
+.descriptionLine {
+  display: flex;
+  flex: 1 1 50px;
+  align-items: center;
+  min-width: 0;
+  max-width: max-content;
+}
+
 /* The count stays a word of the activity title rather than a control: the row's own type one
    step down in tone, tabular so a counting program keeps one width. The 5px lead is just over
    the 3.58px word space at 13px, which keeps "Edit file" and "×3" separate. */
@@ -25,6 +53,19 @@
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
   color: var(--dsw-alias-label-caption);
   font-variant-numeric: tabular-nums;
+}
+
+/* The wrapper has no box of its own, so an unfilled slot adds no gap to the header. */
+.images {
+  display: contents;
+}
+
+/* Beside a state, three thumbnails and a four-digit count need up to 568px of container in the widest
+   shipped language at the largest font size. */
+@container (max-width: 580px) {
+  .images[data-beside-state] {
+    display: none;
+  }
 }
 
 .detail {
