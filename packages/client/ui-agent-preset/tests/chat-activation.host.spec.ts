@@ -1,6 +1,8 @@
 /** Chat visibility follows committed use while the profile has no explicit preference. */
 import type { Context } from '@deepseek-ai/cordis'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { agentEvents } from '@deepseek-ai/dsh-agent'
+import type { AssistantMessage } from '@deepseek-ai/dsh-session'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { agentOn, contribution, declare, harness } from '../../../preset/agent-preset-registry/tests/harness.ts'
 import { liveConfig, omitsGeneratedPage } from '../../../settings/settings/tests/live-config.ts'
@@ -72,6 +74,38 @@ it('offers an imported conversation on resume only and remembers an explicit opt
   await ctx.agents.create({ meta: { agentPreset: 'chat' } })
   expect(enabled()).toBe(false)
   expect(update).toHaveBeenCalledTimes(1)
+})
+
+it('ignores a turn blocked before any request, even when its session has no preset', async () => {
+  const ctx = await harness()
+  const { update } = await mount(ctx)
+  const { agent } = await ctx.agents.create()
+  agent.session.append('turn/start', { turn: 1 })
+  agent.session.append('turn/end', {
+    turn: 1, reason: { kind: 'error', error: { code: 'HOOK_BLOCKED', message: 'Blocked before submission' } },
+  })
+  await agentEvents(ctx, agent).serial('agent/created', { source: 'resume' })
+  expect(update).not.toHaveBeenCalled()
+})
+
+it.each(['deepseek-chat-export', 'deepseek-official'])('checks a historical %s reply when resuming', async (provider) => {
+  const ctx = await harness()
+  const { agent } = await ctx.agents.create()
+  agent.session.append('turn/start', { turn: 1 })
+  agent.session.append('step/start', { turn: 1, step: 1 })
+  agent.session.append('assistant/message', {
+    turn: 1, step: 1, stream: [],
+    message: {
+      id: brandString<AssistantMessage['id']>('reply'), role: 'assistant', content: [{ type: 'text', text: 'Hello' }],
+      source: { kind: 'model', provider, model: provider },
+    },
+  }, { surfaceOp: 'append' })
+  agent.session.append('step/end', { turn: 1, step: 1 })
+  agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+  const { update } = await mount(ctx)
+  expect(update).not.toHaveBeenCalled()
+  await agentEvents(ctx, agent).serial('agent/created', { source: 'resume' })
+  expect(update).toHaveBeenCalledTimes(provider === 'deepseek-chat-export' ? 1 : 0)
 })
 
 it('leaves a resumed SDK request and a recorded non-Chat session alone', async () => {

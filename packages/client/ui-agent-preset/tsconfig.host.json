@@ -11,6 +11,7 @@
     { "path": "../../../vendor/schemastery" },
     { "path": "../../core/agent" },
     { "path": "../../preset/agent-preset-registry" },
+    { "path": "../../session/session-projection" },
     { "path": "../../settings/settings" }
   ]
 }
