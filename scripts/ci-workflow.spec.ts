@@ -1892,6 +1892,27 @@ describe('Python release workflows', () => {
     }
   })
 
+  it('builds the static Landlock launcher before packaging Linux wheels in GitLab', () => {
+    const workflow = loadWorkflow('.gitlab-ci.yml')
+    const runtimeWheel = workflow['.runtime-wheel']
+    if (!isRecord(runtimeWheel) || !Array.isArray(runtimeWheel.script)) {
+      throw new TypeError('GitLab CI must define the runtime wheel script')
+    }
+    const steps: unknown[] = runtimeWheel.script
+    const launcher = steps.findIndex(step => typeof step === 'string' && step.includes('pnpm --dir native/system run build:native'))
+    const packaging = steps.findIndex(step => typeof step === 'string' && step.includes('scripts/build-exe-for-python-sdk.ts'))
+    expect(launcher).toBeGreaterThanOrEqual(0)
+    expect(launcher).toBeLessThan(packaging)
+    expect(steps[launcher]).toContain('if [ "${PLATFORM#linux-}" != "$PLATFORM" ]')
+    expect(steps[launcher]).toContain('musl-tools')
+    for (const platform of ['linux-x64', 'linux-arm64']) {
+      expect(workflow[`runtime-${platform}`]).toMatchObject({
+        extends: '.runtime-wheel',
+        variables: { PLATFORM: platform },
+      })
+    }
+  })
+
   it('uses the shared macOS deployment-target check in GitLab', () => {
     const workflow = loadWorkflow('.gitlab-ci.yml')
     const runtimeWheel = workflow['.runtime-wheel']
