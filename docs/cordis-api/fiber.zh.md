@@ -369,15 +369,15 @@ resolveConfig(config: unknown): unknown
 
 ```ts cordis-catalog
 /**
- * Wait for current lifecycle work and rethrow startup errors.
+ * Wait for current lifecycle work and rethrow the startup failure.
  *
  * @returns this fiber, once it has settled into a stable state.
- * @throws the config-validation or plugin-startup error, if any.
+ * @throws the config-validation or plugin-startup value that failed this fiber, unchanged.
  */
 async await()
 ```
 
-等待当前生命周期工作完成，并重新抛出启动错误。
+等待当前生命周期工作完成，并重新抛出导致启动失败的原始值。
 
 **返回**：进入稳定状态后的此 fiber。
 
