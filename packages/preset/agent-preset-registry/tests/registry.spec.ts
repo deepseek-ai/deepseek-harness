@@ -112,27 +112,34 @@ describe('declarative preset revisions', () => {
     expect(await ctx.agentPresets.resolve()).toEqual({ id: 'standard' })
   })
 
-  it('rebinds a blank scope and preserves a child inheriting its former revision', async () => {
+  it('keeps an existing child on its inherited revision when the parent selects another preset', async () => {
     const ctx = await setup()
     await declare(ctx, contribution('standard'))
     await declare(ctx, contribution('minimal'))
-    const scope = createScope(ctx, {})
-    await ctx.agentPresets.mount(scope.ctx)
-    await ctx.agentPresets.mount(scope.ctx)
+    const { agent } = await ctx.agents.create({
+      sessionId: brandString<SessionId>('parent'),
+      setup: async (scope) => {
+        await ctx.agentPresets.mount(scope)
+        await ctx.agentPresets.mount(scope)
+      },
+    })
     const child = createScope(ctx, {})
-    ctx.agentPresets.composeFrom(child.ctx, scope.ctx)
-    await ctx.agentPresets.recompose(scope.ctx, 'minimal')
-    expect(ctx.agentPresets.composedPreset(scope.ctx)).toBe('minimal')
+    ctx.agentPresets.composeFrom(child.ctx, agent.ctx)
+    await ctx.agentPresets.select(agent, 'minimal')
+    expect(ctx.agentPresets.composedPreset(agent.ctx)).toBe('minimal')
     expect(ctx.agentPresets.composedPreset(child.ctx)).toBe('standard')
     expect(ctx.agentPresets.composeFrom(createScope(ctx, {}).ctx, ctx)).toBeUndefined()
   })
 
-  it('logs selection and rejects preset changes after the first turn', async () => {
+  it('announces and records the first preset for an unbound Agent and locks it on the first turn', async () => {
     const ctx = await setup()
     await declare(ctx, contribution('standard'))
     await declare(ctx, contribution('minimal'))
-    const agent = await agentOn(ctx, 'selection')
+    const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('selection') })
+    const announced: string[][] = []
+    ctx.on('tools/change', () => { announced.push(ctx.tools.getAll(agent).map(tool => tool.name)) })
     expect(await ctx.agentPresets.select(agent, 'minimal')).toBe('minimal')
+    expect(announced).toEqual([['minimal']])
     expect(checkpointRowsOf(ctx, agent.session).agentPreset?.val).toBe('minimal')
     agent.session.append('turn/start', { turn: 1 })
     await expect(ctx.agentPresets.select(agent, 'standard')).rejects.toThrow('already started')

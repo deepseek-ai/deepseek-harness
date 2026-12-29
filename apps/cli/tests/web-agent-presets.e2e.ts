@@ -1287,14 +1287,13 @@ describe('a switch survives the session', () => {
       setup: agentCtx => ctx.agentPresets.mount(agentCtx, 'standard').then(() => undefined),
     })
     try {
-      // The api-proxy's select does exactly this pair while the session is blank.
       expect(ctx.commands.find(handle.agent, 'goal')).toBeDefined()
-      await ctx.agentPresets.recompose(handle.agent.ctx, 'minimal')
-      handle.agent.session.append('agent-preset/selected', { agentPreset: 'minimal' })
+      await ctx.agentPresets.select(handle.agent, 'minimal')
       expect(ctx.commands.find(handle.agent, 'goal')).toBeUndefined()
 
       // The header keeps the creation fact; the log carries what it runs.
       expect(handle.agent.session.header.agentPreset).toBe('standard')
+      expect(handle.agent.session.snapshotEvents().filter(event => event.type === 'agent-preset/selected')).toHaveLength(1)
       expect(handle.agent.session.readonlyView().getState('agentPreset')?.value).toBe('minimal')
     } finally {
       await handle.dispose()
@@ -1393,7 +1392,7 @@ describe('a delegated child', () => {
       meta: { agentPreset: 'standard' },
       setup: agentCtx => ctx.agentPresets.mount(agentCtx, 'standard').then(() => undefined),
     })
-    await ctx.agentPresets.recompose(parent.agent.ctx, 'minimal')
+    await ctx.agentPresets.select(parent.agent, 'minimal')
     const child = await parent.agent.ctx.agents.create({
       sessionId: brandString<SessionId>('preset-child-switch'),
       meta: childSessionMeta(parent.agent, 1),

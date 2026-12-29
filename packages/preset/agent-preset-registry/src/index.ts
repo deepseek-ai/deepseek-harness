@@ -443,23 +443,12 @@ export class AgentPresetRegistry extends TypertRemoteService {
     return mount === undefined ? undefined : serviceForMount(this.owner, mount, name)
   }
 
-  /** Rebind an Agent whose preset can still change; the caller owns that check.
-   * @param ctx Agent context.
-   * @param id Requested preset.
-   * @returns The bound identity.
-   */
-  async recompose(ctx: Context, id: string): Promise<AgentPreset> {
-    const preset = await this.mount(ctx, id)
-    try { this.owner.emit('tools/change') }
-    catch (error) { this.owner.logger.warn(`Preset tools observer: ${String(error)}`) }
-    return preset
-  }
-
   /** Select a preset while no turn is running and none has started under the
    * Session's recorded preset. A Session that records no preset stays
    * selectable whatever turns its log holds. A Session whose log records the
    * preset and whose Agent runs its current revision keeps its composition;
-   * nothing is logged or announced.
+   * nothing is logged or announced. A change binds the preset and emits
+   * `tools/change` before recording `agent-preset/selected` in the Session.
    * @param agent Target Agent.
    * @param agentPreset Requested identity.
    * @returns Committed preset identity.
@@ -476,7 +465,9 @@ export class AgentPresetRegistry extends TypertRemoteService {
       const id = this.canonicalId(agentPreset)
       const current = this.definitions.get(id)?.generation
       if (current !== undefined && this.generationFor(agent.ctx) === current && this.presetForSession(agent.session) === id) return id
-      const preset = await this.recompose(agent.ctx, id)
+      const preset = await this.mount(agent.ctx, id)
+      try { this.owner.emit('tools/change') }
+      catch (error) { this.owner.logger.warn(`Preset tools observer: ${String(error)}`) }
       agent.session.append('agent-preset/selected', { agentPreset: preset.id })
       return preset.id
     })

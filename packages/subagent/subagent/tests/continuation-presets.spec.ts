@@ -200,9 +200,10 @@ describe('continuable child presets', () => {
   it('restores an explicit same-as-parent selection after the parent switches and the provider unloads', async () => {
     const { ctx, parent, adapter, spawn } = await setup()
     parkParent(ctx, parent)
-    const started = await ctx.subagents.startActivation(startSpec(parent, 'coding'))
+    // Delivering the first result to the parent would start a turn and lock its preset.
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent, 'coding'), delivery: 'caller' })
     await settled(ctx, started.childId)
-    await ctx.agentPresets.recompose(parent.ctx, 'reviewing')
+    await ctx.agentPresets.select(parent, 'reviewing')
     await spawn.dispose()
     expect(ctx.subagents.getProvider('separate')).toBeUndefined()
 
@@ -285,7 +286,7 @@ describe('continuable child presets', () => {
       mode: 'continuable', label: 'historical',
     })
     await historical.dispose()
-    await ctx.agentPresets.recompose(parent.ctx, 'reviewing')
+    await ctx.agentPresets.select(parent, 'reviewing')
 
     await continueChild(ctx, childId)
     const stored = await settled(ctx, childId)
