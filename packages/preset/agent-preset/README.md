@@ -44,7 +44,7 @@ Define an Agent’s child plugins in ordinary Cordis YAML. Declare several prese
 | `name` | unset | Display name |
 | `description` | unset | Display description |
 | `order` | unset | Roster order |
-| `availability` | unset | Show the preset by default. `chat` follows Chat activation, `legacy` follows the Legacy switch, and `hidden` omits the preset from the picker. All remain available by ID. |
+| `availability` | unset | Omit for ordinary choices. `chat` is reserved for built-in Chat (`id: chat` with no `name`). `legacy` follows the Legacy switch. `hidden` removes the choice from the picker. Explicit IDs still work. |
 
 The declaration row’s `id` addresses Loader edits; `config.id` is the preset identity saved by sessions. Child entry IDs may be omitted and assigned by Loader.
 

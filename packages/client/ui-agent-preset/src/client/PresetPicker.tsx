@@ -60,6 +60,15 @@ export interface PresetPickerProps extends PropsLocale<'settings.agentPreset'> {
 }
 
 /**
+ * A recorded mode can differ from the only mode offered for selection.
+ * @param state Current selection and available modes.
+ * @returns Whether the only choice is already selected.
+ */
+export function isCurrentPresetOnlyChoice({ current, options }: AgentPresetSeatState): boolean {
+  return options.length === 1 && options[0]?.id === current
+}
+
+/**
  * Render one preset chip.
  * @param props - chip state, callbacks, and trigger chrome.
  * @returns The trigger unless the current preset is the only choice, and any pending refusal Toast.
@@ -94,12 +103,11 @@ export function PresetPicker({
   const ready = options.length > 0
     ? state.current !== '' || chooseMode
     : state.current !== '' && (state.unavailable !== undefined || state.error !== null)
-  const onlyCurrent = options.length === 1 && options[0]?.id === state.current
   const menuOpen = open && options.length > 0
 
   return (
     <>
-      {ready && !onlyCurrent && <Menu
+      {ready && !isCurrentPresetOnlyChoice(state) && <Menu
         open={menuOpen}
         onClose={closeMenu}
         items={options.map((option) => {

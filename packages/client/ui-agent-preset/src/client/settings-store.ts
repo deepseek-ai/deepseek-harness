@@ -17,22 +17,19 @@ export const AGENT_PRESET_SETTINGS_NS = 'agent-preset-registry'
 
 /**
  * Persist one preset as the default for sessions created later.
- *
- * The default is a settings field rather than a preset property; the
- * management section writes it here — one home for which namespace and field
- * the host resolves at session creation.
- * @param ctx - the browser plugin context carrying the Remote namespaces.
+ * Keep Chat available when replacing a saved Chat default that predates the activation flag.
+ * @param ctx - the client with the preset settings form and Remote namespaces.
  * @param id - the preset to make default.
  * @param expectedRevision - optional fence for an automatic correction based on a previous settings read.
- * @param keepChat - preserve Chat availability when replacing a saved Chat default.
  * @returns the failure message, or undefined once the write landed.
  */
 export async function writeDefaultPreset(
   ctx: ClientContext,
   id: string,
   expectedRevision?: number,
-  keepChat?: boolean,
 ): Promise<string | undefined> {
+  const { value } = ctx.configForms.get<{ selectedDefault?: string; chatEnabled: boolean }>(AGENT_PRESET_SETTINGS_NS).getSnapshot()
+  const keepChat = value?.selectedDefault === 'chat' && !value.chatEnabled
   const patch = { selectedDefault: id, ...keepChat ? { chatEnabled: true } : {} }
   const response = await ctx.remote.settings.update(AGENT_PRESET_SETTINGS_NS, patch, expectedRevision)
   return response.ok ? undefined : response.error.message

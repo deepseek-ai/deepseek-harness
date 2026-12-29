@@ -418,6 +418,17 @@ describe('the chip introduce cue', () => {
     return Array.from(screen.getByRole('button').querySelectorAll<HTMLElement>('[style]'))
   }
 
+  it('introduces the current mode when the sole choice is a different mode', () => {
+    vi.useFakeTimers()
+    const actions = renderSeat({ current: 'standard', options: [{ id: 'ptc' }], introduce: true })
+    expect(actions.introduced).not.toHaveBeenCalled()
+    act(() => { vi.runOnlyPendingTimers() })
+    expect(actions.introduced).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole('button', { name: en.presetStandardName }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Agent Mode/ }))
+    expect(actions.select).toHaveBeenCalledWith('ptc')
+  })
+
   it('reveals a long Latin name inside the shared window, then acknowledges', () => {
     vi.useFakeTimers()
     const actions = renderSeat({

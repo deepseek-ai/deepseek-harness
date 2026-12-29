@@ -14,7 +14,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type { AgentPresetSeatState } from './seat-store.ts'
 import { presetDisplayText } from './locales.ts'
 import { currentPreset } from './settings-store.ts'
-import { PresetPicker } from './PresetPicker.tsx'
+import { isCurrentPresetOnlyChoice, PresetPicker } from './PresetPicker.tsx'
 import css from './AgentPresetSeat.module.css'
 
 /** Registration-side business face for the hero chip and the composer chip. */
@@ -80,7 +80,7 @@ export function AgentPresetSeat({
   const chooseMode = sessionId === undefined && state.current === '' && state.error === null
   const label = chooseMode ? t('chooseMode') : presetDisplayText(currentPreset(state, state.current), t).name
   const ready = state.options.length > 0 && state.current !== ''
-  const skipIntro = reducedMotion || state.options.length === 1
+  const skipIntro = reducedMotion || isCurrentPresetOnlyChoice(state)
 
   // The introduce cue: the pick was staged from another screen (the settings
   // creator entry), so the chip announces it — the icon eases in and each

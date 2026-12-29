@@ -103,16 +103,20 @@ export class AgentPresetSectionController {
    * @returns Once saved and refreshed.
    */
   async makeDefault(id: string, sync?: (id: string) => Promise<string | undefined>): Promise<void> {
-    const { chatEnabled } = this.store.getSnapshot()
-    await this.save(() => writeDefaultPreset(this.ctx, id, undefined, chatEnabled), sync)
+    await this.save(() => writeDefaultPreset(this.ctx, id), sync)
   }
 
   /** Offer Chat without changing the new-task default or the current draft.
    * @returns Once the Host responds and the roster refreshes, with any failure in `error`.
    */
   async enableChat(): Promise<void> {
-    if (this.store.getSnapshot().chatEnabled !== false) return
-    await this.saveAvailability({ chatEnabled: true })
+    if (this.store.getSnapshot().chatEnabled !== false || this.writableRevision() === undefined) return
+    await this.save(async () => {
+      // A concurrent import may have saved the same flag since the last read.
+      const response = await this.ctx.remote.settings.update(AGENT_PRESET_SETTINGS_NS, { chatEnabled: true }, undefined)
+      if (!response.ok) return this.ctx.locale.bind('settings.agentPreset')('chatSaveError')
+      return undefined
+    })
   }
 
   /** Change Legacy availability without restoring a previous default on enable.
@@ -122,28 +126,24 @@ export class AgentPresetSectionController {
    */
   async setLegacy(enabled: boolean, sync?: (id: string) => Promise<string | undefined>): Promise<void> {
     const state = this.store.getSnapshot()
-    if (state.legacyEnabled === undefined || state.legacyEnabled === enabled) return
+    const revision = this.writableRevision()
+    if (revision === undefined || state.legacyEnabled === undefined || state.legacyEnabled === enabled) return
     const current = state.rows.find(row => row.isDefault)?.id
     const patch: { legacyEnabled: boolean; selectedDefault?: string } = { legacyEnabled: enabled }
     if (enabled && current !== undefined) patch.selectedDefault = current
-    await this.saveAvailability(patch, sync)
-  }
-
-  private async saveAvailability(
-    patch: { chatEnabled: true } | { legacyEnabled: boolean; selectedDefault?: string },
-    sync?: (id: string) => Promise<string | undefined>,
-  ): Promise<void> {
-    const state = this.store.getSnapshot()
-    const settings = this.ctx.configForms.get(AGENT_PRESET_SETTINGS_NS).getSnapshot()
-    if (state.status !== 'ready' || state.settingsRevision !== settings.revision || settings.status !== 'ready'
-      || !settings.writable || settings.revision === undefined) return
     await this.save(async () => {
-      // Chat only sets one flag to true. A concurrent import can already have set it.
-      const chat = 'chatEnabled' in patch
-      const response = await this.ctx.remote.settings.update(AGENT_PRESET_SETTINGS_NS, patch, chat ? undefined : settings.revision)
-      if (!response.ok) return this.ctx.locale.bind('settings.agentPreset')(chat ? 'chatSaveError' : 'legacySaveError')
+      const response = await this.ctx.remote.settings.update(AGENT_PRESET_SETTINGS_NS, patch, revision)
+      if (!response.ok) return this.ctx.locale.bind('settings.agentPreset')('legacySaveError')
       return undefined
     }, sync)
+  }
+
+  private writableRevision(): number | undefined {
+    const state = this.store.getSnapshot()
+    const settings = this.ctx.configForms.get(AGENT_PRESET_SETTINGS_NS).getSnapshot()
+    if (state.status === 'ready' && settings.status === 'ready' && settings.writable
+      && state.settingsRevision === settings.revision) return settings.revision
+    return undefined
   }
 
   private async save(write: () => Promise<string | undefined>, sync?: (id: string) => Promise<string | undefined>): Promise<void> {

@@ -644,7 +644,7 @@ it('offers a started Session that records no preset its choice in the composer u
   }
 }, 120_000)
 
-it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a new Session sends its first prompt', async () => {
+it.skipIf(MODE === 'record')('shows the picker after enabling Chat and keeps it out of the composer during the first prompt', async () => {
   const replayDir = await mkdtemp(join(tmpdir(), 'dsh-web-e2e-preset-first-prompt-'))
   const replayOverride = join(replayDir, 'replay.override.json')
   const doc: ReplayOverrideDoc = [{
@@ -663,13 +663,26 @@ it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a
   })
   let browser: Browser | undefined
   try {
-    await scaffold.ctx.settings.update('agent-preset-registry', { chatEnabled: true })
     browser = await chromium.launch()
     const page = await newEnglishPage(browser, undefined, { composerPresetNotice: 'pending' })
     const tripwire = watchConsole(page)
     onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-first-prompt'))
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await connectFreshWorkspace(page, scaffold.workspaceCwd, 'agent-preset-first-prompt')
+    const hero = page.locator('[data-slot="conversation.hero.agentPreset"]')
+    await openSettings(page, 'en')
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    await settings.getByRole('button', { name: 'Session modes' }).click()
+    const enableChat = settings.getByRole('button', { name: 'Enable Chat mode', exact: true })
+    await enableChat.waitFor()
+    expect(await hero.locator('button').count()).toBe(0)
+    await enableChat.click()
+    await settings.getByRole('button', { name: 'Set as new task default: Chat mode' }).waitFor()
+    await settings.getByRole('button', { name: 'Close', exact: true }).last().click()
+    await hero.getByRole('button', { name: 'Agent Mode', exact: true }).click()
+    await page.getByRole('menuitem', { name: /^Chat mode/ }).waitFor()
+    await page.keyboard.press('Escape')
+    expect(scaffold.ctx.agentPresets.defaultId).toBe('ptc')
     const composer = page.locator('[data-composer-input][contenteditable="true"]').last()
 
     // A new Session records its preset and can change it until its first turn starts, and the page stops

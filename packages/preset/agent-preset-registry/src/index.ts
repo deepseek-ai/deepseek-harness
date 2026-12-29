@@ -81,9 +81,9 @@ export class AgentPresetRegistry extends TypertRemoteService {
     ctx.inject(['settings'], (child) => {
       child.effect(() => child.settings.configure({ auto: false }, ctx.fiber))
       child.on('agent/created', ({ agent }) => {
-        if (!this.config.chatEnabled.get() && this.isChat(this.presetForSession(agent.session))) this.enableChat()
+        if (!this.config.chatEnabled.get() && this.presetForSession(agent.session) === 'chat') this.enableChat()
       })
-      child.on('agent-preset/selected', (_, id) => { if (this.isChat(id)) this.enableChat() })
+      child.on('agent-preset/selected', (_, id) => { if (id === 'chat') this.enableChat() })
     })
     ctx.on('session/event', (session, event) => {
       if (event.type === 'agent-preset/selected') ctx.emit('agent-preset/selected', session.id, event.data.agentPreset)
@@ -92,16 +92,8 @@ export class AgentPresetRegistry extends TypertRemoteService {
     ctx.on('agent/status', ({ agent, status }) => { if (status === 'running') this.recordComposition(agent) })
   }
 
-  private isChat(id: string | null | undefined): boolean {
-    return id != null && this.definitions.get(id)?.config.availability === 'chat'
-  }
-
-  private get hasChat(): boolean {
-    return [...this.definitions.values()].some(row => row.config.availability === 'chat')
-  }
-
-  private get chatEnabled(): boolean {
-    return this.config.chatEnabled.get() || this.isChat(this.config.selectedDefault.get()) || this.isChat(this.config.default)
+  private get hasChatActivation(): boolean {
+    return this.definitions.get('chat')?.config.availability === 'chat'
   }
 
   /** Offer Chat in the active settings without blocking the import or session.
@@ -109,7 +101,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
    * write. After a failure the next import or Chat session retries.
    */
   enableChat(): void {
-    if (this.config.chatEnabled.get() || this.enablingChat || !this.hasChat) return
+    if (this.config.chatEnabled.get() || this.enablingChat || !this.hasChatActivation) return
     const settings = this.owner.get('settings')
     const entry = this.owner.fiber.entry?.options.id
     if (settings === undefined || entry === undefined) return
@@ -152,7 +144,9 @@ export class AgentPresetRegistry extends TypertRemoteService {
 
   private offered(id: string): boolean {
     const availability = this.definitions.get(id)?.config.availability
-    if (availability === 'chat') return this.chatEnabled
+    if (availability === 'chat') {
+      return this.config.chatEnabled.get() || this.config.selectedDefault.get() === id || this.config.default === id
+    }
     return availability === undefined || (availability === 'legacy' && this.config.legacyEnabled.get())
   }
 
@@ -191,6 +185,10 @@ export class AgentPresetRegistry extends TypertRemoteService {
     const context = this.ctx
     if (!definition.id.trim()) throw new Error('Preset id must not be empty')
     if (this.definitions.has(definition.id)) throw new Error(`Duplicate agent preset: ${definition.id}`)
+    if (definition.availability === 'chat' && (definition.id !== 'chat' || !isBuiltInPreset(definition))) {
+      const reason = 'Only the built-in Chat preset can declare availability: chat.'
+      throw new RemoteError('agent-preset/invalid', reason, { agentPreset: definition.id, reason })
+    }
     const record: Definition = { config: definition, context, ready: Promise.resolve() }
     this.definitions.set(definition.id, record)
     let disposed = false
@@ -321,7 +319,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
     presets.sort((a, b) => Number(isBuiltInPreset(b)) - Number(isBuiltInPreset(a)))
     return {
       presets,
-      ...this.hasChat ? { chatEnabled: this.chatEnabled } : {},
+      ...this.hasChatActivation ? { chatEnabled: this.offered('chat') } : {},
       ...legacyIds.length ? { legacyIds, legacyEnabled: this.config.legacyEnabled.get() } : {},
       ...unavailable.size ? { unavailable: Object.fromEntries(unavailable) } : {},
     }

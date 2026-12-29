@@ -136,22 +136,28 @@ describe('Chat availability', () => {
     expect(state().rows).toEqual(enabled.value.presets)
   })
 
-  it('leaves hidden Chat untouched when changing the default', async () => {
-    const { controller, remote } = fixture()
+  it.each([disabled, enabled])('does not save Chat availability ($value.chatEnabled) when changing a non-Chat default', async (roster) => {
+    const { controller, remote, form } = fixture()
+    form.set({ ...form.getSnapshot(), value: { selectedDefault: 'ptc', legacyEnabled: false } })
     remote.agentPresets.list.mockResolvedValueOnce({ ok: true, value: {
-      chatEnabled: false, presets: [agent, { id: 'team', isDefault: false }],
+      ...roster.value, presets: [...roster.value.presets, { id: 'team', isDefault: false }],
     } })
     await controller.load()
     await controller.makeDefault('team')
     expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { selectedDefault: 'team' }, undefined)
   })
 
-  it('merges the same activation as a concurrent import and refreshes the choices', async () => {
-    const { controller, remote, state } = fixture()
+  it('merges activation when an import updates the settings before the write completes', async () => {
+    const { controller, remote, state, form } = fixture()
     remote.agentPresets.list.mockResolvedValueOnce(disabled).mockResolvedValueOnce(enabled)
     await controller.load()
-    await controller.enableChat()
-    expect(state()).toMatchObject({ chatEnabled: true, rows: enabled.value.presets, saving: false, error: null })
+    const write = Promise.withResolvers<{ ok: true; value: object }>()
+    remote.settings.update.mockReturnValueOnce(write.promise)
+    const enabling = controller.enableChat()
+    form.set({ ...form.getSnapshot(), revision: 8 })
+    write.resolve({ ok: true, value: {} })
+    await enabling
+    expect(state()).toMatchObject({ chatEnabled: true, rows: enabled.value.presets, settingsRevision: 8, saving: false, error: null })
     await controller.enableChat()
     expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { chatEnabled: true }, undefined)
   })

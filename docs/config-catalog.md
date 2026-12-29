@@ -168,7 +168,7 @@ export interface Config {
   default?: string
   /** User-selected default; edited through Settings. */
   selectedDefault: Volatile<string | undefined>
-  /** Offer Chat presets in the picker. A configured Chat default remains available even when false. */
+  /** Offer the built-in Chat mode. A configured Chat default remains available even when false. */
   chatEnabled: Volatile<boolean>
   /** Include legacy presets in the new-session choices. */
   legacyEnabled: Volatile<boolean>
