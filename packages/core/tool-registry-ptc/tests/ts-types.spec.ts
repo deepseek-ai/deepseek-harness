@@ -156,6 +156,78 @@ describe('renderToolsSdk', () => {
     expect(text).toContain('tools.cua: (args: JsonValue) => Promise<Image | string>')
   })
 
+  it('shares only fields with the same type, optionality and documentation in every branch', () => {
+    const event: JsonSchemaNode = {
+      title: 'Event',
+      oneOf: ['open', 'closed'].map(kind => ({
+        type: 'object',
+        properties: {
+          kind: { type: 'string', const: kind },
+          id: { type: 'integer' },
+          label: { type: 'string', description: 'Event name' },
+          note: { type: 'string', description: kind },
+          time: { type: 'string' },
+        },
+        required: kind === 'open' ? ['kind', 'id'] : ['kind', 'id', 'time'],
+      })),
+    }
+    const list: ToolSdkSchema = { ...exotic, output: { type: 'array', items: structuredClone(event) } }
+    const one: ToolSdkSchema = { ...bash, output: event }
+    const text = renderToolsSdk([list, one])
+    expect(text).toContain([
+      'type SdkEvent = {',
+      '  id: number;',
+      '  /** Event name */',
+      '  label?: string;',
+      '} & ({',
+      '  kind: "open";',
+      '  /** open */',
+      '  note?: string;',
+      '  time?: string;',
+      '} | {',
+      '  kind: "closed";',
+      '  /** closed */',
+      '  note?: string;',
+      '  time: string;',
+      '})',
+    ].join('\n'))
+    expect(text.match(/type SdkEvent =/g)).toHaveLength(1)
+    expect(text).toContain('Promise<SdkEvent>')
+    expect(text).toContain('Promise<SdkEvent[]>')
+    expect(jsonSchemaToTs(event)).not.toContain('SdkEvent')
+  })
+
+  it('keeps conflicting titles distinct and ignores unsafe titles and input annotations', () => {
+    const choice: JsonSchemaNode = { title: 'Promise', oneOf: [{ type: 'number' }, { type: 'null' }] }
+    const other: JsonSchemaNode = { title: 'Promise', oneOf: [{ type: 'string' }, { type: 'null' }] }
+    const tools: ToolSdkSchema[] = [
+      { ...exotic, output: other },
+      { ...bash, output: choice },
+      { name: 'third', description: '', parameters: { ...other, title: 'Input' }, output: { ...choice, title: 'Bad\n# title' } },
+    ]
+    const text = renderToolsSdk(tools)
+    expect(text).toBe(renderToolsSdk(tools.toReversed()))
+    expect(text).toContain('type SdkPromise = number | null')
+    expect(text).toContain('type SdkPromise2 = string | null')
+    expect(text).toContain('Promise<SdkPromise>')
+    expect(text).toContain('Promise<SdkPromise2>')
+    expect(text).toContain('tools.third: (args: string | null) => Promise<number | null>')
+    expect(text).not.toContain('Bad')
+    expect(text).not.toContain('SdkInput')
+  })
+
+  it('keeps an entire branch when every one of its fields is shared', () => {
+    const id: JsonSchemaNode = { type: 'string' }
+    const output: JsonSchemaNode = {
+      title: 'Entry',
+      oneOf: [
+        { type: 'object', properties: { id }, required: ['id'] },
+        { type: 'object', properties: { id, count: { type: 'integer' } }, required: ['id', 'count'] },
+      ],
+    }
+    expect(renderToolsSdk([{ ...bash, output }])).toContain(`type SdkEntry = ${jsonSchemaToTs(output)}`)
+  })
+
   it('lists the program before its description', () => {
     const text = renderToolsSdk([bash])
     expect(text).toContain('`code`')
