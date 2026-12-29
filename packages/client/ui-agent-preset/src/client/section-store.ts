@@ -140,7 +140,7 @@ export class AgentPresetSectionController {
   private async writeChat(enabled: boolean): Promise<string | undefined> {
     const form = chatSettings(this.ctx)
     const saved = await form.set('chatEnabled', enabled)
-    // An import may have saved the same preference while this form was open.
+    // Opening a conversation can save the same preference while this form is open.
     if (!saved && form.getSnapshot().value?.chatEnabled !== enabled) return this.ctx.locale.bind('settings.agentPreset')('chatSaveError')
     return undefined
   }

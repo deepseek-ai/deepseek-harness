@@ -86,13 +86,6 @@ declare module '@deepseek-ai/cordis' {
     /** Import routes and Remote limits of the DeepSeek chat export importer. */
     deepseekChatImport: DeepseekChatImportService
   }
-  interface Events {
-    /**
-     * The first imported Session joined its Workspace. Fires once per import even if later work stops.
-     * @mode emit
-     */
-    'deepseek-chat-import/first-session'(): void
-  }
 }
 
 /** Serves the owner-only upload and account import routes and the limits the browser reads first. */
@@ -143,13 +136,7 @@ export default class DeepseekChatImportService extends TypertRemoteService {
         archiveFd,
         workspace,
         limits: { maxSessions: config.maxSessions, maxEntryBytes: config.maxEntryBytes, maxTitleBytes: config.maxTitleBytes },
-        onProgress: (done, total) => {
-          if (done === 1) {
-            try { ctx.emit('deepseek-chat-import/first-session') }
-            catch (error) { ctx.logger.warn('deepseek-chat-import: first Session observer failed. Import continues.', error) }
-          }
-          onProgress(done, total)
-        },
+        onProgress,
       }, signal),
       failed: (error) => { ctx.logger.error('deepseek-chat-import: import failed', error) },
     }

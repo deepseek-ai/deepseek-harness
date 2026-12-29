@@ -177,7 +177,7 @@ describe('Chat availability', () => {
     expect(preference.set).not.toHaveBeenCalled()
   })
 
-  it('accepts a concurrent import when a refused write reloads the same preference', async () => {
+  it('accepts concurrent activation when a refused write reloads the same preference', async () => {
     const { controller, remote, state, preference } = fixture()
     remote.agentPresets.list.mockResolvedValue(roster)
     await controller.load()

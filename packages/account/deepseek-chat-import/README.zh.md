@@ -65,7 +65,6 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 ### 导入结果
 
-- 从账号或 ZIP 文件导入时，第一个已保存的会话成功加入所选工作区后，会发出一次 `deepseek-chat-import/first-session`。没有导入会话时不发通知。之后取消导入会保留已经导入的会话。[会话模式界面](../../client/ui-agent-preset/README.zh.md)根据这条通知提供聊天模式。
 - 每个官网会话生成一个会话。导入的链以 `current_message_id` 指定的消息结尾；该字段缺失、为 `null` 或指向不存在的消息时，以 id 最大的消息结尾。其他分支丢弃。
 - 会话由 `chat_session_index.json` 选出：按其中的 `updated_at`（相同则按 `inserted_at`，再按 id）取最新的 `maxSessions` 个，按压缩包顺序逐个导入。其中某个会话失败时，由索引中下一个更旧的会话补位。
 - 标题沿用原标题，折叠空白并截断到 `maxTitleBytes`，固定为用户标题，导入后不触发标题生成。规范化后为空的标题不写入。事件时间沿用导出时间且单调不减；思考的 `elapsed_secs` 计入后续 step 的时间。

@@ -320,7 +320,6 @@ export const EVENT_SCOPE_PAGE: Record<string, string> = {
   'ptc-runtime': 'ptc-runtime.md',
   'session': 'session.md',
   'session-persistence': 'persistence.md',
-  'deepseek-chat-import': 'persistence.md',
   'timeline': 'session.md',
   'settings': 'settings.md',
   'skills': 'skills.md',

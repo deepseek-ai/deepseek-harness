@@ -7254,14 +7254,6 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
-    name: 'deepseek-chat-import/first-session',
-    mode: 'emit',
-    signature: '\'deepseek-chat-import/first-session\'(): void',
-    summary: 'The first imported Session joined its Workspace.',
-    description: 'The first imported Session joined its Workspace. Fires once per import even if later work stops.',
-    parameters: [],
-  },
-  {
     name: 'domain/changed',
     mode: 'emit',
     signature: '\'domain/changed\'(change: DomainChanged): void',

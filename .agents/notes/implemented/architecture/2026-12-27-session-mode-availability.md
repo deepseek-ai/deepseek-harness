@@ -16,7 +16,7 @@ A profile declaration wins over the built-in interpretation. Without a Creator d
 
 ## Alternatives considered
 
-**Scan session history for Chat.** Until the user chooses, the UI plugin can respond to the first successful import or use of a Chat session. This keeps startup independent of the number of stored sessions.
+**Scan session history for Chat.** The UI plugin checks only the session in use. This covers conversations imported before the upgrade and keeps startup independent of the number of stored sessions.
 
 **Rewrite recorded selections.** A stored id alone cannot distinguish a custom declaration from the former built-in. Rewriting that id would prevent the original profile from resolving it.
 

@@ -763,7 +763,7 @@ export interface AccountNotificationsConfig {
 ```ts config-catalog
 /** Live preferences for the active profile. */
 export interface Config {
-  /** Only an unset preference allows the first import or Chat session to show Chat automatically. */
+  /** When unset, opening an imported conversation or using Chat enables the mode. */
   chatEnabled: Volatile<boolean | undefined>
 }
 ```

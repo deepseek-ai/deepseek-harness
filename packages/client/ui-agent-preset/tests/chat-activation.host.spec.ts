@@ -1,5 +1,6 @@
 /** Chat visibility follows committed use while the profile has no explicit preference. */
-import { Context } from '@deepseek-ai/cordis'
+import type { Context } from '@deepseek-ai/cordis'
+import { agentEvents } from '@deepseek-ai/dsh-agent'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { agentOn, contribution, declare, harness } from '../../../preset/agent-preset-registry/tests/harness.ts'
 import { liveConfig, omitsGeneratedPage } from '../../../settings/settings/tests/live-config.ts'
@@ -49,18 +50,43 @@ it('retries a failed Chat session preference on the next committed Chat selectio
   expect(ctx.agentPresets.defaultId).toBe('standard')
 })
 
-it('shares one import write and keeps an explicit opt-out across later imports and Chat sessions', async () => {
+it('offers an imported conversation on resume only and remembers an explicit opt-out', async () => {
   const ctx = await harness()
-  const { live, update, entry, enabled } = await mount(ctx)
-  await declare(ctx, contribution('chat'))
-  ctx.emit('deepseek-chat-import/first-session')
-  ctx.emit('deepseek-chat-import/first-session')
+  const { live, update, enabled } = await mount(ctx)
+  const { agent } = await ctx.agents.create()
+  const events = agentEvents(ctx, agent)
+  await events.serial('agent/created', { source: 'resume' })
+  agent.session.append('turn/start', { turn: 1 })
+  agent.session.append('turn/end', {
+    turn: 1, reason: { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_NO_REPLY', message: 'No reply' } },
+  })
+  await events.serial('agent/created', { source: 'startup' })
+  expect(update).not.toHaveBeenCalled()
+  await events.serial('agent/created', { source: 'resume' })
   await vi.waitFor(() => { expect(enabled()).toBe(true) })
+  expect(ctx.agentPresets.presetForSession(agent.session)).toBeNull()
+
   await live.update({ chatEnabled: false })
-  ctx.emit('deepseek-chat-import/first-session')
+  await events.serial('agent/created', { source: 'resume' })
+  await declare(ctx, contribution('chat'))
   await ctx.agents.create({ meta: { agentPreset: 'chat' } })
   expect(enabled()).toBe(false)
-  expect(update).toHaveBeenCalledExactlyOnceWith(entry, { chatEnabled: true }, 7)
+  expect(update).toHaveBeenCalledTimes(1)
+})
+
+it('leaves a resumed SDK request and a recorded non-Chat session alone', async () => {
+  const ctx = await harness()
+  const { update } = await mount(ctx)
+  const sdk = await ctx.agents.create()
+  sdk.agent.session.append('turn/start', { turn: 1 })
+  sdk.agent.session.append('request/header', {
+    reason: 'initial', header: { config: { provider: 'fixture', model: 'fixture' } },
+  })
+  await agentEvents(ctx, sdk.agent).serial('agent/created', { source: 'resume' })
+  const other = await ctx.agents.create({ meta: { agentPreset: 'standard' } })
+  other.agent.session.append('turn/start', { turn: 1 })
+  await agentEvents(ctx, other.agent).serial('agent/created', { source: 'resume' })
+  expect(update).not.toHaveBeenCalled()
 })
 
 it('leaves a named chat override available without saving a built-in preference', async () => {
@@ -68,25 +94,20 @@ it('leaves a named chat override available without saving a built-in preference'
   const { enabled, update } = await mount(ctx)
   await declare(ctx, { ...contribution('chat'), name: 'My mode' })
   await ctx.agents.create({ meta: { agentPreset: 'chat' } })
+  const { agent } = await ctx.agents.create()
+  await ctx.agentPresets.select(agent, 'chat')
   expect(enabled()).toBeUndefined()
   expect(update).not.toHaveBeenCalled()
 })
 
-it('skips an import when the profile has no editable preference entry', async () => {
-  const ctx = new Context()
-  const { update } = await mount(ctx)
-  vi.spyOn(ctx.settings, 'describe').mockReturnValue([])
-  ctx.emit('deepseek-chat-import/first-session')
+it('skips a missing settings entry and stops observing Chat after unload', async () => {
+  const ctx = await harness()
+  const { live, update } = await mount(ctx)
+  await declare(ctx, contribution('chat'))
+  vi.spyOn(ctx.settings, 'describe').mockReturnValueOnce([])
+  await ctx.agents.create({ meta: { agentPreset: 'chat' } })
   expect(update).not.toHaveBeenCalled()
-})
-
-it('remembers an import without a preset registry and stops observing imports on unload', async () => {
-  const ctx = new Context()
-  const { live, update, enabled } = await mount(ctx)
-  ctx.emit('deepseek-chat-import/first-session')
-  await vi.waitFor(() => { expect(enabled()).toBe(true) })
-  await live.replace({})
   await live.fiber.dispose()
-  ctx.emit('deepseek-chat-import/first-session')
-  expect(update).toHaveBeenCalledOnce()
+  await ctx.agents.create({ meta: { agentPreset: 'chat' } })
+  expect(update).not.toHaveBeenCalled()
 })

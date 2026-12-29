@@ -483,26 +483,6 @@ Types: [SessionId](core.zh.md)
 
 Source: [`packages/session/session-persistence/src/index.ts`](../../packages/session/session-persistence/src/index.ts)
 
-<a id="deepseek-chat-import-events"></a>
-
-### `deepseek-chat-import/*` events
-
-<a id="deepseek-chat-importfirst-session--emit"></a>
-
-#### `deepseek-chat-import/first-session` — emit
-
-The first imported Session joined its Workspace. Fires once per import even if later work stops.
-
-```ts cordis-catalog
-/**
- * The first imported Session joined its Workspace. Fires once per import even if later work stops.
- * @mode emit
- */
-'deepseek-chat-import/first-session'(): void
-```
-
-Source: [`packages/account/deepseek-chat-import/src/index.ts`](../../packages/account/deepseek-chat-import/src/index.ts)
-
 <a id="session-persistence-events"></a>
 
 ### `session-persistence/*` events

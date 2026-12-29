@@ -5042,9 +5042,6 @@ importers:
       '@deepseek-ai/dsh-client-ui-workspace':
         specifier: workspace:*
         version: link:../ui-workspace
-      '@deepseek-ai/dsh-deepseek-chat-import':
-        specifier: workspace:*
-        version: link:../../account/deepseek-chat-import
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session

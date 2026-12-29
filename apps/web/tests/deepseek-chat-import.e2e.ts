@@ -144,16 +144,19 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
     expect(outcome).toMatchObject({ ok: true, value: { workspaceId: workspace.id, conversationCount: 2, omittedByLimit: 0, skipped: [] } })
     const sessionIds = outcome.ok ? outcome.value.sessionIds : []
     expect(sessionIds).toHaveLength(2)
-    await expect.poll(preferences).toMatchObject({ chatEnabled: true })
-    expect(presets.defaultId).toBe('standard')
 
     browser = await chromium.launch()
     const page = await newEnglishPage(browser, undefined, { composerPresetNotice: 'pending' })
     const tripwire = watchConsole(page)
     onTestFailed(() => saveFailureShot(page, 'web-e2e-deepseek-chat-import'))
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-    await page.getByRole('treeitem').filter({ has: page.getByText(RESUMED_TITLE, { exact: true }) }).click({ timeout: 20_000 })
+    const row = page.getByRole('treeitem').filter({ has: page.getByText(RESUMED_TITLE, { exact: true }) })
+    await row.waitFor({ timeout: 20_000 })
+    expect(preferences()).not.toHaveProperty('chatEnabled')
+    await row.click()
     await page.getByText(FIRST_QUESTION, { exact: true }).first().waitFor({ timeout: 20_000 })
+    await expect.poll(preferences).toMatchObject({ chatEnabled: true })
+    expect(presets.defaultId).toBe('standard')
     const input = page.locator('[data-composer-input][contenteditable="true"]').first()
     await input.waitFor({ timeout: 15_000 })
     // The composer names the preset the Agent was composed under, which the imported log does not record.

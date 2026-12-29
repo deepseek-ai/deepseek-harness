@@ -65,7 +65,6 @@ The dialog offers a second source, "From account", when the Host mounts the Deep
 
 ### Import results
 
-- An account or ZIP import emits `deepseek-chat-import/first-session` once, when the first stored Session joins the chosen Workspace. An empty import emits no notification. A later cancellation leaves imported Sessions in place. The [session mode UI](../../client/ui-agent-preset/README.md) uses this notification to offer Chat mode.
 - Each website conversation becomes one Session. The imported chain ends at the message named by `current_message_id`; when that field is absent, null, or names no message, it ends at the message with the largest id. Other branches are dropped.
 - `chat_session_index.json` selects the conversations: the newest `maxSessions` by its `updated_at` (ties by `inserted_at`, then id) are imported in archive order, one at a time. When one of them fails, the next older conversation the index lists takes its place.
 - Titles keep the original title with whitespace collapsed and truncated to `maxTitleBytes`, pinned as a user title, so no title generation runs. A title that is empty after normalization writes no title. Event times follow the export and never decrease; the `elapsed_secs` of reasoning advances the time of the following steps.

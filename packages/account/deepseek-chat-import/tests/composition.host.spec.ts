@@ -74,7 +74,6 @@ function chat(id: string, leafAt: number): ExportSessionFile {
 async function boot(
   saveImage: (input: SaveImageAttachment) => Promise<ImageAttachmentRef> = () => Promise.reject(new Error('unused')),
   account?: BusinessApiAccount,
-  maxSessions = 1,
 ) {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-deepseek-import-loader-')))
   const workspacePath = join(root, 'project')
@@ -110,7 +109,7 @@ async function boot(
     '- id: deepseek-chat-import',
     "  name: '@deepseek-ai/dsh-deepseek-chat-import'",
     '  config:',
-    `    maxSessions: ${maxSessions}`,
+    '    maxSessions: 1',
     '    maxUploadBytes: 4096',
     `    stagingDirectory: ${JSON.stringify(stagingDirectory)}`,
     '    exportPollIntervalMs: 1',
@@ -296,32 +295,6 @@ it('imports an uploaded archive through the registered route into a chosen Works
   expect(routes.size).toBe(0)
 })
 
-it('announces the first attached Session once per import and continues after an observer fails', async () => {
-  const { ctx, workspace, post } = await boot(undefined, undefined, 2)
-  const attached: number[] = []
-  ctx.on('deepseek-chat-import/first-session', () => { throw new Error('observer failed') })
-  ctx.on('deepseek-chat-import/first-session', () => { attached.push(workspace.sessionIds.length) })
-  const metadata = {
-    'manifest.json': strToU8('{"export_format_version":3}'),
-    'chat_session_index.json': strToU8(JSON.stringify(['first', 'second'].map(id => ({
-      id, title: `title ${id}`, pinned: false, inserted_at: at(0), updated_at: at(1_000), message_count: 2,
-    })))),
-  }
-  expect((await lines(await post(zipSync(metadata)))).at(-1)).toMatchObject({
-    type: 'outcome', outcome: { ok: true, value: { sessionIds: [] } },
-  })
-  expect(attached).toEqual([])
-
-  const answer = await lines(await post(zipSync({
-    ...metadata,
-    'chat_sessions/first.json': strToU8(JSON.stringify(chat('first', 1_000))),
-    'chat_sessions/second.json': strToU8(JSON.stringify(chat('second', 1_000))),
-  })))
-  expect(answer.at(-1)).toMatchObject({ type: 'outcome', outcome: { ok: true } })
-  expect(workspace.sessionIds).toHaveLength(2)
-  expect(attached).toEqual([1])
-})
-
 it('cancels a running import when the plugin unloads and finishes unloading only after it stops', async () => {
   const saving = Promise.withResolvers<undefined>()
   const release = Promise.withResolvers<ImageAttachmentRef>()
@@ -373,12 +346,9 @@ it('imports the export of the signed-in account through the registered account r
   api.answers.download = [{ bizData: unfinishedWire('PENDING') }, { bizData: finishedWire(host.url, 1_700_000_000) }]
   api.account.signIn()
   const { ctx, workspace, workspacePath, postAccount } = await boot(undefined, api.account)
-  const firstSession = vi.fn()
-  ctx.on('deepseek-chat-import/first-session', firstSession)
   expect(ctx.get('deepseekChatImport')?.limits(new AbortController().signal)).toEqual({ maxUploadBytes: 4096, maxSessions: 1, account: true })
 
   const answer = await lines(await postAccount())
-  expect(firstSession).toHaveBeenCalledOnce()
   const last = answer.at(-1)
   if (last?.type !== 'outcome' || !last.outcome.ok) throw new Error(`unexpected answer ${JSON.stringify(answer)}`)
   expect(answer.slice(0, -1)).toEqual([

@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-Web and Desktop start in Agent Mode (`ptc`). The picker appears when another mode is available. A first successful DeepSeek import or use of Chat mode (`chat`) enables Chat unless you turned it off. Saved Chat defaults still apply. **Show coding view** remains independent.
+Web and Desktop start in Agent Mode (`ptc`). The picker appears when another mode is available. Unless you turned Chat off, using Chat mode (`chat`) or opening an imported DeepSeek conversation with no mode set enables Chat. This includes conversations imported before the upgrade. Saved Chat defaults still apply. **Show coding view** remains independent.
 
 Standard becomes Legacy (`standard`), disabled by default. Minimal (`minimal`) is hidden. The built-in Creator preset (`cordis`) is removed. On Web and Desktop, saved Standard, Minimal and Creator defaults now select Agent Mode. Available custom defaults still apply.
 

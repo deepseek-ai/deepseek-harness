@@ -114,9 +114,13 @@ function seedLog(subagent = true): string {
       surfaceOp: 'append',
     }),
     at(4, { type: 'session/title', data: { title: 'Seeded turn', messageSeqs: [3], source: { kind: 'fallback' } } }),
-    at(5, { type: 'step/end', data: { turn: 1, step: 1 } }),
+    at(5, {
+      type: 'request/header',
+      data: { header: { config: { provider: 'deepseek-official', model: 'deepseek-v4-flash' } }, reason: 'initial' },
+    }),
+    at(6, { type: 'step/end', data: { turn: 1, step: 1 } }),
     ...subagent
-      ? [at(6, {
+      ? [at(7, {
         type: 'subagent/catalog',
         data: {
           version: 0,
@@ -127,7 +131,7 @@ function seedLog(subagent = true): string {
         },
       })]
       : [],
-    at(subagent ? 7 : 6, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }),
+    at(subagent ? 8 : 7, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }),
   ].join('\n')
 }
 
@@ -606,7 +610,7 @@ it('offers a started Session that records no preset its choice in the composer u
   const scaffold = await launchWebScaffold({ agentPresets: { default: 'ptc' } })
   let browser: Browser | undefined
   try {
-    // Turns written without a roster, as an importer or an SDK profile stores them.
+    // SDK and headless can record a model request without a preset.
     const sessionId = await seedSession(scaffold, seedLog(false), 'agent-preset-unrecorded-web-e2e')
     browser = await chromium.launch()
     const page = await newEnglishPage(browser, undefined, { composerPresetNotice: 'pending' })
