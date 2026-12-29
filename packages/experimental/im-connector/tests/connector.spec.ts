@@ -148,6 +148,22 @@ describe('bots', () => {
     stop()
   })
 
+  it('reports the failure of an adapter that waited for a service', async () => {
+    const harness = await mount()
+    class FailingAdapter extends FakeAdapter {
+      static override inject = [...FakeAdapter.inject, 'imConnectorFailingService']
+      constructor(ctx: Context, config: ConstructorParameters<typeof FakeAdapter>[1]) {
+        super(ctx, config)
+        throw new Error('adapter broke')
+      }
+    }
+    await harness.register({ ...fakePlatform(), adapter: FailingAdapter })
+    const bot = await harness.connector.create(input())
+    expect(harness.connector.state(bot.id)).toEqual({ kind: 'starting' })
+    harness.ctx.provide('imConnectorFailingService', {})
+    await vi.waitFor(() => { expect(harness.connector.state(bot.id)).toEqual({ kind: 'failed', error: 'adapter broke' }) })
+  })
+
   it('stores a bot and its secret, runs its adapter and admits its chats through its own dispatcher', async () => {
     const harness = await mount()
     const configs: unknown[] = []

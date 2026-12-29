@@ -1290,6 +1290,7 @@ async function inactiveEntries(ctx: Context, importNow = true, signal?: AbortSig
     const state = fiber.state
     if (state === FIBER_FAILED) {
       const settled = await fiber.settle()
+      /* v8 ignore else -- a fiber read as FAILED has no phase in flight, so it settles FAILED */
       if ('reason' in settled) {
         rejectionReasons.push(settled.reason)
         failures.push({ ...identify(entry), outcome: { kind: 'failed', error: settled.reason } })

@@ -222,6 +222,23 @@ describe('plugin apply', () => {
     await fiber.dispose()
   })
 
+  it('fails the plugin when the form cannot mount on an available backend', async () => {
+    const ctx = new Context()
+    await ctx.use(Storage)
+    const backend = new MemoryStorageBackend()
+    ctx.storage.backend.register('memory', backend)
+    ctx.provide(storageBackendServiceKey('memory'), backend)
+    ctx.storage.mount('domain', new DomainFacility(ctx, { backend: 'memory', routes: {} }))
+
+    const fiber = ctx.use({
+      name: 'storage-domain-occupied-form-test',
+      inject: ['storage'],
+      apply: (domainCtx: Context) => apply(domainCtx, { backend: 'memory' }),
+    })
+    await expect(fiber).rejects.toThrow()
+    await ctx.fiber.dispose()
+  })
+
   it('waits for routed backends, then mounts one lifecycle-bound service and form', async () => {
     const ctx = new Context()
     await ctx.use(Storage)

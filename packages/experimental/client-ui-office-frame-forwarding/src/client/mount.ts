@@ -72,8 +72,9 @@ export async function mountOfficePreview(ctx: Context, contribution: TypertRemot
     yield remote.dispose
     yield ui.dispose
   })
-  try { await remote } catch (error) { await dispose(); throw error }
-  const settled = await ui.settle()
-  if (settled.state === FIBER_FAILED) { await dispose(); throw settled.reason }
+  for (const fiber of [remote, ui]) {
+    const settled = await fiber.settle()
+    if (settled.state === FIBER_FAILED) { await dispose(); throw settled.reason }
+  }
   return async () => { await dispose() }
 }

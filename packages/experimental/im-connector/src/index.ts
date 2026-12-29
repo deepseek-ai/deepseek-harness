@@ -491,11 +491,8 @@ export class ImConnector extends Service {
     entry.state = { kind: 'starting' }
     this.changed()
     const fiber = registration.ctx.use(registration.platform.adapter, config)
-    const run = { fiber, revision: entry.revision, registration }
-    entry.run = run
+    entry.run = { fiber, revision: entry.revision, registration }
     const settled = await fiber.settle()
-    // A stop or restart during startup disposed this run and already set the state.
-    if (entry.run !== run) return
     // An adapter waiting for services stays `starting`; `state()` reports its later activation or failure.
     if (settled.state === FIBER_ACTIVE) entry.state = { kind: 'running', status: undefined }
     else if (settled.state === FIBER_FAILED) entry.state = { kind: 'failed', error: messageOf(settled.reason) }

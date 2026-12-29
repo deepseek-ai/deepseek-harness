@@ -328,6 +328,15 @@ describe('client manifest entries', () => {
     expect(effects.disposed).toBe(0)
   })
 
+  it('rejects a rebuilt module whose replacement fails to activate', async () => {
+    let broken = false
+    const b = await bench(graph(row('flaky')), {
+      flaky: () => ({ apply() { if (broken) throw new Error('replacement apply failed') } }),
+    })
+    broken = true
+    await expect(b.modules.entries.reload('flaky', 'r1')).rejects.toThrow('replacement apply failed')
+  })
+
   it('deduplicates rebuilt and graph revisions and retries after failed code arrival', async () => {
     const effects = { mounted: 0, disposed: 0, hits: 0 }
     const plugin = visible('pet', effects)

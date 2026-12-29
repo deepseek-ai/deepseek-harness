@@ -356,9 +356,9 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
             this.ctx[Context.components].delete(runtime.callback)
           }
           this._setEpoch(INACTIVE)
-          // `inertia` never rejects: `_reload` and `_unload` both log their
-          // own work errors. A rejection here would mean the logger itself
-          // failed, so let it propagate.
+          // `inertia` never rejects: `_reload` and `_unload` log their own work
+          // errors, and `_updateState` logs `internal/status` listener errors.
+          // A rejection here would mean the logger itself failed, so let it propagate.
           while (this.inertia) {
             await this.inertia
           }
@@ -728,7 +728,12 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     // Abort listeners must not change the state, so the transition can abort before it is published.
     if (this.state === FiberState.UNLOADING) this._execution?.controller?.abort()
     // FIXME internal/fiber-info
-    this.context.emit('internal/status', this, oldState)
+    // a listener cannot interrupt the transition that published the state
+    try {
+      this.context.emit('internal/status', this, oldState)
+    } catch (error) {
+      this.ctx.logger.error(formatError(error, this._runner.getOuterStack))
+    }
 
     if (wasReady === this.isReady) return
     for (const impl of this.provisions) {

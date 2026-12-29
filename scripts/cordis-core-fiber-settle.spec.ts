@@ -117,6 +117,18 @@ describe('Cordis fiber settlement', () => {
     await expect(fiber).resolves.toBeUndefined()
   })
 
+  it('settles when an internal/status listener throws during a transition', async () => {
+    const ctx = root()
+    const failure = new Error('status listener failed')
+    const stop = ctx.on('internal/status', (target) => {
+      if (target.state === FiberState.ACTIVE) throw failure
+    })
+    const fiber = ctx.use(Counter)
+    await expect(fiber).resolves.toBeInstanceOf(Counter)
+    stop()
+    expect(ctx.logger.buffer.some(message => message.type === 'error' && message.args[0] === failure)).toBe(true)
+  })
+
   it('rejects a disposed fiber', async () => {
     const ctx = root()
     const fiber = ctx.use(Counter)

@@ -162,8 +162,9 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
     yield transport.dispose
     yield ui.dispose
   }, 'cua-permissions.mount')
-  try { await transport } catch (error) { await dispose(); throw error }
-  const settled = await ui.settle()
-  if (settled.state === FIBER_FAILED) { await dispose(); throw settled.reason }
+  for (const fiber of [transport, ui]) {
+    const settled = await fiber.settle()
+    if (settled.state === FIBER_FAILED) { await dispose(); throw settled.reason }
+  }
   return dispose
 }

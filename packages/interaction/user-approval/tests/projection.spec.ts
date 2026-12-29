@@ -184,6 +184,13 @@ describe('approval state', () => {
     expect(errorLog).toHaveBeenCalled()
   })
 
+  it('fails activation when its policy prompt registration fails', async () => {
+    const { ctx } = await harness()
+    await ctx.use(SystemPrompt)
+    vi.spyOn(ctx.systemPrompt, 'context').mockImplementation(() => { throw new Error('prompt registration failed') })
+    await expect(ctx.use(ApprovalService)).rejects.toThrow('prompt registration failed')
+  })
+
   it('provides the same policy when the optional prompt service loads or restarts later', async () => {
     const { ctx } = await harness()
     await ctx.use(ApprovalService)

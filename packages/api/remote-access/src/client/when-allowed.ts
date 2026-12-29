@@ -73,7 +73,7 @@ export function whenAllowed(
             case 'NOT_LIVE':
             case 'DISPOSED':
               return
-            // Only awaiting a fiber rejects with PENDING; a reconcile cannot throw it.
+            /* v8 ignore next 2 -- only awaiting a fiber rejects with PENDING; a reconcile cannot throw it */
             case 'PENDING':
               break
           }

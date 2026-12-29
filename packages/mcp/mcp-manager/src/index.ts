@@ -469,6 +469,8 @@ export default class McpServerManager extends TypertRemoteService {
     this.setStatus(name, { state: 'connecting', attempt: 0 })
     const instance = record.instance = this.host.mount(this.clientConfig(name, entry))
     void instance.ready.then((cell) => {
+      /* v8 ignore next -- retirement disposes the instance, whose readiness then rejects;
+         this guards only a retirement between activation and this continuation */
       if (record.retired) return
       const publish = (): void => {
         if (record.retired) return
