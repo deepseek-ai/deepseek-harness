@@ -11,6 +11,8 @@ export interface OfficeLimits {
   maxPending: number
   /** Maximum readers including source and renderer metadata lookups. */
   maxReaders: number
+  /** Milliseconds for the authorization and version checks of one remote execution-host file, before conversion. */
+  remoteReadTimeoutMs: number
 }
 
 /** Browser spreadsheet parser and dense cell allocation limits. */

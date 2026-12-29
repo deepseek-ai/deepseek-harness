@@ -21,9 +21,11 @@ export type ReadOfficeDocument = (file: SessionFile, signal: AbortSignal) => Pro
 /** Authorized cached reads carry explicit scheduling intent to the Host. */
 export type ReadOfficeBytes = (file: SessionFile, signal: AbortSignal, priority: OfficeKitPriority) => ReturnType<ReadOfficeDocument>
 
+/** Authorize one Office source and report its current identity and version. */
+export type StatOfficeSource = (file: SessionFile, signal: AbortSignal) => Promise<RemoteResult<WorkspaceFileStat>>
+
 type Result = Awaited<ReturnType<ReadOfficeDocument>>
 type Success = Extract<Result, { ok: true }>
-type Stat = (file: SessionFile, signal: AbortSignal) => Promise<RemoteResult<WorkspaceFileStat>>
 interface Pending {
   readonly controller: AbortController
   readonly promise: Promise<Result>
@@ -54,7 +56,7 @@ export class OfficePreviewCache {
    * @param generation - current Host renderer generation, checked before cached reuse.
    * @param busy - localized capacity failure.
    */
-  constructor(private readonly stat: Stat, private readonly convert: ReadOfficeBytes,
+  constructor(private readonly stat: StatOfficeSource, private readonly convert: ReadOfficeBytes,
     private readonly maxEntries: number, private readonly maxBytes: number,
     private readonly maxPending: number, private readonly maxReaders: number,
     private readonly currentGeneration: (signal: AbortSignal) => Promise<RemoteResult<OfficeKitGeneration>>,
@@ -107,7 +109,9 @@ export class OfficePreviewCache {
     signal.throwIfAborted()
     if (!metadata.ok) return metadata
     if (generation.value !== this.generation) throw this.superseded
-    const key = JSON.stringify([generation.value, file.sessionId, metadata.value.absolutePath, metadata.value.version])
+    const key = JSON.stringify([
+      generation.value, file.sessionId, file.hostId ?? null, metadata.value.absolutePath, metadata.value.version,
+    ])
     const cached = this.ready.get(key)
     if (cached !== undefined) {
       this.ready.delete(key)
