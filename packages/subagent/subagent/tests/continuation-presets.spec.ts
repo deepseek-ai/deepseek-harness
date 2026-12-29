@@ -200,7 +200,8 @@ describe('continuable child presets', () => {
   it('restores an explicit same-as-parent selection after the parent switches and the provider unloads', async () => {
     const { ctx, parent, adapter, spawn } = await setup()
     parkParent(ctx, parent)
-    const started = await ctx.subagents.startActivation(startSpec(parent, 'coding'))
+    // Delivering the first result to the parent would start a turn and lock its preset.
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent, 'coding'), delivery: 'caller' })
     await settled(ctx, started.childId)
     await ctx.agentPresets.select(parent, 'reviewing')
     await spawn.dispose()
