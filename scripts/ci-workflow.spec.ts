@@ -203,8 +203,7 @@ describe('CI workflow', () => {
       expect(verdict.needs.every(id => typeof id === 'string' && id in jobs)).toBe(true)
       blocking.push(...(verdict.needs as string[]))
     }
-    // A job the verdict does not list must be needed by one it lists: a failed
-    // coverage shard skips its report job, and the verdict fails on a skip.
+    // A draft verdict must see a failed shard even when its report is skipped.
     const ci = loadWorkflow('.github/workflows/ci.yml')
     if (!isRecord(ci.jobs)) throw new TypeError('ci.yml must define jobs')
     const covered = new Set<string>()
@@ -221,13 +220,13 @@ describe('CI workflow', () => {
     const bookkeeping = ['all-checks-passed', 'node-24-bench-report']
     expect(Object.keys(ci.jobs).filter(id => !bookkeeping.includes(id) && !covered.has(id))).toEqual([])
     expect(blocking).not.toContain('node-24-bench-report')
-    expect(blocking).not.toContain('node-24-coverage')
     // Every blocking lane must contribute to a branch-protection verdict.
     expect(blocking.sort()).toEqual([
       'node-24',
       'node-24-bench',
       'node-24-build',
       'node-24-consumers',
+      'node-24-coverage',
       'node-24-coverage-report',
       'node-24-lint',
       'node-24-typecheck-cross-check',
@@ -692,7 +691,7 @@ describe('CI workflow', () => {
     }
 
     // windows-build runs the blocking build/site pair.
-    expect(windowsBuild.name).toBe('windows node 24 / build & observational')
+    expect(evaluateRunsOn(windowsBuild.name, { github: { event_name: 'push' } })).toBe('windows node 24 / build & observational')
     const buildSteps = windowsBuild.steps as unknown[]
     const buildCommands = buildSteps.filter((step): step is Record<string, unknown> & { run: string } => (
       isRecord(step) && typeof step.run === 'string'
@@ -791,7 +790,7 @@ describe('CI workflow', () => {
         DSH_PUBLINT_CONCURRENCY: "${{ vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '8' || '' }}",
       },
     })
-    expect(observational?.if).toBeUndefined()
+    expect(observational?.if).toBe(windowsCoverage.if)
     expect(buildCommands.findIndex(step => step.id === 'observational'))
       .toBeGreaterThan(buildCommands.findIndex(step => step.run === 'pnpm run check:ci:windows-blocking'))
     const report = buildCommands.find(step => step.name === 'Report Windows observational failures')
@@ -838,7 +837,6 @@ describe('CI workflow', () => {
 
     expect(aggregate.needs).not.toContain('windows')
     expect(windowsAggregate.needs).toEqual(['windows-publisher', 'windows-build', 'windows-coverage', 'windows-coverage-report', 'windows-native-tests'])
-    expect(windowsAggregate.name).toBe('windows checks passed')
     expect(windowsAggregate['runs-on']).toBe(aggregate['runs-on'])
     expect(windowsAggregate.if).toBe(aggregate.if)
     // The benchmark lane is a required verdict input and runs alone so its
@@ -1216,7 +1214,10 @@ describe('CI workflow', () => {
       if (file === 'ci-python.yml') {
         expect(Object.keys(child.on as Record<string, unknown>).sort()).toEqual(['pull_request', 'workflow_call'])
       } else {
-        expect(child.on).toEqual({ pull_request: null, workflow_call: null })
+        expect(child.on).toEqual({
+          pull_request: { types: ['opened', 'synchronize', 'reopened', 'ready_for_review'] },
+          workflow_call: null,
+        })
       }
       expect(child.permissions).toEqual({ contents: 'read' })
       expect(child.env).toEqual(linux.env)
@@ -1228,7 +1229,7 @@ describe('CI workflow', () => {
           ['pull_request', 'refs/pull/42/merge', true], ['push', 'refs/heads/master', true],
           ['push', 'refs/heads/topic', false], ['workflow_dispatch', 'refs/heads/master', false],
         ] as const) {
-          const github = { event_name: event, ref }
+          const github = { event_name: event, ref, event: { pull_request: { draft: false } } }
           expect(runInNewContext(job.if, { github }, { timeout: 1000 }), `${name}: ${event} ${ref}`).toBe(expected)
         }
       }

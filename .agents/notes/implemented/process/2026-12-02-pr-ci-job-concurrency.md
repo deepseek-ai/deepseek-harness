@@ -20,6 +20,8 @@ Concurrency-only serialization is removed from [ci.yml](../../../../.github/work
 
 Keep dependencies that transfer artifacts or determine the verdict. Linux consumers need the [build output](../../../../docs/development.md#typescript-project-layout), Python builds need the plan and SDK wheel, and coverage reports need their shards. The Windows verdict waits for the publisher, build, coverage shards, coverage report and native tests. The [compiler decision](2026-11-28-typescript-7-native-compiler.md) describes the cost of the second type check. [Benchmark requirements](../../../../benchmarks/AGENTS.md) apply independently of the worker ceiling.
 
+The peak covers full validation. [Draft pull requests](../../../../docs/development.md) defer coverage, web snapshots and Windows diagnostics to reduce repeated work. Benchmarks and Python checks retain early feedback on performance and runtime packaging. GitHub can count skipped jobs as successful, so draft verdicts never use the required Linux or Windows check names. A retry can include only failed jobs and their dependents. The attempt number permits deferred work but cannot establish that every job ran. The ready event therefore starts both full workflows even after a draft rerun. Converting back to draft leaves the current run alone to avoid repeating unchanged work.
+
 ## Alternatives considered
 
 **Keep the serial edges and only raise the guard.** Rejected because the guard is inert at runtime; the queued jobs would still wait for independent jobs to finish.
