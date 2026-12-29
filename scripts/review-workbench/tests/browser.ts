@@ -198,6 +198,8 @@ try {
       await tab.mouse.click(2, 2)
       await picker.waitFor({ state: 'hidden' })
       const removed = tab.locator('.decl').filter({ hasText: 'Request.origin' })
+      assert.deepEqual(await removed.locator('.signature-line.remove').allTextContents(), ["origin?: 'side'"])
+      assert.equal(await removed.locator('.signature-line.add, .signature mark').count(), 0)
       await removed.locator('.diff-links a').click()
       await tab.waitForSelector('.line.remove.sought')
       assert.match(await tab.locator('.sought').innerText(), /origin/)
@@ -207,6 +209,8 @@ try {
       await currentFile(tree, 'request.ts')
       assert(await removed.evaluate(el => el === document.activeElement))
       const added = tab.locator('.decl').filter({ hasText: 'Request.title' })
+      assert.deepEqual(await added.locator('.signature-line.add').allTextContents(), ['title?: string'])
+      assert.equal(await added.locator('.signature-line.remove, .signature mark').count(), 0)
       await added.locator('.diff-links a').click()
       await tab.waitForSelector('.line.add.sought')
       assert.match(await tab.locator('.sought').innerText(), /title/)
@@ -329,6 +333,7 @@ try {
           ['−', `  ${mode('read')},`], ['+', `  ${mode('write')},`],
           ['', '  signal: AbortSignal,'], ['', '): Promise<Response>'],
         ])
+        assert.deepEqual(await signature.locator('mark').allTextContents(), ['read', 'write'])
         assert(await rows.evaluateAll(lines => lines.every(line => line.scrollWidth <= line.clientWidth + 1)))
         assert(await signature.evaluate(el => el.getBoundingClientRect().right <= innerWidth + 1))
         if (viewport) await page.setViewportSize(viewport)

@@ -64,17 +64,17 @@ function signatureRuns(before: string, after: string): SignatureRun[] | undefine
     if (!a || !b || a.length + b.length > 4096) continue
     const words = diffWordsWithSpace(a, b, { maxEditLength: 256 })
     if (!words) continue
-    for (const [index, skip] of [[i - 1, 'added'], [i, 'removed']] as const) {
-      const run = runs[index]
-      if (!run) continue
+    for (const [index, op] of [[i - 1, 'remove'], [i, 'add']] as const) {
+      const skip = op === 'remove' ? 'added' : 'removed'
+      const marks: [number, number][] = []
       let offset = 0
-      run.marks = []
       for (const word of words) {
         if (word[skip]) continue
         const end = offset + word.value.length
-        if (word.added || word.removed) run.marks.push([offset, end])
+        if (word.added || word.removed) marks.push([offset, end])
         offset = end
       }
+      runs[index] = { op, count: 1, marks }
     }
   }
   return runs
