@@ -5,7 +5,7 @@
  * @see [Manage bots](../README.md#manage-bots)
  */
 import { randomBytes } from 'node:crypto'
-import { type Context, type Fiber, Service } from '@deepseek-ai/cordis'
+import { type Context, type Fiber, type FiberState, Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-im-core'
 import type {} from '@deepseek-ai/dsh-credentials'
 import type { ImSourceInput } from '@deepseek-ai/dsh-im'
@@ -17,6 +17,11 @@ import { connectorDomain, type ConnectorDomain } from './state.ts'
 import type {
   ImBot, ImBotAccess, ImBotId, ImBotInput, ImBotPatch, ImBotReadiness, ImBotState, ImConnectorPlatform, ImProvisionRequest,
 } from './types.ts'
+
+/** Value mirrors of the `FiberState` const enum members, which have no runtime object to import. */
+const FIBER_PENDING = 0 as FiberState.PENDING
+const FIBER_ACTIVE = 2 as FiberState.ACTIVE
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 export * from './types.ts'
 export { ImConnectorError } from './error.ts'
@@ -480,13 +485,14 @@ export class ImConnector extends Service {
     entry.state = { kind: 'starting' }
     this.changed()
     const fiber = registration.ctx.use(registration.platform.adapter, config)
-    entry.run = { fiber, revision: entry.revision, registration }
-    try {
-      await fiber
-      entry.state = { kind: 'running', status: undefined }
-    } catch (error) {
-      entry.state = { kind: 'failed', error: messageOf(error) }
-    }
+    const run = { fiber, revision: entry.revision, registration }
+    entry.run = run
+    const settled = await fiber.settle()
+    // A stop or restart during startup disposed this run and already set the state.
+    if (entry.run !== run) return
+    if (settled.state === FIBER_ACTIVE) entry.state = { kind: 'running', status: undefined }
+    else if (settled.state === FIBER_FAILED) entry.state = { kind: 'failed', error: messageOf(settled.reason) }
+    else if (settled.state === FIBER_PENDING) entry.state = { kind: 'failed', error: `adapter is waiting for ${settled.inject.join(', ')}` }
   }
 
   private async stop(entry: Entry): Promise<void> {

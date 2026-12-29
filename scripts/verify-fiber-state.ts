@@ -63,6 +63,7 @@ export const FIBER_STATE_ALLOWLIST: Readonly<Record<string, string>> = {
   'packages/experimental/client-ui-sidechat/src/client/mount.ts': 'the Client mount succeeds while the UI waits for services and fails only when its fiber failed, the former `Fiber#await()` semantics',
   'packages/experimental/client-ui-voice-input/src/client/mount.ts': 'the Client mount succeeds while the UI waits for services and fails only when its fiber failed, the former `Fiber#await()` semantics',
   'packages/experimental/client-ui-worktree/src/client/mount.ts': 'the Client mount succeeds while the UI waits for services and fails only when its fiber failed, the former `Fiber#await()` semantics',
+  'packages/experimental/im-connector/src/index.ts': 'a bot reports the settled state of its adapter fiber as its run state',
   'packages/host/plugin-inventory/src/index.ts': 'the plugin inventory projects every state into its public phase',
   'packages/interaction/user-approval/src/index.ts': 'the policy prompt waits for the optional `systemPrompt` and rejects only when its registration failed',
   'packages/preset/agent-preset-registry/src/composition-inventory.ts': 'composition inspection rows carry the raw state',
