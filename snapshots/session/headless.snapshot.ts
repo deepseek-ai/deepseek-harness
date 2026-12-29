@@ -842,8 +842,8 @@ function verifyAdvancedToolchain(logs: readonly SessionLog[]): void {
   }
 }
 
-/** Require real resource results and literal instructions before recording or replay succeeds. */
-function verifyMcpResources(log: string, ptc: boolean): void {
+/** Require real resource results and the expected server instructions before recording or replay succeeds. */
+function verifyMcpResources(log: string, ptc: boolean, instructions: string): void {
   const events = parseSessionLog(log)
   const nativeResults = events.flatMap(event => event.type === 'tool/result' ? [event.data.message] : [])
   const dispatches = events.flatMap(event => event.type === 'tool/ptc-dispatch' ? [event.data] : [])
@@ -867,7 +867,7 @@ function verifyMcpResources(log: string, ptc: boolean): void {
   }
   expect(log).not.toContain('bWNwLXJlc291cmNlLWJpbmFyeQ==')
   expect(normalizedSystemPrompts(log, contextOf([log])).join('\n'))
-    .toContain('MCP_RESOURCE_INSTRUCTION: keep {{braces}} literal.')
+    .toContain(instructions)
   expect(normalizedSystemPrompts(log, contextOf([log])).join('\n'))
     .toContain('server argument: ["catalog"]')
 }
@@ -1711,7 +1711,10 @@ describe('headless recorded-session snapshots', () => {
               await verifySessionQuerySpill(actualLogs[0]!.content, spillRoot, locatorRoot)
             }
             if (scenario.manifest.composition === 'mcp-resources' || scenario.manifest.composition === 'mcp-resources-ptc') {
-              verifyMcpResources(actualLogs[0]!.content, scenario.manifest.composition === 'mcp-resources-ptc')
+              const instructions = scenario.name === 'mcp-instructions-cut'
+                ? 'MCP_RESOURCE\n\n[The remaining instructions from this server were cut off.]'
+                : 'MCP_RESOURCE_INSTRUCTION: keep {{braces}} literal.'
+              verifyMcpResources(actualLogs[0]!.content, scenario.manifest.composition === 'mcp-resources-ptc', instructions)
             }
             if (scenario.manifest.composition === 'mcp-empty' || scenario.manifest.composition === 'mcp-empty-ptc') {
               verifyNoMcpServers(actualLogs[0]!.content, scenario.manifest.composition === 'mcp-empty-ptc')
