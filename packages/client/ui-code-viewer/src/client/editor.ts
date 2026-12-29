@@ -6,7 +6,7 @@
 import { type ChangeSpec, Compartment, EditorState, type Extension, StateEffect, StateField, type Text } from '@codemirror/state'
 import {
   cursorCharLeft, cursorCharRight, cursorLineBoundaryBackward, cursorLineBoundaryForward, cursorLineDown, cursorLineUp,
-  cursorPageDown, cursorPageUp, defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, redoSelection, selectAll,
+  cursorPageDown, cursorPageUp, defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, redo, redoSelection, selectAll,
   selectCharLeft, selectCharRight, selectLineBoundaryBackward, selectLineBoundaryForward, selectLineDown, selectLineUp,
   selectPageDown, selectPageUp, toggleComment,
 } from '@codemirror/commands'
@@ -362,6 +362,8 @@ function editModeExtensions(editing: boolean): Extension {
     indentOnInput(), bracketMatching(), highlightActiveLine(), highlightActiveLineGutter(), highlightSelectionMatches(),
     dropCursor(), rectangularSelection(), crosshairCursor(),
     keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab].filter(({ run }) => !APP_SHORTCUTS.has(run))),
+    // CodeMirror binds this key on macOS and Linux only.
+    keymap.of([{ key: 'Mod-Shift-z', run: redo, preventDefault: true }]),
   ]
 }
 

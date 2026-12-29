@@ -300,9 +300,13 @@ it.skipIf(webSnapshotMode() === 'record')('keeps the text in place while edit mo
     await expect.poll(() => dirty.count()).toBe(0)
 
     // Touching the file changes its version, not its content.
-    const read = page.waitForResponse(response => response.url().includes('workspaceFiles/readBytes'))
-    await utimes(join(cwd, 'steady.ts'), new Date(), new Date())
-    await read
+    let read = false
+    page.on('response', (response) => { read ||= response.url().includes('workspaceFiles/readBytes') })
+    await expect.poll(async () => {
+      // The Host's watcher drops a change that follows another one, such as the save, within 50 ms.
+      await utimes(join(cwd, 'steady.ts'), new Date(), new Date())
+      return read
+    }).toBe(true)
     await source.press('ControlOrMeta+z')
     await dirty.waitFor()
     expect(await firstLine()).toBe('export const value = 1')

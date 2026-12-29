@@ -133,6 +133,9 @@ describe('edit mode', () => {
     expect(press({ key: 'u', altKey: true })).toBe(false)
     expect(v.text()).toBe('one\ntwo\n')
     expect(press({ key: ']', ctrlKey: true })).toBe(true)
+    expect(press({ key: 'z', ctrlKey: true })).toBe(true)
+    // CodeMirror finds the unshifted key by its code. `fireEvent` returns false once a handler prevented the default.
+    expect(fireEvent.keyDown(v.cm.contentDOM, { key: 'Z', keyCode: 90, ctrlKey: true, shiftKey: true })).toBe(false)
     expect(v.text()).toBe('  one\ntwo\n')
   })
 
