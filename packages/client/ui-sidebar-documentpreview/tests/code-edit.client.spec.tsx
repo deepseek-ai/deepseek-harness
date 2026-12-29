@@ -98,6 +98,7 @@ function openPreview() {
     type: (value: string) => {
       act(() => { editor!.view.dispatch({ changes: { from: 0, to: editor!.view.state.doc.length, insert: value } }) })
     },
+    undo: () => { fireEvent.keyDown(editor!.view.contentDOM, { key: 'z', ctrlKey: true }) },
     openFile: (address: string) => { act(() => { openFile!(address) }) },
     /** Install a viewer that automatic selection prefers to the code viewer. */
     installViewer: () => {
@@ -184,8 +185,9 @@ describe('editing a code preview', () => {
     h.type('mine\n')
     expect(h.get('textpreview-conflict')).not.toBeNull()
     h.type('const a = 1\nconst b = 2\n')
-    await waitFor(() => { expect(h.get('textpreview-edit-failed')).not.toBeNull() })
-    expect(h.bytes).toHaveBeenCalledTimes(3)
+    expect(h.get('textpreview-conflict')).toBeNull()
+    expect(h.get('textpreview-edit-failed')).not.toBeNull()
+    expect(h.bytes).toHaveBeenCalledTimes(2)
 
     h.bytes.mockResolvedValue(complete('theirs\n', 'v3'))
     h.disk('v3')
@@ -202,15 +204,16 @@ describe('editing a code preview', () => {
     await waitFor(() => { expect(h.text()).toBe('theirs again') })
   })
 
-  it('keeps text unsaved that was typed after Save read the editor and before the editor locked', async () => {
+  it('keeps text unsaved that was typed while a save was pending', async () => {
     const h = openPreview()
     await h.edit()
     h.type('mine\n')
-    h.write.mockImplementationOnce(() => {
-      h.type('mine!\n')
-      return Promise.resolve(stat('v2'))
-    })
+    const answer = Promise.withResolvers<ReturnType<typeof stat>>()
+    h.write.mockReturnValueOnce(answer.promise)
     await h.click('code-viewer-save')
+    h.type('mine!\n')
+    expect(h.get('code-viewer-save')).toHaveProperty('disabled', true)
+    await act(async () => { answer.resolve(stat('v2')) })
     await waitFor(() => { expect(h.get('code-viewer-save')).toHaveProperty('disabled', false) })
     expect(h.text()).toBe('mine!\n')
     expect(h.get('code-viewer-dirty')).not.toBeNull()
@@ -231,6 +234,33 @@ describe('editing a code preview', () => {
     expect(h.get('code-viewer-dirty')).not.toBeNull()
   })
 
+  it('passes over a new version with the same content, and keeps unsaved text and the undo history', async () => {
+    const h = openPreview()
+    await h.edit()
+    h.type('mine\n')
+    h.write.mockResolvedValueOnce(stat('v2'))
+    await h.click('code-viewer-save')
+    await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
+
+    // The system may add an attribute to a file some time after it was saved.
+    h.bytes.mockResolvedValue(complete('mine\n', 'v2+attribute'))
+    h.disk('v2+attribute')
+    await waitFor(() => { expect(h.base.instance.getSnapshot().byTab[TAB_ID]?.version).toBe('v2+attribute') })
+    h.undo()
+    expect(h.text()).toBe('const a = 1\nconst b = 2\n')
+    expect(h.get('code-viewer-dirty')).not.toBeNull()
+
+    h.bytes.mockResolvedValue(complete('mine\n', 'v2+attributes'))
+    h.disk('v2+attributes')
+    await waitFor(() => { expect(h.base.instance.getSnapshot().byTab[TAB_ID]?.version).toBe('v2+attributes') })
+    expect(h.get('textpreview-conflict')).toBeNull()
+    expect(h.get('textpreview-changed')).toBeNull()
+    h.write.mockResolvedValueOnce(stat('v3'))
+    await h.click('code-viewer-save')
+    await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
+    expect(h.write.mock.lastCall?.[2]).toBe('v2+attributes')
+  })
+
   it('reports no conflict for its own save, whichever arrives first: the answer or the new metadata', async () => {
     const h = openPreview()
     await h.edit()
@@ -249,18 +279,22 @@ describe('editing a code preview', () => {
     h.write.mockResolvedValueOnce(stat('v3'))
     await h.click('code-viewer-save')
     await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
+    h.bytes.mockResolvedValue(complete('mine 2\n', 'v3'))
     h.type('mine 3\n')
     h.rerender()
+    await waitFor(() => { expect(h.bytes).toHaveBeenCalledTimes(2) })
+    await waitFor(() => { expect(h.base.instance.getSnapshot().byTab[TAB_ID]?.loading).toBe(false) })
     expect(h.get('textpreview-conflict')).toBeNull()
-    expect(h.bytes).toHaveBeenCalledOnce()
+    expect(h.get('code-viewer-save')).toHaveProperty('disabled', false)
   })
 
   it('stops at an outside change until the user keeps the draft or takes the file on disk', async () => {
     const h = openPreview()
     await h.edit()
     h.type('mine\n')
+    h.bytes.mockResolvedValue(complete('theirs\n', 'theirs'))
     h.disk('theirs')
-    expect(h.get('textpreview-conflict')?.textContent).toContain('conflictNotice')
+    await waitFor(() => { expect(h.get('textpreview-conflict')?.textContent).toContain('conflictNotice') })
     expect(h.get('textpreview-changed')).toBeNull()
     // Nobody asked to leave the text, so no question interrupts the typing.
     expect(h.get('textpreview-unsaved-discard')).toBeNull()

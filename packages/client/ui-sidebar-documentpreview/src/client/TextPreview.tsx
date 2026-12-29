@@ -212,8 +212,12 @@ export function TextPreview({
   const disk = missing ? null : observedVersion
   // While a save is pending, metadata may already report the version it is writing.
   const diverged = current?.version !== undefined && disk !== undefined && edit?.saving !== true && diskChanged(current, disk)
-  const changed = diverged || state?.resourcesDirty === true
-  const conflict = dirty && (diverged || edit.conflict)
+  // Text that is not the disk's may only stay while it holds unsaved changes.
+  const outdated = edit !== undefined && (edit.conflict || edit.expectedVersion !== state?.version)
+  const changed = diverged || outdated || state?.resourcesDirty === true
+  // A version that could not be read is not read again until the user asks.
+  const unreadable = state?.editFailure !== undefined && state.editFailure.observedVersion === observedVersion
+  const conflict = dirty && (edit.conflict || (diverged && (missing || unreadable)))
   // An action that drops unsaved text waits until the user agrees or a pending save stores the text.
   const [waiting, setWaiting] = useState<(() => void) | undefined>(undefined)
   const guardUnsaved = useCallback((action: () => void): void => {
@@ -222,7 +226,7 @@ export function TextPreview({
   }, [dirty])
   const reloadNow = useCallback((): void => {
     if (!canRead) return
-    if (editing) loadEdit(tab.id, file, signal, observedVersion)
+    if (editing) loadEdit(tab.id, file, signal, observedVersion, true)
     else if (mode === 'text-pages') reloadPages(tab.id, file, signal, observedVersion)
     else if (mode === 'bytes-complete') reloadAll(tab.id, file, signal, observedVersion)
     else rendererReload()
@@ -285,18 +289,21 @@ export function TextPreview({
     setWaiting(undefined)
     waiting()
   }, [state?.closing, dirty, waiting, tab.actions])
-  // A version that could not be read is not read again until the user asks.
-  const unreadable = state?.editFailure !== undefined && state.editFailure.observedVersion === observedVersion
+  // A new version may hold the content that unsaved text is based on, which only reading it tells.
+  const refreshes = current !== undefined && meta.status === 'live' && !unreadable
+    && (dirty ? diverged : current.autoRefresh && changed)
   useEffect(() => {
-    if (state?.autoRefresh && changed && !dirty && !unreadable && current !== undefined && !current.loading
-      && meta.status === 'live') reload()
-  }, [state?.autoRefresh, changed, dirty, unreadable, current?.loading, meta.status, reload])
-  const locked = edit?.saving === true || current?.loading === true
+    if (!refreshes || current.loading) return
+    if (dirty) loadEdit(tab.id, file, signal, observedVersion)
+    else reloadNow()
+  }, [refreshes, dirty, current?.loading, reloadNow, loadEdit, tab.id, file, signal, observedVersion])
+  const saving = edit?.saving === true
+  const replacing = state?.editLoading === 'replace'
   const editController = useMemo((): DocumentEditController | undefined => {
     // Metadata may go away while the file is edited, which must not drop the text.
     if (selected?.loading !== 'text-pages' || (!canRead && !editing)) return undefined
     return {
-      editing, baseRevision: edit?.baseRevision, dirty, saving: locked, conflict,
+      editing, baseRevision: edit?.baseRevision, dirty, saving, loading: replacing, conflict,
       onEnterEdit: () => {
         // The edited text belongs to this viewer, so one registered later must not take the tab over.
         actions.selected(tab.id, selected.id)
@@ -307,7 +314,7 @@ export function TextPreview({
       onSave: text => saveEdit(tab.id, file, signal, text),
     }
   }, [
-    canRead, selected, editing, edit?.baseRevision, dirty, locked, conflict,
+    canRead, selected, editing, edit?.baseRevision, dirty, saving, replacing, conflict,
     actions, loadEdit, exitEdit, setDirty, saveEdit, guardUnsaved, tab.id, file, signal, observedVersion,
   ])
   const content = useMemo((): DocumentContent | undefined => {
@@ -397,7 +404,7 @@ export function TextPreview({
       data-textpreview-state="text"
       data-textpreview-url={tab.contentId}
       data-document-preview={selected.id}
-      editNotice={{ t, conflict, missing, locked, failure: state.editFailure, onReload: reloadNow, onKeep: keepMine }}
+      editNotice={{ t, conflict, missing, locked: saving || replacing, failure: state.editFailure, onReload: reloadNow, onKeep: keepMine }}
       banner={meta.failure !== undefined && hasContent && !conflict
         ? (
           // The file's metadata failed — gone, or its workspace unknown — which
@@ -416,7 +423,7 @@ export function TextPreview({
             </button>
           </p>
         )
-        : changed && !conflict && state.editLoading !== true && (
+        : changed && !conflict && state.editLoading === undefined && !(editing && (dirty || refreshes)) && (
           <p className={css.changed} data-textpreview-changed>
             <span>{t('changed')}</span>
             <button

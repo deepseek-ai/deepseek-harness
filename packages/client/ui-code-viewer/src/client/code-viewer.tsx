@@ -31,9 +31,10 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
   const [composing, setComposing] = useState(false)
   const [copyStatus, setCopyStatus] = useState<'copy' | 'copied' | 'copyFailed'>('copy')
   const editing = edit?.editing === true
-  const locked = edit?.saving === true
+  const saving = edit?.saving === true
+  const locked = edit?.loading === true
   const baseRevision = edit?.baseRevision
-  const canSave = editing && edit.dirty === true && !locked && !composing && edit.conflict !== true
+  const canSave = editing && edit.dirty === true && !saving && !locked && !composing && edit.conflict !== true
   const pathKey = path ?? ''
   const previousPathKey = useRef(pathKey)
   const [highlightFailureKey, setHighlightFailureKey] = useState<string | undefined>(undefined)
@@ -101,7 +102,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
       void writeClipboard(mounted.copiedText()).then((ok) => {
         if (editor.current === mounted) setCopyStatus(ok ? 'copy' : 'copyFailed')
       })
-    }, () => mounted.isWritable())
+    }, () => mounted.isEditing())
   }, [registerEditor, retainEditor, adoptEditor, save])
   useLayoutEffect(() => {
     const instance = editor.current
@@ -122,7 +123,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
   }, [copyStatus])
   if (failed) return null
   const editLabel = t(editing ? 'exitEdit' : 'edit')
-  const saveLabel = t(locked ? 'saving' : 'save')
+  const saveLabel = t(saving ? 'saving' : 'save')
   return (
     <div className={css.renderer} data-code-viewer data-code-viewer-editing={editing ? '' : undefined}>
       <div className={css.toolbar}>
@@ -137,7 +138,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
         <div className={css.actions}>
           {edit !== undefined && (
             <Tooltip label={editLabel} side="bottom" portal>
-              <button type="button" className={css.action} aria-label={editLabel} disabled={locked}
+              <button type="button" className={css.action} aria-label={editLabel} disabled={!editing && locked}
                 data-code-viewer-edit={editing ? undefined : ''} data-code-viewer-exit-edit={editing ? '' : undefined}
                 onClick={editing ? edit.onExitEdit : edit.onEnterEdit}>
                 {editing ? <IconCloseOutlineRegular size={14} /> : <IconEditOutlineRegular size={14} />}

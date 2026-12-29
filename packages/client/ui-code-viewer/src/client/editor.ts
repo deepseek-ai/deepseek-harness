@@ -15,7 +15,7 @@ import {
   lineNumbers, rectangularSelection,
 } from '@codemirror/view'
 import type { Command, DecorationSet, KeyBinding } from '@codemirror/view'
-import { HighlightStyle, bracketMatching, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting } from '@codemirror/language'
+import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting } from '@codemirror/language'
 import {
   closeSearchPanel, highlightSelectionMatches, openSearchPanel, search, searchPanelOpen, selectNextOccurrence,
 } from '@codemirror/search'
@@ -173,10 +173,6 @@ const editorTheme = EditorView.theme({
   },
   '&.cm-editor .cm-lineNumbers .cm-gutterElement': {
     padding: '0 8px 0 16px',
-  },
-  '&.cm-editor .cm-foldGutter .cm-gutterElement': {
-    padding: '0 4px',
-    cursor: 'pointer',
   },
   '&.cm-editor .cm-activeLine, &.cm-editor .cm-activeLineGutter': {
     background: 'var(--dsw-alias-interactive-bg-hover)',
@@ -353,18 +349,19 @@ const COMMANDS: Record<Exclude<CodeKeyAction, 'copy' | 'save'>, Command> = {
 /** Editing commands left unbound, because their keys run app shortcuts: Mod+/, and Mod+Shift+U on macOS. */
 const APP_SHORTCUTS = new Set<KeyBinding['run']>([toggleComment, redoSelection])
 
-/** Extensions that let the user change the document, or keep it read-only. */
-function editModeExtensions(writable: boolean): Extension {
-  const state = [
-    EditorState.readOnly.of(!writable), EditorView.editable.of(writable),
-    EditorView.contentAttributes.of({ 'aria-readonly': String(!writable) }),
-  ]
-  if (!writable) return state
+/** Whether the text can change now. This changes nothing on screen, so a load that locks the text moves nothing. */
+function writableExtensions(writable: boolean): Extension {
+  return [EditorState.readOnly.of(!writable), EditorView.contentAttributes.of({ 'aria-readonly': String(!writable) })]
+}
+
+/** Appearance, input handling, and keys of edit mode. */
+function editModeExtensions(editing: boolean): Extension {
+  if (!editing) return EditorView.editable.of(false)
   return [
-    state, EditorView.clipboardInputFilter.of(text => text.replaceAll('\r\n', '\n')),
+    EditorView.editable.of(true), EditorView.clipboardInputFilter.of(text => text.replaceAll('\r\n', '\n')),
     indentOnInput(), bracketMatching(), highlightActiveLine(), highlightActiveLineGutter(), highlightSelectionMatches(),
-    dropCursor(), rectangularSelection(), crosshairCursor(), foldGutter(),
-    keymap.of([...defaultKeymap, ...historyKeymap, ...foldKeymap, indentWithTab].filter(({ run }) => !APP_SHORTCUTS.has(run))),
+    dropCursor(), rectangularSelection(), crosshairCursor(),
+    keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab].filter(({ run }) => !APP_SHORTCUTS.has(run))),
   ]
 }
 
@@ -374,7 +371,7 @@ interface PreviewEditorOptions {
   readonly wrap: boolean
   readonly dark: boolean
   readonly editing?: boolean | undefined
-  /** Whether a pending load or save keeps the edited text from changing. */
+  /** Whether a pending load that replaces the edited text keeps it from changing. */
   readonly locked?: boolean | undefined
   /** Changes when `text` must replace the edited text and its undo history. */
   readonly baseRevision?: number | undefined
@@ -396,6 +393,7 @@ export class PreviewEditor {
   private readonly language = new Compartment()
   private readonly highlighting = new Compartment()
   private readonly editMode = new Compartment()
+  private readonly writable = new Compartment()
   private readonly undoHistory = new Compartment()
   private onHighlightFailure: () => void
   private onSearchOpenChange: PreviewEditorOptions['onSearchOpenChange']
@@ -437,7 +435,8 @@ export class PreviewEditor {
       state: EditorState.create({
         doc: initial,
         extensions: [
-          this.editMode.of(editModeExtensions(this.isWritable())),
+          this.editMode.of(editModeExtensions(this.editing)),
+          this.writable.of(writableExtensions(this.isWritable())),
           this.undoHistory.of(this.editing ? history() : []),
           EditorState.allowMultipleSelections.of(true), EditorState.lineSeparator.of('\n'),
           // Focus `.cm-content` instead of letting the browser focus `.cm-scroller` on gutter clicks.
@@ -470,12 +469,16 @@ export class PreviewEditor {
     this.loadGrammar(path)
   }
 
-  /**
-   * Read whether the user can change the text now.
-   * @returns false outside edit mode and while a load or save is pending.
-   */
-  isWritable(): boolean {
+  private isWritable(): boolean {
     return this.editing && !this.locked
+  }
+
+  /**
+   * Read whether edit mode is on.
+   * @returns true from the start to the end of edit mode.
+   */
+  isEditing(): boolean {
+    return this.editing
   }
 
   /**
@@ -576,7 +579,8 @@ export class PreviewEditor {
     const appended = !wasEditing && next.startsWith(previous)
     const replaced = !appended && previous !== next
     const effects: StateEffect<unknown>[] = []
-    if (this.isWritable() !== wasWritable) effects.push(this.editMode.reconfigure(editModeExtensions(this.isWritable())))
+    if (this.editing !== wasEditing) effects.push(this.editMode.reconfigure(editModeExtensions(this.editing)))
+    if (this.isWritable() !== wasWritable) effects.push(this.writable.reconfigure(writableExtensions(this.isWritable())))
     if (wasEditing && !keepsEdits) effects.push(this.undoHistory.reconfigure([]))
     if (this.wrap !== options.wrap) {
       effects.push(this.wrapping.reconfigure(options.wrap ? EditorView.lineWrapping : []), markLine.of(-1))

@@ -31,6 +31,18 @@ export function decodeUtf8(data: Uint8Array): DecodedText | undefined {
 }
 
 /**
+ * Compare two files' bytes.
+ * @param left - one file.
+ * @param right - the other file.
+ * @returns whether both hold the same bytes.
+ */
+export function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.length !== right.length) return false
+  for (let index = 0; index < left.length; index++) if (left[index] !== right[index]) return false
+  return true
+}
+
+/**
  * Encode edited text in the format of the file it replaces.
  * @param text - editor text with LF line breaks.
  * @param format - BOM and line ending of that file.

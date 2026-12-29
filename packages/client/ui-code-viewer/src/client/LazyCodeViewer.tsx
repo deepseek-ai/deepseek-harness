@@ -34,10 +34,10 @@ export interface CodeViewerInjected {
    * Receive forwarded actions for keys pressed inside one mounted editor until the returned disposer runs.
    * @param root - the editor's root element.
    * @param run - performs one forwarded action on that editor.
-   * @param isWritable - whether the editor currently accepts typing.
+   * @param isEditing - whether the editor is in edit mode.
    * @returns disposer ending the registration.
    */
-  registerEditor(root: Element, run: (action: CodeKeyAction) => void, isWritable: () => boolean): () => void
+  registerEditor(root: Element, run: (action: CodeKeyAction) => void, isEditing: () => boolean): () => void
   /**
    * Keep the editor of a viewer that unmounts in edit mode until the next viewer with the same retention key mounts,
    * `retention.signal` aborts, or the plugin unloads.
@@ -71,8 +71,10 @@ export interface CodeViewerEditState {
   readonly baseRevision?: number | undefined
   /** Whether the edited text differs from the last saved or loaded one, as reported through `onDirtyChange`. */
   readonly dirty?: boolean | undefined
-  /** Whether a load or save is pending; it locks the editor and the edit controls. */
+  /** Whether a save is pending, which disables another one; typing goes on and stays unsaved. */
   readonly saving?: boolean | undefined
+  /** Whether a load that starts edit mode or replaces the edited text is pending; the text cannot change until it ends. */
+  readonly loading?: boolean | undefined
   /** Whether an outside change that the caller has not resolved yet disables saving. */
   readonly conflict?: boolean | undefined
   /** Ask the caller to start edit mode with the complete text in `code`. */

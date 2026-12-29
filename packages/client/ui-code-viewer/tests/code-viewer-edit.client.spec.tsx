@@ -173,21 +173,39 @@ describe('edit mode', () => {
     expect(v.cm.state.selection.main.head).toBe(5)
   })
 
-  it('locks the text and every edit control while a load or save is pending, and keeps the undo history', () => {
+  it('takes text during a save, and looks the same whether a save or load is pending or not', () => {
     const v = viewer()
-    v.set({ saving: true })
+    v.set({ loading: true })
     expect(v.button('Edit')).toHaveProperty('disabled', true)
-
-    v.set({ editing: true, saving: false, dirty: true, baseRevision: 1 })
+    v.set({ editing: true, loading: false, dirty: true, baseRevision: 1 })
     v.type(0, 3, '1')
+    const look = v.cm.dom.outerHTML
+
     v.set({ saving: true })
-    expect(v.cm.state.readOnly).toBe(true)
+    expect(v.cm.dom.outerHTML).toBe(look)
+    expect(v.cm.state.readOnly).toBe(false)
     expect(v.button('Saving...')).toHaveProperty('disabled', true)
-    expect(v.button('Exit edit mode')).toHaveProperty('disabled', true)
+    expect(v.button('Exit edit mode')).toHaveProperty('disabled', false)
+
+    v.set({ saving: false, loading: true })
+    expect(v.cm.dom.outerHTML).toBe(look.replace('aria-readonly="false"', 'aria-readonly="true"'))
+    expect(v.cm.state.readOnly).toBe(true)
+    expect(v.button('Save')).toHaveProperty('disabled', true)
+    expect(v.button('Exit edit mode')).toHaveProperty('disabled', false)
+    act(() => { undo(v.cm) })
     expect(v.text()).toBe('1\ntwo\n')
-    v.set({ saving: false })
+
+    v.set({ loading: false })
     act(() => { undo(v.cm) })
     expect(v.text()).toBe('one\ntwo\n')
+  })
+
+  it('shows the same columns beside the text in and outside edit mode', () => {
+    const v = viewer()
+    const columns = () => [...v.container.querySelector('.cm-gutters')!.children].map(node => node.className)
+    const readOnly = columns()
+    v.set({ editing: true, baseRevision: 1 })
+    expect(columns()).toEqual(readOnly)
   })
 
   it('saves nothing while an input method composes or an outside change is unresolved', () => {
@@ -300,6 +318,7 @@ describe('Mod+S', () => {
 
   it.each([
     ['takes the key without saving while a save is pending', { saving: true }, false, true],
+    ['takes the key without saving while a load replaces the text', { loading: true }, false, true],
     ['takes the key without saving when nothing changed', { dirty: false }, false, true],
     ['leaves the key to the browser outside edit mode', { editing: false }, false, false],
     ['leaves the key to a command the user bound to it', {}, true, false],

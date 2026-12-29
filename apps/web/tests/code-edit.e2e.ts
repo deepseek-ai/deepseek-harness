@@ -1,5 +1,5 @@
 /** Editing code files through the shipped Web composition, a replayed Session, and real workspace files. */
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Browser, type Locator, type Page } from 'playwright'
@@ -270,5 +270,49 @@ it.skipIf(webSnapshotMode() === 'record')('keeps unsaved text while another sess
     await tab('draft.ts').locator('[data-dockkit-tab-close]').click()
     await dialog.getByRole('button', { name: 'Discard', exact: true }).click()
     await expect.poll(() => tab('draft.ts').count()).toBe(0)
+  })
+})
+
+it.skipIf(webSnapshotMode() === 'record')('keeps the text in place while edit mode starts, saves, follows a touched file, and ends', async () => {
+  await withWorkspace('steady', { 'steady.ts': 'export const value = 1\nexport const next = 2\n' }, async (preview) => {
+    const { page, cwd, column, code, source, dirty, open, disk, firstLine } = preview
+    await open('steady.ts')
+    // A hover waits until the sidebar has stopped moving.
+    await code.locator('[data-code-viewer-edit]').hover()
+    // A save on this machine takes one or two frames, so only a look at every frame notices what it moves.
+    await page.evaluate(() => {
+      const places = new Set<string>()
+      Object.assign(globalThis, { places })
+      const look = (): void => {
+        const text = document.createRange()
+        text.selectNodeContents(document.querySelector('.cm-line')!)
+        const { x, y } = text.getBoundingClientRect()
+        places.add(`${Math.round(x)}, ${Math.round(y)}`)
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await code.locator('[data-code-viewer-edit]').click()
+    await code.locator('[data-code-viewer-exit-edit]').waitFor()
+    await source.press('ControlOrMeta+Home')
+    await page.keyboard.type('/* mine */ ')
+    await source.press('ControlOrMeta+s')
+    await expect.poll(() => dirty.count()).toBe(0)
+
+    // Touching the file changes its version, not its content.
+    const read = page.waitForResponse(response => response.url().includes('workspaceFiles/readBytes'))
+    await utimes(join(cwd, 'steady.ts'), new Date(), new Date())
+    await read
+    await source.press('ControlOrMeta+z')
+    await dirty.waitFor()
+    expect(await firstLine()).toBe('export const value = 1')
+    await source.press('ControlOrMeta+s')
+    await expect.poll(() => disk('steady.ts')).toBe('export const value = 1\nexport const next = 2\n')
+    await expect.poll(() => dirty.count()).toBe(0)
+    expect(await column.locator('[data-textpreview-conflict]').count()).toBe(0)
+
+    await code.locator('[data-code-viewer-exit-edit]').click()
+    await code.locator('[data-code-viewer-edit]').waitFor()
+    expect(await page.evaluate(() => [...(globalThis as typeof globalThis & { places: Set<string> }).places])).toHaveLength(1)
   })
 })

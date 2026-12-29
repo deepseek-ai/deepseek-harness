@@ -66,7 +66,7 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-code-viewer: dictionaries')
   const t = ctx.locale.bind(NS)
   // Action runners of the mounted editors, keyed by each editor's root element.
-  const editors = new Map<Element, { readonly run: (action: CodeKeyAction) => void; readonly isWritable: () => boolean }>()
+  const editors = new Map<Element, { readonly run: (action: CodeKeyAction) => void; readonly isEditing: () => boolean }>()
   // Editors of unmounted viewers, by the caller's retention key.
   let disposed = false
   const retainedEditors = new Map<string, {
@@ -110,8 +110,8 @@ export function apply(ctx: ClientContext): void {
   }
 
   const injected = (): CodeViewerInjected => ({
-    registerEditor: (root, run, isWritable) => {
-      editors.set(root, { run, isWritable })
+    registerEditor: (root, run, isEditing) => {
+      editors.set(root, { run, isEditing })
       root.addEventListener('keydown', handleSearchEscape as EventListener)
       return () => {
         root.removeEventListener('keydown', handleSearchEscape as EventListener)
@@ -226,9 +226,9 @@ export function apply(ctx: ClientContext): void {
       if (entry === undefined) return
       const action = codeKeyAction(gesture, context.target, primary)
       if (action === undefined) return
-      if (entry.isWritable() && !EDIT_ACTIONS.has(action)) return
+      if (entry.isEditing() && !EDIT_ACTIONS.has(action)) return
       if (findShortcut.getSnapshot() === undefined && (action === 'openSearchPanel' || action === 'focusSearchField')) return
-      // Outside edit mode Mod+S keeps its browser behavior; an editor locked by a pending save still takes it.
+      // Outside edit mode Mod+S keeps its browser behavior; in edit mode the viewer takes it even when it cannot save.
       if (action === 'save' && (saveShortcut.getSnapshot() === undefined || root.closest('[data-code-viewer-editing]') === null)) return
       input.consume()
       entry.run(action)

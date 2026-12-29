@@ -1,6 +1,6 @@
 /** Editing a UTF-8 file and saving it back: the BOM, line endings, and what is not editable text. */
 import { expect, it } from 'vitest'
-import { decodeUtf8, encodeUtf8 } from '../src/client/utf8.ts'
+import { decodeUtf8, encodeUtf8, sameBytes } from '../src/client/utf8.ts'
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text)
 
@@ -36,4 +36,11 @@ it.each([
   ['NUL', Uint8Array.of(0x61, 0)],
 ])('refuses %s', (_case, data) => {
   expect(decodeUtf8(data)).toBeUndefined()
+})
+
+it('compares files byte by byte', () => {
+  const file = Uint8Array.of(1, 2, 3)
+  expect(sameBytes(file, Uint8Array.of(1, 2, 3))).toBe(true)
+  expect(sameBytes(file, Uint8Array.of(1, 2, 4))).toBe(false)
+  expect(sameBytes(file, Uint8Array.of(1, 2))).toBe(false)
 })
