@@ -18,7 +18,7 @@ export const buildHost = brandString<ToolHostId>('build-host')
  * @returns the registry's fiber; disposing it unloads the service.
  */
 export async function mountExecHost(ctx: Context, maxMessageBytes = 1024 * 1024): Promise<Fiber> {
-  const fiber = await ctx.plugin(ExecHostRegistry, {
+  const fiber = await ctx.use(ExecHostRegistry, {
     maxFrameBytes: 64 * 1024, maxMessageBytes, maxPending: 8, cancelGraceMs: 2000, killGraceMs: 500, connectTimeoutMs: 10_000,
   })
   const execHosts = ctx.get('execHosts')!

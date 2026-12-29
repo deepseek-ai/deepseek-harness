@@ -17,7 +17,7 @@ import * as Official from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import WebRuntime from '@deepseek-ai/dsh-web'
 import * as webApiPlugin from '@deepseek-ai/dsh-web-deepseek-api'
-import { accountStub } from '../../../account/deepseek-account/tests/account-stub.ts'
+import { registerAccountSource } from '../../../account/deepseek-auth/tests/account-source.ts'
 
 const cleanups: Array<() => Promise<void>> = []
 
@@ -91,9 +91,9 @@ async function bootComposition(
     }
     host.loader.internal = modules
     host.provide('launchEnvironment', createLaunchEnvironmentSnapshot([{ source: 'process', values: environment }]))
-    host.provide('deepseekAccount', accountStub({
+    registerAccountSource(host, {
       token: () => 'account-token', ...account.signedOut === undefined ? {} : { signedOut: account.signedOut },
-    }))
+    })
   })
   cleanups.push(async () => { await ctx.fiber.dispose() })
   const sent = (): Sent[] => fetchMock.mock.calls.flatMap(([endpoint, init]) => {

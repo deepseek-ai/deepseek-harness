@@ -8,7 +8,7 @@ import type {
   SessionRetainInfo,
   SessionSnapshot,
 } from '@deepseek-ai/dsh-api-session-controller/client'
-import { MutableSessionEventSource } from '@deepseek-ai/dsh-api-session-controller/client'
+import { EMPTY_INBOX_DISPLAY, MutableSessionEventSource } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { StaticRemoteAccess } from '@deepseek-ai/dsh-client-test-runtime'
 import type { HostObservable, RootStandardSourceContribution } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -79,7 +79,7 @@ function createSessionsBench(ctx: Context): SessionsBench {
       ctx.effect(() => () => scopeCtx.fiber.dispose())
       const snapshot = createSnapshotStore<SessionSnapshot>({
         sessionId: id,
-        pendingSubmissions: [],
+        inbox: EMPTY_INBOX_DISPLAY,
         running: false,
         subagent: null,
         removed: false,
@@ -363,7 +363,7 @@ describe('UiSession bindings', () => {
     const bindStoreScope = vi.fn()
     ctx.provide('slots', { bindStoreScope } as never)
     let service: UiSession | undefined
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       apply(scope: Context) { service = new UiSession(scope, bench.sessions) },
     })
     await fiber.await()
@@ -683,7 +683,7 @@ describe('ui-session apply', () => {
     new StaticRemoteAccess(ctx)
     apply(ctx)
     const dispose = vi.fn()
-    const caller = ctx.plugin({
+    const caller = ctx.use({
       inject: ['uiSession'],
       apply: (callerCtx: Context) => { callerCtx.uiSession.whenAccess(sessionId('s1'), 'session/fork', () => dispose) },
     })

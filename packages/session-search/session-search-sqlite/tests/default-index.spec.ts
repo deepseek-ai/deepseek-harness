@@ -17,7 +17,7 @@ it('searches unidentified persistence stores without publishing a cache file', a
   vi.stubEnv('DSH_HOME', a.root)
   const ctx = new Context()
   a.contexts.push(ctx)
-  await ctx.plugin(SqliteSessionSearch, { warmup: false, queryWaitMs: 60_000 })
+  await ctx.use(SqliteSessionSearch, { warmup: false, queryWaitMs: 60_000 })
   for (const [store, text] of [[a, 'alpha'], [b, 'bravo']] as const) {
     await store.store('shared', turns(0, text))
     const backend = store.ctx.sessionPersistence
@@ -30,7 +30,7 @@ it('searches unidentified persistence stores without publishing a cache file', a
       override capabilities = backend.capabilities.bind(backend)
       override reserveDeletion = backend.reserveDeletion.bind(backend)
     }
-    const binding = ctx.plugin({ apply(owner: Context) { new UnidentifiedStore(owner) } })
+    const binding = ctx.use({ apply(owner: Context) { new UnidentifiedStore(owner) } })
     await binding
     expect(await ids(ctx.sessionSearch, { query: text })).toEqual(['shared'])
     await binding.dispose()
@@ -47,7 +47,7 @@ it('shares a cache only across matching stores and extraction settings under one
   await a.store('a', turns(0, 'alpha body'))
   await b.store('b', turns(0, 'bravo body'))
   async function mount(ctx: Context, maxMessageBytes?: number) {
-    await ctx.plugin(SqliteSessionSearch, {
+    await ctx.use(SqliteSessionSearch, {
       warmup: false, queryWaitMs: 60_000, ...(maxMessageBytes === undefined ? {} : { maxMessageBytes }),
     })
     return ctx.sessionSearch
@@ -64,7 +64,7 @@ it('shares a cache only across matching stores and extraction settings under one
   expect(separate).toContain(original[0])
   const peer = new Context()
   a.contexts.push(peer)
-  await peer.plugin(JsonlPersistence, { root: join(a.root, 'sessions'), compression: 'none' })
+  await peer.use(JsonlPersistence, { root: join(a.root, 'sessions'), compression: 'none' })
   expect(await ids(await mount(peer), { query: 'alpha' })).toEqual(['a'])
   expect(await files()).toEqual(separate)
   const limited = await mount(peer.isolate('sessionSearch'), 5)
@@ -82,7 +82,7 @@ it('follows the mounted store when the Loader changes the persistence root', asy
   const ctx = new Context()
   a.contexts.push(ctx)
   ctx.baseUrl = 'file:///'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.search = SqliteSessionSearch
   ctx.loader.builtins.jsonl = JsonlPersistence
   const searchRow = { id: 'search', name: 'cordis:search', config: { warmup: false, queryWaitMs: 60_000 } }

@@ -73,7 +73,7 @@ export interface DshBundleManifest {
   platforms?: string[]
   /** One patch file path, or an ordered list applied in sequence, each relative to the declaring package root. */
   patch: string | string[]
-  /** Show the bundle in GUI lists before the profile enables or installs it; omission means true. */
+  /** Allow listing in Plugins and recommendation catalogs before the profile enables or installs the bundle. Defaults to true. */
   listedByDefault?: boolean
 }
 

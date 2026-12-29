@@ -18,9 +18,9 @@ async function fixture() {
   cleanups.push(() => rm(home, { recursive: true, force: true }))
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
-  await ctx.plugin(AuthorizationService)
-  const provider = ctx.plugin(DeepSeekAccount)
+  await ctx.use(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
+  await ctx.use(AuthorizationService)
+  const provider = ctx.use(DeepSeekAccount)
   await provider
   return { ctx, account: ctx.deepseekAccount, provider }
 }
@@ -31,8 +31,8 @@ it('binds only client-safe operations to the existing account namespace', async 
   expect(account.typertRemote.serviceKey).toBe('deepseekAccount')
   expect(account.typertRemote.namespace).toBe('account')
   expect(remoteMethods(account).map(method => method.exportName ?? method.method).sort()).toEqual([
-    'cancelSignIn', 'getBalance', 'getNotificationContent', 'getNotifications', 'getProfile', 'getState',
-    'hasRunningAccountTasks', 'reportNotificationEvent', 'signOut', 'startSignIn', 'watch', 'watchExpiry',
+    'cancelSignIn', 'getBalance', 'getProfile', 'getState',
+    'hasRunningAccountTasks', 'signOut', 'startSignIn', 'watch', 'watchExpiry',
   ])
   expect(remoteMethods(account).filter(method => method.mode === 'stream').map(method => method.exportName ?? method.method).sort())
     .toEqual(['watch', 'watchExpiry'])

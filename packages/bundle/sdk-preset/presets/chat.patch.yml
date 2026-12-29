@@ -1,7 +1,4 @@
 # Generated from packages/bundle/web-app/presets/chat.patch.yml by `pnpm run gen-sdk-preset-patches`; edit that file.
-# Agent preset chat: one `@deepseek-ai/dsh-agent-preset` declaration inserted
-# after the web patch. Edits saved from the Web editor override this row's
-# `config.plugins` by id from the profile patch.
 - insert:
     - id: preset-chat
       name: '@deepseek-ai/dsh-agent-preset'
@@ -24,7 +21,9 @@
           - id: tool-registry-native
             name: '@deepseek-ai/dsh-tool-registry-native'
             config:
-              allow: [web_search, web_fetch]
+              allow:
+                - web_search
+                - web_fetch
           - id: tool-web
             name: '@deepseek-ai/dsh-tool-web'
             config:

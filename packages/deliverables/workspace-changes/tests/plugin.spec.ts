@@ -26,11 +26,11 @@ const signal = new AbortController().signal
 async function boot(config: Partial<WorkspaceChanges.Config> = {}) {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(LocalFileSystem)
-  const fiber = await ctx.plugin(WorkspaceChanges, config as WorkspaceChanges.Config)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(LocalFileSystem)
+  const fiber = await ctx.use(WorkspaceChanges, config as WorkspaceChanges.Config)
   return { ctx, fiber }
 }
 
@@ -366,11 +366,11 @@ describe('workspace-changes in a repository', () => {
   it('rejects non-positive bounds at load', async () => {
     const ctx = new Context()
     cleanups.push(() => ctx.fiber.dispose())
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem)
-    await expect(ctx.plugin(WorkspaceChanges, { maxFiles: 0 } as WorkspaceChanges.Config)).rejects.toThrow('positive integer maxFiles')
-    await expect(ctx.plugin(WorkspaceChanges, { diffTimeoutMs: 1.5 } as WorkspaceChanges.Config)).rejects.toThrow('positive integer diffTimeoutMs')
+    await ctx.use(SessionStore)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem)
+    await expect(ctx.use(WorkspaceChanges, { maxFiles: 0 } as WorkspaceChanges.Config)).rejects.toThrow('positive integer maxFiles')
+    await expect(ctx.use(WorkspaceChanges, { diffTimeoutMs: 1.5 } as WorkspaceChanges.Config)).rejects.toThrow('positive integer diffTimeoutMs')
   })
 })
 

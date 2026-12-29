@@ -59,7 +59,7 @@ it('publishes attribute changes, deduplicates equal values and withdraws plugin-
   hub.observeDevice(device.id, observer)
   hub.pending(other)
 
-  const provider = ctx.plugin({ inject: ['deviceHub'], apply() {} })
+  const provider = ctx.use({ inject: ['deviceHub'], apply() {} })
   await provider.await()
   const scoped = vi.fn<(event: DeviceObservation) => void>()
   provider.ctx.deviceHub.observeDevice(device.id, scoped)
@@ -212,7 +212,7 @@ it('isolates thrown errors and promise rejections from other subscribers', async
 
 it('ends delivery on explicit unsubscribe, plugin unload and Hub shutdown', async () => {
   const { ctx, hub, fiber, device } = await fixture()
-  const plugin = ctx.plugin({ inject: ['deviceHub'], apply() {} })
+  const plugin = ctx.use({ inject: ['deviceHub'], apply() {} })
   await plugin.await()
   const scoped = vi.fn<(event: DeviceObservation) => void>()
   plugin.ctx.deviceHub.observeDevice(device.id, scoped)

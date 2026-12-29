@@ -152,8 +152,9 @@ export interface MessageImagesOwnerProps {
   /** Fixed, uncropped thumbnail for an attachment list row. */
   thumbnail?: boolean
   /**
-   * Text-height thumbnails for the end of a one-line row, each magnified on hover; the first three, then a count.
-   * A container of at most 460px keeps the first only, and an image on the web that fails to load is left out.
+   * Text-height thumbnails for the end of a one-line row, each magnified on hover; the first three distinct images,
+   * then a count. A container of at most 460px keeps the first only, and an image on the web that fails to load is
+   * left out.
    */
   inline?: boolean
 }

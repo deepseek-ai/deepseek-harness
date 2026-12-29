@@ -29,11 +29,11 @@ The Web composition ([`dsh-web-app`](../../bundle/web-app/README.md)) mounts thi
 
 ### Outcomes and recovery
 
-Each unstarted card keeps its Create button and location picker across later proposals. Supplied initial content appears below the plan as folded data, so the user sees what the Creator will receive. Started tasks retain their progress and retry actions.
+Each unstarted card keeps its Create button and location picker across later proposals. Supplied initial content appears below the plan as folded data, so the user sees what the background subagent will receive. Started tasks retain their progress and retry actions.
 
 Creation, installation and removal receipts come from the Session projection. The card restores them after reconnecting. A lost action reply shows an actionable error; retry uses the Host’s recorded state. Pending requests disable repeated actions. During generation, Cancel stops the child and waits for cleanup before retry. Accepted installations finish without cancellation. The information disclosure contains the source directory and explains that Undo keeps those files. The removed card offers Restore; when the retained files are gone, it asks for a new proposal.
 
-Write your own reveals a placement field, limited to 1,000 characters; blank input cannot start creation. Choosing a preset ignores that custom text. Accepted requests persist it with the receipt for reconnect and retry, and Creator receives it with the full brief. Editing the draft, opening the menu and reading the cost notice make no model request. Dismissing the notice or choosing Create/Not now acknowledges it in browser-local storage; a new browser or cleared/unavailable storage can show it again. Historical settled cards keep the notice collapsed.
+Write your own reveals a placement field, limited to 1,000 characters; blank input cannot start creation. Choosing a preset ignores that custom text. Accepted requests persist it with the receipt for reconnect and retry, and the subagent receives it with the full brief. Editing the draft, opening the menu and reading the cost notice make no model request. Dismissing the notice or choosing Create/Not now acknowledges it in browser-local storage; a new browser or cleared/unavailable storage can show it again. Historical settled cards keep the notice collapsed.
 
 Plan disclosure depends on omitted text, not rendered height. Long previews collapse whitespace and preserve grapheme boundaries, including combined emoji; expanding restores the original brief. Short plans remain complete at every viewport width. Lines wrap naturally, with no fixed three-line limit, DOM measurement, or ResizeObserver.
 
@@ -64,7 +64,7 @@ The plugin registers its body with the shared card frame, which places the card 
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through an accepted Create action: the Host starts Creator with the full brief and selected or human-written placement, without adding browser tools or resuming the parent model.
+Indirectly, through an accepted Create action: the Host starts a subagent in Agent Mode with the full brief and selected or human-written placement, without adding browser tools or resuming the parent model.
 
 #### KV Cache effect
 

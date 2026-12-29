@@ -168,6 +168,8 @@ export interface Config {
   default?: string
   /** User-selected default; edited through Settings. */
   selectedDefault: Volatile<string | undefined>
+  /** Include legacy presets in the new-session choices. */
+  legacyEnabled: Volatile<boolean>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-agent-preset-registry -->
@@ -515,25 +517,12 @@ type Route = Pick<LlmCallConfig, 'provider' | 'model'>
 ## `@deepseek-ai/dsh-bash-local`
 
 - `inject`: `subprocess`
-- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `refs`: [`LocalShellConfig`](../packages/shell/shell-local/src/index.ts)
 - `source`: [`packages/shell/bash-local/src/index.ts`](../packages/shell/bash-local/src/index.ts)
 
 ```ts config-catalog
 /** Validated plugin configuration with live command budgets. */
-export interface Config {
-  /** Default working directory for commands (default: process.cwd()). */
-  cwd: Volatile<string | undefined>
-  /** Default foreground timeout in milliseconds. */
-  timeoutMs: Volatile<number>
-  /** Upper bound for per-call timeout overrides. */
-  maxTimeoutMs: Volatile<number>
-  /** Per-stream in-memory output cap; overflow spills to a temp file. */
-  maxOutputBytes: Volatile<number>
-  /** Per-stream spill-file cap; larger streams retain only their in-memory tail. */
-  maxSpillBytes: Volatile<number>
-  /** Grace period for kill escalation and inherited pipes; at most `MAX_TIMER_DELAY_MS`. */
-  graceMs: Volatile<number>
-}
+export interface Config extends LocalShellConfig {}
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-bash-local -->
 
@@ -1353,7 +1342,7 @@ export interface Config extends CuaConfig {
 export interface Config {
   /** Platform origin serving auth-api and browser pages. */
   platformOrigin?: string
-  /** Harness API origin for account notifications and chat-history export. */
+  /** Harness API origin: the `harness` domain that `authorize()` serves. */
   harnessOrigin?: string
   /** Native desktop identity for account and embedded Platform requests; null identifies the client as web. */
   desktopPlatform?: 'darwin' | 'win32' | 'linux' | null
@@ -1365,9 +1354,9 @@ export interface Config {
   allowLoopbackHttp?: boolean
   /** Map authorization and completion pages to platformOrigin for private development proxies. */
   rewriteBrowserOrigin?: boolean
-  /** Host-only headers for Platform and notification APIs; account authorization cannot be overridden. */
+  /** Host-only headers for Platform and Harness APIs; account authorization cannot be overridden. */
   requestHeaders?: Record<string, string>
-  /** Overrides for profile, balance, notification and embedded Platform requests;
+  /** Overrides for profile, balance, Harness API and embedded Platform requests;
    * Cookie pairs merge by name. Logout retains requestHeaders.
    */
   accountRequestHeaders?: Record<string, string>
@@ -1384,6 +1373,23 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-deepseek-account -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-deepseek-account-notifications -->
+<a id="deepseek-aidsh-deepseek-account-notifications"></a>
+
+## `@deepseek-ai/dsh-deepseek-account-notifications`
+
+- `inject`: `deepseekAccount`
+- `source`: [`packages/account/deepseek-account-notifications/src/index.ts`](../packages/account/deepseek-account-notifications/src/index.ts)
+
+```ts config-catalog
+/** Deadline of the notification requests. */
+export interface Config {
+  /** Deadline of each notification request, in milliseconds. */
+  requestTimeoutMs?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-deepseek-account-notifications -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-deepseek-chat-import -->
 <a id="deepseek-aidsh-deepseek-chat-import"></a>
@@ -1413,6 +1419,8 @@ export interface Config {
   exportPollIntervalMs: number
   /** Account import: longest wait, in milliseconds, for the server to finish the export; the server-side export continues after it. */
   exportWaitTimeoutMs: number
+  /** Account import: deadline, in milliseconds, of each request that asks for an export or reads its task. */
+  exportRequestTimeoutMs: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-deepseek-chat-import -->
@@ -1688,6 +1696,24 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-experimental-api-speech-to-text -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-experimental-auto-review -->
+<a id="deepseek-aidsh-experimental-auto-review"></a>
+
+## `@deepseek-ai/dsh-experimental-auto-review`
+
+- `inject`: `approval` · `llm` · `permissionPresets` · `sessionProjections` · `sessions` · `tools`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/experimental/auto-review/src/index.ts`](../packages/experimental/auto-review/src/index.ts)
+
+```ts config-catalog
+/** Plugin config. */
+export interface Config {
+  /** Let a response whose calls are all safe run without a review. */
+  safeCalls: Volatile<boolean>
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-experimental-auto-review -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-experimental-browser-use-chrome-devtools-mcp -->
 <a id="deepseek-aidsh-experimental-browser-use-chrome-devtools-mcp"></a>
@@ -3911,20 +3937,27 @@ export interface Config {
 - `source`: [`packages/interaction/permission-presets/src/index.ts`](../packages/interaction/permission-presets/src/index.ts)
 
 ```ts config-catalog
-/** The {@link PermissionPresetService} config: preset table and composition default. */
+/** The {@link PermissionPresetService} config: preset table, composition default, and confirmation opt-outs. */
 export interface Config {
   /**
    * The preset table: name → knob bundle. Defaults to `workspace-write`
    * (workspace-write + ask) and `danger-full-access` (danger-full-access +
    * never). The names `custom` and `auto` are reserved for derived state and
-   * the Auto review integration respectively.
+   * the Auto mode integration respectively.
    */
   presets: Record<string, PresetSpec>
   /**
    * Default for new sessions. When omitted, the preset matching the composed
-   * sandbox and approval defaults is used.
+   * sandbox and approval defaults is used. May name a dynamically contributed
+   * preset such as `auto`; when that integration is absent, it falls back to
+   * the composed default.
    */
   defaultPreset: Volatile<string | undefined>
+  /**
+   * Preset ids whose GUI risk confirmation dialog is skipped. Persisted on the
+   * permission namespace so any gated mode can opt out of repeated prompts.
+   */
+  skipConfirmations: Volatile<string[]>
 }
 
 /** One preset's sandbox/approval bundle and optional client presentation. */
@@ -4163,24 +4196,12 @@ export type LaunchConfig = {
 ## `@deepseek-ai/dsh-pwsh-local`
 
 - `inject`: `subprocess`
-- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `refs`: [`LocalShellConfig`](../packages/shell/shell-local/src/index.ts) · `Volatile` (`@deepseek-ai/cordis`)
 - `source`: [`packages/shell/pwsh-local/src/index.ts`](../packages/shell/pwsh-local/src/index.ts)
 
 ```ts config-catalog
 /** Validated plugin configuration with live command budgets. */
-export interface Config {
-  /** Default working directory for commands (default: process.cwd()). */
-  cwd: Volatile<string | undefined>
-  /** Default foreground timeout in milliseconds. */
-  timeoutMs: Volatile<number>
-  /** Upper bound for per-call timeout overrides. */
-  maxTimeoutMs: Volatile<number>
-  /** Per-stream in-memory output cap; overflow spills to a temp file. */
-  maxOutputBytes: Volatile<number>
-  /** Per-stream spill-file cap; larger streams retain only their in-memory tail. */
-  maxSpillBytes: Volatile<number>
-  /** Grace period for kill escalation and inherited pipes; at most `MAX_TIMER_DELAY_MS`. */
-  graceMs: Volatile<number>
+export interface Config extends LocalShellConfig {
   /**
    * Explicit pwsh executable. When omitted, well-known Windows install
    * locations and PATH entries are probed in order (PowerShell 7 install,
@@ -6891,7 +6912,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-deepseek-auth` | — | [`packages/account/deepseek-auth/src/index.ts`](../packages/account/deepseek-auth/src/index.ts) |
 | `@deepseek-ai/dsh-deepseek-llm-api-extensions` | — | [`packages/llm/deepseek-llm-api-extensions/src/index.ts`](../packages/llm/deepseek-llm-api-extensions/src/index.ts) |
 | `@deepseek-ai/dsh-deliverable-file-references` | `systemPrompt` | [`packages/deliverables/deliverable-file-references/src/index.ts`](../packages/deliverables/deliverable-file-references/src/index.ts) |
-| `@deepseek-ai/dsh-experimental-auto-review` | `approval` · `llm` · `permissionPresets` · `sessions` · `tools` · `workingDirectory` | [`packages/experimental/auto-review/src/index.ts`](../packages/experimental/auto-review/src/index.ts) |
 | `@deepseek-ai/dsh-experimental-client-ui-claude-code-mods` | — | [`packages/experimental/client-ui-claude-code-mods/src/index.ts`](../packages/experimental/client-ui-claude-code-mods/src/index.ts) |
 | `@deepseek-ai/dsh-experimental-client-ui-stats` | — | [`packages/experimental/client-ui-stats/src/index.ts`](../packages/experimental/client-ui-stats/src/index.ts) |
 | `@deepseek-ai/dsh-experimental-client-ui-voice-input` | — | [`packages/experimental/client-ui-voice-input/src/index.ts`](../packages/experimental/client-ui-voice-input/src/index.ts) |
@@ -7038,6 +7058,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-session-snapshot` | — | [`packages/test-support/session-snapshot/src/index.ts`](../packages/test-support/session-snapshot/src/index.ts) |
 | `@deepseek-ai/dsh-session-telemetry` | — | [`packages/session/session-telemetry/src/index.ts`](../packages/session/session-telemetry/src/index.ts) |
 | `@deepseek-ai/dsh-session-title-llm` | — | [`packages/session/session-title-llm/src/index.ts`](../packages/session/session-title-llm/src/index.ts) |
+| `@deepseek-ai/dsh-shell-local` | — | [`packages/shell/shell-local/src/index.ts`](../packages/shell/shell-local/src/index.ts) |
 | `@deepseek-ai/dsh-ssh-helper-runtime` | — | [`packages/ssh/ssh-helper-runtime/src/index.ts`](../packages/ssh/ssh-helper-runtime/src/index.ts) |
 | `@deepseek-ai/dsh-timeout` | — | [`packages/util/timeout/src/index.ts`](../packages/util/timeout/src/index.ts) |
 | `@deepseek-ai/dsh-tool-testkit` | — | [`packages/test-support/tool-testkit/src/index.ts`](../packages/test-support/tool-testkit/src/index.ts) |

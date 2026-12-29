@@ -302,12 +302,9 @@ export class InputHub implements SessionInputResolver {
     const session = binding.session.getSnapshot()
     const shell = this.shellFor(binding)
     const input = shell.snapshot
-    const inbox = binding.session.projections.faceOf('inbox').getSnapshot() as InboxState | undefined
     if (session.running || session.removed || session.openState !== 'open' || session.subagent !== null
-      || session.pendingSubmissions.length > 0 || input.phase !== 'plain'
+      || session.inbox.hasUnsettled || input.phase !== 'plain'
       || input.draft.trim() !== '' || input.attachmentIds.length > 0
-      || (inbox?.['next-turn'].length ?? 0) > 0
-      || inbox?.['next-step'].some(message => message.source.kind === 'user')
       || this.conversation().blocks.storeFor(id).getSnapshot() !== undefined) return
     shell.submit('queue', 'click', true)
   }

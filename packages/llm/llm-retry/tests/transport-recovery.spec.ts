@@ -55,8 +55,8 @@ async function harness(
   vi.stubEnv('DEEPSEEK_API_KEY', 'mock-key')
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(LlmDeepSeek, {
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(LlmDeepSeek, {
     baseURL,
     streamIdleTimeoutMs: options.streamIdleTimeoutMs ?? 1_000,
     retryPolicy: {
@@ -69,8 +69,8 @@ async function harness(
       },
     },
   })
-  await ctx.plugin(Retry)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(Retry)
+  await ctx.use(AgentLoop, {})
   return ctx
 }
 

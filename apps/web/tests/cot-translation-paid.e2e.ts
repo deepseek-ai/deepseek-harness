@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
+import type {} from '@deepseek-ai/dsh-deepseek-auth'
 import type {} from '@deepseek-ai/dsh-experimental-translator/types'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
@@ -139,15 +140,21 @@ it.skipIf(MODE === 'record')('reuses saved native Account Flash translations acr
   const scaffold = await launchWebScaffold({ profile: { packages: [{ dir: BUNDLE }] }, extraOverlayPath: overlay,
     replayFixture: FIXTURE, compareReplaySession: false })
   resources.scaffold = scaffold
-  const account = scaffold.ctx.get('deepseekAccount')
-  if (account === undefined) throw new Error('Shipped native Account service is absent')
+  if (scaffold.ctx.get('deepseekAccount') === undefined) throw new Error('Shipped native Account service is absent')
   // Only credential acquisition is nondeterministic; the Loader-owned native route and wire remain real.
   const credential = {
     headers: { 'x-dsh-auth-token': 'paid-browser-fixture-token' },
     revoked: new AbortController().signal, reject: () => Promise.resolve(),
   }
-  const auth = vi.spyOn(account, 'resolveRequestCredential').mockImplementation(async (url: string) =>
-    new URL(url).origin === origin ? credential : undefined)
+  const authorize = scaffold.ctx.deepseekAuth.authorize.bind(scaffold.ctx.deepseekAuth)
+  // The account route asks for its own endpoint; every other request keeps the shipped resolution.
+  const auth = vi.spyOn(scaffold.ctx.deepseekAuth, 'authorize').mockImplementation(async (request, signal) => {
+    const { destination } = request
+    if (!request.accepts.includes('account') || !('url' in destination) || new URL(destination.url).origin !== origin) {
+      return await authorize(request, signal)
+    }
+    return { kind: 'account', endpoint: destination.url, ...credential }
+  })
   resources.restoreAuth = () => { auth.mockRestore() }
   scaffold.ctx.emit('llm/adapters-updated')
   const owner = [...scaffold.ctx.loader.entries()].find(entry => entry.options.id === 'llm-deepseek-account')

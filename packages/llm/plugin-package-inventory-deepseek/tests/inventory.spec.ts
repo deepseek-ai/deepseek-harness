@@ -48,17 +48,17 @@ async function harness(
   const ctx = new Context()
   contexts.push(ctx)
   ctx.baseUrl = pathToFileURL(join(root, 'cordis.yml')).href
-  await ctx.plugin(Loader)
-  if (packageService) await ctx.plugin(PluginPackages)
+  await ctx.use(Loader)
+  if (packageService) await ctx.use(PluginPackages)
   ctx.loader.builtins.include = Include
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentPresets, { default: 'fixture' })
-  await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentPresets, { default: 'fixture' })
+  await ctx.use(DeepSeekLlmApiExtensionRegistry)
   const inventory = enabled === undefined
-    ? ctx.plugin(PluginInventory)
-    : ctx.plugin(PluginInventory, { enabled })
+    ? ctx.use(PluginInventory)
+    : ctx.use(PluginInventory, { enabled })
   await inventory
   return { ctx, root, disposeInventory: () => inventory.dispose() }
 }
@@ -263,12 +263,12 @@ describe('DeepSeek plugin package inventory', () => {
   it('supports a direct embedding whose context has no base URL', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(Loader)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-    await ctx.plugin(PluginInventory)
+    await ctx.use(Loader)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(DeepSeekLlmApiExtensionRegistry)
+    await ctx.use(PluginInventory)
     ctx.loader.builtins.noop = () => {}
     await ctx.loader.create({ name: 'cordis:noop' })
     const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: { messages: [] }, ...endpoint })

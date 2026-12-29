@@ -74,7 +74,7 @@ button.action {
 .skeleton i {
   align-self: center;
   height: 10px;
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-bg-skeleton);
 }
 .skeleton i:nth-child(1) { grid-area: icon; width: 16px; height: 16px; }

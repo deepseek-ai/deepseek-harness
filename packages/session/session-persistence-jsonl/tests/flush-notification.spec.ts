@@ -27,9 +27,9 @@ async function mount() {
   contexts.push(ctx)
   const batches: (readonly SessionId[])[] = []
   ctx.on('session-persistence/flush', (ids) => { batches.push(ids) })
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  const provider = await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  const provider = await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   return { root, ctx, provider, batches }
 }
 

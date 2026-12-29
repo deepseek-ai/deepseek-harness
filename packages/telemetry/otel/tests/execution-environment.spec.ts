@@ -30,7 +30,7 @@ function shellWith(ctx: Context, program: ShellProgram | undefined, mode: Sandbo
 describe('OTel execution environment snapshots', () => {
   it('registers ctx.otel through the plugin entry and exposes an empty snapshot', async () => {
     const ctx = context()
-    await ctx.plugin(OTel)
+    await ctx.use(OTel)
     expect(ctx.otel.snapshotExecutionEnvironment()).toEqual({})
   })
 
@@ -287,7 +287,7 @@ describe('OTel execution environment snapshots', () => {
       const deferred = Promise.withResolvers<SandboxBackendDescription | undefined>()
       shellWith(ctx, undefined, 'workspace-write')
       new FakePolicy(ctx, confined)
-      const fiber = ctx.plugin((scope) => { new FakeSandbox(scope, () => deferred.promise) })
+      const fiber = ctx.use((scope) => { new FakeSandbox(scope, () => deferred.promise) })
       await fiber
       expect(subject.snapshotExecutionEnvironment()).toEqual({ sandboxMode: 'workspace-write' })
       await fiber.dispose()

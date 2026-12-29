@@ -1,7 +1,5 @@
-# Sandbox CI: the keyless real-kernel confinement proofs, plus the darwin
-# unit-parity job (unit-darwin) that needs the matrix's macOS image. This
-# master-only reference stays outside the pull-request verdict; historical rationale in
-# .agents/notes/archived/process/2026-07-21-serial-cross-platform-ci-reference.md.
+# Sandbox CI runs real-kernel confinement tests and the Darwin unit suite
+# outside the required pull-request checks.
 # A separate workflow from ci.yml because the axis is different — the e2e jobs
 # fan out over OS×runner (kernel capabilities), not node versions. The Landlock
 # launcher is built from native/system on each Landlock leg and installed
@@ -11,6 +9,13 @@ name: Sandbox
 on:
   push:
     branches: [master]
+  pull_request:
+    paths: ['.github/workflows/sandbox.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions:
   contents: read
@@ -57,7 +62,10 @@ jobs:
             runner: landlock
           - os: ubuntu-24.04-arm
             runner: landlock
+          # Seatbelt enforcement depends on the native kernel and system tools on each Mac image.
           - os: macos-latest
+            runner: seatbelt
+          - os: macos-15-intel
             runner: seatbelt
     name: sandbox e2e (${{ matrix.runner }}, ${{ matrix.os }})
     runs-on: >-
@@ -67,6 +75,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v5.0.0
 
@@ -143,20 +153,25 @@ jobs:
         with:
           job-index: ${{ strategy.job-index || 0 }}
 
-  # The unit suite runs on ubuntu in ci.yml's Linux jobs; macos-latest is this
-  # workflow's only darwin runner, so the platform-dependent unit expectations
-  # (Seatbelt path canonicalization: /tmp IS /private/tmp — sandbox semantics,
-  # hence this workflow rather than ci-master.yml) take their darwin branch only
-  # here. A job of its own so the seatbelt e2e leg keeps the matrix budget. The
-  # budget below is a completion ceiling, not a latency target: the full suite
-  # takes 16 minutes on a fast macos-latest runner and was under half done at
-  # 20 on the slowest observed.
+  # Keep the full unit suite independent of the shorter Seatbelt jobs.
+  # These limits bound completion time. The Intel estimate scales the
+  # Apple silicon limit by the runtime build and test ratio on these images.
   unit-darwin:
-    name: unit tests (darwin parity, macos-latest)
-    runs-on: macos-latest
-    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            minutes: 60
+          - os: macos-15-intel
+            minutes: 150
+    name: unit tests (darwin parity, ${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.minutes }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v5.0.0
 
@@ -167,11 +182,7 @@ jobs:
       - name: Install (immutable)
         run: pnpm install --frozen-lockfile
 
-      # The same key and value the coverage and serial lanes grant: on the
-      # shared 3-vCPU runner, cases that inherit Vitest's 5000 ms default timed
-      # out in spawn.spec.ts and changes.spec.ts (run 36370945526) while
-      # passing in under a second on a quiet host. The ci-unit aggregate is
-      # `pnpm run test` through the path that consumes the variable.
+      # Shared runners need the same per-test budget as the coverage jobs.
       - name: Unit tests (darwin parity)
         env:
           DSH_COVERAGE_TEST_TIMEOUT_MS: '90000'

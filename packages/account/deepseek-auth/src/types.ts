@@ -3,6 +3,7 @@
  * crosses a Remote boundary or enters a log.
  * @module @deepseek-ai/dsh-deepseek-auth/types
  */
+import type {} from '@deepseek-ai/cordis'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 
 /** A way to authenticate a DeepSeek API request: the API key, or the account sign-in. */
@@ -79,6 +80,49 @@ export interface DeepSeekAuthorization {
    * not as the caller's cancellation. Absent for kinds that are never withdrawn.
    */
   readonly revoked?: AbortSignal
+}
+
+/** The credential a source released for one endpoint, as the request carries it. */
+export interface DeepSeekAuthCredential {
+  /** Request headers ready to send, including the credential and any client identity. */
+  readonly headers: Readonly<Record<string, string>>
+  /** Credential-only headers for cache scopes. When omitted, {@link headers} already contains only credentials. */
+  readonly credentialHeaders?: Readonly<Record<string, string>> | undefined
+  /**
+   * Invalidate this exact credential after the destination rejected it, unless a newer one replaced it. The source
+   * contains its own storage failures: the caller reports the destination's rejection, never a failure of this call.
+   * @returns settlement after the invalidation attempt.
+   */
+  reject(): Promise<void>
+  /** Aborts when the source withdraws the credential while requests may carry it. */
+  readonly revoked: AbortSignal
+}
+
+/**
+ * A credential provider registered with `ctx.deepseekAuth`. The source decides which endpoints receive its
+ * credential and which headers carry it; the service passes on the endpoint a consumer's request resolved to.
+ */
+export interface DeepSeekAuthSource {
+  /** The kind of credential this source provides; a consumer selects it through `accepts`. */
+  readonly kind: DeepSeekAuthKind
+  /**
+   * Release the credential for one endpoint. Store failures reject.
+   * @param endpoint - absolute URL the request is sent to.
+   * @returns the credential, or `undefined` when none is stored or the source does not serve the endpoint.
+   */
+  resolve(endpoint: string): Promise<DeepSeekAuthCredential | undefined>
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * A credential source was registered with `ctx.deepseekAuth`, or its registration was disposed. Payload-free:
+     * consumers re-read `ctx.deepseekAuth.candidates()`. It does not report a credential being stored or removed;
+     * the credential store's own events report that.
+     * @mode emit
+     */
+    'deepseek-auth/sources-changed'(): void
+  }
 }
 
 /** One kind a request can authenticate with, in the order the billing chose. Nothing is read until asked. */

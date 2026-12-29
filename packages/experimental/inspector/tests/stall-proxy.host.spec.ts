@@ -30,12 +30,12 @@ describe('experimental Inspector Host capture route', () => {
       registerUpgrade: () => () => {},
     }
     context.provide('webServer', routes as WebServer)
-    await context.plugin(Connection).await()
+    await context.use(Connection).await()
     const connection = context.connection
     let authenticated = true
     connection.authentication.register({ authenticate: () => authenticated ? connection.browserPeer : undefined })
-    await context.plugin(SkillRegistry).await()
-    const fiber = context.plugin(
+    await context.use(SkillRegistry).await()
+    const fiber = context.use(
       { name, inject: [...inject], Config, apply },
       {
         port: 0, stallThresholdMs: TEST_STALL_THRESHOLD_MS, stallHeartbeatIntervalMs: 10, stallSamplingIntervalUs: 500,

@@ -43,7 +43,7 @@ Web 和桌面端组合（[`dsh-web-app`](../../bundle/web-app/README.zh.md)）�
 <details>
 <summary>实现细节——点击展开</summary>
 
-Host 入口是函数插件。它的 `apply` 通过 `ctx.plugin` 组装内部的 `pluginRecommendations` Remote service；该 service 为卡片读取目录文本，并为本卡片种类启用插件。它不是可单独配置或替换的 YAML 条目，也不会向 `dsh-base` 添加 service。关闭功能会移除它的 skill、卡片种类和 Remote，并等待它拥有的启用操作结束。
+Host 入口是函数插件。它的 `apply` 通过 `ctx.use` 组装内部的 `pluginRecommendations` Remote service；该 service 为卡片读取目录文本，并为本卡片种类启用插件。它不是可单独配置或替换的 YAML 条目，也不会向 `dsh-base` 添加 service。关闭功能会移除它的 skill、卡片种类和 Remote，并等待它拥有的启用操作结束。
 
 本插件不添加模型工具，也不添加 system prompt 段。它注册 `official-plugins` skill，加载时追加来自 `pluginManager` 的当前可推荐目录，之后是 [`dsh-official-bundles`](../../util/official-bundles/README.zh.md) 里生成的 `OFFICIAL_CONNECTOR_CATALOG` 中的官方连接器，每项带 profile 是否持有（`installed`）和是否选用（`enabled`），分类方式和卡片相同：profile 未持有的连接器两项都是 false，已安装但卡片无法启用的连接器不列出，和不可推荐的插件一样。这个 skill 的目录条目根据一次只指定连接器的 `listBundles({ names })` 调用结果组成，因此组成条目时不读取其他插件的文件：固定的开头和结尾之间是一个从句，用连接器的英文标题、按连接器目录里的顺序列出卡片此刻能推荐其连接器的应用，即 profile 未持有该连接器，或者已安装、可用但没有开启；没有这样的连接器时不写这个从句。第一次查询组成条目，之后的查询不论工作目录或作用域都沿用它，直到 Plugin Manager 在每次操作后发出的 `plugin-manager/changed` 把它丢弃，并让缓存的目录失效。列表读取失败的结果不会保留：这次查询不列出这个 skill，skill 注册表会记日志并把这次结果标为不完整，下一次查询重新读取列表。如果某次查询在共享的读取进行中被取消，这次查询会停下，读取本身照常完成，供其他查询使用。加载得到的定义带的是这次查询列出的条目。
 
@@ -81,7 +81,7 @@ Host 入口是函数插件。它的 `apply` 通过 `ctx.plugin` 组装内部的 
 
 #### Token 影响
 
-推荐开启时，Skill 目录包含一条根据 profile 状态组成的摘要：没有可推荐的连接器时为 392 字符，7 个应用全部列出时最多 482 字符，低于 500 字符的上限。条目变化时（例如启用连接器之后），会追加一条替换目录，见 [tool-skill](../../skill/tool-skill/README.zh.md#model-experience)。创造模式会排除这一项。一次 skill 加载在桌面端追加约 9.5K 字符的正文：4,189 字符的规则，加上目录；在 macOS 上，14 个可推荐插件和 7 个连接器（标题和描述仅保留英文）的目录约 5.3K 字符，其中连接器约 1.3K，目录随插件数量增长。Web Host 不包含仅桌面端的插件，少约 0.2K。一次推荐需要加载一次 skill，最终回答里的 `action-card` 代码块是回答的一部分；回放中的代码块为 237 字符，按每 4 字符 1 个 token 计约 59 个 token。状态变化的卡片会在下一次请求追加一条简短通知。
+推荐开启时，Skill 目录包含一条根据 profile 状态组成的摘要：没有可推荐的连接器时为 392 字符，7 个应用全部列出时最多 482 字符，低于 500 字符的上限。条目变化时（例如启用连接器之后），会追加一条替换目录，见 [tool-skill](../../skill/tool-skill/README.zh.md#model-experience)。在 macOS 上，默认 Desktop profile 每次加载此 skill 追加的正文约 9.8K 字符，其中规则约 4.2K 字符，15 个可推荐插件和 7 个连接器的目录约 5.5K 字符。Web 不包含仅桌面端可用的插件，加载的正文约 9.5K 字符。目录使用英文标题和描述，长度随可推荐插件的数量增长。连接器条目约占 1.3K 字符。一次推荐需要加载一次 skill，最终回答里的 `action-card` 代码块是回答的一部分；回放中的代码块为 237 字符，按每 4 字符 1 个 token 计约 59 个 token。状态变化的卡片会在下一次请求追加一条简短通知。
 
 #### KV Cache 影响
 

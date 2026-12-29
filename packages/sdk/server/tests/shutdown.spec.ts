@@ -15,9 +15,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 async function setup() {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   ctx.llm.registerAdapter(['mock'], new MockAdapter(Array.from({ length: 6 }, () => textResponse('answer'))))
   ctx.subagents.registerProvider({
     name: 'local-test', capabilities: NO_START_CAPABILITIES, inheritsParentContext: false,

@@ -142,21 +142,21 @@ async function memory(): Promise<CorpusMemory> {
 async function mountHost(root: string): Promise<{ readonly ctx: Context; readonly controller: SessionController }> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'zstd' })
+  await ctx.use(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'zstd' })
   // The shipped search row reads Sessions through ctx.sessionPersistence and indexes them at the first search.
-  await ctx.plugin(SqliteSessionSearch, { indexPath: join(root, 'search-index.sqlite'), warmup: false })
-  await ctx.plugin(Storage)
-  await ctx.plugin(StorageJson, { root: join(root, 'storages') })
-  await ctx.plugin(StorageDomain, { backend: 'json' })
-  await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 200, writeIntervalMs: 5_000 })
+  await ctx.use(SqliteSessionSearch, { indexPath: join(root, 'search-index.sqlite'), warmup: false })
+  await ctx.use(Storage)
+  await ctx.use(StorageJson, { root: join(root, 'storages') })
+  await ctx.use(StorageDomain, { backend: 'json' })
+  await ctx.use(SessionProjectionCache, { writeEveryEvents: 200, writeIntervalMs: 5_000 })
   // Shipped profiles keep the session-query index closed; content search uses ctx.sessionSearch.
-  await ctx.plugin(SqliteSessionQueryEngine, { path: ':memory:', openAt: 'never' })
+  await ctx.use(SqliteSessionQueryEngine, { path: ':memory:', openAt: 'never' })
   await ctx.sessionProjections.register(agentPresetProjectionDefinition)
-  await ctx.plugin(SessionTitleService, { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 })
-  await ctx.plugin(SessionStatsPlugin)
-  await ctx.plugin(SessionTurnOutlinePlugin)
-  await ctx.plugin(TokenMeter)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(SessionTitleService, { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 })
+  await ctx.use(SessionStatsPlugin)
+  await ctx.use(SessionTurnOutlinePlugin)
+  await ctx.use(TokenMeter)
+  await ctx.use(AgentLoop, {})
   // Transport, upload, model-default, and Workspace services are outside every measured path.
   const dispose = (): void => {}
   ctx.provide('typert', {
@@ -179,9 +179,9 @@ async function withCacheTable<Value>(
 ): Promise<Value> {
   const ctx = new Context()
   try {
-    await ctx.plugin(Storage)
-    await ctx.plugin(StorageJson, { root: join(root, 'storages') })
-    await ctx.plugin(StorageDomain, { backend: 'json' })
+    await ctx.use(Storage)
+    await ctx.use(StorageJson, { root: join(root, 'storages') })
+    await ctx.use(StorageDomain, { backend: 'json' })
     const domain = await ctx.storageDomain.open(projectionCacheDomainSpec)
     try {
       return await operation(domain.table('sessions'))

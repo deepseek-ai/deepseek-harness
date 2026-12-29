@@ -53,10 +53,10 @@ beforeAll(async () => {
   ].join('\n'))
 
   ctx = new Context()
-  await ctx.plugin(Lsp)
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-  await ctx.plugin(LspLocal, {
+  await ctx.use(Lsp)
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+  await ctx.use(LspLocal, {
     servers: {
       typescript: {
         command: serverBin,

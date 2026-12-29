@@ -32,7 +32,7 @@ describe('Storage service', () => {
 
   it('mounts on the context and exposes registry plus form mounting', async () => {
     const ctx = new Context()
-    await ctx.plugin(Storage)
+    await ctx.use(Storage)
     expect(ctx.storage).toBeInstanceOf(Storage)
 
     const facility = { marker: true }
@@ -49,7 +49,7 @@ describe('Storage service', () => {
 
   it('ignores a stale disposer after dispose and re-mount / re-register', async () => {
     const ctx = new Context()
-    await ctx.plugin(Storage)
+    await ctx.use(Storage)
     const first = { first: true }
     const second = { second: true }
     const staleMount = ctx.storage.mount('domain' as never, first as never)

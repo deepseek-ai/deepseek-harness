@@ -38,7 +38,7 @@ const query = { method: 'getActionSchema', params: { action: 'AXPress' } }
 assert.deepEqual(calls.at(-1), query)
 assert.deepEqual(Request.parse(query), query)
 const ctx = new Context()
-try { await ctx.plugin(host); assert.equal(ctx.get('cuaAccess'), undefined) }
+try { await ctx.use(host); assert.equal(ctx.get('cuaAccess'), undefined) }
 finally { await ctx.fiber.dispose() }
 guard.deregister()
 const remote = await import('@deepseek-ai/dsh-cua/remote')

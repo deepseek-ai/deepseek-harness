@@ -46,15 +46,15 @@ it.skipIf(process.env.DSH_STAGEHAND_E2E !== '1')('launches and attaches to insta
     if (address === null || typeof address === 'string') throw new Error('Missing fixture server address')
     const url = `http://127.0.0.1:${address.port}/`
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(BrowserUseRegistry)
-    await ctx.plugin(LocalAttachmentStore, { dshHome: root })
+    await ctx.use(BrowserUseRegistry)
+    await ctx.use(LocalAttachmentStore, { dshHome: root })
     ctx.llm.registerAdapter(['visual-fixture'], new ImageCapabilities())
     const harness = await mountAgentLoopTestHarness(ctx)
     const agent = await harness.create(brandString<SessionId>('stagehand-live'), { provider: 'visual-fixture', model: 'vision' })
     const execute = (suffix: string, args: unknown) => executeToolFixture(ctx, {
       agent, name: `stagehand_${suffix}`, arguments: args, callId: brandString<ToolCallId>(`live-${suffix}`), signal,
     })
-    const launched = ctx.plugin(Provider, { model: nativeModel, mode: 'launch', executablePath: executable })
+    const launched = ctx.use(Provider, { model: nativeModel, mode: 'launch', executablePath: executable })
     await launched
     const navigation = await execute('navigate', { url })
     expect(navigation.isError, JSON.stringify(navigation.content)).toBe(false)
@@ -79,7 +79,7 @@ it.skipIf(process.env.DSH_STAGEHAND_E2E !== '1')('launches and attaches to insta
       external!.once('error', reject)
       external!.once('exit', (code) => { reject(new Error(`External Chrome exited before readiness (${code}): ${stderr}`)) })
     })
-    const attached = ctx.plugin(Provider, { model: nativeModel, mode: 'attach', cdpEndpoint: endpoint })
+    const attached = ctx.use(Provider, { model: nativeModel, mode: 'attach', cdpEndpoint: endpoint })
     await attached
     const attachedNavigation = await execute('navigate', { url })
     expect(attachedNavigation.isError, JSON.stringify(attachedNavigation.content)).toBe(false)
@@ -121,8 +121,8 @@ it.skipIf(process.env.DSH_STAGEHAND_E2E !== '1' || !process.env.DSH_STAGEHAND_MO
     const address = server.address()
     if (address === null || typeof address === 'string') throw new Error('Missing fixture address')
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(BrowserUseRegistry)
-    await ctx.plugin(Provider, { model: stagehandModelSchema.parse({ modelName: process.env.DSH_STAGEHAND_MODEL, apiKey: process.env.DSH_STAGEHAND_MODEL_API_KEY }), mode: 'launch', ...process.env.DSH_BROWSER_EXECUTABLE === undefined ? {} : { executablePath: process.env.DSH_BROWSER_EXECUTABLE } })
+    await ctx.use(BrowserUseRegistry)
+    await ctx.use(Provider, { model: stagehandModelSchema.parse({ modelName: process.env.DSH_STAGEHAND_MODEL, apiKey: process.env.DSH_STAGEHAND_MODEL_API_KEY }), mode: 'launch', ...process.env.DSH_BROWSER_EXECUTABLE === undefined ? {} : { executablePath: process.env.DSH_BROWSER_EXECUTABLE } })
     const harness = await mountAgentLoopTestHarness(ctx)
     const agent = await harness.create(brandString<SessionId>('stagehand-real-model'), {})
     const execute = (suffix: string, args: unknown) => executeToolFixture(ctx, { agent, name: `stagehand_${suffix}`, arguments: args, callId: brandString<ToolCallId>(`api-${suffix}`), signal })
@@ -181,9 +181,9 @@ it.skipIf(process.env.DSH_STAGEHAND_E2E !== '1' || process.platform === 'win32')
     ].join('\n'))
     await chmod(wrapper, 0o700)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(BrowserUseRegistry)
+    await ctx.use(BrowserUseRegistry)
     await mountAgentLoopTestHarness(ctx)
-    await ctx.plugin(Provider, { model: nativeModel, mode: 'launch', executablePath: wrapper })
+    await ctx.use(Provider, { model: nativeModel, mode: 'launch', executablePath: wrapper })
     const owner = await ctx.agents.create({ sessionId: brandString<SessionId>('stagehand-stalled-init') })
     const operation = owner.agent.runMaintenance(signal => executeToolFixture(ctx, {
       agent: owner.agent, name: 'stagehand_tabs', arguments: { action: 'list' }, callId: brandString<ToolCallId>('stalled-init'), signal,
@@ -230,9 +230,9 @@ it.skipIf(process.env.DSH_STAGEHAND_E2E !== '1')('drains canceled navigation bef
     if (address === null || typeof address === 'string') throw new Error('No cancellation fixture listener')
     const url = `http://127.0.0.1:${address.port}/pending`
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(BrowserUseRegistry)
+    await ctx.use(BrowserUseRegistry)
     await mountAgentLoopTestHarness(ctx)
-    await ctx.plugin(Provider, { model: nativeModel, mode: 'launch', executablePath: executable })
+    await ctx.use(Provider, { model: nativeModel, mode: 'launch', executablePath: executable })
     const owner = await ctx.agents.create({ sessionId: brandString<SessionId>('stagehand-cancel-reconnect') })
     const call = (method: string, args: unknown) => owner.agent.runMaintenance(signal => executeToolFixture(ctx, {
       agent: owner.agent, name: `stagehand_${method}`, arguments: args, callId: brandString<ToolCallId>(`reconnect-${method}`), signal,

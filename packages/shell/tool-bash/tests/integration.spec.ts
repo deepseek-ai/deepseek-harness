@@ -31,15 +31,15 @@ async function harness(adapter: MockAdapter, sessionRoot?: string, dshHome?: str
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   if (sessionRoot !== undefined) {
-    await ctx.plugin(JsonlSessionPersistence, { root: sessionRoot, compression: 'none' })
+    await ctx.use(JsonlSessionPersistence, { root: sessionRoot, compression: 'none' })
   }
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(LocalJobRegistry)
-  await ctx.plugin(ToolJobs)
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(BashEnvPlugin, dshHome === undefined ? {} : { dshHome })
-  await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000 })
-  await ctx.plugin(ToolBash)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(LocalJobRegistry)
+  await ctx.use(ToolJobs)
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(BashEnvPlugin, dshHome === undefined ? {} : { dshHome })
+  await ctx.use(LocalBashExecutor, { timeoutMs: 10_000 })
+  await ctx.use(ToolBash)
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -121,8 +121,8 @@ describe('bash tool through the agent loop', () => {
           return { output: [], value }
         }
       }
-      await ctx.plugin(BashBindingRuntime)
-      await agent.ctx.plugin(PtcToolRegistry)
+      await ctx.use(BashBindingRuntime)
+      await agent.ctx.use(PtcToolRegistry)
       const result = await executeModelToolFixture(ctx, {
         callId: brandString<ToolCallId>('nested-shell-root'), agent, signal: new AbortController().signal, name: 'run_code',
         arguments: { code: 'return await tools.bash({ command: "pwd", description: "Print launch directory" })', description: 'Inspect current directory' },

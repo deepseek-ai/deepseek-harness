@@ -178,7 +178,8 @@
   width: 2px;
   height: 2px;
   margin: 0 8px;
-  border-radius: 1px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-label-caption);
 }
 
@@ -229,7 +230,8 @@
   width: 2px;
   height: 2px;
   margin: 0 8px;
-  border-radius: 1px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-label-caption);
 }
 
@@ -263,7 +265,7 @@
 
 .turnErrorRow {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
+  grid-template-columns: 10px minmax(0, 1fr);
   gap: 8px;
   align-items: start;
   padding: 2px 0;
@@ -292,9 +294,44 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-.turnErrorCode {
+.failureToggle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.failureToggle > svg {
+  flex: none;
+}
+
+.failureToggle[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+
+.failureToggle:focus-visible {
+  border-radius: var(--dsw-radius-xs);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .failureToggle:hover {
+    color: var(--dsw-alias-label-secondary);
+  }
+}
+
+/* Recorded provider or runtime text; tool arguments keep their line breaks. */
+.failureDiagnostic {
   color: var(--dsw-alias-label-tertiary);
   font: var(--dsw-font-markdown-code-block-small);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .maxTokensTitle {

@@ -25,9 +25,9 @@ async function setup() {
   const open = async (profile = directory, legacy: readonly CuaApplicationGrant[] = []) => {
     const ctx = new Context(); contexts.push(ctx)
     ctx.provide('profileContext', { dir: profile })
-    await ctx.plugin(Storage)
-    await ctx.plugin(JsonStorage, { root: storageRoot })
-    const domain = await ctx.plugin(Domains, { backend: 'json' })
+    await ctx.use(Storage)
+    await ctx.use(JsonStorage, { root: storageRoot })
+    const domain = await ctx.use(Domains, { backend: 'json' })
     return { ctx, domain, store: new CuaPermissionStore(ctx, legacy, 30_000) }
   }
   return { root, storageRoot, directory, open }

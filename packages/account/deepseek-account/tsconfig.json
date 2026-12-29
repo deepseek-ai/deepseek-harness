@@ -18,13 +18,13 @@
       "path": "../../util/brand"
     },
     {
-      "path": "../../util/values"
-    },
-    {
       "path": "../../credentials/authorization"
     },
     {
       "path": "../../credentials/credentials"
+    },
+    {
+      "path": "../deepseek-auth"
     },
     {
       "path": "../../../vendor/schemastery"

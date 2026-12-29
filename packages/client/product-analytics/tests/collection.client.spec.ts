@@ -35,9 +35,9 @@ async function setup(enabled = true) {
     constructor(ctx: Context) { super(ctx, 'remote') }
     $stream = remote.$stream
   }
-  await ctx.plugin(TracedRemote)
-  await ctx.plugin({ apply(child: Context) { child.provide('remote:productAnalytics', remote.productAnalytics as never) } })
-  await ctx.plugin(Analytics)
+  await ctx.use(TracedRemote)
+  await ctx.use({ apply(child: Context) { child.provide('remote:productAnalytics', remote.productAnalytics as never) } })
+  await ctx.use(Analytics)
   await vi.waitFor(() => { expect(ctx.productAnalytics.enabled).toBe(enabled) })
   return { ctx, report, options: () => options!,
     async fail() { failure = new Error('terminal'); wake?.(); await vi.waitFor(() => { expect(ctx.productAnalytics.enabled).toBe(false) }) },
@@ -99,7 +99,7 @@ it('fails closed on stream loss and accepts a fresh policy after reconnection', 
 it('reports from a consumer without granting it the analytics Remote namespace', async () => {
   const b = await setup()
   let click!: () => void
-  await b.ctx.plugin({
+  await b.ctx.use({
     inject: ['remote'],
     apply(ctx: Context) {
       click = () => {

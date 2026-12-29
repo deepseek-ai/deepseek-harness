@@ -363,7 +363,7 @@ async function inWorld(replies: readonly StreamChunk[][], run: (scaffold: WebSca
     })
     const memory = new Context()
     try {
-      await memory.plugin(MemorySessionDataService)
+      await memory.use(MemorySessionDataService)
       for (const id of LIST_SESSION_IDS) await seedSession(scaffold, await syntheticHistory(memory, id, 1), id)
       await seedSession(scaffold, await syntheticHistory(memory, SESSION_ID, HISTORY_TURNS), SESSION_ID)
       await run(scaffold)

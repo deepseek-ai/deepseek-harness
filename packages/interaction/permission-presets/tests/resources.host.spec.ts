@@ -21,7 +21,7 @@ async function mounted(): Promise<Context> {
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
   await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(TypertRegistry)
   ctx.provide('shell', {
     sandboxMode: 'workspace-write',
     resolve() { throw new Error('resource tests do not execute shell commands') },
@@ -29,7 +29,7 @@ async function mounted(): Promise<Context> {
     start() { throw new Error('resource tests do not execute shell commands') },
   })
   ctx.provide('approval', { config: { policy: 'ask' } })
-  await ctx.plugin(PermissionPresetService, {})
+  await ctx.use(PermissionPresetService, {})
   return ctx
 }
 

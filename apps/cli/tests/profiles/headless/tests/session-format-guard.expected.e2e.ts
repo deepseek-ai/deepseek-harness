@@ -51,7 +51,7 @@ async function seedSession(root: string, cwd: string, version: number, events: S
     return path
   }
   const ctx = new Context()
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+  await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   const meta: SessionHeader = {
     version: SESSION_FORMAT_VERSION,
     id: sessionId,

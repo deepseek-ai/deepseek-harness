@@ -1,7 +1,4 @@
 # Generated from packages/bundle/web-app/presets/minimal.patch.yml by `pnpm run gen-sdk-preset-patches`; edit that file.
-# Agent preset minimal: one `@deepseek-ai/dsh-agent-preset` declaration inserted
-# after the web patch. Edits saved from the Web editor override this row's
-# `config.plugins` by id from the profile patch.
 - insert:
     - id: preset-minimal
       name: '@deepseek-ai/dsh-agent-preset'

@@ -146,5 +146,5 @@ export function apply(ctx: Context, config: Config): void {
     }
   }, 'client-hmr: bundle watches')
 
-  ctx.plugin(PluginEvents)
+  ctx.use(PluginEvents)
 }

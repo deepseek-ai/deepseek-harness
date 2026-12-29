@@ -52,7 +52,7 @@ export interface HostContext {
   logger: { exporter(exporter: LogExporter): unknown }
   get(service: string): unknown
   provide(name: string, value: unknown): void
-  plugin(plugin: unknown, config?: unknown): Promise<unknown>
+  use(plugin: unknown, config?: unknown): Promise<unknown>
   fiber: { dispose(): Promise<void> }
 }
 
@@ -225,7 +225,7 @@ export function createWorkerHost(options: WorkerHostOptions): WorkerHost {
         installLogSink(hostCtx, require)
         // Package lookup without a runtime resolution: the Worker loader owns
         // module resolution, so only manifest lookup over the image applies.
-        await hostCtx.plugin(appBoot.PluginPackages, {})
+        await hostCtx.use(appBoot.PluginPackages, {})
         cmdline.provideCmdline(hostCtx, {
           args: [...(options.cmdlineArgs ?? ['--host', '127.0.0.1', '--port', String(port), '--no-open'])],
           exit: (code: number) => { console.warn(`webworker host: tree requested exit(${String(code)})`) },

@@ -109,7 +109,7 @@ export class FakeWorkingDirectory extends WorkingDirectoryService {
 }
 
 export async function makeSession(ctx: Context, cwd?: string): Promise<Session> {
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   const id = brandString<SessionId>('execution-env-snapshot')
   return createUnpublishedSession(ctx, {
     id,

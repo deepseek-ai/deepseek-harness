@@ -190,6 +190,10 @@ The keyless [CI workflow](../.github/workflows/ci.yml) groups independent gates 
 
 On each master push, [CI master](../.github/workflows/ci-master.yml) runs Wine and calls the same Linux, Windows, and Python workflows as pull requests. [Python runtime CI](../.github/workflows/build-exe-for-python-sdk.yml) checks only Linux x64 and Windows x64 on pull requests, using `build:artifacts`. Master pushes use the same build for those two targets and full builds for the other three: Linux ARM64 and both macOS architectures.
 
+[Sandbox](../.github/workflows/sandbox.yml) runs the full unit suite and Seatbelt tests in separate jobs on Apple silicon and Intel Macs. On Linux it checks bubblewrap and Landlock confinement. Both Landlock jobs also test installation from packed tarballs.
+
+Sandbox runs on every master push and on pull requests that change the workflow file. You can also run it manually. A new manual run supersedes earlier manual runs on the same ref.
+
 If attempt 1 or 2 of a master push fails or times out, [CI master retry](../.github/workflows/ci-master-retry.yml) asks GitHub to rerun failed or timed-out jobs and their dependents in the same run. Manual reruns count toward this limit. To check whether a job recovered, compare the same job and shard across attempts of that run.
 
 Each master push runs independently, so checks for different pushes can run in parallel as capacity permits. Later pushes and manual runs neither replace queued checks nor cancel running ones. This applies to CI master and its nested workflows, [E2E](../.github/workflows/e2e.yml), the [dsh](../.github/workflows/release.yml) and [vendor](../.github/workflows/release-vendor.yml) release rehearsals, [Sandbox](../.github/workflows/sandbox.yml), and [Node Addon System](../.github/workflows/node-addon-system.yml) when its path filters match. Updating a pull request cancels its superseded runs.
@@ -216,7 +220,7 @@ The one-shot Headless coding agent needs `DEEPSEEK_API_KEY` in the environment o
 pnpm dsh --profile headless "summarize this workspace"
 ```
 
-The PTC mode demo runs the same headless profile with code presentation enabled:
+The PTC demo uses the default Headless `run_code` interface. For direct tool calls, pass [the native overlay](user/develop/basic/tool.md#headless) to `dsh headless`.
 
 ```sh
 pnpm run demo:ptc -- "summarize this workspace"

@@ -67,7 +67,7 @@ async function mount(config: Partial<Config> = {}): Promise<OfficeKit> {
   const outputDirectory = await mkdtemp(join(tmpdir(), 'dsh-office-kit-outputs-'))
   // Runs after the afterEach provider disposal, which deletes the provider's own outputs first.
   onTestFinished(() => rm(outputDirectory, { recursive: true, force: true }))
-  await ctx.plugin(OfficeKit, { ...config, outputDirectory })
+  await ctx.use(OfficeKit, { ...config, outputDirectory })
   return ctx.officeKit
 }
 

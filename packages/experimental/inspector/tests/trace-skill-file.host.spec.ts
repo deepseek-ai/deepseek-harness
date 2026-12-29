@@ -9,9 +9,9 @@ import { parseTraceSkill, registerTraceSkill, TRACE_SKILL_NAME } from '../src/sk
 describe('Inspector trace skill', () => {
   it('is listed while its registering fiber lives and resolves its packaged helper', async () => {
     const ctx = new Context()
-    const registry = ctx.plugin(SkillRegistry)
+    const registry = ctx.use(SkillRegistry)
     await registry.await()
-    const fiber = ctx.plugin({ inject: ['skills'], apply: registerTraceSkill })
+    const fiber = ctx.use({ inject: ['skills'], apply: registerTraceSkill })
     try {
       await fiber.await()
       const definition = await ctx.skills.get(TRACE_SKILL_NAME)

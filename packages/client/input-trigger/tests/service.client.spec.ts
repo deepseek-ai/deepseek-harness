@@ -94,7 +94,7 @@ async function serviceBench() {
     sessionOf: (ctx: Context) => [...bindings.values()].find(binding => binding.ctx === ctx)?.session,
     binding: (id: SessionId) => bindings.get(id),
   } as never)
-  await root.plugin(InputTriggerService).await()
+  await root.use(InputTriggerService).await()
   const inputTriggers = root.get('inputTriggers') as InputTriggerService
   const mint = (key: string) => {
     const id = sid(key)
@@ -157,7 +157,7 @@ describe('registerSource', () => {
   it('HMR shape: dispose of the registering fiber removes the source', async () => {
     const { root, inputTriggers, mint } = await serviceBench()
     const controller = inputTriggers.sessionOf(mint('a').actx)
-    const fiber = root.plugin({
+    const fiber = root.use({
       apply(pluginCtx: Context) {
         pluginCtx.effect(
           () => inputTriggers.registerSource(readySource('/', 'command', [{ name: 'goal' }]).source),

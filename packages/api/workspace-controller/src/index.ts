@@ -97,7 +97,7 @@ export class WorkspaceController extends TypertRemoteService {
     // directory-picking seam is abstract and never an entry itself. The child
     // stays pending until a picking backend is composed, so a host without one
     // registers no picking namespace instead of answering an unservable verb.
-    ctx.plugin(DirectoryPickerController)
+    ctx.use(DirectoryPickerController)
   }
 
   /**

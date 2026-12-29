@@ -17,8 +17,8 @@ const endpoint = (models: DeepSeekCatalogModel[] = []) => resolveAdapterOptions(
 async function route(hooks: Pick<DeepSeekAdapterOptions, 'connect' | 'admit'>) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin({
+  await ctx.use(LlmRuntime)
+  await ctx.use({
     name: 'fixture-route',
     inject: ['llm'],
     apply: (child: Context) => {

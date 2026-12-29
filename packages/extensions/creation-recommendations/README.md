@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-For an explicit interface request, a clear implied viewing or editing need, or a result with concrete continuing use, the Agent answers first and may offer one optional creation card at the completed Turn’s end. Explicit requests can serve a single task. The user can change the suggested location, then choose Create. A background Creator builds the plugin. The Host checks the package and installs it into the profile. Undo removes that plugin, and Restore reinstalls it.
+For an explicit interface request, a clear implied viewing or editing need, or a result with concrete continuing use, the Agent answers first and may offer one optional creation card at the completed Turn’s end. Explicit requests can serve a single task. The user can change the suggested location, then choose Create. A background subagent (the Creator) builds the plugin in Agent Mode. The Host checks the package and installs it into the profile. Undo removes that plugin, and Restore reinstalls it.
 
 ## Table of Contents
 
@@ -67,7 +67,7 @@ The plugin registers the `create_personalized_page` kind with the shared [action
 
 The card block carries the proposal, and the card defines click-to-start semantics; each kind supplies its fields and Skill entry. `personalized-pages` owns eligibility, duplicate checks, minimal scope, placement and content preparation. It allows implementation details needed for the agreed behavior, such as input validation and empty states; independent operations, sources, automation or broader access require a basis in the request or agreed context.
 
-The Host reserves a package name and starts a `cordis` subagent with the accepted brief and final location. Each attempt runs in a fresh `.dsh-created-plugins/<id>/` directory under the parent’s original workspace with the delegated file permissions. While the creation job runs under its original live root, its Creator and subagent descendants connected by live intermediate Agents may only list plugins, bundles and version exemptions through `plugin_manager`.
+The Host reserves a package name and starts a `ptc` subagent with the accepted brief and final location. The subagent uses the same skill catalog as other agents in Agent Mode, including `official-plugins` and `personalized-pages` when recommendations are enabled. Each attempt runs in a fresh `.dsh-created-plugins/<id>/` directory under the parent’s original workspace with the delegated file permissions. While the creation job runs under its original live root, its Creator and subagent descendants connected by live intermediate Agents may only list plugins, bundles and version exemptions through `plugin_manager`.
 
 The task asks the Creator to handle development, testing and UI/UX review without delegating or messaging the parent. The standard `send_message` tool remains available. The Creator builds and checks the plugin outside `bundle/` in that directory. Its last step is to rename the complete, independently installable package directory to `bundle/`. If the task cannot be completed, the Creator must leave `bundle/` absent. The Host ignores the final reply and all other working files. It accepts only a normally completed, uncancelled run with a real `bundle/` directory. A symlink at the package root fails validation.
 
@@ -107,7 +107,7 @@ The existing `skill` tool loads `personalized-pages` for an explicit interface r
 
 #### Token effect
 
-With recommendations enabled, the skill catalog contains one page-planning entry. The Creator preset excludes it. Full planning policy, handoff examples and the current official-plugin catalog load through `skill` when needed. In the Desktop app, the loaded body has about 11.0K characters: 6.5K of policy plus 4.4K of catalog text for 16 official plugins with English titles and descriptions only, growing with their number. A creation recommendation needs one skill load, and its `action-card` block ends the final answer. Only an accepted creation starts a background Creator run. The package itself completes delivery without a separate tool call. The card's information button explains potentially long generation and substantial token use; reading it starts no work.
+With recommendations enabled, the skill catalog contains one page-planning entry. Full planning policy, handoff examples and the current official-plugin catalog load through `skill` when needed. On macOS, loading the skill in a default Desktop profile appends about 11.2K characters, including 6.5K of policy and 4.6K of catalog text for 17 official plugins. Web omits the Desktop-only plugin and loads about 11.0K characters. The catalog uses English titles and descriptions and grows with the number of listed plugins. A creation recommendation needs one skill load, and its `action-card` block ends the final answer. Only an accepted creation starts a background Creator run. The package itself completes delivery without a separate tool call. The card's information button explains potentially long generation and substantial token use; reading it starts no work.
 
 #### KV Cache effect
 

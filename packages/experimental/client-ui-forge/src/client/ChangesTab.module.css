@@ -693,7 +693,7 @@
   max-width: 50%;
   overflow: hidden;
   padding: 0 6px;
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   background: var(--forge-fill);
   color: var(--dsw-alias-label-secondary);
   font-size: 11px;

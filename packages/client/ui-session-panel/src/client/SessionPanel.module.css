@@ -175,7 +175,8 @@
   right: 6px;
   left: 6px;
   height: 2px;
-  border-radius: 1px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-state-business-primary);
   content: '';
   pointer-events: none;
@@ -258,6 +259,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   content: '';
 }
 
@@ -516,6 +518,7 @@
   position: absolute;
   inset: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   content: '';
 }
 

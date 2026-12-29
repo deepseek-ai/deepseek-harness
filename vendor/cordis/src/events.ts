@@ -1,17 +1,8 @@
-import { defineProperty, type Awaitable, type Promisify } from '@deepseek-ai/cosmokit'
+import { defineProperty, isNullable } from '@deepseek-ai/cosmokit'
+import type { Awaitable, Promisify } from '@deepseek-ai/cosmokit'
 import { Context } from './context.ts'
 import { Fiber, FiberState, resolveConfig } from './fiber.ts'
 import { DisposableList, isObject, symbols } from './utils.ts'
-
-/**
- * Return whether an event result should stop a bail-style dispatch.
- *
- * @param value — a listener's return value.
- * @returns `true` unless `value` is `null`, `false`, or `undefined`.
- */
-export function isBailed(value: any) {
-  return value !== null && value !== false && value !== undefined
-}
 
 function aggregate(name: string | symbol, errors: any[]) {
   if (!errors.length) return
@@ -68,7 +59,7 @@ declare module './context.ts' {
      *
      * @param name — the event name.
      * @param args — arguments passed to each listener.
-     * @returns the first bail value (non-null, non-false, non-undefined), if any.
+     * @returns the first bail value (non-nullish), if any.
      */
     serial<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): Promisify<ReturnType<Events[K]>>
     /** Same as above, with an explicit `this` for listeners (also used for filtering). */
@@ -78,7 +69,7 @@ declare module './context.ts' {
      *
      * @param name — the event name.
      * @param args — arguments passed to each listener.
-     * @returns the first bail value (non-null, non-false, non-undefined), if any.
+     * @returns the first bail value (non-nullish), if any.
      */
     bail<K extends keyof Events>(name: K, ...args: Parameters<Events[K]>): ReturnType<Events[K]>
     /** Same as above, with an explicit `this` for listeners (also used for filtering). */
@@ -260,14 +251,14 @@ export class EventsService {
    * Run listeners in order, awaiting each, until one returns a bail value.
    *
    * @param args — optional `this`, the event name, then listener arguments.
-   * @returns the first bail value (see {@link isBailed}), if any.
+   * @returns the first bail value (non-nullish), if any.
    */
   async serial(...args: any[]) {
     const [thisArg, hooks] = this._resolve('serial', args)
     for (const hook of hooks) {
       if (hook.removed) continue
       const result = await Reflect.apply(hook.callback, thisArg, args)
-      if (isBailed(result)) return result
+      if (!isNullable(result)) return result
     }
   }
 
@@ -275,14 +266,14 @@ export class EventsService {
    * Run listeners synchronously until one returns a bail value.
    *
    * @param args — optional `this`, the event name, then listener arguments.
-   * @returns the first bail value (see {@link isBailed}), if any.
+   * @returns the first bail value (non-nullish), if any.
    */
   bail(...args: any[]) {
     const [thisArg, hooks] = this._resolve('bail', args)
     for (const hook of hooks) {
       if (hook.removed) continue
       const result = Reflect.apply(hook.callback, thisArg, args)
-      if (isBailed(result)) return result
+      if (!isNullable(result)) return result
     }
   }
 
@@ -341,7 +332,7 @@ export class EventsService {
    * Register an event listener owned by the current fiber.
    *
    * The listener is removed automatically when the fiber unloads. Throws
-   * `CordisError('INACTIVE_EFFECT')` if the fiber is not live.
+   * `FiberError('NOT_LIVE')` if the fiber is not live.
    *
    * @param name — the event name to listen for.
    * @param listener — called with the dispatch arguments.

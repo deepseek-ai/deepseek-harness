@@ -31,7 +31,7 @@ function bench(apps: readonly string[] | null = ['finder', 'cursor'], cwd: strin
   const controller = new OpenInAppController(fetcher)
   controller.choice.set(''); controller.apps.set(apps)
   const choose = vi.spyOn(controller, 'choose')
-  const fiber = ctx.plugin((scope) => { registerSessionOpenWith(scope, controller, locale.bind(NS), report) })
+  const fiber = ctx.use((scope) => { registerSessionOpenWith(scope, controller, locale.bind(NS), report) })
   const resolve = (kind: 'session' | 'sessionHeader' = 'session') => registry.resolve(kind === 'session'
     ? { kind, value: { sessionId, displayTitle: 'Captured' } }
     : { kind, value: { sessionId } })
@@ -118,7 +118,7 @@ it('withdraws both registrations and their observers on unload and reinstalls wi
   expect(b.fetcher).not.toHaveBeenCalled()
   b.controller.apps.set(['cursor'])
   expect(b.resolve().source.getSnapshot()).toEqual([])
-  const replacement = b.ctx.plugin((scope) => { registerSessionOpenWith(scope, b.controller, b.locale.bind(NS), b.report) })
+  const replacement = b.ctx.use((scope) => { registerSessionOpenWith(scope, b.controller, b.locale.bind(NS), b.report) })
   await replacement.await()
   expect(b.resolve().source.getSnapshot()).toHaveLength(1)
   expect(b.resolve('sessionHeader').source.getSnapshot()).toHaveLength(1)

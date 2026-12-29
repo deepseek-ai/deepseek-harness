@@ -106,16 +106,16 @@ async function mount(options: {
   const workspaces = options.workspaces ?? []
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
   ctx.tools.setRoot(new NativeToolRegistry())
-  await ctx.plugin(Storage)
-  await ctx.plugin(StorageJson, { root: await directory() })
-  await ctx.plugin(StorageDomain, { backend: 'json' })
+  await ctx.use(Storage)
+  await ctx.use(StorageJson, { root: await directory() })
+  await ctx.use(StorageDomain, { backend: 'json' })
   const workspaceDomain = await ctx.storageDomain.open(workspaceDomainSpec)
   for (const { id, directories: [main, ...rest], record } of workspaces) {
     await workspaceDomain.table('environments').put(record.defaultEnvironmentId, {
@@ -136,19 +136,19 @@ async function mount(options: {
   for (const [id, record] of options.cached ?? []) await cacheDomain.table('sessions').put(SessionId(id), record)
   await cacheDomain.close()
   // Stored headers are real empty logs of the JSONL backend; the listing reads them from the index alone.
-  await ctx.plugin(JsonlSessionPersistence, { root: join(await directory(), 'sessions'), compression: 'none' })
+  await ctx.use(JsonlSessionPersistence, { root: join(await directory(), 'sessions'), compression: 'none' })
   for (const header of options.headers ?? []) {
     const stored = await ctx.sessionPersistence.create(header)
     await stored.flush()
     await stored.close()
   }
-  await ctx.plugin(WorkspaceRegistry)
+  await ctx.use(WorkspaceRegistry)
   if (options.cache !== false) {
-    await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 1000, writeIntervalMs: 60_000 })
+    await ctx.use(SessionProjectionCache, { writeEveryEvents: 1000, writeIntervalMs: 60_000 })
   }
   await ctx.sessionProjections.register(titleProjectionDefinition)
-  await ctx.plugin(ListingQuery)
-  const fiber = await ctx.plugin(ToolSessionList)
+  await ctx.use(ListingQuery)
+  const fiber = await ctx.use(ToolSessionList)
   const read = vi.spyOn(ctx.sessionQuery, 'readSession')
   const titles = vi.spyOn(ctx.sessionQuery, 'readTitleSnapshots')
   const open = vi.spyOn(ctx.sessionPersistence, 'open').mockRejectedValue(new Error('listing must not open an event log'))

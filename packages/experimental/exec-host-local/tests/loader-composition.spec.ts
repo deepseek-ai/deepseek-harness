@@ -52,7 +52,7 @@ async function boot(config: Record<string, unknown> = {}, registry: Record<strin
   ].join('\n') + '\n')
   ctx = new Context()
   ctx.baseUrl = pathToFileURL(directory).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   Object.assign(ctx.loader.builtins, modules)
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(file).href } })

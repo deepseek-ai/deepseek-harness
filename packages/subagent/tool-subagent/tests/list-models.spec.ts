@@ -77,11 +77,11 @@ async function setupListTool(routes = [
 ]) {
   const ctx = ownContext(new Context())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(SubagentModelSelectionConfig, { enabled: true, allowedModels: routes })
+  await ctx.use(AgentLoop, {})
+  await ctx.use(SubagentModelSelectionConfig, { enabled: true, allowedModels: routes })
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
-  toolFibers.set(ctx, await ctx.plugin(tool, { provider: 'unused', modelDiscovery: true }))
+  await ctx.use(SubagentRuntime)
+  toolFibers.set(ctx, await ctx.use(tool, { provider: 'unused', modelDiscovery: true }))
   const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('discovery-parent') })
   callingAgents.set(ctx, agent)
   return ctx
@@ -117,12 +117,12 @@ describe('list_subagent_models', () => {
 
   it('registers discovery only on its configured owner and removes it on unload', async () => {
     const ctx = await setup({ provider: 'mock', modelSelection: true })
-    const sibling = await ctx.plugin(tool, {
+    const sibling = await ctx.use(tool, {
       provider: 'mock', toolName: 'other_subagent', modelSelection: true,
     })
     expect(ctx.tools.get('list_subagent_models')).toBeUndefined()
     const discoveryConfig = { provider: 'mock', toolName: 'discovery_subagent', modelDiscovery: true }
-    const owner = await ctx.plugin(tool, discoveryConfig)
+    const owner = await ctx.use(tool, discoveryConfig)
     const schemas = ctx.tools.getAll()
     expect(schemas.filter(schema => schema.name === 'list_subagent_models')).toHaveLength(1)
     expect(schemas.find(schema => schema.name === 'discovery_subagent')!.parameters)
@@ -134,7 +134,7 @@ describe('list_subagent_models', () => {
     await owner.dispose()
     expect(ctx.tools.get('list_subagent_models')).toBeUndefined()
     expect(ctx.tools.get('subagent')).toBeDefined()
-    const reloaded = await ctx.plugin(tool, discoveryConfig)
+    const reloaded = await ctx.use(tool, discoveryConfig)
     expect(ctx.tools.getAll().filter(schema => schema.name === 'list_subagent_models')).toHaveLength(1)
     await reloaded.dispose()
     expect(ctx.tools.get('list_subagent_models')).toBeUndefined()
@@ -143,7 +143,7 @@ describe('list_subagent_models', () => {
   it('rejects a second discovery owner in the same scope without removing the first', async () => {
     const ctx = await setup({ provider: 'mock', modelDiscovery: true })
     const definition = ctx.tools.get('list_subagent_models')
-    await expect(ctx.plugin(tool, {
+    await expect(ctx.use(tool, {
       provider: 'mock', toolName: 'other_subagent', modelDiscovery: true,
     })).rejects.toThrow('already registered')
     expect(ctx.tools.get('list_subagent_models')).toBe(definition)
@@ -155,8 +155,8 @@ describe('list_subagent_models', () => {
     const first = await ctx.agents.create({ sessionId: brandString<SessionId>('first-discovery-owner') })
     const second = await ctx.agents.create({ sessionId: brandString<SessionId>('second-discovery-owner') })
     const config = { provider: 'mock', toolName: 'scoped_subagent', modelDiscovery: true }
-    const firstOwner = await first.agent.ctx.plugin(tool, config)
-    const secondOwner = await second.agent.ctx.plugin(tool, config)
+    const firstOwner = await first.agent.ctx.use(tool, config)
+    const secondOwner = await second.agent.ctx.use(tool, config)
     const firstDefinition = ctx.tools.get('list_subagent_models', first.agent)
     const secondDefinition = ctx.tools.get('list_subagent_models', second.agent)
     expect(firstDefinition).toBeDefined()
@@ -172,15 +172,15 @@ describe('list_subagent_models', () => {
 
   it('requires a calling Agent and an effective parent route', async () => {
     const ctx = ownContext(new Context())
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(tool, { provider: 'unused', modelDiscovery: true })
+    await ctx.use(SubagentRuntime)
+    await ctx.use(tool, { provider: 'unused', modelDiscovery: true })
     const agentless = await call(ctx, {})
     expect(text(agentless)).toContain('requires a calling agent')
     expect(agentless.error?.info).toEqual({ name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' })
@@ -211,16 +211,16 @@ describe('list_subagent_models', () => {
   it('stays registered without the LLM service and rejects discovery calls', async () => {
     const parent = await setupListTool()
     const ctx = ownContext(new Context())
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(SubagentModelSelectionConfig, { enabled: true, allowedModels: [{ provider: 'alpha', model: 'fast' }] })
-    await ctx.plugin(tool, { provider: 'unused', modelDiscovery: true })
+    await ctx.use(SubagentRuntime)
+    await ctx.use(SubagentModelSelectionConfig, { enabled: true, allowedModels: [{ provider: 'alpha', model: 'fast' }] })
+    await ctx.use(tool, { provider: 'unused', modelDiscovery: true })
     callingAgents.set(ctx, callingAgents.get(parent)!)
     expect(ctx.tools.get('list_subagent_models')).toBeDefined()
     const result = await call(ctx, {})

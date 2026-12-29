@@ -12,7 +12,7 @@ it('reads current browser information before login and withdraws the service on 
   onTestFinished(() => ctx.fiber.dispose())
   expect('default' in deviceInfo).toBe(false)
   expect(Loader.prototype.unwrapExports(deviceInfo)).toBe(deviceInfo)
-  const fiber = ctx.plugin(deviceInfo)
+  const fiber = ctx.use(deviceInfo)
   await fiber
 
   const description = ctx.deviceInfo.getClientInfo()

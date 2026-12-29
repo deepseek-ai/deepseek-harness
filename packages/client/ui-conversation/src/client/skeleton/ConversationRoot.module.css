@@ -296,7 +296,8 @@
   bottom: -1px;
   left: var(--dsh-tab-hit-inline);
   height: 2px;
-  border-radius: 2px;
+  border-radius: 999px;
+  corner-shape: round;
   background: transparent;
 }
 

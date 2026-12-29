@@ -57,9 +57,9 @@ async function folded(
 ): Promise<{ ctx: Context; session: Session; state: () => SessionWorktreeProjectionState }> {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(provider)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(provider)
+  await ctx.use(SessionProjectionRegistry)
   const states = await ctx.sessionProjections.register(sessionWorktreeProjection)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('worktree-session-projection') })
   return { ctx, session, state: () => states.stateOf(session) }
@@ -70,7 +70,7 @@ async function plainSession(cwd: string): Promise<Session> {
   const id = brandString<SessionId>('worktree-session-plain')
   const ctx = new Context()
   try {
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     return await createUnpublishedSession(ctx, { id, header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd } })
   } finally {
     await ctx.fiber.dispose()

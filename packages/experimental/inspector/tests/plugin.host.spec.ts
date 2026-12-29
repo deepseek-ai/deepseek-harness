@@ -43,11 +43,11 @@ describe('experimental Inspector Host plugin', () => {
     const routes: Pick<WebServer, 'register' | 'registerUpgrade'> = { register: registerRoute, registerUpgrade }
     let authenticated = false
     context.provide('webServer', routes as WebServer)
-    await context.plugin(Connection).await()
+    await context.use(Connection).await()
     const connection = context.connection
     registerRoute.mockClear()
     context.connection.authentication.register({ authenticate: () => authenticated ? connection.browserPeer : undefined })
-    const fiber = context.plugin(
+    const fiber = context.use(
       { name, inject: [...inject], Config, apply },
       { port: 0, captureFetch: false, profileStalls: false },
     )
@@ -131,8 +131,8 @@ describe('experimental Inspector Host plugin', () => {
     context.provide('webServer', routes as WebServer)
     new ConnectionAuthentication(context)
     new HostConnectionService(context, [])
-    await context.plugin(SkillRegistry).await()
-    const fiber = context.plugin(
+    await context.use(SkillRegistry).await()
+    const fiber = context.use(
       { name, inject: [...inject], Config, apply },
       { port: 0, captureFetch: false, profileStalls: false, traceSkill: false },
     )
@@ -154,7 +154,7 @@ describe('experimental Inspector Host plugin', () => {
       cordis: { getTree: () => Promise.reject(new Error('unused test service')) },
     })
 
-    const fiber = context.plugin(
+    const fiber = context.use(
       { name, inject: [...inject], Config, apply },
       { port, captureFetch: false, profileStalls: false },
     )
@@ -173,7 +173,7 @@ describe('experimental Inspector Host plugin', () => {
     new ConnectionAuthentication(context)
     const connection = new HostConnectionService(context, [])
     vi.mocked(open).mockRejectedValueOnce(new Error('Chrome unavailable'))
-    const fiber = context.plugin({ name, inject: [...inject], Config, apply }, { port: 0, captureFetch: false, profileStalls: false })
+    const fiber = context.use({ name, inject: [...inject], Config, apply }, { port: 0, captureFetch: false, profileStalls: false })
     await fiber.await()
     expect(context.get('inspector')).toBeDefined()
     expect(open).toHaveBeenCalledOnce()

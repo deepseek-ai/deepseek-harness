@@ -177,7 +177,7 @@ describe('viewer status', () => {
     }
     const ctx = new Context()
     const locale = provideViewerLocale(ctx)
-    const fiber = ctx.plugin({ inject: [...inject], apply })
+    const fiber = ctx.use({ inject: [...inject], apply })
     ctx.provide('sessions', {
       list: {
         getSnapshot: () => createSnapshotStore<{ byId: Record<string, unknown> }>({ byId: {} }).getSnapshot(),
@@ -236,7 +236,7 @@ describe('viewer status', () => {
     }
     const ctx = new Context()
     provideViewerLocale(ctx)
-    const fiber = ctx.plugin({ inject: [...inject], apply })
+    const fiber = ctx.use({ inject: [...inject], apply })
     ctx.provide('sessions', {
       list: {
         getSnapshot: () => createSnapshotStore<{ byId: Record<string, unknown> }>({ byId: {} }).getSnapshot(),

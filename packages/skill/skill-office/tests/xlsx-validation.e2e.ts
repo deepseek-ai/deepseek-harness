@@ -56,7 +56,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY || !runtime)('Excel validation sco
       sourceImport: 'tsx/esm',
       tsconfigPath: join(repo, 'tsconfig.base.json'),
       configPath,
-      binArgs: ['--profile', 'headless', '--patch', configPath,
+      binArgs: ['--profile', 'headless', '--patch', join(repo, 'apps/cli/config/examples/native.patch.yml'), '--patch', configPath,
         `${task} Use input.xlsx and save the finished workbook as result.xlsx. Preserve the Notes sheet and leave input.xlsx unchanged. Respond briefly in English.`,
       ],
       processTimeoutMs: 110_000,

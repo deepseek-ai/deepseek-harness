@@ -25,7 +25,7 @@ it('displays Japanese plugin titles and descriptions from package metadata', asy
   await page.goto(scaffold.authenticatedUrl)
   await page.getByRole('button', { name: 'プラグイン', exact: true }).click()
   const panel = page.locator('[data-plugin-panel]')
-  const title = panel.getByRole('button', { name: '自動認可レビュー', exact: true })
+  const title = panel.getByRole('button', { name: '自動権限モード', exact: true })
   await title.click()
   const detail = panel.locator('[data-plugin-detail="@deepseek-ai/dsh-experimental-auto-review"]')
   await detail.getByText(experimentalBundleDescription('auto-review', 'ja'), { exact: true }).first().waitFor()

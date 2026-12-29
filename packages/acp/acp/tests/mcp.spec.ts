@@ -7,11 +7,11 @@ import { mountAcpMcpServers } from '../src/mcp.ts'
 /** Context stand-in that captures validated MCP configs without opening transports. */
 function captureContext(): { ctx: Context; configs: McpClientConfig[] } {
   const configs: McpClientConfig[] = []
-  const plugin = vi.fn((_plugin: unknown, config: McpClientConfig) => {
+  const use = vi.fn((_plugin: unknown, config: McpClientConfig) => {
     configs.push(config)
     return Promise.resolve(undefined)
   })
-  return { ctx: { plugin } as unknown as Context, configs }
+  return { ctx: { use } as unknown as Context, configs }
 }
 
 describe('ACP MCP declaration mapping', () => {

@@ -13,8 +13,8 @@ const testId = (value: string): SessionId => brandString<SessionId>(value)
 async function mount(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
   return ctx
 }
 
@@ -22,7 +22,7 @@ async function mintScope(ctx: Context, name: string): Promise<Scope> {
   let scope!: Scope
   // The scoped context resolves services through the MINTING plugin's
   // dependency chain — the minter must inject what scope holders will reach.
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, { name }) },
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, { name }) },
     { inject: ['sessions'] }))
   return scope
 }

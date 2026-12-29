@@ -2,7 +2,7 @@
 
 English | [中文](permission-presets.zh.md)
 
-The permission-preset layer of [dsh-permission-presets](../../packages/interaction/permission-presets) (`ctx.permissionPresets`, `PermissionPresetService`) bundles the two independent enforcement knobs — [sandbox mode](sandbox.md) (`sandbox/mode`) and [approval policy](approval.md) (`approval/policy`) — into named presets a client offers as one Permissions selector. The configured table owns future-session defaults, while the fixed `registerAuto(admit)` hook lets the [Auto review](../../packages/experimental/auto-review/README.md) integration publish its current-session-only option for one effect lifetime. The layer is optional and owns no execution policy: prompt narration and replay keep reading their knob folds, while Auto review owns the additional enforcement. The [package README](../../packages/interaction/permission-presets/README.md) owns composition status and limitations; the [historical sandbox switching design](../../.agents/notes/archived/feature/2026-07-06-sandbox.md) records the original knob rationale.
+The permission-preset layer of [dsh-permission-presets](../../packages/interaction/permission-presets) (`ctx.permissionPresets`, `PermissionPresetService`) bundles the two independent enforcement knobs — [sandbox mode](sandbox.md) (`sandbox/mode`) and [approval policy](approval.md) (`approval/policy`) — into named presets a client offers as one Permissions selector. The configured table and, while live, Auto supply both current-session choices and future-session defaults; the fixed `registerAuto(admit)` hook lets the [Auto mode](../../packages/experimental/auto-review/README.md) integration publish its option for one effect lifetime. The layer is optional and owns no execution policy: prompt narration and replay keep reading their knob folds, while Auto mode owns the additional enforcement. The [package README](../../packages/interaction/permission-presets/README.md) owns composition status and limitations; the [historical sandbox switching design](../../.agents/notes/archived/feature/2026-07-06-sandbox.md) records the original knob rationale.
 
 Source: [`packages/interaction/permission-presets/src/index.ts`](../../packages/interaction/permission-presets/src/index.ts)
 
@@ -25,28 +25,35 @@ interface PresetSpec {
 ```
 
 ```ts type-equiv
-/** The {@link PermissionPresetService} config: preset table and composition default. */
+/** The {@link PermissionPresetService} config: preset table, composition default, and confirmation opt-outs. */
 interface Config {
   /**
    * The preset table: name → knob bundle. Defaults to `workspace-write`
    * (workspace-write + ask) and `danger-full-access` (danger-full-access +
    * never). The names `custom` and `auto` are reserved for derived state and
-   * the Auto review integration respectively.
+   * the Auto mode integration respectively.
    */
   presets: Record<string, PresetSpec>
   /**
    * Default for new sessions. When omitted, the preset matching the composed
-   * sandbox and approval defaults is used.
+   * sandbox and approval defaults is used. May name a dynamically contributed
+   * preset such as `auto`; when that integration is absent, it falls back to
+   * the composed default.
    */
   defaultPreset: Volatile<string | undefined>
+  /**
+   * Preset ids whose GUI risk confirmation dialog is skipped. Persisted on the
+   * permission namespace so any gated mode can opt out of repeated prompts.
+   */
+  skipConfirmations: Volatile<string[]>
 }
 ```
 
 The service requires a confining `ctx.shell` executor and `ctx.approval`, and misconfiguration fails at plugin load: configured entries named `custom` or `auto` throw, and composing over a bash executor that does not confine (no `sandboxMode` capability fact) throws because presets bundle a sandbox mode.
 
-## Fixed current-session Auto registration
+## Fixed Auto registration
 
-The Auto integration calls `registerAuto(admit)` for its effect lifetime. This service fixes the `auto` identity and its `danger-full-access` plus `ask` bundle, and a recorded Auto selection also matches the `never` policy that delegated children pin; the shipped client locale dictionaries own Auto's label and description, while configured preset presentation remains Host-owned. Callers cannot publish another preset through a generic contribution API. Auto appears after configured presets, never enters the `permission.defaultPreset` settings schema, and disappears when the effect is disposed. The synchronous `admit` callback runs before Auto selection mutates the Session and before a stored Auto Session publishes, so a missing or closing integration does not rewrite the durable identity.
+The Auto integration calls `registerAuto(admit)` for its effect lifetime. This service fixes the `auto` identity and its `danger-full-access` plus `ask` bundle, and a recorded Auto selection also matches the `never` policy that delegated children pin; the Auto plugin's browser half registers Auto's label, description, and confirmation copy through the client `ctx.permissionModes` registry, while configured preset presentation remains Host-owned. Callers cannot publish another preset through a generic contribution API. Auto appears after configured presets, can serve as a new-session default while its integration is live, and disappears when the effect is disposed; a stored Auto default falls back to the composed default when the integration is absent. The synchronous `admit` callback runs before live Auto selection, fresh-session default seeding, and stored Auto Session publication, so a missing or closing integration does not rewrite the durable identity.
 
 Registering or removing Auto emits the payload-free `permission-presets/catalog-changed` notification. Process consumers subscribe before calling `catalog()`, then re-read the complete selectable catalog after each notification. The `permissions` Session projection contains only `currentValue`, so catalog changes append no Session event, publish no Session projection frame, and leave the Session sequence unchanged.
 
@@ -54,7 +61,7 @@ Registering or removing Auto emits the payload-free `permission-presets/catalog-
 
 `current(session)` derives the effective preset from the required `permissions` projection. The unit folds the session's sandbox mode, approval policy, and recorded selection; values absent within that state fall back to the executor's configured mode and the approval service config, then `ask`. A missing projection key fails explicitly. The service prefers a still-matching selection, including a recorded Auto selection under the `never` approval policy, then the first matching configured entry, and otherwise returns `CUSTOM_PRESET` (`'custom'`). `custom` is derived-only: clients may display it as the current value, but it is never a switch target or an event payload.
 
-`names` lists configured presets in declaration order followed by Auto while its integration is live. `catalog()` returns those selectable entries as one process-level snapshot. `optionOf(name)` builds an available entry (its label falls back to the key) or the derived `custom` presentation, and throws for any other name. Clients join the catalog with the Session projection; `custom` may label the current value but never becomes a catalog entry.
+`names` lists configured presets in declaration order followed by Auto while its integration is live. `catalog()` returns those selectable entries as one process-level snapshot. `optionOf(name)` builds an available entry (its label falls back to the key, and Auto carries `requiresConfirmation` so a client without its warning does not offer it) or the derived `custom` presentation, and throws for any other name. Clients join the catalog with the Session projection; `custom` may label the current value but never becomes a catalog entry.
 
 ```ts type-equiv
 /** Presentation for an available preset or the derived `custom` current value. */
@@ -65,6 +72,11 @@ interface PresetOption {
   name: string
   /** One user-facing sentence on what the value means; omitted when not configured. */
   description?: string
+  /**
+   * Present on a preset that a user may select only after acknowledging its
+   * risk. A client without a warning to show for it does not offer the preset.
+   */
+  requiresConfirmation?: true
 }
 ```
 
@@ -117,9 +129,9 @@ Owns the deployment's configured permission presets, the fixed Auto integration 
 @Remote({ name: 'set' }) setPreset(request: PermissionPresetSetRequest): PermissionSelection
 
 /**
- * Publish the fixed current-session Auto preset for the calling
- * integration's effect lifetime.
- * @param admit - synchronous gate run before live Auto selection or restore.
+ * Publish the fixed Auto preset for the calling integration's effect
+ * lifetime.
+ * @param admit - synchronous gate run before live Auto selection, fresh-session default seeding, or restore.
  * @returns the async effect disposer that removes Auto.
  */
 registerAuto(admit: () => void): () => Promise<void>

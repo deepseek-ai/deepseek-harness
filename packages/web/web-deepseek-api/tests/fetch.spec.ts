@@ -66,10 +66,10 @@ describe('DeepSeek Fetch API', () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ title: '', content: 'body' })))
     const ctx = new Context()
     try {
-      await ctx.plugin(WebRuntime, { searchProvider: 'deepseek-search-api', fetchProvider: 'deepseek-fetch-api' })
+      await ctx.use(WebRuntime, { searchProvider: 'deepseek-search-api', fetchProvider: 'deepseek-fetch-api' })
       ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot([{ source: 'process', values: { DEEPSEEK_API_KEY: 'ds-key' } }]))
-      await ctx.plugin(DeepSeekAuth)
-      const fiber = await ctx.plugin(webApiPlugin, { fetchBaseURL: BASE })
+      await ctx.use(DeepSeekAuth)
+      const fiber = await ctx.use(webApiPlugin, { fetchBaseURL: BASE })
       await expect(ctx.web.fetch({ url: 'https://example.com' })).resolves.toMatchObject({ body: { content: 'body' } })
       await fiber.dispose()
       await expect(ctx.web.fetch({ url: 'https://example.com' })).rejects.toMatchObject({ code: 'WEB_PROVIDER_CONFIGURED_MISSING' })

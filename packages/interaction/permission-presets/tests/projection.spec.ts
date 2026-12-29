@@ -31,15 +31,15 @@ async function harness(options: {
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
   await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(CommandRuntime)
+  await ctx.use(CommandRuntime)
   ctx.provide('shell', {
     sandboxMode: 'workspace-write',
     resolve() { throw new Error('permission tests do not execute bash') },
     run() { throw new Error('permission tests do not execute bash') },
     start() { throw new Error('permission tests do not execute bash') },
   })
-  await ctx.plugin(ApprovalService)
-  if (options.withPermission !== false) await ctx.plugin(PermissionPresetService, options.config ?? {})
+  await ctx.use(ApprovalService)
+  if (options.withPermission !== false) await ctx.use(PermissionPresetService, options.config ?? {})
   const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('perm-projected') })
   return { ctx, session: agent.session }
 }
@@ -48,12 +48,12 @@ async function harness(options: {
 async function agentFor(ctx: Context, session: Session) {
   const inject = vi.fn<Agent['inject']>()
   const agent = { id: session.id, session, inject } as unknown as Agent
-  await ctx.plugin(Object.assign((inner: Context) => { createScope(inner, agent) }, { inject: ['commands'] }))
+  await ctx.use(Object.assign((inner: Context) => { createScope(inner, agent) }, { inject: ['commands'] }))
   return { agent, inject }
 }
 
 async function mountAuto(ctx: Context) {
-  return ctx.plugin(Object.assign((pluginCtx: Context) => {
+  return ctx.use(Object.assign((pluginCtx: Context) => {
     pluginCtx.permissionPresets.registerAuto(() => {})
   }, { inject: ['permissionPresets'] }))
 }
@@ -137,7 +137,7 @@ describe('permissions projection unit', () => {
   it('has no permissions key without the service, and drops it on unload (HMR safety)', async () => {
     const { ctx, session } = await harness({ withPermission: false })
     expect('permissions' in ctx.sessionProjections.getProjections(session).values).toBe(false)
-    const fiber = await ctx.plugin(PermissionPresetService, {})
+    const fiber = await ctx.use(PermissionPresetService, {})
     expect(ctx.sessionProjections.getProjections(session).values.permissions)
       .toMatchObject({ currentValue: 'workspace-write' })
     await fiber.dispose()
@@ -218,5 +218,5 @@ describe('/permission command', () => {
 
 it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(async (ctx) => {
   await harness({ ctx, withPermission: false })
-  return ctx.plugin(PermissionPresetService, {})
+  return ctx.use(PermissionPresetService, {})
 }))

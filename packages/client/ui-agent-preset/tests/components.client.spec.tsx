@@ -58,11 +58,9 @@ function renderSeat(
   state: Partial<AgentPresetSeatState> = {},
   select: () => Promise<string | undefined> = () => Promise.resolve(undefined),
   session?: { id: string; retainInfo: SessionRetainInfo | undefined },
-  enabled = true,
   responsive: ResponsiveHookOptions = {},
 ) {
   const store = createSnapshotStore<AgentPresetSeatState>({ ...SEAT_READY, ...state })
-  const developerTools = createSnapshotStore(enabled)
   const actions = {
     load: vi.fn(() => Promise.resolve()), select: vi.fn(select), introduced: vi.fn(),
     dismissRefusal: vi.fn((error: AgentPresetSeatState['error']) => {
@@ -75,7 +73,6 @@ function renderSeat(
     ...actions,
     ...responsiveHooks(responsive),
     sessionId: session === undefined ? undefined : brandString<SessionId>(session.id),
-    useDeveloperTools: bindSnapshotSelector(developerTools),
     useAgentPresetSeat: bindSnapshotSelector(store),
     useSessionRetainInfo: session === undefined
       ? useSessionRetainInfo
@@ -83,7 +80,7 @@ function renderSeat(
     t: translate,
   } as AgentPresetSeatProps
   render(<AgentPresetSeat {...props} />)
-  return { ...actions, developerTools, store }
+  return { ...actions, store }
 }
 
 /** One Session summary as the composer chip and the header label read it. */
@@ -135,7 +132,6 @@ function renderComposerSeat(
         useComposerNoticeYielded: bindSnapshotSelector(yielded),
         sessionId: brandString<SessionId>(sessionId),
         useSessions: bindSnapshotSelector(sessions),
-        useDeveloperTools: bindSnapshotSelector(createSnapshotStore(true)),
         useAgentPresetSeat: bindSnapshotSelector(store),
         useComposerNoticeDismissed: bindSnapshotSelector(dismissed),
         useSessionRetainInfo: <Selected,>(selector: (value: SessionRetainInfo | undefined) => Selected) => selector(retainInfo),
@@ -164,65 +160,46 @@ function renderLabel(
   const store = createSnapshotStore<AgentPresetSettingsState>({
     ...ROSTER_READY, options: SEAT_READY.options, ...roster,
   })
-  const sessions = createSnapshotStore({ byId: summary === undefined ? {} : { s1: summary } })
+  const sessions = createSnapshotStore<{ byId: Record<string, SummaryView> }>({
+    byId: summary === undefined ? {} : { s1: summary, s2: summary },
+  })
   const load = vi.fn(() => Promise.resolve())
-  const view = render(<AgentPresetLabel {...({
-    load,
-    sessionId: 's1',
+  const label = (id: string) => <AgentPresetLabel {...({
+    sessionId: brandString<SessionId>(id), readLabel, load,
     useSessions: bindSnapshotSelector(sessions),
     useAgentPresets: bindSnapshotSelector(store),
-    t: (key: keyof typeof en) => en[key],
-  } as unknown as AgentPresetLabelProps)} readLabel={readLabel} />)
-  return { load, readLabel, view }
+    t: translate,
+  } as AgentPresetLabelProps)} />
+  const view = render(label('s1'))
+  return { load, readLabel, view, store, showSession: (id: string) => { view.rerender(label(id)) } }
 }
 
 describe('the new-session chip', () => {
-  it.each([false, true])('offers Standard, Chat, Creator and custom presets with Developer tools %s', (enabled) => {
-    const actions = renderSeat({ options: [
-      { id: 'standard' }, { id: 'chat' }, { id: 'ptc' }, { id: 'minimal' }, { id: 'cordis' }, { id: 'mine' },
-    ] }, undefined, undefined, enabled)
-
+  it('offers Agent Mode and Chat mode, followed by optional Legacy and custom modes', () => {
+    const actions = renderSeat({ options: [{ id: 'ptc' }, { id: 'chat' }, { id: 'standard' }, { id: 'mine' }] })
     fireEvent.click(screen.getByRole('button'))
-    expect(screen.getAllByRole('menuitem')).toHaveLength(enabled ? 6 : 4)
-    expect(screen.getByRole('menuitem', { name: /^Standard mode/ })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: /^Chat mode/ })).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: /^mine/ })).toBeTruthy()
-    expect(screen.queryByRole('menuitem', { name: /^PTC mode/ }) !== null).toBe(enabled)
-    expect(screen.queryByRole('menuitem', { name: /^Minimal mode/ }) !== null).toBe(enabled)
-    fireEvent.click(screen.getByRole('menuitem', { name: /^Creator mode/ }))
-    expect(actions.select).toHaveBeenCalledWith('cordis')
+    const items = screen.getAllByRole('menuitem')
+    expect(items).toEqual(['Agent Mode', 'Chat mode', 'Legacy mode', 'mine']
+      .map(name => screen.getByRole('menuitem', { name: new RegExp('^' + name) })))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Agent Mode/ }))
+    expect(actions.select).toHaveBeenCalledWith('ptc')
   })
 
-  it('keeps a named custom preset that overrides a development preset id', () => {
-    renderSeat({ options: [{ id: 'ptc', name: 'My workflow' }] }, undefined, undefined, false)
+  it('keeps a named custom preset that overrides the Agent Mode preset id', () => {
+    renderSeat({ options: [{ id: 'ptc', name: 'My workflow' }] })
     fireEvent.click(screen.getByRole('button'))
     expect(screen.getByRole('menuitem', { name: /^My workflow/ })).toBeTruthy()
   })
 
-  it('keeps the current mode visible without opening a picker when all options are hidden', () => {
-    const actions = renderSeat({ current: 'minimal', options: [{ id: 'ptc' }, { id: 'minimal' }] }, undefined, undefined, false)
-    const trigger = screen.getByRole<HTMLButtonElement>('button', { name: en.presetMinimalName })
-    expect(trigger.disabled).toBe(true)
+  it('closes a picker when Legacy is disabled and retains a hidden current label', () => {
+    const actions = renderSeat({ current: 'standard', options: [{ id: 'chat' }, { id: 'ptc' }, { id: 'standard' }] })
+    const trigger = screen.getByRole<HTMLButtonElement>('button', { name: en.presetStandardName })
     fireEvent.click(trigger)
+    expect(screen.getByRole('menuitem', { name: /^Legacy mode/ })).toBeTruthy()
+    act(() => { actions.store.set({ ...actions.store.getSnapshot(), options: [{ id: 'chat' }, { id: 'ptc' }] }) })
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByRole('menu')).toBeNull()
-    expect(actions.select).not.toHaveBeenCalled()
-  })
-
-  it('closes a picker when its last visible option disappears and keeps it closed when options return', () => {
-    const options = [{ id: 'minimal' }, { id: 'mine' }]
-    const actions = renderSeat({ current: 'minimal', options }, undefined, undefined, false)
-    const trigger = screen.getByRole<HTMLButtonElement>('button', { name: en.presetMinimalName })
-    fireEvent.click(trigger)
-    expect(screen.getByRole('menuitem', { name: /^mine/ })).toBeTruthy()
-    act(() => { actions.store.set({ ...actions.store.getSnapshot(), options: [{ id: 'ptc' }, { id: 'minimal' }] }) })
-    expect(trigger.disabled).toBe(true)
-    expect(trigger.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByRole('menu')).toBeNull()
-    act(() => { actions.store.set({ ...actions.store.getSnapshot(), options }) })
-    expect(trigger.disabled).toBe(false)
-    expect(trigger.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByRole('menu')).toBeNull()
+    expect(trigger.textContent).toBe(en.presetStandardName)
     expect(actions.select).not.toHaveBeenCalled()
   })
 
@@ -257,19 +234,6 @@ describe('the new-session chip', () => {
     // in for the name.
     expect(screen.getByText(en.noDescription)).toBeTruthy()
     expect(screen.getByText('mine')).toBeTruthy()
-  })
-
-  it('closes the picker immediately when developer tools turn off without changing the staged preset', () => {
-    const actions = renderSeat()
-    fireEvent.click(screen.getByRole('button'))
-    expect(screen.getByText(en.presetStandardDescription)).toBeTruthy()
-    act(() => { actions.developerTools.set(false) })
-    expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByText(en.presetStandardDescription)).toBeNull()
-    expect(actions.select).not.toHaveBeenCalled()
-    act(() => { actions.developerTools.set(true) })
-    expect(screen.getByRole('button').getAttribute('aria-expanded')).toBe('false')
-    expect(screen.getByRole('button').textContent).toContain(en.presetStandardName)
   })
 
   it('falls back to the id when the staged preset published no name', () => {
@@ -312,8 +276,42 @@ describe('the new-session chip', () => {
     expect(screen.queryByRole('button')).toBeNull()
     cleanup()
 
-    renderSeat({ current: '' })
+    renderSeat({ current: '', options: [] })
     expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('offers an unselected menu when no default is configured', () => {
+    const actions = renderSeat({ current: '', options: [{ id: 'chat' }, { id: 'ptc' }] })
+    fireEvent.click(screen.getByRole('button', { name: en.chooseMode }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Chat mode/ }))
+    expect(actions.select).toHaveBeenCalledWith('chat')
+  })
+
+  it.each([
+    { current: 'cordis', hidden: 'standard' },
+    { current: 'cordis', hidden: 'cordis' },
+    { current: 'minimal', hidden: 'minimal' },
+  ])('shows the hidden $hidden label without offering it in either picker', ({ current, hidden }) => {
+    const state = {
+      current, options: [{ id: 'ptc' }], unavailable: { [current]: { id: hidden, name: 'My mode', description: 'Private tools' } },
+    }
+    renderSeat(state)
+    fireEvent.click(screen.getByRole('button', { name: 'My mode' }))
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1)
+    expect(screen.getByRole('menuitem', { name: /^Agent Mode/ })).toBeTruthy()
+    cleanup()
+    renderComposerSeat(IMPORTED, state)
+    fireEvent.click(screen.getByRole('button', { name: 'Session mode: My mode' }))
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1)
+    expect(screen.getByRole('menuitem', { name: /^Agent Mode/ })).toBeTruthy()
+  })
+
+  it('keeps a hidden current label without opening an empty menu', () => {
+    renderSeat({ current: 'private', options: [], unavailable: { private: { id: 'private', name: 'Personal' } } })
+    expect(screen.getByRole('button', { name: 'Personal' })).toHaveProperty('disabled', true)
+    cleanup()
+    renderSeat({ current: 'cordis', options: [], error: 'offline' })
+    expect(screen.getByRole('button', { name: 'cordis' })).toHaveProperty('disabled', true)
   })
 
   it('closes on an outside dismissal', () => {
@@ -333,8 +331,8 @@ describe('a refused switch', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const reason = 'failed to import loader entry live-on-mac (@deepseek-ai/dsh-also-gone)'
-      const actions = renderSeat({ current: '' }, undefined, undefined, false)
-      const refusal = { preset: { id: 'cordis' }, reason }
+      const actions = renderSeat({ current: '' })
+      const refusal = { preset: { id: 'ptc' }, reason }
       act(() => { actions.store.set({ ...actions.store.getSnapshot(), error: refusal }) })
 
       // The host refuses a mount discovery reported healthy, so this banner is
@@ -342,7 +340,7 @@ describe('a refused switch', () => {
       // the settings row shows the preset as fine.
       const banner = screen.getByRole('alert')
       expect(banner.textContent).toContain(reason)
-      expect(banner.textContent).toContain(en.presetCordisName)
+      expect(banner.textContent).toContain(en.presetAgentName)
       expect(screen.queryByRole('button')).toBeNull()
 
       act(() => { vi.advanceTimersByTime(7000) })
@@ -435,7 +433,7 @@ describe('the chip introduce cue', () => {
   })
 
   it('skips the run under reduced motion and acknowledges at once', () => {
-    const actions = renderSeat({ introduce: true }, undefined, undefined, true,
+    const actions = renderSeat({ introduce: true }, undefined, undefined,
       { matches: query => query === '(prefers-reduced-motion: reduce)' })
 
     expect(actions.introduced).toHaveBeenCalledTimes(1)
@@ -459,7 +457,7 @@ describe('the composer chip', () => {
     const actions = renderComposerSeat(IMPORTED)
 
     await waitFor(() => { expect(actions.load).toHaveBeenCalledTimes(1) })
-    const trigger = screen.getByRole('button', { name: 'Agent preset: Standard mode' })
+    const trigger = screen.getByRole('button', { name: 'Session mode: Legacy mode' })
     expect(trigger.getAttribute('title')).toBe(en.composerSeatHint)
     expect(trigger.textContent).toBe(en.presetStandardName)
     fireEvent.click(trigger)
@@ -519,7 +517,7 @@ describe('the composer chip', () => {
 })
 
 describe('the composer chip notice', () => {
-  const WITH_CHAT: Partial<AgentPresetSeatState> = { options: [{ id: 'standard' }, { id: 'chat' }, { id: 'mine' }] }
+  const WITH_CHAT: Partial<AgentPresetSeatState> = { current: 'ptc', options: [{ id: 'ptc' }, { id: 'chat' }, { id: 'mine' }] }
 
   it('says above the chip that the preset can be chosen, and dismisses on its close button', () => {
     const actions = renderComposerSeat(IMPORTED, WITH_CHAT, 1, false, 'card-and-editor')
@@ -530,7 +528,7 @@ describe('the composer chip notice', () => {
     expect(notice.lastElementChild).toMatchObject({ tagName: 'svg' })
     expect(notice.lastElementChild?.getAttribute('aria-hidden')).toBe('true')
     // The chip stays usable under the notice.
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Agent preset: Standard mode' }).disabled).toBe(false)
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Session mode: Agent Mode' }).disabled).toBe(false)
 
     fireEvent.click(screen.getByRole('button', { name: en.close }))
 
@@ -583,13 +581,13 @@ describe('the composer chip notice', () => {
   it('stays away once dismissed in this browser', () => {
     renderComposerSeat(IMPORTED, WITH_CHAT, 1, true)
 
-    expect(screen.getByRole('button', { name: 'Agent preset: Standard mode' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Session mode: Agent Mode' })).toBeTruthy()
     expect(screen.queryByRole('note')).toBeNull()
   })
 
   it('leaves while the menu is open and returns when the menu closes without a pick', () => {
     const actions = renderComposerSeat(IMPORTED, WITH_CHAT)
-    const trigger = screen.getByRole('button', { name: 'Agent preset: Standard mode' })
+    const trigger = screen.getByRole('button', { name: 'Session mode: Agent Mode' })
 
     fireEvent.click(trigger)
     expect(screen.getByRole('menu')).toBeTruthy()
@@ -604,7 +602,7 @@ describe('the composer chip notice', () => {
   it('counts a pick from the chip as the dismissal', () => {
     const actions = renderComposerSeat(IMPORTED, WITH_CHAT)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Agent preset: Standard mode' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Session mode: Agent Mode' }))
     fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${en.presetChatName}`) }))
 
     expect(actions.dismissComposerNotice).toHaveBeenCalledTimes(1)
@@ -634,11 +632,11 @@ describe('the composer chip notice', () => {
 
   it.each([
     { name: 'Chat mode', options: [{ id: 'standard' }, { id: 'mine' }] },
-    { name: 'Standard mode', options: [{ id: 'chat' }, { id: 'mine' }] },
+    { name: 'Agent Mode', options: [{ id: 'chat' }, { id: 'mine' }] },
   ])('stays out where the menu does not offer $name, which its copy names', ({ options }) => {
     renderComposerSeat(IMPORTED, { options, current: 'mine' })
 
-    expect(screen.getByRole('button', { name: 'Agent preset: mine' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Session mode: mine' })).toBeTruthy()
     expect(screen.queryByRole('note')).toBeNull()
   })
 })
@@ -664,13 +662,17 @@ describe('the session-header label', () => {
   })
 
 
-  it('names the preset the session runs, and never offers a switch', async () => {
-    const { load } = renderLabel({
+  it('waits for the roster before looking up the session label and never offers a switch', async () => {
+    const readLabel = vi.fn(async () => null)
+    const { load, store } = renderLabel({
       blank: false,
       projectionValues: { agentPreset: 'standard' },
-    })
+    }, { status: 'idle', options: [] }, readLabel)
 
     await waitFor(() => { expect(load).toHaveBeenCalledTimes(1) })
+    act(() => { store.set({ status: 'loading', error: null, options: [] }) })
+    act(() => { store.set(ROSTER_READY) })
+    expect(readLabel).not.toHaveBeenCalled()
     // A control here would promise a switch the host refuses outright.
     expect(screen.queryByRole('button')).toBeNull()
     expect(screen.getByText(en.presetStandardName)).toBeTruthy()
@@ -691,16 +693,74 @@ describe('the session-header label', () => {
     expect(screen.getByRole('tooltip').textContent).toBe(`mine\n${en.headerHint}`)
   })
 
-  it('shows the id until the roster resolves it', () => {
-    renderLabel({
-      blank: false,
-      projectionValues: { agentPreset: 'standard' },
-    }, { options: [] })
+  it.each(['ready', 'unavailable'] as const)('reads custom labels omitted from a %s roster', async (status) => {
+    const readLabel = vi.fn(async () => ({ id: 'standard', name: 'My workflow', description: 'My description' }))
+    const { load } = renderLabel({ blank: false, projectionValues: { agentPreset: 'standard' } }, {
+      status, options: status === 'ready' ? [{ id: 'chat' }] : [],
+    }, readLabel)
+    fireEvent.click(await screen.findByText('My workflow'))
+    expect(screen.getByRole('tooltip').textContent).toBe('My workflow\nMy description')
+    expect(readLabel).toHaveBeenCalledExactlyOnceWith('s1')
+    expect(load).not.toHaveBeenCalled()
+  })
 
-    // The session's own summary is the authority on which preset it runs; the
-    // roster only supplies the display name, and its arrival is a later frame.
-    fireEvent.click(screen.getByText('standard'))
-    expect(screen.getByRole('tooltip').textContent).toBe(`standard\n${en.headerHint}`)
+  it('rejects a late label after the roster starts offering the recorded mode', async () => {
+    const pending = Promise.withResolvers<PresetDisplaySource | null>()
+    const readLabel = vi.fn(() => pending.promise)
+    const { store } = renderLabel({ blank: false, projectionValues: { agentPreset: 'standard' } }, { options: [] }, readLabel)
+    act(() => { store.set({ ...ROSTER_READY, options: [{ id: 'standard', name: 'Visible' }] }) })
+    await act(async () => { pending.resolve({ id: 'standard', name: 'Previous' }) })
+    expect(screen.getByText('Visible')).toBeTruthy()
+    expect(screen.queryByText('Previous')).toBeNull()
+    expect(readLabel).toHaveBeenCalledOnce()
+  })
+
+  it('keeps labels scoped to the session and its current roster', async () => {
+    const pending = Promise.withResolvers<PresetDisplaySource | null>()
+    const readLabel = vi.fn(async (id: string): Promise<PresetDisplaySource | null> => ({ id: 'standard', name: 'Hidden ' + id }))
+    const { showSession, store } = renderLabel({
+      blank: false, projectionValues: { agentPreset: 'standard' },
+    }, { options: [] }, readLabel)
+    expect(await screen.findByText('Hidden s1')).toBeTruthy()
+    showSession('s2')
+    expect(screen.queryByText('Hidden s1')).toBeNull()
+    expect(await screen.findByText('Hidden s2')).toBeTruthy()
+    readLabel.mockImplementationOnce(() => pending.promise)
+    act(() => { store.set({ ...ROSTER_READY, options: [{ id: 'chat' }] }) })
+    expect(screen.queryByText('Hidden s2')).toBeNull()
+    await act(async () => { pending.resolve({ id: 'standard', name: 'Current' }) })
+    expect(screen.getByText('Current')).toBeTruthy()
+  })
+
+  it.each([
+    ['standard', en.presetStandardName], ['cordis', en.presetStandardName], ['minimal', en.presetMinimalName],
+  ] as const)('localizes the hidden historical %s preset without a second read', (agentPreset, expected) => {
+    const readLabel = vi.fn(async () => null)
+    renderLabel({ blank: false, projectionValues: { agentPreset } }, {
+      options: [{ id: 'chat' }, { id: 'ptc' }],
+      unavailable: { standard: { id: 'standard' }, cordis: { id: 'standard' }, minimal: { id: 'minimal' } },
+    }, readLabel)
+    expect(screen.getByText(expected)).toBeTruthy()
+    expect(readLabel).not.toHaveBeenCalled()
+  })
+
+  it('uses a named hidden preset from a roster without any selectable modes', () => {
+    const readLabel = vi.fn(async () => null)
+    renderLabel({ blank: false, projectionValues: { agentPreset: 'cordis' } }, {
+      status: 'unavailable', options: [], unavailable: { cordis: { id: 'team', name: 'Our workflow', description: 'Team tools' } },
+    }, readLabel)
+    fireEvent.click(screen.getByText('Our workflow'))
+    expect(screen.getByRole('tooltip').textContent).toBe('Our workflow\nTeam tools')
+    expect(readLabel).not.toHaveBeenCalled()
+  })
+
+  it('retains the recorded id if neither the roster nor the label provides metadata', async () => {
+    const readLabel = vi.fn(async () => null)
+    renderLabel({ blank: false, projectionValues: { agentPreset: 'cordis' } }, {
+      status: 'error', options: [], error: 'offline',
+    }, readLabel)
+    await waitFor(() => { expect(readLabel).toHaveBeenCalledOnce() })
+    expect(screen.getByText('cordis')).toBeTruthy()
   })
 
   it('reads the session-scoped preset label when the roster cannot be read', async () => {
@@ -711,8 +771,8 @@ describe('the session-header label', () => {
     }, { status: 'error', error: 'remote-access/denied', options: [] }, readLabel)
 
     expect(readLabel).toHaveBeenCalledWith('s1')
-    fireEvent.click(await screen.findByText(en.presetPtcName))
-    expect(screen.getByRole('tooltip').textContent).toBe(`${en.presetPtcName}\n${en.presetPtcDescription}`)
+    fireEvent.click(await screen.findByText(en.presetAgentName))
+    expect(screen.getByRole('tooltip').textContent).toBe(`${en.presetAgentName}\n${en.presetAgentDescription}`)
     cleanup()
 
     readLabel.mockResolvedValueOnce({ id: 'ptc', name: 'My workflow', description: 'My description' })
@@ -739,7 +799,7 @@ describe('the session-header label', () => {
     expect(screen.getByRole('tooltip').textContent).toBe(`mine\n${en.headerHint}`)
   })
 
-  it('keeps the recorded id when the session-scoped label read fails', async () => {
+  it('localizes the recorded mode when the session-scoped label read fails', async () => {
     const readLabel = vi.fn(async (): Promise<PresetDisplaySource | null> => {
       throw new Error('label unavailable')
     })
@@ -749,8 +809,8 @@ describe('the session-header label', () => {
     }, { status: 'error', error: 'remote-access/denied', options: [] }, readLabel)
 
     await waitFor(() => { expect(readLabel).toHaveBeenCalledWith('s1') })
-    fireEvent.click(screen.getByText('ptc'))
-    expect(screen.getByRole('tooltip').textContent).toBe(`ptc\n${en.headerHint}`)
+    fireEvent.click(screen.getByText(en.presetAgentName))
+    expect(screen.getByRole('tooltip').textContent).toBe(`${en.presetAgentName}\n${en.presetAgentDescription}`)
   })
 
   it('ignores a session-scoped label read that settles after unmount', async () => {

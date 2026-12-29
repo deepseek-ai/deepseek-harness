@@ -29,7 +29,7 @@ import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 async function memoryFixtureContext(): Promise<Context> {
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   return fixtureCtx
 }
 
@@ -46,10 +46,10 @@ interface StubAgent {
 }
 
 const isolatedInboxCtx = new Context()
-await isolatedInboxCtx.plugin(SessionStore)
-await isolatedInboxCtx.plugin(PersistedSessionDataService)
-await isolatedInboxCtx.plugin(SessionProjectionRegistry)
-await isolatedInboxCtx.plugin(AgentRegistry)
+await isolatedInboxCtx.use(SessionStore)
+await isolatedInboxCtx.use(PersistedSessionDataService)
+await isolatedInboxCtx.use(SessionProjectionRegistry)
+await isolatedInboxCtx.use(AgentRegistry)
 const sessionStubs = new WeakMap<SessionInterface, StubAgent>()
 
 /** Number the next balanced test-fixture turn. */
@@ -110,11 +110,11 @@ async function stubAgent(
 
 async function harness(config: { defaultMaxGoalRounds?: number } = {}) {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(GoalService, config)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(GoalService, config)
   const stub = await stubAgent(`goal-test-${Math.random()}`, undefined, ctx)
   await registerTestAgent(ctx, stub.agent)
   return { ctx, ...stub }
@@ -134,8 +134,8 @@ function appendRound(session: SessionInterface, ref: GoalRef, round: number): vo
 describe('GoalService creation and replay', () => {
   it('does not activate without the required projection registry', async () => {
     const ctx = new Context()
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(GoalService)
+    await ctx.use(AgentRegistry)
+    await ctx.use(GoalService)
     expect(ctx.get('goals')).toBeUndefined()
   })
 
@@ -191,9 +191,9 @@ describe('GoalService creation and replay', () => {
 
   it('also resolves the default when constructed directly without Cordis config normalization', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const stub = await stubAgent('goal-direct-construction')
     await registerTestAgent(ctx, stub.agent)
     class DirectGoalService extends GoalService {
@@ -208,9 +208,9 @@ describe('GoalService creation and replay', () => {
 
   it('declares no resource readers on goals/get, leaving its Session resource to the Agent lookup', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const goals = new GoalService(ctx)
     const marker = remoteMethods(goals).find(method => method.method === 'get')
     expect(marker).toMatchObject({ method: 'get' })
@@ -219,10 +219,10 @@ describe('GoalService creation and replay', () => {
 
   it('rejects invalid direct configuration', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await expect(ctx.plugin(GoalService, { defaultMaxGoalRounds: -1 })).rejects.toThrow(expect.objectContaining({
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await expect(ctx.use(GoalService, { defaultMaxGoalRounds: -1 })).rejects.toThrow(expect.objectContaining({
       code: 'GOAL_INVALID_MAX_ROUNDS',
     }))
   })
@@ -234,10 +234,10 @@ describe('GoalService creation and replay', () => {
     appendRound(first.session, created, 2)
 
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(GoalService)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(GoalService)
     const resumed = await stubAgent('seeded-goal', first.session.snapshotEvents())
     await registerTestAgent(ctx, resumed.agent)
     expect(ctx.goals.get(resumed.agent)).toMatchObject({
@@ -249,11 +249,11 @@ describe('GoalService creation and replay', () => {
 
   it('inherits the completed-turn goal prefix through an ordinary seeded fork with child activation disarmed', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(GoalService)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(GoalService)
     const parent = stubAgentForSession(await createLiveSession(ctx, { id: brandString<SessionId>('goal-fork-parent') }), ctx)
     await registerTestAgent(ctx, parent.agent)
     const goal = ctx.goals.create(parent.agent, { objective: 'inherit through fork', maxGoalRounds: 5 })
@@ -314,10 +314,10 @@ describe('GoalService creation and replay', () => {
 
   it('removes the service and projection with the providing fiber', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    const fiber = await ctx.plugin(GoalService)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    const fiber = await ctx.use(GoalService)
     const first = ctx.goals
     const stub = stubAgentForSession(await createDetachedSession(ctx, { id: brandString<SessionId>('goal-hmr') }))
     await registerTestAgent(ctx, stub.agent)
@@ -332,7 +332,7 @@ describe('GoalService creation and replay', () => {
     expect(checkpointRowsOf(ctx, await createDetachedSession(ctx, { id: brandString<SessionId>('goal-after-unload') }))).not.toHaveProperty('goal')
     expect(() => first.get(stub.agent)).toThrow('cannot get required service "agents" in inactive context')
 
-    await ctx.plugin(GoalService)
+    await ctx.use(GoalService)
     expect(ctx.goals).not.toBe(first)
     expect(ctx.goals.get(stub.agent)).toMatchObject({ id: goal.id, activation: 'disarmed' })
   })
@@ -527,11 +527,11 @@ describe('GoalService mutations', () => {
 
   it('publishes a mutation consistently to a reentrant session observer', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(GoalService)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(GoalService)
     const stub = stubAgentForSession(await createLiveSession(ctx, { id: brandString<SessionId>('goal-reentrant-observer') }), ctx)
     await registerTestAgent(ctx, stub.agent)
     let observed: ReturnType<GoalService['get']>
@@ -548,10 +548,10 @@ describe('GoalService mutations', () => {
 
   it('does not delegate goal persistence to agent injection', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(GoalService)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(GoalService)
     const stub = await stubAgent('goal-independent-injection')
     stub.agent.inject = () => { throw new Error('injection must not be called') }
     await registerTestAgent(ctx, stub.agent)

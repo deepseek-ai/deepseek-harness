@@ -45,7 +45,7 @@ describe('dsh-agent-loop-testkit', () => {
   it('rejects an invalid program concurrency limit during prerequisite mounting', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(FixtureRuntime)
+      await ctx.use(FixtureRuntime)
       await expect(mountAgentLoopTestDependencies(ctx, {
         tools: { mode: 'ptc', maxParallelSubCalls: 0 },
       })).rejects.toThrow('maxParallelSubCalls')
@@ -57,7 +57,7 @@ describe('dsh-agent-loop-testkit', () => {
   it('mounts the PTC executor with its runtime', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(FixtureRuntime)
+      await ctx.use(FixtureRuntime)
       await mountAgentLoopTestDependencies(ctx, { tools: { mode: 'ptc' } })
       expect((await ctx.systemPrompt.assemble()).tools.map(tool => tool.name)).toEqual(['run_code'])
     } finally {
@@ -98,7 +98,7 @@ describe('dsh-agent-loop-testkit', () => {
     const root = await mkdtemp(join(tmpdir(), 'testkit-filesystem-'))
     const ctx = new Context()
     try {
-      await ctx.plugin(FsLocal, { cwd: root })
+      await ctx.use(FsLocal, { cwd: root })
       await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
       const harness = await mountAgentLoopTestHarness(ctx)
       const agent = await harness.create(brandString<SessionId>('existing-filesystem'), {}, { cwd: root })
@@ -115,13 +115,13 @@ describe('dsh-agent-loop-testkit', () => {
 
   it('registers an Agent whose context is its own scope, and whose runtime methods do nothing', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, { personaPrefix: '' })
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
     const first = await registerScopedAgent(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('scoped-first') }))
     const second = await registerScopedAgent(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('scoped-second') }), { model: 'fixture' })
     expect(ctx.agents.get(first.id)).toBe(first)

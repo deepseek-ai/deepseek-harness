@@ -32,7 +32,7 @@ const RETENTION = 3_600_000
 async function boot(pool = new MemoryMediaPool(), overrides: Partial<ImConfig> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Storage)
+  await ctx.use(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend(pool))
   const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', facility)

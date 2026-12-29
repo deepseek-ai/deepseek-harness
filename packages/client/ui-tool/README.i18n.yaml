@@ -20,24 +20,27 @@
 /deepseek-ai-dsh-client-ui-tool/use-this-package/registering-a-business-tool-view:
   en: 3dd6bd71dfc5527d
   zh: 9fe3c2135014bb7b
+/deepseek-ai-dsh-client-ui-tool/use-this-package/registering-a-call-annotation:
+  en: 81fe7ad091b8c13e
+  zh: 22788b11e2a50d9b
 /deepseek-ai-dsh-client-ui-tool/use-this-package/built-in-views:
-  en: 38004285dcaa6d41
-  zh: 3356ebc5a00a08b9
+  en: 7cfd6aa0e6f6b1c6
+  zh: ce13cfb337fef9d9
 /deepseek-ai-dsh-client-ui-tool/understand-the-implementation:
   en: e5529d3c0f8e0c08
   zh: 2356087b23f6ea1a
 /deepseek-ai-dsh-client-ui-tool/understand-the-implementation/rendering-contract:
-  en: dde96d8f63bb57d2
-  zh: 0f53d95ecd94dd74
+  en: a78c3aef2be65d04
+  zh: 8dedd96af3774632
 /deepseek-ai-dsh-client-ui-tool/understand-the-implementation/cards:
-  en: ab7ee635d7f4ae33
-  zh: 40ef4d88a0570c3f
+  en: 188024d5b64d0b7c
+  zh: ed8e8fcca00db5ec
 /deepseek-ai-dsh-client-ui-tool/understand-the-implementation/declared-optional-capabilities:
   en: c1926deb4e5f3734
   zh: c5845f465b94a459
 /deepseek-ai-dsh-client-ui-tool/further-exploration:
-  en: 4a71dba4226d29ce
-  zh: 4977a9aa0a75c82c
+  en: 15ab00326b97b296
+  zh: c7073b57561619bb
 /deepseek-ai-dsh-client-ui-tool/model-experience:
   en: 1e5e72dd269855d5
   zh: 81a4756d460e3af9

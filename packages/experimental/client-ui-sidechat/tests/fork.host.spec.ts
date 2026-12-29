@@ -89,15 +89,15 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   const clears: SessionId[] = []
   cleared.set(ctx, clears)
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
   // Sources and forked children are stored through the JSONL backend on a root the context's disposal removes.
   const root = await mkdtemp(join(tmpdir(), 'dsh-sidechat-fork-'))
   ctx.effect(() => () => rm(root, { recursive: true, force: true }), 'fork.host.spec composed()')
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SystemPrompt)
+  await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SystemPrompt)
   await new TestSessionQuery(ctx).initialize()
   let currentModel: { provider: string; model: string; reasoningEffort: string | undefined } = {
     provider: 'default-provider', model: 'default-model', reasoningEffort: 'medium',
@@ -135,7 +135,7 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   await createSessionTestController(ctx, {
     cwd: root, defaultModelSelection: () => ({ provider: currentModel.provider, model: currentModel.model }),
   })
-  await ctx.plugin(SidechatController)
+  await ctx.use(SidechatController)
   return ctx
 }
 
@@ -196,7 +196,7 @@ describe('sidechat.fork', () => {
     const ctx = await composed()
     if (withPlanAndTodo !== undefined) {
       ctx.provide('tools', { register: () => () => {} } as never)
-      await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
+      await ctx.use(ToolTodo, { allowParallelInProgress: true })
       await ctx.sessionProjections.register(planProjectionDefinition)
     }
     const source = await liveAgent(ctx, 'session-latest', turns, tail, withPlanAndTodo === undefined ? {} : { withPlanAndTodo })
@@ -265,7 +265,7 @@ describe('sidechat.fork', () => {
   it('composes the child from the source\'s Agent preset, cancels inherited input before mounting it, and drops inherited state after mounting', async () => {
     const ctx = await composed()
     ctx.provide('tools', { register: () => () => {} } as never)
-    await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
+    await ctx.use(ToolTodo, { allowParallelInProgress: true })
     await ctx.sessionProjections.register(planProjectionDefinition)
     const order: string[] = []
     const presets = {
@@ -413,8 +413,8 @@ describe('sidechat.fork', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await mountAgentLoopTestDependencies(ctx)
     const harness = await mountAgentLoopTestHarness(ctx)
-    await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
-    await ctx.plugin(PlanModeController, { section: 'Plan; do not edit.' })
+    await ctx.use(ToolTodo, { allowParallelInProgress: true })
+    await ctx.use(PlanModeController, { section: 'Plan; do not edit.' })
     // The source's turn writes its plan through the real tool; the side child's turn answers in text.
     const adapter = new MockAdapter([
       toolCallResponse('plan', 'todo_write', { todos: PLAN }),
@@ -428,7 +428,7 @@ describe('sidechat.fork', () => {
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) } as never)
     ctx.provide('typertGateway', {} as never)
     await createSessionTestController(ctx, { cwd: tmpdir(), defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }) })
-    await ctx.plugin(SidechatController)
+    await ctx.use(SidechatController)
     const source = await harness.create(sid('source-queued'), { provider: 'mock', model: 'mock' })
     source.followup(message('A'))
     await source.whenIdle()

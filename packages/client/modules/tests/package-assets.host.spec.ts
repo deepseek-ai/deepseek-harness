@@ -146,8 +146,8 @@ async function composeHost(): Promise<Host> {
       }
     },
   })
-  await context.plugin(WebServer, { host: '127.0.0.1', port: 0 })
-  await context.plugin(ClientModuleRegistry)
+  await context.use(WebServer, { host: '127.0.0.1', port: 0 })
+  await context.use(ClientModuleRegistry)
   const service = context.get('clientModules')!
   const port = context.webServer.port!
   const http = (path: string, init: AssetRequestInit = {}): Promise<Answer> => new Promise((resolve, reject) => {

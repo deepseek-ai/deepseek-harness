@@ -48,7 +48,7 @@ function CuaActivityIcon(): ReactNode {
  * @returns Cleanup for the optional Remote and UI registrations.
  */
 export async function mountCuaPermissions(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
-  const transport = ctx.plugin(async (owner) => { await owner.remote.$mount(contribution) })
+  const transport = ctx.use(async (owner) => { await owner.remote.$mount(contribution) })
   const ui = ctx.inject(['remote:cuaAccess', 'remote:pluginInventory', 'slots', 'locale'], (ctx) => {
     ctx.effect(() => ctx.locale.register(NS, { en, zh, ja, es, fr, de, ru, pt }))
     const t = ctx.locale.bind(NS)

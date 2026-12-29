@@ -310,7 +310,7 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
       }
     }
     if (preference && config.blockSystemInput === undefined && backend.capabilities.systemInput) {
-      const runtime = ctx.plugin((scope: Context, inputBlocked: boolean) => {
+      const runtime = ctx.use((scope: Context, inputBlocked: boolean) => {
         installCuaRuntime(scope, config, backend, native, access, !inputBlocked)
       }, blocked())
       yield runtime.dispose

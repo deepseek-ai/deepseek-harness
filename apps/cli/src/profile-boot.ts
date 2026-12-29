@@ -340,7 +340,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
       // Before any config-tree entry mounts, so plugins resolve all launch-time
       // environment values from the same immutable launch snapshot.
       hostCtx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, options.environment)
-      await hostCtx.plugin(PluginPackages, {
+      await hostCtx.use(PluginPackages, {
         resolution: composed.resolution,
       })
       // The command line and bounded exit request are launcher facts available

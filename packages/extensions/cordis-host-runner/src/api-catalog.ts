@@ -157,9 +157,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'presetForSession(session: Session): string | null',
-        description: 'Read the preset recorded for a Session, including selections no longer in the roster.',
+        description: 'Resolve the Session\'s recorded preset for continuation, including presets hidden from the picker.',
         parameters: [{ name: 'session', description: 'Session whose committed preset selection is read.' }],
-        returns: 'the recorded preset, or null when none was selected.',
+        returns: 'the effective preset id, or null when none was selected.',
       },
       {
         signature: 'async register(definition: PresetDefinition): Promise<() => Promise<void>>',
@@ -181,9 +181,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'list\') async remoteExportList(): Promise<AgentPresetRoster>',
-        description: 'Read the selection roster.',
+        description: 'Read the selection roster, with built-ins first and each group in configured order.',
         parameters: [],
-        returns: 'Current presets, each marked when it is the default.',
+        returns: 'Picker choices, metadata for hidden selections and the installed Legacy switch policy.',
       },
       {
         signature: 'async resolve(id?: string): Promise<AgentPreset>',
@@ -224,9 +224,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'label\') remoteLabel(agent: Agent): PresetDisplaySource | null',
-        description: 'Read the display metadata for the preset a Session records.',
+        description: 'Read the display metadata for the Session\'s effective preset.',
         parameters: [{ name: 'agent', description: 'Target Agent.' }],
-        returns: 'The recorded preset\'s display source, or null when none is recorded or its definition is unavailable.',
+        returns: 'The resolved display source, or null without a recorded selection or a matching definition.',
       },
       {
         signature: 'serviceFor<K extends string & keyof Context>(agent: { ctx: Context }, name: K): Context[K] | undefined',
@@ -235,17 +235,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'The service, or undefined.',
       },
       {
-        signature: 'async recompose(ctx: Context, id: string): Promise<AgentPreset>',
-        description: 'Rebind an Agent whose preset can still change; the caller owns that check.',
-        parameters: [{ name: 'ctx', description: 'Agent context.' }, { name: 'id', description: 'Requested preset.' }],
-        returns: 'The bound identity.',
-      },
-      {
         signature: '@Remote(\'select\') async select(agent: Agent, agentPreset: string): Promise<string>',
-        description: 'Select a preset while no turn is running and none has started under the Session\'s recorded preset. A Session that records no preset stays selectable whatever turns its log holds. A Session whose log records the preset and whose Agent runs its current revision keeps its composition; nothing is logged or announced.',
+        description: 'Select a preset while no turn is running and none has started under the Session\'s recorded preset. A Session that records no preset stays selectable whatever turns its log holds. A Session whose log records the preset and whose Agent runs its current revision keeps its composition; nothing is logged or announced. A change binds the preset and emits `tools/change` before recording `agent-preset/selected` in the Session.',
         parameters: [{ name: 'agent', description: 'Target Agent.' }, { name: 'agentPreset', description: 'Requested identity.' }],
         returns: 'Committed preset identity.',
-        throws: ['RemoteError `agent-preset/locked` once the Session\'s preset is fixed.'],
+        throws: ['RemoteError `agent-preset/locked` once the Session\'s preset is fixed.', 'RemoteError `agent-preset/not-found` when the resolved id has no declaration.'],
       },
       {
         signature: 'async acquireScope(id?: string): Promise<{ key: ScopeKey } & AsyncDisposable>',
@@ -1245,30 +1239,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'balance outcome, or null if signed out or the grant changed during the query.',
       },
       {
-        signature: '@Remote async getNotifications(client: AccountClientMetadata): Promise<AccountNotificationBatch | null>',
-        description: 'Query unconsumed account notifications in server order without reading profile data.',
-        parameters: [{ name: 'client', description: 'identity of the requesting UI for this call; its language selects the server-authored message.' }],
-        returns: 'notifications with their next query delay, or null if signed out or the grant changed during the query.',
-      },
-      {
-        signature: '@Remote async getNotificationContent(id: AccountNotificationId, client: AccountClientMetadata): Promise<AccountNotification | null>',
-        description: 'Query localized content of a notification, including one already consumed.',
-        parameters: [{ name: 'id', description: 'notification whose content is requested.' }, { name: 'client', description: 'identity of the requesting UI; its language selects the localized content.' }],
-        returns: 'content without changing consumption, or null if signed out or the grant changed.',
-      },
-      {
-        signature: '@Remote async reportNotificationEvent(id: AccountNotificationId, event: AccountNotificationEvent, client: AccountClientMetadata): Promise<boolean>',
-        description: 'Report a notification interaction; the backend decides consumption.',
-        parameters: [{ name: 'id', description: 'notification the user interacted with.' }, { name: 'event', description: 'displayed frame, non-dismiss action click, or explicit dismissal.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
-        returns: 'true once the server accepts the event; false if signed out or credentials changed during the call.',
-      },
-      {
-        signature: 'openChatHistoryExport(client: AccountClientMetadata): ChatHistoryExportAccess',
-        description: 'Open the chat-history export requests of the account signed in now. Host-only: a consumer that imports the export requests it, then follows the task. Every request of one access is sent with the grant stored when the access was opened, so a sequence of requests never continues with another account.',
-        parameters: [{ name: 'client', description: 'identity of the requesting UI, sent with each request.' }],
-        returns: 'the requests; each answers null once that grant is replaced or removed.',
-      },
-      {
         signature: 'async getDeviceIdentity(): Promise<{ deviceId?: string; userId?: AccountUserId; osVersion: string }>',
         description: 'Read existing login identity without creating a device or returning credentials.',
         parameters: [],
@@ -1281,10 +1251,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'a Host-only snapshot, or null while signed out or when the credential changed during the read.',
       },
       {
-        signature: 'async resolveRequestCredential(url: string): Promise<AccountRequestCredential | undefined>',
-        description: 'Release the account credential for one request to `url` as the request carries it, together with its invalidation, which runs on the account service mounted when it is called, and the signal this service aborts when it signs out of that credential. Host-only.',
-        parameters: [{ name: 'url', description: 'actual request destination or API base URL.' }],
-        returns: 'the request credential, or undefined for other origins or a signed-out account.',
+        signature: 'async authorize( domain: AccountBizApiDomain, path: string, client: AccountClientMetadata, ): Promise<AccountBizApiAuthorization | undefined>',
+        description: 'Authorize one request to a business API of `domain` with the stored sign-in. Host-only. The caller sends the request and reads the answer; a consumer of the model API asks `ctx.deepseekAuth` instead, which chooses between this sign-in and the API key.',
+        parameters: [{ name: 'domain', description: 'the domain the request goes to.' }, { name: 'path', description: 'path and query under the domain\'s origin, starting with `/`.' }, { name: 'client', description: 'identity of the requesting UI, sent as client headers.' }],
+        returns: 'the endpoint, the request headers, the invalidation, and the withdrawal signal, or undefined while signed out.',
+        throws: ['{PlatformAuthError} `protocol` for a path that leaves the domain\'s origin or a grant another Platform issued, `storage` for an unreadable grant.'],
+      },
+      {
+        signature: 'parseApiResponse(response: Response, signal?: AbortSignal): Promise<AccountApiResponse>',
+        description: 'Parse the response of an API that answers with the envelope `{ code, data: { biz_code, biz_data } }`, to one request sent with an authorization of authorize. Host-only. It serves the APIs that use this envelope: `authorize()` does not depend on it, and the caller of an API with another response format reads the response itself. The body is read up to 64 KiB and then released. A failure prints a diagnostic that names the request path and the failure and no response content. After a `rejected` result the caller invalidates the sign-in with the authorization\'s `reject()`.',
+        parameters: [{ name: 'response', description: 'the response; its body is consumed or cancelled.' }, { name: 'signal', description: 'the signal the request was sent with; while it is cancelled, as opposed to timed out, a failure prints no diagnostic.' }],
+        returns: '`rejected` for HTTP 401 or code 40003, otherwise the business code and data.',
+        throws: ['{PlatformAuthError} `network` for another unsuccessful status, `protocol` for a body that cannot be read or exceeds the limit and for an answer that is no envelope.'],
       },
       {
         signature: '@Remote async startSignIn(client: AccountClientMetadata, callbackOrigin: string, loginSource: \'web\' | \'desktop\'): Promise<AccountView>',
@@ -1337,10 +1315,45 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'deepseekAccountNotifications',
+    summary: '`ctx.deepseekAccountNotifications`: the notification API of the signed-in account, served to the browser.',
+    description: '`ctx.deepseekAccountNotifications`: the notification API of the signed-in account, served to the browser.',
+    methods: [
+      {
+        signature: '@Remote async getNotifications(client: AccountClientMetadata): Promise<AccountNotificationBatch | null>',
+        description: 'Query unconsumed account notifications in server order.',
+        parameters: [{ name: 'client', description: 'identity of the requesting UI for this call; its language selects the server-authored message.' }],
+        returns: 'notifications with their next query delay, or null if signed out or the sign-in changed during the query.',
+        throws: ['{AccountNotificationError} for a failed request or an answer that is no notification list.'],
+      },
+      {
+        signature: '@Remote async getNotificationContent(id: AccountNotificationId, client: AccountClientMetadata): Promise<AccountNotification | null>',
+        description: 'Query localized content of a notification, including one already consumed.',
+        parameters: [{ name: 'id', description: 'notification whose content is requested.' }, { name: 'client', description: 'identity of the requesting UI; its language selects the localized content.' }],
+        returns: 'content without changing consumption, or null if signed out or the sign-in changed.',
+        throws: ['{AccountNotificationError} for a failed request, unsupported content, or another notification\'s identity.'],
+      },
+      {
+        signature: '@Remote async reportNotificationEvent( id: AccountNotificationId, event: AccountNotificationEvent, client: AccountClientMetadata, ): Promise<boolean>',
+        description: 'Report a notification interaction; the backend decides consumption.',
+        parameters: [{ name: 'id', description: 'notification the user interacted with.' }, { name: 'event', description: 'displayed frame, non-dismiss action click, or explicit dismissal.' }, { name: 'client', description: 'identity of the requesting UI for this call.' }],
+        returns: 'true once the server accepts the event; false if signed out or the sign-in changed during the call.',
+        throws: ['{AccountNotificationError} for a failed request or an answer that accepts no event.'],
+      },
+    ],
+  },
+  {
     key: 'deepseekAuth',
     summary: '`ctx.deepseekAuth`: the two DeepSeek credential kinds behind one request-authorization operation.',
     description: '`ctx.deepseekAuth`: the two DeepSeek credential kinds behind one request-authorization operation.',
     methods: [
+      {
+        signature: 'registerSource(source: DeepSeekAuthSource): () => void',
+        description: 'Register the provider of one credential kind. Call it from within `ctx.effect()`. The API-key source is built into this service, so only another kind can be registered. `deepseek-auth/sources-changed` fires after the registration and after its disposal.',
+        parameters: [{ name: 'source', description: 'the kind it provides and how it releases a credential for an endpoint.' }],
+        returns: 'the disposer removing the source.',
+        throws: ['{DeepSeekAuthError} code `DUPLICATE_SOURCE` when the kind already has a source.'],
+      },
       {
         signature: 'connect(kind: DeepSeekAuthKind, route: string, connection: () => DeepSeekAuthConnection): () => void',
         description: 'Connect the deployment a model route plugin\'s settings name for one kind. Call it from within `ctx.effect()`.',
@@ -3762,8 +3775,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'registerAuto(admit: () => void): () => Promise<void>',
-        description: 'Publish the fixed current-session Auto preset for the calling integration\'s effect lifetime.',
-        parameters: [{ name: 'admit', description: 'synchronous gate run before live Auto selection or restore.' }],
+        description: 'Publish the fixed Auto preset for the calling integration\'s effect lifetime.',
+        parameters: [{ name: 'admit', description: 'synchronous gate run before live Auto selection, fresh-session default seeding, or restore.' }],
         returns: 'the async effect disposer that removes Auto.',
       },
       {
@@ -7233,6 +7246,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'deepseek-auth/sources-changed',
+    mode: 'emit',
+    signature: '\'deepseek-auth/sources-changed\'(): void',
+    summary: 'A credential source was registered with `ctx.deepseekAuth`, or its registration was disposed.',
+    description: 'A credential source was registered with `ctx.deepseekAuth`, or its registration was disposed. Payload-free: consumers re-read `ctx.deepseekAuth.candidates()`. It does not report a credential being stored or removed; the credential store\'s own events report that.',
+    parameters: [],
+  },
+  {
     name: 'domain/changed',
     mode: 'emit',
     signature: '\'domain/changed\'(change: DomainChanged): void',
@@ -7845,6 +7866,18 @@ export const EVENT_API: readonly EventApiEntry[] = [
 /** Shapes of every exported type the Service and Event signatures reference (transitively), sorted by name. */
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
+    name: 'AccountApiResponse',
+    declaration: 'export type AccountApiResponse = {\n    readonly rejected: true;\n} | {\n    readonly rejected: false;\n    readonly bizCode: number;\n    readonly bizData: unknown;\n};',
+  },
+  {
+    name: 'AccountBizApiAuthorization',
+    declaration: 'export interface AccountBizApiAuthorization {\n    readonly endpoint: string;\n    readonly headers: Readonly<Record<string, string>>;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
+  },
+  {
+    name: 'AccountBizApiDomain',
+    declaration: 'export type AccountBizApiDomain = \'harness\';',
+  },
+  {
     name: 'AccountClientMetadata',
     declaration: 'export interface AccountClientMetadata {\n    readonly version: string;\n    readonly locale: string;\n    readonly timezoneOffsetSeconds: number;\n}',
   },
@@ -7879,10 +7912,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AccountProfile',
     declaration: 'export interface AccountProfile {\n    readonly id: AccountUserId | null;\n    readonly name: string | null;\n    readonly contact: string | null;\n    readonly avatarUrl?: string | null;\n}',
-  },
-  {
-    name: 'AccountRequestCredential',
-    declaration: 'export interface AccountRequestCredential {\n    readonly headers: Readonly<Record<string, string>>;\n    readonly credentialHeaders?: Readonly<Record<string, string>> | undefined;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
   },
   {
     name: 'AccountUpdate',
@@ -7998,7 +8027,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AgentPresetRoster',
-    declaration: 'export interface AgentPresetRoster {\n    readonly presets: readonly AgentPresetRow[];\n}',
+    declaration: 'export interface AgentPresetRoster {\n    readonly presets: readonly AgentPresetRow[];\n    readonly legacyEnabled?: boolean;\n    readonly legacyIds?: readonly string[];\n    readonly unavailable?: Readonly<Record<string, PresetDisplaySource>>;\n}',
   },
   {
     name: 'AgentPresetRow',
@@ -8443,18 +8472,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ChangeResult',
     declaration: 'export interface ChangeResult {\n    changed: boolean;\n    application: \'applied\' | \'restart-required\' | \'overridden\' | \'failed\' | \'cancelled\';\n    restartReason?: RestartReason;\n    stage: \'install\' | \'enable\' | \'remove\';\n    target: string;\n    enabled?: boolean;\n    error?: ManagementError;\n    warnings?: string[];\n    packageResult?: PackageResult;\n    bundle?: string;\n    version?: string;\n    pendingBuilds?: string[];\n    approvedBuilds?: string[];\n    registries?: Registry[];\n    failedAt?: \'registry\' | \'spec-host\';\n}',
-  },
-  {
-    name: 'ChatHistoryExport',
-    declaration: 'export type ChatHistoryExport = {\n    readonly status: \'no-chat-user\';\n} | {\n    readonly status: \'none\';\n} | {\n    readonly status: \'expired\';\n} | {\n    readonly status: \'queued\' | \'running\' | \'failed\';\n} | {\n    readonly status: \'finished\';\n    readonly downloadUrl: string;\n    readonly exportedAt: number;\n};',
-  },
-  {
-    name: 'ChatHistoryExportAccess',
-    declaration: 'export interface ChatHistoryExportAccess {\n    request(signal: AbortSignal): Promise<ChatHistoryExportRequestOutcome | null>;\n    read(signal: AbortSignal): Promise<ChatHistoryExport | null>;\n}',
-  },
-  {
-    name: 'ChatHistoryExportRequestOutcome',
-    declaration: 'export type ChatHistoryExportRequestOutcome = \'created\' | \'exists\' | \'no-chat-user\';',
   },
   {
     name: 'CheckpointRows',
@@ -8997,6 +9014,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeepSeekAuthConnection {\n    readonly baseURL: string;\n    readonly reference?: CredentialRef;\n    readonly owner?: string;\n}',
   },
   {
+    name: 'DeepSeekAuthCredential',
+    declaration: 'export interface DeepSeekAuthCredential {\n    readonly headers: Readonly<Record<string, string>>;\n    readonly credentialHeaders?: Readonly<Record<string, string>> | undefined;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
+  },
+  {
     name: 'DeepSeekAuthDestination',
     declaration: 'export type DeepSeekAuthDestination = {\n    readonly path: string;\n} | {\n    readonly url: string;\n};',
   },
@@ -9011,6 +9032,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DeepSeekAuthRequest',
     declaration: 'export interface DeepSeekAuthRequest {\n    readonly consumer: string;\n    readonly accepts: readonly DeepSeekAuthKind[];\n    readonly billing?: DeepSeekAuthBilling;\n    readonly route?: string | undefined;\n    readonly destination: DeepSeekAuthDestination;\n    readonly connections?: Readonly<Partial<Record<DeepSeekAuthKind, DeepSeekAuthConnection>>>;\n    readonly apiKeyHeaders?: readonly DeepSeekApiKeyHeader[];\n}',
+  },
+  {
+    name: 'DeepSeekAuthSource',
+    declaration: 'export interface DeepSeekAuthSource {\n    readonly kind: DeepSeekAuthKind;\n    resolve(endpoint: string): Promise<DeepSeekAuthCredential | undefined>;\n}',
   },
   {
     name: 'DeepSeekAuthUnresolved',
@@ -11742,7 +11767,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PresetDefinition',
-    declaration: 'export interface PresetDefinition {\n    readonly id: string;\n    readonly name?: string;\n    readonly description?: string;\n    readonly order?: number;\n    readonly plugins: readonly (Omit<EntryOptions, \'id\' | \'disabled\'> & {\n        id?: string;\n        disabled?: EntryOptions[\'disabled\'] | JsExpr;\n    })[];\n}',
+    declaration: 'export interface PresetDefinition {\n    readonly id: string;\n    readonly name?: string;\n    readonly description?: string;\n    readonly order?: number;\n    readonly availability?: typeof PRESET_AVAILABILITIES[number];\n    readonly plugins: readonly (Omit<EntryOptions, \'id\' | \'disabled\'> & {\n        id?: string;\n        disabled?: EntryOptions[\'disabled\'] | JsExpr;\n    })[];\n}',
   },
   {
     name: 'PresetDisplaySource',
@@ -11750,7 +11775,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PresetOption',
-    declaration: 'export interface PresetOption {\n    value: string;\n    name: string;\n    description?: string;\n}',
+    declaration: 'export interface PresetOption {\n    value: string;\n    name: string;\n    description?: string;\n    requiresConfirmation?: true;\n}',
   },
   {
     name: 'PresetSpec',
@@ -12974,7 +12999,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionPromptValue',
-    declaration: 'export interface SessionPromptValue {\n    readonly accepted: true;\n}',
+    declaration: 'export interface SessionPromptValue {\n    readonly accepted: true;\n    readonly admitted?: boolean;\n}',
   },
   {
     name: 'SessionQueuedItem',
@@ -15054,7 +15079,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
 export const INHERITED_CTX_API: readonly InheritedApiEntry[] = [
   { name: 'ctx.on / ctx.once', summary: 'Register an event listener (disposable).' },
   { name: 'ctx.emit / ctx.parallel / ctx.serial / ctx.bail / ctx.waterfall', summary: 'Dispatch an event (sync / awaited / first-bail / short-circuit chain).' },
-  { name: 'ctx.plugin / ctx.inject', summary: 'Load a plugin / declare required services.' },
+  { name: 'ctx.use / ctx.inject', summary: 'Load a plugin / declare required services.' },
   { name: 'ctx.effect', summary: 'Register a disposable side effect tied to the fiber.' },
   { name: 'ctx.get / ctx.set / ctx.provide / ctx.accessor / ctx.mixin', summary: 'Low-level service-store access and binding.' },
   { name: 'ctx.extend / ctx.isolate / ctx.intercept', summary: 'Derive a child context (scoped services / isolation / interception).' },

@@ -18,13 +18,13 @@ let rpc: ReturnType<typeof createWebConnectionRpc>
 beforeEach(async () => {
   harness = await openWorkspace('dsh-workspace-binary-rpc-')
   const ctx = harness.ctx
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
-  await ctx.plugin(TypertGateway)
-  await ctx.plugin((scope) => { new ConnectionAuthentication(scope); new HostConnectionService(scope, []) })
-  await ctx.plugin(WorkspaceFiles, {
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
+  await ctx.use(TypertGateway)
+  await ctx.use((scope) => { new ConnectionAuthentication(scope); new HostConnectionService(scope, []) })
+  await ctx.use(WorkspaceFiles, {
     maxBytes: 8,
     maxFileBytes: 4,
     maxLines: 100,

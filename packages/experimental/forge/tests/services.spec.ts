@@ -33,7 +33,7 @@ describe('forge sub-services', () => {
     const read = Promise.withResolvers<unknown>()
     const unlisted = Promise.withResolvers<() => unknown>()
 
-    await ctx.plugin({
+    await ctx.use({
       inject: ['forge', 'forge:status'],
       apply(child: Context) {
         read.resolve(child.forge.status.latest(ref(1)) ?? 'no status yet')
@@ -49,9 +49,9 @@ describe('forge sub-services', () => {
     const root = new Context()
     ctx = root
     const loaded: string[] = []
-    const fiber = root.plugin(ForgeService)
+    const fiber = root.use(ForgeService)
     await fiber
-    await root.plugin({
+    await root.use({
       inject: ['forge', 'forge:status'],
       apply() {
         loaded.push('consumer')

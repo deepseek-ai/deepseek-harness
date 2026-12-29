@@ -19,7 +19,7 @@ async function fixture(data: Array<Omit<EntryOptions, 'id'> & { id?: string }>) 
     await rm(dir, { recursive: true, force: true, maxRetries: 3 })
   })
   ctx.baseUrl = pathToFileURL(dir).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   ctx.loader.builtins.group = Group
   ctx.loader.builtins.example = () => {}

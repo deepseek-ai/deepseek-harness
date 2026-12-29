@@ -354,7 +354,7 @@ class Hmr extends Service {
     const processed: { plugin: Plugin, filename: string, fibers: Fiber[] }[] = []
     const reload = (plugin: Plugin, fibers: Fiber[]) => {
       for (const oldFiber of fibers) {
-        const fiber = oldFiber.parent.registry.plugin(plugin, oldFiber.rawConfig, this.getOuterStack)
+        const fiber = oldFiber.parent.registry.use(plugin, oldFiber.rawConfig, this.getOuterStack)
         fiber.entry = oldFiber.entry
         if (fiber.entry) fiber.entry.fiber = fiber
       }

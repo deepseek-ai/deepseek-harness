@@ -75,7 +75,7 @@ async function mount(options: { profile?: boolean; connection?: boolean } = {}) 
     listBundles() { return Promise.resolve([]) }
     listVersionExemptions() { return { exemptions: {}, warnings: [] } }
   }
-  await ctx.plugin(Manager)
+  await ctx.use(Manager)
   if (options.profile === true) {
     ctx.provide('profileContext', {
       name: 'test', startedBundles: [], dir: join(home, 'profile'), patchPath: join(home, 'profile', 'cordis.patch.yml'),
@@ -94,9 +94,9 @@ async function mount(options: { profile?: boolean; connection?: boolean } = {}) 
 
       constructor(inner: Context) { super(inner, 'connection') }
     }
-    await ctx.plugin(Connection)
+    await ctx.use(Connection)
   }
-  await ctx.plugin(PluginMarket, { indexes: [INDEX], ...options.profile === true ? {} : { detailCacheDir: join(home, 'cache') } })
+  await ctx.use(PluginMarket, { indexes: [INDEX], ...options.profile === true ? {} : { detailCacheDir: join(home, 'cache') } })
   return { market: ctx.pluginMarket, routes }
 }
 
@@ -108,8 +108,8 @@ it('requires a clone cache directory outside a profile', async () => {
   class Manager extends Service {
     constructor(inner: Context) { super(inner, 'pluginManager') }
   }
-  await ctx.plugin(Manager)
-  await expect(ctx.plugin(PluginMarket, { indexes: [] })).rejects.toThrow('detailCacheDir must be an absolute path')
+  await ctx.use(Manager)
+  await expect(ctx.use(PluginMarket, { indexes: [] })).rejects.toThrow('detailCacheDir must be an absolute path')
 })
 
 it('reads market entries from their version source and the entry repository', async () => {

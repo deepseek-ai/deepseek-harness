@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 最小配置
 
-按你需要的预算加载执行器；每个字段都有默认值，因此最小的组合就是单独一个插件条目。当组合了设置提供方时，用户段会叠加在该条目之上，预算无需重载即可在运行时变更（见[运行时调整预算](#adjusting-budgets-at-runtime)）。
+将本提供方与子进程服务一同加载。所有字段均有默认值。[运行时设置](#adjusting-budgets-at-runtime)对后续命令生效，无需重载。
 
 ```yaml
 - id: bash
@@ -67,7 +67,7 @@ if (result.timedOut) console.log('timed out after', result.timeoutMs)
 <a id="adjusting-budgets-at-runtime"></a>
 ### 运行时调整预算
 
-执行预算是解析每条命令时读取的 volatile Config 字段。插件页面编辑当前执行器的 profile 条目。完整 Config 验证在表单写入磁盘前拒绝无效数字和定时器上限。
+`resolve()` 读取实时配置。如果预算不是正有限数，或 `graceMs` 超过 `MAX_TIMER_DELAY_MS`，解析就会失败。请先修正当前提供方配置中指明的字段，再重试。
 
 -----
 
@@ -81,13 +81,14 @@ if (result.timedOut) console.log('timed out after', result.timeoutMs)
 
 ### 设计概念
 
-本执行器是基于 subprocess 能力的 `ctx.shell` seam 的 Service Provider：它负责所有 bash 层职责——命令默认化与上限、deadline 融合与原因分类、面向模型的终端环境，以及后台读取合并——而 managed-range 机制（有界 spill 输出、凭据清除、终止升级、完全停稳与 dispose（资源释放））属于 subprocess 服务。每次调用都 spawn 全新的非登录 `bash -c`，不读取 rc 文件，因此命令是确定性的，shell 状态绝不会在调用之间泄漏。
+`LocalBashExecutor` 提供 `bash -c` 参数和终端设置，包括 `TERM=dumb`。每条命令都启动新的 shell。[共享执行器](../shell-local/README.zh.md) 解析请求、处理 deadline 并读取 `ctx.subprocess` 收集的输出。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：`LocalBashExecutor`、`Config`、设置段接线 |
+| [`LocalShellExecutor.executeArgv`](../shell-local/src/index.ts) | 两种 shell 共用的 deadline、输出收集和进程结算逻辑 |
+| [`src/index.ts`](src/index.ts) | `LocalBashExecutor`、`Config`、命令参数和终端设置 |
 | `tests/executor.spec.ts` | 已演练的行为：预算、分类、后台句柄、归属 |
 | `tests/settings.spec.ts` | 设置段叠加在组合条目之上 |
 
@@ -99,7 +100,7 @@ if (result.timedOut) console.log('timed out after', result.timeoutMs)
 
 ### 不变式与归属
 
-- `graceMs` 预算必须为正有限值且不大于 `MAX_TIMER_DELAY_MS`，这样 Node 就能用一个定时器表示它；无效值在写入处被拒绝。
+- `resolve()` 检查 `graceMs` 是否在单个 Node 定时器支持的范围内。
 - 环境分层固定：先是终端覆盖值，然后是调用方的 `env`，最后才是受信任的 `dshEnv` 快照；subprocess 服务独立清除环境中的凭据与继承的 `DSH_*` 名称。
 - 后台进程属于 subprocess 服务：它能在仅重载执行器后存活，并在服务 dispose 时被终止且等待退出。
 

@@ -24,8 +24,8 @@ describe('Session store membership', () => {
 
   beforeEach(async () => {
     ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionStore)
   })
 
   afterEach(async () => {

@@ -166,7 +166,7 @@ declare module './context.ts' {
     /**
      * Run a callback once the requested services are available.
      *
-     * Shorthand for `ctx.plugin({ inject, apply: callback })`: the callback
+     * Shorthand for `ctx.use({ inject, apply: callback })`: the callback
      * is unloaded and re-run whenever a required service changes.
      *
      * @param deps — required services, as an array or a name → config map.
@@ -181,6 +181,16 @@ declare module './context.ts' {
      * @param args — the plugin config, validated against its `Config` schema.
      * @returns the fiber; awaiting it settles once loading finished
      * (rejecting on config or startup errors).
+     */
+    use<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & PromiseLike<Fiber>
+    /**
+     * Load a plugin in the current context.
+     *
+     * @param plugin — a function, class, or `{ apply }` object plugin.
+     * @param args — the plugin config, validated against its `Config` schema.
+     * @returns the fiber; awaiting it settles once loading finished
+     * (rejecting on config or startup errors).
+     * @deprecated Use {@linkcode Context.use} instead.
      */
     plugin<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & PromiseLike<Fiber>
   }
@@ -298,7 +308,7 @@ export class RegistryService {
    * @returns the fiber; awaiting it settles once loading finished.
    */
   inject(inject: Inject, callback: Plugin.Function<void>) {
-    return this.plugin({ inject, apply: callback, name: callback.name })
+    return this.use({ inject, apply: callback, name: callback.name })
   }
 
   /**
@@ -313,7 +323,7 @@ export class RegistryService {
    * @param getOuterStack — captures the caller stack for effect diagnostics.
    * @returns the fiber; awaiting it settles once loading finished.
    */
-  plugin(plugin: Plugin, config?: any, getOuterStack = buildOuterStack()) {
+  use(plugin: Plugin, config?: any, getOuterStack = buildOuterStack()) {
     // check if it's a valid plugin
     const callback = this.resolve(plugin)
     if (!callback) throw new Error('invalid plugin, expect function or object with an "apply" method, received ' + typeof plugin)
@@ -333,5 +343,18 @@ export class RegistryService {
       return fiber.await().then(onFulfilled, onRejected)
     }
     return wrapped
+  }
+
+  /**
+   * Start a plugin in the current context and return its fiber.
+   *
+   * @param plugin — a function, class, or `{ apply }` object plugin.
+   * @param config — the plugin config, validated against its `Config` schema.
+   * @param getOuterStack — captures the caller stack for effect diagnostics.
+   * @returns the fiber; awaiting it settles once loading finished.
+   * @deprecated Use {@linkcode RegistryService.use} instead.
+   */
+  plugin(plugin: Plugin, config?: any, getOuterStack = buildOuterStack()) {
+    return this.use(plugin, config, getOuterStack)
   }
 }

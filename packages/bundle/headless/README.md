@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-headless` runs one dsh task from the command line and prints the final answer, then exits — no GUI, no server, no browser. Type `dsh --profile headless "run the tests"` and the agent handles it with the same model, tools, and safety defaults as every other surface. It suits scripts, CI, and one-off jobs: it opens no ports and leaves nothing running behind. It also offers a JSON event stream (`--json`) and `--session-id` to resume a conversation. Exit code 0 means the task completed; 1 means it aborted or errored. The boundary: one task per invocation, no interactive follow-up.
+`dsh --profile headless "run the tests"` runs one task from the command line, prints the final answer on stdout and exits. The agent calls tools through `run_code` by default. This profile suits scripts, CI and one-off tasks without a GUI or server. Use `--json` to read the event stream and `--session-id` to continue a conversation in a later invocation. Exit code 0 means the task completed. Exit code 1 means it aborted or failed.
 
 ## Table of Contents
 
@@ -37,6 +37,14 @@ The agent works through the task, streams each non-empty provider reasoning delt
 
 ```sh
 { echo "Summarize these changes:"; git diff --stat; } | dsh --profile headless
+```
+
+By default the [PTC registry](../../core/tool-registry-ptc/README.md#use-this-package) declares only `run_code` to the model. Programs call the available tools through a generated TypeScript SDK. With `--json`, `tool_call` and `tool_result` describe the outer program. The Session log records the nested tool calls. A task can exit 0 after a tool denial. Check `tool_result.error.code` and the Session log.
+
+For individual JSON results from tools such as `read`, apply the [native tool patch](../../../apps/cli/config/examples/native.patch.yml) from a checkout on each run, including resumes. To persist it, copy both entries into `$DSH_HOME/profiles/headless/cordis.patch.yml`.
+
+```sh
+dsh headless --patch apps/cli/config/examples/native.patch.yml "run the tests"
 ```
 
 The task and run options use these settings:
@@ -95,15 +103,15 @@ Ask the worker to report its working directory, base and resulting commit, chang
 
 A supervisor that interrupts a process must await its exit before resuming its Session. Keep the event log even after a nonzero exit. Require both process exit zero and `final.reason.kind === 'completed'` for a completed agent run, then assess the worker's task and gate report separately. A `tool_result` status of `completed` means that the tool returned; a shell command inside it can still have a nonzero exit.
 
-### Experimental Auto review
+### Experimental Auto mode
 
-For model-reviewed full-access execution, explicitly enable [Auto review for headless supervision](../../experimental/auto-review/README.md#headless-supervision), select `--permission-mode auto --approval-policy never`, and use native tools. Auto reviews supported calls before execution and has no file sandbox. Its JSON denials let a supervisor inspect the failure and send scoped revision instructions through `--session-id`. Headless has no live approval-response channel.
+For unattended tasks, enable [Auto mode](../../experimental/auto-review/README.md#headless-supervision) for headless and pass `--permission-mode auto --approval-policy never`. Auto runs with full access and no file sandbox. It reviews the calls in each response together before execution, including the full source of any `run_code` program. Nested `tools.*` calls and direct Node.js operations receive no separate runtime review. If any call is denied, none of the calls in that response run. The native patch changes the tool interface only. Responses containing only safe calls skip review by default.
 
 ### Machine-readable output
 
 `--json` replaces the final-text stdout line with a newline-delimited JSON event stream, while stderr keeps only the `dsh:` diagnostics. The stream opens with `session` (carrying the identity the run used) and closes with `final`, and carries `status`, `text`, `thinking`, `tool_call`, and `tool_result` events in between. `text` and `thinking` are projected from committed assistant messages, so a retried or discarded attempt never reaches the stream; they arrive when the step commits, not per token, and default-mode stderr reasoning remains the only live text channel. The terminal `final` event carries the exact `sessionId`, the durable turn `reason` (or `null` when the final turn has no terminal event), and the same lossless answer as the default mode; it is not capped; every other string and object key is capped at 8 KiB and flagged with `truncated`, and one event line, its newline included, is capped at 32 KiB — an over-long event keeps its scalar fields, drops structured ones, and at the extreme reduces to `type` and `truncated`, while a payload nested 64 levels or deeper is cut at that depth. An empty tool-argument string projects as `{}`, matching what the executor runs, while arguments that JSON cannot round-trip — an overflowing number such as `1e400` — keep their raw text rather than the `null` that `JSON.stringify` would report. A failure the runner raises outside a turn writes an `error` event and ends the stream without `final`, in addition to the `dsh:` stderr line; a profile whose own plugins fail to load exits before the runner mounts, so that case keeps only the loader's stderr diagnostics. A turn that fails in-turn still ends with a `final` event (often empty) and no `error` event, so a well-formed stream can still describe a failed run: check the process exit status and `final.reason` before assessing the task report.
 
-`tool_result.error`, when present, preserves the durable `{ name, code, reason? }` error fields under the same output limits. `AUTO_REVIEW_DENIED` identifies a final policy denial; `AUTO_REVIEW_FAILED` identifies a reviewer failure. Either leaves the call body unexecuted. A truncated record may omit structured detail; inspect the persisted Session when the complete reason is needed.
+`tool_result.error`, when present, preserves the durable `{ name, code, reason? }` error fields under the same output limits. `AUTO_REVIEW_DENIED` identifies a final policy denial, `AUTO_REVIEW_STOPPED` a call the reviewer allowed in a response whose other call it denied, `AUTO_REVIEW_FAILED` a reviewer failure, and `AUTO_PRESET_UNAVAILABLE` a call of a Session that selects Auto while the Auto integration is not loaded. Each leaves the call body unexecuted. A truncated record may omit structured detail; inspect the persisted Session when the complete reason is needed.
 
 ### When to use it
 
@@ -129,7 +137,7 @@ The runner awaits the complete application (`ctx.get('loader')?.await()`) so the
 
 ### Patch surface over base
 
-The patch rides over `dsh-base`: it inherits the projection cache and shared PTC runtime, sets the coding persona prefix and separate cwd suffix on the base `system-prompt` row, inherits native tool execution and accepts a [PTC overlay](../../../apps/cli/config/examples/ptc.yml), disables the shared HMR row, enables the base [agent preset registry](../../preset/agent-preset-registry/README.md) with its existing configuration, and mounts the startup provider and runner. The registry maintains the `agentPreset` projection that adoption reads. The cache checkpoints each persisted one-shot session for later consumers; its durability barrier flushes each covered log prefix before publishing the cache row and may split otherwise coalesced JSONL runs. The startup provider ([`src/startup.ts`](src/startup.ts)) injects `ctx.cmdlineArgs` ([`dsh-cmdline`](../../boot/cmdline/README.md)), reads the task and invocation options, prints the app's `--help`, and provides `headlessStartup`; the runner reads its task, Session identity, and output mode from lazy config. It reads the explicit CLI permission preset and approval policy directly from `headlessStartup`, with runner config as the default. The sandbox-policy row also waits for this service, retaining the base mode and workspace defaults while receiving the explicit directory grants.
+The patch rides over `dsh-base`: it inherits the projection cache and shared PTC runtime, sets the coding persona prefix and separate cwd suffix on the base `system-prompt` row, disables `tool-registry-native` and enables `tool-registry-ptc`, disables the shared HMR row, enables the base [agent preset registry](../../preset/agent-preset-registry/README.md) with its existing configuration, and mounts the startup provider and runner. The registry maintains the `agentPreset` projection that adoption reads. The cache checkpoints each persisted one-shot session for later consumers; its durability barrier flushes each covered log prefix before publishing the cache row and may split otherwise coalesced JSONL runs. The startup provider ([`src/startup.ts`](src/startup.ts)) injects `ctx.cmdlineArgs` ([`dsh-cmdline`](../../boot/cmdline/README.md)), reads the task and invocation options, prints the app's `--help`, and provides `headlessStartup`; the runner reads its task, Session identity, and output mode from lazy config. It reads the explicit CLI permission preset and approval policy directly from `headlessStartup`, with runner config as the default. The sandbox-policy row also waits for this service, retaining the base mode and workspace defaults while receiving the explicit directory grants.
 
 ### Exit mapping
 

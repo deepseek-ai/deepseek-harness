@@ -24,7 +24,7 @@ const ptyServiceDisposers = new WeakMap<Context, () => Promise<void>>()
 
 async function stubAgent(ctx: Context, rawId: string): Promise<Agent> {
   const id = brandString<SessionId>(rawId)
-  const scopeFiber = ctx.plugin(() => {})
+  const scopeFiber = ctx.use(() => {})
   const session = await createUnpublishedSession(ctx, { id })
   const agent: Agent = {
     id,
@@ -126,10 +126,10 @@ function backend(type = 'stub') {
 
 async function harness() {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  const fiber = await ctx.plugin(TerminalSessionService)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  const fiber = await ctx.use(TerminalSessionService)
   ptyServiceDisposers.set(ctx, async () => { await fiber.dispose() })
   return ctx
 }

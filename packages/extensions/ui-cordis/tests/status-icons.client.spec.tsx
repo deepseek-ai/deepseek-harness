@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { CordisDynamicPackageId, CordisDynamicPluginId, CordisDynamicPluginRunId, SessionId } from '@deepseek-ai/dsh-api-remotes/client'
+import { DisclosureAccessoryProvider, DisclosureRow } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import { CordisActionRow } from '../src/client/CordisActionRow.tsx'
 import { CordisDefineRow } from '../src/client/CordisDefineRow.tsx'
@@ -140,7 +141,8 @@ describe('Cordis tool failure icons', () => {
     } as Parameters<typeof CordisRunRow>[0]} />)
     const runHeader = run.container.querySelector('[data-tool="cordis_run"] [data-disclosure-row]')!
     expect(runHeader.getAttribute('role')).toBeNull()
-    expect(runHeader.textContent).toContain(zh['status.idle'])
+    expect(runHeader.textContent).not.toContain(zh['status.idle'])
+    expect(runHeader.nextElementSibling?.textContent).toBe(zh['status.idle'])
     expect(run.getAllByRole('button')).toHaveLength(1)
     fireEvent.click(run.getByRole('button', { name: zh['action.inspect'] }))
     expect(inspect).toHaveBeenCalledTimes(1)
@@ -178,5 +180,59 @@ describe('Cordis tool failure icons', () => {
     } as Parameters<typeof CordisActionRow>[0]} />)
     expect(view.container.querySelector('[data-state="stopped"] svg')).not.toBeNull()
     expect(view.container.querySelector('[data-state="stopped"] [data-state]')).toBeNull()
+  })
+
+  it.each(['cordis_stop', 'cordis_undefine'] as const)('%s shows accessory content from its call between its summary and its inspect button', (toolName) => {
+    const view = render(
+      <DisclosureAccessoryProvider accessory={<span data-testid="mark">Reviewed</span>}>
+        <CordisActionRow {...{
+          ...callbacks,
+          callId: `call-${toolName}`, toolName, phase: 'result' as const, block: failed(toolName), inspect: vi.fn(), t,
+        } as Parameters<typeof CordisActionRow>[0]} />
+      </DisclosureAccessoryProvider>,
+    )
+    const seat = view.getByTestId('mark').closest('[data-disclosure-accessory]')
+    const line = view.container.querySelector(`[data-tool="${toolName}"] [data-disclosure-row]`)
+    expect(seat?.previousElementSibling).toBe(line)
+    expect(line?.textContent).toContain('failed')
+    expect(line?.querySelector('button')).toBeNull()
+    expect(seat?.nextElementSibling?.contains(view.getByRole('button', { name: zh['action.inspect'] }))).toBe(true)
+  })
+
+  it('shows accessory content in the run row and supplies none to the business view', () => {
+    const pluginId = 'plugin-1' as CordisDynamicPluginId
+    const packageId = 'package-1' as CordisDynamicPackageId
+    const pluginRunId = 'run-1' as CordisDynamicPluginRunId
+    const args = JSON.stringify({ pluginId, packageId, mode: 'run' })
+    const block: ToolResultNode = {
+      kind: 'tool-result', seq: 3, time: 3, callId: 'call-cordis_run', callTime: 2,
+      name: 'cordis_run', args: PartialArguments.fromText(args), call: { name: 'cordis_run', argsRaw: args },
+      content: [], isError: false, subCalls: [], meta: { pluginId, packageId, pluginRunId },
+    }
+    const business = (
+      <DisclosureRow icon={null} title="Business row" open={false} expandable={false} onToggle={() => {}} />
+    )
+    const view = render(
+      <DisclosureAccessoryProvider accessory={<span data-testid="mark">Reviewed</span>}>
+        <CordisRunRow {...{
+          ...callbacks,
+          callId: block.callId, toolName: 'cordis_run', phase: 'result', block, inspect: undefined, t,
+          useInventory: useValue({
+            rows: [{
+              pluginId, agentId: 'session-1' as SessionId, packages: [{
+                packageId, name: 'Plugin', purpose: 'test', hasHostHalf: true, hasClientHalf: false,
+              }],
+              activeRun: { pluginRunId, packageId },
+            }],
+            removed: new Set<CordisDynamicPluginId>(), read: true,
+          }),
+          useLoaded: useValue([]), renderSlot: vi.fn(() => business), useRunCards: useValue(new Map()),
+          useActiveRuns: useValue(new Map()), onObserveRunCard: vi.fn(),
+        } as Parameters<typeof CordisRunRow>[0]} />
+      </DisclosureAccessoryProvider>,
+    )
+    expect(view.getAllByTestId('mark')).toHaveLength(1)
+    expect(view.getByText('Business row').closest('[data-cordis-business-view]')).not.toBeNull()
+    expect(view.getByTestId('mark').closest('[data-cordis-business-view]')).toBeNull()
   })
 })

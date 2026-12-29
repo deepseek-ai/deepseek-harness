@@ -97,7 +97,7 @@ describe('createInProcessModules', () => {
     const system = createInProcessModules(graph(roster.rows.map(r => r.name)), modules)
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.internal = system as never
     await Promise.all(roster.rows.map(r => ctx.loader.create({ name: r.name })))
     await ctx.loader.await()

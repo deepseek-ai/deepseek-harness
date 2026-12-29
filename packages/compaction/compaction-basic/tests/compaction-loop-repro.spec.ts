@@ -139,8 +139,8 @@ class OverflowRecoveryAdapter extends LlmAdapter {
 async function harness(toolSteps: number): Promise<{ ctx: Context; compact: ReproCompactionEngine }> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(TokenMeter)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(TokenMeter)
   ctx.llm.registerAdapter(['mock'], new StepwiseToolAdapter(toolSteps))
   ctx.tools.register(defineContentToolFixture({
     name: 'work',
@@ -302,7 +302,7 @@ describe('token pressure after loop-admitted system prompts', () => {
   let fixtureCtx!: Context
   beforeEach(async () => {
     fixtureCtx = new Context()
-    await fixtureCtx.plugin(MemorySessionDataService)
+    await fixtureCtx.use(MemorySessionDataService)
   })
   afterEach(async () => {
     await fixtureCtx.fiber.dispose()
@@ -325,8 +325,8 @@ describe('token pressure after loop-admitted system prompts', () => {
     }(0)
     try {
       await mountAgentLoopTestDependencies(ctx)
-      await ctx.plugin(AgentLoop, {})
-      await ctx.plugin(TokenMeter)
+      await ctx.use(AgentLoop, {})
+      await ctx.use(TokenMeter)
       ctx.llm.registerAdapter(['mock'], adapter)
       let prompt = 'initial guidance '.repeat(8)
       ctx.systemPrompt.section({ name: 'meter-test', order: 0, complete: true, text: () => prompt })
@@ -396,7 +396,7 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
   let fixtureCtx!: Context
   beforeEach(async () => {
     fixtureCtx = new Context()
-    await fixtureCtx.plugin(MemorySessionDataService)
+    await fixtureCtx.use(MemorySessionDataService)
   })
   afterEach(async () => {
     await fixtureCtx.fiber.dispose()
@@ -408,10 +408,10 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
       const ctx = new Context()
       const adapter = new OverflowRecoveryAdapter(delivery)
       await mountAgentLoopTestDependencies(ctx)
-      await ctx.plugin(AgentLoop, {})
-      await ctx.plugin(TokenMeter)
+      await ctx.use(AgentLoop, {})
+      await ctx.use(TokenMeter)
       ctx.llm.registerAdapter(['mock'], adapter)
-      await ctx.plugin(BasicCompactionEngine, {
+      await ctx.use(BasicCompactionEngine, {
         headroomTokens: 0,
         thresholdRatio: 1,
         quoteTokens: 100,
@@ -486,11 +486,11 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
     const ctx = new Context()
     const adapter = new OverflowRecoveryAdapter('thrown', true)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(LlmRetry)
-    await ctx.plugin(AgentLoop, {})
-    await ctx.plugin(TokenMeter)
+    await ctx.use(LlmRetry)
+    await ctx.use(AgentLoop, {})
+    await ctx.use(TokenMeter)
     ctx.llm.registerAdapter(['mock'], adapter)
-    await ctx.plugin(BasicCompactionEngine, {
+    await ctx.use(BasicCompactionEngine, {
       headroomTokens: 0,
       thresholdRatio: 1,
       quoteTokens: 100,
@@ -576,8 +576,8 @@ describe('summary route after a switch to a model that undercounts in the estima
   }> {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, {})
-    await ctx.plugin(TokenMeter)
+    await ctx.use(AgentLoop, {})
+    await ctx.use(TokenMeter)
     const adapter = new TwoWindowAdapter()
     ctx.llm.registerAdapter(['big', 'small', 'other'], adapter)
     const compact = new BasicCompactionEngine(ctx, { headroomTokens: 0, maxTokens: 64, maxOverflowRetries })
@@ -663,8 +663,8 @@ describe('model-switch pressure before the step opens', () => {
     }()
     try {
       await mountAgentLoopTestDependencies(ctx)
-      await ctx.plugin(AgentLoop, {})
-      await ctx.plugin(TokenMeter)
+      await ctx.use(AgentLoop, {})
+      await ctx.use(TokenMeter)
       ctx.llm.registerAdapter(['mock', 'small'], adapter)
       void new StoppableEngine(ctx, { auto: true, headroomTokens: 0, maxTokens: 32, thresholdRatio: 0.5, quoteTokens: 0 })
       const agent = await createTestAgent(ctx, brandString<SessionId>('switch-stop'), { provider: 'mock', model: 'mock' })
@@ -741,7 +741,7 @@ describe('conversation output cap fitted to the context window', () => {
   let fixtureCtx!: Context
   beforeEach(async () => {
     fixtureCtx = new Context()
-    await fixtureCtx.plugin(MemorySessionDataService)
+    await fixtureCtx.use(MemorySessionDataService)
   })
   afterEach(async () => {
     await fixtureCtx.fiber.dispose()
@@ -763,11 +763,11 @@ describe('conversation output cap fitted to the context window', () => {
     const ctx = new Context()
     const adapter = new LoweredCapAdapter(options.seeded ? 6_600 : 4_400, options.behavior ?? {})
     await mountAgentLoopTestDependencies(ctx)
-    if (options.llmRetry === true) await ctx.plugin(LlmRetry)
-    await ctx.plugin(AgentLoop, {})
-    await ctx.plugin(TokenMeter)
+    if (options.llmRetry === true) await ctx.use(LlmRetry)
+    await ctx.use(AgentLoop, {})
+    await ctx.use(TokenMeter)
     ctx.llm.registerAdapter(['mock'], adapter)
-    await ctx.plugin(BasicCompactionEngine, {
+    await ctx.use(BasicCompactionEngine, {
       headroomTokens: 0, thresholdRatio: 1, quoteTokens: 100, maxTokens: 64, maxOverflowRetries: 1,
     })
     const sessionId = brandString<SessionId>(name)

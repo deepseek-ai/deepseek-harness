@@ -13,7 +13,7 @@ export function apply(ctx, config = {}) {
   const checkedCancellation = new WeakSet()
   // Fixture-owned service without a persistence backend: product SessionData stays in memory and never joins the SDK store.
   const dataContext = new Context()
-  const dataReady = Promise.resolve(dataContext.plugin(PersistedSessionDataService))
+  const dataReady = Promise.resolve(dataContext.use(PersistedSessionDataService))
   ctx.effect(() => () => dataContext.fiber.dispose())
   ctx.on('agent/pre-step', async ({ agent, messages, signal }, next) => {
     if (checkedCancellation.has(agent)

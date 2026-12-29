@@ -67,13 +67,13 @@ const cases: EditCase[] = [
 
 async function local(): Promise<{ files: Files; dispose: () => Promise<void> }> {
   const ctx = new Context()
-  await ctx.plugin(LocalFileSystem, {})
+  await ctx.use(LocalFileSystem, {})
   return { files: ctx.fs, dispose: () => ctx.fiber.dispose() }
 }
 
 async function execHost(): Promise<{ files: Files; dispose: () => Promise<void> }> {
   const ctx = new Context()
-  await ctx.plugin(ExecHostRegistry, {
+  await ctx.use(ExecHostRegistry, {
     maxFrameBytes: 64 * 1024, maxMessageBytes: 1024 * 1024, maxPending: 8, cancelGraceMs: 2000, killGraceMs: 500, connectTimeoutMs: 10_000,
   })
   const execHosts = ctx.get('execHosts')!

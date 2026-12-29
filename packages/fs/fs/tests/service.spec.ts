@@ -93,7 +93,7 @@ class FakeFileSystem extends FileSystem {
 describe('FileSystem provider seam', () => {
   it('registers as ctx.fs and serves the primitives', async () => {
     const ctx = new Context()
-    await ctx.plugin(FakeFileSystem)
+    await ctx.use(FakeFileSystem)
     const fs = ctx.fs as FakeFileSystem
     expect(fs.sandboxMode).toBeUndefined()
     expect(fs.processPathFromHostPath('/host/file')).toBeUndefined()
@@ -105,13 +105,13 @@ describe('FileSystem provider seam', () => {
 
   it('throws when a second implementation is loaded (duplicate service)', async () => {
     const ctx = new Context()
-    await ctx.plugin(FakeFileSystem)
-    await expect(ctx.plugin(FakeFileSystem)).rejects.toThrow()
+    await ctx.use(FakeFileSystem)
+    await expect(ctx.use(FakeFileSystem)).rejects.toThrow()
   })
 
   it('removes the service when the providing fiber is disposed', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(FakeFileSystem)
+    const fiber = await ctx.use(FakeFileSystem)
     expect(ctx.fs).toBeDefined()
     await fiber.dispose()
     expect(ctx.fs).toBeUndefined()
@@ -119,7 +119,7 @@ describe('FileSystem provider seam', () => {
 
   it('streamText yields the same text readText returns', async () => {
     const ctx = new Context()
-    await ctx.plugin(FakeFileSystem)
+    await ctx.use(FakeFileSystem)
     const fs = ctx.fs as FakeFileSystem
     fs.files.set('a.txt', 'one\ntwo')
     const target = await fs.resolve('a.txt')
@@ -130,7 +130,7 @@ describe('FileSystem provider seam', () => {
 
   it('readByteRange returns the window, shorter at the end and empty past it', async () => {
     const ctx = new Context()
-    await ctx.plugin(FakeFileSystem)
+    await ctx.use(FakeFileSystem)
     const fs = ctx.fs as FakeFileSystem
     fs.files.set('a.bin', 'hello')
     const target = await fs.resolve('a.bin')
@@ -141,7 +141,7 @@ describe('FileSystem provider seam', () => {
 
   it('readBytes returns raw content and enforces the byte cap with FS_TOO_LARGE', async () => {
     const ctx = new Context()
-    await ctx.plugin(FakeFileSystem)
+    await ctx.use(FakeFileSystem)
     const fs = ctx.fs as FakeFileSystem
     fs.files.set('a.bin', 'hi')
     const target = await fs.resolve('a.bin')
@@ -151,7 +151,7 @@ describe('FileSystem provider seam', () => {
 
   it('rejects watching when a provider does not implement observation', async () => {
     const ctx = new Context()
-    await ctx.plugin(FakeFileSystem)
+    await ctx.use(FakeFileSystem)
     const fs = ctx.fs as FakeFileSystem
     await expect(fs.watch(await fs.resolve('a.txt'), () => {}, new AbortController().signal))
       .rejects.toMatchObject({ code: 'FS_IO_ERROR' })
@@ -159,7 +159,7 @@ describe('FileSystem provider seam', () => {
 
   it('rejects a byte write when a provider cannot store bytes', async () => {
     const ctx = new Context()
-    await ctx.plugin(FakeFileSystem)
+    await ctx.use(FakeFileSystem)
     const fs = ctx.fs as FakeFileSystem
     await expect(fs.writeBytes(await fs.resolve('a.bin'), new Uint8Array([1, 2])))
       .rejects.toThrow('This filesystem provider cannot write bytes.')
@@ -167,7 +167,7 @@ describe('FileSystem provider seam', () => {
 
   it('listDir returns child entry targets without reading file content', async () => {
     const ctx = new Context()
-    await ctx.plugin(FakeFileSystem)
+    await ctx.use(FakeFileSystem)
     const fs = ctx.fs as FakeFileSystem
     const entries = await fs.listDir(await fs.resolve('skills'))
     expect(entries).toEqual([{
@@ -181,14 +181,14 @@ describe('FileSystem provider seam', () => {
 
   it('stat returns undefined for an absent target', async () => {
     const ctx = new Context()
-    await ctx.plugin(FakeFileSystem)
+    await ctx.use(FakeFileSystem)
     const fs = ctx.fs as FakeFileSystem
     expect(await fs.stat(await fs.resolve('missing.txt'))).toBeUndefined()
   })
 
   it('lstat returns path metadata before resolving a target', async () => {
     const ctx = new Context()
-    await ctx.plugin(FakeFileSystem)
+    await ctx.use(FakeFileSystem)
     const fs = ctx.fs as FakeFileSystem
     fs.files.set('a.txt', 'hi')
     expect(await fs.lstat('a.txt')).toEqual({ version: 'v1', type: 'file', size: 2 })
@@ -214,7 +214,7 @@ describe('FsError', () => {
 
 it('exposes guarded patch, delete, and move on the provider interface', async () => {
   const ctx = new Context()
-  const fiber = await ctx.plugin(FakeFileSystem)
+  const fiber = await ctx.use(FakeFileSystem)
   try {
     const target = await ctx.fs.resolve('a')
     await expect(ctx.fs.patchText(target, [])).rejects.toMatchObject({ code: 'FS_IO_ERROR' })

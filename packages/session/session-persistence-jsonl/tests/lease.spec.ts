@@ -129,7 +129,7 @@ async function freshRoot(): Promise<string> {
 async function mount(root: string): Promise<SessionPersistence> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+  await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   return ctx.sessionPersistence
 }
 

@@ -79,7 +79,7 @@ async function harness(config: Partial<OfficeLimits> = {}, missing?: 'remote' | 
     if (missing !== 'files') ctx.provide('remote:workspaceFiles', { stat, readBytes } as never)
     if (missing !== 'render') ctx.provide('remote:officeKit', { render, generation: rendererGeneration } as never)
   }
-  const fiber = ctx.plugin({ apply: (scope: Context) => {
+  const fiber = ctx.use({ apply: (scope: Context) => {
     apply(scope, { ...OFFICE_DEFAULTS, ...config })
   } })
   await fiber.await()
@@ -294,7 +294,7 @@ it('joins a retired request during reset without retaining its late PDF in the n
 
 it.each([undefined, 'render'] as const)('routes workbooks through Office without native preview (missing service: %s)', async (missing) => {
   const h = await harness({}, missing)
-  const excel = h.ctx.plugin({ apply: (scope: Context) => { registerExcel(scope, EXCEL_DEFAULTS) } })
+  const excel = h.ctx.use({ apply: (scope: Context) => { registerExcel(scope, EXCEL_DEFAULTS) } })
   try {
     await excel.await()
     for (const path of ['book.xlsx', 'legacy.xls'])

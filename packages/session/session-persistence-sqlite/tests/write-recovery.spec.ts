@@ -18,9 +18,9 @@ async function fixture() {
     try { await ctx.fiber.dispose() }
     finally { await rm(root, { recursive: true, force: true }) }
   })
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(plugin, { root, compression: 'none' })
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(plugin, { root, compression: 'none' })
   return { ctx, root }
 }
 

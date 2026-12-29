@@ -417,15 +417,15 @@ describe('fork enforcement wiring', () => {
 
   it('installs source confinement when a real PTC root offers only its program entry', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
     ctx.tools.register(readDefinition)
     const root = new PtcToolRegistry(ctx, { name: RUN_CODE_NAME })
     ctx.tools.setRoot(root)
     let scoped!: Context
-    await ctx.plugin(Object.assign((inner: Context) => { scoped = createScope(inner, childScope).ctx }, { inject: ['tools'] }))
+    await ctx.use(Object.assign((inner: Context) => { scoped = createScope(inner, childScope).ctx }, { inject: ['tools'] }))
     expect(ctx.tools.get('read', childScope)).toBeUndefined()
     expect(ctx.tools.get(RUN_CODE_NAME, childScope)).toBe(root.get(RUN_CODE_NAME))
     expect(ctx.tools.getRegistration('read', childScope)).toBe(readDefinition)

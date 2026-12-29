@@ -78,7 +78,7 @@ const inWorkspace = (workspaceId: WorkspaceId = PROJECT) => ({ destination: { ki
  * @returns Registry observations, the Sessions `project` holds, and a reader of each Session's current title.
  */
 async function placement(test: Awaited<ReturnType<typeof setup>>) {
-  await test.ctx.plugin(SessionTitleService, { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 })
+  await test.ctx.use(SessionTitleService, { fallbackMaxWords: 5, fallbackMaxBytes: 40, maxTitleBytes: 80 })
   const members: SessionId[] = []
   const attachSession = vi.fn<(sessionId: SessionId) => Promise<void>>(async (sessionId) => { members.push(sessionId) })
   const workspace = { id: PROJECT, sessionIds: members, attachSession }

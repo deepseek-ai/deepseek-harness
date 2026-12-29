@@ -1,0 +1,10 @@
+# Only the main agent should consume responses from the scripted model server.
+- id: session-title-llm
+  disabled: true
+
+# The reviewer inherits the conversation model's retries on a scripted provider failure.
+- id: llm-deepseek
+  config:
+    retryPolicy:
+      mode: normal
+      backoff: { initialDelayMs: 1, maxDelayMs: 1, jitterRatio: 0 }

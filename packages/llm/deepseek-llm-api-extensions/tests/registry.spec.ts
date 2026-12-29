@@ -25,7 +25,7 @@ afterEach(async () => {
 async function harness(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
+  await ctx.use(DeepSeekLlmApiExtensionRegistry)
   return ctx
 }
 

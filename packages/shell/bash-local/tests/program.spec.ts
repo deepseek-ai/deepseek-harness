@@ -5,13 +5,18 @@ import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { LocalBashExecutor } from '@deepseek-ai/dsh-bash-local'
 import type { ShellProgram } from '@deepseek-ai/dsh-shell'
+import { LocalShellExecutor } from '@deepseek-ai/dsh-shell-local'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
+
+it('declares every service required by the shared executor', () => {
+  expect(LocalBashExecutor.inject).toEqual(expect.arrayContaining(LocalShellExecutor.inject))
+})
 
 describe('LocalBashExecutor.program', () => {
   it('identifies the PATH-resolved bash dialect', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalBashExecutor)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalBashExecutor)
     try {
       expect(ctx.shell.program).toEqual({ dialect: 'bash', executable: 'bash' })
     } finally {
@@ -28,8 +33,8 @@ describe('LocalBashExecutor.program', () => {
     }
     const ctx = new Context()
     try {
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(ProgrammedExecutor)
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(ProgrammedExecutor)
       const result = await (await ctx.shell.execute(ctx.shell.resolve({ command: 'ignored' }))).result()
       expect(result.stdout.text).toBe('program-driven')
       expect(result.exitCode).toBe(0)

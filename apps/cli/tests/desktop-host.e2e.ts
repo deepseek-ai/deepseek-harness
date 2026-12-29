@@ -65,7 +65,7 @@ it.each([
           process.off('disconnect', settle);
           process.off('message', onMessage);
           if (${String(fail)}) { reject(new Error('fixture boot failure')); return; }
-          resolve({ ctx: { plugin: async () => {}, effect: () => {}, on: () => {}, inject: () => {},
+          resolve({ ctx: { use: async () => {}, effect: () => {}, on: () => {}, inject: () => {},
             connection: { authenticatedUrl: value => value }, webServer: { port: 19387 } },
             shutdown: { shutdown: async () => writeFileSync(${JSON.stringify(join(root, 'stopped'))}, 'stopped') } });
         };

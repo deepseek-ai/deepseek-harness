@@ -189,7 +189,7 @@ async function setup(options: SetupOptions = {}) {
   const configPath = join(directory, 'cordis.yml')
   await writeFile(configPath, JSON.stringify(entries, null, 2) + '\n')
   ctx.baseUrl = pathToFileURL(directory).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   Object.assign(ctx.loader.builtins, modules, { include: Include })
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
@@ -198,7 +198,7 @@ async function setup(options: SetupOptions = {}) {
   const lifetime = new AbortController()
   // The server is created from a fiber of its own, as the profile frontend creates it, so a test can unload that owner.
   const created = Promise.withResolvers<CuaMcpServer>()
-  const frontend = await ctx.plugin({
+  const frontend = await ctx.use({
     name: 'cua-mcp-composition-frontend',
     inject: ['agents', 'agentPresets', 'tools', 'systemPrompt', 'attachments'],
     apply(owner: Context) {

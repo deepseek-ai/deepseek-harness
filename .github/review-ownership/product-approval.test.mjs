@@ -54,6 +54,7 @@ test('matches the repository Product Approval include and exclude path patterns'
     'apps/desktop/src/client/WelcomePage.tsx',
     'apps/desktop/src/assets/icon.png',
     'packages/account/deepseek-account/locale/en.json',
+    'packages/experimental/session-search/package.json',
     'packages/client/ui-chat/locale/sub/zh.json',
     'packages/client/modules/src/index.ts',
     'packages/client/ui-chat/src/client/conversation-nodes/tool.ts',
@@ -85,6 +86,9 @@ test('matches the repository Product Approval include and exclude path patterns'
     'apps/web/src/index.ts',
     'packages/core/session/src/session.ts',
     'packages/core/session/locale/en.json',
+    'packages/core/session/package.json',
+    'packages/experimental/im-bundle/package.json',
+    'packages/client/modules/tests/package.json',
     'packages/test-support/llm-mock-server/src/index.ts',
     'packages/typert/typert/src/index.ts',
     'packages/experimental/exec-host/src/types.ts',
@@ -427,6 +431,78 @@ test('inspectApprovalDiff exempts comment-only .ts edits and catches code, .tsx,
     'packages/client/modules/src/to-rename.ts',
     'packages/client/modules/src/view.tsx',
   ])
+})
+
+test('Product reviews plugin display and visibility changes independently of Tech', async t => {
+  const { root, write, commit } = await createTempGitRepo(t)
+  const bundle = { patch: './cordis.patch.yml' }
+  const withBundle = fields => ({ dsh: { bundle: { ...bundle, ...fields } } })
+  const visible = withBundle({})
+  const hidden = withBundle({ listedByDefault: false })
+  const cases = [
+    ['session-search', hidden, visible, true],
+    ['hide', visible, hidden, true],
+    ['platform', visible, withBundle({ platforms: ['darwin'] }), true],
+    ['platform-order', withBundle({ platforms: ['darwin', 'linux'] }), withBundle({ platforms: ['linux', 'darwin'] }), true],
+    ['remove-bundle', visible, {}, true],
+    ['remove-patch', visible, { dsh: { bundle: {} } }, true],
+    ['patch-list', visible, withBundle({ patch: [bundle.patch] }), false],
+    ['switch-patch', visible, withBundle({ patch: './other.yml' }), true],
+    ['append-patch', visible, withBundle({ patch: [bundle.patch, './other.yml'] }), true],
+    ['empty-patch', withBundle({ patch: [] }), { ...withBundle({ patch: [] }), version: '2' }, true],
+    ['blank-patch', withBundle({ patch: '' }), { ...withBundle({ patch: [''] }), version: '2' }, true],
+    ['rename', { name: 'old' }, { name: 'new' }, true],
+    ['description', {}, { description: 'New description' }, true],
+    ['icon', { icon: 'icon.svg' }, {}, true],
+    ['release', { ...hidden, version: '1.0.0' }, { version: '1.0.1', ...hidden }, false],
+    ['dependency', {}, { dependencies: { example: '1.0.0' } }, false],
+    ['default', visible, withBundle({ listedByDefault: true }), false],
+    ['technical', {}, { exports: './lib/index.js', dsh: { client: { platform: 'web' } } }, false],
+    ['im-bundle', visible, hidden, false],
+  ]
+  const techFiles = []
+  const productFiles = []
+  for (const [name, before, , required] of cases) {
+    const path = `packages/experimental/${name}/package.json`
+    await write(path, JSON.stringify(before))
+    techFiles.push(path)
+    if (required) productFiles.push(path)
+  }
+  const base = await commit('base')
+  for (const [name, , after] of cases) {
+    await write(`packages/experimental/${name}/package.json`, JSON.stringify(after, null, 2))
+  }
+  const head = await commit('change plugin metadata')
+  const result = await inspectApprovalDiff(root, base, head, { productPatterns: policyPaths, techPatterns: techApprovalPaths })
+  assert.deepEqual(result.productFiles, productFiles.sort())
+  assert.deepEqual(result.techFiles, techFiles.sort())
+})
+
+test('Product requires review when package metadata cannot be compared safely', async t => {
+  const { root, git, write, commit } = await createTempGitRepo(t)
+  const files = {
+    'packages/client/binary/package.json': Buffer.from([0xff]),
+    'packages/client/bom/package.json': '\uFEFF{}',
+    'packages/client/broken/package.json': '{',
+    'packages/client/invalid/package.json': '{"dsh":{"bundle":{"patch":"./a.yml","listedByDefault":null}}}',
+    'packages/client/locale/locale/package.json': '{"version":"2"}',
+    'packages/client/mode/package.json': '{}',
+    'packages/client/removed/package.json': undefined,
+    'packages/client/wrong-type/package.json': '[]',
+  }
+  for (const path of Object.keys(files)) await write(path, '{}')
+  const base = await commit('base')
+  for (const [path, after] of Object.entries(files)) {
+    if (after === undefined) await git('rm', path)
+    else await write(path, after)
+  }
+  const added = 'packages/client/added/package.json'
+  await write(added, '{}')
+  await git('add', '-A')
+  await git('update-index', '--chmod=+x', 'packages/client/mode/package.json')
+  await git('commit', '-qm', 'change manifests')
+  const result = await inspectApprovalDiff(root, base, 'HEAD', { productPatterns: policyPaths })
+  assert.deepEqual(result.productFiles, [added, ...Object.keys(files)].sort())
 })
 
 test('Tech inspects both sides of renames across excluded directories without reading script blobs', async t => {

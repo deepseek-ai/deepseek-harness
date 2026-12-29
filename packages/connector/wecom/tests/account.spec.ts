@@ -40,7 +40,7 @@ async function load(config: Pick<Wecom.Config, 'skillsDir'> | 'configured' = 'co
     else if (Array.isArray(handler)) process.reply(handler.length > 1 ? handler.shift()! : handler[0]!)
     else handler(process)
   }
-  await ctx.plugin(Wecom, { binDir, ...config === 'configured' ? { skillsDir } : config })
+  await ctx.use(Wecom, { binDir, ...config === 'configured' ? { skillsDir } : config })
   account = host.pages[0]!.source
 }
 

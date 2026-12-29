@@ -48,9 +48,9 @@ async function boot(
   cleanups.push(async () => {
     await ctx.fiber.dispose()
   })
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-  if (options.authorization === true) await ctx.plugin(AuthorizationService)
+  await ctx.use(LlmRuntime)
+  await ctx.use(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
+  if (options.authorization === true) await ctx.use(AuthorizationService)
   initialConfigs.set(ctx, config)
   configurations.set(ctx, await liveConfig(ctx, LlmPiAi, config))
   return ctx

@@ -23,7 +23,10 @@ if (!Number.isSafeInteger(workers) || workers < 1 || String(workers) !== workerR
 const shard = parseWebSnapshotShard(process.env.DSH_WEB_SNAPSHOT_SHARD)
 const shardArgs = shard === undefined ? [] : [`--shard=${String(shard.index)}/${String(shard.count)}`]
 const ownsSerialFiles = ownsWebSnapshotSerialFiles(shard)
-const invocation = pnpmInvocation(['exec', 'vitest', 'run', '--config', 'vitest.web.config.ts'])
+const runner = process.env.CI === 'true' && process.env.DSH_SNAPSHOT === 'replay'
+  ? ['tsx', 'scripts/run-web-vitest.ts']
+  : ['vitest', 'run']
+const invocation = pnpmInvocation(['exec', ...runner, '--config', 'vitest.web.config.ts'])
 let serialStatus = 0
 for (const file of ownsSerialFiles ? WEB_SNAPSHOT_SERIAL_FILES : []) {
   serialStatus = await run(invocation.command, [...invocation.args, `--project=${WEB_SNAPSHOT_SERIAL_PROJECT}`, file])

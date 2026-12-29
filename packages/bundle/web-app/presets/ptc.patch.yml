@@ -6,7 +6,7 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: ptc
-        order: 3
+        order: 1
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
@@ -114,6 +114,8 @@
               searchTimeoutMs: 60000
           - id: tool-registry-ptc
             name: '@deepseek-ai/dsh-tool-registry-ptc'
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
           - id: tool-document
@@ -123,4 +125,4 @@
             disabled: !!js "!ctx.get('profileContext')"
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
-            disabled: true
+            disabled: !!js "!ctx.get('profileContext')"

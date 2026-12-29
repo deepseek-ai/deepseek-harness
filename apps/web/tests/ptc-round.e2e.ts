@@ -1,4 +1,4 @@
-// PTC mode browser round trip with nested sub-calls and details selection, for each program format.
+// Agent Mode browser round trip with nested sub-calls and details selection, for each program format.
 // Record: DSH_SNAPSHOT=record writes the current Session generation, then a keyless
 // DSH_SNAPSHOT=refresh regenerates ui.expected.md.
 import { readFile } from 'node:fs/promises'
@@ -24,7 +24,7 @@ const VARIANTS = [
   { executionMode: 'scoped-repl', dir: 'ptc-round-scoped', fixture: 'session.v4.jsonl' },
 ] as const
 
-describe.each(VARIANTS)('web e2e: PTC mode round renders nested sub-calls ($executionMode)', ({ executionMode, dir, fixture }) => {
+describe.each(VARIANTS)('web e2e: Agent Mode round renders nested sub-calls ($executionMode)', ({ executionMode, dir, fixture }) => {
   const snapshotDir = fileURLToPath(new URL(`../../../snapshots/web/${dir}`, import.meta.url))
   const FIXTURE = join(snapshotDir, fixture)
   const UI_EXPECTED = join(snapshotDir, 'ui.expected.md')

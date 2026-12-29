@@ -30,5 +30,5 @@ export const inject = ['sessions', 'locale']
  * @param ctx - client root context.
  */
 export function apply(ctx: Context): void {
-  ctx.plugin(InputTriggerService)
+  ctx.use(InputTriggerService)
 }

@@ -17,7 +17,7 @@ function merge(base: Record<string, unknown>, patch: Record<string, unknown>): R
 /** Mount a consumer behind Loader and edit its raw configuration. */
 export async function liveConfig(ctx: Context, plugin: Plugin, initial: object = {}) {
   if (ctx.get('loader') === undefined) {
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
   }
   const name = `live-${Object.keys(ctx.loader.builtins).length}`
   ctx.loader.builtins[name] = plugin

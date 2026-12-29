@@ -31,7 +31,7 @@ describe('Cordis rc.11 lifecycle', () => {
     const release = barrier()
     const applied: number[] = []
     const disposed: number[] = []
-    const fiber = await ctx.plugin({ inject: inject ? ['rc11Dependency'] : [], async apply(owner: Context, config: { value: number }) {
+    const fiber = await ctx.use({ inject: inject ? ['rc11Dependency'] : [], async apply(owner: Context, config: { value: number }) {
       applied.push(config.value)
       if (config.value === 1) { started.resolve(undefined); await release.promise }
       owner.effect(() => () => { disposed.push(config.value) })
@@ -55,7 +55,7 @@ describe('Cordis rc.11 lifecycle', () => {
     const started = barrier()
     const release = barrier()
     const cleanup = vi.fn()
-    const fiber = ctx.plugin(async (owner, config: number) => {
+    const fiber = ctx.use(async (owner, config: number) => {
       owner.effect(() => cleanup)
       if (config !== 1) return
       started.resolve(undefined)
@@ -77,7 +77,7 @@ describe('Cordis rc.11 lifecycle', () => {
     const disposing = barrier()
     const release = barrier()
     const events: string[] = []
-    const provider = await ctx.plugin((owner) => {
+    const provider = await ctx.use((owner) => {
       const service = { alive: true }
       owner.isolate('rc11Service', realm[Context.isolate].rc11Service).provide('rc11Service', service)
       owner.effect(() => () => { events.push('provider'); service.alive = false })
@@ -107,13 +107,13 @@ describe('Cordis rc.11 lifecycle', () => {
       const withdraw = isolated.reflect.provide('rc11View', 'inner')
       expect(owner.rc11View).toBe('outer')
       expect(isolated.rc11View).toBe('inner')
-      await isolated.plugin((child) => { expect(child.rc11View).toBe('inner') })
+      await isolated.use((child) => { expect(child.rc11View).toBe('inner') })
       await withdraw()
       expect(owner.rc11View).toBe('outer')
       // Since rc.12, the isolated context does not fall back to the injected view once its own provision is withdrawn.
       expect(() => isolated.rc11View).toThrow('without inject')
     })
-    await ctx.plugin((owner) => {
+    await ctx.use((owner) => {
       owner.isolate('rc11Private').provide('rc11Private', true)
       expect(() => owner.rc11Private).toThrow('without inject')
     })
@@ -124,7 +124,7 @@ describe('Cordis rc.11 lifecycle', () => {
     const old = barrier()
     const failed = Promise.withResolvers<undefined>()
     const values: unknown[] = []
-    const fiber = await ctx.plugin((owner, config: number) => {
+    const fiber = await ctx.use((owner, config: number) => {
       values.push(config)
       owner.on('internal/update', (config: number) => {
         if (config === 1) return old.promise
@@ -150,7 +150,7 @@ describe('Cordis rc.11 lifecycle', () => {
     const ctx = root()
     const release = barrier()
     const configs: object[] = []
-    const fiber = await ctx.plugin((owner, config: object) => {
+    const fiber = await ctx.use((owner, config: object) => {
       configs.push(config)
       owner.on('internal/update', () => release.promise)
     }, { value: 0 })
@@ -166,7 +166,7 @@ describe('Cordis rc.11 lifecycle', () => {
   it('keeps the restarted config identity when a listener delegates', async () => {
     const ctx = root()
     const applied: unknown[] = []
-    const fiber = await ctx.plugin((owner, config) => {
+    const fiber = await ctx.use((owner, config) => {
       applied.push(config)
       owner.on('internal/update', (_config, next): Awaitable<void> => next())
     }, {})

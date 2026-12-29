@@ -89,14 +89,14 @@ it.skipIf(process.platform !== 'darwin' || helperPath === undefined).each(['comp
         }
       }
       await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-      await ctx.plugin(Subprocess)
-      await ctx.plugin(Sandbox)
-      await ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
-      await ctx.plugin(NodeRuntime)
-      await ctx.plugin(ComputerUse)
-      await ctx.plugin(UserQuestions)
+      await ctx.use(Subprocess)
+      await ctx.use(Sandbox)
+      await ctx.use(SandboxPolicy, { mode: 'danger-full-access' })
+      await ctx.use(NodeRuntime)
+      await ctx.use(ComputerUse)
+      await ctx.use(UserQuestions)
       ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
-      await ctx.plugin(Provider, { helperPath, blockSystemInput: false, requireSystemInputApproval: false })
+      await ctx.use(Provider, { helperPath, blockSystemInput: false, requireSystemInputApproval: false })
       const permissions = await ctx.cuaAccess.systemStatus()
       if (permissions.platform !== 'darwin') throw new Error('Expected macOS permission metadata')
       const sourcePid = permissions.helper.pid

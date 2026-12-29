@@ -27,8 +27,8 @@ async function gateway(url: string, models: PiAiModelProfile[] = [{ id: 'gemini-
   vi.stubEnv('GEMINI_GATEWAY_KEY', 'gemini-key')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(PiAi, { providers: { 'gemini-gateway': {
+  await ctx.use(LlmRuntime)
+  await ctx.use(PiAi, { providers: { 'gemini-gateway': {
     apiKeyEnv: 'GEMINI_GATEWAY_KEY',
     api: 'google-generative-ai',
     baseURL: `${url}/v1beta`,

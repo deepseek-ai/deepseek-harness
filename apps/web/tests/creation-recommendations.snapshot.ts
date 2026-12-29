@@ -1,4 +1,4 @@
-/** Replay an accepted page card and the Creator request that follows it. */
+/** Replay an accepted page card and its background Agent Mode request. */
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,7 +9,7 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-action-cards'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import {
-  normalizeSessionSnapshot, normalizedToolSchemas, reconcileCatalogCreationTimes, redactSessionSnapshotIds,
+  normalizeSessionSnapshot, normalizedSystemPrompts, normalizedToolSchemas, reconcileCatalogCreationTimes, redactSessionSnapshotIds,
 } from '@deepseek-ai/dsh-session-snapshot'
 import {
   assertFinalWorkspaceSnapshot, fixtureUserPrompts, launchWebScaffold, normalizeWebSessionVolatiles,
@@ -47,7 +47,13 @@ it.skipIf(webSnapshotMode() === 'record')('declines installation when Creator fi
   if (typeof name !== 'string') throw new Error('Missing reserved plugin name')
   const runId = name.slice('@dsh-local/view-'.length)
   const taskDirectory = ctx.workingDirectory.get(creator)
-  expect(creator.header.agentPreset).toBe('cordis')
+  expect(creator.header.agentPreset).toBe('ptc')
+  const creatorSkills = creator.snapshotEvents().flatMap(event =>
+    event.type === 'user/message' && event.data.source.kind === 'skill-catalog'
+      ? event.data.source.entries.map(entry => entry.name) : [])
+  expect(creatorSkills).toContain('dsh-doc')
+  expect(creatorSkills).toContain('official-plugins')
+  expect(creatorSkills).toContain('personalized-pages')
   expect(taskDirectory).toBe(join(workspaceCwd, '.dsh-created-plugins', runId))
   expect(creator.snapshotEvents().find(event => event.type === 'turn/end')).toMatchObject({ data: { reason: { kind: 'completed' } } })
   await assertFinalWorkspaceSnapshot(directory, taskDirectory)
@@ -60,9 +66,12 @@ it.skipIf(webSnapshotMode() === 'record')('declines installation when Creator fi
     .replaceAll(runId, '{{creatorId}}').replaceAll(REPO_ROOT, '{{sourceRoot}}'))
   const context = { sessionIds: sessions.map(session => session.id), cwd: workspaceCwd }
   const [tools] = normalizedToolSchemas(raw[1]!, context)
-  expect(tools).toContainEqual(expect.objectContaining({ name: 'apply_patch' }))
-  expect(tools).toContainEqual(expect.objectContaining({ name: 'send_message' }))
-  expect(tools).not.toContainEqual(expect.objectContaining({ name: 'structured_output' }))
+  expect(tools).toEqual([expect.objectContaining({ name: 'run_code' })])
+  const [system] = normalizedSystemPrompts(raw[1]!, context)
+  expect(system).toContain('tools.apply_patch:')
+  expect(system).toContain('tools.send_message:')
+  expect(system).toContain('tools.cordis_inspect:')
+  expect(system).not.toContain('tools.structured_output:')
   reconcileCatalogCreationTimes(raw, 'validate')
   const logs = redactSessionSnapshotIds(raw).map(log => normalizeSessionSnapshot(log, context, { identityMode: 'preserve' }))
   for (const [index, log] of logs.entries()) {

@@ -152,6 +152,15 @@ function fullyRendered(content: readonly unknown[]): boolean {
 }
 
 /**
+ * Collect the images that `read_image` calls nested in a program call returned.
+ * @param block - program Tool block, in any stage.
+ * @returns the images in call order, including those of programs nested in it.
+ */
+export function programImages(block: ToolCallBlock): ImageCardModel['images'] {
+  return block.subCalls.flatMap(subCall => [...imageCardModel(subCall)?.images ?? [], ...programImages(subCall)])
+}
+
+/**
  * Derive a settled image card after validating the call head, persisted
  * metadata (or its argument fallback), and the model-facing image envelope.
  *

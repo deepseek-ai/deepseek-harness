@@ -12,7 +12,7 @@ describe('Loader internal shape detection', () => {
     const baseUrl = pathToFileURL(dir).href + '/'
     const ctx = new Context()
     ctx.baseUrl = baseUrl
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     try {
       const internal = ctx.loader.internal
       expect(internal, 'Node module internals are unreachable; HMR reload and client-module resolution both need them').toBeDefined()

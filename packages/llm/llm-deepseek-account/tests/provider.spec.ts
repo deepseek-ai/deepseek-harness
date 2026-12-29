@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
-import { accountStub } from '../../../account/deepseek-account/tests/account-stub.ts'
+import { registerAccountSource } from '../../../account/deepseek-auth/tests/account-source.ts'
 import * as ApiKey from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import * as Account from '../src/index.ts'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
@@ -51,8 +51,8 @@ const json = (body: unknown) => (_request: IncomingMessage, response: ServerResp
 async function host(origin: string, token: () => string | undefined = () => 'fixture-account-token') {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  ctx.provide('deepseekAccount', accountStub({ token: url => new URL(url).origin === origin ? token() : undefined }))
+  await ctx.use(LlmRuntime)
+  registerAccountSource(ctx, { token: url => new URL(url).origin === origin ? token() : undefined })
   return ctx
 }
 
@@ -61,10 +61,10 @@ it('keeps discovery and disposal independent across the two credential routes', 
   const server = await listing(json({ data: [FLASH, PRO] }))
   let token: string | undefined = 'fixture-account-token'
   const ctx = await host(server.origin, () => token)
-  await ctx.plugin(DeepSeekAuth)
-  const account = ctx.plugin(Account, { baseURL: server.baseURL })
+  await ctx.use(DeepSeekAuth)
+  const account = ctx.use(Account, { baseURL: server.baseURL })
   await account
-  const official = ctx.plugin(ApiKey, { models: [{ id: 'api-key-model', name: 'API-key model' }] })
+  const official = ctx.use(ApiKey, { models: [{ id: 'api-key-model', name: 'API-key model' }] })
   await official
   expect((await ctx.llm.listModels('deepseek-account')).map(row => [row.id, row.name])).toEqual([
     ['deepseek-flash', 'DeepSeek-V4.1-Flash'], ['deepseek-v4-pro', 'DeepSeek-V4-Pro'],
@@ -88,8 +88,8 @@ it('keeps discovery and disposal independent across the two credential routes', 
 it('resolves listed capabilities with this build\'s model knowledge', async () => {
   const server = await listing(json({ data: [FLASH, PRO] }))
   const ctx = await host(server.origin)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(Account, { baseURL: server.baseURL })
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(Account, { baseURL: server.baseURL })
   await expect(ctx.llm.resolveModelInfo('deepseek-account', 'deepseek-flash')).resolves.toMatchObject({
     name: 'DeepSeek-V4.1-Flash', context: { contextWindow: 1_048_576 }, defaultMaxTokens: 256_000,
     systemPromptUpdate: 'in-history', toolUpdate: 'addition-only', inputModalities: ['text', 'image'],
@@ -104,8 +104,8 @@ it('advertises the badges its listing declares', async () => {
   const badge = { text: { en: 'New', zh: '新' }, tone: 'success' }
   const server = await listing(json({ data: [{ ...FLASH, client_metadata: { 'deepseek-harness': { badge } } }, PRO] }))
   const ctx = await host(server.origin)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(Account, { baseURL: server.baseURL })
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(Account, { baseURL: server.baseURL })
   expect((await ctx.llm.listModels('deepseek-account')).map(row => [row.id, row.badge])).toEqual([
     ['deepseek-flash', badge], ['deepseek-v4-pro', undefined],
   ])
@@ -125,8 +125,8 @@ it('publishes an account badge removal after the default idle refresh interval',
   })
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
   try {
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(Account, { baseURL: server.baseURL })
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(Account, { baseURL: server.baseURL })
     expect((await ctx.llm.listModels('deepseek-account'))[0]?.badge?.text).toBe('New')
     badge = undefined
     await vi.advanceTimersByTimeAsync(600_000)
@@ -144,8 +144,8 @@ it('falls back to the bundled catalog when the listing fails', async () => {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   const server = await listing((_request, response) => { response.writeHead(503).end('down') })
   const ctx = await host(server.origin)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(Account, { baseURL: server.baseURL })
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(Account, { baseURL: server.baseURL })
   expect((await ctx.llm.listModels('deepseek-account')).map(row => row.id)).toEqual(['deepseek-flash', 'deepseek-v4-pro'])
   expect(warn).toHaveBeenCalledExactlyOnceWith('[llm-deepseek-account]', expect.stringContaining('using the bundled catalog') as string)
   await expect(ctx.llm.resolveModelInfo('deepseek-account', 'deepseek-flash')).resolves.toMatchObject({ context: { contextWindow: 1_048_576 } })
@@ -162,8 +162,8 @@ it('hides and refuses listed models this build cannot serve before any inference
     { id: 'deepseek-v4-pro' },
   ] }))
   const ctx = await host(server.origin)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(Account, { baseURL: server.baseURL })
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(Account, { baseURL: server.baseURL })
   expect((await ctx.llm.listModels('deepseek-account')).map(row => row.id)).toEqual(['deepseek-flash', 'deepseek-v5-open'])
   await expect(ctx.llm.prepareCall({ provider: 'deepseek-account', model: 'deepseek-v5' })).rejects.toMatchObject({ code: 'MODEL_UNSUPPORTED' })
   await expect(ctx.llm.prepareCall({ provider: 'deepseek-account', model: 'deepseek-v4-pro' })).rejects.toMatchObject({ code: 'MODEL_UNSUPPORTED' })
@@ -182,8 +182,8 @@ it('applies model overrides and reports stale ones on the provider directory unt
     json({ data: rows })(request, response)
   })
   const ctx = await host(server.origin, () => token)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(Account, { baseURL: server.baseURL, modelOverrides: { 'deepseek-flash': { contextWindow: 524_288 }, 'deepseek-v5': { contextWindow: 9 } } })
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(Account, { baseURL: server.baseURL, modelOverrides: { 'deepseek-flash': { contextWindow: 524_288 }, 'deepseek-v5': { contextWindow: 9 } } })
   await ctx.llm.listModels('deepseek-account')
   await expect(ctx.llm.resolveModelInfo('deepseek-account', 'deepseek-flash')).resolves.toMatchObject({ context: { contextWindow: 524_288 } })
   expect(ctx.llm.listConfigurableProviders()[0]?.error).toContain('"deepseek-v5"')
@@ -197,8 +197,8 @@ it('applies model overrides and reports stale ones on the provider directory unt
 
 it('rejects the retired models setting at load', async () => {
   const ctx = await host('http://127.0.0.1:1')
-  await ctx.plugin(DeepSeekAuth)
-  await expect(ctx.plugin(Account, { models: [] })).rejects.toThrow(/models is no longer configurable/)
+  await ctx.use(DeepSeekAuth)
+  await expect(ctx.use(Account, { models: [] })).rejects.toThrow(/models is no longer configurable/)
   expect(ctx.llm.listProviders()).toEqual([])
 })
 
@@ -206,8 +206,8 @@ it('aborts an in-flight listing request when the plugin is disposed', async () =
   const held = Promise.withResolvers<IncomingMessage>()
   const server = await listing((request) => { held.resolve(request) })
   const ctx = await host(server.origin)
-  await ctx.plugin(DeepSeekAuth)
-  const account = ctx.plugin(Account, { baseURL: server.baseURL })
+  await ctx.use(DeepSeekAuth)
+  const account = ctx.use(Account, { baseURL: server.baseURL })
   await account
   const pending = ctx.llm.listModels('deepseek-account')
   const request = await held.promise
@@ -221,11 +221,11 @@ it('connects its route id and deployment, so other DeepSeek consumers send the a
   const asked: string[] = []
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  ctx.provide('deepseekAccount', accountStub({ token: (url) => { asked.push(url); return 'fixture-account-token' } }))
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(LlmRuntime)
+  registerAccountSource(ctx, { token: (url) => { asked.push(url); return 'fixture-account-token' } })
+  await ctx.use(DeepSeekAuth)
   const search = { consumer: 'web-test', accepts: ['account'], billing: 'account', destination: { path: '/v1/tools/search' } } as const
-  const route = await ctx.plugin(Account, { baseURL: 'https://account.deepseek.test/anthropic' })
+  const route = await ctx.use(Account, { baseURL: 'https://account.deepseek.test/anthropic' })
   expect(ctx.deepseekAuth.routeKind('deepseek-account')).toBe('account')
   expect(await ctx.deepseekAuth.authorize(search)).toMatchObject({
     kind: 'account', endpoint: 'https://account.deepseek.test/v1/tools/search', headers: { 'x-dsh-auth-token': 'fixture-account-token' },

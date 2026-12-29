@@ -1,8 +1,6 @@
 import { expect, it, vi } from 'vitest'
-import { browserUrl, logoutAccount, requestAccount, requestNotificationEvent, requestPlatform, requestNotifications } from '../src/protocol.ts'
-import type { AccountNotificationId } from '@deepseek-ai/dsh-deepseek-account/types'
+import { browserUrl, logoutAccount, requestAccount, requestPlatform } from '../src/protocol.ts'
 import { readAccountDetail } from '../src/details.ts'
-import { readNotifications } from '../src/notifications.ts'
 
 it.each(['/dsh/authorize', '/dsh/authorized'])('maps %s to the configured development origin and preserves query bytes', (path) => {
   const origin = 'http://localhost:8081'
@@ -119,7 +117,7 @@ it.each([
   }
 })
 
-it('keeps successful authorization, account, bonus and logout requests silent', async () => {
+it('keeps successful authorization, account and logout requests silent', async () => {
   const output = ['log', 'info', 'error'] as const
   const spies = output.map(method => vi.spyOn(console, method).mockImplementation(() => undefined))
   const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
@@ -134,8 +132,6 @@ it('keeps successful authorization, account, bonus and logout requests silent', 
     for (const path of ['/auth-api/v0/users/current', '/api/v0/users/get_user_summary'] as const) {
       await requestAccount(origin, path, 'private-token', signal, {})
     }
-    await requestNotifications(origin, 'private-token', signal, {})
-    await requestNotificationEvent(origin, 'private-token', 'fixture-order' as AccountNotificationId, 'displayed', signal, {})
     await logoutAccount(origin, 'private-token', signal, {})
     fetcher.mockResolvedValueOnce(new Response(JSON.stringify({
       code: 0, data: { biz_code: 0, biz_data: { email: 'private-email' } },
@@ -173,25 +169,6 @@ it.each([
     output.mockRestore()
   }
 })
-
-
-it('reports skipped notification fields without logging notification data', async () => {
-  const output = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
-    code: 0, data: { biz_code: 0, biz_data: { next_poll_after: 600, notifications: [{ id: 42, body: 'private-message' }] } },
-  })))
-  try {
-    await expect(readNotifications('https://platform.deepseek.com', 'private-token',
-      new AbortController().signal, {})).resolves.toEqual({ nextPollAfterSeconds: 600, notifications: [] })
-    expect(output.mock.calls[0]?.[0]).toBe('[deepseek-account] skipping unsupported notification')
-    expect(JSON.stringify(output.mock.calls)).toContain('id')
-    expect(JSON.stringify(output.mock.calls)).not.toContain('private-')
-  } finally {
-    fetcher.mockRestore()
-    output.mockRestore()
-  }
-})
-
 
 it.each([
   { stage: 'fetch', code: 'no-response' },

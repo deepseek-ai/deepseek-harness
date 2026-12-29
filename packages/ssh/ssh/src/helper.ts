@@ -28,12 +28,12 @@ const textStreamIdRequest = z.object({ id: textStreamIdSchema }).strict()
 
 async function services() {
   const ctx = new Context()
-  const fibers = [await ctx.plugin(PersistedSessionDataService)]
-  fibers.push(await ctx.plugin(SessionProjectionRegistry))
-  fibers.push(await ctx.plugin(SandboxPolicyService, { mode: 'read-only', workspaceRoot: process.cwd() }))
-  fibers.push(await ctx.plugin(SandboxedFileSystem, { cwd: process.cwd() }))
-  fibers.push(await ctx.plugin(LocalSubprocessRuntime))
-  fibers.push(await ctx.plugin(LocalSandboxProvider))
+  const fibers = [await ctx.use(PersistedSessionDataService)]
+  fibers.push(await ctx.use(SessionProjectionRegistry))
+  fibers.push(await ctx.use(SandboxPolicyService, { mode: 'read-only', workspaceRoot: process.cwd() }))
+  fibers.push(await ctx.use(SandboxedFileSystem, { cwd: process.cwd() }))
+  fibers.push(await ctx.use(LocalSubprocessRuntime))
+  fibers.push(await ctx.use(LocalSandboxProvider))
   return { ctx, close: async () => { for (const fiber of fibers.reverse()) await fiber.dispose() } }
 }
 

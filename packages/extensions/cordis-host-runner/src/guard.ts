@@ -804,7 +804,7 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
       `sandbox ctx does not expose "${prop}". Available: ctx.tools.register / ctx.on / ctx.provide / `
       + 'the timer helpers after injecting std:timer, and any service you declared in inject, '
       + 'including std:<name> as ctx.std.<name>. '
-      + 'Framework internals (root, fiber, registry, extend, plugin, …) are withheld by design.',
+      + 'Framework internals (root, fiber, registry, extend, use/plugin, …) are withheld by design.',
     )
   }
   // `get` is optional lookup; property access requires a declaration. `tools`
@@ -874,7 +874,7 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
  * function, or an object with an `apply` function. (A bare function passes the
  * first arm, so the object arm never sees `Function.prototype.apply`.)
  * @param value - whatever the host half returned.
- * @returns whether the value can be started via `ctx.plugin`.
+ * @returns whether the value can be started via `ctx.use`.
  */
 export function isPlugin(value: unknown): value is Plugin {
   if (typeof value === 'function') return true

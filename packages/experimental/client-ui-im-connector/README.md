@@ -45,7 +45,7 @@ Add bot opens a dialog with these steps:
 3. Scan shows the platform's page as a QR code with its user code, Open link and Copy link, and replaces the code when the platform sends a new page. The instruction text is the page's own per platform; the platform's English notice text is not shown. An expired code offers a new QR code and another failure offers Retry; Back or closing the dialog aborts the run without a notice. Credentials take the application ID and the secret; such a bot has no owner, so everyone who can reach it may talk to it.
 4. Done shows the created bot and runs Check setup.
 
-A bot answers through its own dispatcher session, made of an agent preset, a model and an absolute working directory. The agent is optional: with every field left empty the bot is saved without one and answers no message until the user sets it in Edit; a partly filled agent is refused. The preset and model lists come from the Host's preset roster and model catalog; a list the Host cannot report becomes typed text. The working directory is typed or taken from a known Workspace.
+A bot answers through its own dispatcher session, made of a session mode (agent preset), a model and an absolute working directory. The agent is optional: with every field left empty the bot is saved without one and answers no message until the user sets it in Edit; a partly filled agent is refused. The preset and model lists come from the Host's preset roster and model catalog; a list the Host cannot report becomes typed text. The working directory is typed or taken from a known Workspace.
 
 ### Remote `imConnector`
 

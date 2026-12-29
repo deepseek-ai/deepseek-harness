@@ -17,7 +17,7 @@ const MAGNIFY_DELAY_MS = 200
 const MAGNIFIED_MAX_HEIGHT = 240
 
 /**
- * Name one gallery entry among its siblings.
+ * Name what one gallery entry shows, so repeats of an image compare equal.
  * @param image - the entry.
  * @returns the attachment id, or the address the entry displays.
  */
@@ -138,30 +138,32 @@ function InlineRemoteImage({ remote, labels, onError }: {
 const NONE_FAILED: ReadonlySet<string> = new Set()
 
 /**
- * Render inline thumbnails. Pointing at one shows it magnified with its name;
- * activating it opens the original, or for a web image the page it was found on. A web image that fails to load
- * leaves the group, which draws nothing once none of its thumbnails remain. A container of at most 460px
- * keeps the first thumbnail only.
- * @param props - images in order and the gallery's loader, labels, drag, and menu services.
+ * Render inline thumbnails, one per distinct image, so an image read or found twice takes one place.
+ * Pointing at one shows it magnified with its name; activating it opens the original, or for a web image the
+ * page it was found on. A web image that fails to load leaves the group, which draws nothing once none of its
+ * thumbnails remain. A container of at most 460px keeps the first thumbnail only.
+ * @param props - images in order, repeats included, and the gallery's loader, labels, drag, and menu services.
  * @returns the first thumbnails and a count of the others.
  */
 export function InlineImages({ images, ...services }: InlineImagesProps) {
   const [failed, setFailed] = useState(NONE_FAILED)
   const fail = useCallback((url: string) => { setFailed(previous => new Set(previous).add(url)) }, [])
-  const drawn = images.slice(0, VISIBLE_IMAGES).flatMap((image, index) =>
+  const seen = new Set<string>()
+  const distinct = images.filter(image => !seen.has(imageKey(image)) && seen.add(imageKey(image)))
+  const drawn = distinct.slice(0, VISIBLE_IMAGES).flatMap((image, index) =>
     'remote' in image && failed.has(image.remote.url) ? [] : [{ image, index }])
   if (drawn.length === 0) return null
   return (
     <span className={css.group} data-first-missing={drawn[0]?.index === 0 ? undefined : ''}>
       {drawn.map(({ image, index }) => (
-        <span key={`${imageKey(image)}:${index}`} className={css.item} data-rest={index === 0 ? undefined : ''}>
+        <span key={imageKey(image)} className={css.item} data-rest={index === 0 ? undefined : ''}>
           {'remote' in image
             ? <InlineRemoteImage remote={image.remote} labels={services.labels} onError={fail} />
             : <InlineImage image={image} {...services} />}
         </span>
       ))}
-      {images.length > VISIBLE_IMAGES && <span className={css.more} data-layout="wide">{`+${images.length - VISIBLE_IMAGES}`}</span>}
-      {images.length > 1 && <span className={css.more} data-layout="narrow">{`+${images.length - 1}`}</span>}
+      {distinct.length > VISIBLE_IMAGES && <span className={css.more} data-layout="wide">{`+${distinct.length - VISIBLE_IMAGES}`}</span>}
+      {distinct.length > 1 && <span className={css.more} data-layout="narrow">{`+${distinct.length - 1}`}</span>}
     </span>
   )
 }

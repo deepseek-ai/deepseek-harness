@@ -2130,7 +2130,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     // Disposers run in reverse: the service, then handles, whose final writes may notify, then this drain.
     yield () => { persistence?.drainFlushed() }
     yield tracker.install(ctx)
-    service = ctx.plugin({
+    service = ctx.use({
       name: 'session-persistence-jsonl-service',
       apply(serviceCtx: Context) {
         persistence = new JsonlSessionPersistence(serviceCtx, config, tracker)

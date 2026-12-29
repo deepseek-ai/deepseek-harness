@@ -15,9 +15,9 @@ describe.skipIf(!built)('persistent PTC published exports', () => {
       const ctx = new Context()
       try {
         for (const name of ['session-data-persisted', 'session-projection', 'fs-local', 'subprocess-local', 'sandbox-local', 'sandbox-policy']) {
-          await ctx.plugin((await import('@deepseek-ai/dsh-' + name)).default)
+          await ctx.use((await import('@deepseek-ai/dsh-' + name)).default)
         }
-        await ctx.plugin(NodeRuntime, {})
+        await ctx.use(NodeRuntime, {})
         const stateOwner = {}
         ctx.effect(() => ctx.ptcRuntime.registerEnvironmentInitializer('globalThis.helper ??= { value: 7 }; helper'))
         const run = (program, timeoutMs, bindings = []) => ctx.ptcRuntime.run(ctx.ptcRuntime.resolve({program, timeoutMs, bindings, stateOwner}))
@@ -51,9 +51,9 @@ describe.skipIf(!built)('persistent PTC published exports', () => {
       const ctx = new Context()
       try {
         for (const name of ['session-data-persisted', 'session-projection', 'fs-local', 'subprocess-local', 'sandbox-local', 'sandbox-policy']) {
-          await ctx.plugin((await import('@deepseek-ai/dsh-' + name)).default)
+          await ctx.use((await import('@deepseek-ai/dsh-' + name)).default)
         }
-        await ctx.plugin(NodeRuntime, {})
+        await ctx.use(NodeRuntime, {})
         const stateOwner = {}
         const run = (program) => ctx.ptcRuntime.run(ctx.ptcRuntime.resolve({ program, bindings: [], stateOwner }))
         const first = await run('const value: number = 1\\nconst read = () => value')

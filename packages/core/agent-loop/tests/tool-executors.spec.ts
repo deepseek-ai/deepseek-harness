@@ -51,15 +51,15 @@ function independent(name: string, trace: string[], before?: () => Promise<void>
 async function setup(adapter = new MockAdapter([]), maxParallelToolCalls?: number) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjections)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { ...maxParallelToolCalls === undefined ? {} : { maxParallelToolCalls } })
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjections)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, { ...maxParallelToolCalls === undefined ? {} : { maxParallelToolCalls } })
   ctx.llm.registerAdapter(['mock'], adapter)
   ctx.tools.register(defineTool({
     name: 'echo', description: 'Shared capability.', parameters: {},
@@ -71,7 +71,7 @@ async function setup(adapter = new MockAdapter([]), maxParallelToolCalls?: numbe
 
 async function scoped(ctx: Context, key: ScopeKey): Promise<Scope> {
   let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) },
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) },
     { inject: ['tools', 'systemPrompt'] }))
   return scope
 }
@@ -289,10 +289,10 @@ it('assembles independent tools for overlapping prompt assemblies', async () => 
 it('keeps the foundation usable for registration and requires an explicit root for calls', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjections)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjections)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
   ctx.tools.register(defineTool({
     name: 'echo', description: 'Registered without a root.', parameters: {},
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },

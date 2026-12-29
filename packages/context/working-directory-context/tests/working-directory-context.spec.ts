@@ -19,9 +19,9 @@ async function fixture(includeRuntimeContext = false) {
   const ctx = new Context()
   try {
     await mountAgentLoopTestDependencies(ctx, { systemPrompt: { includeRuntimeContext } })
-    await ctx.plugin(LocalFileSystem, { cwd: root })
-    await ctx.plugin(WorkingDirectory, {})
-    const contextFiber = ctx.plugin(WorkingDirectoryContext)
+    await ctx.use(LocalFileSystem, { cwd: root })
+    await ctx.use(WorkingDirectory, {})
+    const contextFiber = ctx.use(WorkingDirectoryContext)
     await contextFiber
     const harness = await mountAgentLoopTestHarness(ctx)
     const agent = await harness.create(brandString<SessionId>('directory-context'), {}, { cwd: root })
@@ -44,7 +44,7 @@ describe('working-directory runtime context', () => {
   it('still recovers a missing directory when the Host marks its context optional', async () => {
     await using f = await fixture()
     await f.contextFiber.dispose()
-    await f.ctx.plugin(WorkingDirectoryContext, { required: false })
+    await f.ctx.use(WorkingDirectoryContext, { required: false })
     const child = join(f.root, 'missing')
     await mkdir(child)
     await f.ctx.workingDirectory.set(f.agent, child)
@@ -60,7 +60,7 @@ describe('working-directory runtime context', () => {
       validations++
       return next()
     })
-    const override = f.agent.ctx.plugin(WorkingDirectoryContext, { required: false })
+    const override = f.agent.ctx.use(WorkingDirectoryContext, { required: false })
     await override
     const assembly = await f.assemble()
     const refreshed = f.ctx.systemPrompt.refreshContext(assembly, { scope: f.agent, agent: f.agent })

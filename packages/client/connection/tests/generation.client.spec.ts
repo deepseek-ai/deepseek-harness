@@ -24,7 +24,7 @@ async function mount(): Promise<ConnectionHandle> {
   ;(globalThis as BrowserGlobal).location = { hostname: 'localhost' }
   const ctx = new Context()
   contexts.add(ctx)
-  await ctx.plugin({ apply, inject: [] }, syncedConnectionConfig())
+  await ctx.use({ apply, inject: [] }, syncedConnectionConfig())
   const connection = ctx.get('connection')
   if (connection === undefined) throw new Error('plugin did not provide Connection')
   return connection

@@ -58,7 +58,7 @@ async function bench(initial: WebBootGraph, factories: Record<string, FixtureMod
       for (const registration of registrations) target.load(registration)
     },
   })
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.internal = modules as never
   if (start) await modules.entries.start(ctx.loader, modules.manifest)
   return { ctx, modules, fetched, target, arrival: (fn: typeof arrival) => { arrival = fn } }
@@ -213,7 +213,7 @@ describe('client manifest entries', () => {
     const schemaFiber = [...b.ctx.loader.entries()].find(entry => entry.options.name === 'schema')!.fiber!
     await expect(schemaFiber.await()).rejects.toThrow('exports a Config schema')
     // A fiber outside the managed entries resolves its own config.
-    const plain = await b.ctx.plugin({ apply(_ctx: Context, config: unknown) { own.push(config) } }, { plain: true })
+    const plain = await b.ctx.use({ apply(_ctx: Context, config: unknown) { own.push(config) } }, { plain: true })
     expect(plain.state).toBe(2)
     expect(own.at(-1)).toEqual({ plain: true })
   })
@@ -221,7 +221,7 @@ describe('client manifest entries', () => {
   it('keeps a child plugin\'s explicit config inside a managed entry', async () => {
     const child: unknown[] = []
     await bench(graph(row('bootstrap'), row('a', 'r0', { config: { size: 1 } })), {
-      a: () => ({ apply(ctx: Context) { ctx.plugin({ apply(_ctx: Context, config: unknown) { child.push(config) } }, { input: 1 }) } }),
+      a: () => ({ apply(ctx: Context) { ctx.use({ apply(_ctx: Context, config: unknown) { child.push(config) } }, { input: 1 }) } }),
     })
     expect(child).toEqual([{ input: 1 }])
   })

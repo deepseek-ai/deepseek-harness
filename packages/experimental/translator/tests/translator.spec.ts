@@ -44,7 +44,7 @@ async function fixture(reply: Reply, overrides: Partial<Config> = {}) {
   cleanups.push(async () => { await ctx.fiber.dispose() })
   const config = Translator.Config({ googleEndpoint: `${base}/google?client=legacy&q=stale&sl=fr&tl=ja&dt=x&fixture=retained`,
     bingEndpoint: `${base}/bing?from=fr`, ...overrides })
-  const fiber = ctx.plugin(Translator, config)
+  const fiber = ctx.use(Translator, config)
   await fiber
   return { ctx, fiber, config, requests, translator: ctx.translator }
 }

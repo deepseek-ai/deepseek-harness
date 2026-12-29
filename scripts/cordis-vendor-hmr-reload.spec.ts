@@ -11,8 +11,8 @@ async function setup(replacements: object[]) {
   const ctx = new Context()
   ctx.baseUrl = new URL('./', import.meta.url).href
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(Loader)
-  await ctx.plugin(Timer)
+  await ctx.use(Loader)
+  await ctx.use(Timer)
   const originals = replacements.map(() => () => {})
   const urls = originals.map((_, index) => new URL(`plugin-${index}.js`, ctx.baseUrl).href)
   // Isolate module resolution and cache eviction from Node's process-wide loader.
@@ -31,7 +31,7 @@ async function setup(replacements: object[]) {
   }
   await ctx.loader.await()
   const { default: Hmr } = await import(vendorHmr) as { default: Plugin }
-  await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
+  await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
   const hmr = ctx.get('hmr') as object
   const stashed = Reflect.get(hmr, 'stashed') as Set<string>
   const partialReload = Reflect.get(hmr, 'partialReload') as () => Promise<void>

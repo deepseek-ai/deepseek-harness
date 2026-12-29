@@ -52,11 +52,11 @@ class InMemoryChildSessionData extends PersistedSessionDataService {
 
 async function composed(workspaces: readonly Workspace[] = []): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(InMemoryChildSessionData)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(InMemoryChildSessionData)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '' })
+  await ctx.use(AgentRegistry)
   await installSessionReadTestServices(ctx)
   ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
   ctx.agents.setFactory({
@@ -175,7 +175,7 @@ describe('sessions.fork', () => {
       const sourceId = sid('requires-migration')
       const memoryCtx = new Context()
       onTestFinished(() => memoryCtx.fiber.dispose())
-      await memoryCtx.plugin(MemorySessionDataService)
+      await memoryCtx.use(MemorySessionDataService)
       const source = await createUnpublishedSession(memoryCtx, { id: sourceId, meta: { cwd: '/proj' } })
       const snapshot: SessionPersistenceSnapshot = {
         header: source.header,
@@ -250,7 +250,7 @@ describe('sessions.fork', () => {
       const sourceId = sid('attached-during-stat')
       const memoryCtx = new Context()
       onTestFinished(() => memoryCtx.fiber.dispose())
-      await memoryCtx.plugin(MemorySessionDataService)
+      await memoryCtx.use(MemorySessionDataService)
       const source = await createUnpublishedSession(memoryCtx, { id: sourceId, meta: { cwd: '/proj' } })
       const snapshot: SessionPersistenceSnapshot = {
         header: source.header,
@@ -311,7 +311,7 @@ describe('sessions.fork', () => {
     try {
       await mountAgentLoopTestDependencies(ctx)
       const harness = await mountAgentLoopTestHarness(ctx)
-      await ctx.plugin(TokenMeter)
+      await ctx.use(TokenMeter)
       await installSessionReadTestServices(ctx)
       const compact = new BasicCompactionEngine(ctx, { auto: false })
       const adapter = new MockAdapter([

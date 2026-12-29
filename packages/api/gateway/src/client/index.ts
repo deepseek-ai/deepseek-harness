@@ -372,7 +372,7 @@ class ClientRemoteService extends Service implements ClientRemote {
   ): Promise<{ namespace: RemoteNamespaceHandle; installed: InstalledMethod[] }> {
     let service: RemoteNamespaceService | undefined
     let installed: InstalledMethod[] | undefined
-    const fiber = this.ownerCtx.plugin({
+    const fiber = this.ownerCtx.use({
       name: remoteServiceKey(name),
       apply: (ctx: Context) => {
         service = new RemoteNamespaceService(

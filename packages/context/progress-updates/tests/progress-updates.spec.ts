@@ -8,12 +8,12 @@ import { expect, it } from 'vitest'
 it('adds progress guidance while the plugin is mounted', async () => {
   const ctx = new Context()
   try {
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, {})
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt, {})
     const sections = async () => (await ctx.systemPrompt.assemble()).sections
     const initial = await sections()
-    const plugin = await ctx.plugin(ProgressUpdates)
+    const plugin = await ctx.use(ProgressUpdates)
     expect((await sections()).find(section => section.name === 'behavior:progress-updates')?.text)
       .toBe("Send the user a 1–2 sentence update before starting and at natural checkpoints so they can follow along. Say what you just found or finished, and what you're doing next.")
     await plugin.dispose()

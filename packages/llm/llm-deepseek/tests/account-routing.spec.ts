@@ -2,7 +2,7 @@
 import { createTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { afterEach, expect, it, vi } from 'vitest'
-import { accountStub } from '../../../account/deepseek-account/tests/account-stub.ts'
+import { registerAccountSource } from '../../../account/deepseek-auth/tests/account-source.ts'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { createUserMessage, LlmAdapter, type GenerateOptions, type StreamChunk, type ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -41,12 +41,12 @@ async function harness() {
     LlmRuntime, SessionStore, PersistedSessionDataService, SessionProjectionRegistry, SystemPrompt, ToolRuntime, NativeToolRegistry,
     AgentRegistry,
   ]) {
-    await ctx.plugin(plugin)
+    await ctx.use(plugin)
   }
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(DeepSeek, {})
-  await ctx.plugin(AccountProvider, {})
+  await ctx.use(AgentLoop, {})
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(DeepSeek, {})
+  await ctx.use(AccountProvider, {})
   return ctx
 }
 
@@ -63,10 +63,10 @@ it('never falls back to an API key while signed out', async () => {
   vi.stubEnv('DEEPSEEK_API_KEY', 'fixture-api-key')
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(DeepSeek, {})
-  await ctx.plugin(AccountProvider, {})
+  await ctx.use(LlmRuntime)
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(DeepSeek, {})
+  await ctx.use(AccountProvider, {})
   const fetch = vi.spyOn(globalThis, 'fetch')
   const result = await assemble(ctx, { provider: 'deepseek-account', model: 'deepseek-v4-flash', messages: [] })
   expect(result.finish).toMatchObject({ kind: 'error', failure: { code: 'ACCOUNT_SIGN_IN_REQUIRED' } })
@@ -193,11 +193,11 @@ it('never borrows an account token for a missing API key', async () => {
   const ctx = new Context()
   contexts.push(ctx)
   const resolveToken = vi.fn(async (_url: string) => 'fixture-account-token')
-  ctx.provide('deepseekAccount', accountStub({ token: url => resolveToken(url) }))
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(DeepSeek, {})
-  await ctx.plugin(AccountProvider, {})
+  registerAccountSource(ctx, { token: url => resolveToken(url) })
+  await ctx.use(LlmRuntime)
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(DeepSeek, {})
+  await ctx.use(AccountProvider, {})
   const fetch = vi.spyOn(globalThis, 'fetch')
   const result = await assemble(ctx, { provider: 'deepseek-official', model: 'deepseek-v4-flash', messages: [] })
   expect(result.finish).toMatchObject({ kind: 'error', failure: { code: 'MISSING_CREDENTIAL' } })
@@ -208,7 +208,7 @@ it('never borrows an account token for a missing API key', async () => {
 
 it('propagates account sign-out to the HTTP request signal', async () => {
   const ctx = await harness()
-  ctx.provide('deepseekAccount', accountStub({ token: () => 'fixture-account-token' }))
+  registerAccountSource(ctx, { token: () => 'fixture-account-token' })
   const started = Promise.withResolvers<AbortSignal>()
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     const listed = listingRequest(url)
@@ -262,7 +262,7 @@ it('lists each DeepSeek route only when its own credential is present', async ()
   vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => Promise.resolve(listingRequest(input) ?? new Response(null, { status: 500 }))))
   const ctx = await harness()
   let token: string | undefined
-  ctx.provide('deepseekAccount', accountStub({ token: url => new URL(url).origin === 'https://api.deepseek.com' ? token : undefined }))
+  registerAccountSource(ctx, { token: url => new URL(url).origin === 'https://api.deepseek.com' ? token : undefined })
   expect(await ctx.llm.listModels('deepseek-account')).toEqual([])
   expect(await ctx.llm.listModels('deepseek-official')).toEqual([])
   token = 'fixture-account-token'
@@ -277,7 +277,7 @@ it('lists each DeepSeek route only when its own credential is present', async ()
 
 it('surfaces credential storage failures during catalog discovery', async () => {
   const ctx = await harness()
-  ctx.provide('deepseekAccount', accountStub({ token: () => { throw new Error('storage unavailable') } }))
+  registerAccountSource(ctx, { token: () => { throw new Error('storage unavailable') } })
   await expect(ctx.llm.listModels('deepseek-account')).rejects.toThrow('storage unavailable')
 })
 

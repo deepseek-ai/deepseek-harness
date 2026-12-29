@@ -79,7 +79,7 @@ async function collect(api: Api, events: WireEvent[]) {
   const server = await mockServer([{ events }])
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   registerAdapter(ctx, api, server.url)
   const chunks: StreamChunk[] = []
   const assembler = new BlockAssembler()
@@ -215,7 +215,7 @@ describe('completed tool-call arguments through the public runtime', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(Retry)
+    await ctx.use(Retry)
     registerAdapter(ctx, 'openai-completions', server.url)
     const loop = await mountAgentLoopTestHarness(ctx)
     let executions = 0

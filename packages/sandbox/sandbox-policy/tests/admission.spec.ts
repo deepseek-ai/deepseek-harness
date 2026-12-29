@@ -23,8 +23,8 @@ describe.each(['pre-step', 'prepareCall'] as const)('%s context changes', (phase
       await mountAgentLoopTestDependencies(ctx, {
         workingDirectory: true, systemPrompt: { includeRuntimeContext: optional, includeHarnessIdentity: false },
       })
-      await ctx.plugin(SandboxPolicy, { mode: 'read-only', workspaceRoot: root })
-      await ctx.plugin(ApprovalService, { policy: 'never' })
+      await ctx.use(SandboxPolicy, { mode: 'read-only', workspaceRoot: root })
+      await ctx.use(ApprovalService, { policy: 'never' })
       const adapter = new MockAdapter([textResponse('first reply'), textResponse('notice received')])
       ctx.llm.registerAdapter(['mock'], adapter)
       const harness = await mountAgentLoopTestHarness(ctx)

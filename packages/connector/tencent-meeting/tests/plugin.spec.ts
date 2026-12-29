@@ -42,7 +42,7 @@ describe('Tencent Meeting plugin', () => {
 
   it('publishes one tencent-meeting entry skill over the configured guide, with a body that carries the DSH guidance', async () => {
     await start()
-    await ctx.plugin(TencentMeeting, { binDir, skillsDir })
+    await ctx.use(TencentMeeting, { binDir, skillsDir })
 
     const catalog = await ctx.skills.list()
     expect(catalog.map(skill => `${skill.provider}/${skill.source}/${skill.name}`)).toEqual(['tencent-meeting/bundled/tencent-meeting'])
@@ -59,7 +59,7 @@ describe('Tencent Meeting plugin', () => {
     vi.stubEnv('DSH_HOME', home)
     try {
       await start({ skillsUrls: ['https://127.0.0.1:9'], skillsTimeoutMs: 5_000 })
-      await ctx.plugin(TencentMeeting, { binDir })
+      await ctx.use(TencentMeeting, { binDir })
       expect(await runtimeContext()).toEqual([])
       const warnings = (): unknown[] => ctx.logger.buffer.filter(message => message.type === 'warn').map((message): unknown => message.args[0])
       await vi.waitFor(() => { expect(warnings()).toContain('tencent-meeting: the upstream skills are not available') }, { timeout: 10_000 })
@@ -73,7 +73,7 @@ describe('Tencent Meeting plugin', () => {
 
   it('gives the executable path in runtime context, and withdraws it and the skills on disposal', async () => {
     await start()
-    const fiber = await ctx.plugin(TencentMeeting, { binDir, skillsDir })
+    const fiber = await ctx.use(TencentMeeting, { binDir, skillsDir })
     expect(await runtimeContext()).toEqual([{
       name: 'tencent-meeting:cli',
       text: cliPathContextText({
@@ -90,7 +90,7 @@ describe('Tencent Meeting plugin', () => {
 
   it('shows the account on the Plugins page while the registry runs, and withdraws it with the plugin', async () => {
     await start()
-    const fiber = await ctx.plugin(TencentMeeting, { binDir, skillsDir })
+    const fiber = await ctx.use(TencentMeeting, { binDir, skillsDir })
     expect(host.pages).toHaveLength(1)
     expect(host.pages[0]).toMatchObject({ key: TENCENT_MEETING_PACKAGE, packageName: TENCENT_MEETING_PACKAGE })
     expect(host.pages[0]!.source.snapshot().account).toEqual({ state: 'unchecked' })

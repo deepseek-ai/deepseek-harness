@@ -82,7 +82,7 @@ async function readerHarness(creator: ShareRpcActor, target: 'fork' | 'source' =
   onTestFinished(() => { rmSync(directory, { recursive: true, force: true }) })
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(TypertRegistry)
   await mountAgentLoopTestDependencies(ctx)
   const driver = await mountAgentLoopTestHarness(ctx)
   new ConnectionAuthentication(ctx)
@@ -90,7 +90,7 @@ async function readerHarness(creator: ShareRpcActor, target: 'fork' | 'source' =
   // Provided on the root Context that also constructs the Session controller below, which re-reads
   // access from that Context's own fiber while a Gateway call runs.
   new RemoteAccessService(ctx)
-  await ctx.plugin(TypertGatewayService)
+  await ctx.use(TypertGatewayService)
   const controller = await createSessionTestController(ctx, {
     cwd: process.cwd(),
     defaultModelSelection: () => ({ provider: 'unused', model: 'unused' }),

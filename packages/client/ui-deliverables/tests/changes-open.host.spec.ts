@@ -42,14 +42,14 @@ async function fixture() {
   }
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalFileSystem, { cwd })
+  await ctx.use(LocalFileSystem, { cwd })
   ctx.provide('sandboxPolicy', { workspaceRoot: cwd, resolve: () => ({ mode: 'workspace-write', workspaceRoot: cwd }) } as never)
   ctx.provide('sessionPersistence', {
     stat: async (id: SessionId) => id === 'owner'
       ? { header: { version: SESSION_FORMAT_VERSION, id, createdAt: 1, isSeeded: false, origin: 'subagent' as const, cwd }, eventCount: 0 }
       : undefined,
   } as never)
-  await ctx.plugin({
+  await ctx.use({
     inject: ['fs', 'sandboxPolicy'],
     apply: (scope) => {
       new WorkspaceFiles(scope, {
@@ -79,7 +79,7 @@ async function fixture() {
   const desktop = vi.spyOn(ctx.desktopFiles, 'hostDesktop').mockReturnValue({ name: 'desktop', available: true, fileManager: 'finder' })
   new ConnectionAuthentication(ctx)
   const connection = new HostConnectionService(ctx, [])
-  await ctx.plugin(deliverables)
+  await ctx.use(deliverables)
   const handler = connection.createSharedFetchHandler('/api')
   const open = (query = '?sessionId=owner&seq=9&index=0') => handler.fetch(new Request(`http://localhost${CHANGES_OPEN_PATH}${query}`, { method: 'POST' }), connection.browserPeer)
   const read = (query = '?sessionId=owner&seq=9') => handler.fetch(new Request(`http://localhost${CHANGED_FILES_PATH}${query}`), connection.browserPeer)

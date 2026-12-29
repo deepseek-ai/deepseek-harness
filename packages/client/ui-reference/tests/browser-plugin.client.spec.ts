@@ -71,7 +71,7 @@ function TextSlotDeclaration(
 
 async function installTextSlots(ctx: Context, sessions: TestSessions): Promise<void> {
   new UiConversation(ctx, sessions)
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry).await()
   ctx.slots.register({
     name: 'root',
     children: {
@@ -144,7 +144,7 @@ async function bench(
   }
   await installTextSlots(ctx, sessionStore)
   const owner = sessionStore.retainFor(ctx, session.sessionId)
-  const fiber = ctx.plugin({ inject: [...inject], apply })
+  const fiber = ctx.use({ inject: [...inject], apply })
   await fiber.await()
   if (source === undefined) throw new Error('reference source was not registered')
   return { ctx, fiber, source, sessions: sessionStore, owner }
@@ -189,7 +189,7 @@ describe('apply', () => {
     onTestFinished(() => sessions.disposeScopes())
     ctx.provide('sessions', sessions)
     await installTextSlots(ctx, sessions)
-    const ownFiber = ctx.plugin({ inject: [...inject], apply })
+    const ownFiber = ctx.use({ inject: [...inject], apply })
     await ownFiber.await()
     expect(registered).toMatchObject({ trigger: '@', name: 'reference', showGroupTitle: false })
     expect(ctx.uiConversation.userText.entries().map(rule => rule.id)).toEqual(['file', 'folder'])

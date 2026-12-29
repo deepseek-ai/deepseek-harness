@@ -54,7 +54,7 @@ async function bench(options: BenchOptions = {}) {
   if (refused.length > 0) {
     // The runtime's allow-all access row gives way to one that refuses the named actions on every resource.
     await Promise.all([...runtime.ctx.registry.get(allowAllAccessPlugin)?.fibers ?? []].map(fiber => fiber.dispose()))
-    await runtime.ctx.plugin(staticAccessPlugin(action => !refused.includes(action))).await()
+    await runtime.ctx.use(staticAccessPlugin(action => !refused.includes(action))).await()
   }
   // The Workspace access Hook, which the Workspace UI publishes over the access service in production.
   runtime.slots.provideRoot({

@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import type { ObservableSnapshot, SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: pulls the ui-conversation SlotMap merge (the hero seat).
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -13,14 +13,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type { AgentPresetSeatState } from './seat-store.ts'
 import { presetDisplayText } from './locales.ts'
+import { currentPreset } from './settings-store.ts'
 import { PresetPicker } from './PresetPicker.tsx'
 import css from './AgentPresetSeat.module.css'
 
 /** Registration-side business face for the hero chip and the composer chip. */
 export interface AgentPresetSeatInjected {
   hooks: {
-    /** Shared Developer tools preference; off hides the PTC and Minimal menu choices. */
-    developerTools: ObservableSnapshot<boolean>
     /** Seat snapshot bound by the renderer as useAgentPresetSeat. */
     agentPresetSeat: SnapshotStore<AgentPresetSeatState>
   }
@@ -67,9 +66,8 @@ export type AgentPresetSeatProps =
  * @returns The chip and any pending selection refusal, or null outside the main view.
  */
 export function AgentPresetSeat({
-  sessionId, useSessionRetainInfo, load, select, dismissRefusal, introduced, useAgentPresetSeat, useDeveloperTools, useMediaQuery, t,
+  sessionId, useSessionRetainInfo, load, select, dismissRefusal, introduced, useAgentPresetSeat, useMediaQuery, t,
 }: AgentPresetSeatProps) {
-  const developerTools = useDeveloperTools(value => value)
   const state = useAgentPresetSeat(snapshot => snapshot)
   const main = useSessionRetainInfo(info => sessionId === undefined
     || (info?.retainedBy.mainView ?? 0) > 0)
@@ -79,9 +77,8 @@ export function AgentPresetSeat({
     void load()
   }, [load])
 
-  const chosen = state.options.find(option => option.id === state.current)
-  const chosenText = chosen === undefined ? undefined : presetDisplayText(chosen, t)
-  const label = chosenText?.name ?? state.current
+  const chooseMode = sessionId === undefined && state.current === '' && state.error === null
+  const label = chooseMode ? t('chooseMode') : presetDisplayText(currentPreset(state, state.current), t).name
   const ready = state.options.length > 0 && state.current !== ''
 
   // The introduce cue: the pick was staged from another screen (the settings
@@ -130,7 +127,7 @@ export function AgentPresetSeat({
   return (
     <PresetPicker
       state={state}
-      developerTools={developerTools}
+      chooseMode={chooseMode}
       select={select}
       dismissRefusal={dismissRefusal}
       hint={t('seatHint')}

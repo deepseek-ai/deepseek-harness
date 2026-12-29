@@ -66,19 +66,19 @@ describe.skipIf(!hasPwsh)('pwsh tool over the real pwsh executor', () => {
     ctx = new Context()
 
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalJobRegistry)
-    await ctx.plugin(ToolJobs)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(BashEnvPlugin)
-    await ctx.plugin(PwshLocalExecutor, { timeoutMs: 20_000, graceMs: 200 })
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalJobRegistry)
+    await ctx.use(ToolJobs)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(BashEnvPlugin)
+    await ctx.use(PwshLocalExecutor, { timeoutMs: 20_000, graceMs: 200 })
     // This suite pins the executor's own deadline behaviour; the job-backed
     // foreground path is pinned by background.spec.
-    await ctx.plugin(ToolPwsh, { promoteOnTimeout: false })
+    await ctx.use(ToolPwsh, { promoteOnTimeout: false })
   })
 
   afterEach(async () => {

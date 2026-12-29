@@ -75,7 +75,7 @@ it('honors no-open while still printing the login URL', async () => {
 it('waits for Loader settlement and suppresses a disposed publication', async () => {
   const gate = Promise.withResolvers<undefined>()
   const first = await setup({ settle: () => gate.promise })
-  const plugin = first.ctx.plugin({ apply(scope: Context) { publishStartup(scope, { printUrl: true, openBrowser: true }, first.baseUrl) } })
+  const plugin = first.ctx.use({ apply(scope: Context) { publishStartup(scope, { printUrl: true, openBrowser: true }, first.baseUrl) } })
   await plugin.await()
   expect(first.log).not.toHaveBeenCalled()
   await plugin.dispose()
@@ -94,7 +94,7 @@ it.each(['disposed', 'unavailable'] as const)('does not publish when startup bec
     entered.resolve(undefined)
     return audited.promise
   })
-  const plugin = ctx.plugin({ apply(scope: Context) { publishStartup(scope, { printUrl: true, openBrowser: true }, baseUrl) } })
+  const plugin = ctx.use({ apply(scope: Context) { publishStartup(scope, { printUrl: true, openBrowser: true }, baseUrl) } })
   try {
     await plugin.await()
     await entered.promise
@@ -115,7 +115,7 @@ it('joins a cancelled browser handoff without reporting it as a launch failure',
   internals.openBrowser = open
   let disposing: Promise<void> | undefined
   try {
-    const plugin = ctx.plugin({ apply(scope: Context) { publishStartup(scope, { printUrl: false, openBrowser: true }, baseUrl) } })
+    const plugin = ctx.use({ apply(scope: Context) { publishStartup(scope, { printUrl: false, openBrowser: true }, baseUrl) } })
     await plugin.await()
     expect(open).toHaveBeenCalledOnce()
     const signal = open.mock.calls[0]![1]!
@@ -176,7 +176,7 @@ it.each([
 ])('announces=$announces after the $id sibling fails', async ({ id, announces }) => {
   const { ctx, baseUrl, log, open } = await setup()
   ctx.baseUrl = 'file:///'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.failure = () => { throw new Error('sibling rejected') }
   await ctx.loader.root.update([{ id, name: 'cordis:failure' }])
   await ctx.loader.await()
@@ -192,10 +192,10 @@ it.each([
 it('publishes at most once across WebApp reloads in the same application', async () => {
   const { ctx, baseUrl, log, open } = await setup()
   const config = { printUrl: true, openBrowser: true, publicUrl: baseUrl(), surfaceContext: false }
-  const first = ctx.plugin({ apply }, config)
+  const first = ctx.use({ apply }, config)
   await first.await()
   await first.dispose()
-  await ctx.plugin({ apply }, config).await()
+  await ctx.use({ apply }, config).await()
   expect(log).toHaveBeenCalledTimes(2)
   expect(open).toHaveBeenCalledOnce()
 })

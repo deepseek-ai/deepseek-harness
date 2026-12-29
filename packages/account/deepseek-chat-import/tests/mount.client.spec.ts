@@ -57,7 +57,7 @@ async function fixture(
   } as never)
   ctx.provide('sessions', { refresh } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'settings.general.group.data.item': { kind: 'list', scope: 'root' },
     'shell.overlay': { kind: 'list', scope: 'root' },
@@ -157,7 +157,7 @@ it('loads the browser entry through its generated Remote contribution', async ()
   vi.doMock('@deepseek-ai/dsh-deepseek-chat-import/remote', () => ({ default: contribution }))
   const browser = await import('../src/client/index.ts')
   expect(browser.inject).toEqual(inject)
-  const fiber = b.ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
+  const fiber = b.ctx.use({ inject: [...browser.inject], apply: browser.apply })
   await fiber
   expect(b.ctx.slots.entries('settings.general.group.data.item')).toHaveLength(1)
   await fiber.dispose()

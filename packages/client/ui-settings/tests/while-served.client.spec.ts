@@ -25,7 +25,7 @@ async function bench(namespaces: readonly string[]) {
   const ctx = new Context()
   new TestRemote(ctx, { settings: { describe: describeCall } })
   const mirror = new SettingsDescribeMirror({ remote: { settings: { describe: describeCall } } } as never)
-  await ctx.plugin(ConfigForms, { mirror, schema: new SettingsSchemaService(ctx) }).await()
+  await ctx.use(ConfigForms, { mirror, schema: new SettingsSchemaService(ctx) }).await()
   return { ctx, mirror, describeCall }
 }
 
@@ -35,7 +35,7 @@ describe('ConfigForms.whileServed', () => {
     const dispose = vi.fn()
     const register = vi.fn(() => dispose)
     let off!: () => void
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       inject: ['configForms'],
       apply: (plugin: Context) => {
         off = plugin.configForms.whileServed(['shell', 'subagent'], register)
@@ -78,7 +78,7 @@ describe('ConfigForms.whileServed', () => {
     await mirror.ensure()
     const dispose = vi.fn()
     let off!: () => void
-    await ctx.plugin({
+    await ctx.use({
       inject: ['configForms'],
       apply: (plugin: Context) => {
         off = plugin.configForms.whileServed(['shell'], () => dispose)

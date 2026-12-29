@@ -1,17 +1,17 @@
-- heading "自動認可レビュー" [level=3]
+- heading "自動権限モード" [level=3]
 - text: v{{version}} 実験的
-- paragraph: 「自動認可レビュー」アクセスモードを追加します。各ツール呼び出しの前に、モデルがその呼び出しをあなたの依頼内容と照らし合わせて確認し、許可された呼び出しは即座に実行され、拒否された呼び出しはあなたの承認を待ちます。
+- paragraph: 実行前にモデルがエージェントの操作の危険性を自動判定する自動モードを追加します。
 - status
-- switch "自動認可レビューを有効化": 有効化
-- img "Auto review chosen in the access mode menu, and an approval request for a call it denied"
-- tablist "自動認可レビュー":
+- switch "自動権限モードを有効化": 有効化
+- img "Auto picked in the access mode menu, and a response whose rejected call stopped another call"
+- tablist "自動権限モード":
   - tab "設定" [selected]
 - tabpanel "設定":
   - heading "コンポーネント" [level=4]
   - text: 計1件
   - list:
     - listitem:
-      - text: 自動認可レビュー 「自動認可レビュー」アクセスモードを追加します。各ツール呼び出しの前に、モデルがその呼び出しをあなたの依頼内容と照らし合わせて確認し、許可された呼び出しは即座に実行され、拒否された呼び出しはあなたの承認を待ちます。
+      - text: 自動権限モード 実行前にモデルがエージェントの操作の危険性を自動判定する自動モードを追加します。
       - code: auto-review
       - code: "@deepseek-ai/dsh-experimental-auto-review"
       - text: オフ

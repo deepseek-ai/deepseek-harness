@@ -129,8 +129,8 @@ it('replays indexed reasoning details after a signature-only Chat Completions de
   ] }, { events: frames('openai-completions') }])
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi, { providers: {
+  await ctx.use(LlmRuntime)
+  await ctx.use(LlmPiAi, { providers: {
     gateway: { api: 'openai-completions', baseURL: source.url, apiKeyEnv: 'PROTOCOL_ROUNDTRIP_KEY', models: [{ id: 'model' }] },
   } })
   const prompt = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Check.' }] })
@@ -154,15 +154,15 @@ describe('protocol history round trips', () => {
     const target = await mockServer([{ events: frames(targetApi) }])
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, { providers: {
+    await ctx.use(LlmRuntime)
+    await ctx.use(LlmPiAi, { providers: {
       'route-a': { api: a, baseURL: source.url, apiKeyEnv: 'PROTOCOL_ROUNDTRIP_KEY', cacheRetention: 'none', models: [{ id: 'model' }] },
       ...b === 'deepseek-messages' ? {} : {
         'route-b': { api: b, baseURL: target.url, apiKeyEnv: 'PROTOCOL_ROUNDTRIP_KEY', cacheRetention: 'none', models: [{ id: 'model' }] },
       },
     } })
-    await ctx.plugin(DeepSeekAuth)
-    if (b === 'deepseek-messages') await ctx.plugin(DeepSeek, {
+    await ctx.use(DeepSeekAuth)
+    if (b === 'deepseek-messages') await ctx.use(DeepSeek, {
       baseURL: target.url, apiKeyEnv: 'PROTOCOL_ROUNDTRIP_KEY', models: [{ id: 'model' }], thinking: 'disabled',
     })
     let history: Message[] = [createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Look up both values.' }] })]

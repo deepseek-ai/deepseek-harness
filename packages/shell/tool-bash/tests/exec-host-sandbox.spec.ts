@@ -246,32 +246,32 @@ async function setup(options: {
 } = {}): Promise<void> {
   const context = new Context()
   provideWorkingDirectoryFixture(context)
-  await context.plugin(PersistedSessionDataService)
-  await context.plugin(SessionProjectionRegistry)
-  await context.plugin(SystemPrompt)
-  await context.plugin(ToolRuntime)
-  await context.plugin(NativeToolRegistry)
+  await context.use(PersistedSessionDataService)
+  await context.use(SessionProjectionRegistry)
+  await context.use(SystemPrompt)
+  await context.use(ToolRuntime)
+  await context.use(NativeToolRegistry)
   if (options.jobs === true) {
-    await context.plugin(AgentRegistry)
-    await context.plugin(LocalJobRegistry, { pumpPollMs: 25 })
-    await context.plugin(ToolJobs)
+    await context.use(AgentRegistry)
+    await context.use(LocalJobRegistry, { pumpPollMs: 25 })
+    await context.use(ToolJobs)
   }
-  if (options.approval === true) await context.plugin(ApprovalService)
-  await context.plugin(LocalSubprocessRuntime)
-  await context.plugin(BashEnvPlugin)
+  if (options.approval === true) await context.use(ApprovalService)
+  await context.use(LocalSubprocessRuntime)
+  await context.use(BashEnvPlugin)
   if (options.mode === undefined) {
-    await context.plugin(LocalBashExecutor, { timeoutMs: 10_000 })
+    await context.use(LocalBashExecutor, { timeoutMs: 10_000 })
   } else {
     const mode = options.mode
     const additionalWritableRoots = options.additionalWritableRoots
-    await context.plugin(SandboxPolicyService, additionalWritableRoots === undefined
+    await context.use(SandboxPolicyService, additionalWritableRoots === undefined
       ? { mode }
       : { mode, additionalWritableRoots: [...additionalWritableRoots] })
-    if (options.denyLocal === true) await context.plugin(DenyingExecutor)
-    else await context.plugin(ConfiningExecutor, { timeoutMs: 10_000 })
+    if (options.denyLocal === true) await context.use(DenyingExecutor)
+    else await context.use(ConfiningExecutor, { timeoutMs: 10_000 })
   }
-  await context.plugin(FakeExecHosts, registryConfig)
-  await context.plugin(ToolBash)
+  await context.use(FakeExecHosts, registryConfig)
+  await context.use(ToolBash)
   const fake = context.get('execHosts') as FakeExecHosts
   // The fake answers runs and capabilities itself, so the registration only names the exec host.
   context.effect(() => fake.register({ handle: fake.handle(buildHost), displayName: 'Build host' }, {
@@ -284,8 +284,8 @@ async function setup(options: {
 
 /** Owns the Sessions of the calling Agents, so an approval request appends its audit events to a live log. */
 const sessionHost = new Context()
-await sessionHost.plugin(SessionStore)
-await sessionHost.plugin(MemorySessionDataService)
+await sessionHost.use(SessionStore)
+await sessionHost.use(MemorySessionDataService)
 afterAll(() => sessionHost.fiber.dispose())
 let sessions = 0
 
@@ -299,7 +299,7 @@ async function callingAgent(context: Context): Promise<Agent> {
   const id = brandString<SessionId>(`exec-host-sandbox-session-${++sessions}`)
   const session = await createLiveSession(sessionHost, { id })
   session.append('turn/start', { turn: 1 })
-  const agent = { id, ctx: context.plugin(() => {}).ctx, session } as Agent
+  const agent = { id, ctx: context.use(() => {}).ctx, session } as Agent
   if (context.get('agents') !== undefined) await registerTestAgent(context, agent)
   return agent
 }

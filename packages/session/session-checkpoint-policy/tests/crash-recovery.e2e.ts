@@ -71,8 +71,8 @@ async function crashAt(mode: 'request' | 'tool'): Promise<{ root: string; marker
 // in-memory closers for the interrupted tail turn.
 async function load(root: string): Promise<SessionEvent[]> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+  await ctx.use(SessionStore)
+  await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   try {
     const handle = await ctx.sessionPersistence.open(sessionId, 'read')
     try {

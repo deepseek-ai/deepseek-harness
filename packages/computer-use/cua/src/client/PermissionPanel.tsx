@@ -269,7 +269,7 @@ function WindowsGuidance({ system, error, busy, refresh, t }: Pick<PermissionPro
     <IntroParagraph t={t} />
     <p>{t('windowsInstructions')}</p>
     {error === null && system !== null && !system.elevated && <p>{t('standardPrivileges')}</p>}
-    <p>{t('ptcRecommendation')}</p>
+    <p>{t('agentModeRecommendation')}</p>
   </div>
 }
 
@@ -311,7 +311,7 @@ export function PermissionPanel(props: PermissionPanelProps) {
     {!windows && <>
       <div className={css.guidance} data-cua-guidance>
         <IntroParagraph t={t} />
-        <p>{t('ptcRecommendation')}</p>
+        <p>{t('agentModeRecommendation')}</p>
       </div>
       <section className={css.panel} aria-label={t('title')}>
         <h3>{t('title')}</h3>

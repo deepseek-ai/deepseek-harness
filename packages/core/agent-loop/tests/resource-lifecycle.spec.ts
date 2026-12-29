@@ -26,7 +26,7 @@ it.each([0, 1, 2])('retains Agent resources until all work exits with %i failed 
     await ctx.fiber.dispose()
   })
   await mountAgentLoopTestDependencies(ctx)
-  const loop = await ctx.plugin(AgentLoop, {})
+  const loop = await ctx.use(AgentLoop, {})
   const failed = []
   for (let index = 0; index < failures; index++) {
     const handle = await ctx.agents.create({ sessionId: brandString<SessionId>(`failed-cleanup-${index}`) })
@@ -35,7 +35,7 @@ it.each([0, 1, 2])('retains Agent resources until all work exits with %i failed 
     failed.push({ handle, error })
   }
   let ownerCtx!: Context
-  const owner = await ctx.plugin(Object.assign((inner: Context) => { ownerCtx = inner }, { inject: ['agents'] }))
+  const owner = await ctx.use(Object.assign((inner: Context) => { ownerCtx = inner }, { inject: ['agents'] }))
   const { agent } = await ownerCtx.agents.create({ sessionId: brandString<SessionId>('pending-cleanup') })
   const aborted = Promise.withResolvers<undefined>()
   let workExited = false
@@ -89,12 +89,12 @@ it.each(['loop', 'root'] as const)('unloads %s while a background child is stopp
     rmSync(root, { recursive: true, force: true })
   })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(JsonlSessionPersistence, { root })
-  const loop = await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(LocalJobRegistry)
-  await ctx.plugin(SubagentSpawn)
-  await ctx.plugin(ToolSubagent, { provider: 'spawn' })
+  await ctx.use(JsonlSessionPersistence, { root })
+  const loop = await ctx.use(AgentLoop, {})
+  await ctx.use(SubagentRuntime)
+  await ctx.use(LocalJobRegistry)
+  await ctx.use(SubagentSpawn)
+  await ctx.use(ToolSubagent, { provider: 'spawn' })
   ctx.jobs.attachController('resource-lifecycle')
   const parentId = brandString<SessionId>('background-parent')
   const childCancelObserved = Promise.withResolvers<undefined>()
@@ -142,7 +142,7 @@ it.each(['loop', 'root'] as const)('unloads %s while a background child is stopp
   if (owner === 'loop') {
     const verify = new Context()
     onTestFinished(async () => { await verify.fiber.dispose() })
-    await verify.plugin(JsonlSessionPersistence, { root })
+    await verify.use(JsonlSessionPersistence, { root })
     const reader = await verify.sessionPersistence.open(child.id, 'read')
     expect((await reader.read()).events).toEqual(events)
     await reader.close()
@@ -153,9 +153,9 @@ it.each([false, true])('releases the Agent scope after cancel failure with scope
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(AgentLoop, {})
   let ownerCtx!: Context
-  const owner = await ctx.plugin(Object.assign((inner: Context) => { ownerCtx = inner }, { inject: ['agents'] }))
+  const owner = await ctx.use(Object.assign((inner: Context) => { ownerCtx = inner }, { inject: ['agents'] }))
   const handle = await ownerCtx.agents.create({ sessionId: brandString<SessionId>('failed-owner-cleanup') })
   let scopeDisposed = false
   handle.agent.ctx.effect(() => () => { scopeDisposed = true })

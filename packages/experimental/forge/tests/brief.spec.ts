@@ -320,7 +320,7 @@ describe('forge brief watch', () => {
   it('stops a brief watch when the fiber that started it is disposed', async () => {
     const provider = briefProvider(1)
     const context = await setup(provider)
-    const fiber = context.plugin({
+    const fiber = context.use({
       inject: ['forge', 'forge:status'],
       apply(child: Context) {
         child.forge.status.watchBrief(ref(1), () => {})

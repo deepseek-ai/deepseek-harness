@@ -1236,7 +1236,10 @@ describe('TrajectoryTable', () => {
     expect(panel.getByText('upstream 503').className).toContain('error')
   })
 
-  it('localizes a sanitized AUTH request failure from its stable code', () => {
+  it.each([
+    ['AUTH', 'API key is invalid'],
+    ['ACCOUNT_TOKEN_INVALID', 'Your DeepSeek sign-in has expired'],
+  ])('localizes a sanitized %s request failure from its stable code', (errorCode, copy) => {
     const turns: readonly TrajectoryTurnModel[] = [{
       turn: 1,
       groups: [{
@@ -1262,14 +1265,14 @@ describe('TrajectoryTable', () => {
           number: 1,
           status: 'error',
           error: '',
-          errorCode: 'AUTH',
+          errorCode,
         }]}
         {...FOLD_PROPS}
       />,
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Request #1' }))
-    expect(screen.getByText('API key is invalid')).toBeTruthy()
+    expect(screen.getByText(copy)).toBeTruthy()
   })
 
   it('shows the custom role tooltip only from the responsive icon', () => {
