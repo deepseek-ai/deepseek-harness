@@ -41,7 +41,7 @@ describe('reference reads with a credentials service', () => {
 
   it('return the stored value verbatim on every read', async () => {
     const ctx = context('ambient-key')
-    await ctx.plugin(MemoryCredentials, { [ref]: ' stored-key ' })
+    await ctx.use(MemoryCredentials, { [ref]: ' stored-key ' })
     try {
       await expect(resolveCredentialRef(ctx, ref)).resolves.toBe(' stored-key ')
       await expect(credentialRefConfigured(ctx, ref)).resolves.toBe(true)

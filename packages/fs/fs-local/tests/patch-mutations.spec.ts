@@ -21,7 +21,7 @@ async function setup(diffBasisMaxBytes = 1024) {
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalFileSystem, { cwd: root, diffBasisMaxBytes })
+  await ctx.use(LocalFileSystem, { cwd: root, diffBasisMaxBytes })
   const fs = ctx.fs as LocalFileSystem
   const file = async (name: string, content?: string) => {
     if (content !== undefined) await writeFile(join(root, name), content)

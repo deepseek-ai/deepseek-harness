@@ -20,7 +20,7 @@ it.skipIf(process.platform !== 'win32')('loads and unloads the ACL skill through
     // Loader persists disposal as disabled config; the committed seed stays read-only.
     const configPath = join(root, 'cordis.yml')
     await copyFile(new URL('./fixtures/skill-composition/cordis.yml', import.meta.url), configPath)
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.builtins.include = Include
     const unexpectedLoaderOperation = (): never => { throw new Error('This composition does not use Node HMR operations') }
     ctx.loader.internal = {

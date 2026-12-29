@@ -1,60 +1,11 @@
 {
-  "extends": "../../../tsconfig.base.json",
-  "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "lib/types"
-  },
-  "include": [
-    "src"
-  ],
+  "files": [],
   "references": [
     {
-      "path": "../../../vendor/cosmokit"
+      "path": "./tsconfig.host.json"
     },
     {
-      "path": "../../../vendor/cordis"
-    },
-    {
-      "path": "../../core/agent"
-    },
-    {
-      "path": "../../context/agent-instructions"
-    },
-    {
-      "path": "../../compaction/compaction/tsconfig.host.json"
-    },
-    {
-      "path": "../../llm/auxiliary-model"
-    },
-    {
-      "path": "../../llm/llm"
-    },
-    {
-      "path": "../../core/session"
-    },
-    {
-      "path": "../../core/session-store"
-    },
-    {
-      "path": "../../subagent/subagent"
-    },
-    {
-      "path": "../../interaction/permission-presets"
-    },
-    {
-      "path": "../../core/tools"
-    },
-    {
-      "path": "../../interaction/user-approval"
-    },
-    {
-      "path": "../../util/values"
-    },
-    {
-      "path": "../../session/working-directory"
-    },
-    {
-      "path": "../../core/tool-registry-ptc"
+      "path": "./tsconfig.client.json"
     }
   ]
 }

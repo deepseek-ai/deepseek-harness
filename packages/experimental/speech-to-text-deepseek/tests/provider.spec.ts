@@ -1,8 +1,7 @@
 /** Registration, credential order and readiness through `ctx.deepseekAuth`, failure classes, and disposal. */
 import { Context } from '@deepseek-ai/cordis'
 import { credentialKey, credentialRef } from '@deepseek-ai/dsh-credentials'
-import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
-import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
+import DeepSeekAuth, { type DeepSeekAuthSource } from '@deepseek-ai/dsh-deepseek-auth'
 import SpeechToText, { SpeechTranscriptionError } from '@deepseek-ai/dsh-experimental-speech-to-text'
 import type { SpeechPreparationState, SpeechProviderId } from '@deepseek-ai/dsh-experimental-speech-to-text/types'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -12,21 +11,22 @@ import { failed, recognized, serviceDouble, silent, wave } from './service-doubl
 const id = 'deepseek-asr' as SpeechProviderId
 const KEY = credentialRef('DEEPSEEK_API_KEY')
 
-/** Account service stand-in whose sign-in the test switches. */
+/** Account source stand-in whose sign-in the test switches. */
 function account(signedIn: boolean) {
   let current = signedIn, revoked = new AbortController()
   const rejected: string[] = []
-  const service = {
-    resolveRequestCredential: async (url: string) => {
+  const source: DeepSeekAuthSource = {
+    kind: 'account',
+    resolve: async (endpoint) => {
       if (!current) return undefined
       const credentialHeaders = { 'x-dsh-auth-token': 'account-token' }
       return { headers: { ...credentialHeaders, 'x-client-platform': 'web', 'x-client-version': '1.2.3' },
         credentialHeaders, revoked: revoked.signal,
-        reject: async () => { rejected.push(url); current = false } }
+        reject: async () => { rejected.push(endpoint); current = false } }
     },
   }
   return {
-    service: service as Partial<DeepSeekAccount> as DeepSeekAccount, rejected,
+    source, rejected,
     signIn: () => { current = true },
     signOut: () => { current = false; revoked.abort(); revoked = new AbortController() },
   }
@@ -44,7 +44,8 @@ async function rejection(pending: Promise<unknown>): Promise<SpeechTranscription
 interface Setup {
   /** Deployment both kinds are connected to. */
   readonly baseURL: string
-  readonly account?: DeepSeekAccount
+  /** Account source registered before the provider starts. */
+  readonly account?: DeepSeekAuthSource
   /** Stored API keys by reference. */
   readonly stored?: Record<string, string>
   /** Settings of the connected account route; a throw marks the kind unresolved. */
@@ -56,18 +57,19 @@ interface Setup {
 async function host(setup: Setup) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SpeechToText, { defaultProvider: 'auto', autoOrder: [id], language: 'auto' })
+  await ctx.use(SpeechToText, { defaultProvider: 'auto', autoOrder: [id], language: 'auto' })
   const stored = new Map(Object.entries(setup.stored ?? {}))
   const read = <T>(value: T): Promise<T> => setup.storeFailure === undefined ? Promise.resolve(value) : Promise.reject(setup.storeFailure)
   ctx.provide('credentials', {
     resolve: (ref: string) => read(stored.has(ref) ? { value: stored.get(ref) } : undefined),
     describe: (ref: string) => read({ configured: (stored.get(ref)?.length ?? 0) > 0 }),
   } as never)
-  if (setup.account !== undefined) ctx.provide('deepseekAccount', setup.account)
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(DeepSeekAuth)
+  const { account: source } = setup
+  if (source !== undefined) ctx.effect(() => ctx.deepseekAuth.registerSource(source), 'test: account source')
   ctx.deepseekAuth.connect('account', 'deepseek-account', setup.accountConnection ?? (() => ({ baseURL: setup.baseURL })))
   ctx.deepseekAuth.connect('api-key', 'deepseek-official', () => ({ baseURL: setup.baseURL, reference: KEY }))
-  const fiber = ctx.plugin(Provider, {})
+  const fiber = ctx.use(Provider, {})
   await fiber
   const speech = ctx.get('speechToText')!
   const state = (): SpeechPreparationState | undefined => speech.snapshot().providers.find(row => row.id === id)?.preparation
@@ -77,7 +79,7 @@ async function host(setup: Setup) {
 
 it('sends the WAV to /v1/tools/asr with the account sign-in first and reports the service duration', async () => {
   const { baseURL, requests } = await serviceDouble(recognized('你好', 2000))
-  const { speech, state, dictate } = await host({ baseURL, account: account(true).service, stored: { [KEY]: 'sk-key' } })
+  const { speech, state, dictate } = await host({ baseURL, account: account(true).source, stored: { [KEY]: 'sk-key' } })
   await vi.waitFor(() => { expect(state()).toEqual({ phase: 'ready' }) })
   expect(speech.snapshot().providers[0]).toMatchObject({ name: 'DeepSeek', location: 'cloud', languages: ['auto'] })
   expect(() => speech.resolve({ audio: wave(64), language: 'zh' })).toThrow('No registered speech provider supports language: zh')
@@ -95,7 +97,7 @@ it('sends the WAV to /v1/tools/asr with the account sign-in first and reports th
 
 it('falls back to the API key without a signed-in account', async () => {
   const { baseURL, requests } = await serviceDouble(recognized('key'))
-  const { state, dictate } = await host({ baseURL, account: account(false).service, stored: { [KEY]: 'sk-key' } })
+  const { state, dictate } = await host({ baseURL, account: account(false).source, stored: { [KEY]: 'sk-key' } })
   await vi.waitFor(() => { expect(state()).toEqual({ phase: 'ready' }) })
   expect(await dictate(wave(3200))).toMatchObject({ text: 'key', audioSeconds: 0.1 })
   expect(requests[0]!.headers.authorization).toBe('Bearer sk-key')
@@ -104,7 +106,7 @@ it('falls back to the API key without a signed-in account', async () => {
   expect(requests[0]!.headers).not.toHaveProperty('x-client-version')
 })
 
-it('waits for a credential without contacting the service and follows credential and account-service changes', async () => {
+it('waits for a credential without contacting the service and follows credential and credential-source changes', async () => {
   const { baseURL, requests } = await serviceDouble(recognized('ok'))
   const user = account(false)
   const { ctx, state, dictate, stored } = await host({ baseURL })
@@ -114,19 +116,27 @@ it('waits for a credential without contacting the service and follows credential
   ctx.emit('credentials/reference-updated', KEY)
   await vi.waitFor(() => { expect(state()).toEqual({ phase: 'ready' }) })
   stored.delete(KEY)
-  ctx.provide('unrelated', {})
-  ctx.provide('deepseekAccount', user.service)
+  ctx.emit('credentials/reference-updated', KEY)
+  await vi.waitFor(() => { expect(state()).toEqual({ phase: 'unavailable', reason: 'sign-in-required' }) })
+  // A source that registers with a stored sign-in makes the provider ready without any credential event.
+  user.signIn()
+  const withdraw = ctx.deepseekAuth.registerSource(user.source)
+  await vi.waitFor(() => { expect(state()).toEqual({ phase: 'ready' }) })
+  user.signOut()
+  ctx.emit('credentials/record-updated', credentialKey('deepseek-account-platform', 'default'))
   await vi.waitFor(() => { expect(state()).toEqual({ phase: 'unavailable', reason: 'sign-in-required' }) })
   user.signIn()
   ctx.emit('credentials/record-updated', credentialKey('deepseek-account-platform', 'default'))
   await vi.waitFor(() => { expect(state()).toEqual({ phase: 'ready' }) })
+  withdraw()
+  await vi.waitFor(() => { expect(state()).toEqual({ phase: 'unavailable', reason: 'sign-in-required' }) })
   expect(requests).toHaveLength(0)
 })
 
 it('stops at an account deployment whose settings do not resolve', async () => {
   const { baseURL, requests } = await serviceDouble(recognized('ok'))
   let failure: unknown = new Error('bad account settings')
-  const { speech, state, dictate } = await host({ baseURL, account: account(true).service, stored: { [KEY]: 'sk-key' },
+  const { speech, state, dictate } = await host({ baseURL, account: account(true).source, stored: { [KEY]: 'sk-key' },
     accountConnection: () => { throw failure } })
   await vi.waitFor(() => {
     expect(state()).toEqual({ phase: 'failed', message: 'The DeepSeek account connection does not resolve: bad account settings' })
@@ -157,7 +167,7 @@ it('invalidates a rejected account sign-in and reports a rejected API key', asyn
   onTestFinished(() => { errors.mockRestore() })
   const { baseURL, endpoint } = await serviceDouble(failed(401, 'Authentication Fails (invalid dsh token)'))
   const user = account(true)
-  const signedIn = await host({ baseURL, account: user.service })
+  const signedIn = await host({ baseURL, account: user.source })
   await vi.waitFor(() => { expect(signedIn.state()).toEqual({ phase: 'ready' }) })
   const expired = await rejection(signedIn.dictate())
   expect([expired.code, expired.message]).toEqual(['sign-in-required', 'The DeepSeek account sign-in was rejected (HTTP 401)'])
@@ -175,7 +185,7 @@ it('ends a recognition when the account signs out and classifies service failure
   onTestFinished(() => { errors.mockRestore() })
   const hanging = await serviceDouble(silent)
   const user = account(true)
-  const signedIn = await host({ baseURL: hanging.baseURL, account: user.service })
+  const signedIn = await host({ baseURL: hanging.baseURL, account: user.source })
   await vi.waitFor(() => { expect(signedIn.state()).toEqual({ phase: 'ready' }) })
   const pending = rejection(signedIn.dictate())
   await vi.waitFor(() => { expect(hanging.requests).toHaveLength(1) })
@@ -191,11 +201,11 @@ it('ends a recognition when the account signs out and classifies service failure
 
 it('rejects malformed and oversized recordings before reading a credential', async () => {
   const { baseURL, requests } = await serviceDouble(recognized('ok'))
-  const { ctx, speech, state } = await host({ baseURL, account: account(true).service })
+  const { ctx, speech, state } = await host({ baseURL, account: account(true).source })
   await vi.waitFor(() => { expect(state()).toEqual({ phase: 'ready' }) })
   await expect(speech.transcribe(speech.resolve({ audio: new Uint8Array(8) }), new AbortController().signal))
     .rejects.toMatchObject({ code: 'invalid-audio' })
-  const small = ctx.plugin(Provider, { providerId: 'deepseek-small', maxRequestBytes: 100 })
+  const small = ctx.use(Provider, { providerId: 'deepseek-small', maxRequestBytes: 100 })
   await small
   await expect(speech.transcribe(speech.resolve({ audio: wave(64), providerId: 'deepseek-small' as SpeechProviderId }),
     new AbortController().signal)).rejects.toMatchObject({ code: 'invalid-audio', message: 'Recording is 108 bytes; the service accepts 100' })
@@ -204,7 +214,7 @@ it('rejects malformed and oversized recordings before reading a credential', asy
 
 it('withdraws the registration and stops publishing when the plugin unloads', async () => {
   const { baseURL } = await serviceDouble(recognized('ok'))
-  const { speech, fiber, dictate } = await host({ baseURL, account: account(true).service })
+  const { speech, fiber, dictate } = await host({ baseURL, account: account(true).source })
   expect(speech.listProviders().map(row => row.id)).toEqual([id])
   await fiber.dispose()
   expect(speech.listProviders()).toEqual([])

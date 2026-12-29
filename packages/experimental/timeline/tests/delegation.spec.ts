@@ -239,7 +239,7 @@ describe('manager-owned delegated planning', () => {
         getAll: () => [program],
       }
       const preset = {}
-      await f.ctx.plugin(Object.assign((inner: typeof f.ctx) => { createScope(inner, preset).ctx.tools.setRoot(root) }, { inject: ['tools'] }))
+      await f.ctx.use(Object.assign((inner: typeof f.ctx) => { createScope(inner, preset).ctx.tools.setRoot(root) }, { inject: ['tools'] }))
       const todo = defineTool({
         name: 'todo_write', description: 'Inherited Todo', parameters: {}, output: textOutput,
         execute: () => Promise.resolve('Unexpected write'),

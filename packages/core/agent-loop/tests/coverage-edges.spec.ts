@@ -30,15 +30,15 @@ function driverDone(agent: Agent): Promise<void> {
 
 async function harness(adapter: MockAdapter) {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -212,7 +212,7 @@ describe('disposed vs aborted branching', () => {
     const adapter = new MockAdapter(['hang'])
     const ctx = await harness(adapter)
     let agent!: Agent
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = await ctx.use(Object.assign(async (inner: Context) => {
       agent = await createTestAgent(inner, brandString<SessionId>('scoped'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
 

@@ -10,8 +10,8 @@ import { newDeviceId } from '../src/identity.ts'
 export async function fixture(maxDevices = 5, browserProfileRecognition = true) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Connection).await()
-  const fiber = ctx.plugin(DeviceHub, { maxDevices, browserProfileRecognition, pollIntervalMs: 500 })
+  await ctx.use(Connection).await()
+  const fiber = ctx.use(DeviceHub, { maxDevices, browserProfileRecognition, pollIntervalMs: 500 })
   await fiber.await()
   const peer = ctx.connection.createPeer({ principal: { kind: 'owner' } })
   const device = { id: newDeviceId(), kind: 'desktop', secure: true } as const

@@ -4,7 +4,7 @@
 import { resolveConfigPath } from '@deepseek-ai/dsh-app-boot'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-tools'
-import { bootProductionProfile } from '../../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
+import { bootProductionProfile, NATIVE_TOOLS_PATCH } from '../../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
 
 const configPath = process.argv[2]
 if (configPath === undefined) {
@@ -16,6 +16,7 @@ const ctx = await bootProductionProfile({
   binName: 'subagent-claude-code-loader-composition',
   profile: 'headless',
   overlayPaths: [
+    NATIVE_TOOLS_PATCH,
     resolveConfigPath(configPath, undefined),
   ],
   prepare: (hostCtx) => {

@@ -42,8 +42,8 @@ async function streamOnce(): Promise<void> {
   vi.stubEnv('PI_TEST_KEY', 'probe-key')
   try {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LlmPiAi, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(LlmPiAi, {
       providers: { deepseek: { apiKeyEnv: 'PI_TEST_KEY', baseURL: 'http://pi-stream-probe.invalid' } },
     })
     for await (const _chunk of ctx.llm.stream({ provider: 'deepseek', model: 'deepseek-flash', messages: [] })) {

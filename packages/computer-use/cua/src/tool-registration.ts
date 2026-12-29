@@ -345,9 +345,9 @@ var cua = connectCua(() => tools.cua);
           ...activeExtensions.map(extension => extension.initializer),
         ].join('\n')
         const runtimeCtx = base.isolate('ptcRuntime')
-        const runtime = runtimeCtx.plugin(NodePtcRuntime, config.standaloneRunCode.runtime)
+        const runtime = runtimeCtx.use(NodePtcRuntime, config.standaloneRunCode.runtime)
         let programs: Fiber | undefined
-        const initializer = runtimeCtx.plugin({
+        const initializer = runtimeCtx.use({
           name: 'cua-program-initializer', inject: ['ptcRuntime'],
           apply(owner: Context) {
             // Restoring a runtime dependency can reactivate this plugin before an extension change retries cleanup.
@@ -367,7 +367,7 @@ var cua = connectCua(() => tools.cua);
                   activeRuntime = undefined
                 }
               }
-              const child = owner.plugin({
+              const child = owner.use({
                 name: 'cua-program-tools', inject: ['ptcRuntime', 'tools', 'workingDirectory'],
                 apply(consumer: Context) {
                   const registry = new PtcToolRegistry(consumer, {

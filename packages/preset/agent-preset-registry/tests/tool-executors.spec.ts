@@ -194,7 +194,7 @@ class ProgramFixture extends PtcRuntime {
 it('rejects a preset that mounts native and PTC roots together', async () => {
   const ctx = await harness()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(ProgramFixture)
+  await ctx.use(ProgramFixture)
   Object.assign(ctx.loader.builtins, { native: NativePlugin, ptc: PtcPlugin })
   await declare(ctx, {
     id: 'mixed',
@@ -212,7 +212,7 @@ it('keeps a PTC preset separate from its native parent when a late runtime uses 
   const { ctx } = await labeledRoots()
   ctx.loader.builtins.ptc = PtcPlugin
   await declare(ctx, { id: 'ptc', plugins: [{ id: 'root', name: 'cordis:ptc' }] })
-  await ctx.plugin(UnsupportedRuntime)
+  await ctx.use(UnsupportedRuntime)
   const ptc = await agentOn(ctx, 'unsupported-language', 'ptc')
   const assembly = ctx.systemPrompt.assemble({ scope: ptc })
   await expect(assembly).rejects.toMatchObject({ code: 'TOOL_CONTEXT_UNAVAILABLE' })
@@ -227,9 +227,9 @@ it.each([true, false])('loads native and PTC roots from cordis.yml with the runt
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const ctx = await harness()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(FsLocal)
-  await ctx.plugin(WorkingDirectory, { defaultDirectory: root })
-  if (hasRuntime) await ctx.plugin(ProgramFixture)
+  await ctx.use(FsLocal)
+  await ctx.use(WorkingDirectory, { defaultDirectory: root })
+  if (hasRuntime) await ctx.use(ProgramFixture)
   ctx.tools.register(defineTool({
     name: 'echo', description: 'Shared capability.', parameters: { value: { type: 'string', required: true } },
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
@@ -266,7 +266,7 @@ it.each([true, false])('loads native and PTC roots from cordis.yml with the runt
     const pending = agentOn(ctx, 'ptc-pending', 'ptc')
     await expect(pending).rejects.toMatchObject({ code: 'agent-preset/invalid' })
     await expect(pending).rejects.toThrow('root (cordis:ptc): waiting for ptcRuntime')
-    await ctx.plugin(ProgramFixture)
+    await ctx.use(ProgramFixture)
   }
   const ptc = await agentOn(ctx, 'ptc-package', 'ptc')
   const assembly = await ctx.systemPrompt.assemble({ scope: ptc, toolStep: ToolStep.capture(ctx.tools, ptc) })

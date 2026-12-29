@@ -17,10 +17,10 @@ import type { CheckpointRows, DecodedSessionLog } from '@deepseek-ai/dsh-agent-l
 async function harness() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(TokenMeter)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(TokenMeter)
   return ctx
 }
 
@@ -203,9 +203,9 @@ describe('measurement recovery facts', () => {
   it('preserves immediate synchronous reads before activation', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     const meter = new TokenMeter(ctx)
     const session = await prefix(ctx)
     answer(session)

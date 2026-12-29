@@ -62,7 +62,7 @@ it.skipIf(!built || process.platform === 'win32')(
       let registered
       ctx.provide('subagents', { registerProvider(value) { registered = value; return () => {} } })
       try {
-        await ctx.plugin(provider, { runtime: 'claude', providerName: 'packed', timeoutMs: 10000,
+        await ctx.use(provider, { runtime: 'claude', providerName: 'packed', timeoutMs: 10000,
           launchArgs: ['--permission-mode', 'dontAsk', '--permission-prompts', 'none'],
           env: { OAR_ARGV_FILE: ${JSON.stringify(argvPath)} } })
         assert.ok(registered)

@@ -24,13 +24,13 @@ const GUIDANCE = 'Tools named `mcp__tencent-docs__*` come from the Tencent Docs 
 
 async function fixture(servers: Record<string, unknown> = {}) {
   const world = await oauthWorld()
-  await world.ctx.plugin(McpResources)
+  await world.ctx.use(McpResources)
   await managerProfile(world.ctx, { base: { servers } })
   const view = () => world.ctx.mcpManager.list().find(entry => entry.name === 'tencent-docs')
   const state = async (expected: McpManagedServerStatus['state']) => {
     await vi.waitFor(() => { expect(view()?.status.state).toBe(expected) }, { timeout: 5000 })
   }
-  const mount = (config: Partial<TencentDocs.Config> = {}) => world.ctx.plugin(TencentDocs, { url: world.origin + '/mcp', ...config })
+  const mount = (config: Partial<TencentDocs.Config> = {}) => world.ctx.use(TencentDocs, { url: world.origin + '/mcp', ...config })
   const prompt = async () => renderPrompt(await world.ctx.systemPrompt.assemble())
   const ping = () => executeToolFixture(world.ctx, {
     callId: ToolCallId('tencent-docs-ping'), name: 'mcp__tencent-docs__ping', arguments: {}, signal: new AbortController().signal,
@@ -39,7 +39,7 @@ async function fixture(servers: Record<string, unknown> = {}) {
   const agent = async (): Promise<Agent> => {
     const holder: { ctx?: Context } = {}
     const created = holder as Agent
-    await world.ctx.plugin({ inject: ['tools'], apply(inner: Context) { holder.ctx = createScope(inner, created).ctx } })
+    await world.ctx.use({ inject: ['tools'], apply(inner: Context) { holder.ctx = createScope(inner, created).ctx } })
     await world.ctx.serial('agent/created', { agent: created, source: 'startup' })
     return created
   }
@@ -117,8 +117,8 @@ async function until(
 
 it('shows the Tencent Docs account on the Plugins page while the account registry runs, and withdraws it with the plugin', async () => {
   const b = await fixture()
-  await b.ctx.plugin(ConnectorAccounts)
-  await b.ctx.plugin(McpAccounts)
+  await b.ctx.use(ConnectorAccounts)
+  await b.ctx.use(McpAccounts)
   const stream = b.ctx.connectorAccounts.watch(new AbortController().signal)[Symbol.asyncIterator]()
   const plugin = b.mount()
   await plugin.await()

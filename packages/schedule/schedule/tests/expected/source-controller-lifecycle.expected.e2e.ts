@@ -98,7 +98,7 @@ function smokeOptions(
           status: 'rejected',
           error: {
             name: 'RemoteError', code: 'gateway/internal',
-            message: expect.stringContaining('failed to create session: Error: cannot create effect on inactive context') as string,
+            message: expect.stringContaining('failed to create session: FiberError: fiber is not live') as string,
           },
         },
         task: { status: 'active', record: taskRecord, target: { kind } },

@@ -79,19 +79,19 @@ async function harness(
 ): Promise<Harness> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SessionTitleService, TITLE_CONFIG)
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SessionTitleService, TITLE_CONFIG)
   const adapter = new RecordingAdapter(script, reasoningEfforts)
   ctx.llm.registerAdapter(['title-route'], adapter)
-  await ctx.plugin(AuxiliaryModel)
+  await ctx.use(AuxiliaryModel)
   await liveConfig(ctx, { ...ModelSlot, name: 'auxiliary-model-session-title' }, {
     model: { provider: 'title-route', model: 'title-model' },
   })
-  await ctx.plugin(providerPlugin, LLM_CONFIG)
+  await ctx.use(providerPlugin, LLM_CONFIG)
   return { ctx, adapter }
 }
 
@@ -257,12 +257,12 @@ describe('first-prompt LLM title provider', () => {
   it('rejects an impossible empty provider request at its own boundary', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SessionTitleService, TITLE_CONFIG)
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SessionTitleService, TITLE_CONFIG)
     // Delegate to the real registration while capturing it, to reach the guard
     // the service never produces.
     let registered: SessionTitleProvider | undefined
@@ -271,11 +271,11 @@ describe('first-prompt LLM title provider', () => {
       registered = provider
       return register(provider)
     }
-    await ctx.plugin(AuxiliaryModel)
+    await ctx.use(AuxiliaryModel)
     await liveConfig(ctx, { ...ModelSlot, name: 'auxiliary-model-session-title' }, {
       model: { provider: 'title-route', model: 'title-model' },
     })
-    await ctx.plugin(providerPlugin, LLM_CONFIG)
+    await ctx.use(providerPlugin, LLM_CONFIG)
     await expect(registered!.generate({
       session: await createUnpublishedSession(ctx, { id: brandString<SessionId>('empty-first-provider') }),
       messages: [],

@@ -40,7 +40,7 @@ async function fixture() {
 async function treeFor(baseUrl: string) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Loader, { baseUrl })
+  await ctx.use(Loader, { baseUrl })
   ctx.loader.internal = undefined
   return ctx.loader.root.tree
 }

@@ -119,9 +119,9 @@ describe.skipIf(!built)('Inspector built Client in Chromium', () => {
   it('preserves Chrome node identities across recursive and shallower Cordis expansion', async (test) => {
     const host = new Context()
     test.onTestFinished(async () => { await host.fiber.dispose() })
-    const outer = await host.plugin({
+    const outer = await host.use({
       name: 'browser-tree-outer',
-      apply(ctx: Context) { ctx.plugin({ name: 'browser-tree-inner', apply() {} }) },
+      apply(ctx: Context) { ctx.use({ name: 'browser-tree-inner', apply() {} }) },
     })
     inspector = await startInspector({ port: 0, captureFetch: false, startupTimeoutMs: test.task.timeout })
     const stopObserving = publishCordisTree(host, inspector.source, { maxNodes: 100, maxBytes: 64 * 1024 })

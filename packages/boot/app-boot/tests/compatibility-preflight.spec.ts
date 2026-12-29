@@ -61,7 +61,7 @@ export function apply() { record('apply:${name}') }
   async function run(patches: PatchOptions[], packages = false): Promise<string[]> {
     ctx = await boot('preflight', configPath, patches, async (host) => {
       host.provide('profileContext', profile)
-      if (packages) await host.plugin(PluginPackages)
+      if (packages) await host.use(PluginPackages)
       host.logger.exporter({ levels: { default: 3 }, export(message) {
         if (message.type === 'warn' || message.type === 'error') warnings.push(String(message.args[0]))
       } })
@@ -459,7 +459,7 @@ export function apply() {
       const context: ProfileContext = { ...f.profile, name: 'web', dir: profileDir, installAnchor }
       const ctx = await boot('dsh', join(profileDir, 'cordis.yml'), patches(), async (host) => {
         host.provide('profileContext', context)
-        await host.plugin(PluginPackages, { resolution })
+        await host.use(PluginPackages, { resolution })
       })
       return { ctx, computed }
     }

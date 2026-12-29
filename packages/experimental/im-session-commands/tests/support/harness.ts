@@ -61,9 +61,9 @@ export async function bootCommands(
   const ctx = base.ctx
   const imConfig: ImConfig = ImConfigSchema({ retryIntervalMs: 60_000 })
   // Mount the fake platform onto the agent context: `bot.send`/`receive` stay the real core implementation.
-  await ctx.plugin(Satori)
-  await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
-  await ctx.plugin(CommandRuntime)
+  await ctx.use(Satori)
+  await ctx.use(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
+  await ctx.use(CommandRuntime)
   const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter
   const store = new ImStore(ctx, imConfig)
   await store.start()
@@ -79,7 +79,7 @@ export async function bootCommands(
   ctx.on('satori/receive', session => intake.receive(session))
   // The plugin only reads `ctx.im.sessions`; the send funnel has its own package tests.
   ctx.provide('im', { sessions: base.host })
-  await ctx.plugin(plugin, Config({ ...options.commands }))
+  await ctx.use(plugin, Config({ ...options.commands }))
   const harness: CommandsHarness = {
     ctx, base, bot, store, intake, replies,
     async receive(message, eventId = message.id) {

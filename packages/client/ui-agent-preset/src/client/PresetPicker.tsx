@@ -5,7 +5,7 @@
  * trigger classes, label node, and menu side.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   IconAgentPresetOutlineRegular, IconChevronDownOutlineRegular, IconWarningOutlineRegular, Menu, Toast,
@@ -13,7 +13,6 @@ import {
 import { ComposerPresetNotice, type ComposerPresetNoticeProps } from './ComposerPresetNotice.tsx'
 import type { AgentPresetSeatState } from './seat-store.ts'
 import { presetDisplayText } from './locales.ts'
-import { requiresCodingTools } from './settings-store.ts'
 import css from './PresetPicker.module.css'
 
 /** Duration of a selection-refusal banner, including a revision becoming unavailable during a pick. */
@@ -37,8 +36,8 @@ export interface PresetPickerClasses {
 export interface PresetPickerProps extends PropsLocale<'settings.agentPreset'> {
   /** Chip snapshot: options, the shown preset, pending work, and the last refusal. */
   readonly state: AgentPresetSeatState
-  /** Shared Developer tools preference; off hides the PTC and Minimal menu choices. */
-  readonly developerTools: boolean
+  /** The unbound picker has choices but the Host marks no default. */
+  readonly chooseMode?: boolean
   /** Select one preset; resolves to a refusal, or undefined. */
   readonly select: (id: string) => Promise<string | undefined>
   /** Acknowledge the refusal whose Toast finished. */
@@ -66,7 +65,7 @@ export interface PresetPickerProps extends PropsLocale<'settings.agentPreset'> {
  * @returns the trigger with its menu once the roster and the shown preset are known, and any pending refusal Toast.
  */
 export function PresetPicker({
-  state, developerTools, select, dismissRefusal, hint, triggerLabel, side, classes, label, notice, t,
+  state, chooseMode, select, dismissRefusal, hint, triggerLabel, side, classes, label, notice, t,
 }: PresetPickerProps) {
   const [open, setOpen] = useState(false)
   // The seq keys the banner, so picking the same broken preset twice replays
@@ -81,14 +80,10 @@ export function PresetPicker({
     } else setToast(null)
   }, [state.error])
 
-  const options = useMemo(
-    () => state.options.filter(option => developerTools || !requiresCodingTools(option)),
-    [state.options, developerTools],
-  )
-
+  const { options } = state
   useEffect(() => {
     setOpen(false)
-  }, [developerTools, options.length])
+  }, [options.length])
 
   const closeMenu = useCallback((): void => { setOpen(false) }, [])
   const selectPreset = useCallback((id: string): void => {
@@ -96,7 +91,9 @@ export function PresetPicker({
     void select(id)
   }, [select])
 
-  const ready = state.options.length > 0 && state.current !== ''
+  const ready = options.length > 0
+    ? state.current !== '' || chooseMode
+    : state.current !== '' && (state.unavailable !== undefined || state.error !== null)
   const menuOpen = open && options.length > 0
 
   return (

@@ -86,8 +86,8 @@ async function host(options: HostOptions = {}) {
   }
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(RemoteAccessService)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(RemoteAccessService)
+  await ctx.use(MemorySessionDataService)
   const fixtureSession = (rawId: string) => {
     const id = brandString<SessionId>(rawId)
     return createUnpublishedSession(ctx, {

@@ -418,12 +418,12 @@ describe('task admission and package contracts', () => {
   it.each([false, true])('rejects a missing parent directory before spawning (cancelled: %s)', async (cancelled) => {
     const ctx = new Context()
     try {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
       await mountWorkingDirectoryFixture(ctx)
-      await ctx.plugin(SubagentRuntime)
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(claudeCode, {})
+      await ctx.use(SubagentRuntime)
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(claudeCode, {})
       const spawn = vi.spyOn(ctx.subprocess, 'spawn')
       const controller = new AbortController()
       if (cancelled) controller.abort()
@@ -441,12 +441,12 @@ describe('task admission and package contracts', () => {
 
   it('registers the default descriptor, validates config, and unregisters on HMR', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(LocalSubprocessRuntime)
-    const fiber = await ctx.plugin(claudeCode, {})
+    await ctx.use(SubagentRuntime)
+    await ctx.use(LocalSubprocessRuntime)
+    const fiber = await ctx.use(claudeCode, {})
     expect(ctx.subagents.getProvider('claude-code')).toMatchObject({
       name: 'claude-code',
       capabilities: {
@@ -460,10 +460,10 @@ describe('task admission and package contracts', () => {
     expect(ctx.subagents.getProvider('claude-code')).toBeUndefined()
 
     for (const disposeGraceMs of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
-      await expect(ctx.plugin(claudeCode, { disposeGraceMs }))
+      await expect(ctx.use(claudeCode, { disposeGraceMs }))
         .rejects.toThrow('disposeGraceMs must be a positive finite number')
     }
-    await expect(ctx.plugin(claudeCode, {
+    await expect(ctx.use(claudeCode, {
       disposeGraceMs: MAX_TIMER_DELAY_MS + 1,
     })).rejects.toThrow(
       `disposeGraceMs must be no greater than ${MAX_TIMER_DELAY_MS}`,
@@ -473,11 +473,11 @@ describe('task admission and package contracts', () => {
 
   it('keeps named instances, runs, and HMR ownership isolated', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(SubagentRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     const safeChild = fakeChild()
     const bypassChild = fakeChild()
     const spawnSpecs: SubprocessSpawnSpec[] = []
@@ -508,14 +508,14 @@ describe('task admission and package contracts', () => {
     ctx.on('subagent/start', info => void started.push(info.provider))
     ctx.on('subagent/end', info => void ended.push(info.provider))
     ctx.on('subagent/provider-removed', providerName => void removed.push(providerName))
-    const safeFiber = await ctx.plugin(claudeCode, {
+    const safeFiber = await ctx.use(claudeCode, {
       providerName: 'claude-safe',
       model: 'claude-safe-model',
       env: { DSH_CLAUDE_INSTANCE: 'safe' },
       permissionMode: 'dontAsk',
       disposeGraceMs: 11,
     })
-    const bypassFiber = await ctx.plugin(claudeCode, {
+    const bypassFiber = await ctx.use(claudeCode, {
       providerName: 'claude-bypass',
       model: 'claude-bypass-model',
       env: { DSH_CLAUDE_INSTANCE: 'bypass' },
@@ -575,16 +575,16 @@ describe('task admission and package contracts', () => {
 
   it('rejects duplicate provider names without replacing the first instance', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(LocalSubprocessRuntime)
-    const firstFiber = await ctx.plugin(claudeCode, {
+    await ctx.use(SubagentRuntime)
+    await ctx.use(LocalSubprocessRuntime)
+    const firstFiber = await ctx.use(claudeCode, {
       providerName: 'claude-duplicate',
     })
     const first = ctx.subagents.getProvider('claude-duplicate')
-    await expect(ctx.plugin(claudeCode, {
+    await expect(ctx.use(claudeCode, {
       providerName: 'claude-duplicate',
       permissionMode: 'bypassPermissions',
     })).rejects.toMatchObject({ code: 'DUPLICATE_PROVIDER' })
@@ -614,11 +614,11 @@ describe('task admission and package contracts', () => {
 
   it('resolves the safe permission default when apply is called directly', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(SubagentRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     const child = fakeChild()
     vi.spyOn(ctx.subprocess, 'spawn').mockReturnValue(child.handle)
     queryMock.mockImplementation(({ options }) => {
@@ -640,18 +640,18 @@ describe('task admission and package contracts', () => {
 
   it('starts through the registered provider with its resolved config and diagnostics', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(SubagentRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     const child = fakeChild()
     const spawn = vi.spyOn(ctx.subprocess, 'spawn')
       .mockImplementation(() => child.handle)
     const resolveExecutable = vi.spyOn(ctx.subprocess, 'resolveExecutable')
       .mockResolvedValue('/host/bin/claude')
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    await ctx.plugin(claudeCode, {
+    await ctx.use(claudeCode, {
       providerName: 'claude-diagnostic',
       model: 'claude-diagnostic-model',
       env: {

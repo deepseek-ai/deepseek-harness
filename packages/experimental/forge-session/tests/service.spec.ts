@@ -33,8 +33,8 @@ async function open(config: Config = {}, rules?: readonly ForgeCommandRule[]): P
 }
 
 /** Register `rules` from a new plugin fiber, whose disposal ends the registrations. */
-function registering(ctx: Context, ...rules: ForgeCommandRule[]): ReturnType<Context['plugin']> {
-  return ctx.plugin({
+function registering(ctx: Context, ...rules: ForgeCommandRule[]): ReturnType<Context['use']> {
+  return ctx.use({
     inject: ['forgeSession'],
     apply(child: Context) {
       for (const rule of rules) child.forgeSession.registerCommands(rule)
@@ -99,7 +99,7 @@ describe('forgeSession bindings', () => {
 describe('forgeSession discovery', () => {
   it('cancels a closed Session lookup and never writes its result into a same-id replacement', async () => {
     const { ctx, provider } = await open()
-    const owner = ctx.plugin({ inject: ['sessions'], apply() {} })
+    const owner = ctx.use({ inject: ['sessions'], apply() {} })
     await owner
     const session = await createLiveSession(owner.ctx, { id: brandString<SessionId>('forge-lookup-owner') })
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
@@ -312,11 +312,11 @@ describe('forgeSession watch', () => {
   it('resynchronizes existing watches when providers arrive, leave, and return', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(ForgeService)
-    await ctx.plugin(ForgeSessionService)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(ForgeService)
+    await ctx.use(ForgeSessionService)
     await registering(ctx, GH_COMMANDS)
     await settled()
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('forge-watch-resync') })
@@ -332,7 +332,7 @@ describe('forgeSession watch', () => {
     })
 
     const provider = new FakeProvider()
-    const register = () => ctx.plugin({ inject: ['forge'], apply(child: Context) { child.forge.register(provider) } })
+    const register = () => ctx.use({ inject: ['forge'], apply(child: Context) { child.forge.register(provider) } })
     const first = register()
     await first
     await vi.waitFor(() => { expect(lastList(listener)[0]?.update).toMatchObject({ snapshot: { ref: pull(7) } }) })
@@ -428,7 +428,7 @@ describe('forgeSession watch', () => {
     const { ctx, session } = await open()
     create(session, 'create', pullUrl(1))
     const stop = ctx.forgeSession.watch(session, () => {})
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       inject: ['forgeSession'],
       apply(child: Context) {
         child.forgeSession.watch(session, () => {})
@@ -692,11 +692,11 @@ describe('forgeSession lifecycle', () => {
   it.each([0, 1.5, 2_147_483_648])('rejects discoveryTimeoutMs %s at load', async (discoveryTimeoutMs) => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(ForgeService, {})
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(ForgeService, {})
 
-    await expect(ctx.plugin(ForgeSessionService, { discoveryTimeoutMs })).rejects.toThrow('forge-session: discoveryTimeoutMs must be a positive integer no greater than 2147483647')
+    await expect(ctx.use(ForgeSessionService, { discoveryTimeoutMs })).rejects.toThrow('forge-session: discoveryTimeoutMs must be a positive integer no greater than 2147483647')
   })
 })

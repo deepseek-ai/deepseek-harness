@@ -87,7 +87,7 @@ async function harness(): Promise<{
 }> {
   const ctx = new Context()
   owned.add(ctx)
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(TypertRegistry)
   await mountAgentLoopTestDependencies(ctx)
   const loop = await mountAgentLoopTestHarness(ctx)
   const shared = await loop.create(SHARED, {}, { cwd: '/tmp' })
@@ -155,7 +155,7 @@ describe('Session Controller access', () => {
     const { ctx, shared, hidden } = await harness()
     shared.inbox.append('next-turn', message('shared history'))
     hidden.inbox.append('next-turn', message('private history'))
-    await ctx.plugin(TypertGatewayService)
+    await ctx.use(TypertGatewayService)
     guestPolicy(ctx, {
       role: { name: 'test:history-reader', resource: 'session', actions: ['session/events', 'session/follow'] },
       resource: { kind: 'session', id: SHARED },
@@ -187,7 +187,7 @@ describe('Session Controller access', () => {
 
   it('lets a global role call session/list and lists only the Sessions a Session role admits', async () => {
     const { ctx, as } = await harness()
-    await ctx.plugin(TypertGatewayService)
+    await ctx.use(TypertGatewayService)
     const held = guestPolicy(ctx, LIST_CALLS, READS_SHARED)
     const rows = async (): Promise<SessionId[]> => {
       const value = await guestCall(ctx, 'list', { _request: {} }) as { readonly items: readonly { readonly sessionId: SessionId }[] }
@@ -273,11 +273,11 @@ describe('Session Controller access', () => {
       mode: 'queue',
       content: [{ type: 'text', text: `from ${principal.kind}` }],
     }, signal)
-    await expect(prompt(GUEST, 'guest-1')).resolves.toEqual({ accepted: true })
-    await expect(prompt(OWNER, 'owner-1')).resolves.toEqual({ accepted: true })
-    // The durable Inbox splice records each accepted message with its source. This
+    await expect(prompt(GUEST, 'guest-1')).resolves.toMatchObject({ accepted: true })
+    await expect(prompt(OWNER, 'owner-1')).resolves.toMatchObject({ accepted: true })
+    // Durable inbox admission/splice records each accepted message with its source. This
     // harness routes no model, so each prompt's Turn fails and returns it, logging
-    // the same source again; the first insertion of each is the acceptance.
+    // the same source again; the first record of each is the acceptance.
     const logged = shared.session.snapshotEvents()
       .flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted.map(item => item.source) : [])
       .filter((source, index, all) => all.findIndex(other => JSON.stringify(other) === JSON.stringify(source)) === index)
@@ -289,7 +289,7 @@ describe('Session Controller access', () => {
 
   it('keeps gateway permission checks while allowing an image referenced only by another Session', async () => {
     const { ctx, hidden } = await harness()
-    await ctx.plugin(TypertGatewayService)
+    await ctx.use(TypertGatewayService)
     const bindings = guestPolicy(ctx)
     const ref = {
       attachmentId: brandString<AttachmentId>(`sha256:${'ab'.repeat(32)}`),
@@ -317,7 +317,7 @@ describe('Session Controller access', () => {
 
   it('lets a non-owner read projections only in a Session its Session role names', async () => {
     const { ctx } = await harness()
-    await ctx.plugin(TypertGatewayService)
+    await ctx.use(TypertGatewayService)
     guestPolicy(ctx, READS_SHARED)
     const projections = (sessionId: SessionId): Promise<unknown> => guestCall(ctx, 'projections', { request: { sessionId } })
     await expect(projections(SHARED)).resolves.toMatchObject({ kind: 'sequenced' })

@@ -45,11 +45,11 @@ async function setupScheduleHost(): Promise<{ ctx: Context; parent: Agent; dispa
   const root = mkdtempSync(join(tmpdir(), 'dsh-schedule-tools-'))
   roots.push(root)
   ctx.baseUrl = pathToFileURL(FIXTURES).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(Storage)
+  await ctx.use(JsonlSessionPersistence, { root })
+  await ctx.use(Storage)
   const pool = new MemoryMediaPool()
   const backend = new MemoryStorageBackend(pool)
   ctx.effect(() => ctx.storage.backend.register('fixture', backend))
@@ -64,12 +64,12 @@ async function setupScheduleHost(): Promise<{ ctx: Context; parent: Agent; dispa
   // the refusal let a task reach delivery.
   const dispatched = vi.fn(async () => { throw new Error('a subagent Session must never be dispatched') })
   ctx.provide('sessionController', { resolveAgent: dispatched } as never)
-  await ctx.plugin(ScheduleService)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(ScheduleService)
+  await ctx.use(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(Spawn, { providerName: 'spawn' })
-  await ctx.plugin(AgentPresets, { default: 'coding' })
+  await ctx.use(SubagentRuntime)
+  await ctx.use(Spawn, { providerName: 'spawn' })
+  await ctx.use(AgentPresets, { default: 'coding' })
   ctx.loader.builtins['tool-schedule'] = ToolSchedule
   await ctx.agentPresets.register({ id: 'coding', plugins: [{ name: 'cordis:tool-schedule' }] })
   ctx.llm.registerAdapter(['mock'], new MockAdapter([

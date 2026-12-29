@@ -43,10 +43,10 @@ describe('lsp-stdio provider resolution', () => {
     if (process.platform !== 'win32') await chmod(exe, 0o755)
 
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await expect(ctx.plugin(LspLocal, config('onpath', {
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await expect(ctx.use(LspLocal, config('onpath', {
       command: 'fake-lsp',
       args: [],
       env: { PATH: bin, ...process.platform === 'win32' ? { PATHEXT: '.CMD' } : {} },
@@ -57,10 +57,10 @@ describe('lsp-stdio provider resolution', () => {
 
   it('skips empty PATH segments and fails when the command is absent', async () => {
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await expect(ctx.plugin(LspLocal, config('nope', {
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await expect(ctx.use(LspLocal, config('nope', {
       command: 'fake-lsp',
       args: [],
       env: { PATH: `${delimiter}${delimiter}${join(root, 'empty')}` },
@@ -72,12 +72,12 @@ describe('lsp-stdio provider resolution', () => {
   it('rejects a query after the provider is disposed', async () => {
     // Use a server that never emits results and dispose the plugin, then confirm queries are refused.
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
     // Grab the provider instance by registering, then dispose the whole plugin fiber.
     const lsp = ctx.lsp
-    const fiber = await ctx.plugin(LspLocal, config('disp', {
+    const fiber = await ctx.use(LspLocal, config('disp', {
       command: process.execPath,
       args: ['-e', 'setInterval(()=>{},1000)'],
       extensionToLanguage: { '.ts': 'typescript' },
@@ -90,10 +90,10 @@ describe('lsp-stdio provider resolution', () => {
 
   it('rejects a nonpositive teardown budget at load', async () => {
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await expect(ctx.plugin(LspLocal, config('bad-budget', {
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await expect(ctx.use(LspLocal, config('bad-budget', {
       command: process.execPath,
       args: ['-e', ''],
       extensionToLanguage: { '.ts': 'typescript' },
@@ -104,10 +104,10 @@ describe('lsp-stdio provider resolution', () => {
 
   it('rejects a nonpositive byte cap at load', async () => {
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await expect(ctx.plugin(LspLocal, config('bad-cap', {
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await expect(ctx.use(LspLocal, config('bad-cap', {
       command: process.execPath,
       args: ['-e', ''],
       extensionToLanguage: { '.ts': 'typescript' },
@@ -118,10 +118,10 @@ describe('lsp-stdio provider resolution', () => {
 
   it.each(['shutdownTimeoutMs', 'killGraceMs'] as const)('rejects %s above Node timer range at load', async (name) => {
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await expect(ctx.plugin(LspLocal, config('bad-timer', {
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await expect(ctx.use(LspLocal, config('bad-timer', {
       command: process.execPath,
       args: ['-e', ''],
       extensionToLanguage: { '.ts': 'typescript' },
@@ -135,10 +135,10 @@ describe('lsp-stdio provider resolution', () => {
     const notExe = join(root, 'not-exe.txt')
     await writeFile(notExe, 'plain text, not executable')
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await expect(ctx.plugin(LspLocal, config('abs-bad', {
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await expect(ctx.use(LspLocal, config('abs-bad', {
       command: notExe,
       args: [],
       extensionToLanguage: { '.ts': 'typescript' },
@@ -148,10 +148,10 @@ describe('lsp-stdio provider resolution', () => {
 
   it('rejects an executable directory as a command at load', async () => {
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await expect(ctx.plugin(LspLocal, config('abs-directory', {
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await expect(ctx.use(LspLocal, config('abs-directory', {
       command: ws,
       args: [],
       extensionToLanguage: { '.ts': 'typescript' },
@@ -161,19 +161,19 @@ describe('lsp-stdio provider resolution', () => {
 
   it('rejects an empty server table at load', async () => {
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await expect(ctx.plugin(LspLocal, { servers: {} })).rejects.toThrow(/servers must contain at least one server/)
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await expect(ctx.use(LspLocal, { servers: {} })).rejects.toThrow(/servers must contain at least one server/)
     await ctx.fiber.dispose()
   })
 
   it('rejects an empty server id at load', async () => {
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await expect(ctx.plugin(LspLocal, config('', {
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await expect(ctx.use(LspLocal, config('', {
       command: process.execPath,
       extensionToLanguage: { '.ts': 'typescript' },
     }))).rejects.toThrow(/server ids must be non-empty strings/)
@@ -182,10 +182,10 @@ describe('lsp-stdio provider resolution', () => {
 
   it('resolves every executable before publishing any provider', async () => {
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await expect(ctx.plugin(LspLocal, {
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await expect(ctx.use(LspLocal, {
       servers: {
         valid: { command: process.execPath, extensionToLanguage: { '.ts': 'typescript' } },
         missing: { command: 'definitely-not-a-real-lsp-binary-xyz', extensionToLanguage: { '.py': 'python' } },
@@ -197,9 +197,9 @@ describe('lsp-stdio provider resolution', () => {
 
   it('waits for aborted sibling executable lookups before setup rejects', async () => {
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
     const slowStarted = Promise.withResolvers<undefined>()
     const slowAborted = Promise.withResolvers<undefined>()
     const releaseCleanup = Promise.withResolvers<undefined>()
@@ -222,7 +222,7 @@ describe('lsp-stdio provider resolution', () => {
       throw new Error('lookup failed')
     })
 
-    const loading = ctx.plugin(LspLocal, {
+    const loading = ctx.use(LspLocal, {
       servers: {
         slow: { command: 'slow-lsp', extensionToLanguage: { '.ts': 'typescript' } },
         failing: { command: 'failing-lsp', extensionToLanguage: { '.js': 'javascript' } },
@@ -241,9 +241,9 @@ describe('lsp-stdio provider resolution', () => {
 
   it('aborts executable resolution when disposed during setup', async () => {
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
     const subprocess = ctx.subprocess
     const lookupStarted = Promise.withResolvers<AbortSignal>()
     vi.spyOn(subprocess, 'resolveExecutable').mockImplementation(async (_command, _env, signal) => {
@@ -258,12 +258,12 @@ describe('lsp-stdio provider resolution', () => {
       })
     })
 
-    const loading = ctx.plugin(LspLocal, config('pending', {
+    const loading = ctx.use(LspLocal, config('pending', {
       command: 'pending-lsp',
       extensionToLanguage: { '.ts': 'typescript' },
     }))
     const signal = await lookupStarted.promise
-    const unrelated = await ctx.plugin(() => {})
+    const unrelated = await ctx.use(() => {})
     await unrelated.dispose()
     expect(signal.aborted).toBe(false)
     const disposing = loading.dispose()
@@ -276,10 +276,10 @@ describe('lsp-stdio provider resolution', () => {
 
   it('rolls back earlier registrations when a later server conflicts', async () => {
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await expect(ctx.plugin(LspLocal, {
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await expect(ctx.use(LspLocal, {
       servers: {
         first: { command: process.execPath, extensionToLanguage: { '.ts': 'typescript' } },
         second: { command: process.execPath, extensionToLanguage: { '.ts': 'typescript' } },

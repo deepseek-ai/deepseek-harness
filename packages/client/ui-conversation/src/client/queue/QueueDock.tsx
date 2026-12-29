@@ -2,6 +2,7 @@ import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
 import type { Context } from '@deepseek-ai/cordis'
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
+import type { InboxDisplayItem, PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import {
@@ -9,20 +10,22 @@ import {
   FileTypeIcon, fileSizeText, IconEditOutlineRegular, InlineEditor, IconQueueOutlineRegular, IconSendOutlineRegular,
   IconTrashOutlineRegular, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { QueueAction } from '@deepseek-ai/dsh-api-session-controller/types'
-import type { MessageId } from '@deepseek-ai/dsh-llm/types'
+import type { MessageId, UserMessage } from '@deepseek-ai/dsh-llm/types'
 import type { UserTextFacts } from '../index.ts'
 import { NS } from '../locales.ts'
 import css from './QueueDock.module.css'
 
-const EMPTY_QUEUE = [] as const
 const QUEUE_TEXT_FACTS: Readonly<Partial<UserTextFacts>> = {
   collapseWhitespace: true,
   trimWhitespace: true,
 }
 
-function textOf(content: InboxState['next-turn'][number]['content']): string | null {
+function isLocalSubmission(row: InboxDisplayItem): row is PendingSubmission {
+  return 'requestId' in row
+}
+
+function textOf(content: UserMessage['content']): string | null {
   if (!content.every(block => block.type === 'text')) return null
   return extractTextContent(content)
 }
@@ -47,7 +50,7 @@ export interface QueueDockInjected {
  * @param content - the row's wire content blocks.
  * @returns the row's durable image references in block order.
  */
-function queueAttachments(content: InboxState['next-turn'][number]['content']): Array<
+function queueAttachments(content: UserMessage['content']): Array<
   | { readonly type: 'image'; readonly attachment: ImageAttachmentRef }
   | { readonly type: 'file'; readonly attachment: FileAttachmentRef }
 > {
@@ -109,26 +112,15 @@ export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDock
  * show sending status and disabled actions until their Host queue rows arrive.
  */
 export function QueueDock({
-  useSession, useProjection, updateQueue, notify, loadImage, appendToDraft, renderFactorySlot, t,
+  useSession, updateQueue, notify, loadImage, appendToDraft, renderFactorySlot, t,
 }: QueueDockProps) {
-  const inbox = useProjection('inbox') as unknown as InboxState | undefined
-  const pendingSubmissions = useSession(s => s.pendingSubmissions)
-  const queue = useMemo(() => {
-    const rows = inbox?.['next-turn'] ?? EMPTY_QUEUE
-    const inChat = new Set(pendingSubmissions.filter(item => item.placement === 'transcript').map(item => item.requestId))
-    return inChat.size === 0 ? rows : rows.filter(({ source }) => (
-      source.kind !== 'user' || !('rpcId' in source) || !inChat.has(source.rpcId)
-    ))
-  }, [inbox, pendingSubmissions])
-  const pendingQueue = useMemo(() => {
-    const admitted = new Set(queue.flatMap(({ source }) => (
-      source.kind === 'user' && 'rpcId' in source ? [source.rpcId] : []
-    )))
-    return pendingSubmissions.filter(submission => (
-      submission.placement === 'queued' && !admitted.has(submission.requestId)
-    ))
-  }, [pendingSubmissions, queue])
-  const rowCount = queue.length + pendingQueue.length
+  const queueRows = useSession(s => s.inbox.queue)
+  const queue = useMemo(
+    () => queueRows.filter((row): row is UserMessage => !isLocalSubmission(row)),
+    [queueRows],
+  )
+  const pendingQueue = useMemo(() => queueRows.filter(isLocalSubmission), [queueRows])
+  const rowCount = queueRows.length
   const running = useSession(s => s.running)
   const queueMutable = useSession(s => s.subagent === null || s.subagent.address.mode === 'continuable')
   const [editing, setEditing] = useState<{ id: MessageId; text: string; original: string } | null>(null)

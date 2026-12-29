@@ -172,7 +172,7 @@ export function registerStatusCell(fiber: Fiber, warn: (message: string, error: 
 }
 
 /**
- * Look up status through an actual Fiber or the handle returned by `ctx.plugin()`.
+ * Look up status through an actual Fiber or the handle returned by `ctx.use()`.
  * @param fiber - plugin Fiber or its thenable handle.
  * @returns the retained cell, or `undefined` before the MCP instance registers one.
  */

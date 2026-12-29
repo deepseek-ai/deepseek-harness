@@ -762,6 +762,7 @@ function requestErrorMessage(
   t: TrajectoryTranslate,
 ): string | undefined {
   if (request.errorCode === 'AUTH') return t('details.failure.auth')
+  if (request.errorCode === 'ACCOUNT_TOKEN_INVALID') return t('details.failure.accountTokenInvalid')
   if (request.error === COMPACTION_INTERRUPTED_ERROR) return t('layout.compactionInterrupted')
   return request.error
 }

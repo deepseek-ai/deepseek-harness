@@ -152,7 +152,7 @@ async function bench(opts: BenchOptions = {}) {
       }),
     },
   })
-  const fiber = ctx.plugin(CommandUiRuntime)
+  const fiber = ctx.use(CommandUiRuntime)
   await fiber.await()
   const command = ctx.get('commandUi')
   if (!(command instanceof CommandUiRuntime)) throw new Error('command provider not mounted')

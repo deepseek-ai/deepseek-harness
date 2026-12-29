@@ -230,15 +230,17 @@ export function AskQuestionRow({
   const settled = useProjection('userQuestions', view =>
     view?.settled.find(row => row.callId === callId))
   // A continued call stays answerable until its steered reply is admitted.
-  // Select the durable Inbox entry so its submitted answers can be reviewed
-  // read-only during that interval, including after a browser reconnect.
-  const queuedReply = useProjection('inbox', (view) => {
-    const matches = (message: unknown): boolean => {
-      const source = isRecord(message) ? message.source : undefined
-      return isRecord(source) && source.kind === 'user-question-reply' && source.callId === callId
-    }
-    return view?.['next-step'].find(matches) ?? view?.['next-turn'].find(matches)
-  })
+  // Select the durable queue or admitting entry so its submitted answers can be
+  // reviewed read-only during that interval, including after a browser reconnect.
+  const matchesReply = (message: unknown): boolean => {
+    const source = isRecord(message) ? message.source : undefined
+    return isRecord(source) && source.kind === 'user-question-reply' && source.callId === callId
+  }
+  const inboxReply = useProjection('inbox', view =>
+    view?.['next-step'].find(matchesReply) ?? view?.['next-turn'].find(matchesReply))
+  const admittingReply = useProjection('admitting', view =>
+    view?.admitting.find(matchesReply))
+  const queuedReply = inboxReply ?? admittingReply
   const reopen = useCallback(() => revealPanel(callId), [callId, revealPanel])
   // Composer verdicts settle the call as specific UserQuestionErrors
   // (ask_user_question handler): 'ASK_CANCELLED' is the user's own

@@ -88,7 +88,7 @@ async function boot(args: string[], config: Partial<frontend.Config> = {}) {
   // The served connection reads these services inside the mocked server; the rows only need to exist for activation.
   for (const service of ['agents', 'agentPresets', 'tools', 'systemPrompt', 'attachments'] as const) ctx.provide(service, {} as never)
   ctx.provide('profileContext', profileContext)
-  await ctx.plugin(frontend, frontend.Config({ workspace, ...config }))
+  await ctx.use(frontend, frontend.Config({ workspace, ...config }))
   return { ctx, exit, stdout, stderr, stdin, ready: () => {
     committed = true
     for (const listener of [...listeners]) listener()

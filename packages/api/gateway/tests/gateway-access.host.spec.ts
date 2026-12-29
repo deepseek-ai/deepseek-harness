@@ -198,15 +198,15 @@ async function setup(options: { readonly connection?: boolean } = {}): Promise<{
 }> {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
-  await ctx.plugin(TypertGatewayService)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
+  await ctx.use(TypertGatewayService)
   if (options.connection === true) {
     provideBrowserCredentials(ctx)
-    await ctx.plugin({ inject: [...connectionInject], apply: applyConnection })
+    await ctx.use({ inject: [...connectionInject], apply: applyConnection })
   }
   ctx.typert.resources.register('test-shelf', { field: 'shelfId' })
-  await ctx.plugin(AccessFixture)
+  await ctx.use(AccessFixture)
   let held: readonly RemoteAccessBinding[] = []
   const bindings = vi.fn((guest: Guest): readonly RemoteAccessBinding[] => { void guest; return held })
   ctx.remoteAccess.registerPolicy('test-guest', { bindings })
@@ -275,11 +275,11 @@ describe('Gateway access checks', () => {
   it('starts only in a composition that mounts remoteAccess', async () => {
     const ctx = new Context()
     roots.push(ctx)
-    await ctx.plugin(TypertRegistry)
-    void ctx.plugin(TypertGatewayService)
+    await ctx.use(TypertRegistry)
+    void ctx.use(TypertGatewayService)
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(ctx.get('typertGateway')).toBeUndefined()
-    await ctx.plugin(RemoteAccessService)
+    await ctx.use(RemoteAccessService)
     await vi.waitFor(() => { expect(ctx.get('typertGateway')).toBeDefined() })
   })
 
@@ -838,11 +838,11 @@ describe('Gateway forwarded events for non-owner Peers', () => {
   it('contains a throwing policy to the non-owner deliveries it decides', async () => {
     const ctx = new Context()
     roots.push(ctx)
-    await ctx.plugin(TypertRegistry)
-    await ctx.plugin(RemoteAccessService)
-    await ctx.plugin(TypertGatewayService)
+    await ctx.use(TypertRegistry)
+    await ctx.use(RemoteAccessService)
+    await ctx.use(TypertGatewayService)
     provideBrowserCredentials(ctx)
-    await ctx.plugin({ inject: [...connectionInject], apply: applyConnection })
+    await ctx.use({ inject: [...connectionInject], apply: applyConnection })
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     ctx.remoteAccess.registerPolicy('test-guest', { bindings: () => { throw new Error('binding store unavailable') } })
     const push = eventSource(ctx)
@@ -881,7 +881,7 @@ describe('resource resolution', () => {
   async function registry(): Promise<Context['typert']> {
     const ctx = new Context()
     roots.push(ctx)
-    await ctx.plugin(TypertRegistry)
+    await ctx.use(TypertRegistry)
     ctx.typert.resources.register('test-shelf', { field: 'roomId' })
     ctx.typert.resources.register('test-desk', { field: 'deskId' })
     return ctx.typert
@@ -903,7 +903,7 @@ describe('resource resolution', () => {
   it('resolves default identities through the registered function and preserves explicit overrides', async () => {
     const ctx = new Context()
     roots.push(ctx)
-    await ctx.plugin(TypertRegistry)
+    await ctx.use(TypertRegistry)
     const resolve = vi.fn(({ args, parameters }: TypertResourceResolveInput) => {
       const named = parameters.find(parameter => parameter.wire === 'roomId')
       if (named !== undefined) return args[named.wire] as string | undefined
@@ -938,7 +938,7 @@ describe('resource resolution', () => {
   it('rejects arrays from a default resolver instead of authorizing several identities', async () => {
     const ctx = new Context()
     roots.push(ctx)
-    await ctx.plugin(TypertRegistry)
+    await ctx.use(TypertRegistry)
     for (const ids of [[], ['r1'], ['r1', 'r2']]) {
       const dispose = ctx.typert.resources.register('test-shelf', {
         // Exercise invalid results from an untyped provider at the authorization boundary.

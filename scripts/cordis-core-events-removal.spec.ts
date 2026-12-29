@@ -82,7 +82,7 @@ describe('Cordis listener removal during dispatch', () => {
     const removed = vi.fn()
     const remaining = vi.fn()
     const loaded: number[] = []
-    const child = ctx.plugin((fiberCtx: Context, config: { n: number }) => {
+    const child = ctx.use((fiberCtx: Context, config: { n: number }) => {
       loaded.push(config.n)
       const holder: { dispose?: () => boolean } = {}
       fiberCtx.on('internal/update', (_config, next) => {

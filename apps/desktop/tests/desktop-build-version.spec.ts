@@ -21,6 +21,25 @@ describe('desktop build version', () => {
       expect(validateDesktopBuildVersion(buildVersion, PRERELEASE)).toBe(buildVersion)
     })
 
+  it.each([
+    ['0.1.6-0.20261228.33', PRERELEASE],
+    ['0.1.6-alpha.1.20240229.2', PRERELEASE],
+    ['0.1.6-beta.2.20270102.10', '0.1.6-rc.1'],
+    ['0.1.6-rc.2.20270102.10', STABLE],
+    ['0.1.6-canary.1.20261228.1', '0.1.6-rc.2'],
+  ])('accepts a dated anchor %s for %s', (build, product) => {
+    expect(validateDesktopBuildVersion(build, product)).toBe(build)
+  })
+
+  it.each([
+    '0.1.6-0.20260229.1', '0.1.6-0.20261228.0', '0.1.6-0.20261228.1.2',
+    '0.1.6-alpha.1.20261301.1', '0.1.6-alpha.1.20261228.seq', '0.1.6-alpha.10.20261228.1',
+    '0.1.7-0.20261228.1', '0.1.6-alpha.2.next.20261228.1', '0.1.6-alpha.2.20260229.1',
+    '0.1.6-alpha.2.20261228.0',
+  ])('rejects invalid or future dated anchor %s', (build) => {
+    expect(() => validateDesktopBuildVersion(build, PRERELEASE)).toThrow()
+  })
+
   it('accepts the documented test form on a stable base', () => {
     // 0.1.6-test.x ranks below 0.1.6, which is why this form only ever reaches a test feed.
     expect(validateDesktopBuildVersion('0.1.6-test.20260921.1', STABLE)).toBe('0.1.6-test.20260921.1')
@@ -53,7 +72,7 @@ describe('desktop build version', () => {
       expect(() => validateDesktopBuildVersion(buildVersion, PRERELEASE)).toThrow(/must extend 0\.1\.6-alpha\.2 as/u)
     })
 
-  it.each(['0.1.6-20260921.1', '0.1.6-nightly.20260921.1'])(
+  it.each(['0.1.6-20260921.1', '0.1.6-nightly.20260921.1', '0.1.6-31.20261228.1', '0.1.6-preview.hotfix.2.20261228.1'])(
     'rejects %s on a stable base, which the test form has to open', (buildVersion) => {
       expect(() => validateDesktopBuildVersion(buildVersion, STABLE)).toThrow(/must extend 0\.1\.6 as 0\.1\.6-test\./u)
     })

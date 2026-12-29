@@ -96,8 +96,8 @@ function platform(overrides: Record<string, Route> = {}) {
 async function mount(input: Record<string, unknown> = {}, overrides: Record<string, Route> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
+  await ctx.use(Http)
+  await ctx.use(Satori)
   const routes = platform(overrides)
   // The plugin's hook types speak undici's `WebSocket`; this fake only has to stay open.
   ctx.on('http/websocket', (() => new Socket()) as never)
@@ -116,7 +116,7 @@ async function mount(input: Record<string, unknown> = {}, overrides: Record<stri
     return await routes.handler(call)
   })
   const config: LarkConfig = Config({ appId: 'cli_lark', appSecret: 'secret', ...input } as LarkConfig)
-  await ctx.plugin(LarkBot, config)
+  await ctx.use(LarkBot, config)
   const bot = ctx.bots[0] as LarkBot
   return { ctx, bot, config, calls: routes.calls }
 }

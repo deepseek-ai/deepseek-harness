@@ -68,12 +68,12 @@ export const storePath = join(tmpdir(), 'dsh-telegram-live-store.json')
  */
 export async function mountLive(input: Partial<TelegramConfig> = {}) {
   const ctx = new Context()
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
-  await ctx.plugin(Markdown)
+  await ctx.use(Http)
+  await ctx.use(Satori)
+  await ctx.use(Markdown)
   ctx.provide('telegram-store', new FileStore(storePath))
   const config = Config({ apiId: apiId!, apiHash: apiHash!, account: { type: 'bot', token: token! }, ...input } as TelegramConfig)
-  await ctx.plugin(TelegramBot, config)
+  await ctx.use(TelegramBot, config)
   const bot = ctx.bots[0] as TelegramBot
   for (let i = 0; i < 600 && bot.status !== 1; i++) {
     if (bot.error) throw bot.error

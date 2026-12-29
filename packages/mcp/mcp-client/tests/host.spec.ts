@@ -14,12 +14,12 @@ import { startHttpMcpFixture } from './http-fixture.ts'
 async function hosted() {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
   ctx.tools.setRoot(new NativeToolRegistry())
-  const entry = ctx.plugin(McpClientHost)
+  const entry = ctx.use(McpClientHost)
   await entry
   const server = await startHttpMcpFixture()
   onTestFinished(server.close)
@@ -81,7 +81,7 @@ it('probes without registering tools', async () => {
 
 it('creates authorization owners that commit a grant through the host context', async () => {
   const world = await oauthWorld()
-  await world.ctx.plugin(McpClientHost)
+  await world.ctx.use(McpClientHost)
   const owner = world.ctx.get('mcpClientHost')!.authorization(world.config, () => undefined)
   expect(owner.current()).toBeUndefined()
   await authorize(owner)

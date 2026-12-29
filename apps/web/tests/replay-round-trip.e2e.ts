@@ -103,7 +103,7 @@ describe('web e2e: fresh round trip through the real assembly', () => {
     expect(beforeReload).not.toBeNull()
     await page.reload({ waitUntil: 'load' })
     await page.locator('[data-composer-input]').first().waitFor({ timeout: 15_000 })
-    await page.getByRole('button', { name: 'Standard mode', exact: true }).waitFor({ timeout: 15_000 })
+    await page.getByRole('button', { name: 'Legacy mode', exact: true }).waitFor({ timeout: 15_000 })
     await page.getByRole('button', { name: 'Select model, current DeepSeek-V4-Flash' }).waitFor({ timeout: 15_000 })
     await expect.poll(() => page.evaluate(() => localStorage.getItem('dsh.sessions.current'))).toBe(beforeReload)
     if (MODE !== 'record') {
@@ -159,8 +159,11 @@ describe('web e2e: fresh round trip through the real assembly', () => {
       const response = await admitted
       expect(await response.json()).toMatchObject({ result: { ok: true, value: { accepted: true } } })
       accepted = true
-      // Acceptance publishes the echo and clears the composer; maintenance keeps the Turn from starting.
-      await page.locator('[data-submission-echo]', { hasText: PROMPT }).waitFor()
+      // Maintenance holds the Agent, so Host places the prompt in next-turn and QueueDock renders it directly.
+      const echo = page.locator('[data-chat-flow] [data-submission-echo]', { hasText: PROMPT })
+      const queued = page.locator('[data-queue-dock] li', { hasText: PROMPT })
+      await queued.getByRole('button', { name: 'Edit queued message', disabled: false }).waitFor()
+      expect(await echo.count()).toBe(0)
       await expect.poll(() => input.textContent()).toBe('')
       expect(await input.getAttribute('contenteditable')).toBe('true')
       const row = page.getByRole('tree', { name: 'Sessions', exact: true })
@@ -203,6 +206,10 @@ describe('web e2e: fresh round trip through the real assembly', () => {
         const hostSummary = baseline.result.value.items.find(item => item.sessionId === sessionId)
         expect(hostSummary).toMatchObject({ blank: true, running: false })
         await row.getByText('2d', { exact: true }).waitFor()
+        // A fresh follow baseline replaces the local echo with the still-unclaimed Host row.
+        await queued.getByRole('button', { name: 'Edit queued message', disabled: false }).waitFor()
+        expect(await queued.getByRole('button', { name: 'Remove queued message' }).isEnabled()).toBe(true)
+        expect(await echo.count()).toBe(0)
         expect(await row.getAttribute('draggable')).toBe('true')
         expect(await row.getByText('New Session', { exact: true }).count()).toBe(0)
         expect(sessionEvents.some(event => event.type === 'turn/start')).toBe(false)

@@ -422,7 +422,7 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'win32')('shows 
   const panel = page.locator('[data-cua-settings]')
   const guidance = panel.locator('[data-cua-guidance]')
   await guidance.getByText('Make sure the app allows automation, and use caution.', { exact: true }).waitFor()
-  await guidance.getByText(/We recommend using PTC mode/).waitFor()
+  await guidance.getByText(/We recommend Agent Mode.*apps you authorize/).waitFor()
   expect(await guidance.textContent()).not.toContain('pnpm run build:native')
   expect(await guidance.textContent()).not.toContain('helperPath')
   const firstSetting = panel.getByRole('heading', { name: process.platform === 'win32' ? 'Saved application permissions' : 'System permissions', exact: true })

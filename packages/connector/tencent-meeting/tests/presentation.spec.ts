@@ -25,7 +25,7 @@ let page: TencentMeetingPage
 
 beforeAll(async () => {
   host = await createHost()
-  await host.ctx.plugin(TencentMeeting, { binDir: host.binDir, skillsDir: host.skillsDir })
+  await host.ctx.use(TencentMeeting, { binDir: host.binDir, skillsDir: host.skillsDir })
   page = host.pages[0]!
 })
 

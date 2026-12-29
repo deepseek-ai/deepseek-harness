@@ -42,10 +42,10 @@ const booted: Harness[] = []
 async function mount(sources: readonly ImSourceInput[] = SOURCES, sourceWaitMs?: number): Promise<Harness> {
   const base = await boot({ withoutStart: true, config: { retryIntervalMs: 60_000 } })
   const ctx = base.ctx
-  await ctx.plugin(Satori)
-  await ctx.plugin(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
+  await ctx.use(Satori)
+  await ctx.use(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
   ctx.provide('attachments', { saveImages: async () => [] } as never)
-  await ctx.plugin(ImService, Config({ retryIntervalMs: 60_000, ...sourceWaitMs === undefined ? {} : { sourceWaitMs } }))
+  await ctx.use(ImService, Config({ retryIntervalMs: 60_000, ...sourceWaitMs === undefined ? {} : { sourceWaitMs } }))
   for (const source of sources) ctx.im.sources.provide(source)
   const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter
   const harness: Harness = { base, service: ctx.im, bot }

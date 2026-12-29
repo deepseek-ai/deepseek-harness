@@ -1,17 +1,17 @@
-- heading "Examen des autorisations automatiques" [level=3]
+- heading "Mode d’autorisation automatique" [level=3]
 - text: v{{version}} Expérimental
-- paragraph: "Ajoute le mode d'accès « Auto review » : avant chaque appel d'outil, un modèle vérifie l'appel par rapport à ce que vous avez demandé ; les appels autorisés s'exécutent immédiatement et les appels refusés attendent votre approbation."
+- paragraph: Ajoute le mode automatique, où un modèle évalue automatiquement si les actions de l’agent sont dangereuses avant leur exécution.
 - status
-- switch "Activer Examen des autorisations automatiques": Activer
-- img "Auto review chosen in the access mode menu, and an approval request for a call it denied"
-- tablist "Examen des autorisations automatiques":
+- switch "Activer Mode d’autorisation automatique": Activer
+- img "Auto picked in the access mode menu, and a response whose rejected call stopped another call"
+- tablist "Mode d’autorisation automatique":
   - tab "Paramètres" [selected]
 - tabpanel "Paramètres":
   - heading "Composants" [level=4]
   - text: Total 1
   - list:
     - listitem:
-      - text: "Examen des autorisations automatiques Ajoute le mode d'accès « Auto review » : avant chaque appel d'outil, un modèle vérifie l'appel par rapport à ce que vous avez demandé ; les appels autorisés s'exécutent immédiatement et les appels refusés attendent votre approbation."
+      - text: Mode d’autorisation automatique Ajoute le mode automatique, où un modèle évalue automatiquement si les actions de l’agent sont dangereuses avant leur exécution.
       - code: auto-review
       - code: "@deepseek-ai/dsh-experimental-auto-review"
       - text: Désactivé

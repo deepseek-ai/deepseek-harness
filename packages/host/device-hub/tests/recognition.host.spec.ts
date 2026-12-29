@@ -190,7 +190,7 @@ it('withdraws a recognizer with its Cordis scope and separates identical keys fr
   const { ctx, hub, peer, device } = await fixture(5, false)
   hub.bindLogin(peer, device)
   let retired!: DeviceRecognitionRegistration
-  const plugin = ctx.plugin({
+  const plugin = ctx.use({
     inject: ['deviceHub'],
     apply(scope: Context) { retired = scope.deviceHub.registerRecognition('company/old-inventory') },
   })
@@ -238,7 +238,7 @@ it('accepts recognition only for bound logins with a nonempty source and key', a
 
 it('cancels evidence collection when the login binding ends during verification', async () => {
   const { ctx, hub, peer, device } = await fixture(5, false)
-  const issuer = ctx.plugin({ inject: ['deviceHub'], apply(scope: Context) { scope.deviceHub.bindLogin(peer, device) } })
+  const issuer = ctx.use({ inject: ['deviceHub'], apply(scope: Context) { scope.deviceHub.bindLogin(peer, device) } })
   await issuer.await()
   const checked = Promise.withResolvers<string>()
   const cancelled = Promise.withResolvers<Event>()

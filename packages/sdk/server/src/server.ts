@@ -306,9 +306,9 @@ export class HarnessSdkJsonRpcServer {
     if (!this.hasAdapterFor(provider)) {
       if (provider !== 'deepseek-official') throw new Error(`no adapter registered for provider "${provider}"`)
       // The route requires the DeepSeek authentication service; a composition without one gets it with the fallback route.
-      if (this.ctx.get('deepseekAuth') === undefined) this.authFiber = await this.ctx.plugin(DeepSeekAuth)
+      if (this.ctx.get('deepseekAuth') === undefined) this.authFiber = await this.ctx.use(DeepSeekAuth)
       try {
-        this.llmFiber = await this.ctx.plugin(LlmDeepSeek)
+        this.llmFiber = await this.ctx.use(LlmDeepSeek)
       } catch (error: unknown) {
         // Without the route nothing here uses the authentication service this call mounted.
         const mounted = this.authFiber

@@ -38,7 +38,7 @@ class PassthroughSandbox extends SandboxProvider {
 
 async function stubAgent(ctx: Context, rawId: string): Promise<Agent> {
   const id = brandString<SessionId>(rawId)
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const session = await createUnpublishedSession(ctx, { id })
   const agent: Agent = {
     id, options: {}, session, model: unsupportedModel(),
@@ -64,14 +64,14 @@ async function harness(
   // The Agents' Sessions record no directory, so the directory service's default is their workspace.
   provideWorkingDirectoryFixture(ctx, root)
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(TerminalSessionService)
-  await ctx.plugin(PassthroughSandbox)
-  await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: root })
-  await ctx.plugin(LocalSubprocessRuntime)
-  const fiber = await ctx.plugin(ptyLocal, {
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(TerminalSessionService)
+  await ctx.use(PassthroughSandbox)
+  await ctx.use(SandboxPolicyService, { mode, workspaceRoot: root })
+  await ctx.use(LocalSubprocessRuntime)
+  const fiber = await ctx.use(ptyLocal, {
     shellDialect: dialect,
     pollIntervalMs: 10,
     exactProbeAfterMs: 20,

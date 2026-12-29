@@ -11,7 +11,7 @@ Plugin loading and dependency injection.
 /**
  * Run a callback once the requested services are available.
  *
- * Shorthand for `ctx.plugin({ inject, apply: callback })`: the callback
+ * Shorthand for `ctx.use({ inject, apply: callback })`: the callback
  * is unloaded and re-run whenever a required service changes.
  *
  * @param deps — required services, as an array or a name → config map.
@@ -23,12 +23,35 @@ inject(deps: Inject, callback: Plugin.Function<void>): Fiber & PromiseLike<Fiber
 
 Run a callback once the requested services are available.
 
-Shorthand for `ctx.plugin({ inject, apply: callback })`: the callback is unloaded and re-run whenever a required service changes.
+Shorthand for `ctx.use({ inject, apply: callback })`: the callback is unloaded and re-run whenever a required service changes.
 
 - `deps` — required services, as an array or a name → config map.
 - `callback` — plugin body called with `(ctx, config)`.
 
 **Returns** the fiber; awaiting it settles once loading finished.
+
+[Source](../../vendor/cordis/src/registry.ts)
+
+### ctx.use(plugin, ...args)
+
+```ts cordis-catalog
+/**
+ * Load a plugin in the current context.
+ *
+ * @param plugin — a function, class, or `{ apply }` object plugin.
+ * @param args — the plugin config, validated against its `Config` schema.
+ * @returns the fiber; awaiting it settles once loading finished
+ * (rejecting on config or startup errors).
+ */
+use<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & PromiseLike<Fiber>
+```
+
+Load a plugin in the current context.
+
+- `plugin` — a function, class, or `{ apply }` object plugin.
+- `args` — the plugin config, validated against its `Config` schema.
+
+**Returns** the fiber; awaiting it settles once loading finished (rejecting on config or startup errors).
 
 [Source](../../vendor/cordis/src/registry.ts)
 
@@ -42,6 +65,7 @@ Shorthand for `ctx.plugin({ inject, apply: callback })`: the callback is unloade
  * @param args — the plugin config, validated against its `Config` schema.
  * @returns the fiber; awaiting it settles once loading finished
  * (rejecting on config or startup errors).
+ * @deprecated Use {@linkcode Context.use} instead.
  */
 plugin<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & PromiseLike<Fiber>
 ```

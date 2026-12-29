@@ -128,10 +128,10 @@ async function boot(dir: string, config: object): Promise<Harness> {
   cleanups.push(async () => {
     await ctx.fiber.dispose()
   })
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(StaticAttachmentStore)
-  await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(LlmRuntime)
+  await ctx.use(StaticAttachmentStore)
+  await ctx.use(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
+  await ctx.use(DeepSeekAuth)
   configurations.set(ctx, await liveConfig(ctx, LlmDeepSeek, config))
   return { ctx }
 }
@@ -217,7 +217,7 @@ describe('request-level dynamic configuration', () => {
       { kind: 'sse', events: textEvents },
     ])
     const { ctx } = await boot(dir, { baseURL: server.url })
-    await ctx.plugin(MappedFileSystem)
+    await ctx.use(MappedFileSystem)
     const messages = [createUserMessage({
       content: [
         { type: 'image', attachment: IMAGE_REF },

@@ -24,7 +24,7 @@ it('accepts legacy newFilePreview values and keeps the old default', () => {
 it('activates without Host behavior', async () => {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  const fiber = ctx.plugin(host, {})
+  const fiber = ctx.use(host, {})
   await fiber.await()
   await fiber.dispose()
 })

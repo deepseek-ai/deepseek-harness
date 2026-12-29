@@ -2,7 +2,7 @@
 import { createRef, useLayoutEffect, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { Button, ConnectionIndicator, Input, Menu, MenuItemButton, Modal, Pill } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, ConnectionIndicator, Input, Menu, MenuItemButton, Modal, Pill, RiskConfirmation } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { POINTER_GRACE_MS } from '../src/client/pointer-grace.ts'
 import { focusWithoutRing } from '../src/client/focus.ts'
 import buttonCss from '../src/client/Button.module.css'
@@ -977,6 +977,61 @@ describe('Modal', () => {
     expect((screen.getByRole('dialog').previousElementSibling as HTMLElement).style.backdropFilter).toBe('none')
     expect(screen.getByText('Custom body')).toBeDefined()
     expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('renders RiskConfirmation optional middle content and remember checkbox without unlocking confirm', () => {
+    const onConfirm = vi.fn()
+    const onCancel = vi.fn()
+    const onAck = vi.fn()
+    const onRemember = vi.fn()
+    const view = render(
+      <RiskConfirmation
+        open
+        title="Enable mode?"
+        description="Runs without a sandbox."
+        acknowledgeLabel="I understand"
+        remember={{ label: 'Don’t ask again', checked: false, onChange: onRemember }}
+        cancelLabel="Cancel"
+        closeLabel="Close"
+        confirmLabel="Enable"
+        acknowledged={false}
+        onAcknowledgedChange={onAck}
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+      >
+        <div data-testid="middle-slot">Custom detail</div>
+      </RiskConfirmation>,
+    )
+    expect(screen.getByTestId('middle-slot').textContent).toBe('Custom detail')
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: 'Enable' })
+    expect(confirm.disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Don’t ask again' }))
+    expect(onRemember).toHaveBeenCalledExactlyOnceWith(true)
+    expect(confirm.disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'I understand' }))
+    expect(onAck).toHaveBeenCalledExactlyOnceWith(true)
+
+    view.rerender(
+      <RiskConfirmation
+        open
+        title="Enable mode?"
+        description="Runs without a sandbox."
+        acknowledgeLabel="I understand"
+        cancelLabel="Cancel"
+        closeLabel="Close"
+        confirmLabel="Enable"
+        acknowledged
+        onAcknowledgedChange={onAck}
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+      />,
+    )
+    expect(screen.queryByRole('checkbox', { name: 'Don’t ask again' })).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Enable' }).disabled).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Enable' }))
+    expect(onConfirm).toHaveBeenCalledOnce()
   })
 })
 

@@ -75,7 +75,7 @@ it('loads the shipped Office rows with separately patched settings and authorize
     recalculate: vi.fn<Converter['recalculate']>().mockRejectedValue(new Error('Unexpected Converter.recalculate call')),
   })
   ctx.baseUrl = pathToFileURL(directory).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   // Loader's native imports must share the test's source-plane Service classes.
   const modules = new Map<string, unknown>([

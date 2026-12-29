@@ -64,12 +64,12 @@ During unload, disposer invocation starts in reverse registration order, but mul
 
 ## Nested contexts
 
-`ctx.plugin()` creates a child Fiber that inherits the parent context but has an independent lifecycle:
+`ctx.use()` creates a child Fiber that inherits the parent context but has an independent lifecycle:
 
 ```ts ignore-check
 export function apply(ctx: Context) {
   // Register a child plugin.
-  ctx.plugin(childPlugin)
+  ctx.use(childPlugin)
 
   // The child has its own Fiber and unloads with its parent.
 }
@@ -85,7 +85,7 @@ import type { Context } from '@deepseek-ai/cordis'
 declare const ctx: Context
 declare function myPlugin(ctx: Context): void
 
-const fiber = ctx.plugin(myPlugin)
+const fiber = ctx.use(myPlugin)
 
 // Dispose it manually later.
 await fiber.dispose()

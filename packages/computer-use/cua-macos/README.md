@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Inspect macOS permissions, select running applications and windows, read accessibility trees, capture screenshots from a selected window, and send input. By default, Standard, Creator, and Minimal use retained objects through `cua_run_code`. PTC uses its existing runtime. The built-in Chat preset excludes CUA tools. The Swift helper uses macOS frameworks directly and adapts selected MIT-licensed Cua Driver behavior. The [shared CUA package](../cua/README.md) owns tool registration and the dedicated runtime; this provider owns native operations.
+Inspect macOS permissions, select running applications and windows, read accessibility trees, capture screenshots from a selected window, and send input. By default, Legacy and Minimal modes use retained objects through `cua_run_code`. Agent Mode can use approved apps alongside other tools through `run_code`. The built-in Chat preset excludes CUA tools. The Swift helper uses macOS frameworks directly and adapts selected MIT-licensed Cua Driver behavior. The [shared CUA package](../cua/README.md) owns tool registration and the dedicated runtime; this provider owns native operations.
 
 ## Table of Contents
 

@@ -759,39 +759,65 @@ h3 {
   white-space: nowrap;
   font-weight: 500;
 }
-.decl .signature {
-  padding: 9px 13px 9px 33px;
-  position: relative;
-  tab-size: 2;
+.signature {
+  --gutter: 28px;
+  border: 1px solid var(--hair);
+  border-radius: 6px;
+  overflow: clip;
+  font: 13px/1.7 var(--mono);
   text-align: left;
 }
-.decl .signature::before {
-  position: absolute;
-  left: 12px;
-  color: var(--green);
-  content: '+';
+.signature-line {
+  display: block;
+  position: relative;
+  padding: 0 12px 0 var(--gutter);
+  text-decoration: none;
+  min-height: 1lh;
 }
-.decl .signature.before::before {
-  color: var(--red);
+.signature-line:first-child {
+  padding-top: 6px;
+}
+.signature-line:last-child {
+  padding-bottom: 6px;
+}
+.signature-line::before {
+  position: absolute;
+  left: 0;
+  width: var(--gutter);
+  text-align: center;
+  user-select: none;
+}
+.signature-line.add::before {
+  content: '+';
+  color: var(--green);
+}
+.signature-line.remove::before {
   content: '−';
+  color: var(--red);
 }
 .signature code {
-  font: 13px/1.62 var(--mono);
+  font: inherit;
+  tab-size: 2;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.signature mark {
+  border-radius: 3px;
+}
+.signature code > mark,
+.signature .type mark {
+  color: inherit;
 }
 .filetop > .link {
   white-space: nowrap;
 }
 @media (max-width: 760px) {
-  .decl .signature {
-    padding-inline: 21px 6px;
-  }
-  .decl .signature::before {
-    left: 6px;
-  }
-  .signature code {
+  .signature {
+    --gutter: 21px;
     font-size: 12px;
+  }
+  .signature-line {
+    padding-right: 6px;
   }
   .decl .rowtitle {
     gap: 6px;

@@ -11,12 +11,10 @@ import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/cli
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { presetOptions, readRoster } from './settings-store.ts'
-import type { AgentPresetOption } from './settings-store.ts'
+import type { AgentPresetOption, PresetDisplayRoster } from './settings-store.ts'
 
 /** Hero-chip snapshot. */
-export interface AgentPresetSeatState {
-  /** Presets the deployment supplies; empty means the chip renders nothing. */
-  options: readonly AgentPresetOption[]
+export interface AgentPresetSeatState extends PresetDisplayRoster {
   /** The staged choice or the current Session's preset; empty until the roster loads or while the Session's preset is unknown. */
   current: string
   /** An error message; explicit selection failures also carry the preset for a Toast. */
@@ -104,12 +102,15 @@ export class AgentPresetSeatController {
     if (generation !== this.loadGeneration) return
     if (!roster.ok) {
       // A roster refresh can finish after a selection; leave its announcement for the chip.
-      const announced = this.store.getSnapshot().error
-      if (typeof announced !== 'object' || announced === null) this.set({ error: roster.error })
+      const before = this.store.getSnapshot()
+      if (typeof before.error !== 'object' || before.error === null) {
+        this.set({ error: roster.error, current: this.shown(this.currentSession()) })
+      }
       return
     }
-    const { presets } = roster.value
-    this.fallback = presets.find(preset => preset.isDefault)?.id ?? presets[0]?.id ?? ''
+    const { presets, unavailable, legacyEnabled, legacyIds } = roster.value
+    if (legacyEnabled === false && this.staged.id !== undefined && legacyIds?.includes(this.staged.id)) this.clearStage()
+    this.fallback = presets.find(preset => preset.isDefault)?.id ?? ''
     const session = this.currentSession()
     if (session !== undefined && presetOf(session) === undefined) {
       const preset = await this.readComposed(session.id)
@@ -120,6 +121,7 @@ export class AgentPresetSeatController {
     const error = this.store.getSnapshot().error
     this.set({
       options: presetOptions(presets),
+      unavailable,
       // Staged pick first, then the composition the current session
       // already carries, then the Host-effective default. The middle term is
       // what keeps a late-landing load from regressing the display after

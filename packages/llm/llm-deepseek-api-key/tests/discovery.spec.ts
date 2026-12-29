@@ -9,9 +9,9 @@ it.each([undefined, ''])('hides models without an API key: %j', async (key) => {
   vi.stubEnv('DEEPSEEK_API_KEY', key)
   const ctx = new Context()
   try {
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(ApiKey, {})
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(ApiKey, {})
     expect(await ctx.llm.listModels('deepseek-official')).toEqual([])
   } finally {
     await ctx.fiber.dispose()
@@ -23,9 +23,9 @@ it('advertises configured models with an API key', async () => {
   vi.stubEnv('DEEPSEEK_API_KEY', 'fixture-api-key')
   const ctx = new Context()
   try {
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(ApiKey, { models: [{ id: 'configured-model' }] })
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(ApiKey, { models: [{ id: 'configured-model' }] })
     expect(await ctx.llm.listModels('deepseek-official')).toEqual([
       expect.objectContaining({ provider: 'deepseek-official', id: 'configured-model' }),
     ])
@@ -39,9 +39,9 @@ it('reports malformed credentials during discovery under the settings namespace 
   vi.stubEnv('DEEPSEEK_API_KEY', 'invalid\nheader')
   const ctx = new Context()
   try {
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(ApiKey, {})
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(ApiKey, {})
     const [directory] = ctx.llm.listConfigurableProviders()
     expect(directory?.settingsNs).toBe('llm-deepseek-api-key')
     const failure = ctx.llm.listModels('deepseek-official')
@@ -57,9 +57,9 @@ it('names the Loader entry id in credential diagnostics, as product profiles mou
   vi.stubEnv('DEEPSEEK_API_KEY', 'invalid\nheader')
   const ctx = new Context()
   try {
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin({
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use({
       name: ApiKey.name, inject: ApiKey.inject, Config: ApiKey.Config,
       apply: (inner: Context, config: ApiKey.Config) => {
         // The Loader attaches the entry before a plugin applies; product profiles use the id `llm-deepseek`.
@@ -82,10 +82,10 @@ it('connects its route id, key reference and deployment, so other DeepSeek consu
   vi.stubEnv('ROUTE_KEY', 'fixture-api-key')
   const ctx = new Context()
   try {
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
     const search = { consumer: 'web-test', accepts: ['api-key'], billing: 'api-key', destination: { path: '/v1/tools/search' } } as const
-    const route = await ctx.plugin(ApiKey, { baseURL: 'https://route.deepseek.test/anthropic', apiKeyEnv: 'ROUTE_KEY' })
+    const route = await ctx.use(ApiKey, { baseURL: 'https://route.deepseek.test/anthropic', apiKeyEnv: 'ROUTE_KEY' })
     expect(ctx.deepseekAuth.routeKind('deepseek-official')).toBe('api-key')
     expect(await ctx.deepseekAuth.authorize(search)).toEqual({
       kind: 'api-key', endpoint: 'https://route.deepseek.test/v1/tools/search', reference: 'ROUTE_KEY', headers: { authorization: 'Bearer fixture-api-key' },
@@ -106,9 +106,9 @@ it('fails a model listing whose credential store cannot be read with the store\'
   const ctx = new Context()
   try {
     ctx.provide('credentials', { resolve: () => Promise.reject(failure) } as never)
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(ApiKey, { models: [{ id: 'configured-model' }] })
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(ApiKey, { models: [{ id: 'configured-model' }] })
     await expect(ctx.llm.listModels('deepseek-official')).rejects.toBe(failure)
   } finally {
     await ctx.fiber.dispose()

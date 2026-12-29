@@ -51,7 +51,7 @@ async function mount(): Promise<{ ctx: Context; observeCalls: unknown[]; rowsCal
     job,
   })
   ctx.reflect.provide('remote:job', job)
-  await ctx.plugin(JobClient)
+  await ctx.use(JobClient)
   return { ctx, observeCalls, rowsCalls, killCalls }
 }
 

@@ -43,7 +43,7 @@ describe('real Loader composition', () => {
     ].join('\n'))
     context = new Context()
     context.baseUrl = `${pathToFileURL(root).href}/`
-    await context.plugin(Loader)
+    await context.use(Loader)
     context.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
       ['@deepseek-ai/dsh-session-store', SessionStore],
@@ -60,7 +60,7 @@ describe('real Loader composition', () => {
     } as unknown as NonNullable<typeof context.loader.internal>
     await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(join(root, 'cordis.yml')).href } })
     await context.loader.await()
-    await context.plugin(MemorySessionDataService)
+    await context.use(MemorySessionDataService)
     const unloaded = [...context.loader.entries()]
       .filter(entry => entry.fiber === undefined && !entry.disabled)
       .map(entry => entry.options.name)

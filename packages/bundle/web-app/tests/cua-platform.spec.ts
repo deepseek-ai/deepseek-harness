@@ -35,10 +35,10 @@ it('boots the Web Computer Use rows after an explicit skip and enables the next 
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(Subprocess, [])
+  await ctx.use(Subprocess, [])
   const spawn = vi.fn(() => { throw new Error('Unexpected native process during Web activation') })
   Object.assign(ctx.subprocess, { spawn })
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   Object.assign(ctx.loader.builtins, {
     'ui-cua': Cua, 'cua-runtime': ComputerUseGroup, 'cua-provider-registry': ComputerUseRegistry,
     'cua-macos': Mac, 'frame-forwarding': FrameForwarding, 'app-cast': AppCast, 'cua-animations': Animations,
@@ -73,7 +73,7 @@ it.each(['darwin', 'win32', 'linux'])('loads the exported patch directly on %s a
     expect(row?.config).toEqual({ agentPreset: 'ptc' })
   }
   const ctx = new Context()
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   if (!ctx.loader.internal) throw new Error('Loader module importer is unavailable')
   const imported = vi.spyOn(ctx.loader.internal, 'import').mockImplementation(async (name: string) => {
     if (platform !== 'darwin' && name === '@deepseek-ai/dsh-cua-macos') {

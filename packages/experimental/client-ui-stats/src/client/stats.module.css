@@ -237,7 +237,7 @@
   margin-right: 6px;
   padding: 0 4px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxxs-11);
 }
@@ -378,7 +378,7 @@
   margin-right: 4px;
   padding: 0 4px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxxs-11);
   white-space: nowrap;
@@ -425,7 +425,7 @@
   height: 76px;
   padding: 0;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-bg-layer-2);
   cursor: pointer;
   overflow: hidden;
@@ -469,7 +469,7 @@
   min-height: 76px;
   padding: 4px;
   border: 0.5px dashed var(--dsw-alias-border-l2);
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxxs-11);
   text-align: center;
@@ -599,7 +599,8 @@
   height: 4px;
   max-width: 380px;
   margin-top: 5px;
-  border-radius: 2px;
+  border-radius: 999px;
+  corner-shape: round;
   background: var(--dsw-alias-bg-layer-2);
   overflow: hidden;
 }
@@ -806,7 +807,7 @@
   overflow: auto;
   max-height: 420px;
   padding: 8px;
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   word-break: break-word;
@@ -833,7 +834,7 @@
 .block {
   margin-bottom: 10px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   overflow: hidden;
 }
 
@@ -879,7 +880,7 @@
   margin-left: auto;
   padding: 0 8px;
   border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-xs);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
@@ -1024,7 +1025,7 @@
 .button {
   padding: 4px 10px;
   border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-2);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
@@ -1045,7 +1046,7 @@
 .buttonOff {
   padding: 4px 10px;
   border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   cursor: default;

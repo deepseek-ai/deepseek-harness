@@ -25,7 +25,7 @@ Use `dsh-bash-sandbox` to run each Bash command with file-access confinement ins
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this executor instead of `dsh-bash-local` when commands must not run with the harness process's full file authority. It registers as `ctx.shell` and requires a `ctx.sandbox` provider plus `ctx.sandboxPolicy`; the model-facing `bash` tool works over it unchanged and advertises the `sandbox_permissions`/`justification` escalation fields.
+For file confinement, mount this executor as the `ctx.shell` provider for Bash. It requires `ctx.subprocess`, `ctx.sandbox` and `ctx.sandboxPolicy`. The `bash` tool still uses `sandbox_permissions` and `justification` for escalation.
 
 ### When to choose it
 
@@ -75,7 +75,9 @@ This section explains the design of the executor and points at the code that rea
 
 ### Design concept
 
-The executor is the sandboxing Service Provider for the `ctx.shell` seam: it inherits `dsh-bash-local`'s process mechanics and awaits confinement of each command's exact `['bash', '-c', command]` argv through `ctx.sandbox.confine()`, spawning the returned argv directly. Foreground preparation uses the local executor’s shared command deadline; timeout before spawn carries no enforcement claim. Background preparation follows only the caller signal. Both paths recheck cancellation before spawn. Which platform runner confines the command — and whether one is usable at all — is the provider's concern; this package owns the bash side only: the selected mode, enforcement completeness, and denial classification on results.
+`SandboxBashExecutor` inherits terminal settings from `dsh-bash-local`. It passes `['bash', '-c', command]` to `ctx.sandbox.confine()`. The sandbox provider selects an available platform runner.
+
+In [`dsh-shell-local`](../shell-local/src/index.ts), `executeArgv()` rechecks cancellation before spawning with the arguments returned by the sandbox. An optional deadline covers both preparation and execution. Without a deadline, only the caller can cancel preparation. Expiry before spawn carries no enforcement claim. The sandbox executor overrides `onProcessDone()` to record the mode, enforcement level and denial decision at settlement.
 
 ### Source map
 
@@ -106,7 +108,7 @@ For a confined mode, `resolve()` stamps the per-call policy (the session's mode 
 Read these pages when the executor contract is not enough. They move from the seam to the sandbox capability this executor consumes.
 
 - [shell seam](../shell/README.md) — the executor contract this provider implements, including the request/spec split.
-- [bash-local](../bash-local/README.md) — the process mechanics this executor inherits.
+- [bash-local](../bash-local/README.md) describes the executable and terminal settings. [shell-local](../shell-local/README.md) describes shared deadlines, output reads and process settlement.
 - [sandbox seam](../../sandbox/sandbox/README.md) — the confinement capability, its modes, and its fail-closed contract.
 - [sandbox-policy](../../sandbox/sandbox-policy/README.md) — the per-session mode and workspace root this executor honors.
 - [sandbox-local](../../sandbox/sandbox-local/README.md) — the shipped runner backends: bwrap, Landlock, and Seatbelt.

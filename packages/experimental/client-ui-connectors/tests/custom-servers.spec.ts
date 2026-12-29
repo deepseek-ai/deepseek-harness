@@ -145,7 +145,7 @@ async function bench(seeds: Record<string, Seed> = { docs: { config: DOCS } }, s
     if (name !== setup.without) ctx.provide(name, double)
   }
   if (setup.accounts === true) ctx.provide('mcpAccounts', { register })
-  const fiber = ctx.plugin(Connectors)
+  const fiber = ctx.use(Connectors)
   await fiber
   const service = ctx.get('connectors')
   if (service === undefined) throw new Error('the connectors service did not start')

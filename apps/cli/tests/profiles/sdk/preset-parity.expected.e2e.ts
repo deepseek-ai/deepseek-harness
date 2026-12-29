@@ -49,15 +49,17 @@ it.for(presets)('compares the %s preset with the Desktop Agent of that preset', 
   assertParity(runtimeLayers, contextDifferences(sdk, desktop), presetParityExceptions[preset])
 })
 
-it('mounts the standard preset without a launch patch and detects a one-sided Host row', async (test) => {
+it('mounts Agent Mode without a launch patch and detects a one-sided Host row', async (test) => {
   const collect = await contextFixture(test)
-  const desktop = await collect('desktop', [], { preset: 'standard' })
+  const desktop = await collect('desktop', [], { preset: 'ptc' })
   const sdk = await collect('sdk', [], { profile: 'sdk-preset' })
-  assertParity(runtimeLayers, contextDifferences(sdk, desktop), presetParityExceptions.standard)
+  expect(names(sdk)).toEqual(['run_code'])
+  expect(sdk.sections.find(section => section.name === 'tools:sdk')?.text).toContain('tools.cordis_inspect')
+  assertParity(runtimeLayers, contextDifferences(sdk, desktop), presetParityExceptions.ptc)
   const hostTool = { insert: [{ id: 'parity-probe', name: probe }] }
   const extra = await collect('sdk', [hostTool], { profile: 'sdk-preset' })
-  expect(() => { assertParity(runtimeLayers, contextDifferences(extra, desktop), presetParityExceptions.standard) })
-    .toThrow('tool parity_probe (sdk only)')
+  expect(() => { assertParity(runtimeLayers, contextDifferences(extra, desktop), presetParityExceptions.ptc) })
+    .toThrow('section tools:sdk (differs)')
   const minimal = await collect('sdk', [select('minimal'), hostTool], { profile: 'sdk-preset' })
   expect(names(minimal)).toContain('parity_probe')
   expect(minimal.requestTexts.join('\n')).toContain('Current working directory:')

@@ -71,7 +71,7 @@ export async function verifyMcpBrowser(
     const configPath = join(root, 'cordis.yml')
     await writeFile(configPath, JSON.stringify([...modules.keys()].map(name => ({ id: name, name, config: name === 'browser' ? browserConfig : {} }))))
     ctx.baseUrl = pathToFileURL(root).href + '/'
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.builtins.include = Include
     ctx.loader.internal = {
       version: 'v2',

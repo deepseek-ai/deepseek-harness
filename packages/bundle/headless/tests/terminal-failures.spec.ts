@@ -44,8 +44,8 @@ async function harness(adapter: LlmAdapter = new MockAdapter([
   const context = new Context()
   ctx = context
   await mountAgentLoopTestDependencies(context)
-  await context.plugin(AgentLoop, {})
-  await context.plugin(AgentDefaultModelConfig, { provider: 'mock', model: 'mock' })
+  await context.use(AgentLoop, {})
+  await context.use(AgentDefaultModelConfig, { provider: 'mock', model: 'mock' })
   context.llm.registerAdapter(['mock'], adapter)
   let out = ''
   let err = ''
@@ -72,7 +72,7 @@ describe('headless terminal failures', () => {
     const test = await harness(adapter)
     // Disposal removes the plugin's own listeners before the cancelled turn closes.
     let result!: ReturnType<typeof test.run>
-    const runner = test.ctx.plugin({ name: 'headless-runner', apply: (runnerCtx: Context) => { result = test.run(true, runnerCtx) } })
+    const runner = test.ctx.use({ name: 'headless-runner', apply: (runnerCtx: Context) => { result = test.run(true, runnerCtx) } })
     await adapter.streamed.promise
     await runner.dispose()
 

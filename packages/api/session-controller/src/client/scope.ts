@@ -42,7 +42,7 @@ function agentScope(): void {}
  * @returns the tagged context and its backing fiber.
  */
 export function createScope(ctx: Context, key: SessionId): AgentScopeHandle {
-  const fiber = ctx.plugin(agentScope)
+  const fiber = ctx.use(agentScope)
   const identity: ScopeIdentity = { sessionId: key }
   const scoped = fiber.ctx.extend({
     [kScope]: identity,

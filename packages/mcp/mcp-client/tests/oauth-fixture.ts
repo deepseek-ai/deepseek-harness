@@ -112,16 +112,16 @@ export async function oauthWorld(interactive = true, webHost = '127.0.0.1') {
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('OAuth fixture did not bind TCP')
   origin = `http://127.0.0.1:${String(address.port)}`
-  await ctx.plugin(LocalCredentialProvider, { path: join(dir, 'credentials.yaml'), watch: false })
+  await ctx.use(LocalCredentialProvider, { path: join(dir, 'credentials.yaml'), watch: false })
   if (interactive) {
-    await ctx.plugin(Authorization)
-    await ctx.plugin(WebServer, { host: webHost, port: 0 })
+    await ctx.use(Authorization)
+    await ctx.use(WebServer, { host: webHost, port: 0 })
   }
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
+  await ctx.use(NativeToolRegistry)
   const resolved = Config({ transport: 'streamable-http', serverName: 'oauth', url: origin + '/mcp',
     headers: { 'x-resource-only': 'fixture-resource-secret' }, oauth: { credentialKey: 'mcp-client/oauth' }, reconnect: { enabled: false } })
   if (resolved.transport !== 'streamable-http' || resolved.oauth === undefined) throw new Error('Missing HTTP OAuth configuration')

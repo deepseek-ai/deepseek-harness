@@ -33,6 +33,7 @@
   padding: 0;
   border: 0;
   border-radius: inherit;
+  corner-shape: inherit;
   background: transparent;
   cursor: pointer;
 }
@@ -61,7 +62,7 @@
   width: 40px;
   height: 40px;
   border: 0.5px solid var(--dsw-alias-border-l1);
-  border-radius: 10px;
+  border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-card-tile-fill);
   color: var(--dsw-alias-label-secondary);
 }

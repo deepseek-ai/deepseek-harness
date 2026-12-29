@@ -1028,7 +1028,7 @@ describe('forgePanel worktree facts', () => {
 
     await opened.worktrees?.dispose()
     const without = await follower.next(state => state.worktree.created === null)
-    await opened.ctx.plugin(WorktreeService, {})
+    await opened.ctx.use(WorktreeService, {})
     const again = await follower.next(state => state.worktree.created !== null)
 
     expect(without.worktree).toEqual(NO_WORKTREE)
@@ -1622,7 +1622,7 @@ describe('forgePanel lifecycle', () => {
     expect(opened.ctx.workingDirectory.get(opened.session)).toBe(created?.path)
     expect(opened.agent.wakes).toBe(1)
 
-    await opened.ctx.plugin(ForgePanelController, {})
+    await opened.ctx.use(ForgePanelController, {})
 
     const state = await reader(opened).until(next => next.checkout.state === 'ready')
     expect(state.worktree).toEqual({ ...NO_WORKTREE, created })
@@ -1652,7 +1652,7 @@ describe('forgePanel configuration', () => {
     const opened = await open(await plain())
     await opened.panel.dispose()
 
-    await expect(opened.ctx.plugin(ForgePanelController, config)).rejects.toThrow(message)
+    await expect(opened.ctx.use(ForgePanelController, config)).rejects.toThrow(message)
   })
 
   it('loads with the removed worktreePrefix setting, and names the worktree row setting only for a prefix other than the released default', async () => {
@@ -1662,11 +1662,11 @@ describe('forgePanel configuration', () => {
     const released: Config & { worktreePrefix: string } = { worktreePrefix: 'dsh-' }
     const custom: Config & { worktreePrefix: string } = { worktreePrefix: 'team/dsh-' }
 
-    const first = opened.ctx.plugin(ForgePanelController, released)
+    const first = opened.ctx.use(ForgePanelController, released)
     await first
     const afterDefault = warning.mock.calls.length
     await first.dispose()
-    await opened.ctx.plugin(ForgePanelController, custom)
+    await opened.ctx.use(ForgePanelController, custom)
 
     expect(afterDefault).toBe(0)
     expect(warning.mock.calls).toEqual([

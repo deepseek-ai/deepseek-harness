@@ -97,7 +97,7 @@ function inProcess(options: {
 
 async function daemon(): Promise<ExecHost> {
   const ctx = new Context()
-  await ctx.plugin(ExecHostRegistry, {
+  await ctx.use(ExecHostRegistry, {
     maxFrameBytes: 16 * 1024, maxMessageBytes, maxPending: 8, cancelGraceMs: 2000, killGraceMs: 500, connectTimeoutMs: 10_000,
   })
   const execHosts = ctx.get('execHosts')!
@@ -618,7 +618,7 @@ describe('exec-host file operations refuse what they cannot honour', () => {
     const files = new ExecHostFiles(execHost.execHosts).files(execHost.handle)
     // The local provider shares the function but has no connection limit, so the same directory lists.
     const ctx = new Context()
-    await ctx.plugin(LocalFileSystem, { cwd: dir })
+    await ctx.use(LocalFileSystem, { cwd: dir })
     try {
       expect(await ctx.fs.listDir(await ctx.fs.resolve(dir))).toHaveLength(3)
     } finally {

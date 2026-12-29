@@ -1,6 +1,6 @@
 /**
  * Records preset intent even when two presets share settings. Write changed sandbox and approval values
- * through their own setters. Session-only presets cannot become defaults.
+ * through their own setters. A saved Auto default uses the composed preset, if available, while Auto is absent.
  * @see [Write path](../README.md#write-path)
  * @module dsh-permission-presets
  */
@@ -26,6 +26,7 @@ import { APPROVAL_POLICIES, setApprovalPolicy } from '@deepseek-ai/dsh-user-appr
 // Type-only: resolves the required projection service and optional settings/command children.
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-commands'
+import type {} from '@deepseek-ai/dsh-tools'
 import type {
   PermissionCatalog,
   PermissionPresetSetRequest,
@@ -71,13 +72,17 @@ export interface PresetSpec {
  */
 export const CUSTOM_PRESET = 'custom'
 
-/** Canonical identity of the experimental per-call review preset. */
+/** Canonical identity of the experimental per-response review preset. */
 export const AUTO_PRESET = 'auto'
 
+/** Structured error code of a call refused because its Session selects Auto while no Auto integration is registered. */
+const AUTO_PRESET_UNAVAILABLE = 'AUTO_PRESET_UNAVAILABLE'
+
 /**
- * Fixed execution bundle for the live Auto integration. `ask` routes reviewer
- * denials to the user; a stored Auto identity also matches `never`, which a
- * delegated child pins so its reviewer denials stay final.
+ * Fixed execution bundle for the live Auto integration. Reviewer denials are
+ * final under either policy; the approval policy only decides whether a failed
+ * review can ask the user. `ask` lets it ask; a stored Auto identity also
+ * matches `never`, which a delegated child pins so a failed review fails its calls.
  */
 const AUTO_PRESET_SPEC: PresetSpec = {
   sandbox: 'danger-full-access',
@@ -148,20 +153,27 @@ export interface PermissionSettings {
   defaultPreset: string
 }
 
-/** The {@link PermissionPresetService} config: preset table and composition default. */
+/** The {@link PermissionPresetService} config: preset table, composition default, and confirmation opt-outs. */
 export interface Config {
   /**
    * The preset table: name → knob bundle. Defaults to `workspace-write`
    * (workspace-write + ask) and `danger-full-access` (danger-full-access +
    * never). The names `custom` and `auto` are reserved for derived state and
-   * the Auto review integration respectively.
+   * the Auto mode integration respectively.
    */
   presets: Record<string, PresetSpec>
   /**
    * Default for new sessions. When omitted, the preset matching the composed
-   * sandbox and approval defaults is used.
+   * sandbox and approval defaults is used. May name a dynamically contributed
+   * preset such as `auto`; when that integration is absent, it falls back to
+   * the composed default.
    */
   defaultPreset: Volatile<string | undefined>
+  /**
+   * Preset ids whose GUI risk confirmation dialog is skipped. Persisted on the
+   * permission namespace so any gated mode can opt out of repeated prompts.
+   */
+  skipConfirmations: Volatile<string[]>
 }
 
 /**
@@ -205,6 +217,7 @@ export class PermissionPresetService extends TypertRemoteService {
       },
     }),
     defaultPreset: z.string().volatile(),
+    skipConfirmations: z.array(z.string()).default([]).volatile(),
   })
 
   static inject = ['shell', 'approval', 'sessions', 'agents', 'sessionProjections']
@@ -231,15 +244,21 @@ export class PermissionPresetService extends TypertRemoteService {
       throw new Error('permission: the mounted bash executor does not confine (no sandboxMode) — presets bundle a sandbox mode, so composing this plugin over an unconfined executor is a misconfiguration')
     }
     const inferredDefault = this.derive(EMPTY_KNOBS)
-    const defaultPreset = config.defaultPreset.get() ?? inferredDefault
-    if (defaultPreset === CUSTOM_PRESET) {
+    const configuredDefault = config.defaultPreset.get()
+    if (configuredDefault === CUSTOM_PRESET) {
+      throw /* plain-error: plugin startup configuration invariant; callers do not branch on a code */ new Error(`permission: unknown default preset "${CUSTOM_PRESET}"`)
+    }
+    if (configuredDefault === undefined && inferredDefault === CUSTOM_PRESET) {
       throw new Error('permission: composed sandbox and approval defaults match no preset; configure defaultPreset explicitly')
     }
-    this.resolve(defaultPreset)
+    if (configuredDefault !== undefined && configuredDefault !== AUTO_PRESET) {
+      this.resolve(configuredDefault)
+    }
     this.defaultSettings = () => {
       const defaultPreset = config.defaultPreset.get() ?? inferredDefault
-      if (!Object.hasOwn(this.presets, defaultPreset)) throw new Error(`permission: unknown default preset "${defaultPreset}"`)
-      return { defaultPreset }
+      if (this.specOf(defaultPreset) !== undefined) return { defaultPreset }
+      if (defaultPreset === AUTO_PRESET && inferredDefault !== CUSTOM_PRESET) return { defaultPreset: inferredDefault }
+      throw new Error(`permission: unknown default preset "${defaultPreset}"`)
     }
   }
 
@@ -262,6 +281,21 @@ export class PermissionPresetService extends TypertRemoteService {
     for (const agent of ctx.agents.list()) {
       this.pinInitialPermission(agent.session)
     }
+
+    // A Session that still selects Auto after its integration left, as during
+    // application shutdown, would otherwise run calls with Full access and no
+    // review. Guards only deny, so no listener order can reopen this.
+    ctx.inject(['tools'], (toolsCtx) => {
+      toolsCtx.effect(() => toolsCtx.tools.guard((execution) => {
+        const agent = execution.agent
+        if (agent === undefined || this.autoAdmit !== undefined) return undefined
+        if (this.permissionState(agent.session).preset !== AUTO_PRESET) return undefined
+        return {
+          reason: 'Auto mode is not available, so this call was not executed.',
+          info: { name: 'AutoPresetUnavailableError', code: AUTO_PRESET_UNAVAILABLE },
+        }
+      }), 'permissionPresets Auto guard')
+    })
 
     // The /permission command: the one write path a web client uses (the
     // popup contribution submits the picked preset as this line). The child
@@ -312,9 +346,10 @@ export class PermissionPresetService extends TypertRemoteService {
    */
   @Remote('catalog')
   catalog(): PermissionCatalog {
+    const options = this.names.map(name => this.optionOf(name))
     return {
-      options: this.names.map(name => this.optionOf(name)),
-      defaultOptions: Object.keys(this.presets).map(name => this.optionOf(name)),
+      options,
+      defaultOptions: options,
       defaultPreset: this.defaultSettings().defaultPreset,
     }
   }
@@ -382,9 +417,9 @@ export class PermissionPresetService extends TypertRemoteService {
   }
 
   /**
-   * Publish the fixed current-session Auto preset for the calling
-   * integration's effect lifetime.
-   * @param admit - synchronous gate run before live Auto selection or restore.
+   * Publish the fixed Auto preset for the calling integration's effect
+   * lifetime.
+   * @param admit - synchronous gate run before live Auto selection, fresh-session default seeding, or restore.
    * @returns the async effect disposer that removes Auto.
    */
   registerAuto(admit: () => void): () => Promise<void> {
@@ -470,7 +505,13 @@ export class PermissionPresetService extends TypertRemoteService {
       return { value: CUSTOM_PRESET, name: 'Custom', description: 'Current sandbox and approval settings do not match a preset.' }
     }
     const spec = this.resolve(name)
-    return { value: name, name: spec.name ?? name, ...spec.description !== undefined ? { description: spec.description } : {} }
+    return {
+      value: name,
+      name: spec.name ?? name,
+      ...spec.description !== undefined ? { description: spec.description } : {},
+      // Auto runs without a sandbox and its warning comes from a separately loaded browser plugin.
+      ...name === AUTO_PRESET ? { requiresConfirmation: true as const } : {},
+    }
   }
 
   /**
@@ -522,6 +563,7 @@ export class PermissionPresetService extends TypertRemoteService {
     if (preset === null && sandbox === null && approval === null && !seeded) {
       const name = this.defaultPreset
       const spec = this.resolve(name)
+      if (name === AUTO_PRESET) this.autoAdmit?.()
       session.append('permission/preset', { preset: name })
       setSandboxMode(session, spec.sandbox)
       setApprovalPolicy(session, spec.approval)

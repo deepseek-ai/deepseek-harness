@@ -17,7 +17,7 @@ async function setup() {
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   const harness = await mountAgentLoopTestHarness(ctx)
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   const calls: { provider: string; request: ResolvedSubagentStartRequest }[] = []
   for (const name of ['codex-provider', 'claude-provider', 'future-provider']) {
     ctx.subagents.registerProvider({
@@ -39,7 +39,7 @@ async function setup() {
 it('selects one configured provider per call and exposes only task inputs', async (test) => {
   const { ctx, parent, calls } = await setup()
   test.onTestFinished(() => ctx.fiber.dispose())
-  const fiber = await ctx.plugin(externalTool, {
+  const fiber = await ctx.use(externalTool, {
     providers: { codex: 'codex-provider', claude: 'claude-provider', future: 'future-provider' },
   })
   const schema = ctx.tools.getAll().find(tool => tool.name === 'subagent_oar')
@@ -74,7 +74,7 @@ it('selects one configured provider per call and exposes only task inputs', asyn
 it('rejects unconfigured runtime names before starting any child', async (test) => {
   const { ctx, parent, calls } = await setup()
   test.onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(externalTool, { providers: { codex: 'codex-provider' } })
+  await ctx.use(externalTool, { providers: { codex: 'codex-provider' } })
   const result = await executeToolFixture(ctx, {
     agent: parent, name: 'subagent_oar', signal: test.signal,
     callId: brandString<ToolCallId>(randomUUID()),
@@ -87,7 +87,7 @@ it('rejects unconfigured runtime names before starting any child', async (test) 
 it('fails visibly when the selected provider disappears', async (test) => {
   const { ctx, parent, calls } = await setup()
   test.onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(externalTool, { providers: { missing: 'missing-provider' } })
+  await ctx.use(externalTool, { providers: { missing: 'missing-provider' } })
   const result = await executeToolFixture(ctx, {
     agent: parent, name: 'subagent_oar', signal: test.signal,
     callId: brandString<ToolCallId>(randomUUID()),
@@ -104,8 +104,8 @@ it('rejects empty runtime maps and keeps Loader metadata', async (test) => {
   expect('default' in externalTool).toBe(false)
   const loader = Object.create(Loader.prototype) as Loader
   expect(loader.unwrapExports(externalTool)).toBe(externalTool)
-  await expect(ctx.plugin(externalTool, { providers: {} })).rejects.toThrow('at least one')
-  await expect(ctx.plugin(externalTool, { providers: { ' ': 'codex-provider' } })).rejects.toThrow('non-empty')
+  await expect(ctx.use(externalTool, { providers: {} })).rejects.toThrow('at least one')
+  await expect(ctx.use(externalTool, { providers: { ' ': 'codex-provider' } })).rejects.toThrow('non-empty')
 })
 
 it('requires a caller and independently scoped one-shot providers', async (test) => {
@@ -115,7 +115,7 @@ it('requires a caller and independently scoped one-shot providers', async (test)
     name: 'inherited', capabilities: NO_START_CAPABILITIES, inheritsParentContext: true,
     start: async () => { throw new Error('must not run') },
   })
-  await ctx.plugin(externalTool, { providers: { inherited: 'inherited' } })
+  await ctx.use(externalTool, { providers: { inherited: 'inherited' } })
   const args = { runtime: 'inherited', description: 'task', prompt: 'task' }
   const noParent = await executeToolFixture(ctx, {
     name: 'subagent_oar', arguments: args, callId: brandString<ToolCallId>(randomUUID()), signal: test.signal,
@@ -133,7 +133,7 @@ it('requires a caller and independently scoped one-shot providers', async (test)
 it('starts the child in the parent directory and presents the task description', async (test) => {
   const { ctx, parent, calls } = await setup()
   test.onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(externalTool, { providers: { codex: 'codex-provider' } })
+  await ctx.use(externalTool, { providers: { codex: 'codex-provider' } })
   const args = { runtime: 'codex', description: 'Inspect child', prompt: 'task' }
   expect(ctx.tools.get('subagent_oar')?.presentCall?.(args)).toEqual({
     card: 'generic', title: 'Inspect child', rawInput: args,

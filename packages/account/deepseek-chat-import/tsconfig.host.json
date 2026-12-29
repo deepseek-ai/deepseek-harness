@@ -9,6 +9,7 @@
     "src/account-export.ts",
     "src/archive.ts",
     "src/conversation.ts",
+    "src/export-requests.ts",
     "src/format.ts",
     "src/importer.ts",
     "src/index.ts",

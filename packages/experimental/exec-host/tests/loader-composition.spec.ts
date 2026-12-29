@@ -133,7 +133,7 @@ async function boot(command: readonly string[], config: Partial<Config> & { exec
   context = new Context()
   selections.set(context, ExecHostHandle(execHost))
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   for (const [specifier, plugin] of modules) context.loader.builtins[specifier] = plugin
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })

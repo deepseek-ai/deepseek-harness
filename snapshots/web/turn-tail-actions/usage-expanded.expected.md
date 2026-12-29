@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy": Begin your reply with the
-  - text: Standard mode
+  - text: Legacy mode
   - button "Session panel"
   - button "More actions"
   - button "Open right sidebar"

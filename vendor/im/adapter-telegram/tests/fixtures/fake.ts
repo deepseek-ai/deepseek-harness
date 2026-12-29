@@ -250,9 +250,9 @@ export function message(fields: {
 export async function mountTelegram(input: Partial<TelegramConfig> = {}, options: { store?: TelegramStore; online?: boolean; prepare?: (bot: OfflineBot) => void } = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
-  await ctx.plugin(Markdown)
+  await ctx.use(Http)
+  await ctx.use(Satori)
+  await ctx.use(Markdown)
   ctx.on('http/fetch', (url, _init, _config, next) => {
     if (url.protocol === 'satori:') return next()
     throw new Error(`unexpected network request: ${url.href}`)
@@ -268,7 +268,7 @@ export async function mountTelegram(input: Partial<TelegramConfig> = {}, options
       return original.call(this)
     }
   }
-  await ctx.plugin(Bot, config)
+  await ctx.use(Bot, config)
   const bot = ctx.bots[0] as OfflineBot
   if (options.online !== false) await until(() => bot.status === 1 || bot.error !== undefined)
   return { ctx, bot }

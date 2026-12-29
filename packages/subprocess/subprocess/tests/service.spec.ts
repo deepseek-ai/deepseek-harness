@@ -56,7 +56,7 @@ class StubSubprocessRuntime extends SubprocessRuntime {
 describe('SubprocessRuntime seam', () => {
   it('a concrete subclass registers as ctx.subprocess and serves the abstract API', async () => {
     const ctx = new Context()
-    await ctx.plugin(StubSubprocessRuntime)
+    await ctx.use(StubSubprocessRuntime)
     const handle = ctx.subprocess.spawn({
       argv: ['true'],
       cwd: '/stub',
@@ -73,9 +73,9 @@ describe('SubprocessRuntime seam', () => {
 
   it('loading a second implementation throws (one subprocess service per context — cordis standard)', async () => {
     const ctx = new Context()
-    await ctx.plugin(StubSubprocessRuntime)
+    await ctx.use(StubSubprocessRuntime)
     class SecondService extends StubSubprocessRuntime {}
-    await expect(ctx.plugin(SecondService)).rejects.toThrow(/service "subprocess" has been registered/)
+    await expect(ctx.use(SecondService)).rejects.toThrow(/service "subprocess" has been registered/)
   })
 
   it('scrubbedParentEnv drops credential-shaped and DSH_ names (case-insensitively) but keeps PATH', () => {

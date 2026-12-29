@@ -14,6 +14,7 @@ import AuthorizationService from '@deepseek-ai/dsh-authorization'
 import type { AccountClientMetadata } from '@deepseek-ai/dsh-deepseek-account'
 import { LocalCredentialProvider } from '@deepseek-ai/dsh-credentials-local'
 import { credentialKey, credentialRef } from '@deepseek-ai/dsh-credentials'
+import DeepSeekAuth, { type DeepSeekAuthCredential } from '@deepseek-ai/dsh-deepseek-auth'
 import { DeepSeekAccount } from '../src/index.ts'
 import { browserUrl, platformHeaders, platformOrigin, loginOrigin } from '../src/protocol.ts'
 
@@ -152,22 +153,35 @@ async function fixture(
     await new Promise<void>((resolve) => { server.close(() => { resolve() }); server.closeAllConnections() })
   })
   const ctx = new Context()
-  const web = ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+  const web = ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
   await web
   const callbackOrigin = `http://127.0.0.1:${ctx.webServer.port}`
-  const credentials = ctx.plugin(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
+  const credentials = ctx.use(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
   await credentials
-  const authorization = ctx.plugin(AuthorizationService)
+  const authorization = ctx.use(AuthorizationService)
   await authorization
+  const auth = ctx.use(DeepSeekAuth)
+  await auth
   await beforeAccount?.(ctx, origin)
   const accountConfig = {
     platformOrigin: origin, inferenceOrigin, embeddedPageDist, desktopPlatform,
     allowLoopbackHttp: true, requestHeaders, accountRequestHeaders,
     rewriteBrowserOrigin, logoutRetryDelayMs: 1, balanceTimeoutMs,
   }
-  let provider = ctx.plugin(DeepSeekAccount, accountConfig)
-  await provider
-  cleanups.push(async () => { await provider.dispose(); await authorization.dispose(); await credentials.dispose(); await web.dispose() })
+  /** Mount the account service and wait until it registered its credential source, which follows its activation. */
+  const mountAccount = async () => {
+    const registered = Promise.withResolvers<undefined>()
+    const stop = ctx.on('deepseek-auth/sources-changed', () => { registered.resolve(undefined) })
+    const mounted = ctx.use(DeepSeekAccount, accountConfig)
+    await mounted
+    await registered.promise
+    stop()
+    return mounted
+  }
+  let provider = await mountAccount()
+  cleanups.push(async () => {
+    await provider.dispose(); await auth.dispose(); await authorization.dispose(); await credentials.dispose(); await web.dispose()
+  })
   const account = ctx.deepseekAccount
   const states = new AbortController()
   cleanups.push(async () => { states.abort() })
@@ -191,9 +205,22 @@ async function fixture(
     /** Replace the account service as a settings reload does; the stored grant and the other services stay. */
     remount: async () => {
       await provider.dispose()
-      provider = ctx.plugin(DeepSeekAccount, accountConfig)
-      await provider
+      provider = await mountAccount()
       return ctx.deepseekAccount
+    },
+    /**
+     * What the account source releases for `url`, asked through `ctx.deepseekAuth` with the URL's own origin as the
+     * account deployment, so the account's destination check alone decides.
+     */
+    credential: async (url: string): Promise<DeepSeekAuthCredential | undefined> => {
+      const authorization = await ctx.deepseekAuth.authorize({
+        consumer: 'account-spec', accepts: ['account'], billing: 'account', destination: { url }, connections: { account: { baseURL: url } },
+      })
+      if (authorization === undefined) return undefined
+      const { headers, credentialHeaders, revoked } = authorization
+      const reject = authorization.reject?.bind(authorization)
+      if (reject === undefined || revoked === undefined) throw new Error('an account authorization carries reject and revoked')
+      return { headers, credentialHeaders, reject, revoked }
     },
     redirect: () => { redirect = true },
     hold: () => { hold = true },
@@ -207,7 +234,7 @@ async function fixture(
 
 it('accepts the cross-site OAuth return without relaxing other anonymous routes', async () => {
   const f = await fixture()
-  const connection = f.ctx.plugin(Connection)
+  const connection = f.ctx.use(Connection)
   await connection.await()
   cleanups.push(async () => { await connection.dispose() })
   const stop = f.ctx.webServer.register({ kind: 'exact', path: '/public', auth: 'anonymous', handler: (_req, res) => { res.end('public') } })
@@ -227,11 +254,11 @@ it('accepts the cross-site OAuth return without relaxing other anonymous routes'
 
 it('leaves the attempt unconsumed on a different Host or HTTP listener', async () => {
   const f = await fixture()
-  const connection = f.ctx.plugin(Connection)
+  const connection = f.ctx.use(Connection)
   await connection.await()
   cleanups.push(async () => { await connection.dispose() })
   const isolated = f.ctx.isolate('webServer')
-  const other = isolated.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+  const other = isolated.use(WebServer, { host: '127.0.0.1', port: 0 })
   await other.await()
   cleanups.push(async () => { await other.dispose() })
   const handled = vi.fn()
@@ -338,7 +365,7 @@ it('stores a grant before redirecting, restores account presence, and signs out 
   await f.account.getProfile(clientMetadata())
   expect(await f.account.getPlatformSession()).toEqual({ origin: f.origin, userId: 'test-user', token: 'dsh_mock_test',
     requestHeaders: {} })
-  expect(await f.account.resolveRequestCredential('https://api.deepseek.com')).toBeUndefined()
+  expect(await f.credential('https://api.deepseek.com')).toBeUndefined()
   await f.account.signOut(clientMetadata())
   expect((await f.account.getState()).status).toBe('signed-out')
   expect(await f.account.getPlatformSession()).toBeNull()
@@ -374,13 +401,13 @@ it.each([
     kind: 'grant', payload: { version: 1, issuer: 'https://platform.deepseek.com', token: 'test-account-token' },
   }))
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
-  const credential = await f.account.resolveRequestCredential('https://api.deepseek.com/v1')
+  const credential = await f.credential('https://api.deepseek.com/v1')
   expect(credential?.headers).toEqual({
     'x-dsh-auth-token': 'test-account-token', 'x-client-platform': expected, 'x-client-version': version,
   })
   expect(credential?.credentialHeaders).toEqual({ 'x-dsh-auth-token': 'test-account-token' })
   for (const url of ['http://api.deepseek.com', 'https://api.deepseek.com.evil.test', 'https://api.deepseek.com:8443', 'https://user@api.deepseek.com']) {
-    expect(await f.account.resolveRequestCredential(url)).toBeUndefined()
+    expect(await f.credential(url)).toBeUndefined()
   }
 })
 
@@ -392,12 +419,12 @@ it('releases the request credential for an allowed destination and removes the r
   await fetch(f.callback(), { redirect: 'manual' })
   await f.wait('succeeded')
   const endpoint = 'http://inference.example.test:8094/v1/tools/search'
-  expect(await f.account.resolveRequestCredential('https://api.deepseek.com/v1/tools/search')).toBeUndefined()
-  const credential = await f.account.resolveRequestCredential(endpoint)
+  expect(await f.credential('https://api.deepseek.com/v1/tools/search')).toBeUndefined()
+  const credential = await f.credential(endpoint)
   expect(credential).toMatchObject({ headers: { 'x-dsh-auth-token': 'test-account-token' } })
   await credential!.reject()
   expect((await f.account.getState()).status).toBe('signed-out')
-  expect(await f.account.resolveRequestCredential(endpoint)).toBeUndefined()
+  expect(await f.credential(endpoint)).toBeUndefined()
 })
 
 it('contains a storage failure while removing a rejected token', async () => {
@@ -407,7 +434,7 @@ it('contains a storage failure while removing a rejected token', async () => {
   await f.wait('waiting-browser')
   await fetch(f.callback(), { redirect: 'manual' })
   await f.wait('succeeded')
-  const credential = await f.account.resolveRequestCredential('http://inference.example.test:8094/v1/tools/search')
+  const credential = await f.credential('http://inference.example.test:8094/v1/tools/search')
   await f.ctx.credentials.modifyRecord(credentialKey('deepseek-account-platform', 'default'), () => Promise.resolve({ kind: 'api-key', key: 'wrong-kind' }))
   await expect(credential!.reject()).resolves.toBeUndefined()
   // The contained failure is the store's: it still holds the unreadable record.
@@ -532,7 +559,7 @@ const PRIVATE_INFERENCE = 'http://inference.example.test:8094'
 
 /** The request credential of the stored grant, released for the private inference origin. */
 async function storedCredential(f: Awaited<ReturnType<typeof fixture>>) {
-  const credential = await f.account.resolveRequestCredential(`${PRIVATE_INFERENCE}/v1/messages`)
+  const credential = await f.credential(`${PRIVATE_INFERENCE}/v1/messages`)
   if (credential === undefined) throw new Error('missing stored credential')
   return credential
 }
@@ -567,7 +594,7 @@ it('publishes sign-out only after local grant removal and refuses token resoluti
   const observed: string[] = []
   f.ctx.on('deepseek-account/signed-out', () => { observed.push('signed-out') })
   const pending = f.account.signOut(clientMetadata())
-  expect(await f.account.resolveRequestCredential('https://api.deepseek.com')).toBeUndefined()
+  expect(await f.credential('https://api.deepseek.com')).toBeUndefined()
   await pending
   expect(observed).toEqual(['signed-out'])
   expect((await f.account.getState()).status).toBe('signed-out')
@@ -615,7 +642,7 @@ it('releases a withdrawn credential when sign-out completes while its token is b
     return record
   })
   try {
-    const pending = f.account.resolveRequestCredential(`${PRIVATE_INFERENCE}/v1/messages`)
+    const pending = f.credential(`${PRIVATE_INFERENCE}/v1/messages`)
     await reading.promise
     await f.account.signOut(clientMetadata())
     release.resolve(undefined)
@@ -631,7 +658,7 @@ it('keeps released request credentials when the account service is replaced', as
   const replacement = await f.remount()
   expect(credential.revoked.aborted).toBe(false)
   // The replacement withdraws only the credentials it released itself.
-  const current = await replacement.resolveRequestCredential(`${PRIVATE_INFERENCE}/v1/messages`)
+  const current = await f.credential(`${PRIVATE_INFERENCE}/v1/messages`)
   await replacement.signOut(clientMetadata())
   expect({ replaced: credential.revoked.aborted, current: current?.revoked.aborted }).toEqual({ replaced: false, current: true })
 })
@@ -1031,11 +1058,11 @@ it('sends a development grant only to its configured inference origin', async ()
   await f.wait('waiting-browser')
   await fetch(f.callback(), { redirect: 'manual' })
   await f.wait('succeeded')
-  expect((await f.account.resolveRequestCredential('http://inference.example.test:8094/api'))?.headers)
+  expect((await f.credential('http://inference.example.test:8094/api'))?.headers)
     .toMatchObject({ 'x-dsh-auth-token': 'test-account-token' })
   for (const url of ['https://api.deepseek.com', 'http://inference.example.test:8095/api',
     'https://inference.example.test:8094/api', 'http://user@inference.example.test:8094/api']) {
-    expect(await f.account.resolveRequestCredential(url)).toBeUndefined()
+    expect(await f.credential(url)).toBeUndefined()
   }
 })
 
@@ -1294,14 +1321,14 @@ it.each([{ kind: 'api-key' as const, key: 'wrong-kind' }, { kind: 'grant' as con
     await expect(f.account.getState()).rejects.toThrow('account: storage')
     await expect(f.account.getProfile(clientMetadata())).rejects.toThrow('account: storage')
     await expect(f.account.getPlatformSession()).rejects.toThrow('account: storage')
-    await expect(f.account.resolveRequestCredential('https://api.deepseek.com')).rejects.toThrow('account: storage')
+    await expect(f.credential('https://api.deepseek.com')).rejects.toThrow('account: storage')
     await expect(f.account.signOut(clientMetadata())).rejects.toThrow('account: storage')
   },
 )
 
 it('returns no credentials when signed out or disposed', async () => {
   const f = await fixture()
-  expect(await f.account.resolveRequestCredential('https://api.deepseek.com')).toBeUndefined()
+  expect(await f.credential('https://api.deepseek.com')).toBeUndefined()
   expect(await f.account.getPlatformSession()).toBeNull()
   await f.account.cancelSignIn('missing' as import('@deepseek-ai/dsh-deepseek-account').SignInAttemptId)
   await f.dispose()
@@ -1316,7 +1343,7 @@ it('rejects sign-out and inference grants issued by another environment', async 
   await f.ctx.credentials.modifyRecord(credentialKey('deepseek-account-platform', 'default'), () => Promise.resolve({
     kind: 'grant', payload: { version: 1, token: 'real-token', issuer: 'https://other.example' },
   }))
-  expect(await f.account.resolveRequestCredential('https://private.example')).toBeUndefined()
+  expect(await f.credential('https://private.example')).toBeUndefined()
   await expect(f.account.signOut(clientMetadata())).rejects.toThrow('account: protocol')
 })
 
@@ -1325,7 +1352,7 @@ it('never sends a development issuer grant to official inference', async () => {
   await f.ctx.credentials.modifyRecord(credentialKey('deepseek-account-platform', 'default'), () => Promise.resolve({
     kind: 'grant', payload: { version: 1, token: 'real-token', issuer: f.origin },
   }))
-  expect(await f.account.resolveRequestCredential('https://api.deepseek.com')).toBeUndefined()
+  expect(await f.credential('https://api.deepseek.com')).toBeUndefined()
 })
 
 it('merges account cookies when there are no base cookies', async () => {

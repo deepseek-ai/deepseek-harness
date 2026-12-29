@@ -266,5 +266,5 @@ export class PluginRecommendations extends TypertRemoteService {
  * @param ctx - Owning plugin context.
  */
 export async function apply(ctx: Context): Promise<void> {
-  await ctx.plugin(PluginRecommendations)
+  await ctx.use(PluginRecommendations)
 }

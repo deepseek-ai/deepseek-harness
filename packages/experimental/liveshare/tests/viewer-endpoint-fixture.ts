@@ -69,5 +69,5 @@ export function mountDeclaringPlugin(
     declaring.add(fiber)
     Object.defineProperty(fiber, 'entry', { value: entry, configurable: true })
   })
-  return host.plugin(inject === undefined ? { name, apply } : { name, apply, inject })
+  return host.use(inject === undefined ? { name, apply } : { name, apply, inject })
 }

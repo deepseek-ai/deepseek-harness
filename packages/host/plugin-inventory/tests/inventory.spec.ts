@@ -31,10 +31,10 @@ async function harness(baseUrl?: string): Promise<{
   const ctx = new Context()
   contexts.push(ctx)
   if (baseUrl !== undefined) ctx.baseUrl = baseUrl
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.active = activePlugin
   ctx.loader.builtins.pending = pendingPlugin
-  await ctx.plugin(PluginInventoryGateway)
+  await ctx.use(PluginInventoryGateway)
   const inventory = ctx.get('pluginInventory') as PluginInventoryGateway
   return { ctx, inventory }
 }
@@ -79,7 +79,7 @@ describe('PluginInventoryGateway', () => {
       expect(readPluginMeta('local-plugin/feature', baseUrl)).toBeUndefined()
     }
     const { ctx, inventory } = await harness(baseUrl)
-    await ctx.plugin(PluginPackages, mode === 'runtime' ? { resolution } : {})
+    await ctx.use(PluginPackages, mode === 'runtime' ? { resolution } : {})
     await ctx.loader.create({ name: 'local-plugin/feature', disabled: true })
     expect((await inventory.list()).entries).toMatchObject([{
       enabled: false, fiberPhase: null, meta: { title: { en: 'Local plugin' }, description: { en: 'Local description' } },
@@ -106,7 +106,7 @@ describe('PluginInventoryGateway', () => {
       expect(readPluginMeta('local-plugin/feature', baseUrl)).toBeUndefined()
     }
     const { ctx, inventory } = await harness(baseUrl)
-    await ctx.plugin(PluginPackages, mode === 'runtime' ? { resolution } : {})
+    await ctx.use(PluginPackages, mode === 'runtime' ? { resolution } : {})
     ctx.provide('agentPresets', {
       compositionInventory: async () => [{
         id: 'local', isDefault: true,

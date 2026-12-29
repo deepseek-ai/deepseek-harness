@@ -33,12 +33,12 @@ function info(id: string, change: Partial<WebTerminalInfo> = {}): WebTerminalInf
 
 async function registries(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
   return ctx
 }
 
@@ -69,7 +69,7 @@ describe('user terminal tools', () => {
       info('taken', { origin: 'agent', control: 'user', title: 'dev server' }),
     ])
     fake.inspectActivity.mockResolvedValueOnce('busy').mockResolvedValueOnce('idle').mockResolvedValueOnce('unknown').mockRejectedValueOnce(new Error('closing'))
-    await ctx.plugin({ inject: ['tools'], apply: (child: Context) => { registerUserTerminalTools(child, fake, 1000) } })
+    await ctx.use({ inject: ['tools'], apply: (child: Context) => { registerUserTerminalTools(child, fake, 1000) } })
     const agent = await agentFor(ctx, 'session')
     const listed = await call(ctx, agent, 'user_terminal_list', {})
     expect(fake.list).toHaveBeenCalledWith(agent.id)
@@ -95,7 +95,7 @@ describe('user terminal tools', () => {
   it('reads a user terminal screen and refuses terminals the Agent controls or that do not exist', async () => {
     const ctx = await registries()
     const fake = terminals([info('user-a'), info('agent-a', { origin: 'agent', control: 'agent' })])
-    await ctx.plugin({ inject: ['tools'], apply: (child: Context) => { registerUserTerminalTools(child, fake, 1000) } })
+    await ctx.use({ inject: ['tools'], apply: (child: Context) => { registerUserTerminalTools(child, fake, 1000) } })
     const agent = await agentFor(ctx, 'session')
     const read = await call(ctx, agent, 'user_terminal_read', { id: 'user-a' })
     expect(fake.readScreen).toHaveBeenCalledWith(agent, 'user-a', { offset: 0, count: 500, maxBytes: 1000 })
@@ -136,14 +136,14 @@ describe('user terminal tools', () => {
 describe('plugin', () => {
   async function composed(config: Partial<TerminalPanel.Config>) {
     const ctx = await registries()
-    await ctx.plugin(TerminalSessionService)
-    await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: '/workspace' })
+    await ctx.use(TerminalSessionService)
+    await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: '/workspace' })
     // The Service registers itself on construction; the plugin's injection waits for it.
     const controller = new TerminalController(ctx, {
       shellCandidates: [], maxTerminals: 8, maxAgentTerminals: 4, maxCols: 500, maxRows: 200, scrollback: 1000, maxBufferedBytes: 2_097_152,
       maxInputBytes: 65_536, disposeGraceMs: 1000, unattendedTimeoutMs: 0, activityPollIntervalMs: 30_000, cleanupRetryMs: 60_000,
     })
-    const fiber = ctx.plugin(TerminalPanel, TerminalPanel.Config(config))
+    const fiber = ctx.use(TerminalPanel, TerminalPanel.Config(config))
     await fiber.await()
     return { ctx, fiber, controller }
   }
@@ -176,7 +176,7 @@ describe('plugin', () => {
     expect(ctx.terminals.listBackends()).toEqual(['shell'])
     expect(ctx.tools.get('user_terminal_list')).toBeUndefined()
     const loaded = await registries()
-    await loaded.plugin(TerminalSessionService)
+    await loaded.use(TerminalSessionService)
     for (const [timing, message] of [
       [{ promptSilenceMs: 5000 }, 'promptSilenceMs must not exceed idleSilenceMs'],
       [{ idleSilenceMs: 40_000 }, 'idleSilenceMs must not exceed timeoutMs'],

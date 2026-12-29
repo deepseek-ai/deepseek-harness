@@ -271,7 +271,7 @@ export class Entry {
     const plugin = this.loader.unwrapExports(moduleNamespace)
     await this._patchContext([])
     this.loader.showLog(this, 'apply')
-    this.fiber = this.ctx.registry.plugin(plugin, this.options.config, this.getOuterStack)
+    this.fiber = this.ctx.registry.use(plugin, this.options.config, this.getOuterStack)
     this.moduleNamespace = moduleNamespace
   }
 }

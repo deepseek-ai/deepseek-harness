@@ -180,7 +180,7 @@ describe('Loader config interpolation', () => {
     ].join('\n'))
     writeFileSync(join(dir, 'cordis.yml'), '- id: reader\n  name: ./reader.mjs\n')
     const ctx = new Context()
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.builtins.include = Include
     ctx.provide('answer', 42)
     try {
@@ -373,7 +373,7 @@ describe('profile reconciliation settlement', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await expect(reconcileProfilePatches(ctx, [], NAME)).rejects.toThrow('profile reload requires the root Include entry')
     // A Loader without the pinned root id is no better.
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     await expect(reconcileProfilePatches(ctx, [], NAME)).rejects.toThrow('profile reload requires the root Include entry')
   })
 

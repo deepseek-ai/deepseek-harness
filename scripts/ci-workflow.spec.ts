@@ -420,10 +420,9 @@ describe('CI workflow', () => {
     const manual = scheduling('ci-master.yml', 'workflow_dispatch', master, 104)
     expect(manual.cancel).toBe(true)
     expect(groups).not.toContain(manual.group)
-    expect(loadWorkflow('.github/workflows/sandbox.yml').concurrency).toBeUndefined()
   })
 
-  it.each(['e2e.yml', 'release.yml', 'release-vendor.yml', 'node-addon-system.yml'])(
+  it.each(['e2e.yml', 'release.yml', 'release-vendor.yml', 'node-addon-system.yml', 'sandbox.yml'])(
     '%s keeps every master push separate from manual and scheduled runs', (file) => {
       const master = 'refs/heads/master'
       const pushes = [101, 102, 103].map(run => scheduling(file, 'push', master, run))
@@ -445,7 +444,7 @@ describe('CI workflow', () => {
 
   it.each([
     'ci.yml', 'ci-windows.yml', 'ci-python.yml', 'build-exe-for-python-sdk.yml',
-    'e2e.yml', 'release.yml', 'release-vendor.yml', 'node-addon-system.yml',
+    'e2e.yml', 'release.yml', 'release-vendor.yml', 'node-addon-system.yml', 'sandbox.yml',
   ])('%s supersedes earlier runs of the same PR only', (file) => {
     const caller = file === 'build-exe-for-python-sdk.yml' ? 'CI Python' : undefined
     const first = scheduling(file, 'pull_request', 'refs/pull/42/merge', 101, caller)
@@ -935,6 +934,35 @@ describe('CI workflow', () => {
     expect(observational?.env).toMatchObject({ DSH_GATE_FAIL_FAST: '' })
   })
 
+  it('runs Sandbox on master, on workflow changes in PRs and on demand', () => {
+    expect(loadWorkflow('.github/workflows/sandbox.yml').on).toEqual({
+      push: { branches: ['master'] },
+      pull_request: { paths: ['.github/workflows/sandbox.yml'] },
+      workflow_dispatch: null,
+    })
+  })
+
+  it('supersedes a manual Sandbox run only on the same ref', () => {
+    const dispatch = (ref: string, id: number) => scheduling('sandbox.yml', 'workflow_dispatch', ref, id)
+    const first = dispatch('refs/heads/master', 101)
+    expect(first.cancel).toBe(true)
+    expect(dispatch('refs/heads/master', 102)).toEqual(first)
+    expect(dispatch('refs/heads/topic', 103).group).not.toBe(first.group)
+  })
+
+  it.each(['macos-latest', 'macos-15-intel'])('runs Seatbelt and the full unit suite on %s', (os) => {
+    const sandbox = loadWorkflow('.github/workflows/sandbox.yml')
+    const e2e = workflowJob(sandbox, 'sandbox-e2e')
+    const matrix = { os, runner: 'seatbelt' }
+    expect(e2e.strategy).toHaveProperty('fail-fast', false)
+    expect(e2e.strategy).toHaveProperty('matrix.include', expect.arrayContaining([matrix]))
+    expect(evaluateRunsOn(e2e['runs-on'], { matrix, vars: { DSH_CI_FAILOVER_LINUX: 'blacksmith' } })).toBe(os)
+    const unitDarwin = workflowJob(sandbox, 'unit-darwin')
+    expect(unitDarwin.strategy).toHaveProperty('fail-fast', false)
+    expect(unitDarwin.strategy).toHaveProperty('matrix.include', expect.arrayContaining([expect.objectContaining({ os })]))
+    expect(evaluateRunsOn(unitDarwin['runs-on'], { matrix })).toBe(os)
+  })
+
   it('runs the darwin unit parity inventory at the coverage lanes\' test budget', () => {
     const coverage = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24-coverage')
     if (!isRecord(coverage.env) || typeof coverage.env.DSH_COVERAGE_TEST_TIMEOUT_MS !== 'string') {
@@ -943,7 +971,7 @@ describe('CI workflow', () => {
     const unitDarwin = workflowJob(loadWorkflow('.github/workflows/sandbox.yml'), 'unit-darwin')
     if (!Array.isArray(unitDarwin.steps)) throw new TypeError('unit-darwin job must define steps')
     const unit = unitDarwin.steps.filter(isRecord).find(step => step.name === 'Unit tests (darwin parity)')
-    // The whole unit inventory on a shared macos-latest runner pays the same
+    // The whole unit inventory on a shared macOS runner pays the same
     // scheduling delay the coverage lanes absorb; the ci-unit aggregate is the
     // `pnpm run test` path that consumes the variable, and the value is the
     // coverage lane's so the two budget classes cannot drift apart.

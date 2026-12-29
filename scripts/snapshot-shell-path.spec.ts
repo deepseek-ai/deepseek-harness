@@ -12,15 +12,15 @@ it.skipIf(process.platform === 'win32')('translates only the exact fixture comma
   const ctx = new Context()
   const disposers: (() => Promise<void>)[] = []
   try {
-    const subprocess = ctx.plugin(LocalSubprocessRuntime)
+    const subprocess = ctx.use(LocalSubprocessRuntime)
     disposers.push(() => subprocess.dispose())
     await subprocess
-    const bash = ctx.plugin(LocalBashExecutor)
+    const bash = ctx.use(LocalBashExecutor)
     disposers.push(() => bash.dispose())
     await bash
     const command = "printf 'actual bytes' > /fixture/recorded.txt"
     const livePath = join(root, "space and 'quote.txt")
-    const fork = ctx.plugin(adapter, { command, recordedPath: '/fixture/recorded.txt', livePath })
+    const fork = ctx.use(adapter, { command, recordedPath: '/fixture/recorded.txt', livePath })
     disposers.push(() => fork.dispose())
     await fork
     const outcome = await (await ctx.shell.execute(ctx.shell.resolve({ command }))).result()

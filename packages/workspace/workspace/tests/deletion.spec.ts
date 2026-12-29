@@ -138,7 +138,7 @@ interface HarnessOptions {
 async function harness(options: HarnessOptions) {
   const pool = options.pool ?? new MemoryMediaPool()
   const ctx = new Context()
-  await ctx.plugin(Storage)
+  await ctx.use(Storage)
   ctx.storage.backend.register('memory', faultyBackend(pool, options.faults ?? { global: false }))
   const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', facility)
@@ -159,7 +159,7 @@ async function harness(options: HarnessOptions) {
     events.push(`activity:${sessionId}`)
     return next()
   })
-  const fiber = await ctx.plugin(WorkspaceRegistry, {
+  const fiber = await ctx.use(WorkspaceRegistry, {
     ...(options.deleteReleaseTimeoutMs === undefined ? {} : { deleteReleaseTimeoutMs: options.deleteReleaseTimeoutMs }),
   })
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})

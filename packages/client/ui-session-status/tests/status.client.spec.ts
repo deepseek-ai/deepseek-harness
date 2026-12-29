@@ -258,7 +258,7 @@ describe('Session status pending interactions', () => {
   it('stops following its sources when its plugin unloads', async () => {
     const b = bench()
     let service: UiSessionStatus | undefined
-    const fiber = b.ctx.plugin({
+    const fiber = b.ctx.use({
       apply(scope: Context) {
         service = b.create(scope)
       },

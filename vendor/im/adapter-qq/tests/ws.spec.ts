@@ -74,8 +74,8 @@ afterEach(async () => {
 async function mount(input: Record<string, unknown> = {}, self: () => Response = () => Response.json({ id: 'bot-1', avatar: 'http://thirdqq.qlogo.cn/g?k=1' })) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
+  await ctx.use(Http)
+  await ctx.use(Satori)
   const sockets: Socket[] = []
   const requests: string[] = []
   const openSocket: Events['http/websocket'] = () => {
@@ -97,7 +97,7 @@ async function mount(input: Record<string, unknown> = {}, self: () => Response =
     ws: { retryInterval: 1, retryLazy: 1 },
     ...input,
   } as QQConfig)
-  await ctx.plugin(QQBot, config)
+  await ctx.use(QQBot, config)
   const bot = ctx.bots[0] as QQBot
   return {
     ctx,

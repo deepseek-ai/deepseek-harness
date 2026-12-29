@@ -46,14 +46,14 @@ function routes(overrides: Record<string, Route> = {}): Record<string, Route> {
 }
 
 /**
- * Mount the adapter on a fresh context. The bot is constructed directly (not through `ctx.plugin`), so its long
+ * Mount the adapter on a fresh context. The bot is constructed directly (not through `ctx.use`), so its long
  * connection never starts and the only traffic is the upload route of the case.
  */
 async function mount(overrides: Record<string, Route> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
+  await ctx.use(Http)
+  await ctx.use(Satori)
   const calls: Call[] = []
   const table = routes(overrides)
   ctx.on('http/fetch', async (url: URL, init: any) => {

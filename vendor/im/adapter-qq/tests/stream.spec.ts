@@ -73,9 +73,9 @@ async function mount(
 ) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
-  await ctx.plugin(Markdown)
+  await ctx.use(Http)
+  await ctx.use(Satori)
+  await ctx.use(Markdown)
   const calls: Call[] = []
   ctx.on('http/fetch', async (url, init) => {
     const href = String(url)
@@ -93,7 +93,7 @@ async function mount(
     return new Response(result.body === undefined ? null : JSON.stringify(result.body), { status: result.status ?? 200 })
   })
   const config: QQConfig = Config({ appId: '102106848', secret: 'secret', transport: 'none', stream: true, ...input } as QQConfig)
-  await ctx.plugin(QQBot, config)
+  await ctx.use(QQBot, config)
   const bot = ctx.bots[0] as QQBot
   return { bot, calls }
 }

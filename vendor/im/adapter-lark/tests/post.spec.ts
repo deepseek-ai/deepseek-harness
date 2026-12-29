@@ -43,7 +43,7 @@ async function mount(options: { allowAtAll?: boolean; stream?: boolean } = {}) {
     modes: { post: mode },
     ...options.stream ? { stream: { post: 'edit' as const } } : {},
   })
-  await result.ctx.plugin(Markdown)
+  await result.ctx.use(Markdown)
   mounted.push({ dispose: () => result.ctx.fiber.dispose() })
   return { ...result, mode }
 }

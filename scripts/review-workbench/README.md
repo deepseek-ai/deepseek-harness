@@ -48,6 +48,8 @@ The viewer renders SVG images from the Git revisions. Modified images show both 
 
 File groups assign one role per path. Interface filters can overlap. **Public API** follows explicit TypeScript declarations, destructured bindings and local re-exports. Generated Typert exports link to the package entry point. In the interactive viewer, **View diff** opens the patch. In the static preview, **View context** expands a nearby excerpt. Check inferred types and runtime compatibility separately.
 
+The **Public API** view shows shared lines once. A minus sign marks a removed line and a plus sign marks an added line. Darker shading highlights changed words in single-line replacements. Source links use the original Git line numbers. The viewer shows added or removed declarations in full. When additions and deletions total more than 256 lines, it shows both signatures in full. It skips word highlighting for pairs over 4,096 characters or 256 word edits.
+
 **Tool schemas** compares the catalog, recorded tools, shared references and native operations. Source links identify candidates. The generator does not run plugins, migrations or tests. Repeated edits and literal test titles are syntax matches.
 
 **Persistence** shows added and removed properties once per matching pair of named Session objects. A property marked **Unchanged** has the same definition on both sides and changes on another object. Expand an event to inspect each field path and the inventory diff. Other changes, including unmatched union variants, appear directly under the affected root. A recorded decision links to the acknowledgement that matches the root and resulting digest.

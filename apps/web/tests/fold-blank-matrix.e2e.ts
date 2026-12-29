@@ -759,35 +759,29 @@ async function run(world: World, scenario: Case): Promise<RunResult> {
   switch (scenario.origin) {
     case 'composer':
     case 'error': {
-      const disposeFailure = scenario.origin === 'error'
-        ? scaffold.ctx.on('system-prompt/assemble', async () => { throw new Error('FOLDMX_TURN_FAILED') })
-        : () => undefined
-      // The accepted message waits before its model call, so the fold settles before the Turn streams.
+      // The accepted message waits in `inbox.admitting` before its model call or error, so the fold settles first.
       const turnGate = Promise.withResolvers<undefined>()
-      let held: Promise<unknown> = Promise.resolve()
-      let disposeHold = (): void => {}
-      if (scenario.surface === 'side') {
-        // A subagent child's composer sends through the continuation route, which resumes the cold child.
-        disposeHold = scaffold.ctx.on('agent/pre-step', async ({ agent }, next) => {
+      const disposeFailure = scenario.origin === 'error'
+        ? scaffold.ctx.on('system-prompt/assemble', async () => {
+          await turnGate.promise
+          throw new Error('FOLDMX_TURN_FAILED')
+        })
+        : () => undefined
+      const disposeHold = scenario.origin === 'composer'
+        ? scaffold.ctx.on('agent/pre-step', async ({ agent }, next) => {
           if (agent.id === target) await turnGate.promise
           return await next()
         })
-      } else {
-        const agent = scaffold.ctx.agents.get(target)
-        if (agent === undefined) throw new Error(`${scenario.id}: the target Agent is not live`)
-        // Maintenance keeps the accepted message in the inbox without starting its Turn.
-        held = agent.runMaintenance(() => turnGate.promise)
-      }
+        : () => undefined
       const ended = turnEnded(scaffold, target)
       try {
         await expandSeededSteps(page, root, scenario)
         await placeReader(page, root, scenario.reader)
         await begin()
         await send(world, NEXT_INPUT)
-        await page.locator(`${root} [data-submission-echo]`).waitFor()
+        await page.locator(`${root} [data-chat-flow]`, { hasText: NEXT_INPUT }).waitFor()
         afterFold = await folded()
         turnGate.resolve(undefined)
-        await held
         await ended
       } finally {
         turnGate.resolve(undefined)

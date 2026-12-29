@@ -64,7 +64,7 @@ profile 限制文件写入与进程可见性；主机文件树的其余部分仍
 
 `--ro-bind / /` 使主机目录树可读且只读。`--dev /dev` 挂载全新的 `/dev`。`--unshare-pid` 配合 `--proc /proc` 为命令提供私有 PID 命名空间：命令可以管理自己的后代进程，但看不到主机进程，因此 `/proc/1/root` 等 procfs 链接无法绕过只读挂载。`--die-with-parent` 在启动 `bwrap` 的进程终止时杀死沙箱内的进程。[历史私有 PID 笔记](../../../.agents/notes/archived/bug-fix/2026-08-06-bwrap-private-pid-namespace.md)记录了 PID 命名空间为何私有。
 
-在 `workspace-write` 下，`--tmpfs /tmp` 把 `/tmp` 替换为命令退出时即消失的空文件系统，每个根目录各一个 `--bind`，使工作区根目录与每个显式额外目录可写。[`dsh-sandbox`](../../sandbox/sandbox/README.zh.md) 的 `workspaceWritableRoots` 提供经过规范化与去重的这些根目录，并对不可用的额外目录抛出 `SandboxInvalidRootError`。
+在 `workspace-write` 下，`--tmpfs /tmp` 把 `/tmp` 替换为命令退出时即消失的空文件系统，每个根目录各一个 `--bind`，使工作区根目录与每个显式额外目录可写。[`dsh-sandbox`](../../sandbox/sandbox/README.zh.md) 的 `workspaceWritableRoots` 提供经过规范化与去重的这些根目录，并对不可用的额外目录抛出 `SandboxInvalidRootError`。如果正在运行的可执行文件与已加载的 Bubblewrap 模块在 `/tmp` 下共有一个目录——例如在 `/tmp` 下挂载或解压的 AppImage——profile 会在私有 `/tmp` 之后、工作区挂载之前将该共享应用目录以只读方式挂回，使工作进程可以启动随包可执行文件并加载依赖库，同时其余临时文件仍不可见。
 
 ### 诊断
 
@@ -75,6 +75,7 @@ profile 限制文件写入与进程可见性；主机文件树的其余部分仍
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | `bwrapProfileArgs`、`bwrapRunnerArgv`、`BWRAP_DENIAL_SIGNATURES` 与 `BWRAP_RUNNER_FAILURE_RULES` |
+| [`src/runtime.ts`](src/runtime.ts) | `temporaryRuntimeMount`：定位私有临时挂载遮住的、位于 `/tmp` 下的共享应用目录 |
 
 </details>
 

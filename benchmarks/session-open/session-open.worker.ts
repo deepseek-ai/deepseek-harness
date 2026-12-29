@@ -129,14 +129,14 @@ function memoryDelta(
 async function installProjectionSet(ctx: Context): Promise<void> {
   // Mirrors projection owners mounted by the base and web-app bundles without timing profile boot.
   await ctx.sessionProjections.register(agentPresetProjectionDefinition)
-  await ctx.plugin(SessionTitleService, {
+  await ctx.use(SessionTitleService, {
     fallbackMaxWords: 5,
     fallbackMaxBytes: 40,
     maxTitleBytes: 80,
   })
-  await ctx.plugin(SessionStatsPlugin)
-  await ctx.plugin(SessionTurnOutlinePlugin)
-  await ctx.plugin(TokenMeter)
+  await ctx.use(SessionStatsPlugin)
+  await ctx.use(SessionTurnOutlinePlugin)
+  await ctx.use(TokenMeter)
 }
 
 /** Owns one initialized Host and the live endpoint retained through its final GC sample. */
@@ -159,13 +159,13 @@ class SessionBenchmarkHost {
     const agentScenario = scenario === 'agent-resume'
     if (agentScenario) await mountAgentLoopTestDependencies(ctx)
     else {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(SessionStore)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(AgentRegistry)
+      await ctx.use(SessionStore)
     }
     await installProjectionSet(ctx)
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'zstd' })
     let history: WebController | undefined
     if (scenario === 'first-history') {
       new BenchmarkSessionQuery(ctx)
@@ -174,7 +174,7 @@ class SessionBenchmarkHost {
         observation[Symbol.dispose]()
       })
     }
-    if (agentScenario) await ctx.plugin(AgentLoop, {})
+    if (agentScenario) await ctx.use(AgentLoop, {})
     return new SessionBenchmarkHost(ctx, scenario, history)
   }
 

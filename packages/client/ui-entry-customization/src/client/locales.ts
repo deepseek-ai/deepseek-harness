@@ -1,4 +1,4 @@
-/** Copy for the More menu rows: navigation actions, and Creator draft prompts per region. */
+/** More menu actions and Agent Mode draft prompts for each region. */
 export const en = {
   'pinTooltip': 'Pin to left sidebar',
   'pin': 'Pin {name} to sidebar',

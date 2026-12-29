@@ -42,7 +42,7 @@ describe('WeCom plugin', () => {
 
   it('publishes one wecom entry skill over the configured guides, with a body that carries the DSH guidance', async () => {
     await start()
-    await ctx.plugin(Wecom, { binDir, skillsDir })
+    await ctx.use(Wecom, { binDir, skillsDir })
 
     const catalog = await ctx.skills.list()
     expect(catalog.map(skill => `${skill.provider}/${skill.source}/${skill.name}`)).toEqual(['wecom/bundled/wecom'])
@@ -58,7 +58,7 @@ describe('WeCom plugin', () => {
     vi.stubEnv('DSH_HOME', home)
     try {
       await start({ skillsUrls: ['https://127.0.0.1:9'], skillsTimeoutMs: 5_000 })
-      await ctx.plugin(Wecom, { binDir })
+      await ctx.use(Wecom, { binDir })
       expect(await runtimeContext()).toEqual([])
       const warnings = (): unknown[] => ctx.logger.buffer.filter(message => message.type === 'warn').map((message): unknown => message.args[0])
       await vi.waitFor(() => { expect(warnings()).toContain('wecom: the upstream skills are not available') }, { timeout: 10_000 })
@@ -72,7 +72,7 @@ describe('WeCom plugin', () => {
 
   it('gives the executable path and the script PATH prefix in runtime context, and withdraws them and the skills on disposal', async () => {
     await start()
-    const fiber = await ctx.plugin(Wecom, { binDir, skillsDir })
+    const fiber = await ctx.use(Wecom, { binDir, skillsDir })
     expect(await runtimeContext()).toEqual([{
       name: 'wecom:cli',
       text: cliPathContextText({
@@ -89,7 +89,7 @@ describe('WeCom plugin', () => {
 
   it('shows the authorization on the Plugins page while the registry runs, and withdraws it with the plugin', async () => {
     await start()
-    const fiber = await ctx.plugin(Wecom, { binDir, skillsDir })
+    const fiber = await ctx.use(Wecom, { binDir, skillsDir })
     expect(host.pages).toHaveLength(1)
     expect(host.pages[0]).toMatchObject({ key: WECOM_PACKAGE, packageName: WECOM_PACKAGE })
     expect(host.pages[0]!.source.snapshot().account).toEqual({ state: 'unchecked' })

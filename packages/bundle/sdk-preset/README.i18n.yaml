@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/bundle/sdk-preset/README.md
 /:
-  en: 4009a4504cc3c5af
-  zh: 3f87df2685b5f1bb
+  en: d5f5e6cbab92e203
+  zh: 08ec5b42fb6f0369
 /deepseek-ai-dsh-sdk-preset:
   en: 6504f62d7a47511e
   zh: 3683b818b35e0dc1
 /deepseek-ai-dsh-sdk-preset/summary:
-  en: 458a4f1c6445049f
-  zh: 957812e15d068210
+  en: 6c46d93ed934163b
+  zh: 307a6e2caa5934bd
 /deepseek-ai-dsh-sdk-preset/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-sdk-preset/use-this-package:
-  en: 4382c1e821cbc9e0
-  zh: c1a6112bbc598e33
+  en: 83650336aa5dcc09
+  zh: 538d195d06dae4f2
 /deepseek-ai-dsh-sdk-preset/understand-the-implementation:
-  en: 9553096604d9816c
-  zh: f539b73d5a0a755a
+  en: 423e11da0b4df51e
+  zh: fc2b4b31c2382148
 /deepseek-ai-dsh-sdk-preset/understand-the-implementation/source-map:
   en: e57a2dbcc528d8fd
   zh: b566cd70dea275be
@@ -36,8 +36,8 @@
   en: 8e35523d8488e8d3
   zh: 0229c1dcbf4fe1b0
 /deepseek-ai-dsh-sdk-preset/model-experience/preset-composed-sdk-agent/token-effect:
-  en: 3fb3645f296de2fe
-  zh: d75f50c67f91548f
+  en: 5f6959ff99164f7b
+  zh: 662a27275bfe59a3
 /deepseek-ai-dsh-sdk-preset/model-experience/preset-composed-sdk-agent/kv-cache-effect:
   en: f88b412c3ab5755d
   zh: 83847f40dc99fa79

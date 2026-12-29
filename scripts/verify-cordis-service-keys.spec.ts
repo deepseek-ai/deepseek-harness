@@ -88,6 +88,19 @@ const plugin = { inject: ['remote.obj', 'bad-obj'], apply() {} }
     ])
   })
 
+  it('treats an inject object passed to ctx.use as a Cordis plugin declaration', () => {
+    const source = `
+const basePlugin = { apply() {} }
+function apply(ctx: Context) {
+  ctx.use({ ...basePlugin, inject: ['remote.bad'] })
+}
+`
+    const findings = findInvalidCordisServiceKeys('packages/demo/src/use-inject.ts', source)
+    expect(findings).toEqual([
+      { file: 'packages/demo/src/use-inject.ts', line: 4, kind: 'plugin inject', key: 'remote.bad' },
+    ])
+  })
+
   it('checks a file whose only service access is ctx.get', () => {
     // No declaration keyword, no `Context` token: the prefilter must still admit it.
     const findings = findInvalidCordisServiceKeys('packages/demo/src/get-only.ts', `export function read(c) {

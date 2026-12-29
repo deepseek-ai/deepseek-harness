@@ -191,9 +191,9 @@ it('consolidates manual executions while a real Goal round is in flight', async 
   const ctx = new Context()
   try {
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(GoalService)
-    await ctx.plugin(goalRoundDriver)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(GoalService)
+    await ctx.use(goalRoundDriver)
+    await ctx.use(AgentLoop, {})
     const adapter = new HangingAdapter()
     ctx.llm.registerAdapter(['mock'], adapter)
     const agent = await createTestAgent(ctx, brandString<SessionId>('goal-owner'), { provider: 'mock', model: 'mock' })

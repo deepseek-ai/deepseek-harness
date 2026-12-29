@@ -16,7 +16,7 @@ import { TokenLoginPeers } from '../src/login-peers.ts'
 async function fixture() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Connection)
+  await ctx.use(Connection)
   const peers = new TokenLoginPeers(ctx, 30)
   const identity: DeviceIdentity = { id: newDeviceId(), kind: 'browser', secure: true }
   const credential: BrowserSessionCredential = {
@@ -103,7 +103,7 @@ it('keeps an accepted upgrade revocable after a header-only login expires', asyn
 
 it('recovers a profile already identified when Token begins observing Hub', async () => {
   const { ctx, peers, admit, credential } = await fixture()
-  await ctx.plugin(DeviceHub)
+  await ctx.use(DeviceHub)
   const peer = admit()!
   const invocation: RemoteInvocation = {
     service: 'deviceHub', request: { namespace: 'deviceHub', method: 'reportRecognition', args: {} }, peer, signal: peer.signal,
@@ -122,7 +122,7 @@ it('recovers a profile already identified when Token begins observing Hub', asyn
 
 it('retains a synchronous recognition during a display update for the next Hub registration', async () => {
   const { ctx, peers, credential, identity, admit } = await fixture()
-  const hub = ctx.plugin(DeviceHub, { browserProfileRecognition: false })
+  const hub = ctx.use(DeviceHub, { browserProfileRecognition: false })
   await hub
   peers.attachHub(ctx, vi.fn())
   const peer = admit()!
@@ -146,7 +146,7 @@ it('retains a synchronous recognition during a display update for the next Hub r
 
 it('refuses an admission withdrawn by a directory observer during the initial binding', async () => {
   const { ctx, peers, credential, admit } = await fixture()
-  await ctx.plugin(DeviceHub)
+  await ctx.use(DeviceHub)
   let closing: Promise<void> | undefined
   const unobserve = ctx.deviceHub.observeLifecycle((event) => {
     if (event.type === 'bound') closing = peers.disconnect(credential.fingerprint)
@@ -170,7 +170,7 @@ it('skips a closing Peer on Hub mount and retries unconfirmed transport shutdown
   try {
     await peer.dispose()
     expect(admit()).toBeUndefined()
-    await ctx.plugin(DeviceHub)
+    await ctx.use(DeviceHub)
     peers.attachHub(ctx, vi.fn())
     expect(ctx.deviceHub.lookup(peer)).toBeUndefined()
     await expect.poll(() => ctx.logger.buffer).toContainEqual(expect.objectContaining({

@@ -1,7 +1,8 @@
 /** A context with the DeepSeek authentication service over stand-in credential planes. */
 import { Context } from '@deepseek-ai/cordis'
-import DeepSeekAuth, { type DeepSeekAuthCandidate, type DeepSeekAuthRequest, type DeepSeekAuthUnresolved } from '@deepseek-ai/dsh-deepseek-auth'
-import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
+import DeepSeekAuth, {
+  type DeepSeekAuthCandidate, type DeepSeekAuthRequest, type DeepSeekAuthSource, type DeepSeekAuthUnresolved,
+} from '@deepseek-ai/dsh-deepseek-auth'
 import { DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 
 /** Credential planes of one test context. */
@@ -10,8 +11,8 @@ export interface Planes {
   environment?: Record<string, string>
   /** Values of the mounted credentials service by reference; omitted mounts no service. */
   stored?: Record<string, string>
-  /** Account service stand-in. */
-  account?: DeepSeekAccount
+  /** Account source stand-in, registered once the service is mounted. */
+  account?: DeepSeekAuthSource
 }
 
 const mounted: Context[] = []
@@ -37,8 +38,9 @@ export async function mount(planes: Planes = {}): Promise<Context> {
       describe: (ref: string) => Promise.resolve({ configured: (stored[ref]?.length ?? 0) > 0 }),
     } as never)
   }
-  if (planes.account !== undefined) ctx.provide('deepseekAccount', planes.account)
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(DeepSeekAuth)
+  const { account } = planes
+  if (account !== undefined) ctx.effect(() => ctx.deepseekAuth.registerSource(account), 'test: account source')
   return ctx
 }
 

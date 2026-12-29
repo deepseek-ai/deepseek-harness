@@ -79,20 +79,20 @@ it('activates the actual default Client registry without experimental packages',
               if (typeof Registry !== 'function') throw new Error('Cordis platform adapter did not export RegistryService')
               const prototype = (Registry as typeof RegistryService).prototype
               // eslint-disable-next-line @typescript-eslint/unbound-method -- apply() preserves the runtime registry receiver.
-              const plugin = prototype.plugin
+              const use = prototype.use
               // Capture the first real root and immediately restore the registry method.
-              prototype.plugin = function (...args: Parameters<RegistryService['plugin']>) {
-                prototype.plugin = plugin
+              prototype.use = function (...args: Parameters<RegistryService['use']>) {
+                prototype.use = use
                 // This init script runs in the page, where the test's `Context` import is unavailable.
                 observation.ctx = this.ctx[Symbol.for('cordis.root') as typeof Context.root]
-                return plugin.apply(this, args)
+                return use.apply(this, args)
               }
               try {
                 const modules = create(options)
                 observation.modules = modules
                 return modules
               } catch (error) {
-                prototype.plugin = plugin
+                prototype.use = use
                 throw error
               }
             }

@@ -1,17 +1,17 @@
-- heading "Revisão de autorização automática" [level=3]
+- heading "Modo de permissão automático" [level=3]
 - text: v{{version}} Experimental
-- paragraph: "Adiciona o modo de acesso “Auto review”: antes de cada chamada de ferramenta, um modelo verifica a chamada em relação ao que você pediu; as chamadas permitidas são executadas imediatamente e as negadas aguardam sua aprovação."
+- paragraph: Adiciona o modo automático, que usa um modelo para avaliar automaticamente se as ações do agente são perigosas antes da execução.
 - status
-- switch "Ativar Revisão de autorização automática": Ativar
-- img "Auto review chosen in the access mode menu, and an approval request for a call it denied"
-- tablist "Revisão de autorização automática":
+- switch "Ativar Modo de permissão automático": Ativar
+- img "Auto picked in the access mode menu, and a response whose rejected call stopped another call"
+- tablist "Modo de permissão automático":
   - tab "Configurações" [selected]
 - tabpanel "Configurações":
   - heading "Componentes" [level=4]
   - text: 1 total
   - list:
     - listitem:
-      - text: "Revisão de autorização automática Adiciona o modo de acesso “Auto review”: antes de cada chamada de ferramenta, um modelo verifica a chamada em relação ao que você pediu; as chamadas permitidas são executadas imediatamente e as negadas aguardam sua aprovação."
+      - text: Modo de permissão automático Adiciona o modo automático, que usa um modelo para avaliar automaticamente se as ações do agente são perigosas antes da execução.
       - code: auto-review
       - code: "@deepseek-ai/dsh-experimental-auto-review"
       - text: Desligado

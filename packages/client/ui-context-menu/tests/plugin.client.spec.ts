@@ -29,11 +29,11 @@ it('lets an external contribution open another menu and withdraws its actions wh
     },
   } as never)
   ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key } as never)
-  const menuFiber = ctx.plugin({ inject, apply }, syncedConfig({ resolutionTimeoutMs: 1000 }))
+  const menuFiber = ctx.use({ inject, apply }, syncedConfig({ resolutionTimeoutMs: 1000 }))
   await menuFiber.await()
   expect(hostApply).not.toThrow()
   const run = vi.fn()
-  const contribution = ctx.plugin({ inject: ['contextMenus'], apply: (plugin: Context) => {
+  const contribution = ctx.use({ inject: ['contextMenus'], apply: (plugin: Context) => {
     plugin.effect(() => plugin.contextMenus.register({
       target: 'pluginDocument', id: 'example.document', order: 0,
       resolve: ({ id }) => [{ id: 'inspect', label: id, run: () => {
@@ -103,7 +103,7 @@ it('waits for metadata, toggles nearby repeated gestures, replaces occurrences, 
   } as never)
   ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key } as never)
   // No budget from the Host: preparation uses the 1000ms the Client used before the field moved to the Host.
-  const fiber = ctx.plugin({ inject, apply }, syncedConfig({}))
+  const fiber = ctx.use({ inject, apply }, syncedConfig({}))
   await fiber.await()
   let finish!: (actions: readonly MenuAction[]) => void
   ctx.contextMenus.register({ target: 'pluginDocument', id: 'slow', order: 0,
@@ -150,7 +150,7 @@ it('keeps trigger focus through replacement and ignores non-dismissal events and
     register: (entry: { inject: () => MenuOverlayInjected }) => { overlay = entry.inject(); return () => {} },
   } as never)
   ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key } as never)
-  const fiber = ctx.plugin({ inject, apply }, syncedConfig({ resolutionTimeoutMs: 1000 }))
+  const fiber = ctx.use({ inject, apply }, syncedConfig({ resolutionTimeoutMs: 1000 }))
   await fiber.await()
   const notify = ctx.contextMenus.notify.bind(ctx.contextMenus)
   ctx.contextMenus.register({ target: 'pluginDocument', id: 'plain', order: 0, resolve: () => [{ id: 'copy', label: 'Copy' }] })
@@ -196,7 +196,7 @@ it('leaves unbound keyboard gestures native', async () => {
     inject: () => () => {},
   } as never)
   ctx.provide('locale', { register: () => () => {}, bind: () => (key: string) => key } as never)
-  const fiber = ctx.plugin({ inject, apply }, syncedConfig({ resolutionTimeoutMs: 1000 }))
+  const fiber = ctx.use({ inject, apply }, syncedConfig({ resolutionTimeoutMs: 1000 }))
   await fiber.await()
   try {
     const event = new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true })

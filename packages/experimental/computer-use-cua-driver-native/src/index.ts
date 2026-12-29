@@ -72,7 +72,7 @@ export async function apply(ctx: Context): Promise<void> {
         driver.uniffiDestroy()
       }
     }
-    const child = ctx.plugin({
+    const child = ctx.use({
       name: 'computer-use-cua-driver-native-runtime',
       inject: ['tools', 'systemPrompt'],
       apply: mountRuntime,

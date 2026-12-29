@@ -18,7 +18,7 @@ function appearance(element: Locator) {
   return element.evaluate((node) => {
     const style = getComputedStyle(node)
     return {
-      radius: style.borderRadius, border: style.borderTopWidth, stroke: style.borderTopColor,
+      radius: (s => s.borderRadius.replace(/\d+(?:\.\d+)?px/g, v => `${Math.round(parseFloat(v) / Number(s.getPropertyValue('--dsw-corner-radius-scale') || 1) * 100) / 100}px`))(style), border: style.borderTopWidth, stroke: style.borderTopColor,
       fill: style.backgroundColor, height: Math.round(node.getBoundingClientRect().height),
     }
   })
@@ -115,7 +115,7 @@ it('shows complete English settings navigation across sidebar and narrow layouts
         })
         expect(reachable, `${palette} ${width}px ${label.label}`).toBe(true)
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
-        if (screenshots && label.label === 'Agent presets' && width === 1200) {
+        if (screenshots && label.label === 'Session modes' && width === 1200) {
           await dialog.screenshot({ path: join(screenshots, `english-presets-${palette}.png`) })
         }
       }
@@ -256,15 +256,15 @@ it('shares settings card materials and control sizes in both palettes', async ()
     await expect.poll(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme'))).toBe(palette === 'dark')
     const selectedChoice = await appearance(dialog.getByRole('button', { name: label, exact: true }))
     const unselectedChoice = await appearance(dialog.getByRole('button', { name: palette === 'light' ? '深色' : '浅色', exact: true }))
-    expect(selectedChoice.radius).toBe('20px')
+    expect(selectedChoice.radius).toBe('14px')
     expect(selectedChoice.height).toBeGreaterThanOrEqual(82)
-    expect(unselectedChoice).toMatchObject({ radius: '20px', height: selectedChoice.height, stroke: 'rgba(0, 0, 0, 0)' })
+    expect(unselectedChoice).toMatchObject({ radius: '14px', height: selectedChoice.height, stroke: 'rgba(0, 0, 0, 0)' })
     expect(unselectedChoice.fill).not.toBe('rgba(0, 0, 0, 0)')
     expect(selectedChoice.fill).not.toBe(unselectedChoice.fill)
     expect(selectedChoice.stroke).not.toBe(unselectedChoice.stroke)
     const selector = await appearance(dialog.getByRole('button', { name: '工作区内修改', exact: true }))
-    expect(selector.radius).toBe('12px')
-    expect((await appearance(dialog)).radius).toBe('28px')
+    expect(selector.radius).toBe('9px')
+    expect((await appearance(dialog)).radius).toBe('20px')
 
     await dialog.getByRole('button', { name: '账号与余额', exact: true }).click()
     const section = dialog.getByRole('region', { name: '账号与余额', exact: true })
@@ -274,28 +274,28 @@ it('shares settings card materials and control sizes in both palettes', async ()
     const profile = await appearance(cards.nth(0))
     const balance = await appearance(cards.nth(1))
     const material = { radius: profile.radius, border: profile.border, stroke: profile.stroke, fill: profile.fill }
-    expect(material.radius).toBe('20px')
+    expect(material.radius).toBe('14px')
     expect(material.fill).not.toBe('rgba(0, 0, 0, 0)')
     expect(balance).toMatchObject(material)
     const usage = await appearance(section.getByRole('link', { name: '查询用量', exact: true }))
     const topUp = await appearance(section.getByRole('link', { name: '充值', exact: true }))
-    expect(usage).toMatchObject({ radius: '12px', height: 36 })
-    expect(topUp).toMatchObject({ radius: '12px', height: 36 })
+    expect(usage).toMatchObject({ radius: '9px', height: 36 })
+    expect(topUp).toMatchObject({ radius: '9px', height: 36 })
     await compareOrRefreshGolden(join(EXPECTED, 'account.expected.md'),
       await captureStableAria(page, 'section[aria-label="账号与余额"]', scaffold.workspaceCwd), webSnapshotMode())
 
-    await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).click()
+    await dialog.getByRole('button', { name: '会话模式', exact: true }).click()
     const preset = dialog.locator('li').first()
     await preset.waitFor()
-    expect((await appearance(preset)).radius).toBe('20px')
+    expect((await appearance(preset)).radius).toBe('14px')
 
     await dialog.getByRole('button', { name: '模型', exact: true }).click()
     await dialog.getByRole('button', { name: '添加模型提供商', exact: true }).click()
     const field = dialog.getByLabel('提供商', { exact: true })
     await field.waitFor()
-    expect(await appearance(field)).toMatchObject({ radius: '12px', height: 32 })
+    expect(await appearance(field)).toMatchObject({ radius: '9px', height: 32 })
     const save = await appearance(dialog.getByRole('button', { name: '保存', exact: true }))
-    expect(save).toMatchObject({ radius: '12px', height: 36 })
+    expect(save).toMatchObject({ radius: '9px', height: 36 })
     await compareOrRefreshGolden(join(EXPECTED, `${palette}.expected.md`),
       JSON.stringify({ card: material, selector, selectedChoice, unselectedChoice, usage, topUp, save }, null, 2), webSnapshotMode())
     await dialog.getByRole('button', { name: '取消', exact: true }).click()

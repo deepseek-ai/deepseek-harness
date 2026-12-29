@@ -25,7 +25,7 @@ afterEach(async () => {
 })
 
 function agentFor(ctx: Context, session: Session): Agent {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   return {
     id: session.id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(),
     inbox: unsupportedInbox(),
@@ -48,14 +48,14 @@ it('snapshots the worktree the Session entered, lists paths relative to it, and 
 
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(LocalFileSystem, { cwd: main })
-  await ctx.plugin(WorkingDirectoryService, {})
-  await ctx.plugin(WorkspaceChanges, {} as WorkspaceChanges.Config)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(LocalFileSystem, { cwd: main })
+  await ctx.use(WorkingDirectoryService, {})
+  await ctx.use(WorkspaceChanges, {} as WorkspaceChanges.Config)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('worktree-turns'), meta: { cwd: main } })
   const agent = agentFor(ctx, session)
   await ctx.workingDirectory.set(agent, worktree)

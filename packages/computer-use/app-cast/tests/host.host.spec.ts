@@ -1380,7 +1380,7 @@ test('the Loader composition rejects unsupported display before starting a helpe
   const ctx = new Context()
   cleanup.push(() => ctx.fiber.dispose())
   ctx.baseUrl = new URL('./fixtures/', import.meta.url).href
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   Object.assign(ctx.loader.builtins, { include: Include, 'app-cast': AppCast })
   const spawn = vi.fn<SubprocessRuntime['spawn']>()
   ctx.provide('subprocess', { spawn } as Pick<SubprocessRuntime, 'spawn'> as SubprocessRuntime)

@@ -109,7 +109,7 @@ async function boot(setup: Setup = {}): Promise<{ ctx: Context; knownHosts: stri
   await writeFile(configPath, lines.join('\n') + '\n')
   context = new Context()
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   for (const [specifier, plugin] of modules) context.loader.builtins[specifier] = plugin
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })

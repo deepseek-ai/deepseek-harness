@@ -50,7 +50,7 @@ it('preserves the startup failure when the Loader is already unavailable to diag
 
 it('identifies a registered provider that is isolated from the waiting consumer', async () => {
   const error: unknown = await boot('diagnostic-test', await configuration(), undefined, async (ctx) => {
-    await ctx.isolate('agents').plugin({
+    await ctx.isolate('agents').use({
       name: 'isolated-agent-provider',
       apply(provider) { provider.reflect.provide('agents', {}) },
     })
@@ -112,7 +112,7 @@ it.each(['same-scope', 'other-scope'] as const)('attributes a nested %s provider
   const config = await configuration()
   const parent = visibility === 'same-scope' ? 'ctx' : 'ctx.isolate("agents")'
   await writeFile(join(roots.at(-1)!, 'consumer.mjs'), 'export const inject = ["agents", "unprovided"]; export function apply() {}\n')
-  await writeFile(join(roots.at(-1)!, 'provider.mjs'), `export async function apply(ctx) { await ${parent}.plugin({ name: "nested-provider", apply(child) { child.provide("agents", undefined) } }) }\n`)
+  await writeFile(join(roots.at(-1)!, 'provider.mjs'), `export async function apply(ctx) { await ${parent}.use({ name: "nested-provider", apply(child) { child.provide("agents", undefined) } }) }\n`)
   await writeFile(config, '- id: agent\n  name: ./provider.mjs\n- id: agent-loop\n  name: ./consumer.mjs\n')
   const failure: unknown = await boot('diagnostic-test', config).then(async (ctx) => {
     await ctx.fiber.dispose()

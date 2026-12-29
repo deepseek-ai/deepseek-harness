@@ -168,7 +168,7 @@ export class SubagentManager {
     private readonly maxActiveSubagents: () => number,
   ) {
     // Drain managed instances before Cordis releases their owning scope.
-    const scope = ctx.plugin(function activationOwner() {})
+    const scope = ctx.use(function activationOwner() {})
     this.ownerCtx = scope.ctx
     // This scope outlives every activation, including one whose child was
     // disposed by another owner and has already released its own listeners.

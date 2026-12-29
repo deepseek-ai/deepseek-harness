@@ -68,8 +68,8 @@ async function listingServer(behavior: {
 /** A bare dormant mount: discovery is offered whether or not a route exists. */
 async function harness(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(LlmPiAi, {})
+  await ctx.use(LlmRuntime)
+  await ctx.use(LlmPiAi, {})
   return ctx
 }
 
@@ -304,10 +304,10 @@ describe('draft-provider model discovery', () => {
     // and read as a wrong key.
     const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'm' }] }) })
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     process.env['ACME_GATEWAY_KEY'] = 'stored-key'
     touchedEnv.push('ACME_GATEWAY_KEY')
-    await ctx.plugin(LlmPiAi, {
+    await ctx.use(LlmPiAi, {
       providers: {
         'acme-gateway': {
           apiKeyEnv: 'ACME_GATEWAY_KEY',
@@ -348,9 +348,9 @@ describe('draft-provider model discovery', () => {
     // profile names a credential that is not set must still answer rather than
     // failing over a key the interrogation never needed.
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     Reflect.deleteProperty(process.env, 'ABSENT_FOR_DISCOVERY')
-    await ctx.plugin(LlmPiAi, { providers: { deepseek: { apiKeyEnv: 'ABSENT_FOR_DISCOVERY' } } })
+    await ctx.use(LlmPiAi, { providers: { deepseek: { apiKeyEnv: 'ABSENT_FOR_DISCOVERY' } } })
 
     await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'deepseek' })).resolves.not.toHaveLength(0)
   })
@@ -485,8 +485,8 @@ describe('draft-provider model discovery', () => {
 
   it('withdraws the offer when the plugin unloads', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    const fiber = await ctx.plugin(LlmPiAi, {})
+    await ctx.use(LlmRuntime)
+    const fiber = await ctx.use(LlmPiAi, {})
     await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'openai' })).resolves.not.toHaveLength(0)
 
     await fiber.dispose()

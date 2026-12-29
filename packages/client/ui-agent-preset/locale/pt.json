@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Interface padrão do agente",
-    "description": "Selecione Padrões do agente para sessões atuais e novas e edite os plug-ins usados pelos padrões."
+    "title": "Modos de sessão",
+    "description": "Altere o modo, escolha o padrão para novas tarefas e consulte a configuração de cada modo."
   }
 }

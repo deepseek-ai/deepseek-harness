@@ -21,6 +21,9 @@ import {
 
 const installAnchor = fileURLToPath(new URL('../../../../../apps/cli/package.json', import.meta.url))
 
+/** Overlay for fixtures that script or assert individual native tool calls. */
+export const NATIVE_TOOLS_PATCH = fileURLToPath(new URL('../../../../../apps/cli/config/examples/native.patch.yml', import.meta.url))
+
 function insertedPluginNames(entries: readonly EntryOptions[]): string[] {
   return entries.flatMap((entry) => {
     const children = entry.group && Array.isArray(entry.config)
@@ -106,7 +109,7 @@ export async function bootProductionProfile(options: ProductionProfileOptions): 
     readProfilePatches(options.binName, profileContext, profile, console.warn),
     async (ctx) => {
       ctx.provide('profileContext', profileContext)
-      await ctx.plugin(PluginPackages, { resolution })
+      await ctx.use(PluginPackages, { resolution })
       await options.prepare?.(ctx)
     },
   )

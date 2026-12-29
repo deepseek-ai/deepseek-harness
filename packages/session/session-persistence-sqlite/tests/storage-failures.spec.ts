@@ -64,7 +64,7 @@ it('preserves seeded history and SQLite storage across provider replacement', as
   await expect(createChild()).rejects.toBeInstanceOf(SessionAlreadyExistsError)
   const other = new Context()
   onTestFinished(() => other.fiber.dispose())
-  await other.plugin(plugin, { root, compression: 'none' })
+  await other.use(plugin, { root, compression: 'none' })
   const reader = await other.sessionPersistence.open(child, 'read')
   expect((await reader.read()).events.map(item => item.seq)).toEqual([0, 1])
   await reader.close()
@@ -653,8 +653,8 @@ it('reports listener failures and joins successful consumer teardown through the
   const { SessionStore } = await import('@deepseek-ai/dsh-session-store')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
   logs.install(ctx, async () => {}, () => {})
   const session = await createLiveSession(ctx, { id: header().id })
   const writer = await logs.create(session.header)
@@ -887,7 +887,7 @@ it('forks an earlier ancestor prefix and refuses invalid ancestry during cut sel
 
 it('ignores events from a Session without a persistence writer', async () => {
   const { ctx, storage } = await fixture()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   const session = await createLiveSession(ctx, { id: header().id })
   session.append('turn/start', { turn: 1 })
   await storage.flush()

@@ -44,11 +44,11 @@ interface Harness {
 
 async function harness(): Promise<Harness> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SystemPrompt)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SystemPrompt)
   const resumable = new Map<SessionId, () => Promise<Session>>()
   const resolved: SessionId[] = []
   ctx.provide('sessionController', {
@@ -65,7 +65,7 @@ async function harness(): Promise<Harness> {
   ctx.provide('workspaceRegistry', {} as never)
   const warnings: string[] = []
   vi.spyOn(ctx.logger, 'warn').mockImplementation((message: string) => { warnings.push(message) })
-  const sidechatFiber = ctx.plugin(SidechatController)
+  const sidechatFiber = ctx.use(SidechatController)
   await sidechatFiber.await()
   onTestFinished(() => ctx.fiber.dispose())
   return { ctx, sidechatFiber, resumable, resolved, warnings }
@@ -112,7 +112,7 @@ describe('side conversation Host half', () => {
         side.append('turn/start', { turn: 1 })
       }
     }
-    await ctx.plugin(LoadingSidechat)
+    await ctx.use(LoadingSidechat)
     await vi.waitFor(() => { expect(sides(ctx, source)).toEqual([side.id]) })
   })
 
@@ -328,11 +328,11 @@ describe('side conversation Host half', () => {
   it('rejects new work on unload and keeps projections registered until in-flight forks and cold-source records drain', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SystemPrompt)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SystemPrompt)
     const resumeGate = Promise.withResolvers<Session>()
     const resolved: SessionId[] = []
     // The Host fork is the Session Controller's; these gates hold it in flight. `fork.host.spec.ts` exercises the fork itself.
@@ -355,7 +355,7 @@ describe('side conversation Host half', () => {
     ctx.provide('sessionQuery', {} as never)
     ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
 
-    const pluginFiber = ctx.plugin(SidechatController)
+    const pluginFiber = ctx.use(SidechatController)
     await pluginFiber.await()
     const controller = ctx.sidechat
     const successMain = await createLiveSession(ctx, { id: sid('drain-success'), meta: { cwd: '/proj' } })

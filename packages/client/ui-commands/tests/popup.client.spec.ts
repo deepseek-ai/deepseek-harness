@@ -419,6 +419,116 @@ describe('select', () => {
     expect(deps.consume).not.toHaveBeenCalled()
     expect(popup.state.getSnapshot()).toMatchObject({ open: true, command: 'other' })
   })
+
+  it('supports external spec.confirm gates across sync, cancel, confirm, failure, and dismiss', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      // Sync true proceeds straight to onSelect; sync false stays on the picker.
+      const onSelectSync = vi.fn()
+      const depsSync = makeDeps()
+      const { popup: syncPopup } = await readyPopup({
+        confirm: option => option.id === 'dark',
+        onSelect: onSelectSync,
+      }, depsSync)
+      await syncPopup.select(1) // light -> false
+      expect(onSelectSync).not.toHaveBeenCalled()
+      expect(syncPopup.state.getSnapshot().open).toBe(true)
+      await syncPopup.select(0) // dark -> true
+      expect(onSelectSync).toHaveBeenCalledExactlyOnceWith(OPTIONS[0], CTX_A)
+      expect(depsSync.consume).toHaveBeenCalledExactlyOnceWith(SEGMENT)
+
+      // Async confirm: hides card (confirming set), ignores built-in confirm methods,
+      // cancel returns to picker without consuming draft, confirm runs onSelect and surfaces errors.
+      let gate = Promise.withResolvers<boolean>()
+      let failSubmit = true
+      const onSelectAsync = vi.fn(() => {
+        if (failSubmit) return Promise.reject(new Error('submit rejected'))
+        return Promise.resolve()
+      })
+      const depsAsync = makeDeps()
+      const { popup } = await readyPopup({
+        confirm: () => gate.promise,
+        onSelect: onSelectAsync,
+      }, depsAsync)
+
+      const first = popup.select(0)
+      expect(popup.state.getSnapshot()).toMatchObject({ open: true, confirming: OPTIONS[0], submitting: false })
+      // Built-in RiskConfirmation actions ignore externally gated options.
+      popup.acknowledge(true)
+      popup.cancelConfirmation()
+      await popup.confirm()
+      expect(popup.state.getSnapshot().confirming).toBe(OPTIONS[0])
+      gate.resolve(false)
+      await first
+      expect(popup.state.getSnapshot()).toMatchObject({ open: true, confirming: null, error: null })
+      expect(onSelectAsync).not.toHaveBeenCalled()
+      expect(depsAsync.consume).not.toHaveBeenCalled()
+
+      // Confirm then fail onSelect: keeps picker open with visible error and unconsumed draft.
+      gate = Promise.withResolvers<boolean>()
+      const second = popup.select(0)
+      gate.resolve(true)
+      await second
+      expect(popup.state.getSnapshot()).toMatchObject({ open: true, confirming: null, submitting: false, error: 'submit rejected' })
+      expect(depsAsync.consume).not.toHaveBeenCalled()
+
+      // Retry confirm and succeed: consumes draft, closes, and refocuses composer.
+      failSubmit = false
+      gate = Promise.withResolvers<boolean>()
+      const third = popup.select(0)
+      gate.resolve(true)
+      await third
+      expect(depsAsync.consume).toHaveBeenCalledExactlyOnceWith(SEGMENT)
+      expect(depsAsync.focusComposer).toHaveBeenCalledTimes(1)
+      expect(popup.state.getSnapshot().open).toBe(false)
+
+      // Rejecting confirm surfaces its error without consuming draft; dismissing aborts signal.
+      let seenSignal!: AbortSignal
+      let rejectGate = Promise.withResolvers<boolean>()
+      const depsErr = makeDeps()
+      const { popup: errPopup } = await readyPopup({
+        confirm: (_opt, _ctx, signal) => {
+          seenSignal = signal
+          return rejectGate.promise
+        },
+      }, depsErr)
+      const failing = errPopup.select(0)
+      rejectGate.reject(new Error('gate exploded'))
+      await failing
+      expect(errPopup.state.getSnapshot()).toMatchObject({ open: true, confirming: null, error: 'gate exploded' })
+      expect(depsErr.consume).not.toHaveBeenCalled()
+
+      // Dismiss while external confirmation is pending aborts signal and revokes late resolution/rejection.
+      rejectGate = Promise.withResolvers<boolean>()
+      const dismissedOk = errPopup.select(0)
+      errPopup.dismiss()
+      expect(seenSignal.aborted).toBe(true)
+      rejectGate.resolve(true)
+      await dismissedOk
+      expect(depsErr.consume).not.toHaveBeenCalled()
+
+      // A gate that throws before returning surfaces the same way as one that rejects.
+      const depsThrow = makeDeps()
+      const { popup: throwPopup } = await readyPopup({
+        confirm: () => { throw new Error('gate threw') },
+      }, depsThrow)
+      await throwPopup.select(0)
+      expect(throwPopup.state.getSnapshot()).toMatchObject({ open: true, confirming: null, error: 'gate threw' })
+      expect(depsThrow.consume).not.toHaveBeenCalled()
+
+      const lateRejectGate = Promise.withResolvers<boolean>()
+      const { popup: rejectAfterDismiss } = await readyPopup({
+        confirm: () => lateRejectGate.promise,
+      }, depsErr)
+      const dismissedErr = rejectAfterDismiss.select(0)
+      rejectAfterDismiss.dismiss()
+      lateRejectGate.reject(new Error('late gate error'))
+      await dismissedErr
+      expect(rejectAfterDismiss.state.getSnapshot().open).toBe(false)
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
 })
 
 describe('dismiss / dispose', () => {

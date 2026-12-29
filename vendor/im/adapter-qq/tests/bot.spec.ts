@@ -17,14 +17,14 @@ afterEach(async () => {
 async function mount(input: Record<string, unknown> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
+  await ctx.use(Http)
+  await ctx.use(Satori)
   // The HTTP plugin has no business in these tests: any real request fails the test.
   ctx.on('http/fetch', () => {
     throw new Error('unexpected network request')
   })
   const config: QQConfig = Config({ appId: '102106848', secret: 'secret', ...input } as QQConfig)
-  await ctx.plugin(QQBot, config)
+  await ctx.use(QQBot, config)
   const bot = ctx.bots[0] as QQBot
   return { ctx, bot, config }
 }

@@ -107,7 +107,7 @@ await handle.agent.whenIdle()
 
 ### 持久 inbox
 
-`Agent.inbox` 暴露结构型 `Inbox` 接口。[标准 inbox 投影](../agent-loop/README.zh.md#returned-input) 维护两个队列与可恢复的领取。重建过程会拒绝不安全或越界的 splice 坐标，以及跨两个待处理队列重复的 `MessageId`，并报告出错事件的 seq。
+`Agent.inbox` 暴露结构型 `Inbox` 接口。[标准 inbox 与 admitting 投影](../agent-loop/README.zh.md#returned-input) 将待处理队列（`inbox`：`next-turn`、`next-step` 及未开启步骤的可恢复领取）与步骤准入（`admitting`：`admitting` 及最近 16 条 `committed` / `canceled` 结算滑窗 `settled`）拆开维护。重建过程会拒绝不安全或越界的 splice 坐标，以及跨两个待处理队列重复的 `MessageId`，并报告出错事件的 seq。
 
 `Inbox` 暴露待处理的 `nextTurn` 与 `nextStep` 消息，并通过 `append`、`prepend`、`replace`、`remove`、`clear` 与 `splice` 变更它们。普通删除和 `clear()` 都是持久取消。在步骤边界，循环的内部实现会通过纯删除 splice 领取待处理输入。实时通知刻意采用逐消息的最小载荷：`agent/inbox/inserted { message }`、`agent/inbox/claimed { message, turn }` 与 `agent/inbox/discarded { message }`。
 

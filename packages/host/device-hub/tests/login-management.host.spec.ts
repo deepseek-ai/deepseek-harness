@@ -425,7 +425,7 @@ it.each([true, false])('discards a withdrawn registration’s ownership report (
   const old = provider(target), replacement = provider(target)
   const entered = Promise.withResolvers<undefined>(), finish = Promise.withResolvers<boolean>()
   old.ownsDevice.mockImplementationOnce(() => { entered.resolve(undefined); return finish.promise })
-  const plugin = ctx.plugin({ inject: ['deviceHub'], apply(scope: Context) { scope.deviceHub.registerLogoutProvider('issuer', old) } })
+  const plugin = ctx.use({ inject: ['deviceHub'], apply(scope: Context) { scope.deviceHub.registerLogoutProvider('issuer', old) } })
   await plugin.await()
   expect(() => hub.registerLogoutProvider('issuer', replacement)).toThrow('Duplicate')
   const request = api.requestLogout(target, signal)

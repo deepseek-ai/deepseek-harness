@@ -47,7 +47,7 @@ describe('cordis http multipart bodies', () => {
     const ctx = new Context()
     contexts.push(ctx)
     try {
-      await ctx.plugin(Http)
+      await ctx.use(Http)
       const form = new FormData()
       form.append('image_type', 'message')
       form.append('image', new File([new Uint8Array([0xff, 0xd8, 0xff])], 'pig.jpg'))
@@ -69,7 +69,7 @@ describe('cordis http multipart bodies', () => {
     const ctx = new Context()
     contexts.push(ctx)
     try {
-      await ctx.plugin(Http)
+      await ctx.use(Http)
       await ctx.http.post(url, { app_id: 'cli_probe', app_secret: 'secret' })
       const [request] = captured
       expect(request?.headers['content-type']).toBe('application/json')
@@ -86,7 +86,7 @@ describe('cordis http request configuration', () => {
     const ctx = new Context()
     contexts.push(ctx)
     try {
-      await ctx.plugin(Http, { headers: { 'x-service': 'service' } })
+      await ctx.use(Http, { headers: { 'x-service': 'service' } })
       const scoped = ctx.intercept('http', { headers: { 'x-intercept': 'intercept' } })
       await scoped.http.get(url)
       await scoped.http.get(url, { headers: { 'x-request': 'request' } })
@@ -105,7 +105,7 @@ describe('cordis http request configuration', () => {
     const ctx = new Context()
     contexts.push(ctx)
     try {
-      await ctx.plugin(Http, { headers: { 'x-service': 'service' } })
+      await ctx.use(Http, { headers: { 'x-service': 'service' } })
       await ctx.intercept('http', { timeout: 5000 }).http.get(url)
       expect(captured[0]?.headers['x-service']).toBe('service')
     } finally {

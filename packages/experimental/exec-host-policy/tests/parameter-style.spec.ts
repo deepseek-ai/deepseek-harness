@@ -45,10 +45,10 @@ const hostProperty = {
 async function mount(parameter = 'host'): Promise<Context> {
   const ctx = new Context()
   context = ctx
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-  await ctx.plugin(ToolRuntime)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '' })
+  await ctx.use(ToolRuntime)
   ctx.tools.setRoot(new NativeToolRegistry())
   ctx.tools.setHosts(new ExecHostToolRegistry(new ParameterStyle(aliases, { parameter }, targetIn, allowed)))
   return ctx

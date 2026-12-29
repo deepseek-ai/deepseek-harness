@@ -89,8 +89,8 @@ describe('authenticated Node Client', () => {
       },
     })
     try {
-      await ctx.plugin(TypertRegistry)
-      await ctx.plugin({ apply, inject })
+      await ctx.use(TypertRegistry)
+      await ctx.use({ apply, inject })
       await mount(ctx)
       await expect(ctx.remote.nodeProbe.read()).resolves.toEqual({ ok: true, value: 'local HTTP substitute' })
       await expect(ctx.remote.nodeProbe.watch()[Symbol.asyncIterator]().next()).rejects.toMatchObject({
@@ -172,8 +172,8 @@ async function nodeFixture(interactions: 'none' | 'answer') {
         createWebSocket: (url) => { socket = new WebSocket(url, { headers: { cookie: 'fixture=credential' } }); return socket },
       },
     })
-    await ctx.plugin(TypertRegistry)
-    await ctx.plugin({ apply, inject })
+    await ctx.use(TypertRegistry)
+    await ctx.use({ apply, inject })
     await mount(ctx)
     return {
       ctx, connection: ctx.get('connection') as ConnectionHandle, cookies, endpoints, upgrading,

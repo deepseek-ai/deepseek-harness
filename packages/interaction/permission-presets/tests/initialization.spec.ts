@@ -17,8 +17,8 @@ async function setup() {
     await ctx.fiber.dispose()
   })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(ApprovalService, { policy: 'ask' })
+  await ctx.use(AgentLoop, {})
+  await ctx.use(ApprovalService, { policy: 'ask' })
   ctx.provide('shell', {
     sandboxMode: 'workspace-write',
     resolve() { throw new Error('permission admission tests do not execute shell commands') },
@@ -35,7 +35,7 @@ async function setup() {
     return handle
   })
   onTestFinished(() => { spy.mockRestore() })
-  const fiber = ctx.plugin(PermissionPresetService)
+  const fiber = ctx.use(PermissionPresetService)
   await entered.promise
   return { ctx, fiber, release }
 }

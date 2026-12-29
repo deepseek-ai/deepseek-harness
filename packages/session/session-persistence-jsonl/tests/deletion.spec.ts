@@ -138,7 +138,7 @@ async function freshRoot(): Promise<string> {
 async function mount(root: string): Promise<{ ctx: Context; persistence: SessionPersistence }> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+  await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   return { ctx, persistence: ctx.sessionPersistence }
 }
 
@@ -262,7 +262,7 @@ describe('JSONL session deletion', () => {
   it('releases held reservations at unload and reports a release failure', async () => {
     const root = await freshRoot()
     const ctx = new Context()
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
     const reported = vi.spyOn(ctx.logger, 'error').mockImplementation(() => undefined)
     await stored(ctx.sessionPersistence, 'held-at-unload')
     const reservation = await ctx.sessionPersistence.reserveDeletion(id('held-at-unload'))

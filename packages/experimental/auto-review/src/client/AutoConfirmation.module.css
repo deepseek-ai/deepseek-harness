@@ -1,0 +1,50 @@
+/* Auto mode's content in the permission confirmation, between the risk
+   description and the acknowledgement: the review model row, then the cost
+   note. Type matches the dialog's 14/22 description. */
+.content {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+}
+
+.modelText {
+  min-width: 0;
+}
+
+.modelLabel {
+  margin-right: 4px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.modelName {
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-primary);
+}
+
+.settings {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-link);
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .settings:hover {
+    text-decoration: underline;
+  }
+}
+
+.cost {
+  margin: 4px 0 0;
+  color: var(--dsw-alias-label-secondary);
+}

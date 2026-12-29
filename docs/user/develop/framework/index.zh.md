@@ -64,12 +64,12 @@ export function apply(ctx: Context) {
 
 ## 嵌套上下文
 
-`ctx.plugin()` 创建子 Fiber，它继承父上下文但有独立的生命周期：
+`ctx.use()` 创建子 Fiber，它继承父上下文但有独立的生命周期：
 
 ```ts ignore-check
 export function apply(ctx: Context) {
   // Register a child plugin.
-  ctx.plugin(childPlugin)
+  ctx.use(childPlugin)
 
   // The child has its own Fiber and unloads with its parent.
 }
@@ -85,7 +85,7 @@ import type { Context } from '@deepseek-ai/cordis'
 declare const ctx: Context
 declare function myPlugin(ctx: Context): void
 
-const fiber = ctx.plugin(myPlugin)
+const fiber = ctx.use(myPlugin)
 
 // Dispose it manually later.
 await fiber.dispose()

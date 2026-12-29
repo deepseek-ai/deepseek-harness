@@ -52,9 +52,9 @@ it.each([
   })
   const identity = vi.fn().mockResolvedValue(undefined)
   ctx.provide('deepseekAccount', { getDeviceIdentity: identity } as never)
-  await ctx.plugin(OTel)
+  await ctx.use(OTel)
   ctx.baseUrl = 'file:///'
-  await ctx.plugin(Loader).await()
+  await ctx.use(Loader).await()
   ctx.loader.builtins.telemetry = Telemetry
   ctx.loader.builtins.analytics = Analytics
   const rows = loadOverlayPatches('analytics', fileURLToPath(new URL('../cordis.patch.yml', import.meta.url)))

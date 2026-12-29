@@ -13,6 +13,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { SlotTestRuntime, contextMenuHook, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
+import { DisclosureRow } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { toolFileInject, toolFileTarget } from '../src/client/tool/file-menu.ts'
 import { ReadRow } from '../src/client/tool/toolviews/read-row.tsx'
 import { WebRow } from '../src/client/tool/toolviews/web-row.tsx'
@@ -222,7 +223,8 @@ describe('keyed toolview hole through the real machinery', () => {
     ])
     const view = b.runtime.renderRoot()
 
-    expect(view.getByText('Rejected by Auto review')).toBeTruthy()
+    expect(view.getByText('Clean')).toBeTruthy()
+    expect(view.container.querySelector('[data-state="error"]')).not.toBeNull()
     expect(view.queryByText('Tool execution rejected by user')).toBeNull()
     const row = view.container.querySelector<HTMLElement>('[data-expandable]')
     expect(row).not.toBeNull()
@@ -267,8 +269,61 @@ describe('keyed toolview hole through the real machinery', () => {
     const view = b.runtime.renderRoot()
     expect(view.queryByTestId('external-skill-row')).toBeNull()
     expect(view.queryByTestId('external-cordis-row')).toBeNull()
-    expect(view.getAllByText('Rejected by Auto review')).toHaveLength(2)
+    expect(view.container.querySelectorAll('[data-state="error"]')).toHaveLength(2)
     await b.runtime.dispose()
+  })
+
+  it('shows call annotations in the row of every built-in view and of an external view built on DisclosureRow, until the entry leaves', async () => {
+    const calls: [string, string, string][] = [
+      ['a-bash', 'bash', '{"command":"ls","description":"List"}'],
+      ['a-generic', 'mystery', '{"n":1}'],
+      ['a-read', 'read', '{"file_path":"/w/a.ts"}'],
+      ['a-image', 'read_image', '{"file_path":"/w/a.png"}'],
+      ['a-grep', 'grep', '{"pattern":"x"}'],
+      ['a-web', 'web_fetch', '{"url":"https://example.com"}'],
+      ['a-write', 'write', '{"file_path":"/w/b.ts","content":"x"}'],
+      ['a-todo', 'todo_write', '{"todos":[]}'],
+      ['a-office', 'office_render', '{"input":"a.xlsx"}'],
+      ['a-agent', 'list_agents', '{}'],
+      ['a-ask', 'ask_user_question', '{"questions":[]}'],
+      // An external view built on DisclosureRow.
+      ['a-row', 'external_row', '{}'],
+    ]
+    const b = await bench([
+      ...calls.map(([callId, name, args], index) => toolResult(index + 3, callId, name, args)),
+      toolResult(40, 'a-bare', 'external_bare', '{}'),
+    ])
+    try {
+      b.slots.register({ name: 'tool.call.toolview', key: 'external_row' }, () => (
+        <DisclosureRow icon={null} title="External" open expandable expandOnRowClick onToggle={() => {}}>
+          <DisclosureRow icon={null} title="Nested" open={false} expandable={false} onToggle={() => {}} />
+        </DisclosureRow>
+      ))
+      b.slots.register({ name: 'tool.call.toolview', key: 'external_bare' }, () => <div data-testid="external-bare-row" />)
+      const dispose = b.slots.register(
+        { name: 'tool.call.annotation', id: 'test-annotation' },
+        ({ callId, toolName }) => <span data-testid={`annotation-${callId}`}>{`${toolName} reviewed`}</span>,
+      )
+      const view = b.runtime.renderRoot()
+      for (const [callId, name] of calls) {
+        // Once per call: a row nested in an expanded body does not repeat it.
+        const [annotation, ...repeated] = view.getAllByTestId(`annotation-${callId}`)
+        expect(repeated).toEqual([])
+        expect(annotation!.textContent).toBe(`${name} reviewed`)
+        expect(annotation!.closest('[data-chat-call-id]')?.getAttribute('data-chat-call-id')).toBe(callId)
+        expect(annotation!.closest('[data-expandable], [role="button"]')).toBeNull()
+        expect(annotation!.closest('[data-disclosure-accessory]')).not.toBeNull()
+      }
+      // A view that is not built on DisclosureRow shows no annotation.
+      expect(view.getByTestId('external-bare-row')).toBeTruthy()
+      expect(view.queryByTestId('annotation-a-bare')).toBeNull()
+      dispose()
+      await Promise.resolve()
+      view.rerender(<></>)
+      expect(b.runtime.renderRoot().queryByTestId('annotation-a-bash')).toBeNull()
+    } finally {
+      await b.runtime.dispose()
+    }
   })
 
   it('renders top-level Cordis calls with lifecycle titles over the generic variants', async () => {
@@ -399,7 +454,7 @@ describe('registrant declaration injection', () => {
       registrantCtx.slots.inject('tool.call.toolview', () => registrantCtx.slots.register(
         { name: 'tool.call.toolview', key: 'late' }, () => null))
     }
-    const late = runtime.ctx.plugin({
+    const late = runtime.ctx.use({
       name: 'late-registrant',
       inject: ['slots'],
       apply: registrantApply,

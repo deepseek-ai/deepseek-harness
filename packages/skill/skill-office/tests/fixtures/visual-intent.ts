@@ -68,7 +68,7 @@ export function registerVisualIntentCases(selected: readonly DocumentFormat[]): 
         label: `Office ${format} ${kind} ${intent} visual intent`, tempDirPrefix: `dsh-office-${format}-${kind}-${intent}-`,
         binScript: join(repo, 'apps/cli/src/bin.ts'), sourceImport: 'tsx/esm', tsconfigPath: join(repo, 'tsconfig.base.json'),
         configPath, processTimeoutMs: 110_000,
-        binArgs: ['--profile', 'headless', '--patch', configPath,
+        binArgs: ['--profile', 'headless', '--patch', join(repo, 'apps/cli/config/examples/native.patch.yml'), '--patch', configPath,
           `In input.${format}, ${task}; save result.${format}. ${suffix} Respond briefly in English.`],
         env: { DSH_PRIMARY_RUNTIME: runtime, DSH_PERMISSION_MODE: 'danger-full-access',
           DSH_HOME: join(controlRoot, 'home'), DSH_AGENTS_HOME: join(controlRoot, 'agents'),

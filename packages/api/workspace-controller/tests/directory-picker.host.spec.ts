@@ -51,7 +51,7 @@ async function harness(capability: DirectoryPickerCapability = NATIVE_STUB) {
   StubPicker.capabilityStub = capability
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(StubPicker).await()
+  await ctx.use(StubPicker).await()
   return new DirectoryPickerController(ctx)
 }
 

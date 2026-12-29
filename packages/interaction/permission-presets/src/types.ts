@@ -19,6 +19,11 @@ export interface PresetOption {
   name: string
   /** One user-facing sentence on what the value means; omitted when not configured. */
   description?: string
+  /**
+   * Present on a preset that a user may select only after acknowledging its
+   * risk. A client without a warning to show for it does not offer the preset.
+   */
+  requiresConfirmation?: true
 }
 
 /**
@@ -28,7 +33,7 @@ export interface PresetOption {
 export interface PermissionCatalog {
   /** Every currently selectable preset, in contribution order. */
   options: PresetOption[]
-  /** Configured presets eligible as defaults for future sessions. */
+  /** Currently available presets eligible as defaults for future sessions. */
   defaultOptions: PresetOption[]
   /** Effective default when the Config field is omitted. */
   defaultPreset: string

@@ -21,11 +21,11 @@
   en: 486df849733f05ff
   zh: 1031ccfa266c13b7
 /event-system/event-modes/bail-short-circuit:
-  en: bae8dbcf78cb8217
-  zh: 9310977dbfe6f197
+  en: b595d228557a30a6
+  zh: 6c48f1c7bd535ce4
 /event-system/event-modes/serial-ordered-execution:
-  en: f8937683891b0c88
-  zh: 071feca4572f3f97
+  en: fda40fb1548bb37a
+  zh: d0b38e8bcdb797c4
 /event-system/event-modes/waterfall-pipeline:
   en: 64a336bbc72680a6
   zh: 22fe42401ccf3dae

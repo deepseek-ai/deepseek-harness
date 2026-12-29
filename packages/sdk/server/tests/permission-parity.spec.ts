@@ -69,12 +69,12 @@ async function switchAndContinue(path: 'sdk' | 'native', cwd: string) {
   const events: SessionEvent[] = []
   try {
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-    await ctx.plugin(AgentLoop, {})
-    await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: cwd })
-    await ctx.plugin(UnusedShell)
-    await ctx.plugin(ApprovalService, { policy: 'never' })
-    await ctx.plugin(CommandRuntime)
-    await ctx.plugin(PermissionPresetService, {
+    await ctx.use(AgentLoop, {})
+    await ctx.use(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: cwd })
+    await ctx.use(UnusedShell)
+    await ctx.use(ApprovalService, { policy: 'never' })
+    await ctx.use(CommandRuntime)
+    await ctx.use(PermissionPresetService, {
       presets: {
         'read-only': { sandbox: 'read-only', approval: 'ask' },
         'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },

@@ -588,7 +588,7 @@ describe('web e2e: one-use QR browser login', () => {
     }
   })
 
-  it('matches Models heading typography across Remote connection and Agent presets', async () => {
+  it('matches Models heading typography across Remote connection and Session modes', async () => {
     const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: ZH_BROWSER_LOCALE })
     try {
       const page = await context.newPage()
@@ -617,9 +617,9 @@ describe('web e2e: one-use QR browser login', () => {
           await mkdir(screenshots, { recursive: true })
           await page.screenshot({ path: join(screenshots, `typography-models-${suffix}.png`) })
         }
-        await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).click()
+        await dialog.getByRole('button', { name: '会话模式', exact: true }).click()
         await dialog.locator('[data-agent-preset-id]').first().waitFor()
-        expect(await headingTypography(dialog.getByRole('heading', { name: 'Agent 预设', level: 2, exact: true }), 4)).toEqual(models)
+        expect(await headingTypography(dialog.getByRole('heading', { name: '会话模式', level: 2, exact: true }), 4)).toEqual(models)
         if (screenshots !== undefined) await page.screenshot({ path: join(screenshots, `typography-presets-${suffix}.png`) })
         await dialog.getByRole('button', { name: '远程连接', exact: true }).click()
         const section = dialog.getByRole('region', { name: '远程连接', exact: true })

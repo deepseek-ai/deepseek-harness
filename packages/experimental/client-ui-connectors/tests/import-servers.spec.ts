@@ -145,7 +145,7 @@ async function bench(setup: Setup = {}) {
   for (const [name, double] of Object.entries(doubles)) {
     if (name !== setup.without) ctx.provide(name, double)
   }
-  await ctx.plugin(Connectors)
+  await ctx.use(Connectors)
   const service = ctx.get('connectors')
   if (service === undefined) throw new Error('the connectors service did not start')
 

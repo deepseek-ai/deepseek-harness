@@ -1,6 +1,6 @@
 /**
  * Static comparison of every plugin row of the shipped `sdk-preset` profile with the Desktop composition, read from
- * `dsh --dump-config` without booting. The agent preset declarations must be equal. A Host row compares with the
+ * `dsh --dump-config` without booting. The agent presets differ only in Web selection rules. A Host row compares with the
  * Desktop Host row of the same id, and a row enabled on one side only is reported. Rows switched off on both sides
  * are not compared, and neither are Desktop rows of browser UI plugins (`@deepseek-ai/dsh-client-ui-*`), which a
  * composition without a browser cannot mount. Record differences in `presetConfigParityExceptions`.
@@ -50,11 +50,16 @@ async function fixture(test: TestContext) {
   }
 }
 
-it('declares the same agent presets as Desktop', async (test) => {
+it('declares the same agent presets as Desktop without Web selection restrictions', async (test) => {
   const { desktop, sdk } = await fixture(test)
-  const declared = declarations(desktop)
-  expect(declared.size).toBeGreaterThan(0)
-  expect(declarations(await sdk())).toEqual(declared)
+  const declared = declarations(await sdk())
+  const web = declarations(desktop)
+  expect(compareEntries('config', 'config', declared, web)).toEqual([
+    { kind: 'config', key: 'preset-minimal:/config/availability' },
+    { kind: 'config', key: 'preset-standard:/config/availability' },
+  ])
+  expect(web.get('preset-minimal')).toHaveProperty('config.availability', 'hidden')
+  expect(web.get('preset-standard')).toHaveProperty('config.availability', 'legacy')
 })
 
 it('compares the Host rows with the Desktop composition', async (test) => {

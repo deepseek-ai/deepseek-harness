@@ -16,7 +16,7 @@ describe('/export Web download command', () => {
     ctx.provide('connection', {
       fetch: { register: () => () => Promise.resolve() },
     } as never)
-    const fiber = await ctx.plugin(SessionLogDownload)
+    const fiber = await ctx.use(SessionLogDownload)
 
     expect(descriptor).toMatchObject({
       name: 'export',

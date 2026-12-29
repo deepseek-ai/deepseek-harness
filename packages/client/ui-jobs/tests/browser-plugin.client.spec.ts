@@ -46,7 +46,7 @@ async function bench(options: { withAccess?: boolean; provideSession?: boolean }
       },
     } as never)
   }
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry).await()
   ctx.slots.register({
     name: 'root',
     children: {
@@ -73,9 +73,9 @@ async function bench(options: { withAccess?: boolean; provideSession?: boolean }
   ctx.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
   ctx.provide('remote', { $on: () => () => {} } as never)
   ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
-  await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
+  await ctx.use({ inject: localeInject, apply: applyLocale }).await()
   ctx.locale.setLocale('zh')
-  const fiber = ctx.plugin({ inject: [...inject], apply })
+  const fiber = ctx.use({ inject: [...inject], apply })
   await fiber.await()
   return {
     ctx,

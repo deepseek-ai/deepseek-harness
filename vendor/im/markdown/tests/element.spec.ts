@@ -20,7 +20,7 @@ afterEach(async () => {
 async function mount(config: Partial<FakeAdapterConfig> = {}, markdown = true) {
   const mounted = await mountFakeAdapter({ modes: { text: createTextMode() }, ...config })
   disposers.push(() => mounted.ctx.fiber.dispose())
-  const plugin = markdown ? await mounted.ctx.plugin(Markdown) : undefined
+  const plugin = markdown ? await mounted.ctx.use(Markdown) : undefined
   return { ...mounted, plugin }
 }
 
@@ -108,7 +108,7 @@ describe('markdown element', () => {
     elements.register('markdown', el => `[md:${el.attrs.content}]`)
     const mounted = await mountFakeAdapter({ modes: { text: mode } })
     disposers.push(() => mounted.ctx.fiber.dispose())
-    await mounted.ctx.plugin(Markdown)
+    await mounted.ctx.use(Markdown)
     expect((await mounted.bot.render(target, h.markdown('x'))).payloads.map(text)).toEqual(['[md:x]'])
   })
 })

@@ -15,7 +15,7 @@ import OfficeKit, { type OfficeImagesRequest, type OfficeSourceKey } from '../sr
 async function popplerAvailable(): Promise<boolean> {
   const probe = new Context()
   try {
-    await probe.plugin(LocalSubprocessRuntime)
+    await probe.use(LocalSubprocessRuntime)
     await Promise.all(['pdftoppm', 'pdfinfo'].map(command => probe.subprocess.resolveExecutable(command)))
     return true
   } catch (_notFound) {
@@ -56,10 +56,10 @@ beforeEach(() => { ctx = new Context() })
 afterEach(async () => { await ctx.fiber.dispose() })
 
 async function mount(): Promise<OfficeKit> {
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(LocalSubprocessRuntime)
   const outputDirectory = await mkdtemp(join(tmpdir(), 'dsh-office-kit-outputs-'))
   onTestFinished(() => rm(outputDirectory, { recursive: true, force: true }))
-  await ctx.plugin(OfficeKit, { outputDirectory })
+  await ctx.use(OfficeKit, { outputDirectory })
   return ctx.officeKit
 }
 

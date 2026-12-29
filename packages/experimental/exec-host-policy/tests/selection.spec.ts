@@ -23,12 +23,12 @@ import { ExecHostSelection } from '../src/selection.ts'
 
 async function setup(): Promise<{ ctx: Context; session: Session }> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-  await ctx.plugin(LocalFileSystem, { cwd: '/local' })
-  await ctx.plugin(WorkingDirectory, { defaultDirectory: '/local' })
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '' })
+  await ctx.use(LocalFileSystem, { cwd: '/local' })
+  await ctx.use(WorkingDirectory, { defaultDirectory: '/local' })
   return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('exec-host-policy-selection') }) }
 }
 

@@ -1,4 +1,4 @@
-# Agent Note: Headless caller authority for Auto review
+# Agent Note: Headless caller authority for Auto mode
 
 Status: implemented
 
@@ -10,13 +10,13 @@ Headless, SDK, and ACP admit tasks with `source.kind: 'user'`. Auto must recogni
 
 ## Decision
 
-The [experimental Auto layer](../../../../packages/experimental/auto-review/README.md#headless-supervision) supports explicit headless selection. Default profiles remain unchanged. This extends the Web-only scope of [per-tool Auto review](2026-08-28-auto-review.md); its risk classes, full-access execution, PTC exclusions, and lifecycle remain authoritative.
+The [experimental Auto layer](../../../../packages/experimental/auto-review/README.md#headless-supervision) supports explicit headless selection. Default profiles remain unchanged. [The Auto mode decision](2026-11-10-auto-review-response-review.md) owns the review unit, policy, failures, and lifecycle.
 
-The reviewer assigns user-sourced text the `user-instruction` role, including existing history and tasks admitted before Auto was selected. The user may be a human or a supervising caller. Both can define the task and authorize an exact medium-risk action, target, and scope. The current child's creation prompt and direct-parent messages keep their subordinate role; inherited and unverified creation prompts remain facts. Files, constraints, checkpoints, images, and tool results do not acquire instruction authority. Input producers own the source attribution; task text never selects its source. The message types and persisted fields remain unchanged.
+The reviewer presents user-sourced text as the user speaking, including existing history and tasks admitted before Auto was selected. The user may be a human or a supervising caller. Both can define the task and authorize actions. The current child's creation prompt and direct-parent messages keep the parent's subordinate authority; inherited and unverified creation prompts are evidence only. Files, instruction files, compaction summaries, images, and tool results do not acquire the user's authority. Input producers own the source attribution; task text never selects its source. The message types and persisted fields remain unchanged.
 
-Headless applies an explicit `--approval-policy` after selecting the permission preset. Saved policy continues when both options are omitted on resume. Pass `--permission-mode auto --approval-policy never` to select unattended Auto explicitly. This retains the structured denial and avoids dependence on a human answerer. `ask` still follows [the approval fallback decision](2026-09-24-auto-review-user-approval-fallback.md); it does not add a CLI approval transport. Application shutdown preserves the saved Auto selection. Restoring it requires the integration even when selecting another preset; removing the plugin while the application remains active still migrates live Sessions to Full access.
+Headless applies an explicit `--approval-policy` after selecting the permission preset. Saved policy continues when both options are omitted on resume. Pass `--permission-mode auto --approval-policy never` to select unattended Auto explicitly. Review failures then fail their calls instead of waiting for a human answerer. `ask` follows [the Auto mode decision](2026-11-10-auto-review-response-review.md); it does not add a CLI approval transport. Application shutdown preserves the saved Auto selection. Restoring it requires the integration even when selecting another preset; removing the plugin while the application remains active migrates live Sessions to Workspace write.
 
-The JSON projection includes existing durable error fields under its normal output bounds. A final denial carries `AutoReviewDeniedError` / `AUTO_REVIEW_DENIED` and optional reviewer detail; a technical or parsing failure carries `AutoReviewFailedError` / `AUTO_REVIEW_FAILED`. Neither executes the tool body. Completed agent execution does not imply that every requested action succeeded.
+The JSON projection includes existing durable error fields under its normal output bounds. A final denial carries `AutoReviewDeniedError` / `AUTO_REVIEW_DENIED` and optional reviewer detail, allowed siblings stopped by a denied call in the same response carry `AutoReviewStoppedError` / `AUTO_REVIEW_STOPPED`, and a technical or parsing failure carries `AutoReviewFailedError` / `AUTO_REVIEW_FAILED`. None executes the tool body. Completed agent execution does not imply that every requested action succeeded.
 
 ## Alternatives considered
 
@@ -30,4 +30,4 @@ The JSON projection includes existing durable error fields under its normal outp
 
 ## Consequences
 
-A supervisor can use Auto for implementation and gates, inspect structured denials, and resume with revision instructions. Native tools keep all supported tool bodies under review; direct Node effects inside PTC remain outside it. The reviewer remains a fallible model with full-access consequences, and the integration remains experimental and opt-in. Custom producers that use the user source are treated as the user; background context must use its own source.
+A supervisor can use Auto for implementation and gates, inspect structured denials, and resume with revision instructions. Every call outside the safe-call lists is reviewed, and a `run_code` program is reviewed as one call; direct Node effects inside PTC are judged only from the program's code. The reviewer remains a fallible model with full-access consequences, and the integration remains experimental and opt-in. Custom producers that use the user source are treated as the user; background context must use its own source.

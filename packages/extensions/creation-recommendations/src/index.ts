@@ -272,7 +272,7 @@ class PersonalizedPages {
       const { initialContent } = proposal.details
       const activation = await this.ctx.subagents.startActivation({
         provider: 'spawn', label: proposal.title, delivery: 'caller', signal, childId,
-        parent: agent, agentPreset: 'cordis', cwd: sourceDirectory,
+        parent: agent, agentPreset: 'ptc', cwd: sourceDirectory,
         prompt: [{ type: 'text', text: JSON.stringify({
           task: 'Create one new independently removable DSH interface plugin. Implement the accepted behavior and data scope in brief. Complete all development, testing, and UI/UX review yourself without delegating. Research APIs and choose the technical details needed to make it work. Do not add independent operations, data sources, automation or wider access beyond that scope. If unresolved business meaning prevents faithful implementation, stop without delivering a plugin. Load the dsh-doc skill and read references/plugin-development.md from its reported base directory. Do not install plugins, modify existing plugins or edit profile configuration.',
           title: proposal.title, brief: proposal.brief,

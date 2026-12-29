@@ -46,13 +46,13 @@ it('retains required cwd in the first request after proactive compaction with op
     await mountAgentLoopTestDependencies(ctx, {
       workingDirectory: true, systemPrompt: { includeHarnessIdentity: false, includeRuntimeContext: false },
     })
-    await ctx.plugin(TokenMeter)
+    await ctx.use(TokenMeter)
     const adapter = new CompactionAdapter()
     ctx.llm.registerAdapter(['mock'], adapter)
     ctx.tools.register(defineContentToolFixture({
       name: 'work', description: 'Do work.', parameters: {}, async execute() { return [{ type: 'text', text: 'work done' }] },
     }))
-    await ctx.plugin(BasicCompaction, {
+    await ctx.use(BasicCompaction, {
       auto: true, thresholdRatio: 0.5, headroomTokens: 0, quoteTokens: 20, maxTokens: 32,
     })
     const harness = await mountAgentLoopTestHarness(ctx)

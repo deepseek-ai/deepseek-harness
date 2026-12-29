@@ -12,7 +12,7 @@ export type EntryRegion = 'sidebar' | 'conversation' | 'rightbar'
 
 /** Region identity and footer actions injected into each registration. */
 export interface EntryMenuInjected {
-  /** Region of this registration; selects analytics attributes and the Creator prompt. */
+  /** Region of this registration; selects analytics attributes and the plugin creation prompt. */
   readonly region: EntryRegion
   readonly hooks: {
     /** Whether the Plugins page navigation service is present; the discovery row shows only while it is. */
@@ -20,7 +20,7 @@ export interface EntryMenuInjected {
   }
   /** Open the Plugins main list. */
   readonly browsePlugins: () => void
-  /** Start a Creator draft with this region's prompt without sending it. */
+  /** Start an Agent Mode draft with this region's prompt without sending it. */
   readonly createPlugin: () => void
 }
 
@@ -71,7 +71,7 @@ function EntryMenuRow({ entry, region, onDismiss, onOpen, onPinnedChange, t, ren
 }
 
 /**
- * Render unpinned sidebar entries or folded Conversation Views, followed by discovery and Creator actions.
+ * Render unpinned sidebar entries or folded Conversation Views, followed by discovery and plugin creation actions.
  * @param props - Owner dismissal callback, injected actions, and localized copy.
  * @returns Menu rows for the region's More menu.
  */

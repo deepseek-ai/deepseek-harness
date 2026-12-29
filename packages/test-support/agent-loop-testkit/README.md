@@ -65,7 +65,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const ctx = new Context()
-await ctx.plugin(MemorySessionDataService)
+await ctx.use(MemorySessionDataService)
 ```
 
 ### Prepare Session fixtures
@@ -87,12 +87,12 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const ctx = new Context()
-await ctx.plugin(MemorySessionDataService)
+await ctx.use(MemorySessionDataService)
 
 const draft = await createUnpublishedSession(ctx, { id: SessionId('draft') })
 draft.append('turn/start', { turn: 1 })
 
-await ctx.plugin(SessionStore)
+await ctx.use(SessionStore)
 const live = await createLiveSession(ctx, { id: SessionId('live') })
 live.append('turn/start', { turn: 1 })
 ```

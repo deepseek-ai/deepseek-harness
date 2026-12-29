@@ -28,7 +28,7 @@ let script: Record<string, Script | CliReply[]>
 beforeEach(async () => {
   const host = await createHost()
   ;({ ctx, subprocess, binDir } = host)
-  await ctx.plugin(Feishu, { binDir })
+  await ctx.use(Feishu, { binDir })
   account = host.pages[0]!.source
   script = {}
   subprocess.respond = (process) => {

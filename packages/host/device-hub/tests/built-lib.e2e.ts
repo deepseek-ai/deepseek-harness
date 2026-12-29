@@ -92,9 +92,9 @@ it.skipIf(!existsSync(new URL('index.js', lib)))('opens presence without evidenc
   }
 
   const { ctx, hub, peer, device } = await fixture(5, false)
-  await ctx.plugin(Registry).await()
-  await ctx.plugin(RemoteAccess).await()
-  await ctx.plugin(Gateway).await()
+  await ctx.use(Registry).await()
+  await ctx.use(RemoteAccess).await()
+  await ctx.use(Gateway).await()
   ctx.typert.register(TYPERT)
   const source = 'example/inventory'
   const verify = vi.fn((value: unknown) => value === 'verified-proof' ? 'asset-42' : undefined)
@@ -111,9 +111,9 @@ it.skipIf(!existsSync(new URL('index.js', lib)))('opens presence without evidenc
 
 it.skipIf(!existsSync(new URL('index.js', lib)))('checks device logout grants, targets and results through the published codecs', async () => {
   const { ctx, hub, peer } = await fixture()
-  await ctx.plugin(Registry).await()
-  await ctx.plugin(RemoteAccess).await()
-  await ctx.plugin(Gateway).await()
+  await ctx.use(Registry).await()
+  await ctx.use(RemoteAccess).await()
+  await ctx.use(Gateway).await()
   const { TYPERT } = await import(new URL('typert.host.js', lib).href) as { TYPERT: TypertContribution }
   const { TYPERT_REMOTE } = await import(new URL('typert.remote-client.js', lib).href) as { TYPERT_REMOTE: TypertRemoteInfo }
   ctx.typert.register(TYPERT)

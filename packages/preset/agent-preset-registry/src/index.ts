@@ -13,6 +13,7 @@ import type {} from '@deepseek-ai/dsh-tools'
 import type { AgentPresetDocument, AgentPresetRoster } from './types.ts'
 import type { PresetDisplaySource } from './types.ts'
 import { entryListProblem, type PresetDefinition } from './definition.ts'
+import { isBuiltInPreset } from './display.ts'
 import type { AgentPreset, Config } from './preset.ts'
 import { agentPresetProjectionDefinition, agentPresetSelectableProjectionDefinition } from './session.ts'
 import { auditRows, leakedServices, mountPreset, serviceForMount, type PresetMount } from './mount.ts'
@@ -56,6 +57,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
   static Config = z.object({
     default: z.string(),
     selectedDefault: z.string().volatile(),
+    legacyEnabled: z.boolean().default(false).volatile(),
   })
   private agentPresetProjectionHandle!: ProjectionHandle<string | null>
   private selectableProjectionHandle!: ProjectionHandle<'unrecorded' | 'recorded' | 'started'>
@@ -94,12 +96,36 @@ export class AgentPresetRegistry extends TypertRemoteService {
     agent.session.append('agent-preset/selected', { agentPreset: composed })
   }
 
-  /** Default preset for a subsequently created session; undefined when the deployment configures none. */
-  get defaultId(): string | undefined { return this.config.selectedDefault.get() ?? this.config.default }
+  /** Default for new sessions. A hidden choice falls back to the profile default, then to an offered Agent Mode. */
+  get defaultId(): string | undefined {
+    const saved = this.config.selectedDefault.get()
+    const deployed = this.config.default
+    const preferred = saved ?? deployed
+    if (preferred === undefined) return undefined
+    for (const candidate of [saved, deployed, 'ptc']) {
+      if (candidate === undefined) continue
+      const id = this.canonicalId(candidate)
+      // Preserve an unknown preferred id for the caller's agent-preset/not-found error.
+      if (id !== preferred && !this.definitions.has(id)) continue
+      if (this.offered(id)) return id
+    }
+    return undefined
+  }
+
+  private offered(id: string): boolean {
+    const availability = this.definitions.get(id)?.config.availability
+    return availability === undefined || (availability === 'legacy' && this.config.legacyEnabled.get())
+  }
+
+  /** Explicit declarations take precedence over the built-in Creator alias. */
+  private canonicalId(id: string): string {
+    return id === 'cordis' && !this.definitions.has(id) ? 'standard' : id
+  }
 
   /** The requested preset, or the default for a caller that names none. */
   private requested(id: string | undefined): string {
-    const wanted = id ?? this.defaultId
+    if (id !== undefined) return this.canonicalId(id)
+    const wanted = this.defaultId
     if (wanted === undefined) {
       throw new RemoteError('agent-preset/no-default', 'No default agent preset is configured. Specify a preset or configure `default`.', {
         available: [...this.definitions.keys()],
@@ -109,12 +135,13 @@ export class AgentPresetRegistry extends TypertRemoteService {
   }
 
   /**
-   * Read the preset recorded for a Session, including selections no longer in the roster.
+   * Resolve the Session's recorded preset for continuation, including presets hidden from the picker.
    * @param session - Session whose committed preset selection is read.
-   * @returns the recorded preset, or null when none was selected.
+   * @returns the effective preset id, or null when none was selected.
    */
   presetForSession(session: Session): string | null {
-    return this.agentPresetProjectionHandle.stateOf(session)
+    const id = this.agentPresetProjectionHandle.stateOf(session)
+    return id === null ? null : this.canonicalId(id)
   }
 
   /** Register and eagerly load a definition; activation failure remains visible in the roster.
@@ -231,13 +258,33 @@ export class AgentPresetRegistry extends TypertRemoteService {
     return rows.sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.id.localeCompare(b.id))
   }
 
-  /** Read the selection roster.
-   * @returns Current presets, each marked when it is the default.
+  /** Read the selection roster, with built-ins first and each group in configured order.
+   * @returns Picker choices, metadata for hidden selections and the installed Legacy switch policy.
    */
   @Remote('list')
   async remoteExportList(): Promise<AgentPresetRoster> {
+    const rows = await this.list()
     const defaultId = this.defaultId
-    return { presets: (await this.list()).map(row => ({ ...row, isDefault: row.id === defaultId })) }
+    const legacyIds: string[] = []
+    const unavailable = new Map<string, PresetDisplaySource>()
+    const presets = []
+    for (const row of rows) {
+      if (this.definitions.get(row.id)?.config.availability === 'legacy') legacyIds.push(row.id)
+      if (this.offered(row.id)) presets.push({ ...row, isDefault: row.id === defaultId })
+      else unavailable.set(row.id, row)
+    }
+    const creatorTarget = this.canonicalId('cordis')
+    const replacement = rows.find(row => row.id === creatorTarget)
+    if (replacement && creatorTarget !== 'cordis') {
+      unavailable.set('cordis', replacement)
+      if (legacyIds.includes(creatorTarget)) legacyIds.push('cordis')
+    }
+    presets.sort((a, b) => Number(isBuiltInPreset(b)) - Number(isBuiltInPreset(a)))
+    return {
+      presets,
+      ...legacyIds.length ? { legacyIds, legacyEnabled: this.config.legacyEnabled.get() } : {},
+      ...unavailable.size ? { unavailable: Object.fromEntries(unavailable) } : {},
+    }
   }
 
   /** Resolve an identity without starting an Agent.
@@ -260,7 +307,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
    */
   @Remote('read')
   readDocument(agentPreset: string): Promise<AgentPresetDocument> {
-    const record = this.definitions.get(agentPreset)
+    const record = this.definitions.get(this.canonicalId(agentPreset))
     if (record === undefined) {
       return Promise.reject(new RemoteError('agent-preset/not-found', `Unknown agent preset: ${agentPreset}`,
         { agentPreset, available: [...this.definitions.keys()] }))
@@ -369,9 +416,9 @@ export class AgentPresetRegistry extends TypertRemoteService {
     return Promise.resolve(this.composedPreset(agent.ctx) ?? null)
   }
 
-  /** Read the display metadata for the preset a Session records.
+  /** Read the display metadata for the Session's effective preset.
    * @param agent Target Agent.
-   * @returns The recorded preset's display source, or null when none is recorded or its definition is unavailable.
+   * @returns The resolved display source, or null without a recorded selection or a matching definition.
    */
   @Remote('label')
   remoteLabel(agent: Agent): PresetDisplaySource | null {
@@ -396,27 +443,17 @@ export class AgentPresetRegistry extends TypertRemoteService {
     return mount === undefined ? undefined : serviceForMount(this.owner, mount, name)
   }
 
-  /** Rebind an Agent whose preset can still change; the caller owns that check.
-   * @param ctx Agent context.
-   * @param id Requested preset.
-   * @returns The bound identity.
-   */
-  async recompose(ctx: Context, id: string): Promise<AgentPreset> {
-    const preset = await this.mount(ctx, id)
-    try { this.owner.emit('tools/change') }
-    catch (error) { this.owner.logger.warn(`Preset tools observer: ${String(error)}`) }
-    return preset
-  }
-
   /** Select a preset while no turn is running and none has started under the
    * Session's recorded preset. A Session that records no preset stays
    * selectable whatever turns its log holds. A Session whose log records the
    * preset and whose Agent runs its current revision keeps its composition;
-   * nothing is logged or announced.
+   * nothing is logged or announced. A change binds the preset and emits
+   * `tools/change` before recording `agent-preset/selected` in the Session.
    * @param agent Target Agent.
    * @param agentPreset Requested identity.
    * @returns Committed preset identity.
    * @throws RemoteError `agent-preset/locked` once the Session's preset is fixed.
+   * @throws RemoteError `agent-preset/not-found` when the resolved id has no declaration.
    */
   @Remote('select')
   async select(agent: Agent, agentPreset: string): Promise<string> {
@@ -425,10 +462,12 @@ export class AgentPresetRegistry extends TypertRemoteService {
       if (boundary.openTurnStartSeq !== null || this.selectableProjectionHandle.stateOf(agent.session) === 'started') {
         throw new RemoteError('agent-preset/locked', 'This session has already started', { sessionId: agent.id, agentPreset })
       }
-      const current = this.definitions.get(agentPreset)?.generation
-      if (current !== undefined && this.generationFor(agent.ctx) === current
-        && this.agentPresetProjectionHandle.stateOf(agent.session) === agentPreset) return agentPreset
-      const preset = await this.recompose(agent.ctx, agentPreset)
+      const id = this.canonicalId(agentPreset)
+      const current = this.definitions.get(id)?.generation
+      if (current !== undefined && this.generationFor(agent.ctx) === current && this.presetForSession(agent.session) === id) return id
+      const preset = await this.mount(agent.ctx, id)
+      try { this.owner.emit('tools/change') }
+      catch (error) { this.owner.logger.warn(`Preset tools observer: ${String(error)}`) }
       agent.session.append('agent-preset/selected', { agentPreset: preset.id })
       return preset.id
     })

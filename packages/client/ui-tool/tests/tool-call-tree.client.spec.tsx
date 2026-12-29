@@ -26,6 +26,15 @@ const root = (callId: string, call: ToolResultNode['call']): ToolResultNode => (
   content: [], isError: false, subCalls: [],
 })
 
+/** Read the call identity that the annotation slot's owner props carry. */
+function callIdentity(owner: unknown): { callId: string; toolName: string } {
+  if (typeof owner === 'object' && owner !== null && 'callId' in owner && 'toolName' in owner
+    && typeof owner.callId === 'string' && typeof owner.toolName === 'string') {
+    return { callId: owner.callId, toolName: owner.toolName }
+  }
+  throw new Error('the annotation slot received no call identity')
+}
+
 function props(
   block: ToolCallBlock,
   home?: string,
@@ -33,10 +42,15 @@ function props(
 ): ToolTreeProps {
   const snapshot = {} as SessionSnapshot
   const useSession = ((selector: (value: SessionSnapshot) => unknown) => selector(snapshot)) as ToolTreeProps['useSession']
-  const renderSlot = ((_key: string, owner: ToolCallOwnerProps, options?: { fallback?: React.ReactNode }) => {
+  const renderView = ((_key: string, owner: ToolCallOwnerProps, options?: { fallback?: React.ReactNode }) => {
     owners?.push(owner)
     return options?.fallback ?? null
   }) as unknown as ToolTreeProps['renderSlot']
+  const renderSlot: ToolTreeProps['renderSlot'] = (key, owner, options) => {
+    if (key !== 'tool.call.annotation') return renderView(key, owner, options)
+    const { callId, toolName } = callIdentity(owner)
+    return <span data-testid={`annotation-${callId}`}>{toolName}</span>
+  }
   const fixture: Partial<ToolTreeProps> = {
     useDisclosure,
     useTurnData: () => undefined,
@@ -321,6 +335,43 @@ describe('ToolCallTree', () => {
     ])
   })
 
+  it('supplies the annotations of each call to the seat of its row, outside the disclosure target', () => {
+    const block = {
+      ...root('parent', { name: 'custom_parent', argsRaw: '{}' }),
+      content: [{ type: 'text' as const, text: 'Parent output' }],
+      subCalls: [root('child', { name: 'custom_child', argsRaw: '{}' })],
+    }
+    const view = render(<ToolCallTree {...props(block)} />)
+    for (const [callId, toolName] of [['parent', 'custom_parent'], ['child', 'custom_child']] as const) {
+      const annotation = view.getByTestId(`annotation-${callId}`)
+      expect(annotation.textContent).toBe(toolName)
+      const call = annotation.closest('[data-chat-call-id]')
+      expect(call?.getAttribute('data-chat-call-id')).toBe(callId)
+      expect(annotation.closest('[data-expandable]')).toBeNull()
+    }
+    const parent = view.container.querySelector<HTMLElement>('[data-chat-call-id="parent"] [data-expandable]')!
+    fireEvent.click(view.getByTestId('annotation-parent'))
+    expect(parent.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(parent)
+    expect(parent.getAttribute('aria-expanded')).toBe('true')
+    expect(view.getByTestId('annotation-parent')).toBeTruthy()
+  })
+
+  it('shows a program call\'s annotations on its header row and not on the rows it discloses', () => {
+    const block = {
+      ...root('program', { name: 'run_code', argsRaw: '{"code":"await tools.read({})","description":"Read a file"}' }),
+      subCalls: [root('child', { name: 'custom_child', argsRaw: '{}' })],
+    }
+    const view = render(<ToolCallTree {...props(block)} />)
+    const header = view.container.querySelector('[data-program-call] > div > [data-disclosure-header]')!
+    expect(header.contains(view.getByTestId('annotation-program'))).toBe(true)
+    expect(view.queryByTestId('annotation-child')).toBeNull()
+    openProgramCalls(view.container)
+    expect(view.getAllByTestId('annotation-program')).toHaveLength(1)
+    expect(header.contains(view.getByTestId('annotation-program'))).toBe(true)
+    expect(view.getByTestId('annotation-child').closest('[data-chat-call-id]')?.getAttribute('data-chat-call-id')).toBe('child')
+  })
+
   it('renders an Auto denial generically before keyed slot dispatch', () => {
     const block = {
       ...root('denied', { name: 'skill', argsRaw: '{"name":"deploy"}' }),
@@ -331,11 +382,26 @@ describe('ToolCallTree', () => {
         reason: 'not authorized',
       },
     }
-    const renderSlot = vi.fn(() => <div data-testid="keyed-skill" />)
+    const renderSlot = vi.fn((key: string) => key === 'tool.call.toolview' ? <div data-testid="keyed-skill" /> : null)
     const view = render(<ToolCallTree {...props(block)} renderSlot={renderSlot as ToolTreeProps['renderSlot']} />)
 
-    expect(renderSlot).not.toHaveBeenCalled()
+    expect(renderSlot.mock.calls.map(([key]) => key)).toEqual(['tool.call.annotation'])
     expect(view.queryByTestId('keyed-skill')).toBeNull()
-    expect(view.getByText('Auto review 已拒绝')).toBeTruthy()
+    expect(view.container.querySelector('[data-state="error"]')).not.toBeNull()
+    expect(view.getByText('skill · deploy')).toBeTruthy()
+  })
+
+  it('renders a call stopped by Auto mode as stopped and keeps its ordinary summary', () => {
+    const block = {
+      ...root('stopped', { name: 'write', argsRaw: '{"file_path":"/w/a.ts","content":"x"}' }),
+      isError: true,
+      error: { name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_STOPPED', reason: 'Call 1: deletes data' },
+    }
+    const view = render(<ToolCallTree {...props(block)} />)
+
+    expect(view.container.querySelector('[data-state="stopped"]')).not.toBeNull()
+    // Only the row's spoken state names the stop; the summary stays the file.
+    expect(view.getAllByText('已停止')).toHaveLength(1)
+    expect(view.getByText('/w/a.ts')).toBeTruthy()
   })
 })

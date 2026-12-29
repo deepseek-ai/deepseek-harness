@@ -809,11 +809,16 @@ describe('web e2e: long Chat scroll contract', () => {
             yield chunk
           }
         })
-        const resolved = await world.scaffold.ctx.sessionController.resolveAgent(brandString<SessionId>(`visible-fold-${scenario.name}`))
+        const sessionId = brandString<SessionId>(`visible-fold-${scenario.name}`)
+        const resolved = await world.scaffold.ctx.sessionController.resolveAgent(sessionId)
         if ('error' in resolved) throw resolved.error
-        // Maintenance keeps the accepted message in the inbox, so its echo folds the earlier work before the Turn starts.
+        // Pausing in agent/pre-step holds the claimed message in inbox.admitting so the fold settles before step/start.
         const promptGate = Promise.withResolvers<undefined>()
-        const maintenance = resolved.agent.runMaintenance(() => promptGate.promise)
+        const disposePreStep = world.scaffold.ctx.on('agent/pre-step', async ({ agent }, next) => {
+          if (agent.id === sessionId) await promptGate.promise
+          return await next()
+        })
+        const maintenance = promptGate.promise.finally(disposePreStep)
         const trace = page.evaluate(({ marker, race }) => new Promise<FoldMotionSample[]>((resolveTrace) => {
           const host = document.querySelector<HTMLElement>('[data-conversation-scroll]')!
           const column = host.querySelector<HTMLElement>('[data-chat-flow]:has(> [data-slot="conversation.chat.flow"])')!
@@ -861,7 +866,7 @@ describe('web e2e: long Chat scroll contract', () => {
               }
               if (raceApplied) host.setAttribute('data-fold-race-applied', '')
             }
-            const message = [...column.querySelectorAll<HTMLElement>('[data-submission-echo], [data-chat-flow-kind="user"]')]
+            const message = [...column.querySelectorAll<HTMLElement>('[data-submission-echo], [data-pending-steering], [data-inbox-admitting], [data-chat-flow-kind="user"]')]
               .find(element => element.textContent?.includes(marker))
             const step = stepPosition()
             samples.push({ t: performance.now(), ordinaryGrowth, top: host.scrollTop, bodyY: body.getBoundingClientRect().top,

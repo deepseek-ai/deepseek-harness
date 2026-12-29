@@ -8,7 +8,7 @@ const REF = credentialRef('DEEPSEEK_API_KEY')
 
 async function boot(seed: Record<string, string> = {}): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemoryCredentials, seed)
+  await ctx.use(MemoryCredentials, seed)
   return ctx
 }
 
@@ -76,7 +76,7 @@ describe('the credentials seam through the memory provider', () => {
 
   it('removes the service with its fiber', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(MemoryCredentials)
+    const fiber = await ctx.use(MemoryCredentials)
     expect(ctx.get('credentials')).toBeDefined()
     await fiber.dispose()
     expect(ctx.get('credentials')).toBeUndefined()

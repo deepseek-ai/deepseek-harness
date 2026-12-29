@@ -247,7 +247,7 @@ while :; do sleep 60; done
 `, { mode: 0o700 })
 
     const ctx = new Context()
-    const fiber = await ctx.plugin(LocalSubprocessRuntime)
+    const fiber = await ctx.use(LocalSubprocessRuntime)
     let descendant: number | undefined
     let handle: SubprocessTerminalHandle | undefined
     try {

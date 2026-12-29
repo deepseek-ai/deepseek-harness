@@ -53,7 +53,7 @@ The export file can be downloaded until the expiry time shown. When the export h
 
 The imported sessions appear under the workspace you chose, with the titles and times they have on the DeepSeek website. Open one to see the original questions, reasoning, web searches, and answers; send a new message in the composer to continue, and the model sees the earlier content. Continuing needs an available model: sign in to your DeepSeek account, or [configure a model](./providers.md).
 
-Before you send the first new message, you can choose a mode for the session with the mode button in the composer. To keep a conversation close to the DeepSeek website, choose [Chat mode](#chat-mode); to have DSH read and change files and run commands for a task, choose **Standard mode**.
+Before you send the first new message, you can choose a mode for the session with the mode button in the composer. Choose [Chat mode](#chat-mode) for a conversation like the one on the DeepSeek website. Choose **Agent Mode** to turn the conversation into a report, analyze files or edit code.
 
 ![An imported session: the three imported sessions on the left, and a notice above the composer that the mode can be switched before the conversation starts](deepseek-chat-import-continue.png)
 
@@ -66,7 +66,7 @@ Chat mode gives a conversation close to the DeepSeek website. Use it to continue
 
 - **Thinking**: the model thinks before it answers. Select the **Completed** row above an answer to expand the reasoning and the searches.
 - **Web search**: when a question needs current information, the model searches the web and reads links, then answers from them.
-- **Conversation only**: it does not read or change files in the workspace or run commands. Choose **Standard mode** when you need DSH to change files or run commands.
+- **Conversation only**: it does not read or change files in the workspace or run commands. Choose **Agent Mode** when you need DSH to change files or run commands.
 
 Choose Chat mode in these places:
 

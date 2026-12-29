@@ -33,13 +33,13 @@ afterEach(async () => {
 async function mount() {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
+  await ctx.use(Http)
+  await ctx.use(Satori)
   ctx.on('http/fetch', () => {
     throw new Error('unexpected network request')
   })
   const config = Config({ appId: '102106848', secret: 'secret', transport: 'none' } as QQConfig)
-  await ctx.plugin(QQBot, config)
+  await ctx.use(QQBot, config)
   const bot = ctx.bots[0] as QQBot
   bot.selfId = SELF_ID
   bot.unionOpenid = SELF_UNION

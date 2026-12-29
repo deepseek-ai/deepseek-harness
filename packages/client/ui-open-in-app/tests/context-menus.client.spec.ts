@@ -39,7 +39,7 @@ it('offers image actions on file targets, copies absolute paths, and keeps save 
   ctx.provide('fileActions', { save, copyImage: copy, canSaveAs: true } as never)
   const paths = new OpenInAppPathController(remote)
   const directories = new OpenInAppController()
-  const fiber = ctx.plugin({ apply: (plugin: Context) => {
+  const fiber = ctx.use({ apply: (plugin: Context) => {
     registerContextMenus(plugin, paths, key => key, directories, vi.fn())
     registerFileMenus(plugin, ctx.fileActions, key => key)
   } })

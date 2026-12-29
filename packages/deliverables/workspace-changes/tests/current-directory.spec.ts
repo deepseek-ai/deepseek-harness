@@ -31,10 +31,10 @@ it.each(['write', 'edit', 'str_replace_editor'] as const)('captures the resolved
   cleanups.push(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   const harness = await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(ToolFs)
-  await ctx.plugin(StrReplaceEditor)
-  await ctx.plugin(WorkspaceChanges)
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(ToolFs)
+  await ctx.use(StrReplaceEditor)
+  await ctx.use(WorkspaceChanges)
   const args = name === 'write'
     ? { file_path: 'witness.txt', content: 'after\n' }
     : name === 'edit'
@@ -73,8 +73,8 @@ it('delegates filesystem intents without a recorded tool actor and preserves a r
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(WorkspaceChanges)
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(WorkspaceChanges)
   const target = await ctx.fs.resolve('witness.txt')
   const bare = vi.fn(() => undefined)
   await ctx.waterfall('fs/write-intent', target, undefined, bare)
