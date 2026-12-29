@@ -115,7 +115,7 @@ describe('CodeBody fallback and address validation', () => {
 
     const { sessionId, view, setDocument } = await boot({ registerViewer: true })
     expect(view.container.querySelector('[data-stub-code-viewer="source.ts"]')?.textContent).toBe(text)
-    setDocument(sessionFileAddress(sessionId, 'binary.bin'), { kind: 'bytes', data: new Uint8Array() })
+    setDocument(sessionFileAddress(sessionId, 'binary.bin'), { kind: 'bytes', data: new Blob() })
     expect(view.container.textContent).toBe('')
   })
 

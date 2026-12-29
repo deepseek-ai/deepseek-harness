@@ -31,7 +31,7 @@ kind: "package-reference"
 |---|---|---|
 | `stat(sessionId, location)` | `WorkspaceFileStat { absolutePath, version, bytes? }` | 已授权主机上绝对路径普通文件的身份、版本与大小，不含内容 |
 | `read(sessionId, location, { offset?, limit? })` | `WorkspaceFileText` = stat + `{ offset, text, lines, eof }` | 绝对路径上 UTF-8 文本文件的一个行窗口；`lines` 计行数，使单个空行与越过文件末尾的页可区分 |
-| `readBytes(sessionId, location, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | 以 `Uint8Array` 返回完整文件或有界字节范围；相对 `location.path` 需传入绝对 `baseFile` |
+| `readBytes(sessionId, location, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | 完整文件或字节范围在 Host 上是 `Uint8Array`，在浏览器中是 `Blob`；相对 `location.path` 需传入绝对 `baseFile` |
 | `list(sessionId, location)` | `WorkspaceDirectoryListing { path, entries, truncated }` | 限定在 Session 于 `location.hostId` 已授权根内的单个目录直接子项 |
 | `search(sessionId, location, { query, excludedPaths, includeHidden, respectGitignore })` | `WorkspaceFileSearchResult { matches, truncated, incomplete }` | `location.path`（须位于 `location.hostId` 的已授权根内）中名称或相对路径包含查询的条目 |
 | `changes(sessionId, location)` | `WorkspaceFileWatchFrame` 流 | 订阅就绪确认，随后为单个文件或限定在工作区授权根内目录直接子项的失效通知 |
@@ -48,9 +48,9 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 二进制读取
 
-`read` 按行分页，绝不按字节；字节窗口走 `readBytes(sessionId, { path, hostId? }, { range: { offset?, length? } })`。`options.range.offset` 是 0 起算的首字节，缺省为 0；`options.range.length` 是窗口最多的字节数，缺省为 `maxBytes` 且不得超过它——更长的窗口以 `too-large` 失败而不是被截短，不是整数或越界的 offset / length 则是 `gateway/bad-request`。窗口以 `Uint8Array` 类型的 `data` 返回，到文件末尾时短于 `length`，位于或越过末尾时为空；窗口含文件最后一个字节时 `eof` 为 true。不做任何解码，也不按二进制拒绝，因此图片或含 NUL 的文件在 `read` 以 `not-text` 失败之处仍可读出。与页一样附带同一 `version` 与 `bytes`。
+`read` 按行分页，绝不按字节；字节窗口走 `readBytes(sessionId, { path, hostId? }, { range: { offset?, length? } })`。`options.range.offset` 是 0 起算的首字节，缺省为 0；`options.range.length` 是窗口最多的字节数，缺省为 `maxBytes` 且不得超过它——更长的窗口以 `too-large` 失败而不是被截短，不是整数或越界的 offset / length 则是 `gateway/bad-request`。`data` 字段包含窗口内容，到文件末尾时短于 `length`，位于或越过末尾时为空；窗口含文件最后一个字节时 `eof` 为 true。不做任何解码，也不按二进制拒绝，因此图片或含 NUL 的文件在 `read` 以 `not-text` 失败之处仍可读出。与页一样附带同一 `version` 与 `bytes`。
 
-必填的选项对象传 `{}` 时，在 `maxFileBytes` 上限内读取完整文件；传 `{ range: {} }` 时，在 `maxBytes` 上限内读取默认字节窗口。超大完整文件失败，不截断。`baseFile` 与 `range` 可以组合，窗口始终不受完整文件上限约束。二进制 Remote 使用 Connection 的 multipart 响应传递 JSON 元数据与原始字节；生成的 Client 直接返回 `Uint8Array<ArrayBuffer>`，无需 base64 解码。调用方取消会传到文件系统。端点返回数据，不提供可导航的文档。
+必填的选项对象传 `{}` 时，在 `maxFileBytes` 上限内读取完整文件；传 `{ range: {} }` 时，在 `maxBytes` 上限内读取默认字节窗口。超大完整文件失败，不截断。`baseFile` 与 `range` 可以组合，窗口始终不受完整文件上限约束。二进制 Remote 使用 Connection 的 multipart 响应传递 JSON 元数据与原始字节；生成的 Client 将附件作为 `Blob` 返回。调用方取消会传到文件系统。端点返回数据，不提供可导航的文档。
 
 ### 文件读取与目录检查
 

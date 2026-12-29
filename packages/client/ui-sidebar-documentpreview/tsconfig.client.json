@@ -64,6 +64,9 @@
       "path": "../../api/workspace-files/tsconfig.client.json"
     },
     {
+      "path": "../../typert/protocol"
+    },
+    {
       "path": "../../util/workspace-path"
     },
     {

@@ -77,8 +77,8 @@ export interface WorkspaceByteReadOptions {
 }
 
 /**
- * One byte window of a workspace file as a Client reads it: raw bytes, no text
- * decoding and no binary rejection. `bytes` is the complete file's size.
+ * Host byte window before Remote encoding. The browser receives a Blob in the data field.
+ * `bytes` is the complete file's size.
  */
 export interface WorkspaceFileBytes<Data extends Uint8Array = Uint8Array> extends WorkspaceFileStat {
   /** First byte of the window, as requested. */

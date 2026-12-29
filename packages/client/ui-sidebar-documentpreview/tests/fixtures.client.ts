@@ -244,7 +244,7 @@ export function harness(
 
 /** Native byte result returned by the generated workspace Remote. */
 export function byteResult(data = new Uint8Array([0, 1, 255])): RemoteResult<DocumentFileBytes> {
-  return { ok: true, value: { absolutePath: '/host/notes', version: 'v1', offset: 0, eof: true, bytes: data.byteLength, data } }
+  return { ok: true, value: { absolutePath: '/host/notes', version: 'v1', offset: 0, eof: true, bytes: data.byteLength, data: new Blob([data]) } }
 }
 
 /**

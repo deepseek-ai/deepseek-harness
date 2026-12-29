@@ -203,12 +203,27 @@ test('paint queued during channel replacement cannot reuse its generation on the
   expect(requested).toBe(0)
 })
 
+test('rejects inconsistent page dimensions before reading pixels and propagates Remote failures', async () => {
+  const f = fixture(); await f.open()
+  const read = vi.spyOn(Blob.prototype, 'arrayBuffer')
+  // Each reply breaks only one of width, height and byte length, so no check can stand in for another.
+  for (const [width, height, bytes] of [[2, 1, 8], [1, 2, 8], [1, 1, 3]] as const) {
+    const result = f.doc.pagePreview(area)
+    ;(await f.next('pagePreview')).reply({ width, height, rgba: new Blob([new Uint8Array(bytes)]) })
+    await expect(result).rejects.toMatchObject({ code: 'gateway/internal', message: 'Invalid Office page response.' })
+  }
+  expect(read).not.toHaveBeenCalled()
+  const failed = f.doc.pagePreview(area)
+  ;(await f.next('pagePreview')).fail('expired')
+  await expect(failed).rejects.toThrow('expired')
+})
+
 test('static page pixels use pagePreview without a shared-frame request', async () => {
   const f = fixture(); await f.open()
   const result = f.doc.pagePreview({ x: 0, y: 0, width: 15, height: 15, pixelWidth: 1, pixelHeight: 1 })
   const call = await f.next('pagePreview'), rgba = Uint8Array.of(1, 2, 3, 4)
   expect(call.args[1]).not.toHaveProperty('frame')
-  call.reply({ width: 1, height: 1, rgba })
+  call.reply({ width: 1, height: 1, rgba: new Blob([rgba]) })
   expect(await result).toEqual({ width: 1, height: 1, rgba })
 })
 

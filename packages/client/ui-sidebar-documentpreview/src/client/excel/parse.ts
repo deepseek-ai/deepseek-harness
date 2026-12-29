@@ -4,7 +4,7 @@ import type { ExcelFormat } from './format.ts'
 import { EXCEL_UNSUPPORTED_FEATURES, type ExcelLimits, type ExcelPreview } from './model.ts'
 
 /**
- * Parse workbook bytes in a disposable Worker, copying the retained preview buffer.
+ * Parse workbook bytes in a disposable Worker, reading a shared file snapshot.
  * @param bytes - Borrowed complete file bytes.
  * @param format - Format selected by the registered filename suffix.
  * @param limits - File, matrix, and elapsed-time limits.
@@ -12,10 +12,10 @@ import { EXCEL_UNSUPPORTED_FEATURES, type ExcelLimits, type ExcelPreview } from 
  * @returns Parsed sheets; rejects with a locale key on parser failures.
  */
 export function parseExcel(
-  bytes: Uint8Array<ArrayBuffer>, format: ExcelFormat, limits: ExcelLimits, signal: AbortSignal,
+  bytes: Blob, format: ExcelFormat, limits: ExcelLimits, signal: AbortSignal,
 ): Promise<ExcelPreview> {
   signal.throwIfAborted()
-  if (bytes.byteLength > limits.maxBytes) return Promise.reject(new Error('tooLarge'))
+  if (bytes.size > limits.maxBytes) return Promise.reject(new Error('tooLarge'))
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' }))
     let worker: Worker
@@ -53,8 +53,7 @@ export function parseExcel(
     }
     signal.addEventListener('abort', abort, { once: true })
     try {
-      const copy = bytes.slice()
-      worker.postMessage({ bytes: copy, format, limits }, [copy.buffer])
+      worker.postMessage({ bytes, format, limits })
     } catch (error) { finish(); reject(new Error('invalid', { cause: error })) }
   })
 }

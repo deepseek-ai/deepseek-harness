@@ -86,12 +86,16 @@ async function boot() {
         expect(resource).not.toHaveProperty('operations')
         expect('ctx' in props).toBe(false)
         expect('useDocumentPreview' in props).toBe(false)
+        const { content } = props
+        let output: string | number = 'renderer'
+        if (content.kind === 'text') output = content.text
+        else if (content.kind === 'bytes') output = content.data.size
         return (
           <div
             data-renderer={id} data-renderer-tab={tab.id}
             data-renderer-path={resource.value?.absolutePath} data-renderer-version={resource.value?.version}
           >
-            {props.content.kind === 'text' ? props.content.text : props.content.kind === 'bytes' ? new TextDecoder().decode(props.content.data) : 'renderer'}
+            {output}
           </div>
         )
       },
@@ -151,7 +155,7 @@ describe('document extension seat', () => {
     h.open('notes.md')
     await waitFor(() => {
       const body = h.view.container.querySelector('[data-renderer="extension-reader"]')
-      expect(body?.textContent).toBe('all')
+      expect(body?.textContent).toBe('3')
       expect(body?.getAttribute('data-renderer-path')).toBe('/host/notes')
       expect(body?.getAttribute('data-renderer-version')).toBe('v1')
     })

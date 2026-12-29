@@ -25,7 +25,7 @@ vi.mock('../src/client/office/face.ts', async (importOriginal) => {
 
 const file = { sessionId: 's1' as SessionId, path: 'report.DOCX' }
 const generation = ('renderer' as OfficeKitGeneration)
-const pdf = new Uint8Array([37, 80, 68, 70])
+const pdf = new Blob([Uint8Array.of(37, 80, 68, 70)])
 const source = { absolutePath: '/report.docx', version: 'v1', offset: 0, eof: true, bytes: 4, data: pdf }
 const converted = { ok: true as const, value: { ...source, generation, missingFonts: ['Missing Serif'] } }
 
@@ -67,7 +67,7 @@ async function harness(config: Partial<OfficeLimits> = {}, missing?: 'remote' | 
   const render = vi.fn<ClientRemote['officeKit']['render']>().mockResolvedValue(converted)
   const rendererGeneration = vi.fn<ClientRemote['officeKit']['generation']>().mockResolvedValue({ ok: true, value: generation })
   const stat = vi.fn<ClientRemote['workspaceFiles']['stat']>().mockResolvedValue({ ok: true, value: source })
-  const readBytes = vi.fn<ClientRemote['workspaceFiles']['readBytes']>().mockResolvedValue({ ok: true, value: { ...source, data: pdf.subarray(0, 1), eof: false } })
+  const readBytes = vi.fn<ClientRemote['workspaceFiles']['readBytes']>().mockResolvedValue({ ok: true, value: { ...source, data: pdf.slice(0, 1), eof: false } })
   const removeNotice = vi.fn()
   const recorded: { options: { name: string; store: OfficeStore; inject: (id: SessionId, actions: ReturnType<OfficeStore['create']>['actions']) => OfficeBodyInjected }; component: unknown }[] = []
   const register = vi.fn((options: typeof recorded[number]['options'], component: unknown) => { recorded.push({ options, component }); return removeNotice })
@@ -118,7 +118,7 @@ it.each(['remote', 'render', 'files'] as const)('keeps Word and PowerPoint regis
 })
 
 it('requests a Host PDF with source identity and borrows the same binary cache result', async () => {
-  const h = await harness({ maxCachedBytes: pdf.byteLength })
+  const h = await harness({ maxCachedBytes: pdf.size })
   try {
     const result = await h.read()
     expect(h.render).toHaveBeenCalledExactlyOnceWith(file.sessionId, file.path, 'foreground', expect.any(AbortSignal))

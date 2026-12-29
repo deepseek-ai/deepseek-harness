@@ -9,7 +9,7 @@ import { OfficePreviewCache } from '../src/client/office/cache.ts'
 
 const file = { sessionId: 's1' as SessionId, path: 'report.docx' }
 const result = (version = 'v1', text = 'pdf!', generation = 'renderer'): Awaited<ReturnType<ReadOfficeDocument>> => ({
-  ok: true, value: { absolutePath: '/report.docx', version, offset: 0, eof: true, missingFonts: [], data: new TextEncoder().encode(text), generation: (generation as OfficeKitGeneration) },
+  ok: true, value: { absolutePath: '/report.docx', version, offset: 0, eof: true, missingFonts: [], data: new Blob([text]), generation: (generation as OfficeKitGeneration) },
 })
 function harness(entries = 2, bytes = 32, pending = 8, readers = 32) {
   const stat = vi.fn().mockResolvedValue({ ok: true, value: { absolutePath: '/report.docx', version: 'v1' } })
@@ -107,7 +107,7 @@ it('reuses the borrowed binary PDF at the exact byte budget without copying', as
     expect(cached).toBe(converted)
     if (!cached.ok || !converted.ok) throw new Error('Expected PDF bytes')
     expect(cached.value.data).toBe(converted.value.data)
-    expect(cached.value.data.byteLength).toBe(4)
+    expect(cached.value.data.size).toBe(4)
     expect(h.convert).toHaveBeenCalledOnce()
   } finally { await h.cache.dispose() }
 })
@@ -115,7 +115,7 @@ it('reuses the borrowed binary PDF at the exact byte budget without copying', as
 it('does not retain a different canonical source even when its version token matches', async () => {
   const h = harness()
   h.convert.mockResolvedValue({ ok: true, value: {
-    absolutePath: '/replacement.docx', version: 'v1', offset: 0, eof: true, missingFonts: [], generation: 'renderer' as OfficeKitGeneration, data: new Uint8Array([1]),
+    absolutePath: '/replacement.docx', version: 'v1', offset: 0, eof: true, missingFonts: [], generation: 'renderer' as OfficeKitGeneration, data: new Blob([Uint8Array.of(1)]),
   } })
   try {
     await h.read()

@@ -85,7 +85,7 @@ const definition: DocumentPreviewDefinition = {
 }
 type Result = Awaited<ReturnType<ReadOfficeDocument>>
 const result = (version = 'v1', missingFonts: readonly string[] = []): Result => ({ ok: true, value: {
-  absolutePath: ABSOLUTE_PATH, version, data: new TextEncoder().encode(`PDF ${version}`),
+  absolutePath: ABSOLUTE_PATH, version, data: new File([version], `PDF ${version}`),
   offset: 0, eof: true, missingFonts, generation: 'engine' as OfficeKitGeneration,
 } })
 
@@ -131,10 +131,12 @@ function setup(fileName?: string, native?: (owner: NativeOwner) => ReactNode) {
         return { ...info, tab: { ...info.tab, visible: tab.visible } }
       },
       useStore: useOffice, actions: office.actions, ...injected, retainTab,
-      t: makeTranslate(en), renderSlot: (name: string, child: { content: DocumentContent }, options?: { fallback?: ReactNode }) => (
-        name === 'sidebar.right.tab.document.office.native' ? native?.(child as NativeOwner) ?? options?.fallback
-          : <p data-test-pdf data-fallback={name.endsWith('.spreadsheet') ? 'spreadsheet' : 'pdf'}>{child.content.kind === 'bytes' ? new TextDecoder().decode(child.content.data) : ''}</p>
-      ),
+      t: makeTranslate(en), renderSlot: (name: string, child: { content: DocumentContent }, options?: { fallback?: ReactNode }) => {
+        if (name === 'sidebar.right.tab.document.office.native') return native?.(child as NativeOwner) ?? options?.fallback
+        const { content } = child
+        const label = content.kind === 'bytes' && content.data instanceof File ? content.data.name : ''
+        return <p data-test-pdf data-fallback={name.endsWith('.spreadsheet') ? 'spreadsheet' : 'pdf'}>{label}</p>
+      },
     } as OfficeBodyProps
     return <OfficeBody {...props} />
   }
@@ -213,7 +215,7 @@ it.each(['declared', 'exception'] as const)('automatically retries a %s conversi
 
 it.each(['replace', 'close', 'hide'] as const)('retires pending conversion on %s and ignores a late rejection', async (transition) => {
   const h = setup()
-  h.h.bytes.mockResolvedValue({ ok: true, value: { absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0, eof: true, data: new Uint8Array() } })
+  h.h.bytes.mockResolvedValue({ ok: true, value: { absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0, eof: true, data: new Blob() } })
   const mounted = render(<h.View />)
   const previous = h.request()
   if (transition === 'replace') mounted.rerender(<h.View renderer={false} />)
@@ -257,7 +259,7 @@ it.each(['declared', 'exception', 'foreign'] as const)('shows %s conversion fail
 
 it('starts no conversion when a body receives ordinary shared content', () => {
   const h = setup()
-  const props = { ...h.h.props(), content: { kind: 'bytes', data: new Uint8Array() },
+  const props = { ...h.h.props(), content: { kind: 'bytes', data: new Blob() },
     resourceAddress: ADDRESS, wrap: false, scrollportRef: vi.fn(),
     addResource: vi.fn(), setResources: vi.fn(),
     renderSlot: (_name: string, _owner: unknown, options?: { fallback?: ReactNode }) => options?.fallback,
@@ -284,7 +286,7 @@ it('shows the current revision’s missing fonts in the toolbar and clears stale
   fireEvent.click(screen.getByRole('button', { name: 'Missing fonts: 1. Click to view.' }))
   expect(screen.getByRole('dialog').textContent).toContain('Missing Sans')
   expect(screen.getByRole('dialog').textContent).not.toContain('Missing Serif')
-  h.h.bytes.mockResolvedValue({ ok: true, value: { absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0, eof: true, data: new Uint8Array() } })
+  h.h.bytes.mockResolvedValue({ ok: true, value: { absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0, eof: true, data: new Blob() } })
   view.rerender(<h.View renderer={false} />)
   await settle()
   expect(screen.queryByRole('button', { name: /Missing fonts:/ })).toBeNull()
@@ -479,7 +481,7 @@ it('renders the format fallback when no native preview is registered', () => {
 it('offers native rendering for ordinary shared content without recording unavailability', () => {
   const h = setup()
   const owners: NativeOwner[] = []
-  const props = { ...h.h.props(), content: { kind: 'bytes', data: new Uint8Array() },
+  const props = { ...h.h.props(), content: { kind: 'bytes', data: new Blob() },
     resourceAddress: 'dsh-resource://file/session/s1/book.docx', wrap: false, scrollportRef: vi.fn(),
     addResource: vi.fn(), setResources: vi.fn(),
     renderSlot: (_name: string, owner: NativeOwner) => { owners.push(owner); return <p>Native bytes</p> },

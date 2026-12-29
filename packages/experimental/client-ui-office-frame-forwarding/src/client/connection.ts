@@ -265,7 +265,15 @@ export class OfficeConnection {
       part: (part: number) => run(id => this.remote.part(id, part)).then(updated),
       viewport: (value: OfficeViewport) => run(id => this.remote.viewport(id, value)),
       values: (query: OfficeHeaderQuery) => run(id => this.remote.values(id, query)),
-      pagePreview: (value: OfficePagePreviewRequest) => run(id => this.remote.pagePreview(id, value)),
+      pagePreview: (value: OfficePagePreviewRequest) => run(async (id) => {
+        const result = await this.remote.pagePreview(id, value)
+        if (!result.ok) return result
+        const { width, height, rgba } = result.value
+        if (width !== value.pixelWidth || height !== value.pixelHeight || rgba.size !== width * height * 4) {
+          throw new RemoteError('gateway/internal', 'Invalid Office page response.', {})
+        }
+        return { ok: true, value: { ...result.value, rgba: new Uint8Array(await rgba.arrayBuffer()) } }
+      }),
       presentation: (control: OfficePresentationControl) => run(id => this.remote.presentation(id, control)),
       playback: (session, control, signal) => {
         const id = identify()

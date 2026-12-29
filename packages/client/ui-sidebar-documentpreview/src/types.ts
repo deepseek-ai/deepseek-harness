@@ -5,7 +5,7 @@ import type { Volatile } from '@deepseek-ai/cordis'
 export interface OfficeLimits {
   /** Maximum retained completed PDFs. */
   maxCachedEntries: number
-  /** Maximum retained PDF bytes, counted by each binary buffer's byteLength. */
+  /** Maximum retained PDF bytes, counted by each Blob's size. */
   maxCachedBytes: number
   /** Maximum unsettled Host conversion RPCs, including cancellation teardown. */
   maxPending: number
