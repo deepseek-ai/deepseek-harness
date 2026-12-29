@@ -28,9 +28,9 @@ class Subprocess extends Service {
 it('activates only while the inherited subprocess service is available', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(TestProvider)
+  await ctx.use(TestProvider)
   expect(ctx.get('shell')).toBeUndefined()
-  const backend = await ctx.plugin(Subprocess)
+  const backend = await ctx.use(Subprocess)
   expect(ctx.shell).toBeInstanceOf(TestProvider)
   await backend.dispose()
   expect(ctx.get('shell')).toBeUndefined()
@@ -42,8 +42,8 @@ it.each([
 ])('identifies an invalid provider budget for $field', async ({ config, field }) => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Subprocess)
-  await ctx.plugin(TestProvider, config)
+  await ctx.use(Subprocess)
+  await ctx.use(TestProvider, config)
   expect(() => ctx.shell.resolve({ command: 'unused' })).toThrow(expect.objectContaining({
     name: 'LocalShellError', code: 'LOCAL_SHELL_INVALID_CONFIG',
   }))
@@ -53,8 +53,8 @@ it.each([
 it('distinguishes invalid request budgets from provider settings', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Subprocess)
-  await ctx.plugin(TestProvider)
+  await ctx.use(Subprocess)
+  await ctx.use(TestProvider)
   for (const request of [{ timeoutMs: 0 }, { stdoutMaxBytes: -1 }]) {
     expect(() => ctx.shell.resolve({ command: 'unused', ...request })).toThrow(expect.objectContaining({
       name: 'LocalShellError', code: 'LOCAL_SHELL_INVALID_REQUEST',
@@ -78,8 +78,8 @@ it('keeps the upstream timeout reason during preparation when the codes match', 
     }
   }
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Subprocess)
-  await ctx.plugin(PreparingProvider)
+  await ctx.use(Subprocess)
+  await ctx.use(PreparingProvider)
   const spec = ctx.shell.resolve({ command: 'unused', signal: controller.signal })
   await expect(ctx.shell.execute(spec)).rejects.toBe(reason)
 })

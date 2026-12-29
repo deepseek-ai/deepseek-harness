@@ -233,7 +233,7 @@ describe('spawn construction (pure, every platform)', () => {
   it('applies the resolved output budgets without inheriting Bash terminal settings', async () => {
     const ctx = createContext()
     const subprocess = new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor, { maxOutputBytes: 128, maxSpillBytes: 4096, maxTimeoutMs: 5000 })
+    await ctx.use(PwshLocalExecutor, { maxOutputBytes: 128, maxSpillBytes: 4096, maxTimeoutMs: 5000 })
     const spec = ctx.shell.resolve({ command: 'Write-Output ok', stdoutMaxBytes: 512, timeoutMs: 8000 })
     const result = await run(ctx.shell, spec)
     expect(result.timeoutMs).toBe(5000)
@@ -297,7 +297,7 @@ describe('spawn construction (pure, every platform)', () => {
   it.each(['kill', 'none'] as const)('ignores cancellation after done when onExpiry is %s', async (onExpiry) => {
     const ctx = createContext()
     new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    await ctx.use(PwshLocalExecutor)
     const controller = new AbortController()
     const ex = await ctx.shell.execute(ctx.shell.resolve({
       command: 'Write-Output ok', signal: controller.signal, onExpiry,
@@ -311,7 +311,7 @@ describe('spawn construction (pure, every platform)', () => {
   it('treats a caller deadline with the same timeout code as an upstream abort', async () => {
     const ctx = createContext()
     const subprocess = new CapturingSubprocessRuntime(ctx)
-    await ctx.plugin(PwshLocalExecutor)
+    await ctx.use(PwshLocalExecutor)
     const exit = Promise.withResolvers<SubprocessOutcome>()
     subprocess.done = exit.promise
     const controller = new AbortController()
