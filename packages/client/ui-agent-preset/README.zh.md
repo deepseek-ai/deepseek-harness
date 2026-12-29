@@ -57,7 +57,7 @@ kind: "package-reference"
 
 此界面插件的 Host 端通过[设置服务](../../settings/settings/README.zh.md)保存 `ui-agent-preset.chatEnabled`。该偏好未设置时，若会话已记录内置聊天模式，或用户恢复了导入的对话，插件会自动启用聊天模式。客户端只在选择器和设置卡片中过滤内置聊天模式。用户或部署设为默认的聊天模式保持可见。替换用户已保存的聊天默认值时，界面偏好会保留之前的选择。具名覆盖项保持原有的可见性。
 
-恢复会话时，若已有轮次，但既未记录预设，也没有 `request/header` 事件，插件就将该会话视为导入的对话。首次模型请求发出前就被拦截的会话也可能符合这些条件。
+插件注册仅供 Host 使用的布尔投影 `hasDeepSeekChatHistory`。如果 `assistant/message` 中的 `source.provider` 和 `source.model` 均为 `deepseek-chat-export`，或者 `turn/end` 中的 `reason.kind` 为 `error` 且错误码以 `DEEPSEEK_EXPORT_` 开头，投影值就变为真。这样也能识别没有有效回复的导入对话。插件只在恢复没有预设记录的会话时读取该标记。
 
 `agentPresets/list` 提供列表并标记当前默认值，`agentPresets/read` 为查看器提供一条声明的 YAML；默认值的修改写入 `agent-preset-registry` settings 命名空间。选择器、空白会话同步和只读会话标签使用记录的 preset 标识；会话没有记录时，输入框的选择器用 `agentPresets/composed` 读取它的 Agent 当前装配的 preset，`agentPresetSelectable` 投影为 true 且 `sessionListMetadata` 记录了已开始的轮次时，显示输入框的选择器而不显示标签。这两个值在会话第一个 `turn/start` 的同一帧里变化，所以新会话从新会话选择器直接到标签，不显示输入框的选择器。连接重置和设置更新会刷新列表。传统模式开关使用读取列表前获取的设置版本。若设置版本更新，开关会暂时禁用，直到列表刷新。读取期间若收到更新通知，客户端会丢弃该次读取结果并重新读取。若列表读取失败，或可选项和 `unavailable` 都未包含会话记录的预设 id，会话标签会通过 `agentPresets/label` 请求显示元数据。仅当会话、记录的预设和列表都未变化时才使用返回的结果。读取失败时，标签保留内置模式的本地化名称或预设 id。
 

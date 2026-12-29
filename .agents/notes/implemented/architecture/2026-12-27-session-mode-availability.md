@@ -16,7 +16,7 @@ A profile declaration wins over the built-in interpretation. Without a Creator d
 
 ## Alternatives considered
 
-**Scan session history for Chat.** The UI plugin checks only the session in use. This covers conversations imported before the upgrade and keeps startup independent of the number of stored sessions.
+**Scan session history for Chat.** The UI plugin reads the current session’s import flag without scanning stored sessions at startup. The flag adds one Boolean per session to projection state and its checkpoint. Detection depends on the importer’s markers. A missing `request/header` alone would also match sessions blocked before their first model request.
 
 **Rewrite recorded selections.** A stored id alone cannot distinguish a custom declaration from the former built-in. Rewriting that id would prevent the original profile from resolving it.
 
