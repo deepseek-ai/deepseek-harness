@@ -119,7 +119,7 @@ def test_explicit_mode_wins_over_env_mode(monkeypatch: pytest.MonkeyPatch) -> No
     assert args[0].endswith(("-x64", "-arm64"))
 
 
-def test_runtime_requires_spawn_helper_only_on_macos(
+def test_runtime_requires_platform_helpers(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runtime_dir = tmp_path / "runtime"
@@ -137,6 +137,9 @@ def test_runtime_requires_spawn_helper_only_on_macos(
     with pytest.raises(FileNotFoundError, match="node-pty spawn helper"):
         runtime.bundled_runtime_path()
     monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "linux-x64")
+    with pytest.raises(FileNotFoundError, match="Landlock launcher"):
+        runtime.bundled_runtime_path()
+    Path(f"{linux}-landlock-run").touch(mode=0o755)
     assert runtime.bundled_runtime_path() == linux
 
 
@@ -192,6 +195,7 @@ def test_runtime_requires_complete_resource_sidecars(
     executable.parent.mkdir()
     executable.touch()
     Path(f"{executable}-rg").touch()
+    Path(f"{executable}-landlock-run").touch(mode=0o755)
     monkeypatch.setattr(runtime, "bundled_package_dir", lambda: tmp_path)
     monkeypatch.setattr(runtime, "_current_platform_tag", lambda: "linux-x64")
 
@@ -312,6 +316,8 @@ def test_runtime_starts_independently_of_office_engine(
     executable.parent.mkdir()
     executable.touch()
     executable.with_name(f"{executable.stem}-rg{extension}").touch()
+    if target.startswith("linux-"):
+        Path(f"{executable}-landlock-run").touch(mode=0o755)
     if target.startswith("macos-"):
         Path(f"{executable}-spawn-helper").touch()
     office = _resource_sidecars(executable, native_targets)
