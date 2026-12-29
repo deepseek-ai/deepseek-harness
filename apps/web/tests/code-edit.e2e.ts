@@ -244,7 +244,7 @@ it.skipIf(webSnapshotMode() === 'record')('asks before an outside change, a clos
 })
 
 it.skipIf(webSnapshotMode() === 'record')('keeps unsaved text while another session shows', async () => {
-  await withWorkspace('switch', { 'draft.ts': 'export const value = 1\n' }, async (preview) => {
+  await withWorkspace('switch', { 'draft.txt': 'export const value = 1\n' }, async (preview) => {
     const { page, source, dirty, dialog, tab, showFiles, edit, firstLine } = preview
     const finished = page.getByRole('treeitem').filter({ hasText: 'Reply with the single word' }).last()
     // No recent view keeps a session without messages, so only its unsaved text does.
@@ -252,12 +252,12 @@ it.skipIf(webSnapshotMode() === 'record')('keeps unsaved text while another sess
     await blank.click()
     await expect.poll(() => finished.getAttribute('aria-selected')).toBe('false')
     await showFiles()
-    await edit('draft.ts')
+    await edit('draft.txt')
     await page.keyboard.type('// kept ')
     await dirty.waitFor()
 
     await finished.click()
-    await expect.poll(() => tab('draft.ts').count()).toBe(0)
+    await expect.poll(() => tab('draft.txt').count()).toBe(0)
     await blank.click()
     await dirty.waitFor()
     expect(await firstLine()).toBe('// kept export const value = 1')
@@ -266,10 +266,10 @@ it.skipIf(webSnapshotMode() === 'record')('keeps unsaved text while another sess
     await source.press('ControlOrMeta+Shift+Z')
     await dirty.waitFor()
 
-    await tab('draft.ts').hover()
-    await tab('draft.ts').locator('[data-dockkit-tab-close]').click()
+    await tab('draft.txt').hover()
+    await tab('draft.txt').locator('[data-dockkit-tab-close]').click()
     await dialog.getByRole('button', { name: 'Discard', exact: true }).click()
-    await expect.poll(() => tab('draft.ts').count()).toBe(0)
+    await expect.poll(() => tab('draft.txt').count()).toBe(0)
   })
 })
 

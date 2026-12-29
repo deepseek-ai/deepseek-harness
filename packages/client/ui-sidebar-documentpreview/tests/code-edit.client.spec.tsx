@@ -71,6 +71,7 @@ function openPreview() {
       ownerScrollportRef = owner.scrollportRef
       return createElement(CodeBody, {
         ...props as Omit<DocumentPreviewProps, keyof DocumentBodyOwner>, ...owner, scrollportRef, renderFactorySlot: factory,
+        t: (key: string) => key,
       })
     }
     return (
