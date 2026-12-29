@@ -209,6 +209,7 @@ export function TextPreview({
   const editing = edit !== undefined
   const phase = editPhase(edit)
   const conflict = phase === 'conflict'
+  const saving = edit?.saving === true
   const missing = meta.failure?.code === 'workspace-file/not-found'
   const disk = missing ? null : observedVersion
   const diverged = current?.version !== undefined && disk !== undefined && diskChanged(current, disk)
@@ -287,15 +288,14 @@ export function TextPreview({
     waiting()
   }, [state?.closing, phase, waiting, tab.actions])
   // Clean text follows the disk. Unsaved text is compared with it, since a new version may hold the content it is based
-  // on; any other outcome is a conflict. A pending save and a conflict wait for their own end.
+  // on; any other outcome is a conflict. While a save is pending, the new version may be the one that it is writing.
   const follows = phase === 'clean' && current?.autoRefresh === true && changed && !unreadable && meta.status === 'live'
-  const compares = phase === 'dirty' && diverged && (missing || meta.status === 'live')
+  const compares = phase === 'unsaved' && !saving && diverged && (missing || meta.status === 'live')
   useEffect(() => {
     if (current === undefined || current.loading) return
     if (follows) reloadNow()
     if (compares) loadEdit(tab.id, file, signal, observedVersion)
   }, [follows, compares, current?.loading, reloadNow, loadEdit, tab.id, file, signal, observedVersion])
-  const saving = phase === 'saving'
   const replacing = state?.editLoading === 'replace'
   const editController = useMemo((): DocumentEditController | undefined => {
     // Metadata may go away while the file is edited, which must not drop the text.

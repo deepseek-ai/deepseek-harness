@@ -278,7 +278,8 @@ describe('editing a code preview', () => {
     h.write.mockReturnValueOnce(answer.promise)
     await h.click('textpreview-conflict-overwrite')
     await waitFor(() => { expect(h.write).toHaveBeenCalledOnce() })
-    expect(h.get('textpreview-conflict')).toBeNull()
+    // The notice stays until the save has succeeded, so nothing moves when it fails.
+    for (const choice of ['overwrite', 'reload']) expect(h.get(`textpreview-conflict-${choice}`)).toHaveProperty('disabled', true)
     h.undo()
     await act(async () => {})
     expect(h.write.mock.lastCall?.[3].aborted).toBe(false)

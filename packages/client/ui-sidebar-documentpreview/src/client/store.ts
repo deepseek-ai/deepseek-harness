@@ -30,25 +30,25 @@ export interface EditDraft {
   readonly document: TextFormat
   /** Whether the editor's text differs from the last loaded or stored one. */
   readonly dirty: boolean
+  /** Whether the answer of a save is outstanding. */
   readonly saving: boolean
   /** Whether the disk holds other content than the draft is based on, until the user overwrites it or drops the draft. */
   readonly conflict: boolean
 }
 
 /** The state that decides what a draft allows; only a `clean` one can be left without a question or follow the disk. */
-export type EditPhase = 'clean' | 'dirty' | 'saving' | 'conflict'
+export type EditPhase = 'clean' | 'unsaved' | 'conflict'
 
 /**
- * Tell a draft's state. A pending save outranks the others, because its result decides about them: the disk may already
- * hold its text when the user undoes the change. A conflict outranks `dirty`, because only the user ends it.
+ * Tell a draft's state. Text stays `unsaved` until a pending save has ended, because the disk may already hold what is
+ * being saved when the user undoes it. A conflict outranks that, because only the user ends it.
  * @param edit - the draft, or `undefined` outside edit mode.
  * @returns the one state that every decision about the draft reads.
  */
 export function editPhase(edit: EditDraft | undefined): EditPhase {
   if (edit === undefined) return 'clean'
-  if (edit.saving) return 'saving'
   if (edit.conflict) return 'conflict'
-  return edit.dirty ? 'dirty' : 'clean'
+  return edit.dirty || edit.saving ? 'unsaved' : 'clean'
 }
 
 /** Why the complete file could not be loaded for editing, or not be saved. */

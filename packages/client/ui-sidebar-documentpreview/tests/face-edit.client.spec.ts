@@ -123,11 +123,12 @@ const unreadable: RemoteResult<DocumentFileBytes> = { ok: true, value: {
 it('has one state at a time, and only a clean draft can be left or follow the disk', () => {
   const draft = { document: { bom: '', eol: '\n' } as const, dirty: false, saving: false, conflict: false }
   expect([undefined, draft].map(editPhase)).toEqual(['clean', 'clean'])
-  expect(editPhase({ ...draft, dirty: true })).toBe('dirty')
-  for (const dirty of [false, true]) {
-    for (const conflict of [false, true]) expect(editPhase({ ...draft, dirty, conflict, saving: true })).toBe('saving')
-    expect(editPhase({ ...draft, dirty, conflict: true })).toBe('conflict')
+  // A pending save may already have changed the disk, so its text is unsaved also once every change is undone.
+  for (const change of [{ dirty: true }, { saving: true }, { dirty: true, saving: true }]) {
+    expect(editPhase({ ...draft, ...change })).toBe('unsaved')
+    expect(editPhase({ ...draft, ...change, conflict: true })).toBe('conflict')
   }
+  expect(editPhase({ ...draft, conflict: true })).toBe('conflict')
 })
 
 describe('starting to edit', () => {
@@ -243,7 +244,7 @@ async function overwrite(h: Bench, text: string) {
   await saveOver(h, text, theirs)
   expect(editPhase(h.tab()?.edit)).toBe('conflict')
   const saved = h.face.saveEdit(TAB_ID, FILE, h.signal, text)
-  expect(editPhase(h.tab()?.edit)).toBe('saving')
+  expect(h.tab()?.edit).toMatchObject({ saving: true, conflict: true })
   return { saved, check: h.stats.take() }
 }
 
@@ -464,7 +465,7 @@ describe('races', () => {
     write.resolve(stat('v2'))
     await expect(saved).resolves.toBe(true)
     // The disk holds the saved text; the viewer has not compared its own with that yet.
-    expect(editPhase(h.tab()?.edit)).toBe('dirty')
+    expect(editPhase(h.tab()?.edit)).toBe('unsaved')
     expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(true)
   })
 
