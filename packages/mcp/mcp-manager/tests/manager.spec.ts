@@ -771,8 +771,11 @@ describe('mcp-manager', () => {
     let disposing: Promise<void> | undefined
     ctx.on('internal/status', (fiber) => {
       if (fiber.runtime?.callback !== applyMcpClient || fiber.state !== FiberState.FAILED) return
-      disposing = managerFiber.dispose()
-      failed.resolve()
+      // Disposal clears a stored failure, so dispose the manager only after the child's startup has rejected.
+      void fiber.await().catch(() => {
+        disposing = managerFiber.dispose()
+        failed.resolve()
+      })
     }, { global: true })
     await settings!.update('mcp', { servers: { missing: stdioEntry({ env: { TOKEN: '${credential:MCP_SPEC_ABSENT_PROVIDER}' } }) } })
     await failed.promise

@@ -1208,9 +1208,12 @@ async function inactiveEntries(ctx: Context, importNow = true): Promise<Inactive
     // An entry whose import failed has no fiber, or keeps the disposed fiber of its previous activation.
     if (fiber === undefined || fiber.isDisposed) {
       const failure = importNow ? await importFailure(entry) : undefined
-      failures.push({ ...identify(entry), outcome: failure === undefined
-        ? { kind: 'failed', error: fiber === undefined ? 'failed to import' : `fiber state ${String(fiber.state)}` }
-        : { kind: 'failed', error: failure.error, phase: 'failed to import' } })
+      if (failure !== undefined) {
+        failures.push({ ...identify(entry), outcome: { kind: 'failed', error: failure.error, phase: 'failed to import' } })
+      } else {
+        const error = fiber === undefined ? 'failed to import' : `fiber state ${String(fiber.state)}`
+        failures.push({ ...identify(entry), outcome: { kind: 'failed', error } })
+      }
       continue
     }
     if (fiber.isReady) continue
