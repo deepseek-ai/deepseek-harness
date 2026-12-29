@@ -2,7 +2,8 @@
    [16 leading] gap6 [activity][5 count] gap8 [2x2 dot] gap8 [description] gap8 [2x2 dot] gap8 [state].
    The count appears from the second sub-call, and the state only on a failed or interrupted call.
    Without sub-calls the description is the title and directly follows the leading icon.
-   A narrow row truncates the description and keeps everything else whole. */
+   A narrow row truncates the description and keeps everything else whole; image thumbnails after the
+   row give their place to the state there, because they do not shrink. */
 
 /* Scoped under the root so the shrink overrides the DisclosureRow title's `flex: none`. */
 .root .description {
@@ -25,6 +26,19 @@
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
   color: var(--dsw-alias-label-caption);
   font-variant-numeric: tabular-nums;
+}
+
+/* The wrapper has no box of its own, so an unfilled slot adds no gap to the header. */
+.images {
+  display: contents;
+}
+
+/* Beside a state, three thumbnails and a four-digit count need up to 568px of container in the widest
+   shipped language at the largest font size. */
+@container (max-width: 580px) {
+  .images[data-beside-state] {
+    display: none;
+  }
 }
 
 .detail {

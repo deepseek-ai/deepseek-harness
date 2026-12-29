@@ -333,6 +333,15 @@ describe('ToolCallTree', () => {
     expect(renderFactorySlot.mock.calls.map(([, owner]) => owner)).toEqual([
       { images: [{ attachment: image('b.png') }], loadImage: input.loadImage, align: 'start', inline: true },
     ])
+
+    // A narrow container leaves the thumbnails out beside a failed or interrupted state, which the row must keep whole.
+    const besideState = (over: Partial<ToolResultNode>) => {
+      const { container } = render(<ToolCallTree {...input} {...{ node: props({ ...block, ...over }).node }} />)
+      return container.querySelector('[data-program-call] [data-testid="images"]')!.parentElement!.hasAttribute('data-beside-state')
+    }
+    expect(besideState({})).toBe(false)
+    expect(besideState({ isError: true })).toBe(true)
+    expect(besideState({ isError: true, error: { name: 'InterruptedError', code: 'interrupted' } })).toBe(true)
   })
 
   it('supplies the annotations of each call to the seat of its row, outside the disclosure target', () => {

@@ -51,6 +51,28 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* The wrapper marks a thumbnail's place without a box of its own. */
+.item {
+  display: contents;
+}
+
+.more[data-layout='narrow'] {
+  display: none;
+}
+
+/* A container of at most 460px, a narrow conversation, keeps the first thumbnail and counts the others, so the
+   row's text keeps its width. */
+@container (max-width: 460px) {
+  .item[data-rest],
+  .more[data-layout='wide'] {
+    display: none;
+  }
+
+  .more[data-layout='narrow'] {
+    display: inline;
+  }
+}
+
 .magnified {
   display: flex;
   flex-direction: column;

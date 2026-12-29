@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { useState } from 'react'
 import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -430,6 +432,25 @@ describe('inline thumbnails', () => {
       'a.png，点击查看原图', 'b.png，点击查看原图', 'c.png，点击查看原图',
     ])
     expect(view.getByText('+1')).toBeTruthy()
+  })
+
+  it('keeps the first thumbnail and counts the others in a container of at most 460px', () => {
+    const load = Object.assign(async () => 'blob:x', { peek: () => 'blob:x' })
+    const counts = (container: HTMLElement) => [...container.querySelectorAll('[data-layout]')]
+      .map(count => [count.getAttribute('data-layout'), count.textContent])
+    const view = inline([shot('a.png', '1'), shot('b.png', '2'), shot('c.png', '3'), shot('d.png', '4'), shot('e.png', '5')], load)
+    expect(counts(view.container)).toEqual([['wide', '+2'], ['narrow', '+4']])
+    const rest = [...view.container.querySelectorAll('[data-rest]')]
+    expect(rest.map(item => item.querySelector('img')?.getAttribute('alt'))).toEqual(['b.png', 'c.png'])
+    expect(view.getByAltText('a.png').closest('[data-rest]')).toBeNull()
+    expect(counts(inline([shot('x.png', '6'), shot('y.png', '7')], load).container)).toEqual([['narrow', '+1']])
+    expect(counts(inline([shot('z.png', '8')], load).container)).toEqual([])
+
+    const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/InlineImages.module.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')
+    expect(stylesheet).toContain('.more[data-layout=\'narrow\'] { display: none; }')
+    expect(stylesheet).toContain('@container (max-width: 460px) { .item[data-rest], .more[data-layout=\'wide\'] { display: none; } '
+      + '.more[data-layout=\'narrow\'] { display: inline; } }')
   })
 
   it('magnifies the image under the pointer with its name, then opens the original', async () => {
