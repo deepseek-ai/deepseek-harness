@@ -677,7 +677,7 @@ describe('CI workflow', () => {
     // The split native jobs all resolve their pool through the Windows switch.
     for (const [jobName, job, cores, hosted] of [
       ['windows-build', windowsBuild, 16, 'dsh-windows-2025-16core'],
-      ['windows-coverage', windowsCoverage, 16, 'dsh-windows-2025-16core'],
+      ['windows-coverage', windowsCoverage, 8, 'dsh-windows-2025-16core'],
       ['windows-coverage-report', windowsCoverageReport, 8, 'dsh-windows-2025-8core'],
       ['windows-native-tests', windowsNativeTests, 2, 'dsh-windows-2025-16core'],
     ] as const) {
@@ -690,6 +690,16 @@ describe('CI workflow', () => {
       expect(evaluateRunsOn(job['runs-on'], { vars: { DSH_CI_FAILOVER_WINDOWS: 'blacksmith' } }))
         .toBe(`blacksmith-${cores}vcpu-windows-2025`)
     }
+
+    const coverageRunner = (mode: string, login: string) => evaluateRunsOn(windowsCoverage['runs-on'], {
+      vars: { DSH_CI_FAILOVER_WINDOWS: mode },
+      github: { event: { pull_request: { user: { login } } } },
+      fromJSON: JSON.parse,
+    })
+    expect(coverageRunner('', 'author')).toBe('dsh-windows-2025-16core')
+    expect(coverageRunner('selfhosted', 'author')).toEqual(['self-hosted', 'dsh-win-ci', 'windows'])
+    expect(coverageRunner('selfhosted', 'dependabot[bot]')).toBe('dsh-windows-2025-16core')
+    expect(coverageRunner('blacksmith', 'dependabot[bot]')).toBe('blacksmith-8vcpu-windows-2025')
 
     // windows-build runs the blocking build/site pair.
     expect(windowsBuild.name).toBe('windows node 24 / build & observational')
