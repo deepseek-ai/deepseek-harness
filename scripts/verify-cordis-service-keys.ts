@@ -46,7 +46,7 @@ const IDENTIFIER_SEGMENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/u
 const SERVICE_READ_SURFACE = /(?:[A-Za-z_$]*[Cc]tx|[A-Za-z_$]*[Cc]ontext)\s*(?:\.(?:get|set)\s*\(|\[)/u
 const CONTEXT_RECEIVER = /(?:^|\.)(?:ctx|scope|root|child|parent|owner|reflect|provider|context)$/i
 const NON_CONTEXT_PROVIDE_RECEIVER = /(?:^|\.)(?:sources|sessions|slots|store|cache|map|set|records|registry|table)$/i
-const SYMBOL_HOST_RECEIVER = /\[[A-Za-z_$]*[Cc]ontext\.(?:services|components)\]$/
+const SYMBOL_HOST_RECEIVER = /\[(?:[A-Za-z_$]*[Cc]ontext\.|Symbol\.for\(['"]cordis\.)(?:services|components)['"]?\)?[^\]]*\]$/
 
 /** Whether the receiver denotes a Cordis context or one of its symbol hosts. */
 function isContextReceiver(receiver: string): boolean {

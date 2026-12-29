@@ -232,3 +232,22 @@ describe('listConfigYamls', () => {
     }
   })
 })
+
+describe('findInvalidCordisServiceKeys — Symbol.for host receivers', () => {
+  it('detects invalid keys through inline Symbol.for services and components receivers', () => {
+    const source = `
+const bad = () => {
+  ctx[Symbol.for('cordis.services')].get('remote.symbol')
+  ctx[Symbol.for('cordis.components')].get('remote.component')
+  ctx[Symbol.for('cordis.services') as typeof Context.services].set('remote.cast', 1)
+  ctx[Symbol.for('cordis.services')].mixin('bar', { answer: 'session.mixin' })
+}
+`
+    expect(findInvalidCordisServiceKeys('packages/demo/src/index.ts', source).map(f => [f.kind, f.key])).toEqual([
+      ['ctx.get', 'remote.symbol'],
+      ['ctx.get', 'remote.component'],
+      ['ctx.set', 'remote.cast'],
+      ['ctx.mixin target', 'session.mixin'],
+    ])
+  })
+})
