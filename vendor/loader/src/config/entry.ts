@@ -1,4 +1,4 @@
-import { Context, Fiber, FiberState, Inject, ValidationError, formatError } from '@deepseek-ai/cordis'
+import { Context, Fiber, FiberState, Inject, ValidationError } from '@deepseek-ai/cordis'
 import { deepEqual, isNullable, updateVolatile, volatileEntries, type Volatile } from '@deepseek-ai/cosmokit'
 import { Loader } from '../index.ts'
 import { EntryGroup } from './group.ts'
@@ -244,7 +244,7 @@ export class Entry {
         relocate(error, [`${first} (at name, ${formatLocation(location)})`, ...hints].join('\n'), this.getOuterStack())
       }
     }
-    this.ctx.logger.error(formatError(error, this.getOuterStack))
+    this.ctx.logger.error(error)
   }
 
   /** Import and start the configured plugin if it is not already running. */

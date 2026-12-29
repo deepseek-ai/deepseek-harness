@@ -76,7 +76,7 @@ describe('Cordis fiber failures', () => {
     expect(error.message).toBe('plain dispose failure')
   })
 
-  it('exports formatError for log formatting only', () => {
+  it('formats a thrown value for logging only', () => {
     const original = new Error('boom')
     expect(formatError(original, () => [])).toBe(original)
 

@@ -12,7 +12,7 @@ import { inspect, parseEnv } from 'node:util'
 import { captureStartupComposition, type StartupCompositionDiagnostic } from './startup-diagnostics.ts'
 export type { StartupCompositionDiagnostic, StartupPluginState, StartupServiceState } from './startup-diagnostics.ts'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
-import { Context, formatError, type Fiber, type FiberState } from '@deepseek-ai/cordis'
+import { Context, type Fiber, type FiberState } from '@deepseek-ai/cordis'
 import Loader, {
   EntryTree, EntryValidationError, formatIssues, relocate, validateOptions, type Entry, type EntryGroup, type EntryOptions,
 } from '@deepseek-ai/cordis-plugin-loader'
@@ -1137,13 +1137,16 @@ export class StartupError extends Error {
   }
 }
 
-/** The error importing an entry's module raises now, which Node returns from its cache for a module that failed before. */
-async function importFailure(entry: Entry): Promise<unknown> {
+/**
+ * The value importing an entry's module throws now, which Node returns from its cache for a module that failed before.
+ * The value is wrapped because a module may throw `undefined`; `undefined` itself means the import succeeded.
+ */
+async function importFailure(entry: Entry): Promise<{ error: unknown } | undefined> {
   try {
     await entry.parent.tree.import(entry.options.name)
     return undefined
   } catch (error) {
-    return error
+    return { error }
   }
 }
 
@@ -1204,10 +1207,10 @@ async function inactiveEntries(ctx: Context, importNow = true): Promise<Inactive
     const fiber = entry.fiber
     // An entry whose import failed has no fiber, or keeps the disposed fiber of its previous activation.
     if (fiber === undefined || fiber.isDisposed) {
-      const error = importNow ? await importFailure(entry) : undefined
-      failures.push({ ...identify(entry), outcome: error === undefined
+      const failure = importNow ? await importFailure(entry) : undefined
+      failures.push({ ...identify(entry), outcome: failure === undefined
         ? { kind: 'failed', error: fiber === undefined ? 'failed to import' : `fiber state ${String(fiber.state)}` }
-        : { kind: 'failed', error, phase: 'failed to import' } })
+        : { kind: 'failed', error: failure.error, phase: 'failed to import' } })
       continue
     }
     if (fiber.isReady) continue
@@ -1237,10 +1240,8 @@ async function inactiveEntries(ctx: Context, importNow = true): Promise<Inactive
 }
 
 /** Render one failed plugin's original error and activation phase. */
-function failureDetail(outcome: Extract<InactiveEntry['outcome'], { kind: 'failed' }>, stacks = true, entry?: Entry): string {
-  const getOuterStack = entry?.getOuterStack
-  const error = stacks && getOuterStack ? formatError(outcome.error, getOuterStack) : outcome.error
-  return `${outcome.phase === undefined ? '' : `${outcome.phase}: `}${formatActivationError(error, stacks)}`
+function failureDetail(outcome: Extract<InactiveEntry['outcome'], { kind: 'failed' }>, stacks = true): string {
+  return `${outcome.phase === undefined ? '' : `${outcome.phase}: `}${formatActivationError(outcome.error, stacks)}`
 }
 
 /** Render optional-only warnings without changing startup policy. */
@@ -1259,15 +1260,9 @@ function reloadDiagnostic(failure: InactiveEntry): string {
 }
 
 /** Stable per-entry text for reload comparisons and optional warnings. */
-function inactiveDiagnostic(failure: InactiveEntry, stacks = true): string {
-  const { id, name, outcome } = failure
-  let detail: string
-  if (outcome.kind === 'failed') {
-    detail = failureDetail(outcome, stacks, failure.entry)
-  } else {
-    const noun = outcome.missing.length === 1 ? 'service' : 'services'
-    detail = `pending (waiting for ${noun}: ${outcome.missing.join(', ') || 'unknown'})`
-  }
+function inactiveDiagnostic({ id, name, outcome }: InactiveEntry, stacks = true): string {
+  const detail = outcome.kind === 'failed' ? failureDetail(outcome, stacks)
+    : `pending (waiting for ${outcome.missing.length === 1 ? 'service' : 'services'}: ${outcome.missing.join(', ') || 'unknown'})`
   return `${id} (${name}): ${detail}`
 }
 
@@ -1282,7 +1277,7 @@ function startupDiagnostic(binName: string, failures: readonly InactiveEntry[], 
     lines.push('', `Failed plugins (${String(failed.length)}):`)
     for (const { failure, outcome } of failed) {
       lines.push(`  ${label(failure)}`, `    Package: ${failure.name}`)
-      lines.push(...failureDetail(outcome, true, failure.entry).split('\n').map(line => `    ${line}`))
+      lines.push(...failureDetail(outcome).split('\n').map(line => `    ${line}`))
     }
   }
   if (pending.length > 0) {

@@ -289,10 +289,12 @@ export function composeError<T>(callback: (info: StackInfo) => T, getOuterStack 
 
 /**
  * Convert a thrown value into an Error for logging without changing the value a fiber retains.
+ * A value that cannot be converted to a string, or whose `stack` getter throws, becomes an Error with `<unprintable thrown value>`.
  *
  * @param reason — the thrown value.
  * @param getStack — supplies the call-site frames appended to a wrapped value.
  * @returns the original value when it has a string stack, otherwise an Error carrying it.
+ * @internal
  */
 export function formatError(reason: unknown, getStack: () => string[]) {
   let error: Error
