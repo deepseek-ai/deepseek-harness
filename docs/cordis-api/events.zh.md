@@ -140,9 +140,9 @@ waterfall<K extends keyof Events>(thisArg: NoInfer<ThisType<Events[K]>>, name: K
  * @param name — the event name to listen for.
  * @param listener — called with the dispatch arguments.
  * @param options — listener options.
- * @returns a disposer removing the listener; `true` if it was still registered.
+ * @returns a disposer removing the listener.
  */
-on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): () => boolean
+on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): Disposable<void>
 ```
 
 注册一个归当前 fiber 所有的事件监听器。
@@ -151,7 +151,7 @@ on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions)
 - `listener`：使用分发参数调用的监听器。
 - `options`：监听器选项。
 
-**返回值**：一个用于移除监听器的资源释放函数；如果调用该函数时监听器仍处于注册状态，则返回 `true`。
+**返回值**：一个用于移除监听器的资源释放函数。
 
 [源码](../../vendor/cordis/src/events.ts)
 
@@ -164,9 +164,9 @@ on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions)
  * @param name — the event name to listen for.
  * @param listener — called at most once with the dispatch arguments.
  * @param options — listener options.
- * @returns a disposer removing the listener; `true` if it was still registered.
+ * @returns a disposer removing the listener.
  */
-once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): () => boolean
+once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): Disposable<void>
 ```
 
 与 `on()` 相同，但监听器在首次调用后会自行注销。
@@ -175,7 +175,7 @@ once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOption
 - `listener`：使用分发参数调用，最多调用一次。
 - `options`：监听器选项。
 
-**返回值**：一个用于移除监听器的资源释放函数；如果调用该函数时监听器仍处于注册状态，则返回 `true`。
+**返回值**：一个用于移除监听器的资源释放函数。
 
 [源码](../../vendor/cordis/src/events.ts)
 

@@ -138,9 +138,9 @@ Each listener wraps the rest of the chain: calling `next()` invokes the next lis
  * @param name — the event name to listen for.
  * @param listener — called with the dispatch arguments.
  * @param options — listener options.
- * @returns a disposer removing the listener; `true` if it was still registered.
+ * @returns a disposer removing the listener.
  */
-on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): () => boolean
+on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): Disposable<void>
 ```
 
 Register an event listener owned by the current fiber.
@@ -149,7 +149,7 @@ Register an event listener owned by the current fiber.
 - `listener` — called with the dispatch arguments.
 - `options` — listener options.
 
-**Returns** a disposer removing the listener; `true` if it was still registered.
+**Returns** a disposer removing the listener.
 
 [Source](../../vendor/cordis/src/events.ts)
 
@@ -162,9 +162,9 @@ Register an event listener owned by the current fiber.
  * @param name — the event name to listen for.
  * @param listener — called at most once with the dispatch arguments.
  * @param options — listener options.
- * @returns a disposer removing the listener; `true` if it was still registered.
+ * @returns a disposer removing the listener.
  */
-once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): () => boolean
+once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): Disposable<void>
 ```
 
 Same as `on()`, but the listener disposes itself after its first call.
@@ -173,7 +173,7 @@ Same as `on()`, but the listener disposes itself after its first call.
 - `listener` — called at most once with the dispatch arguments.
 - `options` — listener options.
 
-**Returns** a disposer removing the listener; `true` if it was still registered.
+**Returns** a disposer removing the listener.
 
 [Source](../../vendor/cordis/src/events.ts)
 
