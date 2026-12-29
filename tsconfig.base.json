@@ -624,6 +624,7 @@
       "@deepseek-ai/dsh-exec-host-ssh": ["./packages/experimental/exec-host-ssh/src"],
       "@deepseek-ai/dsh-exec-host-ssh-config": ["./packages/experimental/exec-host-ssh-config/src"],
       "@deepseek-ai/dsh-feishu": ["./packages/connector/feishu/src"],
+      "@deepseek-ai/dsh-file-lock": ["./packages/util/file-lock/src"],
       "@deepseek-ai/dsh-file-reference": ["./packages/context/file-reference/src"],
       "@deepseek-ai/dsh-file-reference-local": ["./packages/context/file-reference-local/src"],
       "@deepseek-ai/dsh-fs": ["./packages/fs/fs/src"],
