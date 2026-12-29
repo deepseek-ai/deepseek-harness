@@ -49,6 +49,10 @@
   overflow-y: auto;
   border: 0;
   box-shadow: var(--dsw-elevation-panel);
+}
+
+.chatRow,
+.legacyRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -75,7 +79,7 @@
   right: 12px;
 }
 
-.legacyHint {
+.switchHint {
   margin-top: 4px;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
@@ -126,12 +130,16 @@
   gap: 12px;
 }
 
+.chatRow,
 .card {
   border: 0.5px solid var(--dsw-alias-settings-card-stroke);
   border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+}
+
+.card {
   display: flex;
   flex-direction: column;
-  background: var(--dsw-alias-settings-card-fill);
   transition: border-color .16s, background .16s;
 }
 
@@ -459,7 +467,10 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-.addButton {
+/* The conversational authoring entry, after the card grid. Dashed like the
+   Models page's add affordances: it reads as a place a preset will appear,
+   not a command. */
+.creatorButton {
   box-sizing: border-box;
   align-self: stretch;
   display: flex;
@@ -478,12 +489,12 @@
 }
 
 @media (hover: hover) {
-  .addButton:hover:not(:disabled) {
+  .creatorButton:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }
 
-.addButton:disabled {
+.creatorButton:disabled {
   opacity: 0.4;
   cursor: default;
 }

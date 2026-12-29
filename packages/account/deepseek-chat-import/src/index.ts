@@ -14,7 +14,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-agent'
-import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
@@ -87,12 +86,16 @@ declare module '@deepseek-ai/cordis' {
     /** Import routes and Remote limits of the DeepSeek chat export importer. */
     deepseekChatImport: DeepseekChatImportService
   }
+  interface Events {
+    /**
+     * The first imported Session joined its Workspace. Fires once per import even if later work stops.
+     * @mode emit
+     */
+    'deepseek-chat-import/first-session'(): void
+  }
 }
 
-/**
- * Serves the owner-only upload and account import routes and their limits.
- * Each import requests Chat activation when its first Session joins the selected Workspace.
- */
+/** Serves the owner-only upload and account import routes and the limits the browser reads first. */
 export default class DeepseekChatImportService extends TypertRemoteService {
   static inject = ['typert', 'connection', 'agents', 'sessionData', 'sessionPersistence', 'workspaceRegistry']
   static Config: Schema<Config> = Schema.object({
@@ -141,7 +144,10 @@ export default class DeepseekChatImportService extends TypertRemoteService {
         workspace,
         limits: { maxSessions: config.maxSessions, maxEntryBytes: config.maxEntryBytes, maxTitleBytes: config.maxTitleBytes },
         onProgress: (done, total) => {
-          if (done === 1) ctx.get('agentPresets')?.enableChat()
+          if (done === 1) {
+            try { ctx.emit('deepseek-chat-import/first-session') }
+            catch (error) { ctx.logger.warn('deepseek-chat-import: first Session observer failed. Import continues.', error) }
+          }
           onProgress(done, total)
         },
       }, signal),

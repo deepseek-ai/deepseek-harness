@@ -156,11 +156,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Registry of YAML-declared presets and the revisions live Agents retain.',
     methods: [
       {
-        signature: 'enableChat(): void',
-        description: 'Offer Chat in the active settings without blocking the import or session. Requires a Chat declaration and a settings entry. Concurrent requests share one write. After a failure the next import or Chat session retries.',
-        parameters: [],
-      },
-      {
         signature: 'presetForSession(session: Session): string | null',
         description: 'Resolve the Session\'s recorded preset for continuation, including presets hidden from the picker.',
         parameters: [{ name: 'session', description: 'Session whose committed preset selection is read.' }],
@@ -188,7 +183,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote(\'list\') async remoteExportList(): Promise<AgentPresetRoster>',
         description: 'Read the selection roster, with built-ins first and each group in configured order.',
         parameters: [],
-        returns: 'Picker choices, metadata for hidden selections and available activation controls.',
+        returns: 'Picker choices, metadata for hidden selections and the installed Legacy switch policy.',
       },
       {
         signature: 'async resolve(id?: string): Promise<AgentPreset>',
@@ -1395,8 +1390,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'deepseekChatImport',
-    summary: 'Serves the owner-only upload and account import routes and their limits.',
-    description: 'Serves the owner-only upload and account import routes and their limits. Each import requests Chat activation when its first Session joins the selected Workspace.',
+    summary: 'Serves the owner-only upload and account import routes and the limits the browser reads first.',
+    description: 'Serves the owner-only upload and account import routes and the limits the browser reads first.',
     methods: [
       {
         signature: '@Remote limits(signal: AbortSignal): DeepseekChatImportLimits',
@@ -7259,6 +7254,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'deepseek-chat-import/first-session',
+    mode: 'emit',
+    signature: '\'deepseek-chat-import/first-session\'(): void',
+    summary: 'The first imported Session joined its Workspace.',
+    description: 'The first imported Session joined its Workspace. Fires once per import even if later work stops.',
+    parameters: [],
+  },
+  {
     name: 'domain/changed',
     mode: 'emit',
     signature: '\'domain/changed\'(change: DomainChanged): void',
@@ -8032,7 +8035,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AgentPresetRoster',
-    declaration: 'export interface AgentPresetRoster {\n    readonly presets: readonly AgentPresetRow[];\n    readonly chatEnabled?: boolean;\n    readonly legacyEnabled?: boolean;\n    readonly legacyIds?: readonly string[];\n    readonly unavailable?: Readonly<Record<string, PresetDisplaySource>>;\n}',
+    declaration: 'export interface AgentPresetRoster {\n    readonly presets: readonly AgentPresetRow[];\n    readonly legacyEnabled?: boolean;\n    readonly legacyIds?: readonly string[];\n    readonly unavailable?: Readonly<Record<string, PresetDisplaySource>>;\n}',
   },
   {
     name: 'AgentPresetRow',

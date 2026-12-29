@@ -10,15 +10,49 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the ctx.remote merge into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
+import { isBuiltInPreset } from './locales.ts'
 import type { AgentPresetRoster } from '@deepseek-ai/dsh-agent-preset-registry/types'
 
 /** The agent-preset settings namespace on the host wire. */
 export const AGENT_PRESET_SETTINGS_NS = 'agent-preset-registry'
 
+/** Read and update Chat visibility through the profile settings form.
+ * @param ctx Client settings service.
+ * @returns The profile preference for showing built-in Chat in this UI.
+ */
+export function chatSettings(ctx: ClientContext): ConfigForm<{ chatEnabled?: boolean }> {
+  return ctx.configForms.get('ui-agent-preset')
+}
+
+/** Limit the Chat preference to new choices. Existing sessions retain their labels.
+ * @param ctx Client settings service.
+ * @param presets Host selection roster.
+ * @returns The rows to display and the state of the optional Chat switch.
+ */
+export function visibleModes(ctx: ClientContext, presets: AgentPresetRoster['presets']): {
+  rows: AgentPresetRoster['presets']
+  chatEnabled: boolean | undefined
+  chatWritable: boolean
+} {
+  const chat = presets.find(row => row.id === 'chat' && isBuiltInPreset(row))
+  if (!chat) return { rows: presets, chatEnabled: undefined, chatWritable: false }
+  const settings = chatSettings(ctx).getSnapshot()
+  const chatEnabled = chat.isDefault || settings.value?.chatEnabled === true
+  return {
+    rows: chatEnabled ? presets : presets.filter(row => row !== chat),
+    chatEnabled,
+    chatWritable: settings.status === 'ready' && settings.writable,
+  }
+}
+
 /**
  * Persist one preset as the default for sessions created later.
- * Keep Chat available when replacing a saved Chat default that predates the activation flag.
- * @param ctx - the client with the preset settings form and Remote namespaces.
+ *
+ * The default is a settings field rather than a preset property; the
+ * management section writes it here — one home for which namespace and field
+ * the host resolves at session creation.
+ * @param ctx - the browser plugin context carrying the Remote namespaces.
  * @param id - the preset to make default.
  * @param expectedRevision - optional fence for an automatic correction based on a previous settings read.
  * @returns the failure message, or undefined once the write landed.
@@ -28,10 +62,7 @@ export async function writeDefaultPreset(
   id: string,
   expectedRevision?: number,
 ): Promise<string | undefined> {
-  const { value } = ctx.configForms.get<{ selectedDefault?: string; chatEnabled: boolean }>(AGENT_PRESET_SETTINGS_NS).getSnapshot()
-  const keepChat = value?.selectedDefault === 'chat' && !value.chatEnabled
-  const patch = { selectedDefault: id, ...keepChat ? { chatEnabled: true } : {} }
-  const response = await ctx.remote.settings.update(AGENT_PRESET_SETTINGS_NS, patch, expectedRevision)
+  const response = await ctx.remote.settings.update(AGENT_PRESET_SETTINGS_NS, { selectedDefault: id }, expectedRevision)
   return response.ok ? undefined : response.error.message
 }
 

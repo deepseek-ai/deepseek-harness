@@ -31,7 +31,7 @@ The [Web composition](../../bundle/web-app/README.md) mounts the plugin in every
   name: '@deepseek-ai/dsh-deepseek-chat-import'
 ```
 
-The Host half injects `typert`, `connection`, `agents`, `sessionData`, `sessionPersistence`, and `workspaceRegistry`, so an import runs only with a storage backend and an Agent factory mounted, and reads `attachments`, `deepseekAccount`, and `agentPresets` when they are mounted. The browser half injects `remote`, `slots`, `locale`, and `sessions`, reads `accountUi`, `accountSignIn`, and `remote:account` when they are mounted, and registers one `settings.general.group.data.item` row with order 92, which places it after the Session-log upload row in the [Data management group](../../client/ui-settings-general/README.md#the-general-section). Only the owner imports: both import routes admit only owner Peers, `limits()` refuses every other principal, and the row renders only for a Peer that may call `deepseekChatImport/limits`.
+The Host half injects `typert`, `connection`, `agents`, `sessionData`, `sessionPersistence`, and `workspaceRegistry`, so an import runs only with a storage backend and an Agent factory mounted, and reads `attachments` and `deepseekAccount` when they are mounted. The browser half injects `remote`, `slots`, `locale`, and `sessions`, reads `accountUi`, `accountSignIn`, and `remote:account` when they are mounted, and registers one `settings.general.group.data.item` row with order 92, which places it after the Session-log upload row in the [Data management group](../../client/ui-settings-general/README.md#the-general-section). Only the owner imports: both import routes admit only owner Peers, `limits()` refuses every other principal, and the row renders only for a Peer that may call `deepseekChatImport/limits`.
 
 ### Import a chat export
 
@@ -65,7 +65,7 @@ The dialog offers a second source, "From account", when the Host mounts the Deep
 
 ### Import results
 
-- In Web and Desktop, importing from an account or a ZIP file enables Chat mode in the current profile when the first Session joins the chosen Workspace. Chat mode stays available if you cancel or the import later fails. Your default mode for new tasks stays the same.
+- An account or ZIP import emits `deepseek-chat-import/first-session` once, when the first stored Session joins the chosen Workspace. An empty import emits no notification. A later cancellation leaves imported Sessions in place. The [session mode UI](../../client/ui-agent-preset/README.md) uses this notification to offer Chat mode.
 - Each website conversation becomes one Session. The imported chain ends at the message named by `current_message_id`; when that field is absent, null, or names no message, it ends at the message with the largest id. Other branches are dropped.
 - `chat_session_index.json` selects the conversations: the newest `maxSessions` by its `updated_at` (ties by `inserted_at`, then id) are imported in archive order, one at a time. When one of them fails, the next older conversation the index lists takes its place.
 - Titles keep the original title with whitespace collapsed and truncated to `maxTitleBytes`, pinned as a user title, so no title generation runs. A title that is empty after normalization writes no title. Event times follow the export and never decrease; the `elapsed_secs` of reasoning advances the time of the following steps.

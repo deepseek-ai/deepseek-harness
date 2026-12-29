@@ -62,7 +62,7 @@ After the new message is sent, the mode of the session can no longer be changed.
 <a id="chat-mode"></a>
 ## Chat mode
 
-After the first imported conversation joins your workspace, DSH saves the setting that makes Chat mode available. Your default stays the same. You can also open an existing Chat session or select **Settings → Session modes → Enable Chat mode**. The menu appears when you have another mode to choose from.
+When the first imported conversation joins your workspace, Chat mode becomes available unless you turned it off. Your default stays the same. To show or hide Chat, use **Settings → Session modes → Enable Chat mode**. If Chat is the default, choose another default before turning it off.
 
 - **Thinking**: the model thinks before it answers. Select the **Completed** row above an answer to expand the reasoning and the searches.
 - **Web search**: when a question needs current information, the model searches the web and reads links, then answers from them.

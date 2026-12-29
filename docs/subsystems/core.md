@@ -623,12 +623,6 @@ Source: [`packages/core/agent-loop/src/index.ts`](../../packages/core/agent-loop
 Registry of YAML-declared presets and the revisions live Agents retain.
 
 ```ts cordis-catalog
-/** Offer Chat in the active settings without blocking the import or session.
- * Requires a Chat declaration and a settings entry. Concurrent requests share one
- * write. After a failure the next import or Chat session retries.
- */
-enableChat(): void
-
 /**
  * Resolve the Session's recorded preset for continuation, including presets hidden from the picker.
  * @param session - Session whose committed preset selection is read.
@@ -654,7 +648,7 @@ inspectCompositions(ctx?: Context): AgentPresetInspection[]
 async list(): Promise<AgentPreset[]>
 
 /** Read the selection roster, with built-ins first and each group in configured order.
- * @returns Picker choices, metadata for hidden selections and available activation controls.
+ * @returns Picker choices, metadata for hidden selections and the installed Legacy switch policy.
  */
 @Remote('list') async remoteExportList(): Promise<AgentPresetRoster>
 

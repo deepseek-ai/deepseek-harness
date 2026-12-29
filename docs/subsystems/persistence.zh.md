@@ -348,7 +348,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.deepseekChatImport` — `DeepseekChatImportService`
 
-Serves the owner-only upload and account import routes and their limits. Each import requests Chat activation when its first Session joins the selected Workspace.
+Serves the owner-only upload and account import routes and the limits the browser reads first.
 
 ```ts cordis-catalog
 /**
@@ -482,6 +482,26 @@ abstract reserveDeletion( id: SessionId, options?: SessionPersistenceReserveDele
 Types: [SessionId](core.zh.md)
 
 Source: [`packages/session/session-persistence/src/index.ts`](../../packages/session/session-persistence/src/index.ts)
+
+<a id="deepseek-chat-import-events"></a>
+
+### `deepseek-chat-import/*` events
+
+<a id="deepseek-chat-importfirst-session--emit"></a>
+
+#### `deepseek-chat-import/first-session` — emit
+
+The first imported Session joined its Workspace. Fires once per import even if later work stops.
+
+```ts cordis-catalog
+/**
+ * The first imported Session joined its Workspace. Fires once per import even if later work stops.
+ * @mode emit
+ */
+'deepseek-chat-import/first-session'(): void
+```
+
+Source: [`packages/account/deepseek-chat-import/src/index.ts`](../../packages/account/deepseek-chat-import/src/index.ts)
 
 <a id="session-persistence-events"></a>
 

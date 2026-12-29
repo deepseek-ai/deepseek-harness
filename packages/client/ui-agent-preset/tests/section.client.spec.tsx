@@ -7,13 +7,14 @@ import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { AgentPresetSection, type AgentPresetSectionProps } from '../src/client/AgentPresetSection.tsx'
 import type { AgentPresetSectionState } from '../src/client/section-store.ts'
-import { en } from '../src/client/locales.ts'
+import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers() })
-const translations: ReadonlyMap<string, string> = new Map(Object.entries(en))
 function unusedHook(): never {
   throw new Error('This section does not read global slot sources')
 }
-function view(partial: Partial<AgentPresetSectionState> = {}, startModeDraft?: () => void, outerClose?: () => void, writable = true) {
+function view(partial: Partial<AgentPresetSectionState> = {}, startModeDraft?: () => void, outerClose?: () => void,
+  { writable = true, locale = en } = {}) {
+  const translations: ReadonlyMap<string, string> = new Map(Object.entries(locale))
   const presetSettings = createSnapshotStore({
     status: 'ready' as const, revision: 1, writable, value: {}, base: {}, user: {},
   })
@@ -21,7 +22,7 @@ function view(partial: Partial<AgentPresetSectionState> = {}, startModeDraft?: (
     saving: false, settingsRevision: 1, rows: [{ id: 'standard', isDefault: true }, { id: 'mine', name: 'Mine', isDefault: false }],
     view: null, ...partial })
   const actions = { load: vi.fn(async () => {}), view: vi.fn(async () => {}), closeView: vi.fn(), makeDefault: vi.fn(async () => {}),
-    close: vi.fn(), enableChat: vi.fn(async () => {}), setLegacy: vi.fn(async () => {}) }
+    close: vi.fn(), setChat: vi.fn(async () => {}), setLegacy: vi.fn(async () => {}) }
   const props: AgentPresetSectionProps = { ...actions,
     ...(startModeDraft === undefined ? {} : { startModeDraft }),
     usePanelInfo: unusedHook, useSessions: unusedHook, useSessionStatus: unusedHook, useSessionRetainInfo: unusedHook,
@@ -49,29 +50,50 @@ function openAdvancedSettings() {
   const toggle = within(panel).getByRole<HTMLButtonElement>('switch', { name: en.legacyEnabled, description: en.legacyHint })
   return { trigger, panel, toggle }
 }
-it('offers Chat directly under Built-in until the Host enables it, without changing the default or closing Settings', () => {
+it('switches Chat on and off under Built-in without changing the default or closing Settings', () => {
   const agent = { id: 'ptc', isDefault: true }
-  const actions = view({ rows: [agent], chatEnabled: false, legacyEnabled: false }, vi.fn())
+  const actions = view({ rows: [agent], chatEnabled: false, chatWritable: true, legacyEnabled: false }, vi.fn())
   const group = screen.getByRole('heading', { name: en.builtInGroup }).closest('section')!
-  const enable = within(group).getByRole('button', { name: en.enableChat })
+  const toggle = within(group).getByRole('switch', { name: en.enableChat, checked: false })
   expect(screen.queryByRole('dialog')).toBeNull()
-  fireEvent.click(enable)
-  expect(actions.enableChat).toHaveBeenCalledOnce()
+  fireEvent.click(toggle)
+  expect(actions.setChat).toHaveBeenCalledWith(true)
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  expect(screen.queryByText(en.presetChatName)).toBeNull()
+  act(() => { actions.store.set({ ...actions.store.getSnapshot(), chatEnabled: true, rows: [agent, { id: 'chat', isDefault: false }] }) })
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  expect(within(group).getByRole('button', { name: `${en.setDefault}: ${en.presetChatName}` })).toBeTruthy()
+  fireEvent.click(toggle)
+  expect(actions.setChat).toHaveBeenLastCalledWith(false)
+  act(() => { actions.store.set({ ...actions.store.getSnapshot(), chatEnabled: false, rows: [agent] }) })
+  expect(toggle.getAttribute('aria-checked')).toBe('false')
+  expect(screen.queryByText(en.presetChatName)).toBeNull()
+  expect(within(group).getByRole('button', { name: `${en.inUse}: ${en.presetAgentName}` })).toBeTruthy()
   expect(actions.setLegacy).not.toHaveBeenCalled()
   expect(actions.makeDefault).not.toHaveBeenCalled()
   expect(actions.close).not.toHaveBeenCalled()
-  expect(screen.queryByText(en.presetChatName)).toBeNull()
-  act(() => { actions.store.set({ ...actions.store.getSnapshot(), chatEnabled: true, rows: [agent, { id: 'chat', isDefault: false }] }) })
-  expect(screen.queryByRole('button', { name: en.enableChat })).toBeNull()
-  expect(within(group).getByRole('button', { name: `${en.setDefault}: ${en.presetChatName}` })).toBeTruthy()
-  expect(within(group).getByRole('button', { name: `${en.inUse}: ${en.presetAgentName}` })).toBeTruthy()
 })
-it('offers Chat without any other built-in mode or Legacy setting and keeps a refused action available', () => {
-  const actions = view({ rows: [], chatEnabled: false, error: en.chatSaveError })
+it.each([en, zh, ja, es, fr, de, ru, pt])('explains why the default mode locks “$enableChat”', (locale) => {
+  const actions = view({ rows: [{ id: 'chat', isDefault: true }, { id: 'ptc', isDefault: false }],
+    chatEnabled: true, chatWritable: true }, undefined, undefined, { locale })
+  const toggle = screen.getByRole<HTMLButtonElement>('switch', {
+    name: locale.enableChat, description: locale.chatDefaultHint, checked: true,
+  })
+  expect(toggle.disabled).toBe(true)
+  fireEvent.click(toggle)
+  expect(actions.setChat).not.toHaveBeenCalled()
+  const rows = [{ id: 'chat', isDefault: false }, { id: 'ptc', isDefault: true }]
+  act(() => { actions.store.set({ ...actions.store.getSnapshot(), rows }) })
+  expect(toggle.disabled).toBe(false)
+  expect(screen.queryByText(locale.chatDefaultHint)).toBeNull()
+})
+it('allows retrying Chat independently of the preset settings document', () => {
+  const actions = view({ rows: [], chatEnabled: false, chatWritable: true, error: en.chatSaveError },
+    undefined, undefined, { writable: false })
   expect(screen.queryByRole('button', { name: en.advancedSettings })).toBeNull()
   expect(screen.getByRole('alert').textContent).toBe(en.chatSaveError)
-  fireEvent.click(screen.getByRole('button', { name: en.enableChat }))
-  expect(actions.enableChat).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByRole('switch', { name: en.enableChat }))
+  expect(actions.setChat).toHaveBeenCalledWith(true)
 })
 it('keeps Legacy under Built-in and waits for the Host before updating the roster', () => {
   const actions = view({ rows: [
@@ -124,12 +146,17 @@ it('keeps Tab on the switch and returns Escape to the advanced settings button b
   fireEvent.keyDown(trigger, { key: 'Escape' })
   expect(closeSettings).toHaveBeenCalledOnce()
 })
-it.each([[true, true], [false, false]])('prevents mode updates while saving (%s) or read-only', (saving, writable) => {
-  const actions = view({ legacyEnabled: false, chatEnabled: false, saving }, undefined, undefined, writable)
-  const enable = screen.getByRole<HTMLButtonElement>('button', { name: en.enableChat })
-  expect(enable.disabled).toBe(true)
-  fireEvent.click(enable)
-  expect(actions.enableChat).not.toHaveBeenCalled()
+it.each([
+  { status: 'ready', saving: true, writable: true },
+  { status: 'ready', saving: false, writable: false },
+  { status: 'loading', saving: false, writable: true },
+] as const)('prevents mode updates when %o', ({ status, saving, writable }) => {
+  const actions = view({ legacyEnabled: false, chatEnabled: false, chatWritable: writable, saving, status },
+    undefined, undefined, { writable })
+  const chat = screen.getByRole<HTMLButtonElement>('switch', { name: en.enableChat })
+  expect(chat.disabled).toBe(true)
+  fireEvent.click(chat)
+  expect(actions.setChat).not.toHaveBeenCalled()
   const { panel, toggle, trigger } = openAdvancedSettings()
   expect(toggle.disabled).toBe(true)
   fireEvent.click(toggle)
@@ -153,7 +180,6 @@ it.each(['ptc', 'minimal'])('keeps a named custom %s override selectable', (id) 
 it('reads the roster once and sets a default from the card body', async () => {
   const actions = view()
   expect(screen.queryByRole('button', { name: en.advancedSettings })).toBeNull()
-  expect(screen.queryByRole('button', { name: en.enableChat })).toBeNull()
   expect(screen.queryByRole('switch')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: `${en.setDefault}: Mine` }))
   expect(actions.makeDefault).toHaveBeenCalledWith('mine')

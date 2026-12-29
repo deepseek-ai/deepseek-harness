@@ -43,14 +43,11 @@ kind: "package-reference"
 |---|---|---|
 | `default` | 无 | 未显式指定时使用的 preset ID。未配置默认值时仍可读取已记录的选择。此时省略 preset 会返回 `agent-preset/no-default` 及可用的 ID |
 | `selectedDefault` | 无 | 用户为新会话选择的默认预设，优先于 `default` |
-| `chatEnabled` | `false` | 在选择菜单中显示内置聊天模式 |
 | `legacyEnabled` | `false` | 在选择菜单中显示声明了 `availability: legacy` 的预设 |
 
 Web 内置定义来自 `dsh-web-app` bundle，[`sdk-preset` profile](../../bundle/sdk-preset/README.zh.md) 挂载它们的生成拷贝。定义使用普通插件行；注册表不扫描目录，也不接受 preset 路径。profile patch 仍可能带有已废弃的 `modeSelectionEnabled` 字段；注册表未声明该字段，既不读取也不重写它。
 
-`list` Remote 将内置模式排在自定义模式之前。组内先按 `order` 排序，再按 ID 排序。普通选项省略 `availability`。选择器省略 `hidden` 声明。名单同时提供历史模式的显示信息和传统模式开关控制的 ID。只有未自定义名称的内置 `chat` 声明可以使用 `availability: chat`。此时名单中的 `chatEnabled` 表示是否提供聊天模式，包括用户或部署已将它设为默认值的情况。
-
-Web 和桌面端初始只提供智能体模式。导入的第一条 DeepSeek 对话加入工作区、打开聊天模式会话或选中聊天模式时，注册表会调用 `enableChat()`。缺少聊天模式声明或设置条目时会跳过写入，也不会重复写入。自动写入在后台执行，失败不影响会话，下次使用时会重试。手动启用会写入同一字段。[设置服务](../../settings/settings/README.zh.md)默认写入当前配置档。如果共享的 home 补丁覆盖了注册表配置，使用该补丁的配置档会共享这项设置。
+Web 和桌面端默认提供智能体模式和聊天模式。`list` Remote 将内置模式排在自定义模式之前。组内先按 `order` 排序，再按 ID 排序。普通选项省略 `availability`。选择器省略 `hidden` 声明，仅在开启 `legacyEnabled` 时才显示 `legacy` 声明。名单同时提供开关控制的 ID 和历史选择的显示信息。
 
 新建会话时，注册表依次检查用户保存的选项和部署默认值，每次都先解析别名，再检查可见性。如果已配置的选项全部隐藏且智能体模式可选，则使用智能体模式。首选 ID 未知时返回 `agent-preset/not-found`。
 

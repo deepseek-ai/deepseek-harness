@@ -46,8 +46,6 @@ export interface AgentPresetRow {
 export interface AgentPresetRoster {
   /** Selectable declarations, including activation failures for Settings diagnostics. */
   readonly presets: readonly AgentPresetRow[]
-  /** Whether Chat is offered. Omitted when no Chat activation is configured. */
-  readonly chatEnabled?: boolean
   /** Current switch value, omitted when no legacy declaration is installed. */
   readonly legacyEnabled?: boolean
   /** Recorded ids governed by the switch, including historical selections. */

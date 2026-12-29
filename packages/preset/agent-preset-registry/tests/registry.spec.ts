@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import AgentRegistry, { assembleContextFor } from '@deepseek-ai/dsh-agent'
 import { entryListProblem } from '../src/index.ts'
@@ -520,70 +520,6 @@ it('reports every process-global service published by a preset', async () => {
   } }
   await declare(ctx, { id: 'leaks', plugins: [{ name: 'cordis:leaks' }] })
   expect((await ctx.agentPresets.resolve('leaks')).broken).toContain('presetAlpha, presetZulu')
-})
-
-it('offers a configured Chat default and keeps explicit Chat selection available while hidden', async () => {
-  const ctx = await harness({ live: true })
-  contexts.push(ctx)
-  const live = liveRegistries.get(ctx)!
-  await declare(ctx, { ...contribution('chat'), availability: 'chat' })
-  await declare(ctx, { ...contribution('standard'), availability: 'legacy' })
-  await declare(ctx, contribution('ptc'))
-  const hidden = await ctx.agentPresets.remoteExportList()
-  expect(hidden.chatEnabled).toBe(false)
-  expect(hidden.presets.map(row => row.id)).toEqual(['ptc'])
-  expect(hidden.unavailable?.chat?.id).toBe('chat')
-  expect(await ctx.agentPresets.resolve('chat')).toEqual({ id: 'chat' })
-  ctx.agentPresets.enableChat()
-  expect((await ctx.agentPresets.remoteExportList()).chatEnabled).toBe(false)
-  for (const config of [{ default: 'chat' }, { default: 'ptc', selectedDefault: 'chat' }]) {
-    await live.replace(config)
-    expect(ctx.agentPresets.defaultId).toBe('chat')
-    expect((await ctx.agentPresets.remoteExportList()).chatEnabled).toBe(true)
-  }
-})
-
-it('reserves Chat activation for the built-in Chat preset', async () => {
-  const ctx = await setup()
-  await expect(ctx.agentPresets.register({ ...contribution('standard'), availability: 'chat' }))
-    .rejects.toThrow('availability: chat')
-  await expect(ctx.agentPresets.register({ ...contribution('chat'), name: 'Custom', availability: 'chat' }))
-    .rejects.toThrow('availability: chat')
-  await declare(ctx, contribution('messages'))
-  expect((await ctx.agentPresets.remoteExportList()).chatEnabled).toBeUndefined()
-})
-
-it('remembers Chat once per profile and retries a failed write on the next committed use', async () => {
-  const ctx = await harness({ live: true })
-  contexts.push(ctx)
-  const live = liveRegistries.get(ctx)!
-  const update = vi.fn(async (_entry: string, patch: Record<string, unknown>) => { await live.update(patch) })
-  const error = new Error('profile is read-only')
-  update.mockRejectedValueOnce(error)
-  ctx.provide('settings', { configure: () => () => {}, update } as never)
-  await declare(ctx, contribution('standard'))
-  const registry = ctx.agentPresets
-  registry.enableChat()
-  await declare(ctx, { ...contribution('chat'), availability: 'chat' })
-  expect((await registry.remoteExportList()).chatEnabled).toBe(false)
-  const blank = await agentOn(ctx, 'not-yet-selected')
-  await registry.resolve('chat')
-  blank.session.append('agent-preset/selected', { agentPreset: 'standard' })
-  expect(update).not.toHaveBeenCalled()
-  const chat = await ctx.agents.create({ meta: { agentPreset: 'chat' } })
-  expect(registry.presetForSession(chat.agent.session)).toBe('chat')
-  expect(update).toHaveBeenCalledExactlyOnceWith(live.entry.options.id, { chatEnabled: true })
-  expect(live.fiber.ctx.logger.buffer.some(line => line.type === 'warn' && line.args.includes(error))).toBe(true)
-  expect((await registry.remoteExportList()).chatEnabled).toBe(false)
-  expect(await registry.select(blank, 'chat')).toBe('chat')
-  expect(update).toHaveBeenCalledTimes(2)
-  registry.enableChat()
-  await vi.waitFor(() => { expect(registry.config.chatEnabled.get()).toBe(true) })
-  await ctx.agents.create({ meta: { agentPreset: 'chat' } })
-  registry.enableChat()
-  expect(update).toHaveBeenCalledTimes(2)
-  expect((await registry.remoteExportList()).presets.map(row => row.id)).toContain('chat')
-  expect(registry.defaultId).toBe('standard')
 })
 
 it('offers Agent Mode and Chat mode while retaining the old compositions for recovery', async () => {

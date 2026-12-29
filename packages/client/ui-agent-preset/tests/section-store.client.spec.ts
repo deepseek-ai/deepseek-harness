@@ -9,6 +9,16 @@ function fixture() {
   const form = createSnapshotStore<ConfigFormSnapshot<{ selectedDefault?: string; legacyEnabled: boolean }>>({
     status: 'ready', writable: true, revision: 7, value: { selectedDefault: 'standard', legacyEnabled: true }, base: {}, user: {},
   })
+  const chat = createSnapshotStore<ConfigFormSnapshot<{ chatEnabled?: boolean }>>({
+    status: 'ready', writable: true, revision: 2, value: {}, base: {}, user: {},
+  })
+  const preference = {
+    getSnapshot: chat.getSnapshot,
+    set: vi.fn(async (_field: string, enabled: boolean) => {
+      chat.set({ ...chat.getSnapshot(), value: { chatEnabled: enabled } })
+      return true
+    }),
+  }
   const remote = { agentPresets: {
     list: vi.fn(async (): Promise<{ ok: true; value: AgentPresetRoster }> => ({
       ok: true, value: { presets: [{ id: 'standard', isDefault: true }] },
@@ -16,15 +26,15 @@ function fixture() {
     read: vi.fn(async (id: string) => ({ ok: true as const, value: { agentPreset: id, name: 'Standard', content: '- name: fs\n' } })),
   }, settings: {
     update: vi.fn(async (
-      _ns: string, _patch: { selectedDefault?: string; legacyEnabled?: boolean; chatEnabled?: boolean }, _revision?: number,
+      _ns: string, _patch: { selectedDefault?: string; legacyEnabled?: boolean }, _revision?: number,
     ) => ({
       ok: true as const, value: {},
     })),
   } }
-  const controller = new AgentPresetSectionController({ remote, configForms: { get: () => form },
+  const controller = new AgentPresetSectionController({ remote, configForms: { get: (ns: string) => ns === 'ui-agent-preset' ? preference : form },
     locale: { bind: () => (key: keyof typeof en) => en[key] },
   } as never)
-  return { remote, controller, form, state: () => controller.store.getSnapshot() }
+  return { remote, controller, form, preference, state: () => controller.store.getSnapshot() }
 }
 
 describe('the preset roster', () => {
@@ -119,67 +129,60 @@ describe('the preset roster', () => {
 
 describe('Chat availability', () => {
   const agent = { id: 'ptc', isDefault: true }
-  const disabled = { ok: true as const, value: { chatEnabled: false, presets: [agent] } }
-  const enabled = { ok: true as const, value: { chatEnabled: true, presets: [agent, { id: 'chat', isDefault: false }] } }
+  const chat = { id: 'chat', isDefault: false }
+  const roster = { ok: true as const, value: { presets: [agent, chat] } }
+  const chatDefault = { ok: true as const, value: { presets: [{ id: 'ptc', isDefault: false }, { id: 'chat', isDefault: true }] } }
 
-  it('keeps Chat available when replacing a saved Chat default before opening a session', async () => {
-    const { controller, remote, form, state } = fixture()
+  it.each(['chat', undefined])('preserves a saved Chat preference without copying a deployment default (%s)', async (selectedDefault) => {
+    const { controller, remote, form, preference, state } = fixture()
+    form.set({ ...form.getSnapshot(), value: { legacyEnabled: false, ...selectedDefault ? { selectedDefault } : {} } })
+    remote.agentPresets.list.mockResolvedValueOnce(chatDefault).mockResolvedValueOnce(roster)
+    await controller.load()
+    expect(state().chatEnabled).toBe(true)
+    await controller.setChat(false)
+    expect(preference.set).not.toHaveBeenCalled()
+    await controller.makeDefault('ptc')
+    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { selectedDefault: 'ptc' }, undefined)
+    expect(state().chatEnabled).toBe(selectedDefault === 'chat')
+  })
+
+  it('leaves a named chat override visible without a switch', async () => {
+    const { controller, remote, state, preference } = fixture()
+    const custom = { ...chat, name: 'Custom mode' }
+    remote.agentPresets.list.mockResolvedValue({ ok: true, value: { presets: [agent, custom] } })
+    await controller.load()
+    await controller.setChat(true)
+    expect(state().rows).toEqual([agent, custom])
+    expect(state().chatEnabled).toBeUndefined()
+    expect(preference.set).not.toHaveBeenCalled()
+  })
+
+  it('accepts a concurrent import when a refused write reloads the same preference', async () => {
+    const { controller, remote, state, preference } = fixture()
+    remote.agentPresets.list.mockResolvedValue(roster)
+    await controller.load()
+    expect(state().rows).toEqual([agent])
+    const save = preference.set.getMockImplementation()!
+    preference.set.mockImplementationOnce(async () => { await save('chatEnabled', true); return false })
+    await controller.setChat(true)
+    expect(state()).toMatchObject({ chatEnabled: true, rows: [agent, chat], error: null })
+    await controller.setChat(true)
+    expect(preference.set).toHaveBeenCalledOnce()
+  })
+
+  it('reports an unsuccessful activation without dropping the saved default', async () => {
+    const { controller, remote, state, preference, form } = fixture()
+    remote.agentPresets.list.mockResolvedValue(roster)
+    await controller.load()
+    preference.set.mockResolvedValue(false)
+    await controller.setChat(true)
+    expect(state()).toMatchObject({ chatEnabled: false, rows: [agent], saving: false, error: en.chatSaveError })
     form.set({ ...form.getSnapshot(), value: { selectedDefault: 'chat', legacyEnabled: false } })
-    remote.agentPresets.list.mockResolvedValueOnce({ ok: true, value: {
-      chatEnabled: true, presets: [{ id: 'ptc', isDefault: false }, { id: 'chat', isDefault: true }],
-    } }).mockResolvedValueOnce(enabled)
+    remote.agentPresets.list.mockResolvedValue(chatDefault)
     await controller.load()
     await controller.makeDefault('ptc')
-    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', {
-      selectedDefault: 'ptc', chatEnabled: true,
-    }, undefined)
-    expect(state().rows).toEqual(enabled.value.presets)
-  })
-
-  it.each([disabled, enabled])('does not save Chat availability ($value.chatEnabled) when changing a non-Chat default', async (roster) => {
-    const { controller, remote, form } = fixture()
-    form.set({ ...form.getSnapshot(), value: { selectedDefault: 'ptc', legacyEnabled: false } })
-    remote.agentPresets.list.mockResolvedValueOnce({ ok: true, value: {
-      ...roster.value, presets: [...roster.value.presets, { id: 'team', isDefault: false }],
-    } })
-    await controller.load()
-    await controller.makeDefault('team')
-    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { selectedDefault: 'team' }, undefined)
-  })
-
-  it('merges activation when an import updates the settings before the write completes', async () => {
-    const { controller, remote, state, form } = fixture()
-    remote.agentPresets.list.mockResolvedValueOnce(disabled).mockResolvedValueOnce(enabled)
-    await controller.load()
-    const write = Promise.withResolvers<{ ok: true; value: object }>()
-    remote.settings.update.mockReturnValueOnce(write.promise)
-    const enabling = controller.enableChat()
-    form.set({ ...form.getSnapshot(), revision: 8 })
-    write.resolve({ ok: true, value: {} })
-    await enabling
-    expect(state()).toMatchObject({ chatEnabled: true, rows: enabled.value.presets, settingsRevision: 8, saving: false, error: null })
-    await controller.enableChat()
-    expect(remote.settings.update).toHaveBeenCalledExactlyOnceWith('agent-preset-registry', { chatEnabled: true }, undefined)
-  })
-
-  it('does not write when Chat is unavailable or the settings revision has changed', async () => {
-    const { controller, remote, form } = fixture()
-    await controller.load()
-    await controller.enableChat()
-    remote.agentPresets.list.mockResolvedValueOnce(disabled)
-    await controller.load()
-    form.set({ ...form.getSnapshot(), revision: 8 })
-    await controller.enableChat()
     expect(remote.settings.update).not.toHaveBeenCalled()
-  })
-
-  it('reports a refused update and keeps the saved roster', async () => {
-    const { controller, remote, state } = fixture()
-    remote.agentPresets.list.mockResolvedValue(disabled)
-    remote.settings.update.mockResolvedValueOnce({ ok: false, error: { message: 'Revision changed' } } as never)
-    await controller.load()
-    await controller.enableChat()
-    expect(state()).toMatchObject({ chatEnabled: false, rows: [agent], saving: false, error: en.chatSaveError })
+    expect(state().error).toBe(en.chatSaveError)
   })
 })
 

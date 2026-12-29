@@ -20,6 +20,7 @@
       - 'button "模式说明: 智能体模式"': 模式说明
       - 'button "如何使用: 智能体模式"': 如何使用
       - 'button "查看配置: 智能体模式"': 查看配置
-  - button "启用聊天模式"
+  - text: 启用聊天模式
+  - switch "启用聊天模式"
   - heading "自定义" [level=3]
   - button "让 Agent 创建会话模式"

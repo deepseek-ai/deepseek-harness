@@ -296,10 +296,11 @@ it('imports an uploaded archive through the registered route into a chosen Works
   expect(routes.size).toBe(0)
 })
 
-it('enables Chat mode once when the first imported Session joins the Workspace', async () => {
+it('announces the first attached Session once per import and continues after an observer fails', async () => {
   const { ctx, workspace, post } = await boot(undefined, undefined, 2)
   const attached: number[] = []
-  ctx.provide('agentPresets', { enableChat: () => { attached.push(workspace.sessionIds.length) } } as never)
+  ctx.on('deepseek-chat-import/first-session', () => { throw new Error('observer failed') })
+  ctx.on('deepseek-chat-import/first-session', () => { attached.push(workspace.sessionIds.length) })
   const metadata = {
     'manifest.json': strToU8('{"export_format_version":3}'),
     'chat_session_index.json': strToU8(JSON.stringify(['first', 'second'].map(id => ({
@@ -311,11 +312,12 @@ it('enables Chat mode once when the first imported Session joins the Workspace',
   })
   expect(attached).toEqual([])
 
-  await lines(await post(zipSync({
+  const answer = await lines(await post(zipSync({
     ...metadata,
     'chat_sessions/first.json': strToU8(JSON.stringify(chat('first', 1_000))),
     'chat_sessions/second.json': strToU8(JSON.stringify(chat('second', 1_000))),
   })))
+  expect(answer.at(-1)).toMatchObject({ type: 'outcome', outcome: { ok: true } })
   expect(workspace.sessionIds).toHaveLength(2)
   expect(attached).toEqual([1])
 })
@@ -371,12 +373,12 @@ it('imports the export of the signed-in account through the registered account r
   api.answers.download = [{ bizData: unfinishedWire('PENDING') }, { bizData: finishedWire(host.url, 1_700_000_000) }]
   api.account.signIn()
   const { ctx, workspace, workspacePath, postAccount } = await boot(undefined, api.account)
-  const enableChat = vi.fn()
-  ctx.provide('agentPresets', { enableChat } as never)
+  const firstSession = vi.fn()
+  ctx.on('deepseek-chat-import/first-session', firstSession)
   expect(ctx.get('deepseekChatImport')?.limits(new AbortController().signal)).toEqual({ maxUploadBytes: 4096, maxSessions: 1, account: true })
 
   const answer = await lines(await postAccount())
-  expect(enableChat).toHaveBeenCalledOnce()
+  expect(firstSession).toHaveBeenCalledOnce()
   const last = answer.at(-1)
   if (last?.type !== 'outcome' || !last.outcome.ok) throw new Error(`unexpected answer ${JSON.stringify(answer)}`)
   expect(answer.slice(0, -1)).toEqual([

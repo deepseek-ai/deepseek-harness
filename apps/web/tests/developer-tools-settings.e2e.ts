@@ -39,10 +39,11 @@ it('enables Chat mode with Coding Tools off and persists Legacy separately', asy
   const visiblePresets = () => settings.locator('[data-agent-preset-id]').evaluateAll(cards => cards.map(card => card.getAttribute('data-agent-preset-id')))
   const current = () => scaffold.ctx.agentPresets.defaultId
   await expect.poll(visiblePresets).toEqual(['ptc', 'custom'])
-  const enableChat = settings.getByRole('button', { name: 'Enable Chat mode', exact: true })
+  const enableChat = settings.getByRole('switch', { name: 'Enable Chat mode', exact: true })
+  expect(await enableChat.getAttribute('aria-checked')).toBe('false')
   await enableChat.click()
   await expect.poll(visiblePresets).toEqual(['ptc', 'chat', 'custom'])
-  expect(await enableChat.count()).toBe(0)
+  expect(await enableChat.getAttribute('aria-checked')).toBe('true')
   expect(await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')).toContain('chatEnabled: true')
   expect(await panel.count()).toBe(0)
   await advanced.click()

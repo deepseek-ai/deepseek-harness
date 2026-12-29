@@ -43,14 +43,11 @@ Choose an Agent’s tools, prompt sections and skills through declarative preset
 |---|---|---|
 | `default` | none | Preset ID used when none is requested. The registry can serve recorded selections without a default. Omitting the preset then returns `agent-preset/no-default` with the available IDs |
 | `selectedDefault` | none | User default for new sessions, ahead of `default` |
-| `chatEnabled` | `false` | Offer the built-in Chat mode in the selection menu |
 | `legacyEnabled` | `false` | Include presets with `availability: legacy` in the selection menu |
 
 The Web definitions come from the `dsh-web-app` bundle, and the [`sdk-preset` profile](../../bundle/sdk-preset/README.md) mounts generated copies of them. Definitions are ordinary plugin rows; the registry neither scans directories nor accepts preset paths. A profile patch may still carry the retired `modeSelectionEnabled` field; the registry declares no such field and neither reads nor rewrites it.
 
-The `list` Remote puts built-ins before custom modes and sorts each group by `order`, then id. Omit `availability` for an ordinary choice. The picker omits `hidden` declarations. The roster includes historical labels and the IDs controlled by the Legacy switch. Only the built-in `chat` declaration without a custom name accepts `availability: chat`. Its roster field `chatEnabled` reports whether Chat is offered, including as a saved or deployed default.
-
-Web and Desktop start with Agent Mode alone. The first conversation added by a DeepSeek import, opening a Chat session or selecting Chat calls `enableChat()`. It skips absent declarations, missing settings entries and duplicate writes. The write runs in the background. Failure leaves the session intact and the next use retries. Manual activation sets the same flag. The [settings service](../../settings/settings/README.md) writes to the active profile unless a shared home patch overrides the registry configuration. In that case, profiles using that override share the setting.
+Web and Desktop offer Agent Mode and Chat mode by default. The `list` Remote puts built-ins before custom modes. Each group sorts by `order`, then id. Omit `availability` for an ordinary choice. The picker omits `hidden` declarations and shows `legacy` declarations only with `legacyEnabled`. The roster includes the ids controlled by this switch and the display metadata for historical selections.
 
 For new sessions, the registry checks the saved choice and then the deployment default. It resolves each alias before checking visibility. If all configured choices are hidden, it uses Agent Mode when offered. An unknown preferred ID returns `agent-preset/not-found`.
 

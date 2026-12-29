@@ -44,7 +44,7 @@ kind: "package-reference"
 | `name` | 未设置 | 展示名称 |
 | `description` | 未设置 | 展示说明 |
 | `order` | 未设置 | 列表排序 |
-| `availability` | 未设置 | 普通选项省略该字段。`chat` 仅用于内置聊天模式（`id: chat` 且不设置 `name`）。`legacy` 由传统模式开关控制。`hidden` 从选择器隐藏。仍可按 ID 选择。 |
+| `availability` | 未设置 | 默认显示该预设。`legacy` 需在设置中启用传统模式才显示，`hidden` 从选择器隐藏。两者仍可按 ID 使用。 |
 
 声明行的 `id` 是 Loader 编辑地址；`config.id` 是会话保存的 preset 标识符。子插件可省略行 ID，由 Loader 分配。
 

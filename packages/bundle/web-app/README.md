@@ -98,7 +98,7 @@ When you launch `dsh --profile web` over SSH, the URL line still prints but the 
 
 ### Per-session agent setup
 
-Web and Desktop start with Agent Mode (`ptc`) alone. Chat mode (`chat`) appears after you import a DeepSeek chat, use a Chat session or enable it in **Settings → Session modes**. Agent Mode remains the default. Use it to write code, draft documents or analyze data. With [Computer Use](../../computer-use/cua/README.md) enabled, the agent can also work in apps you authorize.
+Web and Desktop start with Agent Mode (`ptc`) alone. Show or hide Chat mode (`chat`) in **Settings → Session modes**. Until you choose, importing a DeepSeek chat or using a Chat session enables it. Agent Mode remains the default. Use it to write code, draft documents or analyze data. With [Computer Use](../../computer-use/cua/README.md) enabled, the agent can also work in apps you authorize.
 
 In **Settings → Session modes**, change the default, view a preset’s plugin list or enable Legacy mode (`standard`) under **Advanced settings** beside **Built-in**. Custom presets remain available. The switch controls the menu. Explicit selection and session recovery accept `standard` and its alias `cordis` even when the switch is off. A custom `cordis` declaration takes precedence.
 

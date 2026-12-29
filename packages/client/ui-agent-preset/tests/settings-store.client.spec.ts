@@ -77,11 +77,10 @@ function fakeApi(
       return Promise.resolve({ ok: true as const, value: {} })
     },
   }
-  const ctx = fakeRoster(presets, {
+  return fakeRoster(presets, {
     settings,
     ...options.failList === undefined ? {} : { failList: options.failList },
   })
-  return Object.assign(ctx, { configForms: { get: () => ({ getSnapshot: () => ({ value: {} }) }) } })
 }
 
 describe('the agent-preset roster store', () => {
