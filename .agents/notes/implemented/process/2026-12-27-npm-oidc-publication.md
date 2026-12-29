@@ -29,7 +29,7 @@ The default mode, `oidc-init-and-release`, initializes what is pending and then 
 
 ### Failure and repetition
 
-The registry is the only record of progress. Every step recomputes what is left, so re-running the failed jobs continues where a run stopped, and a finished step writes nothing again. npm retries reads and publishes itself but never the POST requests behind `stage` and `trust`, so the scripts retry those. A daily limit on new names fails the stage job, and a re-run the next day creates the rest. npm may take minutes to make an accepted version public. No job waits for that; a run started in those minutes lists the package as pending again.
+The registry is the only record of progress. Every step recomputes what is left, so re-running the failed jobs continues where a run stopped, and a finished step writes nothing again. npm retries reads and publishes itself but never the POST requests behind `stage` and `trust`, so the scripts retry those. A daily limit on new names fails the stage job, and a re-run the next day creates the rest. npm may take minutes to show what it accepted. The stage job creates all new names and then waits once until npm shows them, because `trust` needs existing names; it does not hold the publish queue. No job waits for a version to become public; a run started in those minutes lists the package as pending again.
 
 ### Moving a dist-tag
 
