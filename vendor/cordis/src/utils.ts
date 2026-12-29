@@ -252,7 +252,7 @@ interface StackInfo {
 }
 
 function handleError(info: StackInfo, reason: any, getOuterStack: () => string[]): never {
-  // a value without a stack is thrown as it is, and wrapped by `formatError()` when reported
+  // a value without a stack is thrown as it is; use `formatError()` when logging it
   if (typeof reason?.stack !== 'string') throw reason
 
   // long stack trace
@@ -295,9 +295,14 @@ export function composeError<T>(callback: (info: StackInfo) => T, getOuterStack 
  * @returns the original value when it has a string stack, otherwise an Error carrying it.
  */
 export function formatError(reason: unknown, getStack: () => string[]) {
-  if (typeof (reason as any)?.stack === 'string') return reason
-  // `new Error()` cannot convert a symbol
-  const error = new Error(typeof reason === 'symbol' ? reason.toString() : reason as any)
+  let error: Error
+  try {
+    if (typeof (reason as any)?.stack === 'string') return reason
+    // `new Error()` cannot convert a symbol or an object without a prototype
+    error = new Error(typeof reason === 'symbol' ? reason.toString() : reason as any)
+  } catch {
+    error = new Error('<unprintable thrown value>')
+  }
   const lines = error.stack!.split('\n')
   lines.splice(1, Infinity, ...getStack())
   error.stack = lines.join('\n')

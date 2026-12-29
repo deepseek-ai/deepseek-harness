@@ -32,7 +32,7 @@ describe('Cordis fiber failures', () => {
   })
 
   // any value may be thrown, and the fiber fails on each of them
-  const thrown = [undefined, null, 0, '', 'plain', { code: 1 }, Symbol('thrown')]
+  const thrown = [undefined, null, 0, '', 'plain', { code: 1 }, Symbol('thrown'), Object.create(null)]
 
   it.each(thrown)('retains the value thrown by a component (%s)', async (value) => {
     const ctx = root()
@@ -84,5 +84,18 @@ describe('Cordis fiber failures', () => {
     expect(wrapped).toBeInstanceOf(Error)
     expect(wrapped.message).toBe('plain')
     expect(wrapped.stack).toContain('    at test')
+  })
+
+  it('falls back when a thrown value cannot be printed or its stack read', () => {
+    const unprintable = { toString() { throw new TypeError('cannot print') } }
+    const unreadable = Object.defineProperty({}, 'stack', {
+      get() { throw new Error('cannot read') },
+    })
+    for (const value of [Object.create(null), unprintable, unreadable]) {
+      const formatted = formatError(value, () => ['    at test']) as Error
+      expect(formatted).toBeInstanceOf(Error)
+      expect(formatted.message).toBe('<unprintable thrown value>')
+      expect(formatted.stack).toContain('    at test')
+    }
   })
 })

@@ -14,5 +14,5 @@ description: "Cordis fiber 现在以被抛出的原值拒绝等待调用，并�
 ## 迁移
 
 1. 不要假定 `fiber.await()` 的拒绝值一定是 `Error`。读取 `message` 或 `stack` 前先检查 `error instanceof Error`，否则按被抛出值本身处理。
-2. 需要带栈的日志错误时，将非 `Error` 值传给导出的 `formatError(error, getStack)`，或直接记录该值。
+2. 需要带栈的日志错误时，从 `@deepseek-ai/cordis` 导入 `formatError` 与 `buildOuterStack`，调用 `formatError(error, buildOuterStack())`，或直接记录该值。
 3. 对插件运行类型检查。让测试插件抛出一个字符串并等待其 fiber，确认拒绝值就是该字符串而日志仍记录一个 `Error`。释放一个失败的 fiber，确认等待清理会正常完成。

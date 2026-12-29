@@ -14,5 +14,5 @@ A fiber that fails because a plugin threw a non-`Error` value now reports that e
 ## Migration
 
 1. Do not assume the rejection from `fiber.await()` is an `Error`. Check `error instanceof Error` before reading `message` or `stack`; otherwise handle the thrown value itself.
-2. When a logged error needs a stack, pass a non-`Error` value to the exported `formatError(error, getStack)`, or log the value directly.
+2. When a logged error needs a stack, import `formatError` and `buildOuterStack` from `@deepseek-ai/cordis` and call `formatError(error, buildOuterStack())`, or log the value directly.
 3. Type-check the plugin. Throw a string from a test plugin and await its fiber; confirm the rejection is that string while the error log still records an `Error`. Dispose a failed fiber and confirm the awaited cleanup resolves.

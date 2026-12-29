@@ -1079,6 +1079,39 @@ describe('boot', () => {
     expect(error.startup?.messages.some(message => message.args.some(arg => arg instanceof Error && arg.message.includes('missing.mjs')))).toBe(true)
   })
 
+  it('keeps the config location for a non-Error module import failure', async () => {
+    const dir = tmp()
+    const config = join(dir, 'cordis.yml')
+    writeFileSync(join(dir, 'throws.mjs'), 'throw "plain module failure"\n')
+    writeFileSync(config, '- id: webserver\n  name: ./throws.mjs\n')
+    const failure = await boot(NAME, config).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(StartupError)
+    const error = failure as StartupError
+    expect(error.entries[0]?.outcome).toEqual({
+      kind: 'failed', error: 'plain module failure', phase: 'failed to import',
+    })
+    expect(error.message).toContain('Error: plain module failure')
+    expect(error.message).toContain(`webserver (${config}:`)
+    expect(error.startup?.messages.some(message =>
+      message.type === 'error' && message.args.some(arg => arg instanceof Error && arg.stack?.includes(config)))).toBe(true)
+  })
+
+  it('keeps the config location for a non-Error activation failure', async () => {
+    const dir = tmp()
+    const config = join(dir, 'cordis.yml')
+    writeFileSync(join(dir, 'throws.mjs'), 'export function apply() { throw "plain apply failure" }\n')
+    writeFileSync(config, '- id: webserver\n  name: ./throws.mjs\n')
+    const failure = await boot(NAME, config).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(StartupError)
+    const error = failure as StartupError
+    expect(error.entries[0]?.outcome).toEqual({
+      kind: 'failed', error: 'plain apply failure',
+    })
+    expect(error.message).toContain('Error: plain apply failure')
+    expect(error.message).toContain(`webserver (${config}:`)
+    expect(((error.cause as AggregateError).errors)).toEqual(['plain apply failure'])
+  })
+
   it('retains warnings and errors from asynchronous failed-startup cleanup', async () => {
     const dir = tmp()
     const marker = join(dir, 'cleanup.txt')
