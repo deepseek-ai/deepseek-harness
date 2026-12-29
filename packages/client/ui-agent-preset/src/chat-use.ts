@@ -7,13 +7,16 @@ import { z } from 'zod'
 
 /**
  * Observe built-in Chat creation and selection, and the first use of imported history.
- * @param ctx Scope that owns the listeners.
+ * An unbound resume waits for the Host-only export marker. Cancellation or a
+ * failed read leaves the preference unchanged and does not block Session recovery.
+ * @param ctx Scope owning the listeners and the checkpointed projection.
  * @param onUse Called when Chat should be offered unless the user has already chosen.
  */
 export function observeChatUse(ctx: Context, onUse: () => void): void {
   ctx.inject(['agents', 'agentPresets', 'sessionProjections'], async (scope) => {
+    const lifetime = scope.fiber.signal
     const imported = scope.sessionProjections.register({
-      key: 'deepseekChatImport',
+      key: 'hasDeepSeekChatHistory',
       stateVersion: 1,
       stateSchema: z.boolean(),
       init: () => false,
@@ -34,14 +37,21 @@ export function observeChatUse(ctx: Context, onUse: () => void): void {
       const preset = scope.agentPresets.remoteLabel(agent)
       return preset?.id === 'chat' && preset.name === undefined
     }
-    scope.on('agent/created', async ({ agent, source }) => {
+    scope.on('agent/created', async ({ agent, source, signal }) => {
+      const history = source === 'resume' ? await optionalHistory : undefined
+      if (signal?.aborted || lifetime.aborted || scope.fiber.isDisposed) return
       if (isChat(agent)) {
         onUse()
         return
       }
-      if (source !== 'resume' || scope.agentPresets.presetForSession(agent.session) !== null) return
-      const history = await optionalHistory
-      if (scope.fiber.isLive && !scope.fiber.isDisposed && history?.stateOf(agent.session)) onUse()
+      if (!history || scope.agentPresets.presetForSession(agent.session) !== null) return
+      try {
+        if (!history.stateOf(agent.session)) return
+      } catch (error) {
+        scope.logger.warn('Could not identify imported history. Chat mode can be enabled in Settings.', error)
+        return
+      }
+      onUse()
     })
     scope.on('agent-preset/selected', (sessionId, id) => {
       if (id !== 'chat') return

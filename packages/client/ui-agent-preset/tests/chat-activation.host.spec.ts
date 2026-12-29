@@ -1,7 +1,7 @@
 /** Chat visibility follows committed use while the profile has no explicit preference. */
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { agentEvents } from '@deepseek-ai/dsh-agent'
+import { type Agent, agentEvents } from '@deepseek-ai/dsh-agent'
 import type { AssistantMessage } from '@deepseek-ai/dsh-session'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { agentOn, contribution, declare, harness } from '../../../preset/agent-preset-registry/tests/harness.ts'
@@ -23,6 +23,13 @@ async function mount(ctx: Context) {
   await ctx.fiber.await()
   const enabled = () => (live.fiber.effectiveConfig as HostPlugin.Config).chatEnabled.get()
   return { live, entry, update, enabled }
+}
+
+function appendUnansweredImport(agent: Agent) {
+  agent.session.append('turn/start', { turn: 1 })
+  agent.session.append('turn/end', {
+    turn: 1, reason: { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_NO_REPLY', message: 'No reply' } },
+  })
 }
 
 it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(ctx => ctx.use(HostPlugin)))
@@ -58,10 +65,7 @@ it('offers an imported conversation on resume only and remembers an explicit opt
   const { agent } = await ctx.agents.create()
   const events = agentEvents(ctx, agent)
   await events.serial('agent/created', { source: 'resume' })
-  agent.session.append('turn/start', { turn: 1 })
-  agent.session.append('turn/end', {
-    turn: 1, reason: { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_NO_REPLY', message: 'No reply' } },
-  })
+  appendUnansweredImport(agent)
   await events.serial('agent/created', { source: 'startup' })
   expect(update).not.toHaveBeenCalled()
   await events.serial('agent/created', { source: 'resume' })
@@ -84,11 +88,17 @@ it('ignores a turn blocked before any request, even when its session has no pres
   agent.session.append('turn/end', {
     turn: 1, reason: { kind: 'error', error: { code: 'HOOK_BLOCKED', message: 'Blocked before submission' } },
   })
+  expect(ctx.agentPresets.presetForSession(agent.session)).toBeNull()
   await agentEvents(ctx, agent).serial('agent/created', { source: 'resume' })
   expect(update).not.toHaveBeenCalled()
 })
 
-it.each(['deepseek-chat-export', 'deepseek-official'])('checks a historical %s reply when resuming', async (provider) => {
+it.each([
+  ['deepseek-chat-export', 'deepseek-chat-export', true],
+  ['deepseek-chat-export', 'other', false],
+  ['deepseek-official', 'deepseek-chat-export', false],
+  ['deepseek-official', 'other', false],
+] as const)('checks a historical %s/%s reply on resume', async (provider, model, imported) => {
   const ctx = await harness()
   const { agent } = await ctx.agents.create()
   agent.session.append('turn/start', { turn: 1 })
@@ -97,15 +107,16 @@ it.each(['deepseek-chat-export', 'deepseek-official'])('checks a historical %s r
     turn: 1, step: 1, stream: [],
     message: {
       id: brandString<AssistantMessage['id']>('reply'), role: 'assistant', content: [{ type: 'text', text: 'Hello' }],
-      source: { kind: 'model', provider, model: provider },
+      source: { kind: 'model', provider, model },
     },
   }, { surfaceOp: 'append' })
   agent.session.append('step/end', { turn: 1, step: 1 })
   agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-  const { update } = await mount(ctx)
+  const { update, enabled } = await mount(ctx)
   expect(update).not.toHaveBeenCalled()
   await agentEvents(ctx, agent).serial('agent/created', { source: 'resume' })
-  expect(update).toHaveBeenCalledTimes(provider === 'deepseek-chat-export' ? 1 : 0)
+  if (imported) await vi.waitFor(() => { expect(enabled()).toBe(true) })
+  else expect(update).not.toHaveBeenCalled()
 })
 
 it('leaves a resumed SDK request and a recorded non-Chat session alone', async () => {
@@ -146,13 +157,10 @@ it('skips a missing settings entry and stops observing Chat after unload', async
   expect(update).not.toHaveBeenCalled()
 })
 
-it.each(['ready', 'failed', 'disposed'])('keeps resume independent of a %s registration', async (outcome) => {
+it.each(['ready', 'failed', 'disposed', 'aborted', 'selected', 'unreadable'])('handles a resume during registration (%s)', async (outcome) => {
   const ctx = await harness()
   const { agent } = await ctx.agents.create()
-  agent.session.append('turn/start', { turn: 1 })
-  agent.session.append('turn/end', {
-    turn: 1, reason: { kind: 'error', error: { code: 'DEEPSEEK_EXPORT_NO_REPLY', message: 'No reply' } },
-  })
+  appendUnansweredImport(agent)
   const registered = Promise.withResolvers<undefined>()
   const release = Promise.withResolvers<undefined>()
   const register = ctx.sessionProjections.register.bind(ctx.sessionProjections)
@@ -160,19 +168,24 @@ it.each(['ready', 'failed', 'disposed'])('keeps resume independent of a %s regis
     const reader = await register(definition)
     registered.resolve(undefined)
     await release.promise
+    if (outcome === 'unreadable') vi.spyOn(reader, 'stateOf').mockImplementation(() => { throw new Error('Unreadable projection') })
     return reader
   })
   onTestFinished(() => {
     release.resolve(undefined)
     spy.mockRestore()
   })
-  const { live, update } = await mount(ctx)
+  const { live, update, enabled } = await mount(ctx)
   await registered.promise
-  const resuming = agentEvents(ctx, agent).serial('agent/created', { source: 'resume' })
+  const controller = new AbortController()
+  const resuming = agentEvents(ctx, agent).serial('agent/created', { source: 'resume', signal: controller.signal })
+  if (outcome === 'aborted') controller.abort()
+  if (outcome === 'selected') agent.session.append('agent-preset/selected', { agentPreset: 'standard' })
   const disposal = outcome === 'disposed' ? live.fiber.dispose() : undefined
   if (outcome === 'failed') release.reject(new Error('Registration failed'))
   else release.resolve(undefined)
   await expect(resuming).resolves.toBeUndefined()
   await disposal
-  expect(update).toHaveBeenCalledTimes(outcome === 'ready' ? 1 : 0)
+  if (outcome === 'ready') await vi.waitFor(() => { expect(enabled()).toBe(true) })
+  else expect(update).not.toHaveBeenCalled()
 })
