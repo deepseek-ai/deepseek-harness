@@ -69,10 +69,8 @@ jobs:
 
 
   # Enterprise jobs isolate coverage, static analysis, and the build-backed
-  # tail. Coverage runs two file shards on separate runners and merges them on
-  # one small report runner. The build job
-  # owns the only Linux artifact build; the consumer job and the two web
-  # snapshot shards restore its output instead of rebuilding.
+  # tail. Coverage shards run independently and feed one report. The consumer
+  # job and both web snapshot shards restore the same Linux build output.
   #
   # FAILOVER (Linux): each Linux enterprise job resolves its pool through the
   # DSH_CI_FAILOVER_LINUX repository variable. Unset (normal), the expressions
@@ -176,21 +174,23 @@ jobs:
       (github.event_name == 'pull_request' && (!github.event.pull_request.draft || github.run_attempt > 1))
       || (github.event_name == 'push' && github.ref == 'refs/heads/master')
     runs-on: >-
-      ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-16vcpu-ubuntu-2404'
+      ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-8vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'dsh-ubuntu-24-04-16core' }}
-    # Two instrumented file shards run on separate runners; the first also
-    # runs the uninstrumented heavy suites. node-24-coverage-report merges the
-    # shard blobs and owns the thresholds and the duration history.
+    # Shard one also runs the uninstrumented heavy suites. The shared and
+    # default hosted pools retain their two-worker limit.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
-    name: node 24 / coverage ${{ matrix.shard }}/2
+        shard: ${{ fromJSON(vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && '[1,2,3]' || '[1,2]') }}
+    name: node 24 / coverage ${{ matrix.shard }}/${{ strategy.job-total }}
+    # Every shard reports the same count, regardless of completion order.
+    outputs:
+      shard-count: ${{ strategy.job-total }}
     env:
-      DSH_COVERAGE_SHARD: ${{ matrix.shard }}/2
+      DSH_COVERAGE_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
       # Shared hosts expose host CPUs, not an isolated allocation.
       DSH_COVERAGE_MAX_WORKERS: ${{ vars.DSH_CI_FAILOVER_LINUX == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '6' || '' }}
       DSH_COVERAGE_PARTITIONS: ${{ vars.DSH_CI_FAILOVER_LINUX == 'selfhosted' && github.event.pull_request.user.login != 'dependabot[bot]' && '4' || '' }}
@@ -294,7 +294,7 @@ jobs:
       - name: Upload coverage shard blobs
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: coverage-blobs-linux-${{ matrix.shard }}
+          name: coverage-blobs-linux-${{ strategy.job-total }}-${{ matrix.shard }}
           path: coverage/shard/
           # A re-run of this shard replaces the previous attempt's output.
           overwrite: true
@@ -304,7 +304,7 @@ jobs:
 
       - *upload-results
 
-  # Merging blobs and checking thresholds runs after both coverage shards
+  # Merging blobs and checking thresholds runs after all coverage shards
   # succeed. The merge converts every shard's V8 coverage to per-file reports
   # and needs several GB of heap: a 2-vCPU runner took 154s against ~30s on the
   # former 16-vCPU lane (run 44667701311), so this job uses an 8-vCPU runner.
@@ -366,7 +366,8 @@ jobs:
       - name: Download coverage shard blobs
         uses: actions/download-artifact@v8.0.1
         with:
-          pattern: coverage-blobs-linux-*
+          # A full rerun can change pools and leave blobs from the other layout.
+          pattern: coverage-blobs-linux-${{ needs.node-24-coverage.outputs.shard-count }}-*
           path: ${{ runner.temp }}/coverage-shards
 
       # Node sizes its default heap from host memory; merging the whole

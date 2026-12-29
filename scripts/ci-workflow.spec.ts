@@ -29,7 +29,7 @@ function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], pref
 }
 
 describe('CI workflow', () => {
-  it('bounds required PR jobs at twenty-two and budgets one optional Session report', () => {
+  it('bounds required PR jobs at twenty-three and budgets one optional Session report', () => {
     const ci = loadWorkflow('.github/workflows/ci.yml')
     const ciWindows = loadWorkflow('.github/workflows/ci-windows.yml')
     const ciPython = loadWorkflow('.github/workflows/ci-python.yml')
@@ -62,20 +62,31 @@ describe('CI workflow', () => {
     expect(webSnapshot.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2] } })
     const webSnapshotShards = isRecord(webSnapshot.strategy) && isRecord(webSnapshot.strategy.matrix)
       && Array.isArray(webSnapshot.strategy.matrix.shard) ? webSnapshot.strategy.matrix.shard.length : 0
-    // Coverage runs two instrumented file shards as one matrix; its report job
-    // starts only after both finish.
     const coverage = workflowJob(ci, 'node-24-coverage')
-    expect(coverage.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2] } })
-    expect(coverage.name).toBe('node 24 / coverage ${{ matrix.shard }}/2')
-    const coverageLanes = isRecord(coverage.strategy) && isRecord(coverage.strategy.matrix)
-      && Array.isArray(coverage.strategy.matrix.shard) ? coverage.strategy.matrix.shard.length : 0
-    expect(coverageLanes).toBe(2)
+    if (!isRecord(coverage.strategy) || !isRecord(coverage.strategy.matrix)) {
+      throw new TypeError('Linux coverage must define a shard matrix')
+    }
+    const { shard } = coverage.strategy.matrix
+    expect(coverage.strategy).toEqual({ 'fail-fast': false, matrix: { shard } })
+    const shardsFor = (mode: string) => evaluateRunsOn(shard, {
+      vars: { DSH_CI_FAILOVER_LINUX: mode },
+      fromJSON: JSON.parse,
+    })
+    const blacksmithShards = shardsFor('blacksmith')
+    expect(blacksmithShards).toEqual([1, 2, 3])
+    for (const mode of ['', 'hosted', 'selfhosted', 'unexpected']) {
+      expect(shardsFor(mode)).toEqual([1, 2])
+    }
+    const coverageLanes = Array.isArray(blacksmithShards) ? blacksmithShards.length : 0
+    const shardId = '${{ matrix.shard }}/${{ strategy.job-total }}'
+    expect(coverage.name).toBe(`node 24 / coverage ${shardId}`)
+    expect(coverage.env).toMatchObject({ DSH_COVERAGE_SHARD: shardId })
     expect(workflowJob(ci, 'node-24-coverage-report').needs).toBe('node-24-coverage')
     // The merge is CPU- and heap-bound; it runs on 8-vCPU pools.
     const reportRunner = String(workflowJob(ci, 'node-24-coverage-report')['runs-on'])
     expect(reportRunner).toContain("'blacksmith-8vcpu-ubuntu-2404'")
     expect(reportRunner).toContain("'dsh-ubuntu-24-04-8core'")
-    // Windows coverage has the same two-shard fan-out and merged report.
+    // Windows keeps two shards on every pool.
     const windowsCoverage = workflowJob(ciWindows, 'windows-coverage')
     expect(windowsCoverage.strategy).toEqual({ 'fail-fast': false, matrix: { shard: [1, 2] } })
     expect(windowsCoverage.name).toBe('windows node 24 / coverage ${{ matrix.shard }}/2')
@@ -162,9 +173,8 @@ describe('CI workflow', () => {
     // self-hosted failover pool is still admitted only up to its own limit.
     // The build job and the jobs that need it never run together, so the
     // Linux peak is the larger of two phases: the build beside the jobs that
-    // do not need it, or its downstream jobs beside them. Coverage counts its
-    // two shards and the benchmarks their three phases; the coverage and
-    // benchmark report jobs start after them and are not counted.
+    // do not need it, or its downstream jobs beside them. The coverage and
+    // benchmark reports start only after their respective matrices finish.
     const needsBuild = (job: unknown): boolean => isRecord(job) && [job.needs].flat().includes('node-24-build')
     expect(ordinaryJobs.map(([name]) => name)).toContain('node-24-build')
     expect(needsBuild(webSnapshot)).toBe(true)
@@ -178,12 +188,12 @@ describe('CI workflow', () => {
     const beforeSdk = linuxActive + compatibilityLimit + windowsActive + 1
     const afterSdk = linuxActive + compatibilityLimit + windowsActive + Math.max(1, pullRequestTargets.split(',').length)
     expect(beforeSdk).toBeLessThanOrEqual(22)
-    expect(afterSdk).toBeLessThanOrEqual(22)
+    expect(afterSdk).toBeLessThanOrEqual(23)
     const upgrades = loadWorkflow('.github/workflows/session-upgrades.yml')
     if (!isRecord(upgrades.jobs)) throw new Error('Missing Session workflow jobs')
     expect(Object.keys(upgrades.jobs)).toEqual(['report'])
     expect(workflowJob(upgrades, 'report')).not.toHaveProperty('strategy')
-    expect(Math.max(beforeSdk, afterSdk) + Object.keys(upgrades.jobs).length).toBeLessThanOrEqual(23)
+    expect(Math.max(beforeSdk, afterSdk) + Object.keys(upgrades.jobs).length).toBeLessThanOrEqual(24)
   })
 
   it('keeps required PR verdicts covering runtime and publisher jobs', () => {
@@ -529,11 +539,12 @@ describe('CI workflow', () => {
     const report = stepsOf('node-24-coverage-report')
     const merge = report.findIndex(step => step.run === 'pnpm run test:coverage:merge-shards "$RUNNER_TEMP/coverage-shards"')
     expect(report[merge]).toMatchObject({ env: { NODE_OPTIONS: '--max-old-space-size=4096' } })
+    expect(workflowJob(ci, 'node-24-coverage').outputs).toMatchObject({ 'shard-count': '${{ strategy.job-total }}' })
     expect(lanes.find(step => step.name === 'Upload coverage shard blobs')).toMatchObject({
-      with: { name: 'coverage-blobs-linux-${{ matrix.shard }}', overwrite: true },
+      with: { name: 'coverage-blobs-linux-${{ strategy.job-total }}-${{ matrix.shard }}', overwrite: true },
     })
     expect(report.find(step => step.name === 'Download coverage shard blobs')).toMatchObject({
-      with: { pattern: 'coverage-blobs-linux-*', path: '${{ runner.temp }}/coverage-shards' },
+      with: { pattern: 'coverage-blobs-linux-${{ needs.node-24-coverage.outputs.shard-count }}-*', path: '${{ runner.temp }}/coverage-shards' },
     })
     const save = report.findIndex(step => step.name === 'Save coverage duration history')
     expect(merge).toBeGreaterThan(report.findIndex(step => step.uses === 'actions/download-artifact@v8.0.1'))
@@ -911,16 +922,19 @@ describe('CI workflow', () => {
     })
     expect(windowsAggregate.needs).not.toContain('serial-windows')
 
-    // Linux failover is a separate switch: the three enterprise Linux workers
-    // and the verdict job resolve their pool through DSH_CI_FAILOVER_LINUX,
-    // never the Windows switch.
-    for (const [jobName, job] of [['node-24', node24], ['node-24-coverage', node24Coverage], ['node-24-consumers', node24Consumers]] as const) {
+    // The Linux switch selects the pool independently of Windows.
+    for (const [jobName, job, cores] of [
+      ['node-24', node24, 8],
+      ['node-24-coverage', node24Coverage, 8],
+      ['node-24-consumers', node24Consumers, 16],
+      ['node-24-web-snapshot', workflowJob(workflow, 'node-24-web-snapshot'), 16],
+    ] as const) {
       expect(typeof job['runs-on']).toBe('string')
       expect(job['runs-on'], `${jobName} runs-on must use the Linux failover switch`).toContain('DSH_CI_FAILOVER_LINUX')
       expect(job['runs-on'], `${jobName} runs-on must not use the Windows failover switch`).not.toContain('DSH_CI_FAILOVER_WINDOWS')
       expect(job['runs-on']).toContain('vm-backup')
       expect(evaluateRunsOn(job['runs-on'], { vars: { DSH_CI_FAILOVER_LINUX: 'blacksmith' } }))
-        .toBe(`blacksmith-${jobName === 'node-24' ? 8 : 16}vcpu-ubuntu-2404`)
+        .toBe(`blacksmith-${cores}vcpu-ubuntu-2404`)
     }
     expect(aggregate['runs-on']).toContain('DSH_CI_FAILOVER_LINUX')
     expect(aggregate['runs-on']).not.toContain('DSH_CI_FAILOVER_WINDOWS')
@@ -931,12 +945,13 @@ describe('CI workflow', () => {
     // blacksmith branch is standalone: it must not fall through to the
     // self-hosted pool when the two values are mutually exclusive.
     const selectors = {
-      linux: node24['runs-on'] as string,
-      linuxAggregate: aggregate['runs-on'] as string,
-      windows: windowsBuild['runs-on'] as string,
-      windowsCoverageReport: windowsCoverageReport['runs-on'] as string,
+      linux: node24['runs-on'],
+      linuxCoverage: node24Coverage['runs-on'],
+      linuxAggregate: aggregate['runs-on'],
+      windows: windowsBuild['runs-on'],
+      windowsCoverageReport: windowsCoverageReport['runs-on'],
     }
-    const evaluate = (expression: string, vars: Record<string, string>, login = 'maintainer'): unknown => {
+    const evaluate = (expression: unknown, vars: Record<string, string>, login = 'maintainer'): unknown => {
       return evaluateRunsOn(expression, {
         vars,
         fromJSON: JSON.parse,
@@ -945,6 +960,7 @@ describe('CI workflow', () => {
     }
     for (const [name, selector, variable, pool, hosted] of [
       ['linux gates', selectors.linux, 'DSH_CI_FAILOVER_LINUX', ['self-hosted', 'linux', 'x64', 'vm-backup'], 'dsh-ubuntu-24-04-16core'],
+      ['linux coverage', selectors.linuxCoverage, 'DSH_CI_FAILOVER_LINUX', ['self-hosted', 'linux', 'x64', 'vm-backup'], 'dsh-ubuntu-24-04-16core'],
       ['linux aggregate', selectors.linuxAggregate, 'DSH_CI_FAILOVER_LINUX', ['self-hosted', 'linux', 'x64', 'vm-backup'], 'ubuntu-latest'],
       ['windows lanes', selectors.windows, 'DSH_CI_FAILOVER_WINDOWS', ['self-hosted', 'dsh-win-ci', 'windows'], 'dsh-windows-2025-16core'],
       ['windows coverage report', selectors.windowsCoverageReport, 'DSH_CI_FAILOVER_WINDOWS', ['self-hosted', 'dsh-win-ci', 'windows'], 'dsh-windows-2025-8core'],
