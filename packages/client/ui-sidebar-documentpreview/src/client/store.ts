@@ -9,6 +9,7 @@ import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { WorkspaceFileText } from '@deepseek-ai/dsh-api-workspace-files/types'
 import type { DocumentFileBytes } from './rpc.ts'
 import type { DocumentLoadMode } from './document/registry.ts'
+import type { TextFormat } from './utf8.ts'
 
 /**
  * One page as the store keeps it: its text and the Host's line count, which
@@ -22,8 +23,11 @@ export interface TextPage {
 
 /** Edit state of a tab in edit mode; the code viewer's editor holds the unsaved text itself. */
 export interface EditDraft {
-  /** Changes when the editor must take the loaded text and drop its own text and undo history. */
-  readonly baseRevision: number
+  /**
+   * The document that the last load for editing read; the editor holds its text. Only such a load makes another object,
+   * which tells the editor to take the loaded text and to drop its own text and undo history.
+   */
+  readonly document: TextFormat
   /** Disk state the next save replaces: a version, or `null` for a missing file. */
   readonly expectedVersion: string | null
   /** Whether the editor's text differs from the last loaded or stored one. */

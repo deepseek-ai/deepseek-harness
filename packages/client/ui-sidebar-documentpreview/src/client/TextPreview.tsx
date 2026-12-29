@@ -303,7 +303,7 @@ export function TextPreview({
     // Metadata may go away while the file is edited, which must not drop the text.
     if (selected?.loading !== 'text-pages' || (!canRead && !editing)) return undefined
     return {
-      editing, baseRevision: edit?.baseRevision, dirty: edit?.dirty, saving, loading: replacing, conflict,
+      editing, document: edit?.document, dirty: edit?.dirty, saving, loading: replacing, conflict,
       onEnterEdit: () => {
         // The edited text belongs to this viewer, so one registered later must not take the tab over.
         actions.selected(tab.id, selected.id)
@@ -314,7 +314,7 @@ export function TextPreview({
       onSave: text => saveEdit(tab.id, file, signal, text),
     }
   }, [
-    canRead, selected, editing, edit?.baseRevision, edit?.dirty, saving, replacing, conflict,
+    canRead, selected, editing, edit?.document, edit?.dirty, saving, replacing, conflict,
     actions, loadEdit, exitEdit, setDirty, saveEdit, guardUnsaved, tab.id, file, signal, observedVersion,
   ])
   const content = useMemo((): DocumentContent | undefined => {

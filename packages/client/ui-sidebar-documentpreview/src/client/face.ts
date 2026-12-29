@@ -14,7 +14,7 @@ import {
 } from './rpc.ts'
 import { editPhase, type EditDraft, type EditFailure, type EditResult, type TextStore } from './store.ts'
 import type { UnsavedTabs } from './unsaved.ts'
-import { decodeUtf8, encodeUtf8, sameBytes, type TextFormat } from './utf8.ts'
+import { decodeUtf8, encodeUtf8, sameBytes } from './utf8.ts'
 import type { DocumentLoadMode } from './document/registry.ts'
 import type { Resources } from '@deepseek-ai/dsh-client-resources/client'
 import { ResourceGroup } from './document/resource-group.ts'
@@ -131,7 +131,7 @@ interface TabReads {
   rendererId?: string
   controller?: AbortController
   /** Present only in edit mode; `data` is the file as last loaded or saved. */
-  edit?: { readonly draft: EditDraft; readonly format: TextFormat; readonly data: Uint8Array }
+  edit?: { readonly draft: EditDraft; readonly data: Uint8Array }
   /** Cancels the latest edit operation: a load, a save, or a version check. */
   editWork: AbortController
   /** Ends the unsaved-tab record; present only while the draft has unsaved changes. */
@@ -154,7 +154,6 @@ export function textFace(
   resources: Resources,
   editing: DocumentEditing,
 ): (sessionId: SessionId, actions: BoundActions<TextStore>) => TextInjected {
-  let baseRevision = 0
   const create = (sessionId: SessionId, actions: BoundActions<TextStore>): TextInjected => {
     const tabs = new Map<TabId, TabReads>()
     const trackUnsaved = (tabId: TabId, reads: TabReads): void => {
@@ -347,9 +346,9 @@ export function textFace(
             fail({ kind: 'not-utf8', observedVersion })
             return
           }
-          const { text, ...format } = decoded
-          const draft = { baseRevision: ++baseRevision, expectedVersion: version, dirty: false, saving: false, conflict: false }
-          publishEdit(tabId, reads, { draft, format, data }, { version, text, observedVersion })
+          const { text, ...document } = decoded
+          const draft = { document, expectedVersion: version, dirty: false, saving: false, conflict: false }
+          publishEdit(tabId, reads, { draft, data }, { version, text, observedVersion })
         })
       },
       exitEdit: (tabId) => {
@@ -367,10 +366,10 @@ export function textFace(
       saveEdit: async (tabId, file, signal, text) => {
         const reads = tabs.get(tabId)
         if (signal.aborted || reads?.edit === undefined || reads.edit.draft.saving) return false
-        const { draft: { expectedVersion }, format, data: base } = reads.edit
+        const { draft: { document, expectedVersion }, data: base } = reads.edit
         const lifetime = beginEditWork(reads, signal)
         settleEdit(tabId, reads, { saving: true })
-        const data = encodeUtf8(text, format)
+        const data = encodeUtf8(text, document)
         let result = await editing.write(file, data, expectedVersion, lifetime)
         if (!lifetime.aborted && !result.ok && result.error.code === 'workspace-file/conflict') {
           const unchanged = await unchangedVersion(file, base, lifetime)
@@ -385,7 +384,7 @@ export function textFace(
         const { version } = result.value
         // Text typed or undone since the save started is unsaved; `dirty` holds until the viewer has compared it.
         const draft = { ...reads.edit.draft, expectedVersion: version, saving: false, dirty: true }
-        publishEdit(tabId, reads, { draft, format, data }, { version, text })
+        publishEdit(tabId, reads, { draft, data }, { version, text })
         return true
       },
       keepDraft: async (tabId, file, signal) => {

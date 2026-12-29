@@ -40,7 +40,7 @@ With `edit` (`CodeViewerEditState`), the toolbar offers **Edit**, and in edit mo
 - `onDirtyChange` reports when the text starts or stops differing from the last saved or loaded one, so undoing every change makes it clean again. The caller passes that state back as `dirty`, which shows a dot beside the language label.
 - **Save** and Mod+S call `onSave(text)` while the text is dirty, no input method is composing, and none of `saving`, `loading`, and `conflict` is set. It resolves to `true` once the text is stored; the viewer then reports the text clean, unless more was typed meanwhile. Undo still reaches the changes made before the save.
 - `saving` disables another **Save** while one is pending; typing goes on, and what is typed meanwhile stays unsaved. `loading` keeps the text from changing while a load that starts edit mode or replaces the edited text is pending. Neither moves or restyles the text. `conflict` disables **Save** until the caller has resolved an outside change.
-- A new `baseRevision` replaces the text with `code` and clears the undo history.
+- `document` identifies the loaded document that `code` comes from. Another object replaces the text with `code` and clears the undo history, even when the text is the same, as after a reload. The caller keeps the object when it stores a save.
 
 The editor keeps every carriage return of `code`, although the read-only view hides those at line ends. New and pasted line breaks are LF. Tab and Shift+Tab indent; Ctrl+M, or Shift+Option+M on macOS, switches them to moving the focus and back.
 

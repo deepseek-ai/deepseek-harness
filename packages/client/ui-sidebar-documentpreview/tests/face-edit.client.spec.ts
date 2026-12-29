@@ -121,7 +121,7 @@ const unreadable: RemoteResult<DocumentFileBytes> = { ok: true, value: {
 } }
 
 it('has one state at a time, and only a clean draft can be left or follow the disk', () => {
-  const draft = { baseRevision: 1, expectedVersion: 'v1', dirty: false, saving: false, conflict: false }
+  const draft = { document: { bom: '', eol: '\n' } as const, expectedVersion: 'v1', dirty: false, saving: false, conflict: false }
   expect([undefined, draft].map(editPhase)).toEqual(['clean', 'clean'])
   expect(editPhase({ ...draft, dirty: true })).toBe('dirty')
   for (const dirty of [false, true]) {
@@ -174,6 +174,7 @@ describe('starting to edit', () => {
 describe('saving', () => {
   it('writes the BOM and line ending of the file back over the version the draft is based on, save after save', async () => {
     const h = await editing('\ufeffa\r\n')
+    const { document } = h.tab()!.edit!
     expect(await save(h, 'b\n', stat('v2'))).toBe(true)
     expect(h.tab()).toMatchObject({ pages: { 1: { text: 'b\n' } }, version: 'v2', edit: { dirty: false, saving: false } })
     expect(await save(h, 'c\n', stat('v3'))).toBe(true)
@@ -181,6 +182,8 @@ describe('saving', () => {
       [FILE, [0xef, 0xbb, 0xbf, 0x62, 13, 10], 'v1'],
       [FILE, [0xef, 0xbb, 0xbf, 0x63, 13, 10], 'v2'],
     ])
+    // The editor goes on with the document it has, and with it the undo history.
+    expect(h.tab()?.edit?.document).toBe(document)
 
     // Metadata may still report the version that was loaded, or already the one that was saved.
     for (const version of ['v1', 'v3']) expect(diskChanged(h.tab()!, version)).toBe(false)
@@ -277,13 +280,14 @@ describe('a version that changed', () => {
   it.each([false, true])('keeps the text and its undo history when the content is the same, with unsaved text: %s', async (dirty) => {
     const h = await editing()
     h.face.setDirty(TAB_ID, dirty)
-    const { baseRevision } = h.tab()!.edit!
+    const { document } = h.tab()!.edit!
     h.face.loadEdit(TAB_ID, FILE, h.signal, 'touched')
     h.reads.take().resolve(complete('one\n', 'touched'))
     await drain()
     expect(h.tab()).toMatchObject({
-      version: 'touched', loading: false, edit: { baseRevision, dirty, conflict: false, expectedVersion: 'touched' },
+      version: 'touched', loading: false, edit: { dirty, conflict: false, expectedVersion: 'touched' },
     })
+    expect(h.tab()?.edit?.document).toBe(document)
     expect(diskChanged(h.tab()!, 'touched')).toBe(false)
     await save(h, 'mine\n', stat('v2'))
     expect(h.write.mock.lastCall?.[2]).toBe('touched')
@@ -341,6 +345,16 @@ describe('a version that changed', () => {
 })
 
 describe('races', () => {
+  it('LT-01: a page that loads while a file is edited is no other document to the editor', async () => {
+    const h = await editing()
+    h.face.setDirty(TAB_ID, true)
+    const { edit } = h.tab()!
+    h.face.loadPage(TAB_ID, FILE, 2, h.signal, 'v1')
+    h.pages.take().resolve(page(2, ['two'], true))
+    await drain()
+    expect(h.tab()?.edit).toBe(edit)
+  })
+
   it('LT-04: a second save while one is pending never reaches the Host', async () => {
     const h = await editing()
     const { saved, write } = startSave(h, 'two\n')
@@ -366,14 +380,12 @@ describe('races', () => {
 
   it('LT-01: a reload replaces the draft, and the answer of the save it abandoned changes nothing', async () => {
     const h = await editing()
-    const revision = h.tab()?.edit?.baseRevision
     const { saved, write } = startSave(h, 'two\n')
     h.face.loadEdit(TAB_ID, FILE, h.signal, 'v5', true)
     h.reads.take().resolve(complete('disk\n', 'v5'))
     await drain()
     const reloaded = h.tab()
     expect(reloaded).toMatchObject({ pages: { 1: { text: 'disk\n' } }, edit: { dirty: false, saving: false, expectedVersion: 'v5' } })
-    expect(reloaded?.edit?.baseRevision).not.toBe(revision)
     write.resolve(stat('v2'))
     await expect(saved).resolves.toBe(false)
     expect(h.tab()).toBe(reloaded)
@@ -395,6 +407,7 @@ describe('races', () => {
   it('LT-07: a reload that the user asked for drops the text it was asked to drop, whatever is typed meanwhile', async () => {
     const h = await editing()
     h.face.setDirty(TAB_ID, true)
+    const { document } = h.tab()!.edit!
     h.face.loadEdit(TAB_ID, FILE, h.signal, 'v2', true)
     expect(h.tab()?.editLoading).toBe('replace')
     h.face.setDirty(TAB_ID, false)
@@ -402,6 +415,9 @@ describe('races', () => {
     h.reads.take().resolve(complete('one\n', 'v2'))
     await drain()
     expect(h.tab()?.edit).toMatchObject({ dirty: false, conflict: false, expectedVersion: 'v2' })
+    // The text is the one it was before, so only another object tells the editor to drop what was typed.
+    expect(h.tab()).toMatchObject({ pages: { 1: { text: 'one\n' } }, edit: { document } })
+    expect(h.tab()?.edit?.document).not.toBe(document)
   })
 
   it.each(['typing', 'undoing the change'] as const)('LT-03: %s during a save neither cancels it nor lets the tab go', async (then) => {

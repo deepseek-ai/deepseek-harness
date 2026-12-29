@@ -33,14 +33,14 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
   const editing = edit?.editing === true
   const saving = edit?.saving === true
   const locked = edit?.loading === true
-  const baseRevision = edit?.baseRevision
+  const loadedDocument = edit?.document
   const canSave = editing && edit.dirty === true && !saving && !locked && !composing && edit.conflict !== true
   const pathKey = path ?? ''
   const previousPathKey = useRef(pathKey)
   const [highlightFailureKey, setHighlightFailureKey] = useState<string | undefined>(undefined)
   const highlightFailed = highlightFailureKey === pathKey
   const options = {
-    text: code, wrap, dark, editing, locked, baseRevision, path, label: t('editor'),
+    text: code, wrap, dark, editing, locked, document: loadedDocument, path, label: t('editor'),
     phrases: {
       Find: t('find'), next: t('next'), previous: t('previous'),
       'match case': t('matchCase'), regexp: t('regexp'), 'by word': t('wholeWord'), close: t('close'),
@@ -115,7 +115,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
     previousPathKey.current = pathKey
     setHighlightFailureKey(undefined)
   }, [pathKey])
-  useEffect(() => { editor.current?.update(options) }, [code, wrap, dark, editing, locked, baseRevision, t, path])
+  useEffect(() => { editor.current?.update(options) }, [code, wrap, dark, editing, locked, loadedDocument, t, path])
   useEffect(() => {
     if (copyStatus !== 'copied') return
     const timer = window.setTimeout(() => { setCopyStatus('copy') }, 1000)

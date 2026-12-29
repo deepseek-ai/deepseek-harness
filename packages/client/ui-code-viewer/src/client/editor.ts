@@ -375,8 +375,8 @@ interface PreviewEditorOptions {
   readonly editing?: boolean | undefined
   /** Whether a pending load that replaces the edited text keeps it from changing. */
   readonly locked?: boolean | undefined
-  /** Changes when `text` must replace the edited text and its undo history. */
-  readonly baseRevision?: number | undefined
+  /** Loaded document that `text` comes from; another object replaces the edited text and its undo history. */
+  readonly document?: object | undefined
   readonly phrases: Record<string, string>
   readonly label: string
   readonly path?: string | undefined
@@ -402,7 +402,7 @@ export class PreviewEditor {
   private onDirtyChange: PreviewEditorOptions['onDirtyChange']
   private editing: boolean
   private locked: boolean
-  private baseRevision: number | undefined
+  private document: object | undefined
   private savedDoc: Text
   private dirty = false
   private destroyed = false
@@ -421,7 +421,7 @@ export class PreviewEditor {
   constructor(parent: HTMLElement, options: PreviewEditorOptions) {
     this.editing = options.editing === true
     this.locked = options.locked === true
-    this.baseRevision = options.baseRevision
+    this.document = options.document
     const initial = shownText(options.text, this.editing)
     this.text = initial
     this.wrap = options.wrap
@@ -563,7 +563,7 @@ export class PreviewEditor {
 
   /**
    * Append loaded pages without replacing the editor or its query; any other text change replaces the document. In edit
-   * mode the edited text stays until edit mode ends or `baseRevision` changes, and either also drops the undo history.
+   * mode the edited text stays until edit mode ends or another `document` is loaded, and either also drops the undo history.
    * @param options - current accumulated source, wrap and palette preferences, localized labels, optional path, and edit mode.
    */
   update(options: Pick<PreviewEditorOptions, 'text' | 'wrap' | 'phrases' | 'label'> & Partial<PreviewEditorOptions>): void {
@@ -575,7 +575,7 @@ export class PreviewEditor {
     const wasWritable = this.isWritable()
     this.editing = options.editing === true
     this.locked = options.locked === true
-    const keepsEdits = wasEditing && this.editing && options.baseRevision === this.baseRevision
+    const keepsEdits = wasEditing && this.editing && options.document === this.document
     const previous = wasEditing && !keepsEdits ? state.doc.toString() : this.text
     const next = keepsEdits ? previous : shownText(options.text, this.editing)
     const appended = !wasEditing && next.startsWith(previous)
@@ -618,7 +618,7 @@ export class PreviewEditor {
     if (starts) this.view.dispatch({ effects: this.undoHistory.reconfigure(history()) })
     this.reportDirty()
     if (this.editing && !wasEditing) this.focusText()
-    this.baseRevision = options.baseRevision
+    this.document = options.document
     this.text = next
     this.wrap = options.wrap
     this.phrases = options.phrases

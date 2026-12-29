@@ -56,6 +56,9 @@ function viewer(code = 'one\ntwo\n') {
   }
 }
 
+/** The document that edit mode starts from; another object stands for a reload. */
+const loaded = {}
+
 describe('edit mode', () => {
   it('starts and ends when the caller agrees, and shows the text the caller holds after it ends', () => {
     const v = viewer()
@@ -66,7 +69,7 @@ describe('edit mode', () => {
     expect(v.cm.state.readOnly).toBe(true)
 
     // The caller may have shown only the first page of the file until now.
-    v.set({ editing: true, baseRevision: 1 }, 'one\ntwo\nthree\n')
+    v.set({ editing: true, document: loaded }, 'one\ntwo\nthree\n')
     expect(v.cm.state.readOnly).toBe(false)
     expect(v.cm.contentDOM.getAttribute('aria-readonly')).toBe('false')
     expect(v.text()).toBe('one\ntwo\nthree\n')
@@ -85,7 +88,7 @@ describe('edit mode', () => {
 
   it('reports unsaved changes while the text differs from the last saved one', async () => {
     const v = viewer()
-    v.set({ editing: true, baseRevision: 1 })
+    v.set({ editing: true, document: loaded })
     expect(v.onDirtyChange).not.toHaveBeenCalled()
     v.type(0, 3, '1')
     expect(v.onDirtyChange).toHaveBeenLastCalledWith(true)
@@ -107,7 +110,7 @@ describe('edit mode', () => {
 
   it('reports text typed during a save as unsaved', async () => {
     const v = viewer()
-    v.set({ editing: true, baseRevision: 1, dirty: true })
+    v.set({ editing: true, document: loaded, dirty: true })
     v.type(0, 3, '1')
     const stored = Promise.withResolvers<boolean>()
     v.onSave.mockReturnValueOnce(stored.promise)
@@ -121,7 +124,7 @@ describe('edit mode', () => {
 
   it('leaves the keys of app shortcuts to the app', async () => {
     const v = viewer()
-    v.set({ editing: true, baseRevision: 1 })
+    v.set({ editing: true, document: loaded })
     // Toggling a comment needs the language, whose grammar loads on demand.
     await vi.waitFor(() => { expect(v.cm.state.languageDataAt('commentTokens', 0)).not.toEqual([]) })
     const press = (init: KeyboardEventInit): boolean => {
@@ -141,7 +144,7 @@ describe('edit mode', () => {
 
   it('undoes typing after a save back to the saved text first, and then the saved change', async () => {
     const v = viewer()
-    v.set({ editing: true, baseRevision: 1, dirty: true })
+    v.set({ editing: true, document: loaded, dirty: true })
     v.type(0, 0, 'a')
     await act(async () => { fireEvent.click(v.button('Save')) })
     v.type(1, 1, 'b')
@@ -158,21 +161,21 @@ describe('edit mode', () => {
   it('takes a reloaded text only with a new base revision, and keeps the cursor and scroll offset', () => {
     const lines = Array.from({ length: 200 }, (_, index) => `line ${index}`).join('\n')
     const v = viewer(lines)
-    v.set({ editing: true, baseRevision: 1 })
+    v.set({ editing: true, document: loaded })
     v.type(0, 4, 'LINE')
     v.set({}, `${lines}\nsaved elsewhere`)
     expect(v.text()).toBe(lines.replace('line', 'LINE'))
 
     act(() => { v.cm.dispatch({ selection: { anchor: 900 } }) })
     const restore = vi.spyOn(v.cm, 'requestMeasure')
-    v.set({ baseRevision: 2 })
+    v.set({ document: {} })
     expect(v.text()).toBe(`${lines}\nsaved elsewhere`)
     expect(v.cm.state.selection.main.head).toBe(900)
     expect(restore).toHaveBeenCalled()
     expect(undoDepth(v.cm.state)).toBe(0)
     expect(v.onDirtyChange.mock.calls).toEqual([[true], [false]])
 
-    v.set({ baseRevision: 3 }, 'short')
+    v.set({ document: {} }, 'short')
     expect(v.cm.state.selection.main.head).toBe(5)
   })
 
@@ -180,7 +183,7 @@ describe('edit mode', () => {
     const v = viewer()
     v.set({ loading: true })
     expect(v.button('Edit')).toHaveProperty('disabled', true)
-    v.set({ editing: true, loading: false, dirty: true, baseRevision: 1 })
+    v.set({ editing: true, loading: false, dirty: true, document: loaded })
     v.type(0, 3, '1')
     const look = v.cm.dom.outerHTML
 
@@ -207,13 +210,13 @@ describe('edit mode', () => {
     const v = viewer()
     const columns = () => [...v.container.querySelector('.cm-gutters')!.children].map(node => node.className)
     const readOnly = columns()
-    v.set({ editing: true, baseRevision: 1 })
+    v.set({ editing: true, document: loaded })
     expect(columns()).toEqual(readOnly)
   })
 
   it('saves nothing while an input method composes or an outside change is unresolved', () => {
     const v = viewer()
-    v.set({ editing: true, dirty: true, baseRevision: 1 })
+    v.set({ editing: true, dirty: true, document: loaded })
     const editor = v.container.querySelector('.cm-editor')!
     for (const end of ['compositionEnd', 'blur'] as const) {
       fireEvent.compositionStart(editor)
@@ -231,7 +234,7 @@ describe('edit mode', () => {
     const code = 'a\r\nb\rc\n\r'
     const v = viewer(code)
     expect(v.text()).toBe('a\nb\rc\n')
-    v.set({ editing: true, baseRevision: 1, dirty: true })
+    v.set({ editing: true, document: loaded, dirty: true })
     expect(v.text()).toBe(code)
     v.type(0, 0, 'x')
     fireEvent.click(v.button('Save'))
@@ -242,7 +245,7 @@ describe('edit mode', () => {
 
   it('pastes CRLF line breaks as LF', () => {
     const v = viewer('')
-    v.set({ editing: true, baseRevision: 1 })
+    v.set({ editing: true, document: loaded })
     act(() => {
       v.cm.contentDOM.dispatchEvent(Object.assign(new Event('paste', { bubbles: true, cancelable: true }), {
         clipboardData: { getData: (type: string) => (type === 'text/plain' ? 'a\r\nb' : ''), types: ['text/plain'] },
@@ -263,7 +266,7 @@ describe('edit mode', () => {
       fireEvent.click(v.button('Find in file'))
       v.container.querySelector<HTMLInputElement>('.cm-search input')!.focus()
     }
-    v.set({ editing: true, baseRevision: 1 })
+    v.set({ editing: true, document: loaded })
     expect(document.activeElement === v.cm.contentDOM).toBe(takesFocus)
   })
 })
@@ -288,7 +291,7 @@ describe('Mod+S', () => {
     await runtime.mount({ inject: [...inject], apply })
     const onSave = vi.fn(() => true)
     const state: CodeViewerEditState = {
-      editing: true, baseRevision: 1, dirty: true, onEnterEdit: vi.fn(), onExitEdit: vi.fn(), onDirtyChange: vi.fn(), onSave, ...edit,
+      editing: true, document: loaded, dirty: true, onEnterEdit: vi.fn(), onExitEdit: vi.fn(), onDirtyChange: vi.fn(), onSave, ...edit,
     }
     await runtime.root.declare({}, ({ renderFactorySlot }: PropsRenderFactories) => (
       <>{renderFactorySlot('code.viewer', { code: 'alpha alpha\n', path: 'demo.ts', edit: state, onLoadFailure: vi.fn() })}</>

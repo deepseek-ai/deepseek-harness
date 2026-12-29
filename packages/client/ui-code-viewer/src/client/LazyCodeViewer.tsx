@@ -67,8 +67,11 @@ export interface CodeViewerInjected {
 export interface CodeViewerEditState {
   /** Whether the viewer is in edit mode. */
   readonly editing: boolean
-  /** Changes when `code` must replace the edited text and its undo history, as after a reload. */
-  readonly baseRevision?: number | undefined
+  /**
+   * The loaded document that `code` comes from, compared by reference. Another object makes the editor take `code` and
+   * drop the edited text and its undo history, even when the text is the same, as after a reload; a save keeps the object.
+   */
+  readonly document?: object | undefined
   /** Whether the edited text differs from the last saved or loaded one, as reported through `onDirtyChange`. */
   readonly dirty?: boolean | undefined
   /** Whether a save is pending, which disables another one; typing goes on and stays unsaved. */
