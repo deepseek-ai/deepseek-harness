@@ -691,7 +691,7 @@ describe('CI workflow', () => {
     }
 
     // windows-build runs the blocking build/site pair.
-    expect(windowsBuild.name).toBe('windows node 24 / build & observational')
+    expect(evaluateRunsOn(windowsBuild.name, { github: { event_name: 'push' } })).toBe('windows node 24 / build & observational')
     const buildSteps = windowsBuild.steps as unknown[]
     const buildCommands = buildSteps.filter((step): step is Record<string, unknown> & { run: string } => (
       isRecord(step) && typeof step.run === 'string'
@@ -1215,7 +1215,7 @@ describe('CI workflow', () => {
         expect(Object.keys(child.on as Record<string, unknown>).sort()).toEqual(['pull_request', 'workflow_call'])
       } else {
         expect(child.on).toEqual({
-          pull_request: { types: ['opened', 'synchronize', 'reopened', 'ready_for_review', 'converted_to_draft'] },
+          pull_request: { types: ['opened', 'synchronize', 'reopened', 'ready_for_review'] },
           workflow_call: null,
         })
       }

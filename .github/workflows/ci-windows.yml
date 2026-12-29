@@ -8,7 +8,7 @@ name: CI Windows
 # Python's "python checks passed".
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_call:
 permissions:
   contents: read
@@ -80,7 +80,9 @@ jobs:
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
           || 'dsh-windows-2025-16core' }}
-    name: windows node 24 / build & observational
+    name: >-
+      ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.run_attempt > 1)
+          && 'windows node 24 / build & observational' || 'windows node 24 / build' }}
     timeout-minutes: 60
     env:
       # A failing build or site aborts the sibling gate on the same runner.

@@ -69,7 +69,6 @@ describe('draft pull requests', () => {
       ['opened', true, '1', false],
       ['synchronize', true, '1', false],
       ['reopened', true, '1', false],
-      ['converted_to_draft', true, '1', false],
       ['synchronize', true, '2', true],
       ['ready_for_review', false, '1', true],
       ['synchronize', false, '1', true],
@@ -81,6 +80,11 @@ describe('draft pull requests', () => {
         expect(evaluate(job.if, github), `${action} attempt ${attempt}: ${id}`).toBe(full || !expensive)
       }
       expect(evaluate(name, github) === required).toBe(!draft)
+      if (file === 'ci-windows.yml') {
+        expect(evaluate(jobs['windows-build']!.name!, github)).toBe(
+          full ? 'windows node 24 / build & observational' : 'windows node 24 / build',
+        )
+      }
     }
     const aggregate = jobs[verdict]!
     const check = aggregate.steps!.find(step => step.name === 'Fail if any needed job did not succeed')!.if!
