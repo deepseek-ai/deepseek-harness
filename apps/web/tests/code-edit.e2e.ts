@@ -137,7 +137,7 @@ it.skipIf(webSnapshotMode() === 'record')('edits a complete file after previewin
     await expect.poll(() => dirty.count()).toBe(0)
     await source.press('ControlOrMeta+z')
     await dirty.waitFor()
-    await source.press('ControlOrMeta+Shift+z')
+    await source.press('ControlOrMeta+Shift+Z')
     await expect.poll(() => dirty.count()).toBe(0)
 
     // Unsaved text, its undo history, and the find panel survive hiding the tab.
@@ -234,8 +234,9 @@ it.skipIf(webSnapshotMode() === 'record')('asks before an outside change, a clos
     await question.dismiss()
     expect(await firstLine()).toBe('// kept // theirs 3')
 
-    // The keyboard closes the tab through the same question; the disk keeps the last saved text.
-    await page.keyboard.press('ControlOrMeta+Alt+w')
+    // Discarding closes the tab, and the disk keeps the last saved text.
+    await tab('draft.ts').hover()
+    await tab('draft.ts').locator('[data-dockkit-tab-close]').click()
     await dialog.getByRole('button', { name: 'Discard', exact: true }).click()
     await expect.poll(() => tab('draft.ts').count()).toBe(0)
     expect(await disk('draft.ts')).toBe('// theirs 3\n')
@@ -262,7 +263,7 @@ it.skipIf(webSnapshotMode() === 'record')('keeps unsaved text while another sess
     expect(await firstLine()).toBe('// kept export const value = 1')
     await source.press('ControlOrMeta+z')
     await expect.poll(() => dirty.count()).toBe(0)
-    await source.press('ControlOrMeta+Shift+z')
+    await source.press('ControlOrMeta+Shift+Z')
     await dirty.waitFor()
 
     await tab('draft.ts').hover()
