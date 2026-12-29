@@ -180,6 +180,11 @@ export function textFace(
       reads.editWork = new AbortController()
       return AbortSignal.any([signal, reads.editWork.signal])
     }
+    /** The version now on disk if the file still holds `base`: a change of its metadata alone also changes the version. */
+    const unchangedVersion = async (file: SessionFile, base: Uint8Array, signal: AbortSignal): Promise<string | undefined> => {
+      const disk = await readAll(file, signal)
+      return !signal.aborted && disk.ok && sameBytes(disk.value.data, base) ? disk.value.version : undefined
+    }
     const endEdit = (tabId: TabId, reads: TabReads): void => {
       reads.editWork.abort()
       publishEdit(tabId, reads, undefined)
@@ -353,11 +358,8 @@ export function textFace(
         const data = encodeUtf8(text, format)
         let result = await editing.write(file, data, expectedVersion, lifetime)
         if (!lifetime.aborted && !result.ok && result.error.code === 'workspace-file/conflict') {
-          // The version also changes with the file's metadata alone, such as an attribute that the system adds.
-          const disk = await readAll(file, lifetime)
-          if (!lifetime.aborted && disk.ok && sameBytes(disk.value.data, base)) {
-            result = await editing.write(file, data, disk.value.version, lifetime)
-          }
+          const unchanged = await unchangedVersion(file, base, lifetime)
+          if (unchanged !== undefined) result = await editing.write(file, data, unchanged, lifetime)
         }
         if (lifetime.aborted) return false
         if (!result.ok) {
