@@ -1039,19 +1039,20 @@ jobs:
       # Key on the browser revisions selected by apps/web, independent of unrelated lockfile edits.
       - name: Read Playwright version
         id: playwright
-        if: &hosted-browsers vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        continue-on-error: true
+        if: vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
         working-directory: apps/web
         run: |
-          node -p '"version=" + require("playwright/package.json").version' >> "$GITHUB_OUTPUT"
+          node -p '"version=" + (require("playwright/package.json").version || "")' >> "$GITHUB_OUTPUT"
 
       - name: Restore Playwright browsers
         id: browsers
-        if: *hosted-browsers
+        if: steps.playwright.outcome == 'success' && steps.playwright.outputs.version != ''
         uses: actions/cache/restore@v6.1.0
         continue-on-error: true
-        with: &browser-archive
-          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24-${{ steps.playwright.outputs.version }}-chromium-webkit
+        with:
+          path: &browser-path ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          key: &browser-key playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24-${{ steps.playwright.outputs.version }}-chromium-webkit
 
       # Ubuntu HTTP archive mirrors can stall for tens of seconds per package
       # (Blacksmith lists http://azure.archive.ubuntu.com first), so every
@@ -1115,7 +1116,9 @@ jobs:
           && steps.browsers.outcome == 'success' && steps.browsers.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6.1.0
         continue-on-error: true
-        with: *browser-archive
+        with:
+          path: *browser-path
+          key: *browser-key
 
       - name: Run web browser snapshot shard
         run: pnpm run check:ci:web-snapshot-prebuilt

@@ -323,10 +323,10 @@ describe('CI workflow', () => {
     const start: unknown = job.steps.find(step => isRecord(step) && step.name === 'Start Playwright browser install')
     if (!isRecord(start) || !isRecord(start.env)) throw new TypeError('the Playwright install step must define env')
     expect(String(start.env.PLAYWRIGHT_INSTALL_MODE)).toContain("&& 'browsers' || 'with-deps'")
-    expect(String(start.run)).toContain('exec playwright install "${deps[@]}" chromium webkit')
+    expect(String(start.run)).toContain('exec playwright install "${deps[@]}" chromium webkit || status=$?')
   })
 
-  it('shares the installed Playwright version only from the first hosted master shard', () => {
+  it('saves versioned Playwright browsers only from the first hosted master shard', () => {
     const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24-web-snapshot')
     if (!Array.isArray(job.steps)) throw new TypeError('node-24-web-snapshot must define steps')
     const steps = job.steps.filter(isRecord)
@@ -337,15 +337,23 @@ describe('CI workflow', () => {
     if (!restore || !save) throw new TypeError('Playwright must have a cache reader and writer')
     const hosted = "vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'"
     const version = steps.findIndex(step => step.id === 'playwright')
-    expect(steps[version]).toMatchObject({ if: hosted, 'working-directory': 'apps/web' })
+    expect(steps[version]).toMatchObject({ if: hosted, 'working-directory': 'apps/web', 'continue-on-error': true })
     expect(steps[version]?.run).toContain('require("playwright/package.json").version')
-    expect(restore).toMatchObject({ id: 'browsers', if: hosted, uses: 'actions/cache/restore@v6.1.0', 'continue-on-error': true })
-    expect(restore.with).toEqual({ path, key: 'playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24-${{ steps.playwright.outputs.version }}-chromium-webkit' })
+    expect(restore).toMatchObject({
+      id: 'browsers',
+      if: "steps.playwright.outcome == 'success' && steps.playwright.outputs.version != ''",
+      uses: 'actions/cache/restore@v6.1.0',
+      'continue-on-error': true,
+    })
+    expect(job['runs-on']).toContain('-ubuntu-2404')
+    expect(job['runs-on']).toContain('dsh-ubuntu-24-04-')
+    const archive = { path, key: 'playwright-${{ runner.os }}-${{ runner.arch }}-ubuntu24-${{ steps.playwright.outputs.version }}-chromium-webkit' }
+    expect(restore.with).toEqual(archive)
     expect(save).toMatchObject({
       uses: 'actions/cache/save@v6.1.0',
       if: "github.event_name == 'push' && github.ref == 'refs/heads/master' && matrix.shard == 1 && steps.browsers.outcome == 'success' && steps.browsers.outputs.cache-hit != 'true'",
       'continue-on-error': true,
-      with: restore.with,
+      with: archive,
     })
     const index = (name: string) => steps.findIndex(step => step.name === name)
     expect(version).toBeGreaterThan(index('Install dependencies and prepare bubblewrap'))
