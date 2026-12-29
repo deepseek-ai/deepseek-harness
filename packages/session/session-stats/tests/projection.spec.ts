@@ -144,7 +144,8 @@ describe('sessionStats projection unit (registry drive)', () => {
   it('has no sessionStats key without the plugin, and drops it when the plugin unloads (HMR safety)', async () => {
     const { ctx, session } = await harness(false)
     expect('sessionStats' in ctx.sessionProjections.getProjections(session).values).toBe(false)
-    const fiber = await ctx.use(SessionStatsPlugin)
+    const fiber = ctx.use(SessionStatsPlugin)
+    await fiber
     session.append('turn/start', { turn: 1 })
     closeStep(session, 1, 1)
     expect(ctx.sessionProjections.getProjections(session).values.sessionStats)

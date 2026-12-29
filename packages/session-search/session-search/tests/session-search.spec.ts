@@ -95,11 +95,12 @@ describe('SessionSearchService', () => {
 
   it('registers on ctx.sessionSearch and collects streamed frames in search()', async () => {
     const root = new Context()
-    const fiber = await root.use(StubSessionSearchService, [
+    const fiber = root.use(StubSessionSearchService, [
       { type: 'matches', items: [hitA] },
       { type: 'matches', items: [hitB] },
       { type: 'done', hasMore: true, complete: false },
     ])
+    await fiber
     try {
       expect(root.sessionSearch.capabilities().enabled).toBe(true)
       const collected = await root.sessionSearch.search({ query: 'Sqlite' })
@@ -119,12 +120,13 @@ describe('SessionSearchService', () => {
 
   it('returns at the first done frame in search() and ignores later frames', async () => {
     const root = new Context()
-    const fiber = await root.use(StubSessionSearchService, [
+    const fiber = root.use(StubSessionSearchService, [
       { type: 'matches', items: [hitA] },
       { type: 'done', hasMore: true, complete: false },
       { type: 'matches', items: [hitB] },
       { type: 'done', hasMore: false, complete: true },
     ])
+    await fiber
     try {
       await expect(root.sessionSearch.search({ query: 'Sqlite' })).resolves.toEqual({
         items: [hitA],
@@ -138,7 +140,8 @@ describe('SessionSearchService', () => {
 
   it('rejects with SESSION_SEARCH_INDEX_FAILED when a stream ends without a done frame', async () => {
     const root = new Context()
-    const fiber = await root.use(StubSessionSearchService, [{ type: 'matches', items: [] }])
+    const fiber = root.use(StubSessionSearchService, [{ type: 'matches', items: [] }])
+    await fiber
     try {
       await expect(root.sessionSearch.search({ query: 'missing-done' })).rejects.toMatchObject({
         name: 'SessionSearchError',

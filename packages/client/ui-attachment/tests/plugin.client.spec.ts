@@ -23,7 +23,7 @@ async function bench() {
   ctx.provide('sessions', sessions)
   ctx.provide('contextMenus', { open: vi.fn() } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   ctx.slots.register({
     name: 'root',
     children: {
@@ -39,7 +39,7 @@ async function bench() {
   const register = vi.spyOn(ctx.slots, 'register')
   const registerFactory = vi.spyOn(ctx.slots, 'registerFactory')
   const fiber = ctx.use({ inject: [...inject], apply })
-  await fiber.await()
+  await fiber
   return { ctx, fiber, register, registerFactory, readFileDrag }
 }
 

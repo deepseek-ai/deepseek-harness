@@ -66,7 +66,7 @@ async function createArchiveHarness() {
     resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }),
   } as never)
   const sidechatFiber: Fiber = ctx.use(SidechatController)
-  await sidechatFiber.await()
+  await sidechatFiber
   return { ctx, sidechatFiber, archived, archiveSession }
 }
 

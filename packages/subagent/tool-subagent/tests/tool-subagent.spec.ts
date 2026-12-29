@@ -455,11 +455,14 @@ describe('dsh-tool-subagent', () => {
     const ctx = await projectedContext()
     await mountWorkingDirectoryFixture(ctx)
     await ctx.use(SubagentRuntime)
-    const forkTool = await ctx.use(tool, { provider: 'fork', toolName: 'subagent_fork' })
-    const spawnTool = await ctx.use(tool, { provider: 'spawn' })
+    const forkTool = ctx.use(tool, { provider: 'fork', toolName: 'subagent_fork' })
+    await forkTool
+    const spawnTool = ctx.use(tool, { provider: 'spawn' })
+    await spawnTool
     expect(await delegationGuidance(ctx)).toEqual([])
 
-    const forkProvider = await mock.mountScriptedProvider(ctx, { name: 'fork', inheritsParentContext: true })
+    const forkProvider = mock.mountScriptedProvider(ctx, { name: 'fork', inheritsParentContext: true })
+    await forkProvider
     expect(await delegationGuidance(ctx)).toEqual([
       'Start independent delegations with `subagent_fork` together in one assistant message and continue useful work while they run. The concurrency limit of all the subagents is 8. When only waiting for their results remains, end your turn instead of sleeping or polling; the next result starts a new turn. Collect the subagent results required to complete the task before giving the user a final answer.\n\nBash, formatters, code generators, and scripts can overwrite concurrent edits without conflict detection; coordinate their changes explicitly. The agent integrating the work must review the final diff and run relevant tests.',
     ])
@@ -523,7 +526,8 @@ describe('dsh-tool-subagent', () => {
 
   it('lists each composition\'s own delegation tools and drops a mount when its plugin unloads', async () => {
     const ctx = await setup({ provider: 'mock' })
-    const fork = await ctx.use(tool, { provider: 'mock', toolName: 'subagent_fork' })
+    const fork = ctx.use(tool, { provider: 'mock', toolName: 'subagent_fork' })
+    await fork
     const other = await setup({ provider: 'mock', toolName: 'other_delegate' })
     const sentence = (names: string) => `Start independent delegations with ${names} together in one assistant message`
     expect((await delegationGuidance(ctx))[0]).toContain(sentence('`subagent` or `subagent_fork`'))
@@ -531,7 +535,8 @@ describe('dsh-tool-subagent', () => {
     await fork.dispose()
     expect((await delegationGuidance(ctx))[0]).toContain(sentence('`subagent`'))
     expect((await delegationGuidance(other))[0]).toContain(sentence('`other_delegate`'))
-    const reloaded = await ctx.use(tool, { provider: 'mock', toolName: 'subagent_fork' })
+    const reloaded = ctx.use(tool, { provider: 'mock', toolName: 'subagent_fork' })
+    await reloaded
     expect((await delegationGuidance(ctx))[0]).toContain(sentence('`subagent` or `subagent_fork`'))
     await reloaded.dispose()
     await disposeSetupProvider(ctx)
@@ -553,7 +558,8 @@ describe('dsh-tool-subagent', () => {
     const ctx = await projectedContext()
     await mountWorkingDirectoryFixture(ctx)
     await ctx.use(SubagentRuntime)
-    const backend = await mock.mountScriptedProvider(ctx, { name: 'mock' })
+    const backend = mock.mountScriptedProvider(ctx, { name: 'mock' })
+    await backend
     await ctx.use(tool, { provider: 'mock' })
     const session = await createDetachedSession(ctx, { id: brandString<SessionId>('delegation-guidance') })
     const admit = async () => {
@@ -575,7 +581,8 @@ describe('dsh-tool-subagent', () => {
     const ctx = await projectedContext()
     await mountWorkingDirectoryFixture(ctx)
     await ctx.use(SubagentRuntime)
-    const backend = await mock.mountScriptedProvider(ctx, { name: 'mock' }) // fresh conversation (descriptor: false)
+    const backend = mock.mountScriptedProvider(ctx, { name: 'mock' }) // fresh conversation (descriptor: false)
+    await backend
     await ctx.use(tool, { provider: 'mock' })
     expect(ctx.tools.getAll().find(s => s.name === 'subagent')!.description).toContain('works in its own context')
 
@@ -603,10 +610,11 @@ describe('dsh-tool-subagent', () => {
       start: async () => { throw new Error('lifecycle test does not start a child') },
       continuable: true,
     })
-    const mounted = await ctx.use(tool, {
+    const mounted = ctx.use(tool, {
       provider: 'continuable',
       maxDepth: 'provider-managed',
     })
+    await mounted
     expect(ctx.tools.getAll().some(s => s.name === 'subagent')).toBe(true)
     const session = await createDetachedSession(ctx, { id: brandString<SessionId>('tool-subagent-disposal') })
     const initial = await ctx.systemPrompt.assemble({ session })
@@ -627,7 +635,8 @@ describe('dsh-tool-subagent', () => {
     // Arm 2: a fiber disposed while WAITING must not react to the provider
     // arriving later — a surviving listener would re-register a tool that no
     // live plugin owns (the zombie mount).
-    const waiting = await ctx.use(tool, { provider: 'later', toolName: 'subagent_later' })
+    const waiting = ctx.use(tool, { provider: 'later', toolName: 'subagent_later' })
+    await waiting
     await waiting.dispose()
     await mock.mountScriptedProvider(ctx, { name: 'later' })
     expect(ctx.tools.getAll().some(s => s.name === 'subagent_later')).toBe(false)
@@ -641,7 +650,8 @@ describe('dsh-tool-subagent', () => {
     await ctx.use(tool, { provider: 'mock' })
     // An unrelated provider registering (added-event with another name) and
     // unregistering (removed-event with another name) must not touch the tool.
-    const other = await mock.mountScriptedProvider(ctx, { name: 'other', inheritsParentContext: true })
+    const other = mock.mountScriptedProvider(ctx, { name: 'other', inheritsParentContext: true })
+    await other
     expect(ctx.tools.getAll().filter(s => s.name === 'subagent')).toHaveLength(1)
     expect(ctx.tools.getAll().find(s => s.name === 'subagent')!.description).toContain('works in its own context')
     await other.dispose()

@@ -42,7 +42,8 @@ describe('dsh-tool-web real-load-path guard', () => {
     const loader = Object.create(Loader.prototype) as Loader
     const unwrapped = loader.unwrapExports(toolWeb) as Parameters<Context['use']>[0]
     // Mounting the collapsed shape would throw for missing injection here.
-    const fiber = await ctx.use(unwrapped)
+    const fiber = ctx.use(unwrapped)
+    await fiber
     expect(ctx.tools.getAll().map(s => s.name)).toEqual(expect.arrayContaining(['web_search', 'web_fetch']))
     await fiber.dispose()
   })

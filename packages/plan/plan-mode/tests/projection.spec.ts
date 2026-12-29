@@ -138,7 +138,8 @@ describe('plan projection unit', () => {
 
   it('drops the key when the plan-mode fiber unloads (HMR safety)', async () => {
     const bench = await harness(false)
-    const fiber = await bench.ctx.use(PlanModeController, { section: 'plan policy' })
+    const fiber = bench.ctx.use(PlanModeController, { section: 'plan policy' })
+    await fiber
     expect(bench.values().plan).toEqual({ active: false, pending: false })
     await fiber.dispose()
     expect('plan' in bench.values()).toBe(false)

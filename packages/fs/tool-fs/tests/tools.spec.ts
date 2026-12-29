@@ -10,7 +10,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import { createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -240,7 +240,7 @@ describe('registration', () => {
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
     await ctx.use(NativeToolRegistry)
-    await ctx.use(ToolFs) // no fs provider
+    expect(await ctx.use(ToolFs).settle()).toMatchObject({ state: FiberState.PENDING, inject: ['fs'] }) // no fs provider
     expect(ctx.tools.getAll()).toHaveLength(0)
   })
 
@@ -254,7 +254,8 @@ describe('registration', () => {
     await ctx.use(NativeToolRegistry)
     await ctx.use(FakeFs)
     await ctx.use(FsPolicy)
-    const fiber = await ctx.use(ToolFs)
+    const fiber = ctx.use(ToolFs)
+    await fiber
     // Each tool contributes BOTH a schema and a prompt section; disposal must
     // withdraw both, not just the schemas.
     expect(ctx.tools.getAll()).toHaveLength(4)

@@ -54,7 +54,8 @@ it('registers the plugin body and its copy for the plugin lifetime and shares ca
   const { ctx, unregister, register, describe, locale } = fixture()
   const openBundle = vi.fn()
   ctx.provide('pluginNavigation', { openBundle })
-  const fiber = await ctx.use({ inject, apply })
+  const fiber = ctx.use({ inject, apply })
+  await fiber
   await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
   const descriptor = register.mock.calls[0]![0]
   expect(descriptor).toMatchObject({ action: 'enable_official_plugin', locale: 'pluginRecommendations' })
@@ -88,7 +89,7 @@ it('registers the plugin body and its copy for the plugin lifetime and shares ca
   expect(locale.bind('pluginRecommendations')('official')).toBe('official')
   vi.spyOn(locale, 'register').mockImplementation(() => { throw new Error('registration failed') })
   const failed = ctx.use({ inject, apply })
-  await expect(failed.await()).rejects.toThrow('registration failed')
+  await expect(failed).rejects.toThrow('registration failed')
   await failed.dispose()
 })
 

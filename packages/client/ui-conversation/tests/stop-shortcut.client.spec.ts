@@ -33,7 +33,7 @@ async function bench() {
   const fiber = runtime.ctx.use(ConversationController, {
     input: hub, blocks: new ComposerBlockRegistry(), maxConcurrentFileUploads: createSnapshotStore(2),
   })
-  await fiber.await()
+  await fiber
   const conversation = new UiConversation(runtime.ctx, runtime.sessions)
   let listener: Parameters<Shortcuts['observeFixedInput']>[0] | undefined
   const shortcuts = {

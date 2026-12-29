@@ -152,7 +152,7 @@ describe('forge-github plugin', () => {
   it('keeps its own instance off the generated Settings pages', async () => {
     await omitsGeneratedPage(async (context) => {
       await context.use(ForgeService)
-      return context.use(ForgeGitHub, {})
+      return { fiber: context.use(ForgeGitHub, {}) }
     })
   })
 

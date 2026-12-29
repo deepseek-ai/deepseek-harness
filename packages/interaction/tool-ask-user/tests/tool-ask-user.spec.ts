@@ -707,7 +707,8 @@ describe('ask_user_question tool', () => {
     await ctx.use(ToolRuntime)
     await ctx.use(NativeToolRegistry)
     await ctx.use(UserQuestionService)
-    const fiber = await ctx.use(toolAskUser)
+    const fiber = ctx.use(toolAskUser)
+    await fiber
     expect(ctx.tools.get('ask_user_question')).toBeDefined()
     expect(ctx.tools.get('ask_user_question')?.host).toBe('independent')
 

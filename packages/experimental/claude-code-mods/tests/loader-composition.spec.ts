@@ -78,7 +78,7 @@ it('loads from cordis.yml, counts the model\'s tool calls, and answers /tally th
   context.loader.internal = undefined
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await context.loader.await()
-  for (const entry of context.loader.entries()) await entry.fiber?.await()
+  for (const entry of context.loader.entries()) await entry.fiber
 
   const adapter = new MockAdapter([toolCallResponse('c1', 'echo', { command: 'ls' }), textResponse('listed')])
   context.llm.registerAdapter(['mock'], adapter)

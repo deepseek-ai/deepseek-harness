@@ -331,7 +331,8 @@ async function setup(
   await ctx.use(TerminalSessionService)
   const stub = stubBackend(initialMode)
   ctx.terminals.registerBackend(stub.backend)
-  const fiber = await ctx.use(ToolBashPersistent, config)
+  const fiber = ctx.use(ToolBashPersistent, config)
+  await fiber
   return { ctx, stub, fiber, owner: await agent(ctx, '/workspace') }
 }
 
@@ -758,7 +759,8 @@ describe('tool-bash-persistent', () => {
         }, { once: true })
       }),
     })
-    const fiber = await ctx.use(ToolBashPersistent, { backendType: 'slow' })
+    const fiber = ctx.use(ToolBashPersistent, { backendType: 'slow' })
+    await fiber
     const owner = await agent(ctx, '/workspace')
     const running = call(ctx, owner, 'pwd')
     await spawnStarted.promise

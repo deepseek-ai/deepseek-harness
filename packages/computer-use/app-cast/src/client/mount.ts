@@ -1,5 +1,5 @@
 /** Automatically show live previews of the on-screen Session's CUA windows in floating panels above the application. */
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, FiberState } from '@deepseek-ai/cordis'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-client-connection/client'
@@ -17,6 +17,9 @@ import { CastFloats, type CastFloatsState } from './floats.ts'
 import type { FloatBounds, FloatRect } from './float-geometry.ts'
 import { AppCastClient } from './runtime.ts'
 import { zh, en, ja, es, fr, de, ru, pt } from './locales.ts'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 /** Latest overlay data, target size in native window units and configured frames per second. */
 export interface OverlayOwner {
@@ -132,6 +135,7 @@ export async function mountAppCast(ctx: Context, contribution: TypertRemoteContr
   const unmount = await ctx.remote.$mount(contribution)
   const ui = ctx.inject(['remote:appCast', 'connection', 'slots', 'locale', 'sidebarRight', 'frameForwarding'], (scope) => { register(scope, reconnectDelay) })
   const dispose = ctx.effect(function* () { yield unmount; yield ui.dispose })
-  try { await ui.await() } catch (error) { await dispose(); throw error }
+  const settled = await ui.settle()
+  if (settled.state === FIBER_FAILED) { await dispose(); throw settled.reason }
   return dispose
 }

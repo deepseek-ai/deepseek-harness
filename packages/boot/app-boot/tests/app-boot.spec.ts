@@ -499,7 +499,7 @@ describe('installFailLoud', () => {
             state: 3,
             inject: {},
             ctx: { get: () => undefined },
-            await: async () => { throw error },
+            settle: async () => ({ state: 3, reason: error }),
           },
         })),
       },
@@ -763,7 +763,7 @@ describe('auditStartupEntries', () => {
       isDisposed: boolean
       inject: Record<string, unknown>
       ctx: { get(name: string): unknown }
-      await(): Promise<unknown>
+      settle(): Promise<{ state: number; value?: unknown; reason?: unknown }>
     }
     disabled?: boolean
     options: { id: string; name: string }
@@ -786,7 +786,7 @@ describe('auditStartupEntries', () => {
     isDisposed: state === 4,
     inject,
     ctx: { get: name => services.includes(name) ? {} : undefined },
-    await: error === undefined ? async () => undefined : async () => { throw error },
+    settle: async () => error === undefined ? { state, value: undefined } : { state, reason: error },
   })
 
   it('ignores active, disabled, and absent required entries', async () => {

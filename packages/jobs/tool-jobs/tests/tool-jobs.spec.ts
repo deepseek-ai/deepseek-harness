@@ -57,9 +57,11 @@ async function setup(config: ToolJobs.Config = {}, registry: RegistryConfig = {}
   await ctx.use(SystemPrompt)
   await ctx.use(ToolRuntime)
   await ctx.use(NativeToolRegistry)
-  const agentsFiber = await ctx.use(AgentRegistry)
+  const agentsFiber = ctx.use(AgentRegistry)
+  await agentsFiber
   await ctx.use(LocalJobRegistry, registry)
-  const toolsFiber = await ctx.use(ToolJobs, config)
+  const toolsFiber = ctx.use(ToolJobs, config)
+  await toolsFiber
   const byKind = new Map<string, JobId[]>()
   issuedIds.set(ctx, byKind)
   ctx.effect(() => ctx.jobs.events.subscribe({ owners: 'all' }, (event) => {

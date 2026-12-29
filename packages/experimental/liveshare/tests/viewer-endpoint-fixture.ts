@@ -59,7 +59,7 @@ export function mountDeclaringPlugin(
   packageName: string,
   apply: (ctx: Context) => void,
   inject?: Inject,
-): Fiber & PromiseLike<Fiber> {
+): Fiber {
   const entry = { options: { id: name, name: packageName } }
   const declaring = new Set<Fiber>()
   host.on('internal/plugin', (fiber) => {

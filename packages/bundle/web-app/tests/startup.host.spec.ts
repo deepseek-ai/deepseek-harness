@@ -76,7 +76,7 @@ it('waits for Loader settlement and suppresses a disposed publication', async ()
   const gate = Promise.withResolvers<undefined>()
   const first = await setup({ settle: () => gate.promise })
   const plugin = first.ctx.use({ apply(scope: Context) { publishStartup(scope, { printUrl: true, openBrowser: true }, first.baseUrl) } })
-  await plugin.await()
+  await plugin
   expect(first.log).not.toHaveBeenCalled()
   await plugin.dispose()
   gate.resolve(undefined)
@@ -99,7 +99,7 @@ it.each(['disposed', 'unavailable', 'unloading'] as const)('does not publish whe
   const release = Promise.withResolvers<undefined>()
   let disposing: Promise<void> | undefined
   try {
-    await plugin.await()
+    await plugin
     await entered.promise
     if (state === 'disposed') await plugin.dispose()
     else if (state === 'unavailable') ctx.set('webServer', undefined)
@@ -133,7 +133,7 @@ it('joins a cancelled browser handoff without reporting it as a launch failure',
   let disposing: Promise<void> | undefined
   try {
     const plugin = ctx.use({ apply(scope: Context) { publishStartup(scope, { printUrl: false, openBrowser: true }, baseUrl) } })
-    await plugin.await()
+    await plugin
     expect(open).toHaveBeenCalledOnce()
     const signal = open.mock.calls[0]![1]!
     const aborted = new Promise<void>((resolve) => { signal.addEventListener('abort', () => { resolve() }, { once: true }) })
@@ -197,7 +197,7 @@ it.each([
   ctx.loader.builtins.failure = () => { throw new Error('sibling rejected') }
   await ctx.loader.root.update([{ id, name: 'cordis:failure' }])
   await ctx.loader.await()
-  await expect(ctx.loader.resolve(id).fiber?.await()).rejects.toThrow('sibling rejected')
+  await expect(ctx.loader.resolve(id).fiber).rejects.toThrow('sibling rejected')
   const audit = vi.spyOn(AppBoot, 'auditStartupEntries')
   publishStartup(ctx, { printUrl: true, openBrowser: true }, baseUrl)
   await vi.waitFor(() => { expect(audit).toHaveBeenCalledOnce() })
@@ -210,9 +210,9 @@ it('publishes at most once across WebApp reloads in the same application', async
   const { ctx, baseUrl, log, open } = await setup()
   const config = { printUrl: true, openBrowser: true, publicUrl: baseUrl(), surfaceContext: false }
   const first = ctx.use({ apply }, config)
-  await first.await()
+  await first
   await first.dispose()
-  await ctx.use({ apply }, config).await()
+  await ctx.use({ apply }, config)
   expect(log).toHaveBeenCalledTimes(2)
   expect(open).toHaveBeenCalledOnce()
 })

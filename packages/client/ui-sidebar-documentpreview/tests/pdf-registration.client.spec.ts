@@ -55,7 +55,7 @@ describe('PDF registration', () => {
     } as never)
     const fiber = ctx.use({ apply })
     try {
-      await fiber.await()
+      await fiber
       expect(previews.candidates('REPORT.PDF')).toMatchObject([
         { id: PDF_BODY_ID, extensions: ['pdf'], priority: 'builtin', loading: 'bytes-complete', wrap: false },
       ])

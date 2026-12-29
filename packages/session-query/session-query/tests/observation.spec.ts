@@ -599,14 +599,16 @@ describe('SessionObservationReader cold path', () => {
 
     const ctx = await readerContext()
     const reader = new SessionObservationReader(ctx)
-    const first = await ctx.use(SwapPersistence)
+    const first = ctx.use(SwapPersistence)
+    await first
     {
       using observed = await reader.read(meta.id, { projectionMode: 'none' })
       void observed
     }
     expect(SwapPersistence.readCalls).toBe(1)
     await first.dispose()
-    const second = await ctx.use(SwapPersistence)
+    const second = ctx.use(SwapPersistence)
+    await second
     {
       using observed = await reader.read(meta.id, { projectionMode: 'none' })
       void observed

@@ -114,7 +114,8 @@ describe('todos projection provider', () => {
   it('drops the key when the tool-todo fiber unloads (HMR safety)', async () => {
     const bench = await harness(false)
     seedMessage(bench.session)
-    const fiber = await bench.ctx.use(ToolTodo, { allowParallelInProgress: true })
+    const fiber = bench.ctx.use(ToolTodo, { allowParallelInProgress: true })
+    await fiber
     expect((await bench.tailProjections())?.values.todos).toBeNull()
     await fiber.dispose()
     expect('todos' in ((await bench.tailProjections())?.values ?? {})).toBe(false)

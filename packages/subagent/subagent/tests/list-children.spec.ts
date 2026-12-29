@@ -46,10 +46,11 @@ async function setup(
   await mountAgentLoopTestDependencies(ctx)
   const root = mkdtempSync(join(tmpdir(), 'dsh-subagent-list-'))
   roots.push(root)
-  const persistence = await ctx.use(JsonlSessionPersistence, {
+  const persistence = ctx.use(JsonlSessionPersistence, {
     root,
     ...options.compression === undefined ? {} : { compression: options.compression },
   })
+  await persistence
   persistenceDisposers.push(() => persistence.dispose())
   await ctx.use(AgentLoop, {})
   await ctx.use(TestSessionQuery)

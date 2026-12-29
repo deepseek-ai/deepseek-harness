@@ -460,7 +460,7 @@ describe('forge watch', () => {
       throw new Error('network down')
     }
     ctx = await forgeContext(config)
-    const fiber = await provide(ctx, provider)
+    const { fiber } = await provide(ctx, provider)
     const { updates } = collect(ctx)
 
     await vi.advanceTimersByTimeAsync(0)
@@ -487,7 +487,7 @@ describe('forge watch', () => {
     leaving.results.set(key, snapshot(ref(1)))
     staying.results.set(changeRequestKey(ref(5, other)), snapshot(ref(5, other)))
     ctx = await forgeContext(config)
-    const fiber = await provide(ctx, leaving)
+    const { fiber } = await provide(ctx, leaving)
     await provide(ctx, staying)
     const affected = collect(ctx, ref(1))
     const unaffected = collect(ctx, ref(5, other))

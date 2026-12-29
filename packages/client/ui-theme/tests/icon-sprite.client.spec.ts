@@ -15,7 +15,7 @@ async function mount() {
   const ctx = new Context()
   const theme = new ThemeRuntime(ctx, stubConfigForm<ThemeSettings>().scope)
   const fiber = ctx.use({ apply(scope) { installIconSprite(scope, theme.getTheme().active.icons) } })
-  await fiber.await()
+  await fiber
   const sprite = (): SVGSVGElement | null => document.querySelector('svg[data-dsh-icon-sprite]')
   const symbol = (id: string): Element | null => sprite()?.querySelector(`symbol[id="${id}"]`) ?? null
   return { ctx, theme, fiber, sprite, symbol }

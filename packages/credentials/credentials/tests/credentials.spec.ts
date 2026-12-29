@@ -76,7 +76,8 @@ describe('the credentials seam through the memory provider', () => {
 
   it('removes the service with its fiber', async () => {
     const ctx = new Context()
-    const fiber = await ctx.use(MemoryCredentials)
+    const fiber = ctx.use(MemoryCredentials)
+    await fiber
     expect(ctx.get('credentials')).toBeDefined()
     await fiber.dispose()
     expect(ctx.get('credentials')).toBeUndefined()

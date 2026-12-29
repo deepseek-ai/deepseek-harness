@@ -23,7 +23,8 @@ export async function mountConfiguredRuntime(ctx: Context, config: Config, polic
   if (!ctx.get('sessionData')) await ctx.use(PersistedSessionDataService)
   if (!ctx.get('sessionProjections')) await ctx.use(SessionProjections)
   if (!ctx.get('sandboxPolicy')) await ctx.use(SandboxPolicy, { mode: 'danger-full-access', ...policy })
-  const fiber = await ctx.use(NodeRuntime, config)
+  const fiber = ctx.use(NodeRuntime, config)
+  await fiber
   return { runtime: ctx.ptcRuntime as NodeRuntime, fiber }
 }
 

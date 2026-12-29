@@ -50,7 +50,8 @@ describe('bundled Office skills', () => {
     const ctx = new Context()
     try {
       await ctx.use(SkillRegistry)
-      const fiber = await ctx.use(SkillOffice)
+      const fiber = ctx.use(SkillOffice)
+      await fiber
       const catalog = await ctx.skills.list()
       expect(catalog.map(skill => skill.name)).toEqual(names)
       for (const skill of catalog) {
@@ -183,7 +184,8 @@ describe('bundled Office skills', () => {
         return { complete: snapshot.complete, names: snapshot.skills.map(skill => skill.name) }
       }
       await rm(skillFile)
-      let fiber = await ctx.use(SkillOffice, { assetRoot: root })
+      let fiber = ctx.use(SkillOffice, { assetRoot: root })
+      await fiber
       expect(await catalog()).toEqual({ complete: true, names: [] })
       expect(warnings).toEqual([expect.stringMatching(/^skill-office: skill "office" is unavailable: Error: ENOENT.*SKILL\.md/u)])
       await fiber.dispose()
@@ -196,7 +198,8 @@ describe('bundled Office skills', () => {
       ]
       for (const [content, failure] of invalid) {
         await writeFile(skillFile, content)
-        fiber = await ctx.use(SkillOffice, { assetRoot: root })
+        fiber = ctx.use(SkillOffice, { assetRoot: root })
+        await fiber
         expect(await catalog()).toEqual({ complete: true, names: [] })
         expect(warnings.at(-1)).toContain(failure)
         await fiber.dispose()

@@ -14,7 +14,7 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
@@ -405,7 +405,7 @@ describe('registration', () => {
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
     await ctx.use(NativeToolRegistry)
-    await ctx.use(ToolPwsh)
+    expect(await ctx.use(ToolPwsh).settle()).toMatchObject({ state: FiberState.PENDING })
     expect(ctx.tools.getAll()).toHaveLength(0)
   })
 
@@ -419,7 +419,8 @@ describe('registration', () => {
     await ctx.use(NativeToolRegistry)
     await ctx.use(BashEnvPlugin)
     await ctx.use(FakeBash)
-    const fiber = await ctx.use(ToolPwsh)
+    const fiber = ctx.use(ToolPwsh)
+    await fiber
     expect(ctx.tools.getAll()).toHaveLength(1)
     await fiber.dispose()
     expect(ctx.tools.getAll()).toHaveLength(0)
@@ -1021,7 +1022,8 @@ describe('the background surface follows the job registry', () => {
     await ctx.use(ToolPwsh)
     expect(backgroundAdvertised(ctx)).toBe(false)
 
-    const registry = await ctx.use(LocalJobRegistry)
+    const registry = ctx.use(LocalJobRegistry)
+    await registry
     await ctx.use(ToolJobs)
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(backgroundAdvertised(ctx)).toBe(true)
@@ -1045,7 +1047,8 @@ describe('the background surface follows the job registry', () => {
     await ctx.use(LocalJobRegistry)
     await ctx.use(ToolJobs)
     const errors = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
-    const fiber = await ctx.use(ToolPwsh)
+    const fiber = ctx.use(ToolPwsh)
+    await fiber
     expect(backgroundAdvertised(ctx)).toBe(true)
     await fiber.dispose()
     await new Promise(resolve => setTimeout(resolve, 0))

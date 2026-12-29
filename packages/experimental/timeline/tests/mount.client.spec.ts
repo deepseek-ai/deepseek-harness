@@ -77,7 +77,8 @@ it('mounts and disposes the Timeline surfaces with session-owned actions and set
       'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
       'conversation.input.dock': { kind: 'list', scope: 'session' },
     } } as never, () => null)
-    const plugin = await ctx.use({ inject, apply })
+    const plugin = ctx.use({ inject, apply })
+    await plugin
     expect(call).not.toHaveBeenCalled()
     connection.set('connected')
     expect(call).toHaveBeenCalledExactlyOnceWith(TIMELINE_CHANNEL, TIMELINE_LOCALE, 'zh-CN', expect.any(AbortSignal))

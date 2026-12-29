@@ -81,7 +81,9 @@ async function setupListTool(routes = [
   await ctx.use(SubagentModelSelectionConfig, { enabled: true, allowedModels: routes })
   await mountWorkingDirectoryFixture(ctx)
   await ctx.use(SubagentRuntime)
-  toolFibers.set(ctx, await ctx.use(tool, { provider: 'unused', modelDiscovery: true }))
+  const toolFiber = ctx.use(tool, { provider: 'unused', modelDiscovery: true })
+  await toolFiber
+  toolFibers.set(ctx, toolFiber)
   const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('discovery-parent') })
   callingAgents.set(ctx, agent)
   return ctx
@@ -117,12 +119,14 @@ describe('list_subagent_models', () => {
 
   it('registers discovery only on its configured owner and removes it on unload', async () => {
     const ctx = await setup({ provider: 'mock', modelSelection: true })
-    const sibling = await ctx.use(tool, {
+    const sibling = ctx.use(tool, {
       provider: 'mock', toolName: 'other_subagent', modelSelection: true,
     })
+    await sibling
     expect(ctx.tools.get('list_subagent_models')).toBeUndefined()
     const discoveryConfig = { provider: 'mock', toolName: 'discovery_subagent', modelDiscovery: true }
-    const owner = await ctx.use(tool, discoveryConfig)
+    const owner = ctx.use(tool, discoveryConfig)
+    await owner
     const schemas = ctx.tools.getAll()
     expect(schemas.filter(schema => schema.name === 'list_subagent_models')).toHaveLength(1)
     expect(schemas.find(schema => schema.name === 'discovery_subagent')!.parameters)
@@ -134,7 +138,8 @@ describe('list_subagent_models', () => {
     await owner.dispose()
     expect(ctx.tools.get('list_subagent_models')).toBeUndefined()
     expect(ctx.tools.get('subagent')).toBeDefined()
-    const reloaded = await ctx.use(tool, discoveryConfig)
+    const reloaded = ctx.use(tool, discoveryConfig)
+    await reloaded
     expect(ctx.tools.getAll().filter(schema => schema.name === 'list_subagent_models')).toHaveLength(1)
     await reloaded.dispose()
     expect(ctx.tools.get('list_subagent_models')).toBeUndefined()
@@ -155,8 +160,10 @@ describe('list_subagent_models', () => {
     const first = await ctx.agents.create({ sessionId: brandString<SessionId>('first-discovery-owner') })
     const second = await ctx.agents.create({ sessionId: brandString<SessionId>('second-discovery-owner') })
     const config = { provider: 'mock', toolName: 'scoped_subagent', modelDiscovery: true }
-    const firstOwner = await first.agent.ctx.use(tool, config)
-    const secondOwner = await second.agent.ctx.use(tool, config)
+    const firstOwner = first.agent.ctx.use(tool, config)
+    await firstOwner
+    const secondOwner = second.agent.ctx.use(tool, config)
+    await secondOwner
     const firstDefinition = ctx.tools.get('list_subagent_models', first.agent)
     const secondDefinition = ctx.tools.get('list_subagent_models', second.agent)
     expect(firstDefinition).toBeDefined()

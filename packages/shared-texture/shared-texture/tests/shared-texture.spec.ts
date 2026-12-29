@@ -26,7 +26,7 @@ describe('SharedTexture', () => {
         provider.claimed.mockReturnValue(claim)
       },
     })
-    await fiber.await()
+    await fiber
     expect(ctx.get('sharedTexture')).toBeInstanceOf(SharedTexture)
     expect(ctx.sharedTexture.claim()).toBe(claim)
     await fiber.dispose()
@@ -37,7 +37,7 @@ describe('SharedTexture', () => {
   it('mounts the Host Loader entry without providing ctx.sharedTexture', async () => {
     const ctx = new Context()
     const fiber = ctx.use({ apply })
-    await fiber.await()
+    await fiber
     expect(ctx.get('sharedTexture')).toBeUndefined()
     await ctx.fiber.dispose()
   })

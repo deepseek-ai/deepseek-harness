@@ -241,7 +241,8 @@ describe('dsh-tool-skill', () => {
     await ctx.use(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
     ctx.skills.register({ name: 'lifecycle-skill', description: 'Lifecycle', source: 'runtime', content: 'body' })
 
-    const fiber = await ctx.use(toolSkill)
+    const fiber = ctx.use(toolSkill)
+    await fiber
     expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(['skill'])
     expect(await composePrefix(ctx, '/workspace')).toHaveLength(1)
     expect(ctx.tools.get('skill')?.host).toBe('independent')

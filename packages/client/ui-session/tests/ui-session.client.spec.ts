@@ -366,7 +366,7 @@ describe('UiSession bindings', () => {
     const fiber = ctx.use({
       apply(scope: Context) { service = new UiSession(scope, bench.sessions) },
     })
-    await fiber.await()
+    await fiber
     if (service === undefined) throw new Error('UiSession did not start')
     const source = service.bindingSource(reference)
     expect(service.adapter.current.getSnapshot().key).toBe(binding.sessionId)
@@ -687,7 +687,7 @@ describe('ui-session apply', () => {
       inject: ['uiSession'],
       apply: (callerCtx: Context) => { callerCtx.uiSession.whenAccess(sessionId('s1'), 'session/fork', () => dispose) },
     })
-    await caller.await()
+    await caller
     expect(dispose).not.toHaveBeenCalled()
     await caller.dispose()
     expect(dispose).toHaveBeenCalledOnce()

@@ -104,7 +104,8 @@ export async function fixture(initial?: PageCardState, profile = 'web') {
   const events: SessionEvent[] = []
   ctx.on('session/event', (session, event) => { if (session === agent.session) events.push(event) })
   if (initial !== undefined) recordCard(agent.session, initial)
-  const fiber = await ctx.use(CreationRecommendations)
+  const fiber = ctx.use(CreationRecommendations)
+  await fiber
   const cardOf = (id: ActionCardId, caller: Agent = agent): PageCardState | undefined => {
     const decision = ctx.actionCards.view(caller.session).decisions[id]
     return decision === undefined ? undefined : { cardId: decision.cardId, phase: decision.phase, ...decision.data } as PageCardState

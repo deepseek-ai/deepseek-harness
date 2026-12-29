@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, type Fiber } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { createTestAgent, checkpointRowsOf, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -53,13 +53,13 @@ afterEach(async () => {
 
 interface PersistenceMount {
   readonly name: string
-  mount(ctx: Context, root: string): Promise<{ dispose(): Promise<void> }>
+  mount(ctx: Context, root: string): Fiber
 }
 
 const backends: PersistenceMount[] = [
   {
     name: 'JSONL',
-    mount: async (ctx, root) => await ctx.use(JsonlSessionPersistence, {
+    mount: (ctx, root) => ctx.use(JsonlSessionPersistence, {
       root: join(root, 'jsonl'),
       compression: 'none',
     }),

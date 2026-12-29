@@ -53,6 +53,8 @@ Runtime instance of one plugin application.
 
 A fiber tracks dependency state, raw and effective config, lifecycle effects, and cleanup for the plugin context returned by `ctx.use()`.
 
+A fiber is thenable: awaiting it waits until it settles, see Fiber.then.
+
 [Source](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.id
@@ -184,6 +186,23 @@ get isDisposed()
 ```
 
 Set as soon as permanent disposal starts, even while the fiber is still live.
+
+[Source](../../vendor/cordis/src/fiber.ts)
+
+### fiber.snapshot
+
+```ts cordis-catalog
+/**
+ * Snapshot of the current lifecycle state of this fiber and its associated data.
+ * A `PENDING` snapshot lists the unavailable required services in `inject`; `LOADING` and `UNLOADING`
+ * carry the in-flight phase as `inertia` ({@link Fiber.inertia}); `ACTIVE` carries the instance of the
+ * current execution of a class plugin as `value`; `FAILED` carries the failure as `reason`; `DISPOSED`
+ * carries no data.
+ */
+get snapshot(): Fiber.Snapshot<T>
+```
+
+Snapshot of the current lifecycle state of this fiber and its associated data. A `PENDING` snapshot lists the unavailable required services in `inject`; `LOADING` and `UNLOADING` carry the in-flight phase as `inertia` (Fiber.inertia); `ACTIVE` carries the instance of the current execution of a class plugin as `value`; `FAILED` carries the failure as `reason`; `DISPOSED` carries no data.
 
 [Source](../../vendor/cordis/src/fiber.ts)
 
@@ -361,21 +380,72 @@ Evaluate and validate a candidate using this fiber's `internal/config` hooks and
 
 [Source](../../vendor/cordis/src/fiber.ts)
 
+### fiber.settle()
+
+```ts cordis-catalog
+/**
+ * Wait for all in-flight lifecycle phases to finish and return the settled snapshot.
+ * A pending fiber settles without waiting for missing services. Unlike {@link Fiber.then},
+ * the returned promise resolves to the snapshot in every settled state without rejecting.
+ *
+ * @returns the snapshot of this fiber once no lifecycle phase is in flight.
+ */
+async settle(): Promise<Fiber.Settled<T>>
+```
+
+Wait for all in-flight lifecycle phases to finish and return the settled snapshot. A pending fiber settles without waiting for missing services. Unlike Fiber.then, the returned promise resolves to the snapshot in every settled state without rejecting.
+
+**Returns** the snapshot of this fiber once no lifecycle phase is in flight.
+
+[Source](../../vendor/cordis/src/fiber.ts)
+
+### fiber.then(onFulfilled?, onRejected?)
+
+```ts cordis-catalog
+/**
+ * Wait until the fiber settles. An `ACTIVE` fiber calls `onFulfilled` with the class instance, or
+ * `undefined` for other plugin shapes. A `FAILED` fiber calls `onRejected` with the original reason,
+ * a `PENDING` fiber with a {@link FiberError} with code `PENDING`, and a `DISPOSED` fiber with a
+ * {@link FiberError} with code `DISPOSED`.
+ *
+ * Unlike a `Promise`, `onFulfilled` receives a thenable instance as is without unwrapping it;
+ * `await fiber` and {@link Fiber.then} without `onFulfilled` still unwrap it through `Promise` resolution.
+ *
+ * @param onFulfilled — called with the instance of an active fiber.
+ * @param onRejected — called with the failure or the {@link FiberError} of an inactive fiber.
+ * @returns a promise for the callback result.
+ */
+then<R1 = T, R2 = never>( onFulfilled?: ((value: T) => R1) | null, onRejected?: ((reason: unknown) => R2) | null, ): Promise<Awaited<R1 | R2>>
+```
+
+Wait until the fiber settles. An `ACTIVE` fiber calls `onFulfilled` with the class instance, or `undefined` for other plugin shapes. A `FAILED` fiber calls `onRejected` with the original reason, a `PENDING` fiber with a FiberError with code `PENDING`, and a `DISPOSED` fiber with a FiberError with code `DISPOSED`.
+
+Unlike a `Promise`, `onFulfilled` receives a thenable instance as is without unwrapping it; `await fiber` and Fiber.then without `onFulfilled` still unwrap it through `Promise` resolution.
+
+- `onFulfilled` — called with the instance of an active fiber.
+- `onRejected` — called with the failure or the `FiberError` of an inactive fiber.
+
+**Returns** a promise for the callback result.
+
+[Source](../../vendor/cordis/src/fiber.ts)
+
 ### fiber.await()
 
 ```ts cordis-catalog
 /**
- * Wait for current lifecycle work and rethrow the startup failure.
+ * Wait for all in-flight lifecycle phases to finish and rethrow the failure of a failed fiber.
+ * Resolves without a value for pending, active and disposed fibers.
  *
- * @returns this fiber, once it has settled into a stable state.
+ * @returns a promise resolving once the fiber settled.
  * @throws the config-validation or plugin-startup value that failed this fiber, unchanged.
+ * @deprecated Use {@link Fiber.settle} or `await fiber` instead.
  */
-async await()
+async await(): Promise<void>
 ```
 
-Wait for current lifecycle work and rethrow the startup failure.
+Wait for all in-flight lifecycle phases to finish and rethrow the failure of a failed fiber. Resolves without a value for pending, active and disposed fibers.
 
-**Returns** this fiber, once it has settled into a stable state.
+**Returns** a promise resolving once the fiber settled.
 
 [Source](../../vendor/cordis/src/fiber.ts)
 
@@ -487,8 +557,13 @@ class FiberError extends Error {
   /**
    * @param code — the stable error code.
    * @param message — optional human-readable override.
+   * @param inject — missing injections when the fiber settled in {@link FiberState.PENDING}.
    */
-  constructor(public code: FiberError.Code, message = FiberError.messages[code])
+  constructor(
+    public code: FiberError.Code,
+    message = FiberError.messages[code],
+    readonly inject?: readonly string[],
+  )
 }
 
 /** Fiber error code definitions. */
@@ -498,6 +573,7 @@ namespace FiberError {
   export const messages = {
     NOT_LIVE: 'fiber is not live',
     DISPOSED: 'fiber has been disposed',
+    PENDING: 'fiber is pending',
   }
 }
 ```

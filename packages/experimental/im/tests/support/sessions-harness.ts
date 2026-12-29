@@ -142,7 +142,8 @@ export async function boot(options: BootOptions = {}): Promise<SessionsHarness> 
   await ctx.use(ToolRuntime)
   await ctx.use(NativeToolRegistry)
   await ctx.use(AgentRegistry)
-  const persistence = await ctx.use(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'none' })
+  const persistence = ctx.use(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'none' })
+  await persistence
   await ctx.use(AgentLoop, {})
   await ctx.use(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend(pool))

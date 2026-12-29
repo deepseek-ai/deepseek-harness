@@ -94,7 +94,7 @@ describe('models catalog', () => {
       const task = { id: 'title', label: 'Title', defaultModel: 'auxiliary', defaultEffort: 'lowest' } as const
       AuxiliaryModel.bindSlot(ctx, task)
       await ctx.use(AuxiliaryModel)
-      await ctx.fiber.await()
+      await ctx.fiber
       expect((await models.catalog()).auxiliarySlots).toEqual([{ ...task, settingsNs: 'auxiliary-model-title' }])
     } finally {
       await ctx.fiber.dispose()

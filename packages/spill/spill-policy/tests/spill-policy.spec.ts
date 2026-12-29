@@ -114,7 +114,7 @@ async function setup(
   config: SpillPolicy.Config,
   withSpill = true,
   beforePolicy?: (ctx: Context) => void,
-): Promise<{ ctx: Context; spill?: StubStore; fiber: Awaited<ReturnType<Context['use']>> }> {
+): Promise<{ ctx: Context; spill?: StubStore; fiber: ReturnType<Context['use']> }> {
   const ctx = new Context()
   await ctx.use(PersistedSessionDataService)
   await ctx.use(SessionProjections)
@@ -127,7 +127,8 @@ async function setup(
     spill = ctx.spillStore as StubStore
   }
   beforePolicy?.(ctx)
-  const fiber = await ctx.use(SpillPolicy, config)
+  const fiber = ctx.use(SpillPolicy, config)
+  await fiber
   return { ctx, fiber, ...spill ? { spill } : {} }
 }
 
@@ -241,10 +242,11 @@ describe.each(PTC_MODES)('outer PTC mode failure capture ($mode)', (mode) => {
     await ctx.use(SessionProjections)
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
-    await ctx.use(PtcToolRegistry)
+    const registry = ctx.use(PtcToolRegistry)
     await ctx.use(StubStore)
     await ctx.use(SpillPolicy, { maxInlineTokens: 64 })
     await mountRuntime(ctx, mode, { maxOutputBytes: 500 })
+    await registry
     const events: unknown[] = []
     const agent = await observedAgent(ctx, 'code-spill', (_type: string, data: unknown) => { events.push(data) })
 
@@ -289,10 +291,11 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
     await ctx.use(SessionProjections)
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
-    await ctx.use(PtcToolRegistry)
+    const registry = ctx.use(PtcToolRegistry)
     await ctx.use(StubStore)
     await ctx.use(SpillPolicy, { maxInlineTokens })
     await mountRuntime(ctx, mode)
+    await registry
     const events: { type: string; data: unknown }[] = []
     const agent = await observedAgent(ctx, 'dispatch-spill', (type: string, data: unknown) => { events.push({ type, data }) })
     ctx.tools.register(textTool('huge_read', 'H'.repeat(2_000)))
@@ -363,10 +366,11 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
     await ctx.use(SessionProjections)
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
-    await ctx.use(PtcToolRegistry)
+    const registry = ctx.use(PtcToolRegistry)
     await ctx.use(StubStore)
     await ctx.use(SpillPolicy, { maxInlineTokens: 40 })
     await mountRuntime(ctx, mode)
+    await registry
     const saveStarted = Promise.withResolvers<undefined>()
     const saveGate = Promise.withResolvers<undefined>()
     const smallStarted = Promise.withResolvers<undefined>()
@@ -419,10 +423,11 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
     await ctx.use(SessionProjections)
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
-    await ctx.use(PtcToolRegistry, { maxParallelSubCalls: 1 })
+    const registry = ctx.use(PtcToolRegistry, { maxParallelSubCalls: 1 })
     await ctx.use(StubStore)
     await ctx.use(SpillPolicy, { maxInlineTokens: 40 })
     await mountRuntime(ctx, mode)
+    await registry
     const secondSaveStarted = Promise.withResolvers<undefined>()
     const thirdStarted = Promise.withResolvers<undefined>()
     const store = ctx.spillStore as StubStore
@@ -489,10 +494,11 @@ describe.each(PTC_MODES)('the durable dispatch-log arm ($mode)', (mode) => {
     await ctx.use(SessionProjections)
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
-    await ctx.use(PtcToolRegistry)
+    const registry = ctx.use(PtcToolRegistry)
     await ctx.use(StubStore)
     await ctx.use(SpillPolicy, { maxInlineTokens: 40 })
     await mountRuntime(ctx, mode)
+    await registry
     ;(ctx.spillStore as StubStore).fail = true
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const events: { type: string; data: unknown }[] = []

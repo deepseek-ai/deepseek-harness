@@ -118,7 +118,8 @@ describe('tool guidance', () => {
     remove()
     expect((await commit()).sections.find(section => section.name === 'tool:alpha')).toMatchObject({ text: 'The alpha tool is gone.', retire: true })
 
-    const plugin = await ctx.use(Object.assign((inner: Context) => { inner.tools.register(tool('beta', shared)) }, { inject: ['tools'] }))
+    const plugin = ctx.use(Object.assign((inner: Context) => { inner.tools.register(tool('beta', shared)) }, { inject: ['tools'] }))
+    await plugin
     expect(await sectionText(ctx, 'tool:shared')).toBe('Delegate with beta.')
     await plugin.dispose()
     expect(await sectionText(ctx, 'tool:shared')).toBeUndefined()

@@ -667,9 +667,10 @@ describe('LlmRuntime', () => {
     const ctx = new Context()
     await ctx.use(LlmRuntime)
 
-    const fiber = await ctx.use(Object.assign((inner: Context) => {
+    const fiber = ctx.use(Object.assign((inner: Context) => {
       inner.llm.registerAdapter(['scoped-model'], new ScriptedAdapter(SCRIPT))
     }, { inject: ['llm'] }))
+    await fiber
     expect(ctx.llm.listProviders()).toEqual([{ id: 'scoped-model', name: 'scoped-model' }])
 
     await fiber.dispose()

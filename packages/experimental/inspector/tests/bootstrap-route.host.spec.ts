@@ -98,7 +98,7 @@ describe('experimental Inspector Host bootstrap route', () => {
     expect(registerUpgrade).not.toHaveBeenCalled()
 
     gate.resolve(undefined)
-    await fiber.await()
+    await fiber
     const response = await early
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')
@@ -118,7 +118,7 @@ describe('experimental Inspector Host bootstrap route', () => {
       const early = bootstrap()
       expect(await settledWithin(early, 50)).toBe(false)
       gate.resolve(undefined)
-      await expect(fiber.await()).rejects.toThrow(FAILURES[outcome]().message)
+      await expect(fiber).rejects.toThrow(FAILURES[outcome]().message)
       expect(fiber.state).toBe(FiberState.FAILED)
       const response = await early
       expect(response.status).toBe(503)
@@ -137,7 +137,7 @@ describe('experimental Inspector Host bootstrap route', () => {
     const early = bootstrap()
     expect(await settledWithin(early, 50)).toBe(false)
     gate.resolve(undefined)
-    await fiber.await()
+    await fiber
     expect(fiber.state).toBe(FiberState.ACTIVE)
     for (const response of [await early, await bootstrap()]) {
       expect(response.status).toBe(503)
@@ -174,7 +174,7 @@ describe('experimental Inspector Host bootstrap route', () => {
     expect((await bootstrap(AbortSignal.abort())).status).toBe(503)
 
     gate.resolve(undefined)
-    await fiber.await()
+    await fiber
     expect((await bootstrap()).status).toBe(200)
   })
 })

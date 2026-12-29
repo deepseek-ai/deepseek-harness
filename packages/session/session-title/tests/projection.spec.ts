@@ -94,7 +94,8 @@ describe('title projection unit', () => {
   it('has no title key without the title service, and drops it when the service unloads (HMR safety)', async () => {
     const { ctx, session } = await harness(false)
     expect('title' in ctx.sessionProjections.getProjections(session).values).toBe(false)
-    const fiber = await ctx.use(SessionTitleService, CONFIG)
+    const fiber = ctx.use(SessionTitleService, CONFIG)
+    await fiber
     appendTitle(session, 'Ephemeral')
     expect(ctx.sessionProjections.getProjections(session).values.title).toBe('Ephemeral')
     await fiber.dispose()

@@ -27,7 +27,8 @@ async function setup() {
     ctx.provide('profileContext', { dir: profile })
     await ctx.use(Storage)
     await ctx.use(JsonStorage, { root: storageRoot })
-    const domain = await ctx.use(Domains, { backend: 'json' })
+    const domain = ctx.use(Domains, { backend: 'json' })
+    await domain
     return { ctx, domain, store: new CuaPermissionStore(ctx, legacy, 30_000) }
   }
   return { root, storageRoot, directory, open }

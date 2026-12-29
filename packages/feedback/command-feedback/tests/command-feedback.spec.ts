@@ -29,7 +29,7 @@ interface Harness {
   readonly ctx: Context
   readonly agent: Agent
   readonly session: Session
-  readonly plugin: Awaited<ReturnType<Context['use']>>
+  readonly plugin: ReturnType<Context['use']>
 }
 
 /** Build a live idle agent over a store-owned session, as an app's spine does. */
@@ -63,7 +63,8 @@ async function harness(): Promise<Harness> {
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(AgentRegistry)
   await ctx.use(SessionStore)
-  const plugin = await ctx.use(commandFeedback)
+  const plugin = ctx.use(commandFeedback)
+  await plugin
   const { agent, session } = await stubAgent(ctx, `command-feedback-${Math.random()}`)
   await registerTestAgent(ctx, agent)
   return { ctx, agent, session, plugin }

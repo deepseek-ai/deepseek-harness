@@ -171,8 +171,7 @@ class PatchPtcRuntime extends PtcRuntime {
 
 it('dispatches native and PTC patch calls with identical values', async () => {
   const t = await setup({ policy: false })
-  const p = await setup({ toolMode: 'ptc', policy: false })
-  await p.ctx.use(PatchPtcRuntime)
+  const p = await setup({ toolMode: 'ptc', policy: false, ptcRuntime: PatchPtcRuntime })
   const runtime = p.ctx.ptcRuntime as PatchPtcRuntime
   runtime.patch = patch(update(resolve(t.workspace, 'a')))
   await t.file('a', 'old\n')

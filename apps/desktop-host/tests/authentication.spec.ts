@@ -126,15 +126,15 @@ it.each([true, false])('ends the channel on duplicate credentials (same: %s)', a
 it('authenticates real HTTP requests using its own Peer and withdraws with its owner', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.use(WebServer, { host: '127.0.0.1', port: 0 }).await()
-  await ctx.use(Connection).await()
-  await ctx.use(TypertRegistry).await()
-  await ctx.use(RemoteAccess).await()
-  await ctx.use(TypertGateway).await()
-  await ctx.use(OperatorFixture).await()
+  await ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
+  await ctx.use(Connection)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccess)
+  await ctx.use(TypertGateway)
+  await ctx.use(OperatorFixture)
   const value = secret()
   const desktop = ctx.use(DesktopAuthentication, { readSecret: () => value })
-  await desktop.await()
+  await desktop
   const admitted = ctx.connection.authentication.authenticate({ headers: { cookie: `dsh-desktop-session=${value}` } })
   if ('rejection' in admitted) throw new Error('Desktop fixture did not register its provider')
   const desktopPeer = admitted.peer

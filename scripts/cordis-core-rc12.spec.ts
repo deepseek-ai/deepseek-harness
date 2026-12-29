@@ -113,7 +113,7 @@ describe('Cordis rc.12 core', () => {
     expect(pending.state).toBe(FiberState.DISPOSED)
 
     const failed = ctx.use(() => { throw new Error('rc12 boom') })
-    await expect(failed.await()).rejects.toThrow('rc12 boom')
+    await expect(failed).rejects.toThrow('rc12 boom')
     expect(ctx.logger.buffer.some(message => message.type === 'error' && message.args[0] instanceof Error && message.args[0].message === 'rc12 boom')).toBe(true)
     expect(failed.state).toBe(FiberState.FAILED)
     await failed.dispose()

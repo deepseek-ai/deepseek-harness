@@ -101,6 +101,7 @@ describe('Cordis fiber liveness', () => {
     expect(FiberError.messages).toEqual({
       NOT_LIVE: 'fiber is not live',
       DISPOSED: 'fiber has been disposed',
+      PENDING: 'fiber is pending',
     })
 
     await fiber.dispose()

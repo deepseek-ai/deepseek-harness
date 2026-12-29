@@ -25,7 +25,7 @@ describe('ui-user-questions node plugin', () => {
     await ctx.use(NativeToolRegistry)
     await ctx.use(UserQuestionService)
 
-    await ctx.use({ apply }).await()
+    await ctx.use({ apply })
 
     // Host UI registration must leave each preset's model-facing tool list intact.
     expect(ctx.tools.get('ask_user_question')).toBeUndefined()

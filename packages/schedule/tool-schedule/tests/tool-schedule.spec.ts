@@ -204,8 +204,9 @@ describe('Schedule model tools', () => {
     const agent = await agentFor(test.ctx, 'restricted')
     const scope = createScope(test.ctx, agent, { parent: test.agent })
     try {
-      const restriction = await scope.ctx.use(Object.assign((ctx: Context) => { ctx.tools.restrict({ allow }) },
+      const restriction = scope.ctx.use(Object.assign((ctx: Context) => { ctx.tools.restrict({ allow }) },
         { inject: ['tools'] }))
+      await restriction
       const assembly = await test.ctx.systemPrompt.assemble({ scope: agent })
       expect(assembly.tools.map(tool => tool.name)).toEqual(allow)
       const managed = allow.includes('schedule_create') || allow.includes('schedule_edit')

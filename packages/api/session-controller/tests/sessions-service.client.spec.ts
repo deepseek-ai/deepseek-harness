@@ -687,7 +687,7 @@ describe('Agent scope disposal lifecycle', () => {
     using reference = b.svc.retainAgentScope(sid('live'))
     const scoped = reference.binding.ctx
     if (scoped === undefined) throw new Error('fixture Agent Context was not minted')
-    await scoped.fiber.await()
+    await scoped.fiber
     const scopeDisposed = vi.fn()
     scoped.effect(() => scopeDisposed, 'fixture Agent scope effect')
     await b.ctx.fiber.dispose()

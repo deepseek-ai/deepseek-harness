@@ -55,7 +55,8 @@ async function fixture(mode: 'read-only' | 'workspace-write' | 'danger-full-acce
   await ctx.use(NativeToolRegistry)
   await ctx.use(SandboxPolicy, { mode })
   if (approval !== undefined) await ctx.use(ApprovalService, { policy: approval })
-  const fiber = await ctx.use(tool)
+  const fiber = ctx.use(tool)
+  await fiber
   const call = (args: unknown, agent?: Agent, signal = new AbortController().signal) => executeToolFixture(ctx, { name: 'plugin_manager', arguments: args,
     ...agent === undefined ? {} : { agent },
     callId: brandString<ToolCallId>('manager-call'), signal })

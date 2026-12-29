@@ -98,7 +98,7 @@ it('loads from cordis.yml and logs the native screenshot before the next model r
   } as unknown as NonNullable<typeof context.loader.internal>
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await context.loader.await()
-  for (const entry of context.loader.entries()) await entry.fiber?.await()
+  for (const entry of context.loader.entries()) await entry.fiber
   const model = new VisualModel()
   context.llm.registerAdapter(['native-fixture'], model)
   const agent = await createTestAgent(context, brandString<SessionId>('native-loader'), { provider: 'native-fixture', model: 'vision' })

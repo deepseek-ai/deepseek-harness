@@ -881,7 +881,7 @@ export class ScheduleService extends TypertRemoteService {
     assert(operation, 'Session controller access requires a serialized Schedule operation')
     // A borrowed provider's cleanup can already be waiting for this operation to settle.
     if (operation.controller !== undefined) return operation.controller
-    await this.controllerChild.await()
+    await this.controllerChild.settle()
     return operation.controller = this.webController
   }
 

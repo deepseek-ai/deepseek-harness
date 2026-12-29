@@ -224,7 +224,8 @@ describe('json backend specifics', () => {
     const root = await freshRoot()
     const ctx = new Context()
     await ctx.use(Storage)
-    const fiber = await ctx.use({ apply, Config, inject: ['storage'] }, { root })
+    const fiber = ctx.use({ apply, Config, inject: ['storage'] }, { root })
+    await fiber
     const backend = ctx.storage.backend.get('json')
     expect(ctx.get(storageBackendServiceKey('json'))).toBe(backend)
     const unit = await backend.kv!.open(descriptor)

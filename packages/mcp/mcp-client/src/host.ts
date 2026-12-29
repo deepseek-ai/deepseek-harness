@@ -92,7 +92,7 @@ export class McpClientHost extends Service {
     // package replaces the host's instances together with the entries that load the same module.
     const fiber = this.ownerContext.use(McpClient, config)
     return {
-      ready: fiber.await().then(() => {
+      ready: fiber.then(() => {
         const status = connectionStatusIn(fiber)
         /* v8 ignore next -- an instance registers its status cell before its activation completes */
         if (status === undefined) throw new Error(`mcp-client(${config.serverName}): activated without connection status`)

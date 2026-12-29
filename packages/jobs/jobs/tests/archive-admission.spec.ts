@@ -141,7 +141,8 @@ describe('Job archive admission', () => {
 
   it('stops answering once the registry fiber is disposed', async () => {
     const ctx = new Context()
-    const fiber = await ctx.use(ScriptedJobRegistry)
+    const fiber = ctx.use(ScriptedJobRegistry)
+    await fiber
     const jobs = ctx.jobs as ScriptedJobRegistry
     jobs.rows.push({ id: 'bash-1', label: 'pnpm run build', owner, status: 'running' })
     expect(await ask(ctx, owner)).toEqual([{ kind: 'job', items: [{ id: 'bash-1', label: 'pnpm run build' }] }])

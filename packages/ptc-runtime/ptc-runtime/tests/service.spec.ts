@@ -82,7 +82,8 @@ describe('PtcRuntime service seam', () => {
 
   it('is removed from the context when the providing fiber disposes (HMR safety)', async () => {
     const ctx = new Context()
-    const fiber = await ctx.use(StubRuntime)
+    const fiber = ctx.use(StubRuntime)
+    await fiber
     expect(ctx.get('ptcRuntime')).toBeInstanceOf(StubRuntime)
 
     await fiber.dispose()

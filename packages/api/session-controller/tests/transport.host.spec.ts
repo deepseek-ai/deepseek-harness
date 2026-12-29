@@ -139,7 +139,7 @@ describe('Session history and Web follow', () => {
       },
       { inject: ['sessions', 'sessionQuery'] },
     ))
-    await owner.await()
+    await owner
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('controller-unload'), meta: { cwd: '/workspace' } })
     const iterator = web.follow(
       { address: { kind: 'session', sessionId: session.id } },

@@ -5,7 +5,7 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ComputerUseProviderName } from '@deepseek-ai/dsh-computer-use/types'
@@ -245,7 +245,7 @@ describe('Cua Driver native provider', () => {
       return discovered.promise
     }
     const fiber = ctx.use(NativeProvider)
-    const readiness = Promise.resolve(fiber).catch(() => undefined)
+    const readiness = fiber.settle()
     await started.promise
     const disposing = fiber.dispose()
     // Disposal waits for the in-flight discovery; the fiber signal aborts when unloading starts.

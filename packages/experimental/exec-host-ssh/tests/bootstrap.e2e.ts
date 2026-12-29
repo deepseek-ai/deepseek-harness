@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { z } from 'zod'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
@@ -29,7 +29,8 @@ describe.skipIf(process.platform === 'win32' || !existsSync(artifact))('SSH boot
     await writeFile(state, JSON.stringify({ hostname: 'box.example', port: '22', userKnownHosts: join(directory, 'user_known_hosts'), keyType: 'ssh-ed25519', keyBase64: key }))
     await owner.use(LocalSubprocess)
     await owner.use(LocalSandbox, {})
-    await owner.use(SandboxPolicy, { mode: 'danger-full-access' })
+    // The sandbox policy waits for the Session projections, which this composition does not mount.
+    expect(await owner.use(SandboxPolicy, { mode: 'danger-full-access' }).settle()).toEqual({ state: FiberState.PENDING, inject: ['sessionProjections'] })
     await owner.use(ExecHostRegistry)
     const daemon = join(directory, "remote destination's", 'daemon.js')
     const config = SshExecHost.Config({
@@ -44,7 +45,8 @@ describe.skipIf(process.platform === 'win32' || !existsSync(artifact))('SSH boot
     // A different build of the same release is replaced; the verified file is then reused unchanged.
     const other = `${bundle.source}// a different build of the same release\n`
     await writeFile(daemon, other)
-    const first = await owner.use(SshExecHost, config)
+    const first = owner.use(SshExecHost, config)
+    await first
     const bytes = randomBytes(256 * 1024)
     const localPath = join(directory, 'local.bin')
     const remotePath = join(directory, "remote destination's", 'remote.bin')

@@ -53,7 +53,8 @@ describe('spill seam', () => {
 
   it('releases the service on disposal', async () => {
     const ctx = new Context()
-    const fiber = await ctx.use(StubStore)
+    const fiber = ctx.use(StubStore)
+    await fiber
     expect(ctx.spillStore).toBeInstanceOf(StubStore)
     await fiber.dispose()
     expect((ctx as Context & { spillStore?: unknown }).spillStore).toBeUndefined()

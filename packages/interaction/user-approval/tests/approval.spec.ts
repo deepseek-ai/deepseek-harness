@@ -96,9 +96,10 @@ describe('ApprovalService.request', () => {
     const ctx = await mounted()
     const { agent, appended } = await fakeAgent(ctx)
     let scope!: Scope
-    const scopeFiber = await ctx.use(Object.assign((inner: Context) => {
+    const scopeFiber = ctx.use(Object.assign((inner: Context) => {
       scope = createScope(inner, agent)
     }, { inject: ['approval'] }))
+    await scopeFiber
     let received: ApprovalRequest | undefined
     let carrier: unknown
     scope.ctx.on('approval/request', function (req) {
@@ -207,10 +208,11 @@ describe('ApprovalService.request', () => {
     const { agent: agentB } = await fakeAgent(ctx, undefined, 'approval-fake-agent-b')
     let scopeA!: Scope
     let scopeB!: Scope
-    const scopesFiber = await ctx.use(Object.assign((inner: Context) => {
+    const scopesFiber = ctx.use(Object.assign((inner: Context) => {
       scopeA = createScope(inner, agentA)
       scopeB = createScope(inner, agentB)
     }, { inject: ['approval'] }))
+    await scopesFiber
     const heard: string[] = []
     ctx.on('approval/request', (req, next) => {
       heard.push(req.agent === agentA ? 'global:A' : 'global:B')
@@ -236,9 +238,10 @@ describe('ApprovalService.request', () => {
     const ctx = await mounted()
     const { agent } = await fakeAgent(ctx)
     let scope!: Scope
-    const scopeFiber = await ctx.use(Object.assign((inner: Context) => {
+    const scopeFiber = ctx.use(Object.assign((inner: Context) => {
       scope = createScope(inner, agent)
     }, { inject: ['approval'] }))
+    await scopeFiber
     let seenKey: object | undefined
     scope.ctx.on('approval/request', function (req, next) {
       seenKey = carrierKeyOf(this)
@@ -346,9 +349,10 @@ describe('ApprovalService.request', () => {
   it('drops a disposed plugin listener from the chain (HMR safety)', async () => {
     const ctx = await mounted()
     const { agent } = await fakeAgent(ctx)
-    const fiber = await ctx.use((inner: Context) => {
+    const fiber = ctx.use((inner: Context) => {
       inner.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
     })
+    await fiber
     await expect(ctx.approval.request(requestOf(agent))).resolves.toBe('allowed-once')
 
     await fiber.dispose()
@@ -520,7 +524,8 @@ describe('approval policy (the approval/policy fold)', () => {
   it('disposes the runtime-context contribution with the service', async () => {
     const ctx = await context()
     await ctx.use(SystemPrompt)
-    const fiber = await ctx.use(ApprovalService)
+    const fiber = ctx.use(ApprovalService)
+    await fiber
     const { agent } = await sessionAgent(ctx, 'sess-hmr-service-live')
     const contextFor = async () =>
       (await ctx.systemPrompt.assemble({ agent })).contexts.find(context => context.name === 'approval:policy')

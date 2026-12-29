@@ -49,13 +49,13 @@ async function setup(mode: 'native' | 'ptc', skills: string[]) {
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(SystemPrompt, { personaPrefix: '', personaSuffix: '' })
   await ctx.use(ToolRuntime)
+  if (mode === 'ptc') await ctx.use(SkillProgram)
   await ctx.use(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
   await ctx.use(AgentRegistry)
   await ctx.use(AgentLoop, {})
   await ctx.use(SkillRegistry)
   await ctx.use(ToolSkill)
   await ctx.use(SkillOffice)
-  if (mode === 'ptc') await ctx.use(SkillProgram)
   const adapter = new MockAdapter([
     ...skills.map((name, index) => mode === 'native'
       ? toolCallResponse(`call-${index}`, 'skill', { name })

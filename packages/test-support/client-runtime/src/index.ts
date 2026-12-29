@@ -306,14 +306,14 @@ export class SlotTestRuntime {
     registerDomSnapshotSerializer()
     const ctx = new Context()
     const fiber = ctx.use(SlotRegistry)
-    await fiber.await()
+    await fiber
     const runtime = new SlotTestRuntime(ctx, ctx.get('slots') as SlotRegistry)
-    await ctx.use(allowAllAccessPlugin).await()
+    await ctx.use(allowAllAccessPlugin)
     const responsive = ctx.use(StaticUiResponsive)
-    await responsive.await()
+    await responsive
     runtime.releaseResponsive = () => runtime.stabilizer(() => responsive.dispose())
-    await ctx.use({ inject: [...uiSessionInject], apply: applyUiSession }).await()
-    await ctx.use({ inject: [...sessionStatusInject], apply: applySessionStatus }).await()
+    await ctx.use({ inject: [...uiSessionInject], apply: applyUiSession })
+    await ctx.use({ inject: [...sessionStatusInject], apply: applySessionStatus })
     return runtime
   }
 
@@ -333,7 +333,7 @@ export class SlotTestRuntime {
     }
     const fiber = this.ctx.use(plugin, config)
     await this.stabilizer(async () => {
-      await fiber.await()
+      await fiber
     })
     let disposed = false
     const handle: FeatureHandle = {

@@ -292,7 +292,8 @@ describe('the lifetime of the registrations', () => {
     const base = await scratch('web', 'api', 'wiki')
     const ctx = await compose(base)
     const environments = mountEnvironments(ctx)
-    const plugin = await ctx.use(sessionEnvironment)
+    const plugin = ctx.use(sessionEnvironment)
+    await plugin
     const { agent, dispose } = await follower({ ctx, environments }, join(base, 'web'), 'disposed-early', [])
     environments.store('disposed-early', [join(base, 'web'), join(base, 'api'), join(base, 'wiki')])
     const grant = vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot')
@@ -319,7 +320,8 @@ describe('the lifetime of the registrations', () => {
     const base = await scratch('web', 'api')
     const ctx = await compose(base)
     const environments = mountEnvironments(ctx)
-    const plugin = await ctx.use(sessionEnvironment)
+    const plugin = ctx.use(sessionEnvironment)
+    await plugin
     const { agent } = await follower({ ctx, environments }, join(base, 'web'), 'unloaded', [join(base, 'api')])
     expect(extraRoots(ctx, agent)).toEqual([join(base, 'api')])
     await plugin.dispose()
@@ -331,7 +333,8 @@ describe('the lifetime of the registrations', () => {
     const base = await scratch('web')
     const ctx = await compose(base)
     const environments = mountEnvironments(ctx)
-    const plugin = await ctx.use(sessionEnvironment)
+    const plugin = ctx.use(sessionEnvironment)
+    await plugin
     const { agent } = await follower({ ctx, environments }, join(base, 'web'), 'late', [])
     const get = vi.spyOn(environments.source.environments, 'get')
     ctx.on('agent/pre-step', async (_event, next) => {
@@ -348,7 +351,8 @@ describe('the lifetime of the registrations', () => {
     const base = await scratch('web', 'api')
     const ctx = await compose(base)
     const environments = mountEnvironments(ctx)
-    const plugin = await ctx.use(sessionEnvironment)
+    const plugin = ctx.use(sessionEnvironment)
+    await plugin
     const { agent } = await follower({ ctx, environments }, join(base, 'web'), 'cancelled', [])
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const entered = gate()

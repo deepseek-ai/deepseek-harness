@@ -205,9 +205,14 @@ export class FiberError extends Error {
   /**
    * @param code — the stable error code.
    * @param message — optional human-readable override.
+   * @param inject — missing injections when the fiber settled in {@link FiberState.PENDING}.
    */
-  constructor(public code: FiberError.Code, message = FiberError.messages[code]) {
-    super(message)
+  constructor(
+    public code: FiberError.Code,
+    message = FiberError.messages[code],
+    readonly inject?: readonly string[],
+  ) {
+    super(inject?.length ? `${message}: missing ${inject.join(', ')}` : message)
   }
 }
 
@@ -218,7 +223,26 @@ export namespace FiberError {
   export const messages = {
     NOT_LIVE: 'fiber is not live',
     DISPOSED: 'fiber has been disposed',
+    PENDING: 'fiber is pending',
   }
+}
+
+/** Types describing the lifecycle snapshots of a fiber. */
+export namespace Fiber {
+  /** Snapshot of a fiber with no lifecycle phase in flight. */
+  export type Settled<T = unknown> =
+    | { state: FiberState.PENDING; inject: string[] }
+    | { state: FiberState.ACTIVE; value: T }
+    | { state: FiberState.FAILED; reason: unknown }
+    | { state: FiberState.DISPOSED }
+
+  /** Snapshot of a fiber with a lifecycle phase in flight. */
+  export type Inertial =
+    | { state: FiberState.LOADING; inertia: Promise<void> }
+    | { state: FiberState.UNLOADING; inertia: Promise<void> }
+
+  /** Lifecycle state of a fiber together with the data associated with that state. */
+  export type Snapshot<T = unknown> = Settled<T> | Inertial
 }
 
 const INACTIVE = '__INACTIVE__'
@@ -228,8 +252,12 @@ const INACTIVE = '__INACTIVE__'
  *
  * A fiber tracks dependency state, raw and effective config, lifecycle effects, and
  * cleanup for the plugin context returned by `ctx.use()`.
+ *
+ * A fiber is thenable: awaiting it waits until it settles, see {@link Fiber.then}.
+ *
+ * @typeParam T — the instance a class plugin constructs; `void` for other plugin shapes.
  */
-export class Fiber {
+export class Fiber<T = unknown> implements PromiseLike<T> {
   /** Unique registry id preserved across restarts and disposal; 0 for the root fiber. */
   public readonly id: number
   /** The context this fiber's plugin runs in (extends the parent context). */
@@ -253,7 +281,8 @@ export class Fiber {
   // Same as `this.ctx`, but with a more specific type.
   protected context: Context
 
-  private _failure: { error: unknown } | undefined
+  private _failure: { reason: unknown } | undefined
+  private _instance: T | undefined
   private _disposed = false
   private _execution: Execution | undefined
   private _revision = 0
@@ -295,9 +324,10 @@ export class Fiber {
         execute: function (this: Fiber) {
           const config = this.resolveConfig(this.config)
           this._effectiveConfig = config
+          this._instance = undefined
           if (isConstructor(runtime.callback)) {
             // eslint-disable-next-line new-cap
-            const instance = new runtime.callback(this.ctx, config)
+            const instance = this._instance = new runtime.callback(this.ctx, config)
             for (const hook of instance?.[symbols.initHooks] ?? []) {
               hook()
             }
@@ -389,6 +419,25 @@ export class Fiber {
   /** Set as soon as permanent disposal starts, even while the fiber is still live. */
   get isDisposed() {
     return this._disposed
+  }
+
+  /**
+   * Snapshot of the current lifecycle state of this fiber and its associated data.
+   * A `PENDING` snapshot lists the unavailable required services in `inject`; `LOADING` and `UNLOADING`
+   * carry the in-flight phase as `inertia` ({@link Fiber.inertia}); `ACTIVE` carries the instance of the
+   * current execution of a class plugin as `value`; `FAILED` carries the failure as `reason`; `DISPOSED`
+   * carries no data.
+   */
+  get snapshot(): Fiber.Snapshot<T> {
+    const state = this.state
+    switch (state) {
+      case FiberState.PENDING: return { state, inject: Object.keys(this.inject).filter(name => !this._store[name]) }
+      case FiberState.LOADING: return { state, inertia: this.inertia! }
+      case FiberState.ACTIVE: return { state, value: this._instance as T }
+      case FiberState.FAILED: return { state, reason: this._failure!.reason }
+      case FiberState.UNLOADING: return { state, inertia: this.inertia! }
+      case FiberState.DISPOSED: return { state }
+    }
   }
 
   /**
@@ -774,7 +823,7 @@ export class Fiber {
       this.ctx.logger.error(formatError(reason, this._runner.getOuterStack))
       // A superseded load still needs cleanup, but cannot fail the new target.
       if (this._runner.epoch === oldEpoch) {
-        this._failure = { error: reason }
+        this._failure = { reason }
         this._runner.epoch = INACTIVE
       }
     }
@@ -794,6 +843,7 @@ export class Fiber {
     if (this._execution) await Promise.resolve()
     const execution = this._execution
     this._execution = undefined
+    this._instance = undefined
     // Dependents are notified when this fiber leaves ACTIVE, but may still
     // access its services during their own teardown, so the effects of this
     // fiber are only disposed after every dependent has unloaded.
@@ -833,17 +883,61 @@ export class Fiber {
   }
 
   /**
-   * Wait for current lifecycle work and rethrow the startup failure.
+   * Wait for all in-flight lifecycle phases to finish and return the settled snapshot.
+   * A pending fiber settles without waiting for missing services. Unlike {@link Fiber.then},
+   * the returned promise resolves to the snapshot in every settled state without rejecting.
    *
-   * @returns this fiber, once it has settled into a stable state.
-   * @throws the config-validation or plugin-startup value that failed this fiber, unchanged.
+   * @returns the snapshot of this fiber once no lifecycle phase is in flight.
    */
-  async await() {
+  async settle(): Promise<Fiber.Settled<T>> {
     while (this.inertia) {
       await this.inertia
     }
-    if (this._failure) throw this._failure.error
-    return this
+    return this.snapshot as Fiber.Settled<T>
+  }
+
+  /**
+   * Wait until the fiber settles. An `ACTIVE` fiber calls `onFulfilled` with the class instance, or
+   * `undefined` for other plugin shapes. A `FAILED` fiber calls `onRejected` with the original reason,
+   * a `PENDING` fiber with a {@link FiberError} with code `PENDING`, and a `DISPOSED` fiber with a
+   * {@link FiberError} with code `DISPOSED`.
+   *
+   * Unlike a `Promise`, `onFulfilled` receives a thenable instance as is without unwrapping it;
+   * `await fiber` and {@link Fiber.then} without `onFulfilled` still unwrap it through `Promise` resolution.
+   *
+   * @param onFulfilled — called with the instance of an active fiber.
+   * @param onRejected — called with the failure or the {@link FiberError} of an inactive fiber.
+   * @returns a promise for the callback result.
+   */
+  then<R1 = T, R2 = never>(
+    onFulfilled?: ((value: T) => R1) | null,
+    onRejected?: ((reason: unknown) => R2) | null,
+  ): Promise<Awaited<R1 | R2>> {
+    return this.settle().then((settled) => {
+      if (settled.state === FiberState.ACTIVE) {
+        return onFulfilled ? onFulfilled(settled.value) : settled.value
+      }
+      const reason = settled.state === FiberState.FAILED
+        ? settled.reason
+        : settled.state === FiberState.PENDING
+          ? new FiberError('PENDING', undefined, settled.inject)
+          : new FiberError('DISPOSED')
+      if (!onRejected) throw reason
+      return onRejected(reason)
+    }) as Promise<Awaited<R1 | R2>>
+  }
+
+  /**
+   * Wait for all in-flight lifecycle phases to finish and rethrow the failure of a failed fiber.
+   * Resolves without a value for pending, active and disposed fibers.
+   *
+   * @returns a promise resolving once the fiber settled.
+   * @throws the config-validation or plugin-startup value that failed this fiber, unchanged.
+   * @deprecated Use {@link Fiber.settle} or `await fiber` instead.
+   */
+  async await(): Promise<void> {
+    const settled = await this.settle()
+    if (settled.state === FiberState.FAILED) throw settled.reason
   }
 
   /**
@@ -857,7 +951,8 @@ export class Fiber {
     if (fiber.isDisposed) throw new FiberError('DISPOSED')
     fiber._revision++
     fiber._refresh()
-    await fiber.await()
+    const settled = await fiber.settle()
+    if (settled.state === FiberState.FAILED) throw settled.reason
   }
 
   /**

@@ -3001,7 +3001,8 @@ describe('default one-shot summarizer', () => {
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(TokenMeter)
-    const fiber = await ctx.use(BasicCompactionEngine, { auto: false })
+    const fiber = ctx.use(BasicCompactionEngine, { auto: false })
+    await fiber
     expect(checkpointRowsOf(ctx, await conversation(ctx, 1))).toHaveProperty('compactionAnsweredRoute')
 
     await fiber.dispose()
@@ -3574,7 +3575,8 @@ describe('model-switch pressure', () => {
   it('removes the switch check when the contributing plugin is unloaded', async () => {
     const ctx = createContext()
     onTestFinished(() => ctx.fiber.dispose())
-    const fiber = await ctx.use(BasicCompactionEngine, { headroomTokens: 0, maxTokens: 32 })
+    const fiber = ctx.use(BasicCompactionEngine, { headroomTokens: 0, maxTokens: 32 })
+    await fiber
     await fiber.dispose()
     const selected = { provider: 'missing', model: 'missing' }
     await expect(request(ctx, await conversation(ctx, 4), selected)).resolves.toEqual(selected)
@@ -4065,8 +4067,10 @@ describe('automatic listener and loader composition', () => {
     await ctx.use(SessionStore)
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
-    const meterFiber = await ctx.use(TokenMeter)
-    const compactFiber = await ctx.use(BasicCompactionEngine, { auto: false })
+    const meterFiber = ctx.use(TokenMeter)
+    await meterFiber
+    const compactFiber = ctx.use(BasicCompactionEngine, { auto: false })
+    await compactFiber
 
     expect(ctx.get('compaction')).toBeInstanceOf(BasicCompactionEngine)
     await compactFiber.dispose()
@@ -4078,13 +4082,15 @@ describe('automatic listener and loader composition', () => {
   it('removes its automatic listener with the plugin fiber', async () => {
     const ctx = new Context()
     await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(TokenMeter)
-    const fiber = await ctx.use(TestCompactionEngine, {
+    const fiber = ctx.use(TestCompactionEngine, {
       thresholdRatio: 0.5,
       quoteTokens: 180,
     })
+    await fiber
     await fiber.dispose()
 
     const session = await conversation(ctx, 4)

@@ -394,7 +394,8 @@ describe('exec-host search', () => {
     const ctx = await owned(undefined)
     const define = vi.spyOn(ExecHostRegistry.prototype, 'define')
     context.onTestFinished(() => { define.mockRestore() })
-    const fiber = await ctx.use(DaemonExecHost)
+    const fiber = ctx.use(DaemonExecHost)
+    await fiber
     expect(define).toHaveBeenCalledTimes(2)
     define.mockClear()
     expect((await callOnExecHost(ctx, 'glob', { pattern: '*.ts', path: 'src' })).isError).toBe(false)

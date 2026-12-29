@@ -482,7 +482,7 @@ export class ImConnector extends Service {
     const fiber = registration.ctx.use(registration.platform.adapter, config)
     entry.run = { fiber, revision: entry.revision, registration }
     try {
-      await fiber.await()
+      await fiber
       entry.state = { kind: 'running', status: undefined }
     } catch (error) {
       entry.state = { kind: 'failed', error: messageOf(error) }

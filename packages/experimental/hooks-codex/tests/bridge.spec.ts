@@ -242,7 +242,8 @@ describe('hooks-codex bridge', () => {
     await ctx.use(AgentLoop, {})
     await ctx.use(LocalSubprocessRuntime)
     await ctx.use(LocalBashExecutor, { timeoutMs: 10_000 })
-    const fiber = await ctx.use(HooksCodex, { configPath: join(dir, 'hooks.json'), model: 'm' })
+    const fiber = ctx.use(HooksCodex, { configPath: join(dir, 'hooks.json'), model: 'm' })
+    await fiber
     await fiber.dispose()
     ctx.llm.registerAdapter(['mock'], adapter)
     const agent = await createTestAgent(ctx, brandString<SessionId>('a1'), { provider: 'mock', model: 'mock' })
@@ -266,7 +267,8 @@ describe('hooks-codex bridge', () => {
     await ctx.use(AgentLoop, {})
     await ctx.use(LocalSubprocessRuntime)
     await ctx.use(LocalBashExecutor, { timeoutMs: 10_000 })
-    const fiber = await ctx.use(HooksCodex, { configPath: join(dir, 'hooks.json'), model: 'm' })
+    const fiber = ctx.use(HooksCodex, { configPath: join(dir, 'hooks.json'), model: 'm' })
+    await fiber
     ctx.llm.registerAdapter(['mock'], new MockAdapter([]))
     const warn = vi.fn()
     ctx.logger.warn = warn as never

@@ -30,10 +30,10 @@ describe('ui-conversation host', () => {
   })
 })
 
-it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(async (ctx) => {
+it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage((ctx) => {
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.use(SessionStore)
-  await ctx.use(PersistedSessionDataService)
-  await ctx.use(SessionProjectionRegistry)
+  ctx.use(SessionStore)
+  ctx.use(PersistedSessionDataService)
+  ctx.use(SessionProjectionRegistry)
   return ctx.use(HostPlugin)
 }))

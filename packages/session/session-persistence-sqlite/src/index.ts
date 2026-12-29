@@ -46,5 +46,5 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     })
     yield service.dispose
   }, 'session-persistence-sqlite resources')
-  await service.await()
+  await service
 }

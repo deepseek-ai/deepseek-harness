@@ -81,7 +81,7 @@ async function base(remoteFace = namespace()) {
 async function bench(remoteFace = namespace()) {
   const services = await base(remoteFace)
   const fiber = services.ctx.use({ inject: [...inject], apply: (child: Context) => mountExecHost(child, contribution) })
-  await fiber.await()
+  await fiber
   return { ...services, fiber }
 }
 
@@ -139,7 +139,7 @@ it('leaves every surface\'s own directory flow alone, and carries the action\'s 
   const Picker = () => null
   ctx.slots.register({ name: HOLES[1] }, Picker)
   const fiber = ctx.use({ inject: [...inject], apply: (child: Context) => mountExecHost(child, contribution) })
-  await fiber.await()
+  await fiber
   await vi.waitFor(() => { expect(actionEntry(slots)).toBeDefined() })
   // The page's picker is the only entry of its hole, and a hole without one stays empty.
   expect(slots.entries(HOLES[1]).map(entry => entry.component)).toEqual([Picker])
@@ -244,7 +244,7 @@ it('loads the browser entry through its generated Remote contribution', async ()
   ctx.provide('locale', new LocaleRuntime(ctx))
   const remote = new MountingRemote(ctx, { execHostOption: namespace().face })
   const fiber = ctx.use({ inject: [...browser.inject], apply: browser.apply })
-  await fiber.await()
+  await fiber
   expect(remote.mounted).toHaveBeenCalledWith(contribution)
   await fiber.dispose()
   expect(remote.unmounted).toHaveBeenCalledOnce()

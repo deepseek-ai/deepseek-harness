@@ -124,7 +124,7 @@ export async function harness(options: HarnessOptions = {}): Promise<HarnessRun>
   await options.beforeService?.(ctx, { resolveAgent })
   const fiber = ctx.use(SessionAutoResume, { ...DEFAULT_CONFIG, ...options.config })
   if (options.expectActive !== false) {
-    await fiber.await()
+    await fiber
     expect(fiber.state).toBe(FiberState.ACTIVE)
   }
   return {

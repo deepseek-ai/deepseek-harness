@@ -313,7 +313,8 @@ describe('list_agents', () => {
     await ctx.use(AgentLoop, {})
     await mountWorkingDirectoryFixture(ctx)
     await ctx.use(SubagentRuntime)
-    const fiber = await ctx.use(tool)
+    const fiber = ctx.use(tool)
+    await fiber
     expect(ctx.tools.getAll().some(schema => schema.name === 'list_agents')).toBe(true)
     await fiber.dispose()
     expect(ctx.tools.getAll().some(schema => schema.name === 'list_agents')).toBe(false)

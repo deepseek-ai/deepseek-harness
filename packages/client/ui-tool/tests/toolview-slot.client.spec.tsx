@@ -460,7 +460,7 @@ describe('registrant declaration injection', () => {
       apply: registrantApply,
     })
     await Promise.resolve()
-    await late.await()
+    await late
     expect(applyRuns).toBe(1)
     expect(runtime.slots.entries('tool.call.toolview')).toHaveLength(0)
 

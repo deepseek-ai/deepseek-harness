@@ -29,7 +29,7 @@ try {
     const entry = [...ctx.loader.entries()].find(candidate => candidate.options.id === requiredEntryId)
     if (entry === undefined) throw new Error(`${NAME}: required fixture entry not found: ${requiredEntryId}`)
     if (entry.fiber === undefined) throw new Error(`${NAME}: required fixture entry failed to import: ${requiredEntryId}`)
-    await entry.fiber.await()
+    await entry.fiber
     if (entry.fiber.state !== FIBER_ACTIVE) {
       throw new Error(`${NAME}: required fixture entry did not activate: ${requiredEntryId}`)
     }

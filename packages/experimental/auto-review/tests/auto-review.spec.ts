@@ -1253,7 +1253,8 @@ describe('lifecycle', () => {
     await h.turn(agent, 'Probe.')
     expect(h.runs.get('probe')).toBe(1)
     const AutoReview = await import('@deepseek-ai/dsh-experimental-auto-review')
-    const again = await h.ctx.use(AutoReview, {})
+    const again = h.ctx.use(AutoReview, {})
+    await again
     expect(h.ctx.permissionPresets.names).toContain(AUTO_PRESET)
     await again.dispose()
   })

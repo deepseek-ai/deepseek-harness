@@ -2138,5 +2138,5 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     })
     yield service.dispose
   }, 'session-persistence-jsonl resources')
-  await service.await()
+  await service
 }

@@ -131,7 +131,8 @@ async function harness(withRegistry: boolean): Promise<{
   if (!withRegistry) {
     await ctx.use(SessionStore)
     await ctx.use(MemorySessionDataService)
-    await ctx.use(AgentRegistry)
+    // Without a projection registry the Agent registry stays pending until the test builds its remote.
+    await ctx.use(AgentRegistry).settle()
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('projections-store-only-harness'), meta: { cwd: '/workspace' } })
     return {
       ctx,
@@ -472,7 +473,7 @@ describe('session.history projections block', () => {
     const fiber = ctx.use(Object.assign(async (gatewayCtx: Context) => {
       await createSessionTestRemote(gatewayCtx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
     }, { inject: ['sessions', 'agents', 'sessionProjections'] }))
-    await fiber.await()
+    await fiber
     await vi.waitFor(() => {
       expect(ctx.sessionProjections.getProjections(session).values.sessionListMetadata)
         .toEqual({ blank: true, lastPromptAt: null })
@@ -614,9 +615,10 @@ describe('session.list projections column', () => {
       const id = brandString<SessionId>('session-cold-host-state')
       const secret = 'private prompt text from the cache'
       let session: Session | undefined
-      const owner = await ctx.use(Object.assign(async (sessionCtx: Context) => {
+      const owner = ctx.use(Object.assign(async (sessionCtx: Context) => {
         session = await createLiveSession(sessionCtx, { id, meta: { createdAt: 5, cwd: '/workspace' } })
       }, { inject: ['sessions'] }))
+      await owner
       if (session === undefined) throw new Error('session was not created')
       session.append('turn/start', { turn: 1 })
       session.append('user/message', createUserMessage({
@@ -677,7 +679,7 @@ describe('session.list projections column', () => {
       await remote(first)
       await new Promise(resolve => setTimeout(resolve, 0))
       let child: Session | undefined
-      const owner = await first.use(Object.assign(async (sessionCtx: Context) => {
+      const owner = first.use(Object.assign(async (sessionCtx: Context) => {
         const parent = await createLiveSession(sessionCtx, {
           id: brandString<SessionId>('session-cold-fork-parent'),
           meta: { createdAt: 5, cwd: '/workspace' },
@@ -698,6 +700,7 @@ describe('session.list projections column', () => {
           meta: { cwd: '/workspace', isSeeded: true },
         })
       }, { inject: ['sessions'] }))
+      await owner
       if (child === undefined) throw new Error('child was not forked')
       expect(child.header.isSeeded).toBe(true)
       expect(child.inheritedEventCount).toBe(4)

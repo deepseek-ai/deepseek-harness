@@ -72,7 +72,7 @@ function sessionsWith(sessions: SessionSummary[]) {
 }
 
 async function provideSlotFaces(ctx: Context): Promise<void> {
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   ctx.slots.register({
     name: 'root',
     children: {
@@ -107,9 +107,9 @@ async function fullBench(sessions: SessionSummary[]) {
   ctx.provide('uiSession:sessionStatus', statuses as never)
   ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
   await provideSlotFaces(ctx)
-  await ctx.use({ inject: localeInject, apply: applyLocale }).await()
+  await ctx.use({ inject: localeInject, apply: applyLocale })
   const plugin = ctx.use({ inject: [...inject], apply })
-  await plugin.await()
+  await plugin
   return { face, ctx, statuses, plugin }
 }
 

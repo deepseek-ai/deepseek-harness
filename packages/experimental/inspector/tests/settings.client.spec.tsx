@@ -234,7 +234,7 @@ describe('Inspector configuration registration', () => {
       ok: true, value: { writable: true, hasDocument: true, namespaces: namespaces.map(ns => served(ns)) },
     }))
     runtime.remote.provideNamespaces({ settings: { describe: describeSettings } })
-    await runtime.ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
+    await runtime.ctx.use({ inject: [...settingsInject], apply: settingsApply })
     const rows = (): Array<string | undefined> => runtime.slots.entries('plugins.row.config').map(entry => entry.options.key)
     return { runtime, describeSettings, rows }
   }
@@ -269,7 +269,7 @@ describe('Inspector configuration registration', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(null, { status: 503 }))))
     vi.spyOn(runtime.ctx.logger, 'warn').mockImplementation(() => undefined)
     const fiber = runtime.ctx.use({ inject: [...clientInject], apply: applyClient })
-    await fiber.await()
+    await fiber
     expect(runtime.ctx.get('inspector')).toBeUndefined()
     await vi.waitFor(() => { expect(rows()).toEqual([ROW_KEY]) })
     await fiber.dispose()

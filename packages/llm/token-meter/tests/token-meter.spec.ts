@@ -144,7 +144,8 @@ describe('TokenMeter configuration and registration', () => {
     await ctx.use(SessionStore)
     await ctx.use(MemorySessionDataService)
     await ctx.use(SessionProjectionRegistry)
-    const fiber = await ctx.use(TokenMeter)
+    const fiber = ctx.use(TokenMeter)
+    await fiber
     expect(ctx.get('tokenMeter')).toBeInstanceOf(TokenMeter)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('token-meter-registration') })
     const rows = checkpointRowsOf(ctx, session)
@@ -652,7 +653,8 @@ describe('malformed replay and listener lifecycle', () => {
     ctx.on('session/event', (session) => {
       if (activeMeter !== undefined) revisions.push(activeMeter.measure(session).logRevision)
     })
-    const firstFiber = await ctx.use(TokenMeter)
+    const firstFiber = ctx.use(TokenMeter)
+    await firstFiber
     activeMeter = ctx.tokenMeter
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('listener-order'), seed: [{
       type: 'turn/start',
@@ -671,7 +673,8 @@ describe('malformed replay and listener lifecycle', () => {
     expect(activeMeter.measure(session).logRevision).toBe(3)
 
     await firstFiber.dispose()
-    const secondFiber = await ctx.use(TokenMeter)
+    const secondFiber = ctx.use(TokenMeter)
+    await secondFiber
     activeMeter = ctx.tokenMeter
     expect(activeMeter.measure(session).logRevision).toBe(3)
     await secondFiber.dispose()

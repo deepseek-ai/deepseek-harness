@@ -49,7 +49,8 @@ async function fixture() {
   cleanup.push(() => { p.close() }, () => ctx.fiber.dispose())
   ctx.provide('subprocess', { spawn: p.spawn } as Pick<SubprocessRuntime, 'spawn'> as SubprocessRuntime)
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  const plugin = await ctx.use(Animations, Animations.Config({ timeoutMs: 2500 }))
+  const plugin = ctx.use(Animations, Animations.Config({ timeoutMs: 2500 }))
+  await plugin
   /** The Session submits one operation, which finishes with `finished`. */
   const submit = (method: CuaOperationSubmitEvent['method'], target?: CuaOperationSubmitEvent['target'],
     finished: CuaOperationSubmitEvent['finished'] = Promise.resolve({})): void => {
@@ -280,7 +281,8 @@ test('the animation preference declares availability and switches the animator t
     available: () => registered > 0,
   }
   const withdrawPreference = ctx.provide('cuaAnimationPreference', preference)
-  const plugin = await ctx.use(Animations, Animations.Config({ timeoutMs: 2500 }))
+  const plugin = ctx.use(Animations, Animations.Config({ timeoutMs: 2500 }))
+  await plugin
   expect(preference.available()).toBe(true)
   expect(ctx.events.dispatch('parallel', ['cua/operation-prepare'])).toHaveLength(1)
   // Toggling while no animator is running does not spawn one.

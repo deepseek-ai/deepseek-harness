@@ -54,7 +54,8 @@ async function setup(
   await ctx.use(JsonlSessionPersistence, { root: join(root, 'sessions') })
   await ctx.use(AgentLoop, {})
   await ctx.use(TestSessionQuery)
-  const presets = await ctx.use(AgentPresets, { default: 'coding' })
+  const presets = ctx.use(AgentPresets, { default: 'coding' })
+  await presets
   const unregister = new Map<string, () => Promise<void>>()
   for (const [id, tool] of [['coding', 'preset_only'], ['reviewing', 'reviewing_only']] as const) {
     unregister.set(id, await ctx.agentPresets.register({
@@ -64,7 +65,8 @@ async function setup(
   }
   await mountWorkingDirectoryFixture(ctx)
   await ctx.use(SubagentRuntime)
-  const spawn = await ctx.use(SubagentSpawn, { providerName: 'separate' })
+  const spawn = ctx.use(SubagentSpawn, { providerName: 'separate' })
+  await spawn
   await ctx.use(SubagentFork, { providerName: 'fork' })
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)

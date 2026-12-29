@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { watchConfig as watchExactConfig } from './watch-config.ts'
-import { Context, Inject, Service, type Fiber, type Component } from '@deepseek-ai/cordis'
+import { Context, Inject, Service, type Component, type Fiber, type FiberState } from '@deepseek-ai/cordis'
 import type { Entry, ModuleLoader, ModuleJob, ResolveResult } from '@deepseek-ai/cordis-plugin-loader'
 import type { Include } from '@deepseek-ai/cordis-plugin-include'
 import { FSWatcher, watch, type ChokidarOptions } from 'chokidar'
@@ -20,6 +20,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
 import picomatch from 'picomatch'
 import z from '@deepseek-ai/schemastery'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -734,16 +737,17 @@ class Hmr extends Service {
       activated: Fiber[] = [],
     ) => {
       for (const [previousFiber, implementation] of replacements.getActiveImplementations(this.ctx, plugin, fibers)) {
-        const wrapper = previousFiber.fiber.parent[Context.components].use(implementation, previousFiber.config, this.getOuterStack)
-        const fiber = wrapper.ctx.fiber
+        const fiber = previousFiber.fiber.parent[Context.components].use(implementation, previousFiber.config, this.getOuterStack)
         if (previousFiber.entry !== undefined) {
           fiber.entry = previousFiber.entry
-          // Like Loader activation, store the registry wrapper; identity checks compare `.ctx.fiber`.
-          previousFiber.entry.fiber = wrapper
+          previousFiber.entry.fiber = fiber
         }
         activated.push(fiber)
       }
-      await Promise.all(activated.map(fiber => fiber.await()))
+      // A replacement waiting for services is as pending as the fiber it replaced; only a failed start rolls back.
+      for (const settled of await Promise.all(activated.map(fiber => fiber.settle()))) {
+        if (settled.state === FIBER_FAILED) throw settled.reason
+      }
     }
 
     const removed = new Set<Component>()
@@ -753,9 +757,8 @@ class Hmr extends Service {
         const path = relative(this.baseDir, fileURLToPath(filename))
 
         removed.add(plugin)
-        // Disposal clears a fiber's stored failure, so awaiting a deleted fiber only waits for its teardown.
         this.ctx[Context.components].delete(plugin)
-        await Promise.all(fibers.map(({ fiber }) => fiber.await()))
+        await Promise.all(fibers.map(({ fiber }) => fiber.settle()))
 
         try {
           await reload(replacement, fibers, replacements, activated)
@@ -776,7 +779,7 @@ class Hmr extends Service {
             if (runtime && this.ctx[Context.components].get(runtime.callback) === runtime) {
               const replacementFibers = [...runtime.fibers]
               this.ctx[Context.components].delete(runtime.callback)
-              await Promise.all(replacementFibers.map(fiber => fiber.await()))
+              await Promise.all(replacementFibers.map(fiber => fiber.settle()))
             }
           }
           await reload(plugin, fibers)
@@ -930,7 +933,7 @@ class Hmr extends Service {
     // Deleting the runtime stops its fibers without the Loader recording the entries as disabled.
     for (const plugin of plan.plugins) this.ctx[Context.components].delete(plugin)
     // Cordis contains disposal failures in the fiber, which logs them.
-    await Promise.allSettled([...plan.fibers].map(fiber => fiber.await()))
+    await Promise.all([...plan.fibers].map(fiber => fiber.settle()))
   }
 
   /**

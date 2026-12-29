@@ -36,7 +36,7 @@ async function loaded(ctx: Context, providers: Record<string, LlmPiAi.PiAiProvid
   ctx.loader.builtins['group'] = Group
   const create = async (options: Omit<EntryOptions, 'id'> & { id: string }, parent: string | null = null, position?: number): Promise<Entry> => {
     const entry = ctx.loader.resolve(await ctx.loader.create(options, parent, position))
-    await entry.fiber?.await()
+    await entry.fiber
     return entry
   }
   const adapter = await create({ id: 'llm-pi-ai', name: 'cordis:pi-ai', config: { providers } })
@@ -215,12 +215,14 @@ describe('one route that several declarations name', () => {
   it('serves a row of the entry list before a plugin mounted outside it, and the later of two such plugins', async () => {
     const ctx = await runtime()
     const { row, remove } = await loaded(ctx)
-    const outside = await ctx.use(ProviderRow, { provider: 'openai', displayName: 'Outside' })
+    const outside = ctx.use(ProviderRow, { provider: 'openai', displayName: 'Outside' })
+    await outside
     expect(names(ctx)).toEqual(['openai=Outside'])
     const listed = await row('listed', 'openai', { displayName: 'Listed' })
     expect(names(ctx)).toEqual(['openai=Listed'])
     await remove(listed.id)
-    const later = await ctx.use(ProviderRow, { provider: 'openai', displayName: 'Later' })
+    const later = ctx.use(ProviderRow, { provider: 'openai', displayName: 'Later' })
+    await later
     expect(names(ctx)).toEqual(['openai=Later'])
     await later.dispose()
     expect(names(ctx)).toEqual(['openai=Outside'])
@@ -231,7 +233,8 @@ describe('one route that several declarations name', () => {
   it('replaces the dict entry with a plugin mounted outside the entry list when the adapter is mounted so too', async () => {
     const ctx = await runtime()
     await ctx.use(LlmPiAi, { providers: { openai: { displayName: 'Dict' } } })
-    const outside = await ctx.use(ProviderRow, { provider: 'openai', displayName: 'Outside' })
+    const outside = ctx.use(ProviderRow, { provider: 'openai', displayName: 'Outside' })
+    await outside
     expect(names(ctx)).toEqual(['openai=Outside'])
     await outside.dispose()
     expect(names(ctx)).toEqual(['openai=Dict'])
@@ -273,7 +276,7 @@ describe('the provider registry', () => {
     contexts.push(ctx)
     const published: PiAiRowRoutes[] = []
     let refuse = false
-    const owner = await ctx.use({
+    const owner = ctx.use({
       name: 'owner',
       apply(owned: Context) {
         new PiAiProviderRegistry(owned, (routes) => {
@@ -282,12 +285,14 @@ describe('the provider registry', () => {
         })
       },
     })
+    await owner
     let handle!: PiAiProviderRegistration
-    const caller = await ctx.use({
+    const caller = ctx.use({
       name: 'caller',
       inject: ['piAiProviders'],
       apply(calling: Context) { handle = calling.piAiProviders.register('openai', { displayName: 'One' }) },
     })
+    await caller
     /** The latest publication, as `route=display name` on each side of the owner. */
     const last = (): { before: string[]; after: string[] } => {
       const routes = published.at(-1)!

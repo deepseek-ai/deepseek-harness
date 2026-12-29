@@ -115,7 +115,7 @@ async function fixture(options: {
     })
   }
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  await ctx.use(OfficePreview, OfficePreview.Config(options.config ?? {})).await()
+  await ctx.use(OfficePreview, OfficePreview.Config(options.config ?? {}))
   const service = ctx.get('officePreview') as OfficePreview
   const open = async (request: OfficeOpenRequest = source, signal = new AbortController().signal, target: WorkspaceFileScope = scope) => {
     const stages: string[] = []
@@ -336,7 +336,7 @@ test.each([
   const ctx = new Context()
   vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   try {
-    await expect(ctx.use(OfficePreview, OfficePreview.Config({ operationTimeoutMs: 1000, channelConnectTimeoutMs })).await())
+    await expect(ctx.use(OfficePreview, OfficePreview.Config({ operationTimeoutMs: 1000, channelConnectTimeoutMs })))
       .rejects.toThrow('Office channelConnectTimeoutMs must be shorter than operationTimeoutMs.')
   } finally { await ctx.fiber.dispose() }
 })

@@ -108,7 +108,7 @@ describe('WelcomeNoticeStore', () => {
     let controller: WelcomeNoticeStore | undefined
     try {
       const first = ctx.use(plugin)
-      await first.await()
+      await first
       await ctx.configForms.describe().ensure()
       controller = new WelcomeNoticeStore(
         ctx.configForms.get<WelcomeSection>(WELCOME_NOTICE_SETTINGS_NAMESPACE))
@@ -116,7 +116,7 @@ describe('WelcomeNoticeStore', () => {
       await expect(controller.acknowledge()).resolves.toBe(true)
       controller.dispose()
       await first.dispose()
-      await ctx.use(plugin).await()
+      await ctx.use(plugin)
       await ctx.configForms.describe().ensure()
       controller = new WelcomeNoticeStore(
         ctx.configForms.get<WelcomeSection>(WELCOME_NOTICE_SETTINGS_NAMESPACE))

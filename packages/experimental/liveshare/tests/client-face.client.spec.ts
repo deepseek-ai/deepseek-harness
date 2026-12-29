@@ -53,7 +53,7 @@ async function mountFace() {
     liveshareShares: shares,
   } as never)
   const fiber = ctx.use(liveshare)
-  await fiber.await()
+  await fiber
   return { ctx, fiber, registered, dictionaryReleased, mounts: () => mounts }
 }
 

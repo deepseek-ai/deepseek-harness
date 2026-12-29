@@ -159,9 +159,10 @@ async function harness(options: HarnessOptions) {
     events.push(`activity:${sessionId}`)
     return next()
   })
-  const fiber = await ctx.use(WorkspaceRegistry, {
+  const fiber = ctx.use(WorkspaceRegistry, {
     ...(options.deleteReleaseTimeoutMs === undefined ? {} : { deleteReleaseTimeoutMs: options.deleteReleaseTimeoutMs }),
   })
+  await fiber
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   return { ctx, fiber, pool, registry: ctx.workspaceRegistry, events, live, warn }
 }

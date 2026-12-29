@@ -58,7 +58,7 @@ async function mounted(secure = false, before?: (ctx: Context) => void) {
       await Token.apply(scope, { cookieMaxAgeDays: 30 })
     },
   })
-  await fiber.await()
+  await fiber
   const auth = await BrowserAuth.create(ctx[Context.root], ctx.credentials, 30)
   return { ctx, fiber, providers, routes, createPeer, auth }
 }

@@ -32,8 +32,9 @@ export async function persistenceFixture() {
     contexts.push(context)
     await context.use(SessionStore)
     const provider = storage === 'sqlite'
-      ? await context.use(SqlitePersistence, { root, compression, ...recovery === undefined ? {} : { recovery } })
-      : await context.use(JsonlPersistence, { root, compression })
+      ? context.use(SqlitePersistence, { root, compression, ...recovery === undefined ? {} : { recovery } })
+      : context.use(JsonlPersistence, { root, compression })
+    await provider
     return { context, persistence: context.sessionPersistence, provider }
   }
   return { root, mount }

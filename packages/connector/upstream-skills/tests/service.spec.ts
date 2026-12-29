@@ -70,7 +70,8 @@ beforeEach(async () => {
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => request(url.replace(BASE, host.base), init))
   ctx = new Context()
   await ctx.use(SkillRegistry)
-  service = await load()
+  service = load()
+  await service
   host.routes = {}
   host.requests.length = 0
   home = await mkdtemp(join(tmpdir(), 'dsh-upstream-skills-home-'))
@@ -100,11 +101,12 @@ const logged = () => ctx.logger.buffer.filter(entry => entry.type === 'warn').ma
 const warnings = (): unknown[] => logged().map(({ message }) => message)
 /** Load the Service; `BASE` is its only source unless a test names others. */
 const load = (config: Partial<Config> = {}) => ctx.use(UpstreamSkills, { skillsUrls: [BASE], skillsTimeoutMs: 10_000, ...config })
-let service: Awaited<ReturnType<typeof load>>
+let service: ReturnType<typeof load>
 /** Load the Service again with other sources. */
 async function sources(config: Partial<Config>): Promise<void> {
   await service.dispose()
-  service = await load(config)
+  service = load(config)
+  await service
 }
 const registration = (skillsDir?: string, pinned: UpstreamSkillSet = set, path = entry) => ({ name: 'vendor', entry: path, set: pinned, skillsDir })
 const register = (skillsDir?: string, pinned: UpstreamSkillSet = set, path = entry): UpstreamSkillsHandle =>
@@ -340,7 +342,8 @@ describe('register', () => {
     let skills!: UpstreamSkillsHandle
     const app = Object.assign((inner: Context) => { skills = inner.upstreamSkills.register(registration()) }, { inject: ['upstreamSkills'] })
     host.routes[archivePath(set)] = gated(repository())
-    const fiber = await ctx.intercept('logger', { level: WARN_LEVEL }).use(app)
+    const fiber = ctx.intercept('logger', { level: WARN_LEVEL }).use(app)
+    await fiber
     const aborted = expect(skills.install(unaborted())).rejects.toThrow(WITHDRAWN)
     await vi.waitFor(() => { expect(host.requests).toEqual([archivePath(set)]) })
     await fiber.dispose()
@@ -351,7 +354,8 @@ describe('register', () => {
     expect(host.requests).toEqual([archivePath(set)])
 
     await mkdir(published(), { recursive: true })
-    const loaded = await ctx.use(app)
+    const loaded = ctx.use(app)
+    await loaded
     expect(await ctx.skills.list()).toEqual(listed(published()))
     await loaded.dispose()
     expect(await ctx.skills.list()).toEqual([])
@@ -363,7 +367,8 @@ describe('register', () => {
     const app = (name: string, path: string) => Object.assign((inner: Context) => {
       inner.upstreamSkills.register({ name, entry: path, set, skillsDir: fixtures })
     }, { inject: ['upstreamSkills'] })
-    const first = await ctx.use(app('vendor', entry))
+    const first = ctx.use(app('vendor', entry))
+    await first
     await ctx.use(app('other', other))
     expect((await ctx.skills.list()).map(skill => skill.name).toSorted()).toEqual(['other', 'vendor'])
     await first.dispose()

@@ -18,7 +18,7 @@ interface Harness {
   readonly ctx: Context
   readonly agent: Agent
   readonly session: Session
-  readonly plugin: Awaited<ReturnType<Context['use']>>
+  readonly plugin: ReturnType<Context['use']>
 }
 
 /** Build a live idle agent accepted by the exact-identity goal service. */
@@ -56,7 +56,8 @@ async function harness(): Promise<Harness> {
   await ctx.use(CommandRuntime)
   await ctx.use(AgentRegistry)
   await ctx.use(GoalService)
-  const plugin = await ctx.use(commandGoal)
+  const plugin = ctx.use(commandGoal)
+  await plugin
   const { agent, session } = await stubAgent(ctx, `command-goal-${Math.random()}`)
   await registerTestAgent(ctx, agent)
   return { ctx, agent, session, plugin }

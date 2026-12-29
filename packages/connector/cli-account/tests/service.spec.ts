@@ -79,7 +79,8 @@ async function host({ page = true, commandTimeoutMs = 5_000 } = {}) {
 /** Load an app plugin whose entry registers one account, as each CLI app plugin does. */
 async function app(ctx: Context, registration: Registration = REGISTRATION) {
   let handle!: Handle
-  const fiber = await ctx.use(Object.assign((inner: Context) => { handle = inner.cliAccounts.register(registration) }, { inject: ['cliAccounts'] }))
+  const fiber = ctx.use(Object.assign((inner: Context) => { handle = inner.cliAccounts.register(registration) }, { inject: ['cliAccounts'] }))
+  await fiber
   return { fiber, handle }
 }
 

@@ -1,6 +1,6 @@
 /** Remote contribution and slot registrations of the forge panel. */
 
-import { Context } from '@deepseek-ai/cordis'
+import { Context, type FiberState } from '@deepseek-ai/cordis'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -53,6 +53,9 @@ import {
   createNoticeSource, createPanelSource, createStreamSource, foldStates, pageVisibility, type PanelSource, type PanelStream,
 } from './source.ts'
 import { numberOf, type ChangeRequestEntry } from './status.ts'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 /**
  * Services required before the Remote contribution mounts, including the `uiResponsive` owner of the `useMediaQuery`
@@ -515,12 +518,11 @@ function registerUi(ctx: Context): void {
 export async function mountForgePanel(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
   const ui = ctx.inject(['remote:forgePanel', ...inject.slice(1)], registerUi)
-  try {
-    await ui
-  } catch (error) {
+  const settled = await ui.settle()
+  if (settled.state === FIBER_FAILED) {
     await ui.dispose()
     await unmountRemote()
-    throw error
+    throw settled.reason
   }
   return async () => {
     await ui.dispose()

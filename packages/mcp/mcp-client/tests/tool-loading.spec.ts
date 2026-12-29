@@ -288,10 +288,11 @@ it('loads and calls an on-demand server\'s tool through the plugin and withdraws
   const { agent } = await createAgent(ctx)
   const fixture = await startHttpMcpFixture()
   onTestFinished(fixture.close)
-  const fiber = await ctx.use(McpClient, McpClient.Config({
+  const fiber = ctx.use(McpClient, McpClient.Config({
     transport: 'streamable-http', serverName: 'demo', url: fixture.url,
     toolLoading: 'on-demand', failOnStartupError: true, reconnect: { enabled: false },
   }))
+  await fiber
 
   expect(connectionStatusIn(fiber)!.current()).toMatchObject({ state: 'connected', toolCount: 1 })
   expect(ctx.tools.get('mcp__demo__ping', agent)).toBeUndefined()

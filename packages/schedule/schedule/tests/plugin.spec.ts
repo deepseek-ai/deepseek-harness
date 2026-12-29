@@ -63,7 +63,8 @@ describe('shared Schedule management', () => {
       await test.service.create({ prompt: 'First', title: 'First', timing: { kind: 'after', after_seconds: 1 }, target: { kind: 'session', sessionId: agent.session.id } }, agent.session.id)
       await vi.advanceTimersByTimeAsync(2000)
       expect(agent.followup).not.toHaveBeenCalled()
-      const first = await test.ctx.use(controller)
+      const first = test.ctx.use(controller)
+      await first
       await vi.advanceTimersByTimeAsync(0)
       expect(agent.followup).toHaveBeenCalledOnce()
       expect((await test.service.list({ active: true })).items).toEqual([])

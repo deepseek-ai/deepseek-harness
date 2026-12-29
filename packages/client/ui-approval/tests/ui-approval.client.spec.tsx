@@ -98,7 +98,7 @@ async function setupPlugin(): Promise<PluginBench> {
   } as never)
 
   const fiber = ctx.use({ apply })
-  await fiber.await()
+  await fiber
   if (listener === undefined) throw new Error('approval listener was not registered')
   return {
     ctx,
@@ -232,7 +232,7 @@ describe('approval Remote Event consumer', () => {
   it('publishes one scoped takeover, returns the answer, and keeps stable registrations', async () => {
     const bench = await setupPlugin()
     const scope = createScope(bench.ctx, id('s1'))
-    await scope.fiber.await()
+    await scope.fiber
     const controller = new AbortController()
     const next = vi.fn(() => Promise.resolve<'unavailable'>('unavailable'))
     const result = bench.listener.call(scope.ctx, {
@@ -271,7 +271,7 @@ describe('approval Remote Event consumer', () => {
   it('propagates request cancellation after removing the pending object', async () => {
     const bench = await setupPlugin()
     const scope = createScope(bench.ctx, id('s1'))
-    await scope.fiber.await()
+    await scope.fiber
     const controller = new AbortController()
     const reason = new Error('cancelled by host')
     const result = bench.listener.call(scope.ctx, {
@@ -291,7 +291,7 @@ describe('approval Remote Event consumer', () => {
   it('delegates an active request when its interaction domain unloads', async () => {
     const bench = await setupPlugin()
     const scope = createScope(bench.ctx, id('s1'))
-    await scope.fiber.await()
+    await scope.fiber
     const next = vi.fn(() => Promise.resolve<'unavailable'>('unavailable'))
     const result = bench.listener.call(scope.ctx, { toolName: 'bash' }, next)
     expect(bench.pending.getSnapshot()).toHaveLength(1)
@@ -307,7 +307,7 @@ describe('approval Remote Event consumer', () => {
   it('publishes a scoped request without optional request metadata', async () => {
     const bench = await setupPlugin()
     const scope = createScope(bench.ctx, id('s1'))
-    await scope.fiber.await()
+    await scope.fiber
     const result = bench.listener.call(scope.ctx, { toolName: 'read' }, () => Promise.resolve('unavailable'))
     const pending = bench.pending.getSnapshot()[0]!
 

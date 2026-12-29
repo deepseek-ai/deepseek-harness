@@ -115,10 +115,11 @@ describe('JobEventHub', () => {
     const { ctx, hub } = await bench()
     const seen: number[] = []
     const detach = hub.subscribe(ctx, { owners: 'all' }, () => { seen.push(1) })
-    const fiber = await ctx.use((pluginCtx: Context) => {
+    const fiber = ctx.use((pluginCtx: Context) => {
       hub.subscribe(pluginCtx, { owners: 'scope' }, () => { seen.push(2) })
       hub.subscribe(pluginCtx, { owner: brandString<SessionId>('nobody') }, () => { seen.push(3) })
     })
+    await fiber
 
     // Filter-kind order is not a contract; the assertion only fixes it for determinism.
     hub.emit({ type: 'registered', job: view(undefined) }, undefined)
@@ -136,9 +137,10 @@ describe('JobEventHub', () => {
     const { ctx, hub } = await bench()
     const mount = createScope(ctx, {})
     const spy = vi.fn()
-    const fiber = await mount.ctx.use((pluginCtx: Context) => {
+    const fiber = mount.ctx.use((pluginCtx: Context) => {
       hub.subscribe(pluginCtx, { owners: 'scope' }, spy)
     })
+    await fiber
     const alice = await agentIn(ctx, 'alice', scopeOf(mount.ctx))
     hub.emit({ type: 'registered', job: view(alice) }, alice)
     expect(spy).toHaveBeenCalledTimes(1)

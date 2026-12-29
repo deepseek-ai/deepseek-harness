@@ -1782,9 +1782,10 @@ describe('plugin registration and config', () => {
     const ctx = new Context()
     await ctx.use(LlmRuntime)
     await ctx.use(DeepSeekAuth)
-    const fiber = await ctx.use(LlmDeepSeek, {
+    const fiber = ctx.use(LlmDeepSeek, {
       baseURL: server.url,
     })
+    await fiber
     expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek API' }])
     expect(ctx.llm.listConfigurableProviders()).toEqual([{
       provider: 'deepseek-official',

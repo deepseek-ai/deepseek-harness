@@ -15,8 +15,8 @@
   en: f3f8f45b65c66bf6
   zh: 48585882c75cc835
 /fiber/the-fiber-class:
-  en: fead5e67d721f1d9
-  zh: dc925a3844ba621c
+  en: b58512e5d7640514
+  zh: 71ff68051b85e502
 /fiber/the-fiber-class/fiber-id:
   en: aadf0f92e76292c6
   zh: 7caef18651dc592f
@@ -53,6 +53,9 @@
 /fiber/the-fiber-class/fiber-isdisposed:
   en: a3606a16c6c5744e
   zh: 4b6c96e68059029a
+/fiber/the-fiber-class/fiber-snapshot:
+  en: a31e512081add1d4
+  zh: 85a160e2c8ac2d31
 /fiber/the-fiber-class/fiber-uid:
   en: b984aedd227d5c40
   zh: a81f5c15ff9fa387
@@ -83,9 +86,15 @@
 /fiber/the-fiber-class/fiber-resolveconfig-config:
   en: 4c12ec4cbca21dfe
   zh: 4016d5a89516c2e4
+/fiber/the-fiber-class/fiber-settle:
+  en: 2adb020224a4150e
+  zh: 21444d05c3e4a9b1
+/fiber/the-fiber-class/fiber-then-onfulfilled-onrejected:
+  en: 4532c2c483154c54
+  zh: 3ed6f265b466a5ab
 /fiber/the-fiber-class/fiber-await:
-  en: 8f0afe3e7ca418d2
-  zh: e44dee2da6fec13e
+  en: 40411dd55d2f4bbc
+  zh: b90957023457aef4
 /fiber/the-fiber-class/fiber-restart:
   en: b68591df66ce829a
   zh: 341c4368973dc808

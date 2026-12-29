@@ -219,7 +219,8 @@ async function setup(
     await ctx.use(SandboxPolicy, { mode: 'danger-full-access' })
     await ctx.use(NodeRuntime, ptc.config)
   } else await ctx.use(Subprocess, [])
-  const provider = await ctx.use(NativeProvider, { ...config, ...overrides })
+  const provider = ctx.use(NativeProvider, { ...config, ...overrides })
+  await provider
   await mountAgentLoopTestHarness(ctx)
   const handle = await ctx.agents.create({ sessionId: brandString<SessionId>('native-lifecycle'), meta: { cwd: process.cwd() }, ...model ? { agentOptions: model } : {} })
   let index = 0
@@ -1248,7 +1249,8 @@ it('boots without a provider, tool or companion when the local helper was explic
   const f = await setup()
   await f.provider.dispose()
   native.prepare.mockReset().mockResolvedValue(undefined)
-  const provider = await f.ctx.use(NativeProvider, automaticConfig)
+  const provider = f.ctx.use(NativeProvider, automaticConfig)
+  await provider
   expect(provider.state).toBe(FiberState.ACTIVE)
   expect(f.ctx.get('cuaCompanionLauncher')).toBeUndefined()
   expect(f.ctx.get('cuaAccess')).toBeUndefined()
@@ -1282,7 +1284,7 @@ it('keeps Cordis loading until lookup settles and reports a missing helper throu
   await entered.promise
   expect(provider.state).toBe(FiberState.LOADING)
   expect(f.ctx.tools.getAll().some(tool => tool.name === 'cua')).toBe(false)
-  const failed = expect(provider.await()).rejects.toThrow('helper unavailable')
+  const failed = expect(provider).rejects.toThrow('helper unavailable')
   ready.reject(new Error('helper unavailable'))
   await failed
   expect(provider.state).toBe(FiberState.FAILED)
@@ -1636,7 +1638,8 @@ async function hoverFixture(requireApproval = true) {
     await f.ctx.use(NativeProvider, { ...config, requireSystemInputApproval: false })
   }
   await thinkingTurn(f)
-  const questions = await f.ctx.use(UserQuestions)
+  const questions = f.ctx.use(UserQuestions)
+  await questions
   const questionId = 'cua-system-input'
   const approved = { answers: [{ id: questionId, selected: ['Allow for this session'] }] }
   const ask = vi.fn(async () => approved)

@@ -13,7 +13,8 @@ it('adds progress guidance while the plugin is mounted', async () => {
     await ctx.use(SystemPrompt, {})
     const sections = async () => (await ctx.systemPrompt.assemble()).sections
     const initial = await sections()
-    const plugin = await ctx.use(ProgressUpdates)
+    const plugin = ctx.use(ProgressUpdates)
+    await plugin
     expect((await sections()).find(section => section.name === 'behavior:progress-updates')?.text)
       .toBe("Send the user a 1–2 sentence update before starting and at natural checkpoints so they can follow along. Say what you just found or finished, and what you're doing next.")
     await plugin.dispose()

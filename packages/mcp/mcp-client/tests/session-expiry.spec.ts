@@ -23,10 +23,11 @@ it('sends the call that meets an expired session again after reconnecting', asyn
   await ctx.use(NativeToolRegistry)
   const fixture = await startHttpMcpFixture({ sessions: true })
   onTestFinished(fixture.close)
-  const fiber = await ctx.use(McpClient, McpClient.Config({
+  const fiber = ctx.use(McpClient, McpClient.Config({
     transport: 'streamable-http', serverName: 'demo', url: fixture.url,
     failOnStartupError: true, reconnect: { initialDelayMs: 5, maxDelayMs: 40, maxAttempts: 5 },
   }))
+  await fiber
   const status = connectionStatusIn(fiber)!
   const states: string[] = []
   status.onChange((value) => { states.push(value.state) })

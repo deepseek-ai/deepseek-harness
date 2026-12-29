@@ -54,7 +54,7 @@ it.each([
   ctx.provide('deepseekAccount', { getDeviceIdentity: identity } as never)
   await ctx.use(OTel)
   ctx.baseUrl = 'file:///'
-  await ctx.use(Loader).await()
+  await ctx.use(Loader)
   ctx.loader.builtins.telemetry = Telemetry
   ctx.loader.builtins.analytics = Analytics
   const rows = loadOverlayPatches('analytics', fileURLToPath(new URL('../cordis.patch.yml', import.meta.url)))

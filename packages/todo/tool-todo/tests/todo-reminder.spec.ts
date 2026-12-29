@@ -72,9 +72,9 @@ async function loopHarness(reminder?: ToolTodo.ReminderConfig): Promise<Context>
 async function directHarness(reminder?: ToolTodo.ReminderConfig): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.use(AgentRegistry)
   await ctx.use(MemorySessionDataService)
   await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   await ctx.use(SystemPrompt)
   await ctx.use(ToolRuntime)
   await ctx.use(NativeToolRegistry)
@@ -496,15 +496,16 @@ describe('Todo update reminder scheduling', () => {
   it('removes its reminder listeners on disposal', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.use(AgentRegistry)
     await ctx.use(MemorySessionDataService)
     await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
-    const fiber = await ctx.use(ToolTodo, {
+    const fiber = ctx.use(ToolTodo, {
       allowParallelInProgress: true,
       reminder: { enabled: true, intervalSteps: 1 },
     })
+    await fiber
     await fiber.dispose()
     const session = await createUnpublishedSession(ctx, { id: SessionId('disposed') })
     session.append('todo/write', { todos: [{ content: 'Pending', status: 'pending' }] })

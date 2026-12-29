@@ -230,9 +230,10 @@ export function runLiveWritePathContract(
     it('session/disposed drains buffered events and closes the handle', async () => {
       const { ctx } = await make()
       let session: Session | undefined
-      const owner = await ctx.use(Object.assign(async (inner: Context) => {
+      const owner = ctx.use(Object.assign(async (inner: Context) => {
         session = await createLiveSession(inner, { id: brandString<SessionId>('disposed-drains') })
       }, { inject: ['sessions'] }))
+      await owner
       if (session === undefined) throw new Error('session was not created')
       const handle = await ctx.sessionPersistence.create(session.header)
       session.append('turn/start', { turn: 1 })
@@ -248,9 +249,10 @@ export function runLiveWritePathContract(
     it('a failing final drain on disposal is warned, not thrown', async () => {
       const { ctx } = await make()
       let session: Session | undefined
-      const owner = await ctx.use(Object.assign(async (inner: Context) => {
+      const owner = ctx.use(Object.assign(async (inner: Context) => {
         session = await createLiveSession(inner, { id: brandString<SessionId>('disposed-drain-fails') })
       }, { inject: ['sessions'] }))
+      await owner
       if (session === undefined) throw new Error('session was not created')
       const handle = await ctx.sessionPersistence.create(session.header)
       const warned = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)

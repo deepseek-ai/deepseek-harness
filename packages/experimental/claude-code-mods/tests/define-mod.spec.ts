@@ -41,8 +41,8 @@ describe('defineMod', () => {
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(AgentRegistry)
     await bridge
-    const fiber = await ctx.use(plugin, { history: 3 })
-    await fiber.await()
+    const fiber = ctx.use(plugin, { history: 3 })
+    await fiber
     expect(seen).toEqual([{ history: 3, unit: 'tokens' }])
     expect(ctx.claudeCodeMods.mods.map(mod => ({ name: mod.name, version: mod.version, root: mod.root }))).toEqual([
       { name: 'weather', version: '0.1.0', root: '/mods/weather' },
@@ -84,11 +84,10 @@ describe('defineMod', () => {
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(AgentRegistry)
     await ctx.use(ClaudeCodeMods, {})
-    const fiber = await ctx.use(bare, {})
-    await fiber.await()
+    const fiber = ctx.use(bare, {})
+    await fiber
     expect(ctx.claudeCodeMods.mods.map(mod => mod.root)).toEqual([process.cwd()])
-    const mounting = Promise.resolve(ctx.use(broken, {})).then(fiber => fiber.await())
-    await expect(mounting).rejects.toThrow(/broken: hooks module did not load: register threw no thanks/)
+    await expect(ctx.use(broken, {})).rejects.toThrow(/broken: hooks module did not load: register threw no thanks/)
     expect(ctx.claudeCodeMods.mods.map(mod => mod.name)).toEqual(['bare'])
   })
 })

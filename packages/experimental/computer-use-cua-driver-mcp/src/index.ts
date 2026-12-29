@@ -68,5 +68,5 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     child = ctx.use(McpClient, connection)
     yield child.dispose
   }, 'computer-use-cua-driver-mcp.connection')
-  await child.await()
+  await child
 }

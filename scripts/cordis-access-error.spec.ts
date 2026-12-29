@@ -68,9 +68,10 @@ describe('Cordis access errors', () => {
     ])
     for (const { name, frame } of results) expect(frame).toMatch(new RegExp(`^\\s+at ${name} `))
 
-    const fiber = await root.inject(['accessErrorService'], (ctx) => {
+    const fiber = root.inject(['accessErrorService'], (ctx) => {
       expect(ctx.accessErrorService.value).toBe(1)
     })
+    await fiber
     await fiber.dispose()
     function getInactive() {
       return fiber.ctx.accessErrorService

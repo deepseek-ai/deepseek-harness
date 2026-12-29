@@ -11,7 +11,7 @@ describe('shared-texture Client plugin', () => {
     vi.stubGlobal('dshDesktop', { textures })
     const ctx = new Context()
     const fiber = ctx.use({ apply })
-    await fiber.await()
+    await fiber
     expect(ctx.get('sharedTexture')).toBe(textures)
     await fiber.dispose()
     expect(ctx.get('sharedTexture')).toBeUndefined()
@@ -25,7 +25,7 @@ describe('shared-texture Client plugin', () => {
     vi.stubGlobal('dshDesktop', desktop)
     const ctx = new Context()
     const fiber = ctx.use({ apply })
-    await fiber.await()
+    await fiber
     expect(ctx.get('sharedTexture')).toBeUndefined()
     await ctx.fiber.dispose()
   })

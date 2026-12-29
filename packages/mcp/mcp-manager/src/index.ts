@@ -128,7 +128,7 @@ export default class McpServerManager extends TypertRemoteService {
     this.ctx.on('loader/volatile-update', () => { void this.entriesChanged('config reconcile') })
     // The service is visible to dependents only once this fiber is ACTIVE, so
     // the first reconcile waits for activation instead of racing it.
-    void this.ctx.fiber.await().then(
+    void this.ctx.fiber.then(
       () => {
         void this.schedule(() => this.reconcileOnce(), 'initial reconcile')
       },

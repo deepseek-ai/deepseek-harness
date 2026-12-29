@@ -665,7 +665,8 @@ describe('terminal-bash plugin shape', () => {
     await ctx.use(TerminalSessionService)
     await ctx.use(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: '/tmp' })
     await ctx.use(StubSubprocessRuntime)
-    const fiber = await ctx.use(ptyLocal, config())
+    const fiber = ctx.use(ptyLocal, config())
+    await fiber
     expect(ctx.terminals.listBackends()).toEqual(['shell'])
     await fiber.dispose()
     expect(ctx.terminals.listBackends()).toEqual([])
@@ -704,7 +705,8 @@ describe('terminal-bash plugin shape', () => {
     await ctx.use(StubSubprocessRuntime)
 
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('mode-owner') })
-    const ownerFiber = await ctx.use(() => {})
+    const ownerFiber = ctx.use(() => {})
+    await ownerFiber
     const owner: Agent = {
       id: session.id, options: {}, session, model: unsupportedModel(),
       inbox: unsupportedInbox(),
@@ -716,7 +718,8 @@ describe('terminal-bash plugin shape', () => {
       whenIdle: () => Promise.resolve(),
     }
     await registerTestAgent(ctx, owner)
-    const providerFiber = await registerStubLocalBackend(ctx, () => stubLocalSession())
+    const providerFiber = registerStubLocalBackend(ctx, () => stubLocalSession())
+    await providerFiber
     const created = await ctx.terminals.spawn(owner, { type: 'stub' })
 
     const unrelated = await createLiveSession(ctx, { id: brandString<SessionId>('unrelated-mode') })
@@ -735,7 +738,8 @@ describe('terminal-bash plugin shape', () => {
     }))
     expect(session.snapshotEvents().filter(event => event.type === 'sandbox/mode')).toHaveLength(1)
 
-    const replacementFiber = await registerStubLocalBackend(ctx, () => stubLocalSession())
+    const replacementFiber = registerStubLocalBackend(ctx, () => stubLocalSession())
+    await replacementFiber
     const second = await ctx.terminals.spawn(owner, { type: 'stub' })
     await replacementFiber.dispose()
     expect(() => { setSandboxMode(session, 'read-only') }).toThrow(expect.objectContaining({
@@ -761,7 +765,8 @@ describe('terminal-bash plugin shape', () => {
     await ctx.use(StubSubprocessRuntime)
 
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('pending-mode-owner') })
-    const ownerFiber = await ctx.use(() => {})
+    const ownerFiber = ctx.use(() => {})
+    await ownerFiber
     const owner: Agent = {
       id: session.id, options: {}, session, model: unsupportedModel(),
       inbox: unsupportedInbox(),

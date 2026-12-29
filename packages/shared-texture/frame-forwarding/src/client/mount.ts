@@ -3,12 +3,15 @@
  * renderer-side `frameForwarding` service to consumers. The entry module supplies the contribution, so specs mount a
  * fake one. When `ctx.sharedTexture` is absent, the service is not provided.
  */
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, FiberState } from '@deepseek-ai/cordis'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-shared-texture/client'
 import type { FrameForwardingClient } from './api.ts'
 import { FrameForwardingClientService } from './service.ts'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 export type { FrameForwardingClient, FrameForwardingFrame, FrameMountOptions } from './api.ts'
 export type { FrameRx } from './rx.ts'
@@ -32,7 +35,8 @@ export async function mountFrameForwarding(ctx: Context, contribution: TypertRem
   const unmountRemote = await ctx.remote.$mount(contribution)
   const service = ctx.inject(['sharedTexture', 'remote:frameForwarding'], register)
   if (ctx.get('sharedTexture') !== undefined) {
-    try { await service } catch (error) { await service.dispose(); await unmountRemote(); throw error }
+    const settled = await service.settle()
+    if (settled.state === FIBER_FAILED) { await service.dispose(); await unmountRemote(); throw settled.reason }
   }
   return async () => { await service.dispose(); await unmountRemote() }
 }

@@ -149,8 +149,8 @@ async function setup(options: SetupOptions = {}) {
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(SystemPrompt)
   await ctx.use(ToolRuntime)
-  await ctx.use(options.ptc === true ? PtcToolRegistry : NativeToolRegistry)
   if (options.ptc === true) await ctx.use(FakeRuntime)
+  await ctx.use(options.ptc === true ? PtcToolRegistry : NativeToolRegistry)
   await ctx.use(AgentRegistry)
   await ctx.use(LocalFileSystem, { cwd: dir })
   if (options.attachments !== false) {
@@ -162,7 +162,8 @@ async function setup(options: SetupOptions = {}) {
   }
   const kit = fakeOfficeKit()
   if (options.kit !== false) ctx.provide('officeKit', kit as never)
-  const fiber = await ctx.use(ToolDocument, options.config ?? {})
+  const fiber = ctx.use(ToolDocument, options.config ?? {})
+  await fiber
   return { ctx, kit, fiber }
 }
 

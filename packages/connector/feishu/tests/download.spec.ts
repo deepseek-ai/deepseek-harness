@@ -212,7 +212,8 @@ it.each([
 
 it('stops the download when the plugin unloads', async () => {
   install = () => {}
-  const fiber = await ctx.use(Feishu, {})
+  const fiber = ctx.use(Feishu, {})
+  await fiber
   expect(commands()).toEqual([INSTALLER])
 
   await fiber.dispose()

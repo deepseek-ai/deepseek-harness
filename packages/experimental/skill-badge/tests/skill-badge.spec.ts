@@ -10,7 +10,8 @@ describe('dsh-skill-badge', () => {
   it('registers and disposes the bundled badge skill', async () => {
     const ctx = new Context()
     await ctx.use(SkillRegistry)
-    const fiber = await ctx.use(SkillBadge)
+    const fiber = ctx.use(SkillBadge)
+    await fiber
     const resourcePath = fileURLToPath(new URL('../assets/', import.meta.url))
 
     expect(await ctx.skills.list()).toEqual([{

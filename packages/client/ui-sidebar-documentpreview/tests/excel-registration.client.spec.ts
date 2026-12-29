@@ -21,7 +21,7 @@ it('registers CSV/TSV reads and the Office spreadsheet fallback slot', async () 
   const limits = EXCEL_DEFAULTS
   const fiber = ctx.use({ apply: (scope) => { apply(scope, limits) } })
   try {
-    await fiber.await()
+    await fiber
     for (const path of ['table.CSV', 'table.tsv']) {
       const candidate = registry.candidates(path)[0]!
       expect(candidate).toMatchObject({ loading: 'bytes-complete', wrap: false, binaryExtensions: [] })

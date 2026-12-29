@@ -90,7 +90,7 @@ async function boot() {
   ctx.provide('remote', { workspaceFiles } as never)
   ctx.provide('remote:workspaceFiles', workspaceFiles as never)
   const fiber = ctx.use({ inject: [...inject], apply })
-  await fiber.await()
+  await fiber
   return { ctx, tabs, registered, dictionaries, fiber, sidebar, commands, slots, navigation, source }
 }
 

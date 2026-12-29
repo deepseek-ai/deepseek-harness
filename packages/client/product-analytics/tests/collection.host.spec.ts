@@ -42,7 +42,8 @@ async function setup(enabled: boolean, web = false) {
   ctx.provide('deepseekAccount', { getDeviceIdentity } as never)
   ctx.provide('webServer', {} as never)
   ctx.provide('productTelemetry', { emit } as never)
-  const fiber = await ctx.use(Analytics, { enabled, appVersion: 'test-version' })
+  const fiber = ctx.use(Analytics, { enabled, appVersion: 'test-version' })
+  await fiber
   return { ctx, fiber, getDeviceIdentity, emit }
 }
 
@@ -114,8 +115,10 @@ it('writes the selected event through the real exporter to an isolated collector
   ctx.provide('deepseekAccount', { getDeviceIdentity: async () => undefined } as never)
   ctx.provide('webServer', {} as never)
   await ctx.use(OTel)
-  const exporter = await ctx.use(ProductTelemetry, TelemetryConfig({ endpoint: `http://127.0.0.1:${address.port}/v1/logs`, serviceName: 'test', serviceVersion: '1', compression: 'none' }))
-  const analytics = await ctx.use(Analytics, { enabled: true })
+  const exporter = ctx.use(ProductTelemetry, TelemetryConfig({ endpoint: `http://127.0.0.1:${address.port}/v1/logs`, serviceName: 'test', serviceVersion: '1', compression: 'none' }))
+  await exporter
+  const analytics = ctx.use(Analytics, { enabled: true })
+  await analytics
   await ctx.productAnalytics.report({ eventName: 'api_key_save_click', timestamp: 1_800_000_000_000, attributes: {} })
   await analytics.dispose()
   const { cpu_physical_core_count: _cores, ...partialEnvironment } = environment

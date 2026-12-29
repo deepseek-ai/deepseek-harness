@@ -31,7 +31,7 @@ async function fixture(services?: { sessions: object; uiConversation: object; ui
   const tabs = new SidebarRightTabRegistry(ctx)
   ctx.provide('sidebarRightTabs', tabs)
   ctx.locale.setLocale('en')
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const declare = () => ctx.slots.register({
     name: 'root',
     children: {
@@ -63,7 +63,7 @@ describe('Session Inspector Sidebar tab', () => {
     const { ctx, tabs, declare } = await fixture()
     declare()
     const fiber = ctx.use({ apply, inject })
-    await fiber.await()
+    await fiber
     const entries = () => ctx.slots.entries('sidebar.right.pane.tab')
     expect(entries().map(entry => entry.options.key)).toEqual([ID])
     expect(ctx.slots.entries('conversation.view')).toEqual([])
@@ -80,7 +80,7 @@ describe('Session Inspector Sidebar tab', () => {
     expect(entries()).toEqual([])
     expect(tabs.get(KIND)).toBeUndefined()
     expect(tabs.guide()).toEqual([])
-    await ctx.use({ apply, inject }).await()
+    await ctx.use({ apply, inject })
     expect(tabs.get(KIND)?.id).toBe(ID)
     expect(entries()).toHaveLength(1)
   })
@@ -88,7 +88,7 @@ describe('Session Inspector Sidebar tab', () => {
   it('waits for the Sidebar slot and follows its redeclaration', async () => {
     const { ctx, declare } = await fixture()
     const fiber = ctx.use({ apply, inject })
-    await fiber.await()
+    await fiber
     const ids = () => ctx.slots.entries('sidebar.right.pane.tab').map(entry => entry.options.key)
     expect(ids()).toEqual([])
     const collapse = declare()
@@ -130,7 +130,7 @@ describe('Session Inspector Sidebar tab', () => {
     const { ctx, declare } = await fixture(services)
     declare()
     const fiber = ctx.use({ apply, inject })
-    await fiber.await()
+    await fiber
     const create = inspectorInjector(ctx)
     expect(() => create('unknown' as SessionId)).toThrow('unknown Session')
     const sources = create(id)
@@ -181,7 +181,7 @@ describe('Session Inspector Sidebar tab', () => {
     const other = await fixture(services)
     other.declare()
     const otherFiber = other.ctx.use({ apply, inject })
-    await otherFiber.await()
+    await otherFiber
     inspectorInjector(other.ctx)(id).pickChat(owner, picked, cancelled)
     expect(document.querySelectorAll('[data-session-inspector-picker]')).toHaveLength(2)
     await fiber.dispose()
@@ -194,7 +194,7 @@ describe('Session Inspector Sidebar tab', () => {
     expect(cancelled).not.toHaveBeenCalled()
     await otherFiber.dispose()
     expect(document.querySelector('[data-session-inspector-picker]')).toBeNull()
-    await ctx.use({ apply, inject }).await()
+    await ctx.use({ apply, inject })
     expect(inspectorInjector(ctx)(id).pickChat(owner, picked, cancelled)).toBeTypeOf('function')
     expect(document.querySelectorAll('[data-session-inspector-picker]')).toHaveLength(1)
   })

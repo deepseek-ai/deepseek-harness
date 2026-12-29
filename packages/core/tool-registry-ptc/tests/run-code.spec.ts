@@ -64,7 +64,7 @@ async function setup(definition: ToolDefinition, limits?: Partial<Config>) {
   session.append('turn/start', { turn: 1 })
   const agent = { ctx: agentContext, id: session.id, session } as Agent
   let programs!: PtcToolRegistry
-  const fiber = await ctx.use(Object.assign((owner: Context) => {
+  const fiber = ctx.use(Object.assign((owner: Context) => {
     programs = new PtcToolRegistry(owner, {
       name: 'cua_run_code', description: 'Run computer operations through cua.', runtime,
       ...limits === undefined ? {} : { config: limits },
@@ -72,6 +72,7 @@ async function setup(definition: ToolDefinition, limits?: Partial<Config>) {
     programs.register(definition)
     owner.tools.include(programs)
   }, { inject: ['tools'] }))
+  await fiber
   const execute = (args: Record<string, unknown> = {}, name = 'cua_run_code') => ctx.tools.execute({
     calls: [{ type: 'tool-call', id: brandString<ToolCallId>('program'), name, arguments: JSON.stringify({ code: 'await cua.inspect()', description: 'Inspect the current computer', ...args }) }],
     agent, toolStep: ToolStep.capture(ctx.tools, agent), signal: new AbortController().signal,

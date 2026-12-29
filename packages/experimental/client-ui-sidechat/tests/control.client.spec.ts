@@ -373,7 +373,7 @@ describe('SidechatControl.fork', () => {
       control = new SidechatControl(scope, translate)
       scope.effect(() => () => { control?.dispose() })
     } })
-    await fiber.await()
+    await fiber
     control!.fork(SOURCE)
     // The pending call is in flight when the scope is released.
     await vi.waitFor(() => { expect(fork).toHaveBeenCalledOnce() })

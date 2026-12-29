@@ -1,6 +1,6 @@
 import { Service } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
@@ -134,8 +134,9 @@ function appendRound(session: SessionInterface, ref: GoalRef, round: number): vo
 describe('GoalService creation and replay', () => {
   it('does not activate without the required projection registry', async () => {
     const ctx = new Context()
-    await ctx.use(AgentRegistry)
-    await ctx.use(GoalService)
+    // AgentRegistry requires the projection registry too, so it stays pending as well.
+    await ctx.use(AgentRegistry).settle()
+    expect(await ctx.use(GoalService).settle()).toEqual({ state: FiberState.PENDING, inject: ['agents', 'sessionProjections'] })
     expect(ctx.get('goals')).toBeUndefined()
   })
 
@@ -317,7 +318,8 @@ describe('GoalService creation and replay', () => {
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(AgentRegistry)
-    const fiber = await ctx.use(GoalService)
+    const fiber = ctx.use(GoalService)
+    await fiber
     const first = ctx.goals
     const stub = stubAgentForSession(await createDetachedSession(ctx, { id: brandString<SessionId>('goal-hmr') }))
     await registerTestAgent(ctx, stub.agent)

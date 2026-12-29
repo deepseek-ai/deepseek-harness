@@ -2,7 +2,7 @@
  * Remote contribution, dictionaries and the IM bots surfaces, mounted and withdrawn together: the sidebar entry and
  * its `main` page, the outcome notices in `shell.overlay`, and the summary on the IM bundle's Plugins page.
  */
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, FiberState } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -18,6 +18,9 @@ import { BotsToast, createBotToastSource, type BotsToastInjected } from './BotsT
 import { BundleSummary, type BundleSummaryInjected } from './BundleSummary.tsx'
 import { ImBotsModel, type DispatchChoiceReaders, type ImBotsStreamOpener } from './model.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 /**
  * Services the plugin needs before it mounts its Remote. `remote:imConnector` is absent here: mounting the generated
@@ -91,6 +94,7 @@ function registerUi(ctx: Context): void {
 export async function mountImConnector(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
   const ui = ctx.inject(PAGE_INJECT, registerUi)
-  try { await ui } catch (error) { await ui.dispose(); await unmountRemote(); throw error }
+  const settled = await ui.settle()
+  if (settled.state === FIBER_FAILED) { await ui.dispose(); await unmountRemote(); throw settled.reason }
   return async () => { await ui.dispose(); await unmountRemote() }
 }

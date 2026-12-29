@@ -45,7 +45,8 @@ async function setup() {
   const fibers = [data, projection, policy, connection, fs, subprocess, sandbox]
   const dispose = async (): Promise<void> => { for (const fiber of fibers.reverse()) await fiber.dispose() }
   try {
-    await Promise.all(fibers)
+    // Awaited in dependency order: a fiber awaited while its dependency still loads is pending and rejects.
+    for (const fiber of fibers) await fiber
     const hello = await ctx.ssh.ready
     const root = `${hello.workspace}/ssh-test-${randomUUID()}`
     const initial = await ctx.fs.resolve(`${root}/initial`)

@@ -38,7 +38,7 @@ describe('workspace-files client apply', () => {
       await remote.dispose()
       await Promise.all(pulls)
     })
-    await fiber.await()
+    await fiber
 
     expect(registered.map(provider => provider.protocol)).toEqual(['file'])
     const signal = controller.signal

@@ -61,12 +61,15 @@ describe('Workspace Files scope lookup', () => {
     const resolvePolicy = vi.fn(() => ({ mode: 'workspace-write', workspaceRoot: liveWorktree }))
     ctx.provide('sandboxPolicy', { workspaceRoot: resolve('fallback-workspace'), resolve: resolvePolicy } as never)
     ctx.provide('sessionPersistence', { stat } as never)
-    const sessions = await ctx.use(SessionStore)
+    const sessions = ctx.use(SessionStore)
+    await sessions
     await ctx.use(MemorySessionDataService)
     await ctx.use(SessionProjectionRegistry)
     vi.spyOn(ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation(cachedSnapshot)
-    const typert = await ctx.use(TypertRegistry)
-    const workspaceFiles = await ctx.use(WorkspaceFiles, CAPS)
+    const typert = ctx.use(TypertRegistry)
+    await typert
+    const workspaceFiles = ctx.use(WorkspaceFiles, CAPS)
+    await workspaceFiles
     try {
       const live = await createLiveSession(ctx, { id: liveId, meta: { cwd: liveRoot, origin: 'subagent' } })
       await expect(ctx.workspaceFiles.scopeOf(liveId)).resolves.toEqual({
@@ -118,10 +121,13 @@ describe('Workspace Files scope lookup', () => {
     const resolvePolicy = ({ session }: { session: { header: SessionHeader } }) => ({ mode: 'read-only', workspaceRoot: session.header.cwd ?? fallbackRoot })
     ctx.provide('sandboxPolicy', { workspaceRoot: fallbackRoot, resolve: resolvePolicy } as never)
     ctx.provide('sessionPersistence', { stat } as never)
-    const sessions = await ctx.use(SessionStore)
+    const sessions = ctx.use(SessionStore)
+    await sessions
     await ctx.use(MemorySessionDataService)
-    const typert = await ctx.use(TypertRegistry)
-    const workspaceFiles = await ctx.use(WorkspaceFiles, CAPS)
+    const typert = ctx.use(TypertRegistry)
+    await typert
+    const workspaceFiles = ctx.use(WorkspaceFiles, CAPS)
+    await workspaceFiles
 
     try {
       await createLiveSession(ctx, { id: liveId, meta: { cwd: liveRoot, origin: 'subagent' } })
@@ -187,7 +193,8 @@ describe('Workspace Files scope lookup', () => {
         return undefined
       }),
     } as never)
-    const sessions = await ctx.use(SessionStore)
+    const sessions = ctx.use(SessionStore)
+    await sessions
     await ctx.use(MemorySessionDataService)
     await ctx.use(SessionProjectionRegistry)
     vi.spyOn(ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation((meta) => {
@@ -200,8 +207,10 @@ describe('Workspace Files scope lookup', () => {
       }
       return undefined
     })
-    const typert = await ctx.use(TypertRegistry)
-    const workspaceFiles = await ctx.use(WorkspaceFiles, CAPS)
+    const typert = ctx.use(TypertRegistry)
+    await typert
+    const workspaceFiles = ctx.use(WorkspaceFiles, CAPS)
+    await workspaceFiles
 
     try {
       await createLiveSession(ctx, { id: liveRemoteId, meta: { cwd: '/srv/app', origin: 'subagent' } })
@@ -251,7 +260,8 @@ describe('Workspace Files scope lookup', () => {
         return undefined
       }),
     } as never)
-    const sessions = await ctx.use(SessionStore)
+    const sessions = ctx.use(SessionStore)
+    await sessions
     await ctx.use(MemorySessionDataService)
     await ctx.use(SessionProjectionRegistry)
     const reader = new SessionObservationReader(ctx)
@@ -293,8 +303,10 @@ describe('Workspace Files scope lookup', () => {
       workingDirectoryHost: { id: 'dev-03', cwd: '/srv/replayed' },
     })
     const openSpy = vi.spyOn(ctx.sessionData, 'open').mockResolvedValue(created)
-    const typert = await ctx.use(TypertRegistry)
-    const workspaceFiles = await ctx.use(WorkspaceFiles, CAPS)
+    const typert = ctx.use(TypertRegistry)
+    await typert
+    const workspaceFiles = ctx.use(WorkspaceFiles, CAPS)
+    await workspaceFiles
 
     try {
       const replayed = await ctx.workspaceFiles.scopeOf(replayId)
@@ -330,8 +342,10 @@ describe('Workspace Files scope lookup', () => {
     bareCtx.provide('sessionPersistence', {
       stat: vi.fn(async (id: SessionId) => id === staleMissingServiceId ? { header: header(id, localRoot) } : undefined),
     } as never)
-    const bareTypert = await bareCtx.use(TypertRegistry)
-    const bareFiles = await bareCtx.use(WorkspaceFiles, CAPS)
+    const bareTypert = bareCtx.use(TypertRegistry)
+    await bareTypert
+    const bareFiles = bareCtx.use(WorkspaceFiles, CAPS)
+    await bareFiles
     try {
       expect((await failureOf(bareCtx.workspaceFiles.scopeOf(staleMissingServiceId))).code)
         .toBe('workspace-file/host-unavailable')

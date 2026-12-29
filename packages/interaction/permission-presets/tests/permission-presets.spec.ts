@@ -52,7 +52,9 @@ async function mounted(options: {
     start() { throw new Error('permission tests do not execute bash') },
   })
   ctx.provide('approval', { config: { policy: 'approvalDefault' in options ? options.approvalDefault : 'ask' } })
-  await ctx.use(PermissionPresetService, options.config ?? {})
+  const presets = ctx.use(PermissionPresetService, options.config ?? {})
+  // Without the projection registry the service waits for it, which one case asserts.
+  await (options.projection === false ? presets.settle() : presets)
   return ctx
 }
 
@@ -66,7 +68,7 @@ async function seededSession(ctx: Context, id: string, seed: readonly SessionEve
   return agent.session
 }
 
-async function mountAuto(ctx: Context, admit: () => void = () => {}) {
+function mountAuto(ctx: Context, admit: () => void = () => {}) {
   return ctx.use(Object.assign((pluginCtx: Context) => {
     pluginCtx.permissionPresets.registerAuto(admit)
   }, { inject: ['permissionPresets'] }))
@@ -127,7 +129,8 @@ describe('PermissionPresetService', () => {
 
   it('publishes an effect-scoped current-session preset and removes it on unload', async () => {
     const ctx = await mounted()
-    const fiber = await mountAuto(ctx)
+    const fiber = mountAuto(ctx)
+    await fiber
     expect(ctx.permissionPresets.names).toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
     expect(ctx.permissionPresets.resolve(AUTO_PRESET)).toEqual({
       sandbox: 'danger-full-access', approval: 'ask',
@@ -147,7 +150,8 @@ describe('PermissionPresetService', () => {
 
   it('refuses calls of a Session that still selects Auto after its integration left', async () => {
     const ctx = await mounted()
-    const fiber = await mountAuto(ctx)
+    const fiber = mountAuto(ctx)
+    await fiber
     let ran = 0
     ctx.tools.register(defineTool({
       name: 'probe', description: 'Probe.', parameters: {},
@@ -530,7 +534,8 @@ describe('new-session default', () => {
   it('allows a live dynamic preset such as Auto as default and falls back when absent', async () => {
     const ctx = await mountedStore()
     let admissions = 0
-    const fiber = await mountAuto(ctx, () => { admissions += 1 })
+    const fiber = mountAuto(ctx, () => { admissions += 1 })
+    await fiber
     expect(ctx.permissionPresets.catalog().defaultOptions.map(option => option.value))
       .toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
 

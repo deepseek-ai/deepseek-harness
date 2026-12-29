@@ -147,7 +147,8 @@ async function services(): Promise<Context> {
 
 async function harness(config: toolGoal.Config = {}) {
   const ctx = await services()
-  const fiber = await ctx.use(toolGoal, config)
+  const fiber = ctx.use(toolGoal, config)
+  await fiber
   const root = await stubAgent(`goal-tool-root-${Math.random()}`, undefined, ctx)
   await registerTestAgent(ctx, root.agent)
   return { ctx, fiber, root }

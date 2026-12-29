@@ -556,7 +556,7 @@ describe('HarnessSdkJsonRpcServer', () => {
     const fixtureCtx = await memoryContext()
     const agent = await promptAgentFixture(fixtureCtx, { id: brandString<SessionId>('unregistered'), followup: vi.fn<Agent['followup']>() })
     const ctx = testContext()
-    const registry = await ctx.use({
+    const registry = ctx.use({
       name: 'test-agent-registry',
       apply(registryCtx: Context) {
         registryCtx.provide('agents', {
@@ -565,7 +565,10 @@ describe('HarnessSdkJsonRpcServer', () => {
         })
       },
     })
-    const scope = mode === 'injected' ? (await ctx.inject(['agents'], () => {})).ctx : ctx
+    await registry
+    const injected = mode === 'injected' ? ctx.inject(['agents'], () => {}) : undefined
+    if (injected !== undefined) await injected
+    const scope = injected?.ctx ?? ctx
     const server = await initializedServer(scope)
     const prompt = () => server.prompt({ sessionId: 'unregistered', contentBlocks: [{ type: 'text', text: 'hi' }] })
     await prompt()

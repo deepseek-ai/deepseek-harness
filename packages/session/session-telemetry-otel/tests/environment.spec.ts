@@ -86,10 +86,11 @@ async function boot(url: string) {
   ctx.use(OTel)
   await ctx.use(SessionStore)
   await ctx.use(MemorySessionDataService)
-  const fiber = await ctx.use(OpenTelemetrySessionBackend, {
+  const fiber = ctx.use(OpenTelemetrySessionBackend, {
     mode: SessionTelemetryMode.FEEDBACK_ONLY,
     exporter: { url },
   })
+  await fiber
   return { ctx, fiber }
 }
 

@@ -144,7 +144,7 @@ describe('plugin', () => {
       maxInputBytes: 65_536, disposeGraceMs: 1000, unattendedTimeoutMs: 0, activityPollIntervalMs: 30_000, cleanupRetryMs: 60_000,
     })
     const fiber = ctx.use(TerminalPanel, TerminalPanel.Config(config))
-    await fiber.await()
+    await fiber
     return { ctx, fiber, controller }
   }
 

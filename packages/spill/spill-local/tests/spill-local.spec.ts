@@ -186,7 +186,8 @@ describe('LocalSpillStore service', () => {
       protected override defaultRootsBase(): string { return emptyBase }
     }
     try {
-      const fiber = await ctx.use(Isolated, { root })
+      const fiber = ctx.use(Isolated, { root })
+      await fiber
       const store = ctx.spillStore as LocalSpillStore
       await fiber.dispose()
       expect(store.config.cleanupPeriodDays).toBe(30)
@@ -203,7 +204,8 @@ describe('LocalSpillStore service', () => {
       protected override async gatherRoots(): Promise<SweepRoot[]> { return [] }
     }
     const ctx = new Context()
-    const fiber = await ctx.use(Exposed, { root, cleanupPeriodDays: 30 })
+    const fiber = ctx.use(Exposed, { root, cleanupPeriodDays: 30 })
+    await fiber
     const store = ctx.spillStore as Exposed
     await fiber.dispose()
     expect(store.base()).toBe(tmpdir())
@@ -219,7 +221,8 @@ describe('LocalSpillStore service', () => {
     class Discovering extends LocalSpillStore {
       protected override async gatherRoots(): Promise<SweepRoot[]> { return [{ path: this.root, pruneWhenEmpty: false }] }
     }
-    const fiber = await ctx.use(Discovering, { root: filePath, cleanupPeriodDays: 30 })
+    const fiber = ctx.use(Discovering, { root: filePath, cleanupPeriodDays: 30 })
+    await fiber
     await fiber.dispose()
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('skipped unsafe root'))
   })
@@ -244,7 +247,8 @@ async function runSweep(roots: SweepRoot[], cleanupPeriodDays = 30): Promise<voi
   SweptStore.sweepRoots = roots
   SweptStore.barrier = undefined
   const ctx = new Context()
-  const fiber = await ctx.use(SweptStore, { root, cleanupPeriodDays })
+  const fiber = ctx.use(SweptStore, { root, cleanupPeriodDays })
+  await fiber
   // Disposal awaits the fiber-owned sweep, so after this the sweep has run.
   await fiber.dispose()
 }
@@ -422,7 +426,8 @@ describe('startup cleanup sweep', () => {
     }
     try {
       const ctx = new Context()
-      const fiber = await ctx.use(Discovering, { root, cleanupPeriodDays: 30 })
+      const fiber = ctx.use(Discovering, { root, cleanupPeriodDays: 30 })
+      await fiber
       await fiber.dispose()
       expect(existsSync(priorOld)).toBe(false)
       expect(existsSync(cfgOld)).toBe(false)
@@ -449,7 +454,8 @@ describe('startup cleanup sweep', () => {
     }
     try {
       const ctx = new Context()
-      const fiber = await ctx.use(Discovering, { root: activeDefault, cleanupPeriodDays: 30 })
+      const fiber = ctx.use(Discovering, { root: activeDefault, cleanupPeriodDays: 30 })
+      await fiber
       await fiber.dispose()
       expect(existsSync(old)).toBe(false)
       // Active root survives even though its name matches the discovered shape.
@@ -511,7 +517,8 @@ describe('startup cleanup sweep', () => {
     SweptStore.barrier = new Promise<void>((resolve) => { release = resolve })
 
     const ctx = new Context()
-    const fiber = await ctx.use(SweptStore, { root, cleanupPeriodDays: 30 })
+    const fiber = ctx.use(SweptStore, { root, cleanupPeriodDays: 30 })
+    await fiber
     // Activation returned while the sweep is still parked: service is usable and
     // the old file is untouched so far.
     expect(existsSync(old)).toBe(true)
