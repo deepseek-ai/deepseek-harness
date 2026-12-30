@@ -696,6 +696,8 @@ describe('ui-workspace apply', () => {
     expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'side', title: 'Side chat', blank: false })
     b.ctx.uiWorkspace.requestSessionDelete(sid('fresh'))
     expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'fresh', title: '', blank: true })
+    b.ctx.uiWorkspace.requestSessionDelete(sid('unlisted'))
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'unlisted', title: '', blank: false })
     b.ctx.uiWorkspace.requestSessionDelete(sid('doomed'))
     expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed', title: '', blank: false })
     confirm.settleSessionDelete()
