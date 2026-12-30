@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { Http } from '@deepseek-ai/cordis-plugin-http'
-import { Bot, type ButtonEvent, CallbackRegistry, type CheckEvent, h, type InboundMessage, Satori, type SelectEvent } from '@deepseek-ai/cordis-plugin-im-core'
+import { Bot, type ButtonEvent, CallbackRegistry, type CheckEvent, h, type InboundMessage, Satori, type SelectEvent, type Session } from '@deepseek-ai/cordis-plugin-im-core'
 import type {} from '@deepseek-ai/cordis-plugin-http'
 
 class TestBot extends Bot<Record<string, never>> {}
@@ -333,6 +333,107 @@ describe('bot.receive intake gate', () => {
     expect(error).toBeInstanceOf(AggregateError)
     expect((error as AggregateError).errors[0]).toMatchObject({ message: 'duplicate event' })
     expect(seen).toEqual([])
+  })
+
+  it('starts every intake listener concurrently and waits for a slow one after another rejects', async () => {
+    const { ctx, bot } = await setup()
+    const seen: string[] = []
+    const syncFailure = new Error('duplicate event')
+    const asyncFailure = new Error('store down')
+    const gate = Promise.withResolvers<void>()
+    ctx.on('satori/receive', async () => {
+      seen.push('slow:start')
+      await gate.promise
+      seen.push('slow:done')
+    })
+    ctx.on('satori/receive', () => {
+      seen.push('reject:sync')
+      throw syncFailure
+    })
+    ctx.on('satori/receive', async () => {
+      seen.push('reject:async')
+      throw asyncFailure
+    })
+    ctx.on('message', () => { seen.push('message') })
+
+    const task = bot.receive(bot.session({ type: 'message', message: inbound() }))
+    expect(seen).toEqual(['slow:start', 'reject:sync', 'reject:async'])
+    let settled = false
+    void task.then(() => { settled = true }, () => { settled = true })
+    await tick()
+    expect(settled).toBe(false)
+
+    gate.resolve()
+    const error: unknown = await task.catch(error => error)
+    expect(error).toBeInstanceOf(AggregateError)
+    expect((error as AggregateError).message).toBe('one or more listeners of event "satori/receive" failed')
+    expect((error as AggregateError).errors).toEqual([syncFailure, asyncFailure])
+    expect(seen).toEqual(['slow:start', 'reject:sync', 'reject:async', 'slow:done'])
+  })
+
+  it('runs intake listeners concurrently and publishes the event only after the slowest settles', async () => {
+    const { ctx, bot } = await setup()
+    const seen: string[] = []
+    const first = Promise.withResolvers<void>()
+    const second = Promise.withResolvers<void>()
+    ctx.on('satori/receive', async () => {
+      seen.push('first:start')
+      await first.promise
+      seen.push('first:done')
+    })
+    ctx.on('satori/receive', async () => {
+      seen.push('second:start')
+      await second.promise
+      seen.push('second:done')
+    })
+    ctx.on('message', () => { seen.push('message') })
+
+    const task = bot.receive(bot.session({ type: 'message', message: inbound() }))
+    expect(seen).toEqual(['first:start', 'second:start'])
+    second.resolve()
+    await tick()
+    expect(seen).toEqual(['first:start', 'second:start', 'second:done'])
+    first.resolve()
+    await task
+    expect(seen).toEqual(['first:start', 'second:start', 'second:done', 'first:done', 'message'])
+  })
+
+  it('calls intake listeners with the session as receiver and applies its context filter', async () => {
+    const { ctx, bot } = await setup()
+    const session = bot.session({ type: 'message', message: inbound() })
+    const seen: string[] = []
+    let allow = false
+    let filterReceiver: unknown
+    Object.defineProperty(session, Context.filter, {
+      value(this: object) {
+        filterReceiver = this
+        return allow
+      },
+    })
+    ctx.on('satori/receive', function (this: Session, received) {
+      seen.push(this === session && received === session ? 'intake' : 'mismatch')
+    })
+    ctx.on('satori/receive', () => { seen.push('global') }, { global: true })
+    ctx.on('message', () => { seen.push('message') })
+
+    await bot.receive(session)
+    expect(filterReceiver).toBe(session)
+    expect(seen).toEqual(['global'])
+
+    allow = true
+    await bot.receive(session)
+    expect(seen).toEqual(['global', 'intake', 'global', 'message'])
+  })
+
+  it('publishes the event after the same await when no intake listener is registered', async () => {
+    const { ctx, bot } = await setup()
+    const seen: string[] = []
+    ctx.on('message', () => { seen.push('message') })
+
+    const task = bot.receive(bot.session({ type: 'message', message: inbound() }))
+    expect(seen).toEqual([])
+    await task
+    expect(seen).toEqual(['message'])
   })
 
   it('re-emits internal envelopes by their declared name and keeps internal/session', async () => {

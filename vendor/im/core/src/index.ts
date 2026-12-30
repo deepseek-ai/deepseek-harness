@@ -34,9 +34,10 @@ export * from './internal.ts'
 export * from './session.ts'
 
 // ---------------------------------------------------------------------------------------------------------------
-// Event contract. `bot.receive` awaits every `satori/receive` listener (the intake gate) before it
-// publishes the ordinary observer events below; `internal/session` fires for every envelope, including `internal`
-// ones, which `bot.dispatch` then re-emits as `ctx.emit(internal.type, internal.data, bot)`.
+// Event contract. `bot.receive` resolves the filtered `satori/receive` callbacks, runs every intake listener
+// concurrently itself (an `AggregateError` after all settle when any rejected), and publishes the ordinary
+// observer events below only after intake accepted the event; `internal/session` fires for every envelope, including
+// `internal` ones, which `bot.dispatch` then re-emits as `ctx.emit(internal.type, internal.data, bot)`.
 
 declare module '@deepseek-ai/cordis' {
   export interface Context {
