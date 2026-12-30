@@ -31,6 +31,7 @@ export class UnsavedTabs {
   }
 
   /**
+   * Check whether a tab is in edit mode.
    * @param sessionId - Session holding the tab.
    * @param tabId - tab to look up.
    * @returns whether the tab is in edit mode.
