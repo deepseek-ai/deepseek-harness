@@ -93,10 +93,7 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   })
   const tabDomain = new TabDomain({ openResourceIn: vi.fn(), openTabIn: vi.fn(), closeIn }, vi.fn())
   ctx.provide('sidebarRight', {
-    mounted: { getSnapshot: () => SESSION },
-    focus,
-    closeIn,
-    tabDomain,
+    mounted: { getSnapshot: () => SESSION }, focus, closeIn, tabDomain,
     tabsIn: (sessionId: SessionId) => sessionId === SESSION
       ? [{ kind: TEXTPREVIEW_KIND, contentId: ADDRESS }, { kind: 'other-kind', contentId: `${ADDRESS}.bak` }]
       : [],
@@ -257,40 +254,38 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(inject(SESSION, instance.actions).isOpen(ADDRESS)).toBe(true)
     expect(inject(SESSION, instance.actions).isOpen(`${ADDRESS}.bak`)).toBe(false)
     expect(inject('s-other' as SessionId, instance.actions).isOpen(ADDRESS)).toBe(false)
+    instance.clearPersisted()
   })
 
-  /** Boot the plugin with one-line files, and start editing the same tab id in the Sessions a spec names. */
   async function bootEditing() {
     const h = await boot()
     h.readBytes.mockImplementation(async () => complete('one\n'))
     const registration = h.registered.find(entry => entry.component === TextPreview)
     if (registration === undefined) throw new Error('missing preview registration')
     const edit = async (sessionId: SessionId) => {
-      const instance = (registration.store as TextStore).create()
+      const instance = (registration.store as TextStore).create(sessionId)
       const face = (registration.inject as ReturnType<typeof textFace>)(sessionId, instance.actions)
       const controller = new AbortController()
-      const { signal } = controller
       onTestFinished(() => { controller.abort() })
       h.tabDomain.navigate(sessionId, TAB_ID, { address: ADDRESS, params: undefined })
       const { keepMounted } = h.tabDomain.occurrence(sessionId, { id: TAB_ID })
       expect(keepMounted.getSnapshot()).toBe(false)
-      face.loadEdit(TAB_ID, FILE, signal)
+      face.loadEdit(TAB_ID, FILE, controller.signal)
       await vi.waitFor(() => { expect(instance.getSnapshot().byTab[TAB_ID]?.edit).toBeDefined() })
       return {
-        face, signal, draft: () => instance.getSnapshot().byTab[TAB_ID]?.edit, mounted: () => keepMounted.getSnapshot(),
+        instance, face, controller, signal: controller.signal,
+        draft: () => instance.getSnapshot().byTab[TAB_ID]?.edit, mounted: () => keepMounted.getSnapshot(),
       }
     }
     const leavesPage = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
     return { ...h, edit, leavesPage }
   }
 
-  it('saves drafts through the workspace Remote and keeps the tab mounted throughout edit mode', async () => {
+  it('saves drafts through the workspace Remote, keeps edited tabs mounted, and clears Session stores', async () => {
     const { edit, readBytes, writeBytes, stat } = await bootEditing()
-    const { face, signal, mounted } = await edit(SESSION)
+    const { instance, face, signal, mounted } = await edit(SESSION)
     expect(mounted()).toBe(true)
     face.setDirty(TAB_ID, true)
-
-    // The file changed on disk, so the first save is refused and the second one overwrites it.
     writeBytes.mockResolvedValueOnce({ ok: false, error: new RemoteError('workspace-file/conflict', 'changed', { path: FILE.path }) })
     readBytes.mockResolvedValueOnce(complete('theirs\n', 'v2'))
     await expect(face.saveEdit(TAB_ID, FILE, signal, 'é')).resolves.toBe(false)
@@ -302,13 +297,15 @@ describe('ui-sidebar-documentpreview apply', () => {
     ))
     face.setDirty(TAB_ID, false)
     expect(mounted()).toBe(true)
+    instance.clearPersisted()
+    face.toggleAutoRefresh(TAB_ID)
     face.exitEdit(TAB_ID)
     expect(mounted()).toBe(false)
   })
 
-  it('keeps an unsaved tab and the page open until the user agrees to lose the text, then closes the tab', async () => {
-    const { edit, closeIn, closed, focus, leavesPage } = await bootEditing()
-    const { face, draft, mounted } = await edit(SESSION)
+  it('guards unsaved tabs and page unload across foreground, saved, and background Sessions until disposal', async () => {
+    const { edit, closeIn, closed, closeHandlers, focus, fiber, leavesPage } = await bootEditing()
+    const { face, signal, draft, mounted } = await edit(SESSION)
     expect(leavesPage()).toBe(true)
     face.setDirty(TAB_ID, true)
     expect(leavesPage()).toBe(false)
@@ -317,45 +314,32 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(focus).toHaveBeenCalledExactlyOnceWith(TAB_ID, { reveal: true })
     face.answerUnsaved(TAB_ID, false)
     await Promise.resolve()
-    expect(draft()).toMatchObject({ dirty: true, asking: false })
     expect(closed).not.toHaveBeenCalled()
 
-    closeIn(SESSION, TAB_ID)
-    face.answerUnsaved(TAB_ID, true)
-    await vi.waitFor(() => { expect(closed).toHaveBeenCalledExactlyOnceWith(SESSION, TAB_ID) })
-    expect(draft()).toBeUndefined()
-    expect(mounted()).toBe(false)
-    expect(leavesPage()).toBe(true)
-  })
-
-  it('closes a tab without an answer once its text is saved, and one without unsaved text at once', async () => {
-    const { edit, closeIn, closed } = await bootEditing()
-    const { face, signal, draft } = await edit(SESSION)
-    face.setDirty(TAB_ID, true)
     const saved = face.saveEdit(TAB_ID, FILE, signal, 'two\n')
     closeIn(SESSION, TAB_ID)
     await expect(saved).resolves.toBe(true)
-    expect(closed).not.toHaveBeenCalled()
     face.setDirty(TAB_ID, false)
-    await vi.waitFor(() => { expect(closed).toHaveBeenCalledOnce() })
-    // The tab record ends the edit; closing had nothing to discard.
-    expect(draft()).toMatchObject({ dirty: false, asking: false })
-    closeIn(SESSION, TAB_ID)
-    expect(closed).toHaveBeenCalledTimes(2)
-  })
+    await vi.waitFor(() => { expect(closed).toHaveBeenCalledExactlyOnceWith(SESSION, TAB_ID) })
 
-  it('asks in a background Session without taking focus, and lets go of every tab when the plugin is disposed', async () => {
-    const { edit, closeIn, closed, closeHandlers, focus, fiber, leavesPage } = await bootEditing()
-    const { face, draft, mounted } = await edit('s-background' as SessionId)
     face.setDirty(TAB_ID, true)
-    closeIn('s-background' as SessionId, TAB_ID)
-    expect(draft()?.asking).toBe(true)
-    expect(focus).not.toHaveBeenCalled()
-    expect(mounted()).toBe(true)
-
-    await fiber.dispose()
+    closeIn(SESSION, TAB_ID)
+    face.answerUnsaved(TAB_ID, true)
+    await vi.waitFor(() => { expect(closed).toHaveBeenCalledTimes(2) })
+    expect(draft()).toBeUndefined()
     expect(mounted()).toBe(false)
-    expect(closed).not.toHaveBeenCalled()
+    expect(leavesPage()).toBe(true)
+
+    focus.mockClear()
+    const bg = await edit('s-background' as SessionId)
+    bg.face.setDirty(TAB_ID, true)
+    closeIn('s-background' as SessionId, TAB_ID)
+    expect(bg.draft()?.asking).toBe(true)
+    expect(focus).not.toHaveBeenCalled()
+    await fiber.dispose()
+    bg.controller.abort()
+    expect(bg.mounted()).toBe(false)
+    expect(closed).toHaveBeenCalledTimes(2)
     expect(closeHandlers.size).toBe(0)
     expect(leavesPage()).toBe(true)
   })

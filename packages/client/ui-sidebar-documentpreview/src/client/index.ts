@@ -23,7 +23,7 @@ import { TEXTPREVIEW_ID, TEXTPREVIEW_KIND, textDefinition } from './definition.t
 import { FILES_PAGE_KIND } from './directory-handoff.ts'
 import { textFace } from './face.ts'
 import { createReadPage, locationOf } from './rpc.ts'
-import { createTextStore } from './store.ts'
+import { createTextStore, type TextStore } from './store.ts'
 import { UnsavedTabs } from './unsaved.ts'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { DocumentPreviewRegistry } from './document/registry.ts'
@@ -100,7 +100,19 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   ctx.effect(() => disposePreviews)
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-documentpreview: dictionaries')
 
-  const store = createTextStore()
+  const handle = createTextStore()
+  const instances = new Map<string, ReturnType<TextStore['create']>>()
+  const store: typeof handle = {
+    ...handle,
+    create: (scopeKey) => {
+      const instance = handle.create(scopeKey)
+      if (scopeKey !== undefined) instances.set(scopeKey, instance)
+      return { ...instance, clearPersisted() {
+        instance.clearPersisted()
+        if (scopeKey !== undefined) instances.delete(scopeKey)
+      } }
+    },
+  }
   const unsaved = new UnsavedTabs()
   const retained = new Set<() => void>()
   ctx.effect(() => () => {
@@ -130,6 +142,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
       ),
       stat: (file, signal) => ctx.remote.workspaceFiles.stat(file.sessionId, locationOf(file), signal),
       unsaved,
+      tabState: (sessionId, tabId) => instances.get(sessionId)?.getSnapshot().byTab[tabId],
       // The mounted editor holds edited text, its undo history, and its find panel.
       retain: (sessionId, tabId) => {
         const releaseOccurrence = ctx.sidebarRight.tabDomain.occurrence(sessionId, { id: tabId }).retain()

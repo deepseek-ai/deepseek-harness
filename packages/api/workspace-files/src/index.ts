@@ -754,12 +754,6 @@ export class WorkspaceFiles extends TypertRemoteService {
   }
 }
 
-/* v8 ignore start -- exhaustive WorkspaceByteWriteOptions discriminant */
-function assertNever(value: never): never {
-  throw new RemoteError('gateway/bad-request', `Unexpected workspace byte write option: ${JSON.stringify(value)}`, {})
-}
-/* v8 ignore stop */
-
 function writeIntentOf(options: WorkspaceByteWriteOptions): FsWriteIntent {
   switch (options.kind) {
     case 'create':
@@ -768,7 +762,7 @@ function writeIntentOf(options: WorkspaceByteWriteOptions): FsWriteIntent {
       return { kind: 'replaceIfVersion', version: options.baseVersion as FsVersion }
     /* v8 ignore next 2 -- exhaustive WorkspaceByteWriteOptions discriminant */
     default:
-      return assertNever(options)
+      throw new RemoteError('gateway/bad-request', `Unexpected workspace byte write option: ${JSON.stringify(options satisfies never)}`, {})
   }
 }
 

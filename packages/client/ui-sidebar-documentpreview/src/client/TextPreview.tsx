@@ -464,7 +464,7 @@ export function TextPreview({
             <Tooltip label={t(state.autoRefresh ? 'autoRefresh.disable' : 'autoRefresh.enable')} side="bottom" delayMs={500}>
               <button type="button" className={css.tool} aria-label={t('autoRefresh')}
                 aria-pressed={state.autoRefresh} data-textpreview-tool="auto-refresh"
-                onClick={() => { toggleAutoRefresh(tab.id, signal) }}>
+                onClick={() => { toggleAutoRefresh(tab.id) }}>
                 {state.autoRefresh ? <IconPauseOutlineRegular /> : <IconPlayOutlineRegular />}
               </button>
             </Tooltip>
@@ -507,11 +507,7 @@ export function TextPreview({
             && body.scrollTop + body.clientHeight >= body.scrollHeight - 1) loadNext()
         }}
       >
-        <EditNotice
-          t={t}
-          outsideChange={outsideChange}
-          failure={state.editFailure}
-        />
+        <EditNotice t={t} outsideChange={outsideChange} failure={state.editFailure} />
         {mode !== 'renderer' && !hasContent && current?.failure === undefined && (
           <LoadingIndicator label={t('loading')} />
         )}
@@ -572,18 +568,10 @@ export function TextPreview({
           </button>
         )}
       </div>
-      <UnsavedDialog
-        t={t}
-        open={tab.visible && phase !== 'clean' && edit?.asking === true}
-        onCancel={keepEditing}
-        onDiscard={discard}
-      />
+      <UnsavedDialog t={t} open={tab.visible && phase !== 'clean' && edit?.asking === true} onCancel={keepEditing} onDiscard={discard} />
       <SaveConflictDialog
-        t={t}
-        open={tab.visible && saveConflict !== undefined}
-        deleted={saveConflict === 'deleted'}
-        onCancel={cancelConflict}
-        onForceSave={forceSave}
+        t={t} open={tab.visible && saveConflict !== undefined} deleted={saveConflict === 'deleted'}
+        onCancel={cancelConflict} onForceSave={forceSave}
       />
     </PreviewFrame>
   )

@@ -101,8 +101,11 @@ export function stat(version: string): RemoteResult<WorkspaceFileStat> {
 }
 
 /** Host access for edit mode, scripted by the spec. */
-export function editAccess() {
-  return { write: vi.fn<WriteDocumentBytes>(), stat: vi.fn<StatDocument>(), unsaved: new UnsavedTabs() }
+export function editAccess(instance?: ReturnType<TextStore['create']>) {
+  return {
+    write: vi.fn<WriteDocumentBytes>(), stat: vi.fn<StatDocument>(), unsaved: new UnsavedTabs(),
+    tabState: (_sessionId: SessionId, id: TabId) => instance?.getSnapshot().byTab[id],
+  }
 }
 
 /** One failed page read. */
@@ -200,7 +203,7 @@ export function harness(
   const read = vi.fn<ReadWorkspaceFilePage>((_session, _path, offset) =>
     Promise.resolve(pages[offset] ?? failure('workspace-file/not-found', { path: PATH })))
   const bytes = vi.fn<ReadDocumentBytes>()
-  const access = editAccess()
+  const access = editAccess(instance)
   const current = { version: 'v1' as string | undefined, failure: undefined as RemoteFailure | undefined }
   // The face subscribes to the same source that the component's `useResource` reads.
   const metadata = createSnapshotStore(meta(current.version, current.failure))
