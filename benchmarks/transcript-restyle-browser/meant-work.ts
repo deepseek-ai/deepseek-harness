@@ -34,7 +34,10 @@ const COMPACTED_PARTS = [
   // The header actions wrapper has no attribute of its own; the slot it holds does.
   '[data-slot="conversation.header"] :has(> [data-slot="conversation.session.header.actions"])',
 ].join(', ')
-const FOLLOWING_WIDTH = `${MOVING_CONTROLS}, ${COMPACTED_PARTS}`
+/** The line block of a fitted user bubble, whose translation follows the widest line at the current width. A fit
+ * restyles only this block; no attribute names it. */
+const FITTED_LINES = '[class*="_fitted"] > [class*="_lines"]'
+const FOLLOWING_WIDTH = `${MOVING_CONTROLS}, ${COMPACTED_PARTS}, ${FITTED_LINES}`
 /** The column switches between full navigation and a rail or title bar controls.
  * Its own rows and workspace list change, but existing messages do not. */
 const LEFT_SIDEBAR = {

@@ -248,6 +248,80 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
       { timeout: 10_000 },
     ).toBe(0)
 
+    const bubble = page.locator('[data-message-bubble]').filter({ hasText: PROMPT })
+    const { plain, tagged } = await bubble.evaluate(async (element) => {
+      const parent = element.parentElement!
+      const surface = element.firstElementChild!
+      const style = getComputedStyle(surface)
+      const range = document.createRange()
+      const frame = () => new Promise<number>(resolve => requestAnimationFrame(resolve))
+      const measure = (node: Text, chip?: Element) => {
+        const bounds = element.getBoundingClientRect()
+        // Measure the words independently so an invisible space at a soft wrap cannot mask uneven padding.
+        let left = chip?.getBoundingClientRect().left ?? Infinity
+        let right = -Infinity
+        const tops = new Set<number>()
+        for (const word of node.data.matchAll(/\S+/g)) {
+          range.setStart(node, word.index)
+          range.setEnd(node, word.index + word[0].length)
+          for (const rect of range.getClientRects()) {
+            left = Math.min(left, rect.left)
+            right = Math.max(right, rect.right)
+            tops.add(rect.top)
+          }
+        }
+        const start = left - surface.getBoundingClientRect().left
+        const end = bounds.right - right
+        return {
+          width: bounds.width, height: bounds.height, textWidth: right - left, wrapped: tops.size > 1,
+          aligned: Math.abs(bounds.right - parent.getBoundingClientRect().right) < 1,
+          fitted: Math.abs(start - parseFloat(style.paddingLeft)) < 0.05 && Math.abs(start - end) < 0.05,
+        }
+      }
+      const plain = []
+      const tagged = []
+      const original = [...surface.childNodes]
+      const body = document.body.style
+      const family = body.getPropertyValue('--dsh-font-family-text')
+      const maxWidth = parent.style.maxWidth
+      try {
+        const text = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT).nextNode() as Text
+        await frame()
+        for (const width of ['320px', '220px', maxWidth]) {
+          parent.style.maxWidth = width
+          await frame()
+          plain.push(measure(text))
+        }
+        parent.style.maxWidth = '320px'
+        body.setProperty('--dsh-font-family-text', '"Helvetica Neue", sans-serif')
+        await frame()
+        plain.push(measure(text))
+        parent.style.maxWidth = maxWidth
+
+        // A capped chip keeps the same wrapping width while the adjacent text changes width with the font.
+        const chip = document.createElement('span')
+        chip.textContent = 'Quoted request: '.repeat(20)
+        chip.style.cssText = 'display:inline-flex;max-width:min(80%,300px);overflow:hidden;white-space:nowrap'
+        const label = document.createTextNode(' Review it?')
+        surface.replaceChildren(chip, label)
+        for (const font of ['monospace', 'serif']) {
+          body.setProperty('--dsh-font-family-text', font)
+          await frame()
+          tagged.push({ ...measure(label, chip), truncated: chip.scrollWidth > chip.clientWidth })
+        }
+        return { plain, tagged }
+      } finally {
+        parent.style.maxWidth = maxWidth
+        body.setProperty('--dsh-font-family-text', family)
+        surface.replaceChildren(...original)
+      }
+    })
+    for (const sample of plain) expect(sample).toMatchObject({ wrapped: true, fitted: true, aligned: true })
+    expect(tagged[0]!.textWidth).not.toBe(tagged[1]!.textWidth)
+    for (const sample of tagged) expect(sample).toMatchObject({
+      width: tagged[0]!.width, height: tagged[0]!.height, truncated: true, fitted: true, aligned: true,
+    })
+
     // Focus-reveal the footers (hover:hover keeps them opacity-hidden until
     // hover/focus-within). Branch renders only on durably closed turn footers;
     // user bubbles carry none.
