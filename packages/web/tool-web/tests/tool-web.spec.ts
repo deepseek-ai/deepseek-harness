@@ -35,7 +35,8 @@ import {
   WEB_SEARCH_MAX_QUERIES,
   WEB_SEARCH_MAX_RESULTS,
 } from '@deepseek-ai/dsh-tool-web'
-import { createUserMessage, type ContentBlock } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, projectImagesForTextModel, type ContentBlock } from '@deepseek-ai/dsh-llm'
+import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { ToolResult } from '@deepseek-ai/dsh-tools'
 import { parseSearchArgs } from '../src/search.ts'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
@@ -1787,16 +1788,16 @@ describe('web_search image search', () => {
     const HUGE = { ...REF, attachmentId: `sha256:${'cd'.repeat(32)}`, bytes: 32 * 1024 * 1024 + 1 }
 
     /**
-     * Mount the tools with an attachment store and a conversation that holds REF in a user message and HUGE in a
-     * tool result. The store keeps an image at `/store/<first eight id digits>`; with `shown`, the filesystem shows
-     * that file to the model under `/mnt`.
+     * Mount the tools with an attachment store and a conversation, by default one that holds REF in a user message
+     * and HUGE in a tool result. The store keeps an image at `/store/<first eight id digits>`; with `shown`, the
+     * filesystem shows that file to the model under `/mnt`.
      */
-    async function mountWithImages(seen: WebImageSearchRequest[], shown = false) {
+    async function mountWithImages(seen: WebImageSearchRequest[], shown = false, messages: readonly ConversationMessage[] = [
+      { content: [{ type: 'text', text: 'what is this?' }, { type: 'image', attachment: REF }] },
+      { content: [{ type: 'image', attachment: HUGE }] },
+    ]) {
       const read: unknown[] = []
-      const mounted = await mountImageTools(imageProvider(noImages, seen), [
-        { content: [{ type: 'text', text: 'what is this?' }, { type: 'image', attachment: REF }] },
-        { content: [{ type: 'image', attachment: HUGE }] },
-      ])
+      const mounted = await mountImageTools(imageProvider(noImages, seen), messages)
       mounted.ctx.provide('attachments', {
         imageHostPath: (ref: typeof REF) => `/store/${ref.attachmentId.slice('sha256:'.length, 'sha256:'.length + 8)}`,
         readImage: (ref: typeof REF) => {
@@ -1811,6 +1812,9 @@ describe('web_search image search', () => {
     it.each([
       ['its sha256 id', ID, false],
       ['its sha256 id without the prefix', ID.slice('sha256:'.length), false],
+      ['the first eight digits of its sha256 id', 'sha256:abababab', false],
+      ['the first eight digits without the prefix', 'abababab', false],
+      ['more than eight digits of its sha256 id', `sha256:${'ab'.repeat(10)}`, false],
       ['its sha256 id beside a shown path', ID, true],
       ['the read-only path shown with it', '/mnt/store/abababab', true],
     ])('sends the stored bytes of the image named by %s', async (_form, source, shown) => {
@@ -1829,6 +1833,8 @@ describe('web_search image search', () => {
       ['a workspace path', 'shots/a.png', true],
       ['the text of a query', 'red panda', true],
       ['the id of an image outside the conversation', `sha256:${'ef'.repeat(32)}`, true],
+      ['fewer than eight digits of an id', 'sha256:abababa', true],
+      ['eight digits that start no image id of the conversation', 'sha256:12345678', true],
       ['the store path the model was not shown', '/store/abababab', true],
       ['a path while the filesystem shows none', '/store/abababab', false],
     ])('refuses %s without reading or searching', async (_case, source, shown) => {
@@ -1842,6 +1848,51 @@ describe('web_search image search', () => {
       expect(read).toEqual([])
       expect(seen).toEqual([])
       await fiber.dispose()
+    })
+
+    it('sends the image a model that accepts text only names by the id its request shows', async () => {
+      const attachment: ImageAttachmentRef = {
+        attachmentId: brandString<AttachmentId>(ID), mediaType: 'image/png', bytes: PNG.length, width: 2, height: 2,
+      }
+      const [projected] = projectImagesForTextModel([
+        createUserMessage({ content: [{ type: 'image', attachment }], source: { kind: 'user' } }),
+      ])
+      const shown = projected?.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n') ?? ''
+      const source = /sha256:[0-9a-f]+/u.exec(shown)?.[0]
+      expect(source).toBe('sha256:abababab')
+      const seen: WebImageSearchRequest[] = []
+      const { call, read, fiber } = await mountWithImages(seen)
+      expect((await call('web_search', { image: { source } })).isError).toBe(false)
+      expect(read).toEqual([REF])
+      expect(seen.map(request => request.image)).toEqual([{ kind: 'bytes', data: Uint8Array.from(PNG) }])
+      await fiber.dispose()
+    })
+
+    it('refuses digits two images of the conversation share, and takes more digits or an image held twice', async () => {
+      const TWIN = { ...REF, attachmentId: `sha256:abababab${'cd'.repeat(28)}` }
+      const seen: WebImageSearchRequest[] = []
+      const shared = await mountWithImages(seen, false, [
+        { content: [{ type: 'image', attachment: REF }] },
+        { content: [{ type: 'image', attachment: TWIN }] },
+      ])
+      const out = await shared.call('web_search', { image: { source: 'sha256:abababab' } })
+      expect(out.error?.info).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
+      expect(out.error?.message).toContain('image.source: "sha256:abababab" names more than one image in this conversation; '
+        + 'pass more digits of its sha256 id, the read-only path shown with it, or an http(s) image URL')
+      expect(shared.read).toEqual([])
+      expect(seen).toEqual([])
+      expect((await shared.call('web_search', { image: { source: 'sha256:ababababab' } })).isError).toBe(false)
+      expect((await shared.call('web_search', { image: { source: 'ababababcd' } })).isError).toBe(false)
+      expect(shared.read).toEqual([REF, TWIN])
+      await shared.fiber.dispose()
+
+      const twice = await mountWithImages([], false, [
+        { content: [{ type: 'image', attachment: REF }] },
+        { content: [{ type: 'text', text: 'again' }, { type: 'image', attachment: REF }] },
+      ])
+      expect((await twice.call('web_search', { image: { source: 'sha256:abababab' } })).isError).toBe(false)
+      expect(twice.read).toEqual([REF])
+      await twice.fiber.dispose()
     })
 
     it('refuses a conversation image over the query image limit without reading it', async () => {

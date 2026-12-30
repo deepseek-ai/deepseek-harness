@@ -543,19 +543,31 @@ async function loadQueryImage(
 }
 
 /**
+ * The hex digits `name` gives of a sha256 id, written with or without the `sha256:` prefix: all 64, or the leading
+ * eight or more. Eight is what a request shows in place of an image to a model that accepts text only.
+ * @param name - the model-supplied name of a conversation image.
+ * @returns the digits, or undefined for a name that is not such an id.
+ */
+function imageIdDigits(name: string): string | undefined {
+  return /^(?:sha256:)?([0-9a-f]{8,64})$/u.exec(name)?.[1]
+}
+
+/**
  * Read the bytes of an image in the calling Agent's conversation from the attachment store. The image is one the
  * conversation's current messages hold, such as a user attachment or an image a tool returned, and the model names it
- * by the sha256 id, with or without the `sha256:` prefix, or by the read-only path its request showed with the image.
- * No file is read by path, so the model cannot make the tool send a file it was not given.
+ * by the sha256 id, with or without the `sha256:` prefix, by the leading eight or more digits of that id, or by the
+ * read-only path its request showed with the image. No file is read by path, so the model cannot make the tool send
+ * a file it was not given.
  *
  * @param ctx - context whose optional `attachments` service holds the image and whose optional `fs` service maps
  *   an attachment to the read-only path the model was shown.
- * @param name - the model-supplied id or read-only path.
+ * @param name - the model-supplied id, leading digits of an id, or read-only path.
  * @param agent - the calling Agent.
  * @param signal - cancellation signal of the call.
  * @returns the stored image bytes.
  * @throws ToolContextUnavailableError without an attachment service, and ToolArgsError for a name that matches no
- *   image of the conversation or an image over {@link QUERY_IMAGE_MAX_BYTES}.
+ *   image of the conversation, leading digits that several of its images share, or an image over
+ *   {@link QUERY_IMAGE_MAX_BYTES}.
  */
 async function readConversationImage(ctx: Context, name: string, agent: Agent, signal: AbortSignal): Promise<Uint8Array> {
   const attachments = ctx.get('attachments')
@@ -569,7 +581,18 @@ async function readConversationImage(ctx: Context, name: string, agent: Agent, s
   )?.readonlyPath
   const images = agent.session.deriveMessages().flatMap(message => message.content)
     .flatMap(block => block.type === 'image' ? [block.attachment] : [])
-  const ref = images.find(image => image.attachmentId === name || image.attachmentId === `sha256:${name}` || readonlyPath(image) === name)
+  const digits = imageIdDigits(name)
+  // An image the conversation holds twice is one match.
+  const named = digits === undefined ? [] : [...new Map(
+    images.filter(image => image.attachmentId.startsWith(`sha256:${digits}`)).map(image => [image.attachmentId, image]),
+  ).values()]
+  if (named.length > 1) {
+    throw new ToolArgsError([
+      `image.source: "${name}" names more than one image in this conversation; pass more digits of its sha256 id, the`
+      + ' read-only path shown with it, or an http(s) image URL',
+    ])
+  }
+  const ref = named[0] ?? images.find(image => readonlyPath(image) === name)
   if (ref === undefined) {
     throw new ToolArgsError([
       `image.source: "${name}" is neither an http(s) URL nor an image in this conversation; pass the sha256 id or the`
