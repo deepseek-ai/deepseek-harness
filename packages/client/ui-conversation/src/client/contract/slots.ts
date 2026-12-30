@@ -125,6 +125,7 @@ export type MessageImageSource =
     }
   }
   | {
+    /** An image on the web. Only the `inline` layout draws it; the other layouts leave it out. */
     readonly remote: {
       /** http(s) address the browser loads without a Referer; the producer rejects every other scheme. */
       readonly url: string

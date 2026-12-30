@@ -29,14 +29,6 @@
   cursor: zoom-in;
 }
 
-.frame[data-remote='link'] {
-  cursor: pointer;
-}
-
-.frame[data-remote='image'] {
-  cursor: default;
-}
-
 .frame[data-variant='tile'] {
   width: 64px;
   height: 64px;

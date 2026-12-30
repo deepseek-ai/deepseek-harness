@@ -606,24 +606,19 @@ describe('inline thumbnails', () => {
   })
 })
 
-describe('web images in a gallery', () => {
+describe('web images outside the inline layout', () => {
   const gallery = (images: readonly MessageImageSpec[]) => render(<ImageGallery
     getTriggerProps={contextMenuHook()().getTriggerProps} fileDrag={fileDrag} images={images}
     load={vi.fn(async () => 'blob:unused')} align="start" labels={labels} />)
 
-  it('draws a lone web image in the square box of an image of unknown size, linked to its page', () => {
-    const view = gallery([{ remote: { url: 'https://cdn.example/a', name: 'a', href: 'https://site.example/a.html' } }])
-    const link = view.getByRole('link', { name: 'a' })
-    expect(link.getAttribute('href')).toBe('https://site.example/a.html')
-    expect(link.getAttribute('data-variant')).toBe('single')
-    expect(link.getAttribute('style')).toContain('width: 240px')
-    expect(link.getAttribute('style')).toContain('height: 240px')
-    expect(link.querySelector('img')?.getAttribute('referrerpolicy')).toBe('no-referrer')
+  it('leaves a web image out and sizes the stored images as if it were not there', () => {
+    const view = gallery([{ remote: { url: 'https://cdn.example/a', name: 'a', href: 'https://site.example/a.html' } }, { attachment }])
+    expect(view.queryByRole('link')).toBeNull()
+    expect(view.container.querySelector('img[src="https://cdn.example/a"]')).toBeNull()
+    expect([...view.container.querySelectorAll('[data-variant]')].map(box => box.getAttribute('data-variant'))).toEqual(['single'])
   })
 
-  it('draws web images among several as tiles the stylesheet sizes', () => {
-    const view = gallery([{ remote: { url: 'https://cdn.example/a' } }, { attachment }])
-    const box = view.getByAltText('图片').parentElement!
-    expect([box.tagName, box.getAttribute('data-variant'), box.getAttribute('style')]).toEqual(['SPAN', 'tile', null])
+  it('draws nothing for web images alone', () => {
+    expect(gallery([{ remote: { url: 'https://cdn.example/a' } }]).container.innerHTML).toBe('')
   })
 })

@@ -5,7 +5,6 @@ import {
   DraggableImage, HoverCard, IconRefreshOutlineRegular, ImageLightbox, type FileDragActions,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ImageLoader, MessageImageLabels, MessageImageSpec, StoredImageSpec } from './MessageImage.tsx'
-import { RemoteImage, type RemoteImageSpec } from './RemoteImage.tsx'
 import { useImageUrl } from './use-image-url.ts'
 import css from './InlineImages.module.css'
 
@@ -120,16 +119,28 @@ function InlineImage({ image, load, labels, fileDrag, getTriggerProps }: Omit<In
   )
 }
 
-/** A web image's thumbnail, which opens the page the image was found on. */
+/** The web image of a gallery entry. */
+type RemoteImageSpec = Extract<MessageImageSpec, { readonly remote: unknown }>['remote']
+
+/**
+ * A web image's thumbnail: loaded from its own address without a Referer. It links to the page the image was
+ * found on, and without such a page it is a plain box.
+ */
 function InlineRemoteImage({ remote, labels, onError }: {
   readonly remote: RemoteImageSpec
   readonly labels: MessageImageLabels
   readonly onError: (url: string) => void
 }) {
   const name = remote.name ?? labels.image
+  const picture = (
+    <img src={remote.url} alt={name} loading="lazy" decoding="async" referrerPolicy="no-referrer" draggable={false}
+      onError={() => { onError(remote.url) }} />
+  )
+  const thumbnail = remote.href === undefined
+    ? <span className={css.thumbnail} data-remote="image">{picture}</span>
+    : <a className={css.thumbnail} data-remote="link" href={remote.href} target="_blank" rel="noopener noreferrer">{picture}</a>
   return (
-    <HoverCard inline above openDelayMs={MAGNIFY_DELAY_MS}
-      anchor={<RemoteImage remote={remote} name={name} className={css.thumbnail} onError={onError} />}
+    <HoverCard inline above openDelayMs={MAGNIFY_DELAY_MS} anchor={thumbnail}
       content={magnified(remote.url, name, undefined, true)} />
   )
 }
