@@ -32,11 +32,11 @@ describe('ctx.get() visibility', () => {
     const ctx = root()
     const release = Promise.withResolvers<undefined>()
     const seen: unknown[] = []
-    const provider = ctx.plugin({
+    const provider = ctx.use({
       apply(child: Context) {
         child.provide('getSemanticsFoo', { value: 1 })
         seen.push(child.get('getSemanticsFoo'))
-        child.plugin((grandchild: Context) => {
+        child.use((grandchild: Context) => {
           seen.push(grandchild.get('getSemanticsFoo'))
         })
         return release.promise
@@ -54,7 +54,7 @@ describe('ctx.get() visibility', () => {
   it('exposes an unloading provider to its dependents', async () => {
     const ctx = root()
     const seen: unknown[] = []
-    const provider = ctx.plugin((child: Context) => {
+    const provider = ctx.use((child: Context) => {
       child.provide('getSemanticsFoo', { value: 1 })
     })
     await tick()
@@ -72,7 +72,7 @@ describe('ctx.get() visibility', () => {
 
   it('resolves the exemption at the def site of a service method', async () => {
     const ctx = root()
-    ctx.plugin(GetSemanticsReader)
+    ctx.use(GetSemanticsReader)
     await tick()
     const seen: unknown[] = []
     const release = Promise.withResolvers<undefined>()
