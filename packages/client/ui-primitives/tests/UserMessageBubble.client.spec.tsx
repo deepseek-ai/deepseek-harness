@@ -3,6 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { UserMessageBubble } from '../src/client/UserMessageBubble.tsx'
+import { ReferenceChip, UserTextRun } from '../src/client/user-text.tsx'
 
 afterEach(cleanup)
 
@@ -77,6 +78,36 @@ describe('UserMessageBubble', () => {
       edges.set('short', 180)
       const { block } = renderFitted(<dl><dt>longer</dt><dd>short</dd><dd>{'\n'}</dd></dl>)
       deliver(200)
+      expect(block.style.transform).toBe('translateX(50px)')
+    })
+
+    it('keeps indentation, tabs and repeated spaces while fitting the last visible character', () => {
+      const text = '  first    second\tlast   \n next line '
+      edges.set('first', 235)
+      edges.set('second', 260)
+      edges.set('last', 275.625)
+      edges.set('   ', 310)
+      const { block } = renderFitted(<UserTextRun text={text} />)
+      deliver(200)
+      expect(block.textContent).toBe(text)
+      expect(block.style.transform).toBe('translateX(24.375px)')
+    })
+
+    it('fits a direct string with a hanging space and keeps interior words together', () => {
+      edges.set('two words', 255)
+      edges.set(' ', 260)
+      const { block } = renderFitted('two words ')
+      deliver(200)
+      expect(block.textContent).toBe('two words ')
+      expect(block.style.transform).toBe('translateX(45px)')
+    })
+
+    it('preserves repeated spaces in an inline reference label', () => {
+      edges.set('report', 210)
+      edges.set('draft', 250)
+      const { block } = renderFitted(<ReferenceChip appearance="skill" label="report  draft" title="report  draft" />)
+      deliver(200)
+      expect(block.textContent).toBe('report  draft')
       expect(block.style.transform).toBe('translateX(50px)')
     })
 

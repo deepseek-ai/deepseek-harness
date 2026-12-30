@@ -255,15 +255,27 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
       const style = getComputedStyle(surface)
       const range = document.createRange()
       const frame = () => new Promise<number>(resolve => requestAnimationFrame(resolve))
-      const measure = (first: Element | Range) => {
+      const measure = (node: Text, chip?: Element) => {
         const bounds = element.getBoundingClientRect()
-        const text = range.getBoundingClientRect()
-        const left = first.getBoundingClientRect().left
+        // Measure the words independently so an invisible space at a soft wrap cannot mask uneven padding.
+        let left = chip?.getBoundingClientRect().left ?? Infinity
+        let right = -Infinity
+        const tops = new Set<number>()
+        for (const word of node.data.matchAll(/\S+/g)) {
+          range.setStart(node, word.index)
+          range.setEnd(node, word.index + word[0].length)
+          for (const rect of range.getClientRects()) {
+            left = Math.min(left, rect.left)
+            right = Math.max(right, rect.right)
+            tops.add(rect.top)
+          }
+        }
+        const start = left - surface.getBoundingClientRect().left
+        const end = bounds.right - right
         return {
-          width: bounds.width, height: bounds.height, textWidth: text.width,
+          width: bounds.width, height: bounds.height, textWidth: right - left, wrapped: tops.size > 1,
           aligned: Math.abs(bounds.right - parent.getBoundingClientRect().right) < 1,
-          fitted: Math.abs(surface.getBoundingClientRect().left + parseFloat(style.paddingLeft) - left) < 1
-            && Math.abs(bounds.right - parseFloat(style.paddingRight) - text.right) < 1,
+          fitted: Math.abs(start - parseFloat(style.paddingLeft)) < 0.05 && Math.abs(start - end) < 0.05,
         }
       }
       const plain = []
@@ -273,25 +285,29 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
       const family = body.getPropertyValue('--dsh-font-family-text')
       const maxWidth = parent.style.maxWidth
       try {
-        range.selectNodeContents(document.createTreeWalker(surface, NodeFilter.SHOW_TEXT).nextNode()!)
+        const text = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT).nextNode() as Text
         await frame()
         for (const width of ['320px', '220px', maxWidth]) {
           parent.style.maxWidth = width
           await frame()
-          const lines = range.getClientRects()
-          plain.push({ ...measure(range), wrapped: lines[0]!.top !== lines[lines.length - 1]!.top })
+          plain.push(measure(text))
         }
+        parent.style.maxWidth = '320px'
+        body.setProperty('--dsh-font-family-text', '"Helvetica Neue", sans-serif')
+        await frame()
+        plain.push(measure(text))
+        parent.style.maxWidth = maxWidth
 
         // A capped chip keeps the same wrapping width while the adjacent text changes width with the font.
         const chip = document.createElement('span')
         chip.textContent = 'Quoted request: '.repeat(20)
         chip.style.cssText = 'display:inline-flex;max-width:min(80%,300px);overflow:hidden;white-space:nowrap'
-        surface.replaceChildren(chip, ' Review it?')
-        range.selectNodeContents(surface.lastChild!)
+        const label = document.createTextNode(' Review it?')
+        surface.replaceChildren(chip, label)
         for (const font of ['monospace', 'serif']) {
           body.setProperty('--dsh-font-family-text', font)
           await frame()
-          tagged.push({ ...measure(chip), truncated: chip.scrollWidth > chip.clientWidth })
+          tagged.push({ ...measure(label, chip), truncated: chip.scrollWidth > chip.clientWidth })
         }
         return { plain, tagged }
       } finally {

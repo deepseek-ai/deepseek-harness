@@ -1,15 +1,29 @@
 /** Shared user-message background, typography, content inset, and optional line fitting. */
-import { createContext, useContext, useState, type ComponentPropsWithoutRef, type PropsWithChildren } from 'react'
+import { createContext, useContext, useState, type ComponentPropsWithoutRef, type PropsWithChildren, type ReactNode } from 'react'
 import clsx from 'clsx'
+import { UserTextFormat } from './user-text.tsx'
 import css from './UserMessageBubble.module.css'
 
 /** Native div attributes for user-authored message content. */
 export interface UserMessageBubbleProps extends ComponentPropsWithoutRef<'div'> {
   /**
-   * Shrink the bubble to its widest rendered line without changing where lines wrap.
+   * Fit the widest visible line, preserving indentation and excluding trailing spaces.
    * Omit it for content that sizes itself, such as JSON blocks or single-line previews.
    */
   fit?: boolean | undefined
+}
+
+// Pre-line drops spaces at soft wraps. Only whitespace that it would collapse needs its own box.
+function fittedText(text: string): ReactNode {
+  const parts: ReactNode[] = []
+  let start = 0
+  for (const match of text.matchAll(/[ \t]{2,}|\t|^ | $/gm)) {
+    parts.push(text.slice(start, match.index), <span key={match.index} className={css.spaces}>{match[0]}</span>)
+    start = match.index + match[0].length
+  }
+  if (start === 0) return text
+  parts.push(text.slice(start))
+  return parts
 }
 
 function isAtomicInline(element: Element): boolean {
@@ -26,6 +40,7 @@ function contentRight(parent: Element, range: Range): number {
       const rect = range.getBoundingClientRect()
       if (rect.width > 0) right = Math.max(right, rect.right)
     } else if (child instanceof Element) {
+      if (child.className === css.spaces) continue
       const edge = isAtomicInline(child) ? child.getBoundingClientRect().right : contentRight(child, range)
       right = Math.max(right, edge)
     }
@@ -38,7 +53,7 @@ function measureGap({ target, contentRect: { x, width } }: ResizeObserverEntry, 
   const right = contentRight(target, range)
   if (!Number.isFinite(right)) return 0
   const contentLeft = target.getBoundingClientRect().left + x
-  return Math.max(0, Math.floor(contentLeft + width - right))
+  return Math.max(0, contentLeft + width - right)
 }
 
 function observeFonts(refit: () => void) {
@@ -118,7 +133,11 @@ export function UserMessageBubble({ className, fit = false, children, ...props }
   if (!fit) return <div {...props} className={clsx(css.bubble, className)}>{children}</div>
   return (
     <div {...props} className={clsx(css.bubble, css.fitted, className)}>
-      <div className={css.lines} ref={fitLines}>{children}</div>
+      <div className={css.lines} ref={fitLines}>
+        <UserTextFormat value={fittedText}>
+          {typeof children === 'string' ? fittedText(children) : children}
+        </UserTextFormat>
+      </div>
     </div>
   )
 }
