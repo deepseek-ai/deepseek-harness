@@ -35,8 +35,8 @@ const refuse = vi.hoisted(() => ({
   renameGate: undefined as Promise<void> | undefined,
   /** Removals of residue directories fail EACCES while set. */
   residueRemoval: false,
-  /** Next lock acquisition (flock, or the Windows semaphore) fails EACCES, a non-contention refusal. */
-  flock: false,
+  /** Next lock acquisition fails EACCES, a non-contention refusal. */
+  lock: false,
 }))
 
 const migrations = vi.hoisted(() => ({ prepared: 0 }))
@@ -65,30 +65,17 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   }
 })
 
-vi.mock('@deepseek-ai/node-addon-system/flock', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@deepseek-ai/node-addon-system/flock')>()
+vi.mock('@deepseek-ai/dsh-file-lock', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@deepseek-ai/dsh-file-lock')>()
   return {
-    tryLockExclusive: async (fd: number): Promise<void> => {
-      if (refuse.flock) {
-        refuse.flock = false
-        throw Object.assign(new Error('EACCES: injected flock refusal'), { code: 'EACCES' })
-      }
-      return actual.tryLockExclusive(fd)
-    },
-  }
-})
-
-// Windows locks a named semaphore instead of calling flock; the same flag refuses it.
-vi.mock('../src/win32.ts', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/win32.ts')>()
-  return {
-    ...actual,
-    acquireLockHandleWin32: async (path: string): Promise<number> => {
-      if (refuse.flock) {
-        refuse.flock = false
-        throw Object.assign(new Error('EACCES: injected lock refusal'), { code: 'EACCES' })
-      }
-      return actual.acquireLockHandleWin32(path)
+    FileLock: {
+      tryAcquire: async (path: string) => {
+        if (refuse.lock) {
+          refuse.lock = false
+          throw Object.assign(new Error('EACCES: injected lock refusal'), { code: 'EACCES' })
+        }
+        return actual.FileLock.tryAcquire(path)
+      },
     },
   }
 })
@@ -111,7 +98,7 @@ afterEach(async () => {
   refuse.rename = false
   refuse.renameGate = undefined
   refuse.residueRemoval = false
-  refuse.flock = false
+  refuse.lock = false
   migrations.prepared = 0
   vi.restoreAllMocks()
   for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
@@ -167,7 +154,7 @@ describe('JSONL session deletion', () => {
     const root = await freshRoot()
     const { persistence } = await mount(root)
     await stored(persistence, 'refused')
-    refuse.flock = true
+    refuse.lock = true
     await expect(persistence.reserveDeletion(id('refused'))).rejects.toMatchObject({ code: 'EACCES' })
     // The failed reservation dropped its in-process claim.
     const writer = await persistence.open(id('refused'), 'write')
