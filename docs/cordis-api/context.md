@@ -341,7 +341,7 @@ Works across realms and across multiple copies of cordis, because the brand is k
 /**
  * Get a service value without requiring `inject`.
  *
- * Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not active is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
+ * Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not ready (`fiber.isReady` is false) is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
  *
  * @param name — the service name.
  * @returns the service value, or `undefined` when not available.
@@ -352,7 +352,7 @@ get(name: string): any
 
 Get a service value without requiring `inject`.
 
-Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not active is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
+Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not ready (`fiber.isReady` is false) is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
 
 - `name` — the service name.
 

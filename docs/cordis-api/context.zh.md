@@ -343,7 +343,7 @@ static is(value: any): value is Context
 /**
  * Get a service value without requiring `inject`.
  *
- * Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not active is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
+ * Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not ready (`fiber.isReady` is false) is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
  *
  * @param name — the service name.
  * @returns the service value, or `undefined` when not available.
@@ -354,7 +354,7 @@ get(name: string): any
 
 获取服务值，无需满足 `inject` 要求。
 
-如果当前隔离域中没有 fiber 提供该服务，则返回 `undefined`。当调用方 fiber 或其祖先提供该服务，或调用代码已注入该服务时，即使提供方未处于活跃状态，仍会返回该实现。
+如果当前隔离域中没有 fiber 提供该服务，则返回 `undefined`。当调用方 fiber 或其祖先提供该服务，或调用代码已注入该服务时，即使提供方尚未就绪（`fiber.isReady` 为 false），仍会返回该实现。
 
 - `name`：服务名称。
 
