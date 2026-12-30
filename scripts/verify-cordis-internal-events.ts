@@ -1,8 +1,9 @@
 /**
  * Reject first-party production uses of Cordis `internal/*` events outside the recorded allowlist.
  *
- * Apart from `internal/config`, whose listeners are installed on the plugin's own fiber, Cordis
- * internal events are framework hooks for global services to observe global state. A plugin that
+ * Apart from `internal/update`, whose non-global listeners are registered on the plugin's own fiber
+ * and receive only that fiber's updates, Cordis internal events are framework hooks for global
+ * services to observe global state. A plugin that
  * waits for an optional service uses `ctx.inject()`, one that reacts to its own fiber unloading
  * uses `fiber.signal`, and one that needs to veto its own event needs a public extension point.
  *
@@ -11,7 +12,7 @@
  * starting with `internal/` is a use wherever the method is reached. The event-name argument is the
  * first argument, or the second for an emit-family call whose explicit object-like `thisArg`
  * occupies the first; an ambiguous non-literal first argument is not guessed as either role.
- * `internal/config` is exempt. Aliased, computed, or assembled event names are outside the check.
+ * `internal/update` is exempt. Aliased, computed, or assembled event names are outside the check.
  * Only first-party production source is scanned.
  * `scripts/cordis-internal-events.allowlist.json` records the remaining uses with their reasons;
  * an entry that no longer matches a use fails the gate so the list stays current.
@@ -29,8 +30,10 @@ export const CORDIS_INTERNAL_EVENTS_ALLOWLIST = 'scripts/cordis-internal-events.
 
 const INTERNAL_EVENT_PREFIX = 'internal/'
 
-/** The one internal event that may be listened anywhere: config resolution runs on the plugin's own fiber. */
-const CONFIG_EVENT = 'internal/config'
+/** The one internal event that may be listened without an allowlist entry: a non-global listener is
+ * registered on the plugin's own fiber (`this.fiber._hooks['internal/update']`) and receives only
+ * that fiber's updates. */
+const FIBER_SCOPED_EVENT = 'internal/update'
 
 /** Cordis event API methods that accept an event name. */
 const EVENT_METHODS = new Set(['on', 'once', 'emit', 'parallel', 'serial', 'bail', 'waterfall'])
@@ -125,7 +128,7 @@ export function findCordisInternalEventUses(file: string, sourceText: string): C
         else candidates = []
         for (const argument of candidates) {
           if (argument === undefined || !ts.isStringLiteralLike(argument)) continue
-          if (!argument.text.startsWith(INTERNAL_EVENT_PREFIX) || argument.text === CONFIG_EVENT) continue
+          if (!argument.text.startsWith(INTERNAL_EVENT_PREFIX) || argument.text === FIBER_SCOPED_EVENT) continue
           uses.push({
             file,
             line: source.getLineAndCharacterOfPosition(argument.getStart(source)).line + 1,
@@ -180,8 +183,8 @@ export function readCordisInternalEventAllowlist(repoRoot: string = root): Cordi
     if (typeof file !== 'string' || file.length === 0 || file.startsWith('/') || file.includes('\\') || file.split('/').includes('..')) {
       throw new Error(`${GATE}: ${CORDIS_INTERNAL_EVENTS_ALLOWLIST} entry ${String(index)} has an invalid file`)
     }
-    if (typeof event !== 'string' || !event.startsWith(INTERNAL_EVENT_PREFIX) || event === CONFIG_EVENT) {
-      throw new Error(`${GATE}: ${CORDIS_INTERNAL_EVENTS_ALLOWLIST} entry ${String(index)} must name an internal event other than ${CONFIG_EVENT}`)
+    if (typeof event !== 'string' || !event.startsWith(INTERNAL_EVENT_PREFIX) || event === FIBER_SCOPED_EVENT) {
+      throw new Error(`${GATE}: ${CORDIS_INTERNAL_EVENTS_ALLOWLIST} entry ${String(index)} must name an internal event other than ${FIBER_SCOPED_EVENT}`)
     }
     if (typeof reason !== 'string' || reason.trim().length === 0) {
       throw new Error(`${GATE}: ${CORDIS_INTERNAL_EVENTS_ALLOWLIST} entry ${String(index)} needs a reason`)
@@ -222,7 +225,7 @@ export function verifyCordisInternalEvents(repoRoot: string = root): number {
 function main(): void {
   try {
     const count = verifyCordisInternalEvents()
-    console.log(`${GATE}: ${String(count)} allowlisted Cordis internal event uses; ${CONFIG_EVENT} is exempt.`)
+    console.log(`${GATE}: ${String(count)} allowlisted Cordis internal event uses; ${FIBER_SCOPED_EVENT} is exempt.`)
   } catch (error: unknown) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 1

@@ -41,18 +41,18 @@ describe('findCordisInternalEventUses', () => {
       "ctx.once('internal/plugin', listener)",
       "ctx.emit('internal/commit', fiber, config)",
       "ctx.parallel({}, 'internal/service', name, value)",
-      "ctx.serial('internal/update', resolved, next)",
+      "ctx.serial('internal/get', ctx, name, error, next)",
       "ctx.bail('internal/listener', name, listener, prepend)",
-      "ctx.waterfall('internal/get', ctx, name, error, next)",
+      "ctx.waterfall('internal/set', ctx, name, value, error, next)",
     ].join('\n')
     expect(findCordisInternalEventUses(use, source).map(found => `${String(found.line)} ${found.event} ${found.method}`)).toEqual([
       '1 internal/status on',
       '2 internal/plugin once',
       '3 internal/commit emit',
       '4 internal/service parallel',
-      '5 internal/update serial',
+      '5 internal/get serial',
       '6 internal/listener bail',
-      '7 internal/get waterfall',
+      '7 internal/set waterfall',
     ])
   })
 
@@ -74,10 +74,10 @@ describe('findCordisInternalEventUses', () => {
     ])
   })
 
-  it('excludes internal/config and non-event calls', () => {
+  it('excludes internal/update and non-event calls', () => {
     const source = [
-      "ctx.on('internal/config', listener)",
-      "ctx.waterfall('internal/config', fiber, next)",
+      "ctx.on('internal/update', listener)",
+      "ctx.waterfall('internal/update', fiber, next)",
       "ctx.on('session/event', listener)",
       "ctx.emit('session/event', 'internal/status')",
       "ctx.waterfall('session/event', ctx, name, 'internal/status')",
@@ -88,6 +88,11 @@ describe('findCordisInternalEventUses', () => {
       "// ctx.on('internal/status', listener)",
     ].join('\n')
     expect(findCordisInternalEventUses(use, source)).toEqual([])
+  })
+
+  it('does not exempt internal/config', () => {
+    expect(findCordisInternalEventUses(use, "ctx.on('internal/config', listener)").map(found => found.event))
+      .toEqual(['internal/config'])
   })
 
   it('does not see assembled or computed event names', () => {
@@ -149,7 +154,7 @@ describe('verifyCordisInternalEvents', () => {
 
   it.each([
     ['not an array', '{}', /must be an array/],
-    ['an internal/config entry', allowlist([{ ...entry, event: 'internal/config' }]), /must name an internal event other than internal\/config/],
+    ['an internal/update entry', allowlist([{ ...entry, event: 'internal/update' }]), /must name an internal event other than internal\/update/],
     ['a duplicate entry', allowlist([entry, entry]), /repeats packages\/group\/example\/src\/index\.ts internal\/status/],
     ['a missing reason', allowlist([{ ...entry, reason: ' ' }]), /needs a reason/],
     ['an absolute path', allowlist([{ ...entry, file: '/tmp/index.ts' }]), /invalid file/],
