@@ -26,23 +26,16 @@ export function apply(ctx, config = {}) {
     }
     agent.inject(pending)
     const failure = new Error('fixture queue-clear refusal')
-    const stopRejecting = ctx.on('internal/dispatch', (_mode, eventName, args) => {
-      if (eventName !== 'session/event') return
-      const [session, event] = args
+    const stopRejecting = ctx.on('session/before-append', (session, event) => {
       if (session === agent.session && event.type === 'agent/inbox/spliced'
-        && event.data.outcome === 'canceled' && (event.data.removedCount ?? 0) > 0) throw failure
+        && event.data.outcome === 'canceled' && (event.data.removedCount ?? 0) > 0) return failure
     })
     let rejected = false
     try {
       try {
         agent.cancel({ kind: 'user' })
       } catch (error) {
-        // `emit()` aggregates listener errors, so the veto arrives as an
-        // AggregateError carrying this fixture's failure; any other error is
-        // still a real mismatch.
-        const isolated = error === failure
-          || (error instanceof AggregateError && error.errors.includes(failure))
-        if (!isolated) throw error
+        if (error !== failure) throw error
         rejected = true
       }
     } finally {

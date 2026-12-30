@@ -8,7 +8,6 @@ import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { type SessionId, TurnEndReason } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -121,15 +120,13 @@ describe('tool JSON parse', () => {
 })
 
 describe('thrown-value propagation', () => {
-  it('preserves non-Error throws from pre-commit dispatch validation', async () => {
+  it('preserves non-Error throws from session/before-append validation', async () => {
     const adapter = new MockAdapter([textResponse('ok')])
     const ctx = await harness(adapter)
     const agent = await createTestAgent(ctx, brandString<SessionId>('a1'), { provider: 'mock', model: 'mock' })
 
     let threwOnce = false
-    ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const event = args[1] as SessionEvent
+    ctx.on('session/before-append', (_session, event) => {
       if (event.type === 'turn/start' && !threwOnce) {
         threwOnce = true
         throw 'naked string error'
@@ -143,8 +140,7 @@ describe('thrown-value propagation', () => {
     send(agent, 'survives as the next item')
     await waitForIdle(ctx, agent)
     expect(errors).toHaveLength(1)
-    expect(errors[0]).toBeInstanceOf(AggregateError)
-    expect((errors[0] as AggregateError).errors).toEqual(['naked string error'])
+    expect(errors[0]).toBe('naked string error')
     expect(adapter.requests).toHaveLength(0)
     const starts = agent.session.snapshotEvents().filter(event => event.type === 'turn/start')
     const ends = agent.session.snapshotEvents().filter(event => event.type === 'turn/end')
@@ -319,12 +315,10 @@ describe('stream failure edges', () => {
     // A pre-commit durable-settlement veto is not an adapter-boundary failure,
     // so it is not offered as a failed finish.
     let vetoed = false
-    ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const event = args[1] as SessionEvent
+    ctx.on('session/before-append', (_session, event) => {
       if (event.type === 'assistant/message' && !vetoed) {
         vetoed = true
-        throw new Error('reject the first chunk')
+        return new Error('reject the first chunk')
       }
     })
 
@@ -344,12 +338,10 @@ describe('post-turn continuation edges', () => {
     const ctx = await harness(adapter)
     const agent = await createTestAgent(ctx, brandString<SessionId>('whenidle-reject'), { provider: 'mock', model: 'mock' })
     let rejected = false
-    ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const event = args[1] as SessionEvent
+    ctx.on('session/before-append', (_session, event) => {
       if (event.type === 'turn/start' && !rejected) {
         rejected = true
-        throw new Error('veto turn start while a waiter is pending')
+        return new Error('veto turn start while a waiter is pending')
       }
     })
 
@@ -366,10 +358,8 @@ describe('persistent step-close rejection', () => {
     const agent = await createTestAgent(ctx, brandString<SessionId>('stepend-double-veto'), { provider: 'mock', model: 'mock' })
     // Persistently reject step/end: the catch's own close attempt fails too,
     // and the contained failure must not strand status at running.
-    ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const event = args[1] as SessionEvent
-      if (event.type === 'step/end') throw new Error('step close permanently rejected')
+    ctx.on('session/before-append', (_session, event) => {
+      if (event.type === 'step/end') return new Error('step close permanently rejected')
     })
     const statuses: string[] = []
     ctx.on('agent/status', ({ agent: subject, status }) => { if (subject === agent) statuses.push(status) })
@@ -418,13 +408,12 @@ describe('turn close failure containment', () => {
     const adapter = new MockAdapter([textResponse('ok')])
     const ctx = await harness(adapter)
     const agent = await createTestAgent(ctx, brandString<SessionId>('turnend-veto'), { provider: 'mock', model: 'mock' })
+    const failure = new Error('reject turn end')
     let vetoed = false
-    ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const event = args[1] as SessionEvent
+    ctx.on('session/before-append', (_session, event) => {
       if (event.type === 'turn/end' && !vetoed) {
         vetoed = true
-        throw new Error('reject turn end')
+        return failure
       }
     })
     const errors: unknown[] = []
@@ -434,8 +423,7 @@ describe('turn close failure containment', () => {
     await agent.whenIdle()
 
     // The close failure is reported live; the machine still reaches idle.
-    expect(errors.some(e => e instanceof AggregateError
-      && e.errors.some(member => member instanceof Error && member.message === 'reject turn end'))).toBe(true)
+    expect(errors).toEqual([failure])
     expect(agent.status).toBe('idle')
     expect(adapter.requests).toHaveLength(1)
   })

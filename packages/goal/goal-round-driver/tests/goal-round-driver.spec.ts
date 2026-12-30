@@ -1135,10 +1135,8 @@ describe('same-session goal driving', () => {
 
   it('disarms when a round turn/end cannot commit', async () => {
     const test = await harness([textResponse('round ran')])
-    test.ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const event = args[1] as { type: string }
-      if (event.type === 'turn/end') throw new Error('turn close permanently rejected')
+    test.ctx.on('session/before-append', (_session, event) => {
+      if (event.type === 'turn/end') return new Error('turn close permanently rejected')
     })
     test.ctx.goals.create(test.agent, { objective: 'survive a lost turn end' })
     await waitForRequests(test.adapter, 1)
