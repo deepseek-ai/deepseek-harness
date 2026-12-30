@@ -83,10 +83,10 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
 /**
  * Required browser services: the tab registry and its controller, the slot registry, copy, the
- * workspace Remote for bytes, paged text reads, and writes, and the Sessions that unsaved changes keep.
+ * workspace Remote for bytes, paged text reads, and writes.
  */
 export const inject = [
-  'slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'remote', 'remote:workspaceFiles', 'configForms', 'resources', 'fileDrag', 'sessions',
+  'slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'remote', 'remote:workspaceFiles', 'configForms', 'resources', 'fileDrag',
 ]
 
 /**
@@ -98,11 +98,12 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
   const previews = new DocumentPreviewRegistry()
   const disposePreviews = ctx[ClientContext.services].provide('documentPreviews', previews)
   ctx.effect(() => disposePreviews)
-  ctx.effect(() => ctx.sidebarRightTabs.register(textDefinition()), 'ui-sidebar-documentpreview: text type')
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-documentpreview: dictionaries')
 
   const store = createTextStore()
-  const unsaved = new UnsavedTabs(ctx.sessions)
+  const unsaved = new UnsavedTabs()
+  // The mounted editor holds edited text, its undo history, and its find panel.
+  ctx.effect(() => ctx.sidebarRightTabs.register({ ...textDefinition(), keepMounted: unsaved.isEditing }), 'ui-sidebar-documentpreview: text type')
   ctx.effect(() => unsaved.guardPage(), 'ui-sidebar-documentpreview: leaving the page')
   ctx.effect(() => ctx.sidebarRight.registerCloseHandler(TEXTPREVIEW_KIND, (sessionId, tab) => {
     if (!unsaved.ask(sessionId, tab.id)) return undefined

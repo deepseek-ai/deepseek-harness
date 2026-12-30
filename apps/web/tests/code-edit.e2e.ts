@@ -63,9 +63,9 @@ async function withWorkspace(
         await column.locator('[data-sidebar-right-guide-entry="files"]').click()
       }
       await showFiles()
-      const code = column.locator('[data-code-viewer]')
+      const code = column.locator('[data-code-viewer]').filter({ visible: true })
       const source = code.getByRole('textbox', { name: 'Code', exact: true })
-      const tab = (title: string) => column.locator('[data-dockkit-tab]').filter({ has: page.getByText(title, { exact: true }) })
+      const tab = (title: string) => column.locator('[data-dockkit-tab]').filter({ visible: true, has: page.getByText(title, { exact: true }) })
       const open = async (file: string) => {
         await tab('Files').click()
         await column.locator('[data-files-entry="file"]').getByRole('button', { name: file, exact: true }).click()
@@ -241,11 +241,11 @@ it.skipIf(webSnapshotMode() === 'record')('asks before an outside change, a clos
   })
 })
 
-it.skipIf(webSnapshotMode() === 'record')('keeps unsaved text while another session shows', async () => {
+it.skipIf(webSnapshotMode() === 'record')('keeps unsaved text and saved undo history while another session shows', async () => {
   await withWorkspace('switch', { 'draft.txt': 'export const value = 1\n' }, async (preview) => {
-    const { page, source, dirty, dialog, tab, showFiles, edit, firstLine } = preview
+    const { page, source, dirty, dialog, tab, showFiles, edit, disk, firstLine } = preview
     const finished = page.getByRole('treeitem').filter({ hasText: 'Reply with the single word' }).last()
-    // No recent view keeps a session without messages, so only its unsaved text does.
+    // No recent view keeps a session without messages, so only its edited tab does.
     const blank = page.getByRole('button', { name: 'New session', exact: true }).last()
     await blank.click()
     await expect.poll(() => finished.getAttribute('aria-selected')).toBe('false')
@@ -259,10 +259,18 @@ it.skipIf(webSnapshotMode() === 'record')('keeps unsaved text while another sess
     await blank.click()
     await dirty.waitFor()
     expect(await firstLine()).toBe('// kept export const value = 1')
-    await source.press('ControlOrMeta+z')
+    await source.press('ControlOrMeta+s')
+    await expect.poll(() => disk('draft.txt')).toBe('// kept export const value = 1\n')
     await expect.poll(() => dirty.count()).toBe(0)
-    await source.press('ControlOrMeta+Shift+Z')
+
+    // Clean edit mode still keeps the editor and its undo history across a Session switch.
+    await finished.click()
+    await expect.poll(() => tab('draft.txt').count()).toBe(0)
+    await blank.click()
+    await source.focus()
+    await source.press('ControlOrMeta+z')
     await dirty.waitFor()
+    expect(await firstLine()).toBe('export const value = 1')
 
     await tab('draft.txt').hover()
     await tab('draft.txt').locator('[data-dockkit-tab-close]').click()

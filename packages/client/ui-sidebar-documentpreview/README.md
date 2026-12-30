@@ -83,7 +83,7 @@ A leading YAML frontmatter block, opened by `---` on the first line and closed b
 <a id="editing"></a>
 ## Editing
 
-The code viewer edits UTF-8 files in place, up to the Host's `maxFileBytes`; the other viewers are read-only. **Edit** reads the complete file, which then replaces the loaded pages. A file that is not UTF-8 stays read-only and a notice says so. The editor holds the unsaved text, also while its tab is hidden or another Session shows: unsaved changes keep their Session, without its event connection, through an `unsavedFile` reference. Nothing persists the text across a page reload.
+The code viewer edits UTF-8 files in place, up to the Host's `maxFileBytes`; the other viewers are read-only. **Edit** reads the complete file, which then replaces the loaded pages. A file that is not UTF-8 stays read-only and a notice says so. The type's `keepMounted` predicate keeps tabs in edit mode mounted with their Session view while hidden or while another Session shows, preserving unsaved text, undo history, selection, and the find panel; read-only tabs unmount normally. Nothing persists the text across a page reload.
 
 **Saving** writes the complete file through `remote.workspaceFiles.writeBytes`, together with the version it replaces, and keeps the file's BOM and line ending. When a file mixes line endings, the more frequent one replaces the others.
 

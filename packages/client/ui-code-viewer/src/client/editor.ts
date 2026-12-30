@@ -487,14 +487,6 @@ export class PreviewEditor {
     return this.editing
   }
 
-  /**
-   * Read whether the search panel shows.
-   * @returns true while it is open.
-   */
-  isSearchOpen(): boolean {
-    return searchPanelOpen(this.view.state)
-  }
-
   private reportDirty(stored = false): void {
     const dirty = this.editing && !this.view.state.doc.eq(this.savedDoc)
     if (dirty === this.dirty && !stored) return
@@ -515,25 +507,6 @@ export class PreviewEditor {
       // The caller counts the text as unsaved until it hears how it compares with the stored one.
       this.reportDirty(true)
     })
-  }
-
-  /** Take the editor out of the page without destroying it, for {@link attach} to put it back later. */
-  detach(): void {
-    this.cancelScrollRestore?.()
-    clearTimeout(this.markTimer)
-    this.view.dispatch({ effects: markLine.of(-1) })
-    this.view.dom.remove()
-  }
-
-  /**
-   * Put a detached editor into another container.
-   * @param parent - mounted container.
-   * @param options - current source and presentation, which replace the ones of the previous container.
-   */
-  attach(parent: HTMLElement, options: PreviewEditorOptions): void {
-    parent.append(this.view.dom)
-    this.update(options)
-    this.view.requestMeasure()
   }
 
   /** Focus the text as edit mode starts, unless the user has moved on to another control. */

@@ -587,7 +587,7 @@ export function TextPreview({
       </div>
       <UnsavedDialog
         t={t}
-        open={phase !== 'clean' && (waiting !== undefined || state.closing === true)}
+        open={tab.visible && phase !== 'clean' && (waiting !== undefined || state.closing === true)}
         onCancel={keepEditing}
         onDiscard={discard}
       />

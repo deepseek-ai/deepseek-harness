@@ -128,6 +128,8 @@ interface TabReads {
   edit?: { readonly draft: EditDraft; readonly data: Uint8Array }
   /** Cancels the latest edit operation: a load, a save, or a version check. */
   editWork: AbortController
+  /** Ends the edit-mode record; present throughout edit mode. */
+  edited?: () => void
   /** Ends the unsaved-tab record; present only while the draft has unsaved changes. */
   unsaved?: () => void
 }
@@ -151,6 +153,12 @@ export function textFace(
   const create = (sessionId: SessionId, actions: BoundActions<TextStore>): TextInjected => {
     const tabs = new Map<TabId, TabReads>()
     const trackUnsaved = (tabId: TabId, reads: TabReads): void => {
+      if (reads.edit !== undefined) {
+        reads.edited ??= editing.unsaved.edit(sessionId, tabId)
+      } else {
+        reads.edited?.()
+        delete reads.edited
+      }
       if (editPhase(reads.edit?.draft) !== 'clean') {
         reads.unsaved ??= editing.unsaved.add(sessionId, tabId, (closing) => { actions.closing(tabId, closing) })
       } else {

@@ -20,7 +20,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { GUIDE_KIND, isContentTab, pageAddress } from '../contract/seed.ts'
 import { dockLabels } from '../labels.ts'
 import type { SidebarRightFlash, SidebarRightOpenTabOptions } from '../service.ts'
-import type { SidebarRightTabDefinition } from '../tab-registry.ts'
+import { keepsTabMounted, type SidebarRightTabDefinition } from '../tab-registry.ts'
 import type { createSidebarRightStore, SurfaceState } from '../stores.ts'
 import { canCloseTab } from '../stores.ts'
 import type { TabOccurrence } from '../tab-domain.ts'
@@ -176,8 +176,8 @@ export function intentsFor(sessionId: SessionId, actions: Store['actions'], open
   }
 }
 
-function retainsBody(tab: TabRecord, definition: SidebarRightTabDefinition | undefined): boolean {
-  return definition !== undefined && (definition.keepMounted === true || isContentTab(tab))
+function retainsBody(sessionId: SessionId, tab: TabRecord, definition: SidebarRightTabDefinition | undefined): boolean {
+  return definition !== undefined && (keepsTabMounted(definition, sessionId, tab.id) || isContentTab(tab))
 }
 
 /** One tab's slot dispatch: which seat, and what to render when no type registered. */
@@ -193,10 +193,11 @@ interface TabSlotProps extends Pick<PanelProps, 'renderSlot' | 'occurrence' | 'u
 function TabSlot({
   renderSlot, occurrence, useTabTypes, useTabNavigation, useStore, fullscreen, shortcuts, active, retainTab, tab, seat, fallback,
 }: TabSlotProps): ReactNode {
-  const { id, signal, tabActions } = occurrence(tab)
+  const { id, sessionId, signal, tabActions } = occurrence(tab)
   const definition = useTabTypes(types => types.find(definition => definition.kind === tab.kind))
-  const retained = seat === 'sidebar.right.pane.tab' && retainsBody(tab, definition)
-  useLayoutEffect(() => retained ? retainTab(tab.id, signal) : undefined, [retained, retainTab, tab.id, signal])
+  useLayoutEffect(() => seat === 'sidebar.right.pane.tab'
+    ? retainTab(tab.id, signal, () => retainsBody(sessionId, tab, definition))
+    : undefined, [seat, retainTab, sessionId, tab, definition, signal])
   const hookContext = useMemo((): TabHookContext => ({
     tabId: tab.id,
     shortcuts,
@@ -329,7 +330,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
     [surface.layout])
   const canDockCloseTab = useCallback((tabId: TabId): boolean => canCloseTab(surface, tabId), [surface])
   const keepTabMounted = useCallback((tab: TabRecord): boolean =>
-    retainsBody(tab, types.find(type => type.kind === tab.kind)), [types])
+    retainsBody(sessionId, tab, types.find(type => type.kind === tab.kind)), [sessionId, types])
   const split = dockPaneIds(surface.layout).length > 1
   return (
     <div

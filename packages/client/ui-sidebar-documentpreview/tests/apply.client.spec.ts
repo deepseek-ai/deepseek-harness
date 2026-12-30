@@ -36,13 +36,13 @@ import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import { en, ja, zh, es, fr, de, ru, pt } from '../src/client/locales.ts'
 import type { textFace } from '../src/client/face.ts'
 import type { TextPreviewInjected } from '../src/client/TextPreview.tsx'
-import type { TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { TabId, TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TextStore } from '../src/client/store.ts'
 import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../src/defaults.ts'
 import type { DocumentPreviewConfig } from '../src/types.ts'
 import {
-  ADDRESS, FILE, SESSION, TAB_ID, byteResult, complete, createResources, page, sessionHolds, stat as answered, unservedConfigForms,
+  ADDRESS, FILE, SESSION, TAB_ID, byteResult, complete, createResources, page, stat as answered, unservedConfigForms,
 } from './fixtures.client.ts'
 
 interface Recorded {
@@ -85,8 +85,6 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   const stat = vi.fn<ClientRemote['workspaceFiles']['stat']>(async () => answered('v3'))
   const closeHandlers = new Map<string, SidebarRightCloseHandler>()
   const focus = vi.fn()
-  const sessions = sessionHolds()
-  ctx.provide('sessions', sessions as never)
   ctx.provide('sidebarRight', {
     mounted: { getSnapshot: () => SESSION },
     focus,
@@ -106,7 +104,7 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   const fiber = ctx.use({ inject: [...inject], apply }, syncedConfig<DocumentPreviewConfig>(values))
   onTestFinished(async () => { await fiber.dispose() })
   await fiber
-  return { ctx, tabs, registered, dictionaries, fiber, read, readBytes, writeBytes, stat, closeHandlers, focus, held: sessions.held }
+  return { ctx, tabs, registered, dictionaries, fiber, read, readBytes, writeBytes, stat, closeHandlers, focus }
 }
 
 describe('ui-sidebar-documentpreview apply', () => {
@@ -252,11 +250,12 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(inject('s-other' as SessionId, instance.actions).isOpen(ADDRESS)).toBe(false)
   })
 
-  it('saves drafts through the workspace Remote, and holds an unsaved tab, its Session, and the page for an answer', async () => {
-    const { registered, readBytes, writeBytes, stat, closeHandlers, focus, fiber, held } = await boot()
+  it('saves drafts through the workspace Remote, keeps edited tabs mounted, and holds unsaved tabs and the page for an answer', async () => {
+    const { tabs, registered, readBytes, writeBytes, stat, closeHandlers, focus, fiber } = await boot()
     readBytes.mockImplementation(async () => complete('one\n'))
     const registration = registered.find(entry => entry.component === TextPreview)
     if (registration === undefined) throw new Error('missing preview registration')
+    const keepMounted = tabs.get(TEXTPREVIEW_KIND)?.keepMounted as (sessionId: SessionId, tabId: TabId) => boolean
     const edit = async (sessionId: SessionId) => {
       const instance = (registration.store as TextStore).create()
       const face = (registration.inject as ReturnType<typeof textFace>)(sessionId, instance.actions)
@@ -271,6 +270,7 @@ describe('ui-sidebar-documentpreview apply', () => {
     const leavesPage = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
 
     const { face, signal, closing } = await edit(SESSION)
+    expect(keepMounted(SESSION, TAB_ID)).toBe(true)
     expect(close(SESSION)).toBeUndefined()
     face.setDirty(TAB_ID, true)
     expect(close(SESSION)).toBe(false)
@@ -283,16 +283,17 @@ describe('ui-sidebar-documentpreview apply', () => {
     readBytes.mockResolvedValueOnce(complete('theirs\n', 'v2'))
     await expect(face.saveEdit(TAB_ID, FILE, signal, 'é')).resolves.toBe(false)
     expect(stat).not.toHaveBeenCalled()
-    expect(held).toEqual([SESSION])
     await expect(face.saveEdit(TAB_ID, FILE, signal, 'é')).resolves.toBe(true)
     expect(stat).toHaveBeenCalledExactlyOnceWith(FILE.sessionId, { path: FILE.path }, expect.any(AbortSignal))
     face.setDirty(TAB_ID, false)
-    expect(held).toEqual([])
+    expect(keepMounted(SESSION, TAB_ID)).toBe(true)
     expect(writeBytes.mock.calls.map(call => call.slice(0, 4))).toEqual(['v1', 'v3'].map(
       expectedVersion => [FILE.sessionId, { path: FILE.path }, 'w6k=', { expectedVersion }],
     ))
     expect(close(SESSION)).toBeUndefined()
     expect(leavesPage()).toBe(true)
+    face.exitEdit(TAB_ID)
+    expect(keepMounted(SESSION, TAB_ID)).toBe(false)
 
     // A Session in the background asks when its tab shows again.
     const other = 's-background' as SessionId
@@ -300,9 +301,9 @@ describe('ui-sidebar-documentpreview apply', () => {
     background.face.setDirty(TAB_ID, true)
     expect(close(other)).toBe(false)
     expect(focus).toHaveBeenCalledOnce()
-    expect(held).toEqual([other])
+    expect(keepMounted(other, TAB_ID)).toBe(true)
     await fiber.dispose()
-    expect(held).toEqual([])
+    expect(keepMounted(other, TAB_ID)).toBe(false)
     expect(closeHandlers.size).toBe(0)
     expect(leavesPage()).toBe(true)
   })

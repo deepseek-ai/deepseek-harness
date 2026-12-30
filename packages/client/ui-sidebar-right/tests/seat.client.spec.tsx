@@ -14,7 +14,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { PaneId, SplitId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { dockPaneIds, getPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { apply, inject } from '../src/client/index.ts'
+import { apply, inject, type SidebarRightTabDefinition } from '../src/client/index.ts'
 import { intentsFor } from '../src/client/shell/SidebarRight.tsx'
 import { registerSidebarShortcuts } from '../src/client/shortcuts.ts'
 import { ShortcutRegistry } from '@deepseek-ai/dsh-client-shortcuts/src/client/registry.ts'
@@ -76,7 +76,9 @@ function transition(property = 'transform') {
   }
 }
 
-async function mountSeat(viewportWidth = 1440, canShow = true, entryCount = 0, opener = false, keepMounted = false) {
+async function mountSeat(
+  viewportWidth = 1440, canShow = true, entryCount = 0, opener = false, keepMounted: SidebarRightTabDefinition['keepMounted'] = false,
+) {
   const runtime = await SlotTestRuntime.create()
   runtimes.push(runtime)
   const frame = { openRightbar: vi.fn(), closeRightbar: vi.fn(), panelInfo: runtime.panelInfo }
@@ -1368,4 +1370,28 @@ describe('the reveal glow', () => {
     h.open('b.txt')
     expect(marked().length).toBeGreaterThan(0)
   })
+})
+
+it('asks a keepMounted function per tab when hiding a tab or retiring a Session view', async () => {
+  const kept = new Set<string>()
+  const h = await mountSeat(1440, true, 0, false, (sessionId, tabId) => kept.has(`${sessionId}:${tabId}`))
+  await h.runtime.sessions.add({ id: OTHER })
+  const a = h.open('a.txt')
+  const b = h.open('b.txt')
+  kept.add(`${SESSION}:${b.id}`)
+  h.open('a.txt')
+  expect(document.querySelector(`[data-tab-body="${b.id}"]`)?.getAttribute('data-instance')).toBe('2')
+  h.open('b.txt')
+  expect(document.querySelector(`[data-tab-body="${a.id}"]`)).toBeNull()
+
+  act(() => { h.selectSession(OTHER) })
+  expect(document.querySelector(`[data-sidebar-right-session="${SESSION}"][hidden]`)).not.toBeNull()
+  expect(document.querySelector(`[data-tab-body="${b.id}"]`)?.getAttribute('data-instance')).toBe('2')
+
+  act(() => { h.selectSession(SESSION) })
+  kept.clear()
+  act(() => { h.selectSession(OTHER) })
+  expect(document.querySelector(`[data-sidebar-right-session="${SESSION}"]`)).toBeNull()
+  act(() => { h.selectSession(SESSION) })
+  expect(Number(document.querySelector(`[data-tab-body="${b.id}"]`)?.getAttribute('data-instance'))).toBeGreaterThan(2)
 })

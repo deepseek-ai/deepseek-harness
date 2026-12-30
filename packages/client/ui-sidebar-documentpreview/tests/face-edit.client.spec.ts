@@ -13,7 +13,7 @@ import { textFace } from '../src/client/face.ts'
 import type { DocumentFileBytes, ReadDocumentBytes, ReadWorkspaceFilePage, StatDocument, WriteDocumentBytes } from '../src/client/rpc.ts'
 import { createTextStore, diskChanged, editPhase } from '../src/client/store.ts'
 import { UnsavedTabs } from '../src/client/unsaved.ts'
-import { ABSOLUTE_PATH, ADDRESS, FILE, PATH, SESSION, TAB_ID, complete, page, sessionHolds, stat } from './fixtures.client.ts'
+import { ABSOLUTE_PATH, ADDRESS, FILE, PATH, SESSION, TAB_ID, complete, page, stat } from './fixtures.client.ts'
 
 /** Remote calls that settle only when the spec says so, oldest first. */
 function staged<T>() {
@@ -50,8 +50,7 @@ function bench() {
   const writes = staged<WorkspaceFileStat>()
   const stats = staged<WorkspaceFileStat>()
   const write = vi.fn<WriteDocumentBytes>((_file, _data, _expectedVersion, signal) => writes.push(signal))
-  const sessions = sessionHolds()
-  const unsaved = new UnsavedTabs(sessions)
+  const unsaved = new UnsavedTabs()
   const live = new AbortController()
   onTestFinished(() => { live.abort() })
   const inject = textFace(
@@ -63,7 +62,7 @@ function bench() {
   const face = inject(SESSION, instance.actions)
   face.setResources(TAB_ID, [ADDRESS], live.signal)
   return {
-    face, pages, reads, writes, stats, write, unsaved, live, held: sessions.held,
+    face, pages, reads, writes, stats, write, unsaved, live,
     /** The face of the same store after the Session's standard sources changed. */
     injectAgain: () => inject(SESSION, instance.actions),
     signal: live.signal,
@@ -376,13 +375,13 @@ describe('races', () => {
   })
 })
 
-it.each(['close', 'viewer change', 'exit'] as const)('lets the tab and its Session go on %s', async (leave) => {
+it.each(['close', 'viewer change', 'exit'] as const)('lets the tab go on %s', async (leave) => {
   const h = await editing()
   h.face.setDirty(TAB_ID, true)
-  expect(h.held).toEqual([SESSION])
+  expect(h.unsaved.isEditing(SESSION, TAB_ID)).toBe(true)
   if (leave === 'close') h.live.abort()
   else if (leave === 'exit') h.face.exitEdit(TAB_ID)
   else h.face.prepareRenderer(TAB_ID, h.signal, 'office')
   expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(false)
-  expect(h.held).toEqual([])
+  expect(h.unsaved.isEditing(SESSION, TAB_ID)).toBe(false)
 })

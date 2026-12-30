@@ -9,7 +9,6 @@ import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { CodeKeyAction } from './keys.ts'
 import type {} from './index.ts'
-import type { PreviewEditor } from './editor.ts'
 import css from './LazyCodeViewer.module.css'
 
 /** Actions of one mounted code viewer that its caller can perform. */
@@ -43,20 +42,6 @@ export interface CodeViewerInjected {
    * @returns disposer ending the registration.
    */
   registerEditor(root: Element, run: (action: CodeKeyAction) => void, isEditing: () => boolean): () => void
-  /**
-   * Keep the editor of a viewer that unmounts in edit mode until the next viewer with the same retention key mounts,
-   * `retention.signal` aborts, or the plugin unloads.
-   * @param editor - editor of the unmounted viewer.
-   * @param retention - retention key, content address, and lifetime.
-   */
-  retainEditor(editor: PreviewEditor, retention: CodeViewerRetention): void
-  /**
-   * Take back the editor kept for a retention key; one that shows another address is destroyed instead.
-   * @param key - retention key of the mounting viewer.
-   * @param address - content address the mounting viewer shows.
-   * @returns the kept editor, or `undefined` when none matches.
-   */
-  adoptEditor(key: string, address: string): PreviewEditor | undefined
   /** Observable hook sources bound by the slot renderer. */
   hooks: {
     /** Active find shortcut keycaps, or `undefined` when absent or yielded to a user-saved shortcut override. */
@@ -98,16 +83,6 @@ export interface CodeViewerEditState {
   readonly onSave: (text: string) => Promise<boolean> | boolean
 }
 
-/** Lifetime that keeps an editor in edit mode, including unsaved text, while its tab is hidden. */
-export interface CodeViewerRetention {
-  /** Key shared by every mount of one tab; other tabs and Sessions use other keys. */
-  readonly key: string
-  /** Content address the editor shows; a viewer for another address never takes it over. */
-  readonly address: string
-  /** Aborts when the tab ends, which destroys its kept editor. */
-  readonly signal: AbortSignal
-}
-
 /** Caller-owned input props for the `code.viewer` Component Factory. */
 export interface CodeViewerInput {
   /** Source text to display; incremental prefixes append without resetting editor state. */
@@ -124,8 +99,6 @@ export interface CodeViewerInput {
   readonly scrollportRef?: ((scrollport: HTMLElement | null, navigation?: CodeViewerScrollNavigation) => void) | undefined
   /** Callback invoked when the CodeMirror module fails to load or mount so the caller can switch to its fallback view. */
   readonly onLoadFailure: () => void
-  /** Optional lifetime that keeps the editor across unmounts in edit mode; every other editor ends with its viewer. */
-  readonly retain?: CodeViewerRetention | undefined
 }
 
 /** Complete props received by the `code.viewer` Factory component. */

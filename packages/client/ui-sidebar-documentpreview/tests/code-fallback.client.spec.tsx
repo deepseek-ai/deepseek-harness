@@ -56,7 +56,7 @@ async function boot(options: { registerViewer?: boolean; failPaths?: ReadonlySet
       scope: 'root',
       locale: 'codeViewer',
       inject: () => ({
-        registerEditor: () => () => {}, retainEditor: () => {}, adoptEditor: () => undefined,
+        registerEditor: () => () => {},
         hooks: { findShortcut, saveShortcut: findShortcut, colorScheme },
       }),
     }, StubCodeViewer))

@@ -13,14 +13,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 import { LazyCodeViewer } from './LazyCodeViewer.tsx'
 import type { CodeViewerInjected, CodeViewerInput, FindShortcut } from './LazyCodeViewer.tsx'
-import type { PreviewEditor } from './editor.ts'
 import { codeKeyAction } from './keys.ts'
 import type { CodeKeyAction } from './keys.ts'
 import { de, en, es, fr, ja, pt, ru, zh } from './locales.ts'
 import type { CodeViewerLocaleKey } from './locales.ts'
 
 export type {
-  CodeViewerEditState, CodeViewerInjected, CodeViewerInput, CodeViewerProps, CodeViewerRetention, CodeViewerScrollNavigation,
+  CodeViewerEditState, CodeViewerInjected, CodeViewerInput, CodeViewerProps, CodeViewerScrollNavigation,
   FindShortcut,
 } from './LazyCodeViewer.tsx'
 export type { CodeViewerLocaleKey } from './locales.ts'
@@ -67,20 +66,6 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
   // Action runners of the mounted editors, keyed by each editor's root element.
   const editors = new Map<Element, { readonly run: (action: CodeKeyAction) => void; readonly isEditing: () => boolean }>()
-  // Editors of unmounted viewers, by the caller's retention key.
-  let disposed = false
-  const retainedEditors = new Map<string, {
-    readonly editor: PreviewEditor
-    readonly address: string
-    readonly release: () => void
-  }>()
-  const dropRetained = (key: string): void => {
-    const entry = retainedEditors.get(key)
-    if (entry === undefined) return
-    retainedEditors.delete(key)
-    entry.release()
-    entry.editor.destroy()
-  }
   const findShortcut = createSnapshotStore<FindShortcut | undefined>(undefined, { flush: 'sync' })
   const saveShortcut = createSnapshotStore<FindShortcut | undefined>(undefined, { flush: 'sync' })
   const colorScheme = createSnapshotStore<'light' | 'dark'>('light', { flush: 'sync' })
@@ -118,38 +103,8 @@ export function apply(ctx: ClientContext): void {
         editors.delete(root)
       }
     },
-    retainEditor: (editor, retention) => {
-      dropRetained(retention.key)
-      if (disposed || retention.signal.aborted) {
-        editor.destroy()
-        return
-      }
-      editor.detach()
-      const onAbort = (): void => { dropRetained(retention.key) }
-      retention.signal.addEventListener('abort', onAbort, { once: true })
-      retainedEditors.set(retention.key, {
-        editor,
-        address: retention.address,
-        release: () => { retention.signal.removeEventListener('abort', onAbort) },
-      })
-    },
-    adoptEditor: (key, address) => {
-      const entry = retainedEditors.get(key)
-      if (entry === undefined) return undefined
-      if (entry.address !== address) {
-        dropRetained(key)
-        return undefined
-      }
-      retainedEditors.delete(key)
-      entry.release()
-      return entry.editor
-    },
     hooks: { findShortcut, saveShortcut, colorScheme },
   })
-  ctx.effect(() => () => {
-    disposed = true
-    for (const key of [...retainedEditors.keys()]) dropRetained(key)
-  }, 'ui-code-viewer: retained editors')
   ctx.effect(() => ctx.slots.registerFactory({
     name: 'code.viewer',
     scope: 'root',

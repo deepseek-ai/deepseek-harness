@@ -26,10 +26,8 @@ function translate(dictionary: typeof en): CodeViewerProps['t'] {
   return (key, params) => dictionary[key as keyof typeof en].replace(/\{(\w+)\}/g, (_match, name: string) => String(params?.[name]))
 }
 
-const withoutKeyboard: Pick<CodeViewerProps, 'registerEditor' | 'retainEditor' | 'adoptEditor' | 'useFindShortcut' | 'useSaveShortcut' | 'useColorScheme'> = {
+const withoutKeyboard: Pick<CodeViewerProps, 'registerEditor' | 'useFindShortcut' | 'useSaveShortcut' | 'useColorScheme'> = {
   registerEditor: () => () => {},
-  retainEditor: () => {},
-  adoptEditor: () => undefined,
   useFindShortcut: select => select(undefined),
   useSaveShortcut: select => select(undefined),
   useColorScheme: select => select('light'),

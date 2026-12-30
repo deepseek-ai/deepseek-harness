@@ -37,7 +37,7 @@ function viewer(code = 'one\ntwo\n') {
   const scrollportRef: CodeViewerProps['scrollportRef'] = (_scrollport, navigation) => { handle = navigation }
   let props: CodeViewerProps = {
     code, path: 'demo.ts', scrollportRef, onLoadFailure: vi.fn(), t: translate,
-    registerEditor: () => () => {}, retainEditor: (editor) => { editor.destroy() }, adoptEditor: () => undefined,
+    registerEditor: () => () => {},
     useFindShortcut: select => select(undefined),
     useSaveShortcut: select => select({ keys: ['⌘', 'S'], aria: 'Meta+S' }),
     useColorScheme: select => select('light'),

@@ -16,7 +16,7 @@ import { contentPrefix, pageAddress } from './contract/seed.ts'
 import type { SidebarRightDestination } from './contract/slots.ts'
 import { readSidebarLayout } from './persistence.ts'
 import type { SidebarSessionViews } from './session-views.ts'
-import type { SidebarRightTabClaim, SidebarRightTabRegistry } from './tab-registry.ts'
+import { keepsTabMounted, type SidebarRightTabClaim, type SidebarRightTabRegistry } from './tab-registry.ts'
 import { canCloseTab, findHostContentTab, type SidebarRightState, type SurfaceState } from './stores.ts'
 import type { createSidebarRightStore } from './stores.ts'
 import { TabDomain, type PinResource } from './tab-domain.ts'
@@ -101,7 +101,7 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
       if (previous !== undefined) {
         const layout = adopted.get(previous)?.store.getSnapshot().bySession[previous]?.layout
         for (const tab of Object.values(layout?.tabs ?? {})) {
-          if (tabs.get(tab.kind)?.keepMounted === true) continue
+          if (keepsTabMounted(tabs.get(tab.kind), previous, tab.id)) continue
           const { navigation } = controller.tabDomain.occurrence(previous, tab)
           const current = navigation.getSnapshot()
           if (current.openMode === 'background-eager') navigation.set({ ...current, openMode: 'background-lazy' })
@@ -654,7 +654,7 @@ export class SidebarRightController implements ISidebarRight {
     }, (tabId) => {
       opened = tabId
       this.tabDomain.navigate(sessionId, tabId, { address: claim.contentId, params: placement.params, openMode })
-      if (openMode === 'background-eager' && this.tabs.get(claim.kind)?.keepMounted === true) {
+      if (openMode === 'background-eager' && keepsTabMounted(this.tabs.get(claim.kind), sessionId, tabId)) {
         const occurrence = this.tabDomain.occurrence(sessionId, { id: tabId })
         this.retainView(sessionId, { occurrence, kind: claim.kind, types: this.tabs })
       }

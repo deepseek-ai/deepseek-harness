@@ -27,9 +27,7 @@ kind: "package-reference"
 
 组合 web-app bundle 或在客户端名册中加入 `@deepseek-ai/dsh-client-ui-code-viewer`。调用方仅做类型导入（`import type {} from '@deepseek-ai/dsh-client-ui-code-viewer/client'`），再通过 `renderFactorySlot('code.viewer', props, { fallback })` 渲染实例。
 
-`CodeViewerInput` 接收 `code`（源码文本）、可选 `path`（用于推断语言与匹配已打包语法的文件路径）、`wrap`（默认 `false`）、`partial`（为 `true` 时显示仅搜索已加载内容的提示）、可选 `edit`（[编辑](#editing)）、可选 `retain`（标签页隐藏时保留正在编辑的文本）、`scrollportRef`（报告 CodeMirror 的 `.cm-scroller` 和 `{ revealLine, restoreScroll, save }` 句柄，卸载时传 `null`）以及必填的 `onLoadFailure`（惰性编辑器分块加载或挂载失败时调用，随后组件不渲染任何内容，由调用方切换到回退视图）。
-
-`retain` 的内容为 `{ key, address, signal }`。查看器在编辑模式下卸载时，插件保留其编辑器，包括未保存的文本、撤销历史、选区和查找面板，交给下一个以相同 key 和 address 挂载的查看器。`signal` 中止、同一 key 下挂载了另一个 address 的查看器，或插件卸载时，编辑器被销毁。不传 `retain` 或不在编辑模式时，卸载即销毁。
+`CodeViewerInput` 接收 `code`（源码文本）、可选 `path`（用于推断语言与匹配已打包语法的文件路径）、`wrap`（默认 `false`）、`partial`（为 `true` 时显示仅搜索已加载内容的提示）、可选 `edit`（[编辑](#editing)）、`scrollportRef`（报告 CodeMirror 的 `.cm-scroller` 和 `{ revealLine, restoreScroll, save }` 句柄，卸载时传 `null`）以及必填的 `onLoadFailure`（惰性编辑器分块加载或挂载失败时调用，随后组件不渲染任何内容，由调用方切换到回退视图）。
 
 <a id="editing"></a>
 ### 编辑
@@ -79,7 +77,7 @@ Mod+C 写入以换行连接的各选区文本；没有选中内容时取每个�
 <details>
 <summary>实现细节——点击展开</summary>
 
-`src/client/index.ts` 注册覆盖 8 种发布语言的 `codeViewer` 词典，为传入 `retain` 且在编辑模式下卸载的查看器保留编辑器，并通过 `ctx.slots.registerFactory()` 安装根作用域的 `code.viewer` Factory，运行时仅导出 `inject` 和 `apply`。当可选的 `theme` 服务挂载时，`ctx.inject(['theme'], ...)` 从 `ctx.theme.getTheme()` 与 `theme/change` 同步 `active.colorScheme`（`'light' | 'dark'`，未挂载时默认为 `'light'`），并通过注入的快照钩子发布。当可选的 `shortcuts` 服务挂载时，`ctx.inject(['shortcuts'], ...)` 在 Mod+F 或 Mod+S 没有用户自定义覆盖绑定时注册对应的固定快捷键行 `codeViewer.find` 与 `codeViewer.save` 并发布键帽信息，在编辑器根节点提前处理 `.cm-search` 内的 Escape 以早于文档级关闭监听执行，并挂载 `observeFixedInput` 将 `keys.ts` 解析出的动作分发给当前持有焦点的已挂载编辑器。
+`src/client/index.ts` 注册覆盖 8 种发布语言的 `codeViewer` 词典，并通过 `ctx.slots.registerFactory()` 安装根作用域的 `code.viewer` Factory，运行时仅导出 `inject` 和 `apply`。当可选的 `theme` 服务挂载时，`ctx.inject(['theme'], ...)` 从 `ctx.theme.getTheme()` 与 `theme/change` 同步 `active.colorScheme`（`'light' | 'dark'`，未挂载时默认为 `'light'`），并通过注入的快照钩子发布。当可选的 `shortcuts` 服务挂载时，`ctx.inject(['shortcuts'], ...)` 在 Mod+F 或 Mod+S 没有用户自定义覆盖绑定时注册对应的固定快捷键行 `codeViewer.find` 与 `codeViewer.save` 并发布键帽信息，在编辑器根节点提前处理 `.cm-search` 内的 Escape 以早于文档级关闭监听执行，并挂载 `observeFixedInput` 将 `keys.ts` 解析出的动作分发给当前持有焦点的已挂载编辑器。
 
 `LazyCodeViewer.tsx` 使用 `React.lazy` 与 `Suspense` 包装 `code-viewer.tsx`（`CodeViewer`），在首次加载分块期间渲染居中的 28px ongoing `StateDot`（`role="status"`、`data-code-viewer-loading`），并在分块加载失败时重置惰性包装器以便后续重新挂载可以重试。`code-viewer.tsx` 管理工具栏、状态提示（`code-viewer.module.css`）与 `PreviewEditor` 生命周期，`LazyCodeViewer.module.css` 仅保留启动包内的加载态样式。`editor.ts` 将所有 CodeMirror 内部结构样式、差异行着色、顶部停靠查找栏与 `[data-code-viewer-mark]` 行定位动画均在 `EditorView.theme(...)` 中定义，让同一个 `EditorView` 在只读视图与编辑模式的扩展之间切换，载入期间只禁止修改文本而不改变外观，将文档与上次保存的文档比较以报告未保存的改动，跟随注入的 `colorScheme` 在对偶的 GitHub Light Default 与 GitHub Dark Default `HighlightStyle` 之间切换语法高亮，在按下行号时将焦点移入 `.cm-content`，规范化 CRLF 换行，将 `EditorState.lineSeparator` 固定为 `\n`，并通过 `grammar.ts` 按需加载扩展。`grammar.ts` 将[代码语言表](../../util/code-language/README.zh.md)的规范语言标识（外加 `tsx`、`jsx` 以及指向 `diff.ts` 的 `diff`）显式映射到带实例缓存的动态 `import()` 加载器（`LAZY_GRAMMARS`），且仅挂载各语法的 `language` 解析器（`StreamLanguage.define(...)` 或 `LanguageSupport.language`），因此不会启用语言自带的编辑按键绑定和粘贴处理器。`tsdown.config.ts` 将查看器界面与共享 CodeMirror 核心运行时合并为单个 `lib/client.code-viewer.js`，并为按需分块分配确定性的 `lib/client.<stem>.js` 文件名（`lib/client.diff.js`、`lib/client.lang-*.js`、`lib/client.mode-*.js`、`lib/client.lezer-lr.js` 与 `lib/client.codemirror-autocomplete.js`），使每个语法与差异扩展都编译为共享同一 CodeMirror 状态实例的 `require.async` 惰性分块。node 半部（`src/index.ts`）导出空 `apply()`，供纯 UI 插件在 Host Loader 中注册。
 

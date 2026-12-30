@@ -5,10 +5,12 @@
  * @see [Extension seats](../../README.md#extension-seats)
  */
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { ComponentType } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 // The POSIX build: the browser bundle must not reach for node's `path`, and
 // addresses are `/`-separated regardless of the host platform.
 import picomatch from 'picomatch/posix'
@@ -84,8 +86,11 @@ export interface SidebarRightTabDefinition {
   readonly kind: string
   /** Each open by kind creates independent content; omission keeps one page per kind in each pane. */
   readonly multiple?: boolean
-  /** Keep an initialized body mounted through hiding, Session changes and docking; default false. */
-  readonly keepMounted?: boolean
+  /**
+   * Keep an initialized body mounted through hiding, Session changes and docking; default false. A function is asked
+   * for one tab whenever its body or its Session's view is about to be dropped.
+   */
+  readonly keepMounted?: boolean | ((sessionId: SessionId, tabId: TabId) => boolean)
   /**
    * Resource-address globs this type recognizes; omit for a page type, which is
    * opened by kind and recognizes no address.
@@ -131,6 +136,23 @@ export interface SidebarRightTabClaim {
   readonly contentId: string
   /** Title for the tab chip. */
   readonly title: string
+}
+
+/**
+ * Whether a tab type keeps one tab's body mounted while hidden or in a background Session.
+ * @param definition - active tab type, if registered.
+ * @param sessionId - Session owning the tab.
+ * @param tabId - tab to check.
+ * @returns whether the body stays mounted after display.
+ */
+export function keepsTabMounted(
+  definition: SidebarRightTabDefinition | undefined,
+  sessionId: SessionId,
+  tabId: TabId,
+): boolean {
+  if (definition === undefined) return false
+  const { keepMounted } = definition
+  return typeof keepMounted === 'function' ? keepMounted(sessionId, tabId) : keepMounted === true
 }
 
 /** A registered type with its patterns compiled. */

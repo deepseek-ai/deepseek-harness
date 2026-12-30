@@ -20,7 +20,7 @@ import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-api-remotes/c
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceFileStat, WorkspaceFileText } from '@deepseek-ai/dsh-api-workspace-files/types'
-import type { ISessions, SessionReference, SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-store/client'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
 import { textFace } from '../src/client/face.ts'
@@ -46,8 +46,6 @@ export function createResources(): ResourceRegistry {
 }
 
 const noopRegisterEditor = () => () => {}
-const destroyEditor = (editor: { destroy: () => void }) => { editor.destroy() }
-const noopAdoptEditor = () => undefined
 const emptyShortcut: <T>(select: (value: undefined) => T) => T = select => select(undefined)
 const lightColorScheme: <T>(select: (value: 'light') => T) => T = select => select('light')
 const echoTranslate = (key: string): string => key
@@ -58,8 +56,6 @@ export const codeViewerFactory: PropsRenderFactories['renderFactorySlot'] = (nam
   return createElement(LazyCodeViewer, {
     ...(input as CodeViewerInput),
     registerEditor: noopRegisterEditor,
-    retainEditor: destroyEditor,
-    adoptEditor: noopAdoptEditor,
     useFindShortcut: emptyShortcut,
     useSaveShortcut: emptyShortcut,
     useColorScheme: lightColorScheme,
@@ -104,20 +100,9 @@ export function stat(version: string): RemoteResult<WorkspaceFileStat> {
   return { ok: true, value: { absolutePath: ABSOLUTE_PATH, version, bytes: 1 } }
 }
 
-/** Session references taken through `retain`, and which Sessions they still keep. */
-export function sessionHolds() {
-  const held: SessionId[] = []
-  const retain = vi.fn<ISessions['retain']>((target) => {
-    const sessionId = target as SessionId
-    held.push(sessionId)
-    return { release: () => { held.splice(held.indexOf(sessionId), 1) } } as SessionReference
-  })
-  return { retain, held }
-}
-
 /** Host access for edit mode, scripted by the spec. */
 export function editAccess() {
-  return { write: vi.fn<WriteDocumentBytes>(), stat: vi.fn<StatDocument>(), unsaved: new UnsavedTabs(sessionHolds()) }
+  return { write: vi.fn<WriteDocumentBytes>(), stat: vi.fn<StatDocument>(), unsaved: new UnsavedTabs() }
 }
 
 /** One failed page read. */

@@ -3,7 +3,7 @@ import type { ISessions, SessionReference } from '@deepseek-ai/dsh-api-session-c
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { TabOccurrence } from './tab-domain.ts'
-import type { SidebarRightTabRegistry } from './tab-registry.ts'
+import { keepsTabMounted, type SidebarRightTabRegistry } from './tab-registry.ts'
 
 /** A hidden body requested by navigation before React registers its mount. */
 export interface PendingTabMount {
@@ -22,7 +22,8 @@ declare module '@deepseek-ai/dsh-api-session-controller/client' {
 export class SidebarSessionView {
   /** Session reference released exclusively by this View. */
   readonly reference: SessionReference
-  private readonly tabs = new Map<TabId, number>()
+  /** Mounted bodies by tab, each with the question whether it must outlive its display. */
+  private readonly tabs = new Map<TabId, Set<() => boolean>>()
   private readonly pending = new Map<AbortSignal, () => void>()
   private holds = 0
   private mounts = 0
@@ -45,9 +46,9 @@ export class SidebarSessionView {
     void this.reference.ready.catch((error: unknown) => { console.error('Sidebar Session opening failed:', error) })
   }
 
-  /** Whether a pending mount, initialized body or caller still needs this view. */
+  /** Whether a pending mount, a body that must outlive its display, or a caller still needs this view. */
   get hasRetainedTabs(): boolean {
-    return this.tabs.size > 0 || this.pending.size > 0 || this.holds > 0
+    return this.pending.size > 0 || this.holds > 0 || [...this.tabs.values()].some(asks => [...asks].some(ask => ask()))
   }
 
   /**
@@ -87,7 +88,7 @@ export class SidebarSessionView {
       if (navigation.getSnapshot().openMode !== 'background-eager') release()
     })
     const unsubscribeTypes = types.subscribe(() => {
-      if (types.get(kind)?.keepMounted !== true) release()
+      if (!keepsTabMounted(types.get(kind), this.sessionId, tabId)) release()
     })
     this.pending.set(signal, release)
     signal.addEventListener('abort', release, { once: true })
@@ -110,20 +111,21 @@ export class SidebarSessionView {
    * Hold an initialized body until unmount or occurrence cancellation.
    * @param tabId - initialized body identity.
    * @param signal - occurrence lifetime; closing and undoing a tab creates a new lifetime.
+   * @param retained - asked when the view could be dropped; `false` lets it go together with this body.
    * @returns idempotent release of this body's hold.
    */
-  readonly retainTab = (tabId: TabId, signal: AbortSignal): (() => void) => {
+  readonly retainTab = (tabId: TabId, signal: AbortSignal, retained: () => boolean): (() => void) => {
     if (signal.aborted || this.disposed) return () => {}
-    this.tabs.set(tabId, (this.tabs.get(tabId) ?? 0) + 1)
+    const asks = this.tabs.get(tabId) ?? new Set()
+    this.tabs.set(tabId, asks.add(retained))
     this.pending.get(signal)?.()
     let held = true
     const release = (): void => {
       if (!held) return
       held = false
       signal.removeEventListener('abort', release)
-      const count = this.tabs.get(tabId) as number
-      if (count === 1) this.tabs.delete(tabId)
-      else this.tabs.set(tabId, count - 1)
+      asks.delete(retained)
+      if (asks.size === 0) this.tabs.delete(tabId)
       this.onTabRelease(this)
     }
     signal.addEventListener('abort', release, { once: true })

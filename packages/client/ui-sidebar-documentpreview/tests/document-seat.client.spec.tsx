@@ -78,7 +78,7 @@ async function boot() {
   rt.ctx.effect(() => rt.ctx.slots.registerFactory({
     name: 'code.viewer', scope: 'root', locale: 'codeViewer',
     inject: () => ({
-      registerEditor: () => () => {}, retainEditor: () => {}, adoptEditor: () => undefined,
+      registerEditor: () => () => {},
       hooks: { findShortcut, saveShortcut: findShortcut, colorScheme },
     }),
   }, ({ code }: CodeViewerProps) => <div data-code-content>{code}</div>))

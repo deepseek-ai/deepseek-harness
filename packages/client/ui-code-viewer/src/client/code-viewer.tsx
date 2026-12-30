@@ -18,8 +18,8 @@ import css from './code-viewer.module.css'
  */
 export function CodeViewer(props: CodeViewerProps): ReactNode {
   const {
-    code, path, wrap = false, partial = false, edit, scrollportRef, onLoadFailure, retain, t,
-    registerEditor, retainEditor, adoptEditor, useFindShortcut, useSaveShortcut, useColorScheme,
+    code, path, wrap = false, partial = false, edit, scrollportRef, onLoadFailure, t,
+    registerEditor, useFindShortcut, useSaveShortcut, useColorScheme,
   } = props
   const [failed, setFailed] = useState(false)
   const editor = useRef<PreviewEditor | null>(null)
@@ -53,8 +53,8 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
     onDirtyChange: (dirty: boolean) => { latest.current.edit?.onDirtyChange(dirty) },
     onSave: (text: string) => latest.current.edit?.onSave(text) ?? false,
   }
-  const latest = useRef({ options, edit, canSave, onLoadFailure, retain })
-  latest.current = { options, edit, canSave, onLoadFailure, retain }
+  const latest = useRef({ options, edit, canSave, onLoadFailure })
+  latest.current = { options, edit, canSave, onLoadFailure }
   const save = useCallback((): void => {
     const instance = editor.current
     if (instance === null || !latest.current.canSave) return
@@ -63,30 +63,19 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
   const mount = useCallback((node: HTMLDivElement | null) => {
     releaseKeys.current?.()
     releaseKeys.current = undefined
-    const previous = editor.current
+    editor.current?.destroy()
     editor.current = null
-    const { options, onLoadFailure, retain } = latest.current
-    if (node === null) {
-      // A read-only viewer shows `code` again when it returns, so only edited text is kept.
-      if (previous !== null && retain !== undefined && options.editing) retainEditor(previous, retain)
-      else previous?.destroy()
+    if (node === null) return
+    const { options, onLoadFailure } = latest.current
+    let mounted: PreviewEditor
+    try {
+      mounted = new PreviewEditor(node, options)
+    } catch {
+      // The caller's fallback replaces this viewer when the editor cannot start.
+      setFailed(true)
+      onLoadFailure()
       return
     }
-    let instance = retain === undefined ? undefined : adoptEditor(retain.key, retain.address)
-    if (instance === undefined) {
-      try {
-        instance = new PreviewEditor(node, options)
-      } catch {
-        // The caller's fallback replaces this viewer when the editor cannot start.
-        setFailed(true)
-        onLoadFailure()
-        return
-      }
-    } else {
-      instance.attach(node, options)
-      setSearchOpen(instance.isSearchOpen())
-    }
-    const mounted = instance
     editor.current = mounted
     releaseKeys.current = registerEditor(mounted.view.dom, (action) => {
       if (action === 'save') {
@@ -102,7 +91,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
         if (editor.current === mounted) setCopyStatus(ok ? 'copy' : 'copyFailed')
       })
     }, () => mounted.isEditing())
-  }, [registerEditor, retainEditor, adoptEditor, save])
+  }, [registerEditor, save])
   useLayoutEffect(() => {
     const instance = editor.current
     if (instance === null || scrollportRef === undefined) return
