@@ -153,7 +153,7 @@ Settings → General → Replies after collapse appears directly below Collapse 
 
 ### Group-title rules
 
-A closed group's header names the first three categories from its ranked summary, without displaying counts. A group without categories uses the thinking label. A running header names its live tool category; without one it uses the thinking label until a non-Context category is counted, then the completed-work title followed by the next-step phrase. Standard appends live detail. Live titles remain visible for at least 150ms, retaining only the newest pending title. While a group is collapsed, thumbnails of the images it read follow the title, outside the title's toggle.
+A closed group's header names the first three categories from its ranked summary, without displaying counts. A group without categories uses the thinking label. A running header names its live tool category; without one it uses the thinking label until a non-Context category is counted, then the completed-work title followed by the next-step phrase. Standard appends live detail. Live titles remain visible for at least 150ms, retaining only the newest pending title.
 
 All three stages share the tool-name classification below. A preparing Tool node uses its category's preparation label: read files for `read`, read images for `read_image`, write files for `write`, edit files for `edit` and `apply_patch`, and update the plan for `todo_write` and goal tools. Standard mode appends available argument detail using the same readers as dispatched calls. It contributes one call and renders one non-expandable row. A named live delta can create this node; historical calls start directly from tool/call without replaying preparation.
 
@@ -241,7 +241,7 @@ Replies and independent separators close preceding groups immediately, even whil
 <a id="activity-summaries"></a>
 ## Activity summaries
 
-[process-activity.ts](process-activity.ts) derives one group's category counts, live detail, and read images from its member Nodes. It does not decide membership or presentation text. The images come from successful `read_image` results, nested calls included, in the order the calls are counted; the summary omits the field when there are none, and closing the group keeps it.
+[process-activity.ts](process-activity.ts) derives one group's category counts and live detail from its member Nodes. It does not decide membership or presentation text.
 
 ### Category counts
 

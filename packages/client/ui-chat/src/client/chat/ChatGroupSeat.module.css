@@ -2,20 +2,8 @@
   min-width: 0;
 }
 
-.header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.header[hidden] {
-  display: none;
-}
-
 .title {
   display: flex;
-  min-width: 0;
   max-width: 100%;
   align-items: center;
   gap: 6px;

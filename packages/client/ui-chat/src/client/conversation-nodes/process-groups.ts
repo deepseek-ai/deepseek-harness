@@ -30,8 +30,6 @@ function reply(node: ChatNode): boolean {
 function sameSummary(left: ProcessActivitySummary, right: ProcessActivitySummary): boolean {
   return left.running === right.running && left.runningDetail === right.runningDetail
     && left.preparing === right.preparing
-    && left.images?.length === right.images?.length
-    && (left.images ?? []).every((image, index) => image.attachmentId === right.images?.[index]?.attachmentId)
     && left.counts.length === right.counts.length && left.counts.every((value, index) =>
     value.kind === right.counts[index]?.kind && value.count === right.counts[index].count)
 }
@@ -70,8 +68,7 @@ class ProcessGroup {
     const unchanged = nodes.length === this.nodes.length && nodes.every((node, index) => node === this.nodes[index])
     const previous = this.snapshot.data
     const activity = unchanged && previous.closed === closed ? previous.summary : processActivity(nodes)
-    const images = activity.images === undefined ? {} : { images: activity.images }
-    const summary = closed ? { counts: activity.counts, running: undefined, runningDetail: '', ...images } : activity
+    const summary = closed ? { counts: activity.counts, running: undefined, runningDetail: '' } : activity
     this.nodes = nodes
     if (previous.closed !== closed || !sameSummary(previous.summary, summary)) {
       this.snapshot = {

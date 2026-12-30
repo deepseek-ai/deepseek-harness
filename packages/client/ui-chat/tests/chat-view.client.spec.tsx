@@ -4,7 +4,6 @@ import { contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-c
 import { ChatViewport } from '../src/client/chat/use-chat-viewport.ts'
 import type { ProcessGroupData } from '../src/client/contract/process-groups.ts'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
-import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { GlobalStandardProps, PropsRenderFactories, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -40,7 +39,6 @@ import { allowAllAccess, bindSnapshotSelector, makeTranslate } from '@deepseek-a
 import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { ConnectionState } from '@deepseek-ai/dsh-client-connection/client'
 import { EMPTY_CONVERSATION_SNAPSHOT } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { MessageImagesContentInput } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
@@ -524,12 +522,6 @@ function makeHarness(
     return <HarnessUserOrigin useRenderer={useOriginRenderer} owner={owner as UserBeforeOwnerProps} options={opts} />
   }
   const renderFactorySlot: PropsRenderFactories['renderFactorySlot'] = (name, owner) => {
-    if (name === 'conversation.images.content') {
-      const { images, inline } = owner as MessageImagesContentInput
-      return <span data-images={inline === true ? 'inline' : 'full'}>
-        {images.map(image => 'attachment' in image ? image.attachment.name : image.preview.name).join(' ')}
-      </span>
-    }
     if (name !== 'conversation.chat.user.content') throw new Error(`Unexpected Chat Factory: ${name}`)
     return renderUserContent(owner as UserContentInput, renderImages, props.t)
   }
@@ -1454,37 +1446,6 @@ describe('ChatView', () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-
-  it('shows the images a collapsed group read beside its title, outside the toggle', () => {
-    const snapshot = chatSnapshotFixture({ nodes: [user(1, 'inside')] })
-    const h = makeHarness({}, {}, snapshot)
-    const key = 'read-images' as GroupKey
-    const groups = new ConversationGroupStore<ProcessGroupData>()
-    const image = (name: string) => ({
-      attachmentId: brandString<AttachmentId>(name), mediaType: 'image/png' as const, bytes: 1, width: 1, height: 1, name,
-    })
-    groups.prepareAndInstall({
-      entries: [{ kind: 'group', key }],
-      groups: { kind: 'replace', snapshots: [{
-        key, members: [{ kind: 'node', key: snapshot.order[0] as NodeKey }],
-        data: { turn: 1, closed: true, summary: {
-          counts: [{ kind: 'readImage', count: 2 }], running: undefined, runningDetail: '', images: [image('a.png'), image('b.png')],
-        } },
-      }] },
-    }, id => snapshot.nodes.get(id))
-    h.setGrouped(groups)
-    h.setTranscriptView('standard')
-    const view = render(<h.ChatView {...h.props} />)
-    const title = view.container.querySelector<HTMLButtonElement>('[data-process-activity]')!
-    const images = () => view.container.querySelector('[data-images="inline"]')
-    expect(images()?.textContent).toBe('a.png b.png')
-    expect(title.contains(images())).toBe(false)
-    fireEvent.click(images()!)
-    expect(title.getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(title)
-    expect(title.getAttribute('aria-expanded')).toBe('true')
-    expect(images()).toBeNull()
   })
 
   it('passes independently keyed group parts to business Node renderers', () => {

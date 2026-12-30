@@ -2,11 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { ConversationTimelineSnapshot, TurnLocation } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
-import { brandString } from '@deepseek-ai/dsh-brand'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import type { ChatConversationViewNode, ChatNode } from '../src/client/contract/chat-nodes.ts'
-import type { ToolResultNode } from '../src/client/contract/snapshot.ts'
 import { ChatSnapshotBuilder } from '../src/client/conversation-nodes/chat-snapshot-builder.ts'
 import { ProcessState } from '../src/client/conversation-nodes/process-groups.ts'
 import { processActivity } from '../src/client/conversation-nodes/process-activity.ts'
@@ -249,44 +246,6 @@ describe('Definition-owned Chat process groups', () => {
     h.builder.apply({ upserts: [settled], timeline })
     h.commit()
     expect(source.getSnapshot()?.data.summary).toEqual({ counts: [{ kind, count: 1 }], running: undefined, runningDetail: '' })
-  })
-
-  it('collects the images settled read_image calls returned, in call order', () => {
-    const image = (digit: string): ImageAttachmentRef => ({
-      attachmentId: brandString<AttachmentId>(`sha256:${digit.repeat(64)}`), mediaType: 'image/png', bytes: 1, width: 1, height: 1,
-    })
-    const read = (key: string, seq: number, digit: string, over?: Partial<ToolResultNode>): ChatNode<'tool-call'> => ({
-      ...tool(key, seq, 'read_image'),
-      data: { root: {
-        kind: 'tool-result', callId: key, seq, time: seq, callTime: seq, name: 'read_image', args: PartialArguments.EMPTY,
-        call: { name: 'read_image', argsRaw: '{}' },
-        content: [{ type: 'text', text: 'envelope' }, { type: 'image', attachment: image(digit) }],
-        isError: false, subCalls: [], ...over,
-      } },
-    })
-    const nested = read('nested', 6, '3').data.root
-    const h = harness([
-      read('first', 3, '1'), read('failed', 4, '2', { isError: true }), tool('running', 5, 'read_image'),
-      read('program', 6, '9', { name: 'run_code', call: { name: 'run_code', argsRaw: '{}' }, subCalls: [nested] }),
-    ])
-    const entry = h.store.entries[0]!
-    if (entry.kind !== 'group') throw new Error('expected group')
-    const source = h.store.groupSource(entry.key)
-    const ids = () => source.getSnapshot()?.data.summary.images?.map(ref => ref.attachmentId.slice(-1))
-    expect(ids()).toEqual(['1', '3'])
-    const before = source.getSnapshot()
-    // The same images under new Node identities leave the published summary in place.
-    h.builder.apply({ upserts: [read('first', 3, '1')], timeline })
-    h.commit()
-    expect(source.getSnapshot()).toBe(before)
-    h.builder.apply({ upserts: [read('first', 3, '7')], timeline })
-    h.commit()
-    expect(ids()).toEqual(['7', '3'])
-    // Ending the Turn keeps them.
-    const closed: ConversationTimelineSnapshot = { turnOrder: [1], turns: new Map([[1, { ...turn, status: 'closed' }]]) }
-    h.builder.apply({ upserts: [read('running', 5, '5')], timeline: closed })
-    h.commit()
-    expect(ids()).toEqual(['7', '5', '3'])
   })
 
   it.each(['process', 'turn', 'input'] as const)('ends the group at a Node declared at %s, whatever its kind', (position) => {
