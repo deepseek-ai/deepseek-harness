@@ -4,10 +4,12 @@ import clsx from 'clsx'
 import { UserTextFormat } from './user-text.tsx'
 import css from './UserMessageBubble.module.css'
 
+const MAX_SPLIT_TEXT_LENGTH = 12_000
+
 /** Native div attributes for user-authored message content. */
 export interface UserMessageBubbleProps extends ComponentPropsWithoutRef<'div'> {
   /**
-   * Fit the widest visible line, preserving indentation and excluding trailing spaces.
+   * Fit the widest line, preserving indentation. Long text runs include trailing spaces in their width.
    * Omit it for content that sizes itself, such as JSON blocks or single-line previews.
    */
   fit?: boolean | undefined
@@ -15,6 +17,7 @@ export interface UserMessageBubbleProps extends ComponentPropsWithoutRef<'div'> 
 
 // Pre-line drops spaces at soft wraps. Only whitespace that it would collapse needs its own box.
 function fittedText(text: string): ReactNode {
+  if (text.length > MAX_SPLIT_TEXT_LENGTH) return <span className={css.unsplit}>{text}</span>
   const parts: ReactNode[] = []
   let start = 0
   for (const match of text.matchAll(/[ \t]{2,}|\t|^ | $/gm)) {

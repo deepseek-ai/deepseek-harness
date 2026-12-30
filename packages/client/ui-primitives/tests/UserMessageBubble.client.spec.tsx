@@ -93,6 +93,23 @@ describe('UserMessageBubble', () => {
       expect(block.style.transform).toBe('translateX(24.375px)')
     })
 
+    it('fits visible text up to 12,000 characters and measures longer runs in one range', () => {
+      const text = '  code\tline\n'.padEnd(12_000, 'x')
+      edges.set('code', 250)
+      const { view, block } = renderFitted(<UserTextRun text={text} />)
+      deliver(200)
+      expect(block.style.transform).toBe('translateX(50px)')
+
+      const longer = text + 'x'
+      const measure = vi.spyOn(Range.prototype, 'getBoundingClientRect')
+      edges.set(longer, 280)
+      view.rerender(<UserMessageBubble fit><UserTextRun text={longer} /></UserMessageBubble>)
+      deliver(200)
+      expect(block.textContent).toBe(longer)
+      expect(measure).toHaveBeenCalledTimes(1)
+      expect(block.style.transform).toBe('translateX(20px)')
+    })
+
     it('fits a direct string with a hanging space and keeps interior words together', () => {
       edges.set('two words', 255)
       edges.set(' ', 260)

@@ -28,6 +28,7 @@
   transform: translateX(0);
 }
 
-.spaces {
+.spaces,
+.unsplit {
   white-space: pre-wrap;
 }
