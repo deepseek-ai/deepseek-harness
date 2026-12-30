@@ -11,7 +11,7 @@ import { viewerContextFacts } from '../src/client/viewer-context.ts'
 import { viewerStatus, viewerStatusFacts } from '../src/client/viewer-status.ts'
 import { en, zh } from '../src/client/locales.ts'
 import { cleanup, render } from '@testing-library/react'
-import { createElement, createRef } from 'react'
+import { createElement } from 'react'
 import { DraftEditor } from '@deepseek-ai/dsh-client-ui-conversation/src/client/input/editor/DraftEditor.tsx'
 import {
   provideViewerConnection, provideViewerLocale, provideViewerRemoteAccess, type ViewerRemoteAccess,
@@ -263,7 +263,7 @@ describe('viewer session plugin', () => {
           })
           const reason = page.blocks.get(SHARED)!.reason
           const editor = render(createElement(DraftEditor, {
-            classNames: {}, editor: null, scrollRef: createRef<HTMLDivElement>(), editable: false,
+            classNames: {}, editor: null, editable: false, expanded: false,
             editorDisabled: true, phase: 'inert', placeholderText: reason, ariaLabel: reason,
             placeholderSessionId: undefined, renderSlot: () => null, renderSlotChain: (_key, _owner, options) => options?.fallback,
             workspaceTrigger: false, workspacePickerOpen: false, onWorkspaceKeyDown: () => {},

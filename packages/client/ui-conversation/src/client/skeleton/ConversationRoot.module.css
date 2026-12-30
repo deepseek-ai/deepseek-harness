@@ -436,6 +436,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--dsh-composer-stack-gap);
+  box-sizing: border-box;
+  max-height: var(--dsh-conversation-viewport-height, 100dvh);
 }
 
 /* Common seat for the composer chain (fallback + elected overlay siblings). */
@@ -443,20 +445,18 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  /* One cap for every scrolling text region a composer seat can hold: the
-     InputBar draft (figma Input 75:8208 max 14 lines × 24px line) and the
-     takeover panels' bodies top out at the same height, so electing a
-     takeover never grows the footer past the card it replaces. Declared on
-     the seat because it is the chain's only shared ancestor — fallback and
-     elected overlay are siblings — and custom properties inherit down to
-     whichever entry is mounted. */
+  /* Takeover panels' bodies top out at this height. The ordinary InputBar
+     draft keeps its own resting cap and expansion height in InputBar.module.css.
+     Declared on the seat because it is the chain's only shared ancestor —
+     fallback and elected overlay are siblings — and custom properties inherit
+     down to whichever entry is mounted. */
   --dsh-composer-text-max-height: 336px;
-  /* Nothing in the composer reads the scrollport's published heights or the
-     end inset, so the seat stops their inheritance here: a seat that grows or
-     shrinks restyles the floating chrome that measures itself against it, and
-     a docking request restyles the elements that move, not the composer. */
+  /* The composer reads the inherited viewport height to bound its
+     draft inside embedded Conversation panels. The composer height and end
+     inset stay stopped here: a seat that grows or shrinks restyles the
+     floating chrome that measures itself against it, and a docking request
+     restyles the elements that move, not the composer. */
   --dsh-composer-height: initial;
-  --dsh-conversation-viewport-height: initial;
   --dsh-chat-end-inset: initial;
 }
 
@@ -544,15 +544,15 @@
 }
 
 /* The two live measurements the composer seat's observer publishes on the
-   scrollport for the View chrome that floats over it: the seat's height and
-   the scrollport's own height. Both inherit; the subtrees that read neither
-   reset them at their roots: the Chat transcript, the composer seat, the turn
-   rail's marks, and the Session panel's sections. Every reader keeps its
-   `152px` / `100dvh` fallback for the first paint, for reset subtrees, and
-   for engines that drop a registration. The scrollport height takes the
-   universal syntax and no initial value: a viewport-relative initial value
-   would become the inherited value of every element in the document, which
-   each window resize would then restyle. */
+   scrollport: the seat's height and the scrollport's own height. Both inherit;
+   the Chat transcript, the turn rail's marks, and the Session panel's
+   sections reset them at their roots. The composer seat resets the seat
+   height and end inset but inherits the viewport height to bound the
+   draft. Every reader keeps its `152px` / `100dvh` fallback for the
+   first paint, for reset subtrees, and for engines that drop a registration.
+   The scrollport height takes the universal syntax and no initial value: a
+   viewport-relative initial value would become the inherited value of every
+   element in the document, which each window resize would then restyle. */
 @property --dsh-composer-height {
   syntax: '<length>';
   inherits: true;
@@ -685,6 +685,11 @@
   overflow-anchor: none;
 }
 
+/* Keep the bottom of the transcript fixed while previous work details fold. */
+.composerSeat[data-input-fold] {
+  --dsh-composer-transition-properties: none;
+}
+
 /* The bar also stops 2px short of the scroller's ends, matching its 2px edge
    offset. WebKit-only: the Firefox path has no track to inset. */
 .scrollBody::-webkit-scrollbar-track {
@@ -763,6 +768,7 @@
   display: flex;
   align-items: center;
   gap: 2px;
+  flex: none;
   min-width: 0;
   margin-top: 4px;
   /* figma drew px 8; left nudged +12 so the chip's folder glyph lines up

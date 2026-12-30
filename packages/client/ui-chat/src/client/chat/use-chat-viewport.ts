@@ -158,6 +158,7 @@ export class ChatViewport {
     this.historyPrepend = null
     this.stopPreserving()
     this.motion.clear()
+    this.elements?.composer?.removeAttribute('data-input-fold')
     if (this.elements !== null) this.elements.scroller.style.overflowAnchor = ''
     this.dropClosing()
     const scroller = this.elements?.scroller
@@ -349,6 +350,7 @@ export class ChatViewport {
         if (!tail) reference = this.readingReference()
         const referenceBefore = reference === null ? 0 : screenTop(reference)
         elements.column.dataset.inputFold = ''
+        elements.composer?.setAttribute('data-input-fold', '')
         if (reference !== null) {
           referenceTop = screenTop(reference)
           above -= referenceTop - referenceBefore
@@ -423,6 +425,7 @@ export class ChatViewport {
         // Commit the final sibling margins while their fold transition override still applies.
         void elements.column.offsetHeight
         delete elements.column.dataset.inputFold
+        elements.composer?.removeAttribute('data-input-fold')
         if (!tail || cancelled) {
           if (!tail && reference?.isConnected === true && reference.closest('[hidden]') === null) {
             // Committing the hidden rows settles their neighbours' spacing; keep the reference still.
@@ -441,11 +444,12 @@ export class ChatViewport {
           else this.observation = { top: elements.scroller.scrollTop, landing: null }
           return
         }
-        // The estimate can differ from the committed layout, for example settled sibling spacing.
-        // Land on the actual content: never above the target, and at the real floor when content reaches past it.
+        // The estimate can differ from the committed layout, for example settled sibling spacing,
+        // content grown outside the batch, or the composer's height transition. A tail landing uses
+        // the actual content floor over its stale estimate, but still never above its base position.
         const content = elements.scroller.scrollHeight - this.spacerHeight()
         const clientHeight = elements.scroller.clientHeight
-        const top = Math.max(target, content - clientHeight, 0)
+        const top = Math.max(base, content - clientHeight, 0)
         this.setSpacer(top === 0 ? 0 : Math.max(0, top + clientHeight - content))
         elements.scroller.scrollTop = top
         const metrics = scrollMetrics(elements.scroller)
