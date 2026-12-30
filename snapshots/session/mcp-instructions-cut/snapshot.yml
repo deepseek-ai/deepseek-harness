@@ -1,0 +1,9 @@
+version: 1
+scenario: mcp-instructions-cut
+profile: headless
+composition: mcp-resources
+recording: authored
+header:
+  class: mcp-instructions-cut
+  pin: true
+  toolSchemasSource: mcp-resources

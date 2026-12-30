@@ -5,7 +5,6 @@
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import assert from 'node:assert/strict'
 import { describe, expect, it, vi, beforeEach, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Transport } from '@modelcontextprotocol/client'
@@ -97,6 +96,21 @@ function sleep(ms: number): Promise<void> {
   return gate.promise
 }
 
+/** Reset the SDK mocks to a server that connects and lists one tool named `remote`. */
+function resetSdkMocks(): void {
+  vi.clearAllMocks()
+  mockConnect.mockResolvedValue(undefined)
+  mockClose.mockImplementation(function (this: { transport?: Transport }) {
+    this.transport?.onclose?.()
+    return Promise.resolve()
+  })
+  mockListTools.mockResolvedValue({
+    tools: [{ name: 'remote', description: 'A remote tool', inputSchema: { type: 'object' } }],
+    nextCursor: undefined,
+  })
+  mockCallTool.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] })
+}
+
 const stdioConfig = ConfigSchema({
   transport: 'stdio',
   serverName: 'srv',
@@ -184,17 +198,7 @@ describe('apply (plugin lifecycle)', () => {
   let ctx: Context
 
   beforeEach(async () => {
-    vi.clearAllMocks()
-    mockConnect.mockResolvedValue(undefined)
-    mockClose.mockImplementation(function (this: { transport?: Transport }) {
-      this.transport?.onclose?.()
-      return Promise.resolve()
-    })
-    mockListTools.mockResolvedValue({
-      tools: [{ name: 'remote', description: 'A remote tool', inputSchema: { type: 'object' } }],
-      nextCursor: undefined,
-    })
-    mockCallTool.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] })
+    resetSdkMocks()
     ctx = await mountRegistry()
   })
 
@@ -489,35 +493,65 @@ describe('apply (plugin lifecycle)', () => {
 
 
 describe('server instruction limits', () => {
-  it('counts the complete attributed UTF-8 text before publishing tools', async () => {
+  const header = '### MCP server: srv\n\n'
+  const cutNotice = '...'
+  const fixedBytes = Buffer.byteLength(header + cutNotice)
+  const longText = '服务器指南'.repeat(10)
+
+  beforeEach(resetSdkMocks)
+
+  async function connect(instructions: string, maxInstructionBytes: number): Promise<{ ctx: Context; prompt: string; warnings: string[] }> {
     const ctx = await mountRegistry()
+    const spy = vi.spyOn(MockClient.prototype, 'getInstructions').mockReturnValue(instructions)
+    onTestFinished(() => { spy.mockRestore() })
+    const warn = vi.spyOn(ctx.logger, 'warn')
+    await apply(ctx, { ...stdioConfig, failOnStartupError: true, reconnect: { enabled: false }, maxInstructionBytes })
+    return {
+      ctx,
+      prompt: renderPrompt(await ctx.systemPrompt.assemble()),
+      warnings: warn.mock.calls.map(([message]) => String(message)),
+    }
+  }
+
+  it('publishes attributed instructions that fill the limit exactly, uncut', async () => {
     const text = '服务器指南'
-    const spy = vi.spyOn(MockClient.prototype, 'getInstructions').mockReturnValue(text)
-    const exactBytes = Buffer.byteLength(`### MCP server: srv\n\n${text}`)
-    try {
-      const failure: unknown = await apply(ctx, {
-        ...stdioConfig, failOnStartupError: true, reconnect: { enabled: false },
-        maxInstructionBytes: exactBytes - 1,
-      }).catch((error: unknown) => error)
-      assert(failure instanceof Error)
-      assert(failure.cause instanceof Error)
-      expect(failure.cause.message).toContain('server instructions exceed maxInstructionBytes')
-      expect(failure.cause).toMatchObject({ name: 'McpLocalError', code: 'MCP_INSTRUCTIONS_TOO_LARGE' })
-      expect(ctx.tools.getAll()).toEqual([])
-    } finally {
-      spy.mockRestore()
-      await ctx.fiber.dispose()
-    }
-    const valid = await mountRegistry()
-    const validSpy = vi.spyOn(MockClient.prototype, 'getInstructions').mockReturnValue(text)
-    try {
-      await apply(valid, {
-        ...stdioConfig, failOnStartupError: true, reconnect: { enabled: false },
-        maxInstructionBytes: exactBytes,
-      })
-    } finally {
-      validSpy.mockRestore()
-      await valid.fiber.dispose()
-    }
+    const { ctx, prompt, warnings } = await connect(text, Buffer.byteLength(header + text))
+
+    expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+    expect(prompt).toContain(header + text)
+    expect(prompt).not.toContain(text + cutNotice)
+    expect(warnings.filter(message => message.includes('maxInstructionBytes'))).toEqual([])
   })
+
+  it.each([9, 10, 11])(
+    'connects and cuts oversized instructions to whole characters when %i bytes remain for them', async (room) => {
+      const limit = fixedBytes + room
+      const { ctx, prompt, warnings } = await connect(longText, limit)
+      const section = `${header}服务器${cutNotice}`
+
+      expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+      expect(prompt).toContain(section)
+      expect(prompt).not.toContain('服务器指')
+      expect(Buffer.byteLength(section)).toBeLessThanOrEqual(limit)
+      expect(warnings).toContainEqual(expect.stringContaining(
+        `server instructions (${Buffer.byteLength(header + longText)} bytes) exceed maxInstructionBytes (${limit})`,
+      ))
+    },
+  )
+
+  it('ends the kept instructions before whitespace left at the cut', async () => {
+    const { prompt } = await connect(`ab   ${'c'.repeat(100)}`, fixedBytes + 4)
+
+    expect(prompt).toContain(`${header}ab${cutNotice}`)
+  })
+
+  it.each([1, fixedBytes, fixedBytes + 2])(
+    'connects without the instructions when a limit of %i bytes holds no whole character of them', async (limit) => {
+      const { ctx, prompt, warnings } = await connect(longText, limit)
+
+      expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+      expect(prompt).not.toContain('### MCP server:')
+      expect(warnings).toContainEqual(expect.stringContaining(`exceed maxInstructionBytes (${limit})`))
+    },
+  )
 })

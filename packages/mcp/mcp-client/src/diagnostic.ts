@@ -15,7 +15,6 @@ import type { McpAuthorizationReason } from './types.ts'
  * - `MCP_TIMEOUT`: a startup, operation, or cleanup budget elapsed.
  * - `MCP_CREDENTIALS_UNAVAILABLE`: credential templates are configured but no credentials provider is mounted.
  * - `MCP_CREDENTIAL_NOT_FOUND`: a referenced credential has no configured value.
- * - `MCP_INSTRUCTIONS_TOO_LARGE`: server instructions exceed `maxInstructionBytes`.
  * - `MCP_TOOL_REGISTRATION_FAILED`: a foreign registration occupies the server's tool namespace.
  * - `MCP_AUTHORIZATION_REQUIRED`: the server needs an OAuth authorization that no saved grant satisfies; `reason` names why.
  * - `MCP_OAUTH_FAILED`: an OAuth step failed locally, such as an unavailable issuer or a rejected callback.
@@ -25,7 +24,6 @@ export const MCP_LOCAL_ERROR_CODES = [
   'MCP_TIMEOUT',
   'MCP_CREDENTIALS_UNAVAILABLE',
   'MCP_CREDENTIAL_NOT_FOUND',
-  'MCP_INSTRUCTIONS_TOO_LARGE',
   'MCP_TOOL_REGISTRATION_FAILED',
   'MCP_AUTHORIZATION_REQUIRED',
   'MCP_OAUTH_FAILED',
