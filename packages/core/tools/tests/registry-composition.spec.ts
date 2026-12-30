@@ -160,34 +160,35 @@ describe('root registries', () => {
 
   it('keeps the inherited root and removes the failed selection\'s inclusion when root composition fails', async () => {
     const ctx = await mount({ root: false })
+    const preset = await presetScope(ctx)
     const read = tool('read')
-    ctx.tools.register(read)
+    preset.scope.ctx.tools.register(read)
     const previous = new NativeToolRegistry()
     const presetTool = tool('preset')
     previous.register(presetTool)
     ctx.tools.setRoot(previous)
-    const preset = await presetScope(ctx)
     expect(names(ctx.tools.getAll(preset.key))).toEqual(['preset', 'read'])
 
     const failing = new NativeToolRegistry()
     failing.register(tool('read', 'conflicting'))
-    let inclusions = 0
     const include = failing.include.bind(failing)
+    const included = vi.fn()
+    const removed = vi.fn()
     failing.include = (source) => {
-      inclusions++
-      try {
-        const remove = include(source)
-        return () => { inclusions--; remove() }
-      } catch (error: unknown) {
-        inclusions--
-        throw error
+      const remove = include(source)
+      included()
+      return () => {
+        remove()
+        removed()
       }
     }
     expect(() => preset.scope.ctx.tools.setRoot(failing)).toThrow('tool "read" has several definitions')
-    // The failed selection's inclusion is removed and it leaves no entries of its own.
-    expect(inclusions).toBe(0)
+    // The failed selection included the registrations once and removed them exactly once.
+    expect(included).toHaveBeenCalledTimes(1)
+    expect(removed).toHaveBeenCalledTimes(1)
     expect(names(failing.getAll())).toEqual(['read'])
     // The preset keeps the root it inherited before the failed selection.
+    expect(names(ctx.tools.getAll())).toEqual(['preset'])
     expect(names(ctx.tools.getAll(preset.key))).toEqual(['preset', 'read'])
     expect(ctx.tools.get('preset', preset.key)).toBe(presetTool)
     expect(ctx.tools.get('read', preset.key)).toBe(read)
