@@ -326,9 +326,10 @@ describe('Schedule model tools', () => {
     await scope.ctx.use(PtcToolRegistry)
     for (let mask = 0; mask < 2 ** TOOL_NAMES.length; mask++) {
       const allow = TOOL_NAMES.filter((_, index) => (mask & (1 << index)) !== 0)
-      const restriction = await scope.ctx.use(Object.assign((ctx: Context) => { ctx.tools.restrict({ allow }) },
+      const restriction = scope.ctx.use(Object.assign((ctx: Context) => { ctx.tools.restrict({ allow }) },
         { inject: ['tools'] }))
       try {
+        await restriction
         const toolStep = ToolStep.capture(test.ctx.tools, agent)
         const assembly = await test.ctx.systemPrompt.assemble({ scope: agent, toolStep })
         const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
