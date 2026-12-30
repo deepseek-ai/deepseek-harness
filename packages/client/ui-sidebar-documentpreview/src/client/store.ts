@@ -50,10 +50,8 @@ export interface TextTabState {
    * a change of the file and never drops unsaved text.
    */
   editLoading?: 'replace' | 'refresh'
-  /** Why the last load or save for editing failed. An automatic reload passes over its `failedDiskVersion`. */
-  editFailure?: EditFailureRecord
-  /** File version that a load for editing found not to be UTF-8; the file cannot be edited while the disk still holds it. */
-  nonUtf8Version?: string
+  /** Why the last load or save for editing failed. */
+  editFailure?: EditFailure
   /** A page read is in flight. */
   loading: boolean
   /** Why the last page read failed; cleared by the next page. */
@@ -116,14 +114,8 @@ export type EditFailure = {
   | { readonly kind: 'load' | 'save'; readonly error: RemoteFailure }
 )
 
-/** Recorded edit failure with its one-shot toast identity and dismissal state. */
-export type EditFailureRecord = EditFailure & {
-  readonly toastId: number
-  dismissed?: true
-}
-
 /** What an edit operation found out; version fields update the tab's existing `TextTabState` fields. */
-export type EditResult = Partial<Pick<TextTabState, 'version' | 'observedVersion' | 'nonUtf8Version'>> & {
+export type EditResult = Partial<Pick<TextTabState, 'version' | 'observedVersion'>> & {
   readonly failure?: EditFailure | undefined
   /** That content's text, unless the preview shows it already. */
   readonly text?: string
@@ -171,7 +163,6 @@ type TextActions = {
   resourceChanged: (draft: TextState, tabId: TabId, version?: string) => void
   editLoading: (draft: TextState, tabId: TabId, loading: 'replace' | 'refresh') => void
   edited: (draft: TextState, tabId: TabId, edit: EditDraft | undefined, result: EditResult) => void
-  dismissedEditFailure: (draft: TextState, tabId: TabId) => void
   dirtied: (draft: TextState, tabId: TabId, edit: EditDraft) => void
   selected: (draft: TextState, tabId: TabId, rendererId: string | undefined) => void
   loading: (draft: TextState, tabId: TabId, mode?: DocumentLoadMode, observedVersion?: string, contentRendererId?: string) => void
@@ -195,7 +186,6 @@ type TextActions = {
  * @returns the store handle to declare on both registrations.
  */
 export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
-  let nextToast = 0
   return defineStore({
     init: (): TextState => ({ byTab: {} }),
     actions: {
@@ -229,31 +219,24 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
        * @param edit - new edit state, or `undefined` once edit mode has ended.
        * @param result - what the operation found out; an absent `failure` clears the last one.
        */
-      edited: (d, tabId: TabId, edit: EditDraft | undefined, { failure, version, text, observedVersion, nonUtf8Version }: EditResult) => {
+      edited: (d, tabId: TabId, edit: EditDraft | undefined, { failure, version, text, observedVersion }: EditResult) => {
         const state = bucket(d, tabId)
         if (state.editLoading !== undefined) state.loading = false
         delete state.editLoading
         if (edit === undefined) delete state.edit
         else state.edit = edit
         if (failure === undefined) delete state.editFailure
-        else state.editFailure = { ...failure, toastId: ++nextToast }
+        else state.editFailure = failure
         if (version !== undefined) {
           state.version = version
           if (observedVersion !== undefined) state.observedVersion = observedVersion
           state.resourcesDirty = false
           state.failure = undefined
-          delete state.nonUtf8Version
         }
-        if (nonUtf8Version !== undefined) state.nonUtf8Version = nonUtf8Version
         if (text !== undefined) {
           state.pages = { 1: { text, lines: text.split('\n').length } }
           state.eof = true
         }
-      },
-      /** @param d - draft. @param tabId - the edited tab. */
-      dismissedEditFailure: (d, tabId: TabId) => {
-        const failure = d.byTab[tabId]?.editFailure
-        if (failure !== undefined) failure.dismissed = true
       },
       /** @param d - draft. @param tabId - the edited tab. @param edit - edit state with the new `dirty`; no operation ends. */
       dirtied: (d, tabId: TabId, edit: EditDraft) => { bucket(d, tabId).edit = edit },
@@ -342,7 +325,6 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
         delete state.edit
         delete state.editLoading
         delete state.editFailure
-        delete state.nonUtf8Version
         state.loadRevision++
         state.pages = {}
         delete state.complete

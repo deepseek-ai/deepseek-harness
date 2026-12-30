@@ -68,7 +68,6 @@ function bench() {
   return {
     face, pages, reads, writes, stats, write, unsaved, retain, release, source, metadata, live, signal: live.signal,
     injectAgain: () => inject(SESSION, instance.actions),
-    dismissFailure: () => { instance.actions.dismissedEditFailure(TAB_ID) },
     tabs: () => instance.getSnapshot().byTab,
     tab: () => instance.getSnapshot().byTab[TAB_ID],
     announce: (version: string) => {
@@ -340,20 +339,30 @@ describe('races', () => {
 })
 
 describe('following the file on disk', () => {
-  it('keeps the edited text over a version that is not UTF-8, and records it only until text is loaded or saved again', async () => {
+  it('keeps the edited text over a version that is not UTF-8, and records the failure only until text is loaded again', async () => {
     const h = await editing()
     h.announce('binary')
     h.reads.take().resolve(complete(Uint8Array.of(0xd6, 0xd0), 'binary'))
     await drain()
     expect(h.tab()).toMatchObject({
-      pages: { 1: { text: 'one\n' } }, version: 'v1', nonUtf8Version: 'binary', edit: { dirty: false },
+      pages: { 1: { text: 'one\n' } }, version: 'v1', edit: { dirty: false },
       editFailure: { kind: 'not-utf8', failedDiskVersion: 'binary' },
     })
     h.announce('v2')
     h.reads.take().resolve(complete('two\n', 'v2'))
     await drain()
     expect(h.tab()).toMatchObject({ pages: { 1: { text: 'two\n' } }, version: 'v2' })
-    expect([h.tab()?.nonUtf8Version, h.tab()?.editFailure]).toEqual([undefined, undefined])
+    expect(h.tab()?.editFailure).toBeUndefined()
+  })
+
+  it.each(['v1', undefined])('records a file that is not UTF-8 under the version its metadata reported when the read started (%s)', async (reported) => {
+    const h = bench()
+    h.face.loadEdit(TAB_ID, FILE, h.signal, reported)
+    h.reads.take().resolve(complete(Uint8Array.of(0xd6, 0xd0), 'v2'))
+    await drain()
+    expect(h.tab()?.editFailure).toEqual({ kind: 'not-utf8', failedDiskVersion: reported })
+    h.face.reloadPages(TAB_ID, FILE, h.signal, reported)
+    expect(h.tab()?.editFailure).toBeUndefined()
   })
 
   it('LT-09: catches up with versions reported while a complete read was in flight', async () => {
@@ -401,8 +410,6 @@ describe('following the file on disk', () => {
     h.announce('v6')
     h.reads.take().resolve(offline)
     await drain()
-    h.dismissFailure()
-    expect(h.tab()?.editFailure).toMatchObject({ kind: 'load', failedDiskVersion: 'v6', dismissed: true })
     h.announce('v6')
     expect(h.reads.count()).toBe(0)
     h.announce('v7')

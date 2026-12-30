@@ -2,6 +2,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { useSyncExternalStore, type ComponentProps } from 'react'
+import { DockLayout, DockSurface } from '../src/client/components/DockSurface.tsx'
+import { FloatLayer } from '../src/client/components/FloatLayer.tsx'
 import { TabLayout } from '../src/client/components/TabLayout.tsx'
 import { DockController } from '../src/client/engine/controller.ts'
 import { getNode, getPane } from '../src/client/engine/tree.ts'
@@ -165,27 +167,43 @@ it('keeps a hidden body only while its own subscription retains the tab', () => 
   expect(body.isConnected).toBe(false)
 })
 
-it('marks a tab with unsaved changes on its chip, closable or not, without rendering the other chips again', () => {
+/** What an embedder passes for `controller`'s current layout. */
+function surfaceProps(controller: DockController) {
+  return { state: controller.getSnapshot().state, canSplit: true, intents: controller, labels: TEST_LABELS, renderTab: () => null }
+}
+
+const marked = () => [...document.querySelectorAll('[data-dockkit-tab-dirty]')]
+
+it.each([
+  { name: 'DockSurface', Layout: DockSurface },
+  { name: 'DockLayout', Layout: DockLayout },
+])('marks a tab with unsaved changes on its chip in a $name, closable or not, without rendering the other chips again', ({ Layout }) => {
   const { useFlag: useTabDirty, flag } = tabFlag()
   const controller = seededController()
   const background = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
   controller.openContent({ kind: 'file', contentId: 'file:b', title: 'B' })
-  const h = mounted(controller, { useTabDirty })
+  const closeTab = vi.spyOn(controller, 'closeTab').mockReturnValue()
+  flag(background)
+  const { unmount } = render(<Layout {...surfaceProps(controller)} />)
+  expect(marked()).toEqual([])
+  unmount()
+
+  flag(undefined)
   const renderTabTitle = vi.fn<NonNullable<PaneCallbacks['renderTabTitle']>>(tab => tab.title)
-  h.redraw({ callbacks: { ...h.callbacks, renderTabTitle } })
-  const marked = () => [...h.view.container.querySelectorAll('[data-dockkit-tab-dirty]')]
+  const props = { ...surfaceProps(controller), renderTabTitle, useTabDirty }
+  const view = render(<Layout {...props} />)
   expect(marked()).toEqual([])
   renderTabTitle.mockClear()
   flag(background)
   expect(renderTabTitle.mock.calls.map(([tab]) => tab.id)).toEqual([background])
-  const chip = h.node(`[data-dockkit-tab="${background}"]`)
+  const chip = view.container.querySelector<HTMLElement>(`[data-dockkit-tab="${background}"]`)!
   expect(marked()).toEqual([chip])
   expect(chip.getAttribute('data-dockkit-tab-dirty')).toBe(background)
   expect(chip.querySelectorAll('[data-dockkit-tab-close] > [aria-hidden="true"]')).toHaveLength(2)
-  fireEvent.click(h.node(`[data-dockkit-tab-close="${background}"]`))
-  expect(h.callbacks.onCloseTab).toHaveBeenCalledExactlyOnceWith(background)
+  fireEvent.click(chip.querySelector('[data-dockkit-tab-close]')!)
+  expect(closeTab).toHaveBeenCalledExactlyOnceWith(background)
 
-  h.redraw({ callbacks: { ...h.callbacks, canCloseTab: () => false } })
+  view.rerender(<Layout {...props} canCloseTab={() => false} />)
   expect(marked()).toEqual([chip])
   expect(chip.querySelector('[data-dockkit-tab-close]')).toBeNull()
   expect(chip.querySelectorAll('[aria-hidden="true"]')).toHaveLength(1)
@@ -194,18 +212,24 @@ it('marks a tab with unsaved changes on its chip, closable or not, without rende
   expect(chip.querySelector('[aria-hidden="true"]')).toBeNull()
 })
 
-it('marks a floating tab with unsaved changes in its header', () => {
+it.each([
+  { name: 'DockLayout', Layout: DockLayout },
+  { name: 'FloatLayer', Layout: FloatLayer },
+])('marks a floating tab with unsaved changes in its header in a $name', ({ Layout }) => {
   const { useFlag: useTabDirty, flag } = tabFlag()
   const controller = seededController()
   const tab = controller.openContent({ kind: 'file', contentId: 'file:a', title: 'A' })
   controller.floatTab(tab)
-  const h = mounted(controller, { useTabDirty })
-  const mark = () => h.view.container.querySelector(`[data-dockkit-float-grip] [data-dockkit-tab-dirty="${tab}"]`)
-  expect(mark()).toBeNull()
   flag(tab)
-  expect(mark()).not.toBeNull()
+  const { unmount } = render(<Layout {...surfaceProps(controller)} />)
+  expect(marked()).toEqual([])
+  unmount()
+
+  render(<Layout {...surfaceProps(controller)} useTabDirty={useTabDirty} />)
+  expect(marked().map(mark => [mark.getAttribute('data-dockkit-tab-dirty'), mark.closest('[data-dockkit-float-grip]') !== null]))
+    .toEqual([[tab, true]])
   flag(undefined)
-  expect(mark()).toBeNull()
+  expect(marked()).toEqual([])
 })
 
 it('mounts a requested retained body while its tab and the Sidebar are hidden', () => {
@@ -229,6 +253,30 @@ it('mounts a requested retained body while its tab and the Sidebar are hidden', 
   requested = undefined
   h.redraw()
   expect(h.body(background)).toBe(body)
+})
+
+it('unmounts an unretained body opened eagerly once its tab has been on screen and is hidden again', () => {
+  const controller = seededController()
+  controller.setExpanded(true)
+  const first = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
+  const second = controller.openContent({ kind: 'file', contentId: 'file:b', title: 'B' })
+  const h = mounted(controller, {
+    useTabNavigation: tabId => tabId === second ? { openMode: 'background-eager', revision: 1 } : undefined,
+  })
+  const body = h.body(second)
+  fireEvent.click(h.node(`[data-dockkit-tab="${first}"]`))
+  expect(body.isConnected).toBe(false)
+})
+
+it('keeps only the selected chip in the tab order when the embedder owns the tab menu', () => {
+  const controller = seededController()
+  const first = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
+  const second = controller.openContent({ kind: 'file', contentId: 'file:b', title: 'B' })
+  const h = mounted(controller)
+  h.redraw({ callbacks: { ...h.callbacks, getTabTriggerProps: (_tab, _paneId, handlers) => ({ ...handlers }) } })
+  expect([first, second].map(id => h.node(`[data-dockkit-tab="${id}"]`).tabIndex)).toEqual([-1, 0])
+  fireEvent.contextMenu(h.node(`[data-dockkit-tab="${second}"]`))
+  expect(h.view.queryByRole('menu')).toBeNull()
 })
 
 it('keeps body ancestors through pane moves, floating, raising and docking', () => {

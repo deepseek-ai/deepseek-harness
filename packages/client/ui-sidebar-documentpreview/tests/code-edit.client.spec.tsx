@@ -78,7 +78,7 @@ function openPreview() {
       <TextPreview {...props} useDocumentPreviews={select => select(definitions)} renderSlot={renderSlot} renderFactorySlot={factory} />
     )
   }
-  const view = render(element())
+  let view = render(element())
   const get = (marker: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-${marker}]`)
   const click = async (marker: string): Promise<void> => {
     const button = await waitFor(() => {
@@ -121,6 +121,11 @@ function openPreview() {
       view.rerender(element())
     },
     rerender: () => { view.rerender(element()) },
+    /** Switch away from the tab and back, which unmounts a read-only body. */
+    remount: () => {
+      view.unmount()
+      view = render(element())
+    },
   }
 }
 
@@ -187,15 +192,37 @@ describe('editing a code preview', () => {
     expect(offered()).toBe(true)
     h.disk('v1')
     expect(offered()).toBe(false)
-    // Without metadata, the version of the pages shown stands for the disk.
-    act(() => { h.base.setVersion(undefined) })
-    h.rerender()
-    expect(offered()).toBe(false)
     await h.click('textpreview-tool="reload"')
     await waitFor(() => { expect(offered()).toBe(true) })
     await h.edit()
     await h.click('code-viewer-exit-edit')
     expect(offered()).toBe(true)
+  })
+
+  it('withdraws the Edit button at once while metadata still reports the version before the one that is not UTF-8', async () => {
+    const h = openPreview()
+    h.bytes.mockResolvedValueOnce(complete(Uint8Array.of(0xd6, 0xd0), 'v2'))
+    await h.click('code-viewer-edit')
+    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.notUtf8') })
+    expect(h.get('code-viewer-edit')).toBeNull()
+
+    h.base.script(1, page(1, ['const a = 3'], true, 'v3'))
+    h.disk('v3')
+    await waitFor(() => { expect([h.text(), h.get('code-viewer-edit') !== null]).toEqual(['const a = 3', true]) })
+  })
+
+  it('withdraws the Edit button from a file that is not UTF-8 without metadata until the reader reloads', async () => {
+    const h = openPreview()
+    await waitFor(() => { expect(h.get('code-viewer-edit')).not.toBeNull() })
+    act(() => { h.base.setVersion(undefined) })
+    h.rerender()
+    h.bytes.mockResolvedValueOnce(complete(Uint8Array.of(0xd6, 0xd0)))
+    await h.click('code-viewer-edit')
+    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.notUtf8') })
+    expect(h.get('code-viewer-edit')).toBeNull()
+    await h.click('textpreview-tool="reload"')
+    await waitFor(() => { expect(h.get('code-viewer-edit')).not.toBeNull() })
+    expect(h.toast()).toBeUndefined()
   })
 
   it('withdraws the Edit button once a later page turns out not to be text', async () => {
@@ -305,6 +332,23 @@ describe('editing a code preview', () => {
     await flush()
     expect(h.toast()).toBeUndefined()
     expect(h.bytes).toHaveBeenCalledTimes(callsBefore)
+  })
+
+  it('stays silent about an announced failure when a read-only tab comes back, and announces the next one', async () => {
+    const h = openPreview()
+    h.bytes.mockResolvedValueOnce(refused(offline))
+    await h.click('code-viewer-edit')
+    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.unavailable(message=offline)') })
+    h.remount()
+    await act(async () => {})
+    expect(h.toast()).toBeUndefined()
+
+    h.bytes.mockResolvedValueOnce(complete(Uint8Array.of(0xd6, 0xd0)))
+    await h.click('code-viewer-edit')
+    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.notUtf8') })
+    h.remount()
+    await waitFor(() => { expect(h.text()).toBe('const a = 1') })
+    expect([h.toast(), h.get('code-viewer-edit')]).toEqual([undefined, null])
   })
 
   it('keeps text unsaved that was typed while a save was pending', async () => {

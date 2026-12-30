@@ -34,6 +34,8 @@ export interface FloatLayerProps {
   readonly canCloseTab?: (tabId: TabId) => boolean
   /** The panel header's title content; omit to show the record's `title` text (see `DockSurfaceProps`). */
   readonly renderTabTitle?: TabRenderer
+  /** Subscribe to whether one floating tab holds unsaved changes, marked with a dot. Keep the same hook throughout the layer's lifetime. */
+  readonly useTabDirty?: (tabId: TabId) => boolean | undefined
 }
 
 /** A floating-panel gesture: what it moves and where it started. */
@@ -342,7 +344,7 @@ export function FloatHeader({ paneId, tab, labels, intents, renderTabTitle, canC
 }
 
 /** Every floating panel, in z order. */
-export function FloatLayer({ state, intents, labels, renderTab, renderTabTitle, canCloseTab }: FloatLayerProps): ReactNode {
+export function FloatLayer({ state, intents, labels, renderTab, renderTabTitle, canCloseTab, useTabDirty }: FloatLayerProps): ReactNode {
   const { preview, raise, drag, rectOf } = useFloatGestures(state, intents)
 
   return (
@@ -367,7 +369,7 @@ export function FloatLayer({ state, intents, labels, renderTab, renderTabTitle, 
             }}
             onPointerDown={() => { raise(paneId) }}
           >
-            <FloatHeader {...{ paneId, tab, labels, intents, renderTabTitle, canCloseTab, drag }} />
+            <FloatHeader {...{ paneId, tab, labels, intents, renderTabTitle, canCloseTab, useTabDirty, drag }} />
             <div className={css.floatBody}><TabBody tab={tab} renderTab={renderTab} /></div>
             <div
               className={css.floatResize}

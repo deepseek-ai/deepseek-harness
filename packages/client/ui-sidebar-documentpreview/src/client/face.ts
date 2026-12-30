@@ -383,7 +383,7 @@ export function textFace(
         }
         const decoded = decodeUtf8(data)
         if (decoded === undefined) {
-          settleEdit(tabId, reads, {}, { nonUtf8Version: version, failure: { kind: 'not-utf8', failedDiskVersion: observedVersion } })
+          settleEdit(tabId, reads, {}, { failure: { kind: 'not-utf8', failedDiskVersion: observedVersion } })
           return
         }
         const { text, ...document } = decoded

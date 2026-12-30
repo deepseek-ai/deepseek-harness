@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Button, IconWarningOutlineRegular, Modal, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
 import { editFailureLine } from './failure-line.ts'
-import type { EditFailureRecord } from './store.ts'
+import type { EditFailure } from './store.ts'
 import css from './TextPreview.module.css'
 
 /** The preview's bound copy. */
@@ -35,18 +35,16 @@ export function EditNotice({ t, outsideChange }: EditNoticeProps): ReactNode {
 
 /**
  * Announce why a file could not be loaded for editing, or not be saved.
- * @param props - current edit failure, bound copy, and dismissal callback.
- * @returns the portal toast while undismissed, or nothing.
+ * @param props - the failure to announce, bound copy, and dismissal callback.
+ * @returns the portal toast, or nothing without a failure.
  */
 export function EditFailureToast({ t, failure, onDone }: Localized & {
-  readonly failure: EditFailureRecord | undefined
+  readonly failure: EditFailure | undefined
   readonly onDone: () => void
 }): ReactNode {
-  if (failure === undefined || failure.dismissed === true) return null
-  return (
-    // `toastId` identifies each failure occurrence so consecutive identical failures restart the banner.
+  return failure !== undefined && (
+    // Each load or save clears the last failure when it starts, so the next failure mounts a new banner.
     <Toast
-      key={failure.toastId}
       text={editFailureLine(t, failure)}
       icon={<IconWarningOutlineRegular />}
       // The other failures name a cause, which takes longer to read.

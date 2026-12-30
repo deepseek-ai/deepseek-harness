@@ -24,7 +24,7 @@ import { emptyFailureRecourse, failureLine, namesDirectory } from './failure-lin
 import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
 import { hostFileOf } from './rpc.ts'
-import { diskChanged, editPhase, type TextStore } from './store.ts'
+import { diskChanged, editPhase, type EditFailure, type TextStore } from './store.ts'
 import type { DocumentContent, DocumentEditController, DocumentScrollNavigation } from './document/contract.ts'
 import { binaryDocumentPath, matchingDocumentPreviews } from './document/registry.ts'
 import type { DocumentPreviewDefinition } from './document/registry.ts'
@@ -107,6 +107,8 @@ export function TextPreview({
   const navigationRef = useRef<DocumentScrollNavigation | undefined>(undefined)
   const storedScrollTopRef = useRef(0)
   const [menuOpen, setMenuOpen] = useState(false)
+  // A failure recorded before this body mounted stays silent, so returning to a read-only tab repeats no toast.
+  const [dismissedFailure, setDismissedFailure] = useState<EditFailure | undefined>(() => state?.editFailure)
   const absolutePath = meta.value?.absolutePath ?? current?.complete?.absolutePath
   const displayPath = absolutePath ?? file.path
   // Contributions that hand the file to the Host wait for its Host path and carry its explicit hostId.
@@ -251,7 +253,7 @@ export function TextPreview({
   }, [tab.id, tab.actions, phase, confirmLeave, exitEdit, isOpen])
   const forceSave = useCallback((): void => { navigationRef.current?.save?.() }, [])
   const cancelConflict = useCallback((): void => { cancelSaveConflict(tab.id) }, [cancelSaveConflict, tab.id])
-  const dismissEditFailure = useCallback((): void => { actions.dismissedEditFailure(tab.id) }, [actions, tab.id])
+  const dismissEditFailure = useCallback((): void => { setDismissedFailure(state?.editFailure) }, [state?.editFailure])
   const keepEditing = useCallback((): void => { answerUnsaved(tab.id, false) }, [answerUnsaved, tab.id])
   const discard = useCallback((): void => { answerUnsaved(tab.id, true) }, [answerUnsaved, tab.id])
   const closeViewerMenu = useCallback((): void => { setMenuOpen(false) }, [])
@@ -277,9 +279,10 @@ export function TextPreview({
     if (!editing && state?.autoRefresh && changed && current !== undefined && !current.loading && meta.status === 'live') reloadNow()
   }, [editing, state?.autoRefresh, changed, current?.loading, meta.status, reloadNow])
   const replacing = state?.editLoading === 'replace'
-  // A file that is not UTF-8 text offers no edit mode until the disk holds another version or the reader reloads it.
+  // A file that is not UTF-8 text offers no edit mode until its metadata reports another version or the reader reloads it.
+  // Metadata may lag behind the bytes that were read, so the version it reported when that read started is compared.
   const uneditable = !editing && (current?.failure?.code === 'workspace-file/not-text'
-    || (state?.nonUtf8Version !== undefined && state.nonUtf8Version === (diskVersion ?? current?.version)))
+    || (state?.editFailure?.kind === 'not-utf8' && state.editFailure.failedDiskVersion === diskVersion))
   const editController = useMemo((): DocumentEditController | undefined => {
     // Metadata may go away while the file is edited, which must not drop the text.
     if (uneditable || selected?.loading !== 'text-pages' || (!canRead && !editing)) return undefined
@@ -577,7 +580,9 @@ export function TextPreview({
         t={t} open={tab.visible && saveConflict !== undefined} deleted={saveConflict === 'deleted'}
         onCancel={cancelConflict} onForceSave={forceSave}
       />
-      <EditFailureToast t={t} failure={state.editFailure} onDone={dismissEditFailure} />
+      <EditFailureToast
+        t={t} failure={state.editFailure !== dismissedFailure ? state.editFailure : undefined} onDone={dismissEditFailure}
+      />
     </PreviewFrame>
   )
 }
