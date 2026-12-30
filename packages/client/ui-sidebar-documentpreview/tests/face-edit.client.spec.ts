@@ -115,6 +115,17 @@ async function saveOver(h: Bench, text: string, disk: RemoteResult<DocumentFileB
 }
 const theirs = complete('theirs\n', 'theirs')
 
+it('orders draft states with saving first, then conflict, unsaved, and clean', () => {
+  const draft = { document: { bom: '', eol: '\n' } as const, dirty: false, saving: false, conflict: false }
+  expect([undefined, draft].map(editPhase)).toEqual(['clean', 'clean'])
+  expect(editPhase({ ...draft, dirty: true })).toBe('unsaved')
+  for (const dirty of [false, true]) {
+    expect(editPhase({ ...draft, dirty, conflict: true })).toBe('conflict')
+    expect(editPhase({ ...draft, dirty, saving: true })).toBe('saving')
+    expect(editPhase({ ...draft, dirty, saving: true, conflict: true })).toBe('saving')
+  }
+})
+
 describe('starting to edit', () => {
   it('replaces the loaded pages with the complete text, and drops a page that arrives later', async () => {
     const h = bench()
@@ -191,6 +202,7 @@ async function overwrite(h: Bench, text: string) {
   expect(editPhase(h.tab()?.edit)).toBe('conflict')
   const saved = h.face.saveEdit(TAB_ID, FILE, h.signal, text)
   expect(h.tab()?.edit).toMatchObject({ saving: true, conflict: true })
+  expect(editPhase(h.tab()?.edit)).toBe('saving')
   return { saved, check: h.stats.take() }
 }
 

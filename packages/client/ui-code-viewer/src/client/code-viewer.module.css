@@ -59,8 +59,11 @@
 }
 
 .action:disabled {
-  opacity: 0.4;
   cursor: default;
+}
+
+.action:disabled:not([data-saving]) {
+  opacity: 0.4;
 }
 
 .action[data-active] {

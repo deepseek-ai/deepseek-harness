@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   IconCheckOutlineRegular, IconCloseOutlineRegular, IconCopyOutlineRegular, IconEditOutlineRegular, IconSaveOutlineRegular,
-  IconSearchOutlineRegular, Tooltip, languageForPath, writeClipboard,
+  IconSearchOutlineRegular, StateDot, Tooltip, languageForPath, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { CodeViewerProps } from './LazyCodeViewer.tsx'
 import { PreviewEditor } from './editor.ts'
@@ -143,10 +143,10 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
           {editing && (
             <Tooltip label={saveLabel} shortcutKeys={saveShortcut?.keys} side="bottom" portal>
               <button type="button" className={css.action} aria-label={saveLabel} aria-keyshortcuts={saveShortcut?.aria}
-                disabled={!canSave} data-code-viewer-save onClick={save}
+                disabled={!canSave} data-code-viewer-save data-saving={saving || undefined} onClick={save}
                 // A press would move focus here, and disabling the saved button would then drop it.
                 onMouseDown={(event) => { event.preventDefault() }}>
-                <IconSaveOutlineRegular size={14} />
+                {saving ? <StateDot state="ongoing" size={14} /> : <IconSaveOutlineRegular size={14} />}
               </button>
             </Tooltip>
           )}

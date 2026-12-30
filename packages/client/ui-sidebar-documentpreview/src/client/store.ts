@@ -37,18 +37,20 @@ export interface EditDraft {
 }
 
 /** The state that decides what a draft allows; only a `clean` one can be left without a question or follow the disk. */
-export type EditPhase = 'clean' | 'unsaved' | 'conflict'
+export type EditPhase = 'clean' | 'unsaved' | 'saving' | 'conflict'
 
 /**
- * Tell a draft's state. Text stays `unsaved` until a pending save has ended, because the disk may already hold what is
- * being saved when the user undoes it. A conflict outranks that, because only the user ends it.
+ * Tell a draft's state. A pending save outranks the other states so the version being written is not treated as an
+ * outside change and text undone meanwhile stays protected until the save settles. A conflict otherwise outranks
+ * `unsaved`, because only the user ends it.
  * @param edit - the draft, or `undefined` outside edit mode.
  * @returns the one state that every decision about the draft reads.
  */
 export function editPhase(edit: EditDraft | undefined): EditPhase {
   if (edit === undefined) return 'clean'
+  if (edit.saving) return 'saving'
   if (edit.conflict) return 'conflict'
-  return edit.dirty || edit.saving ? 'unsaved' : 'clean'
+  return edit.dirty ? 'unsaved' : 'clean'
 }
 
 /** Why the complete file could not be loaded for editing, or not be saved. */
