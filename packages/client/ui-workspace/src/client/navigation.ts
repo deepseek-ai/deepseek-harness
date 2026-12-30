@@ -97,7 +97,7 @@ export interface UiWorkspace {
    */
   startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void
   /**
-   * Archive a Session and clear it when it is the current selection.
+   * Archive a Session; when it is the current selection, the main view opens its Workspace's blank Session.
    * @param sessionId - Session to archive.
    * @param options - `stopActivity` asks the Host to stop the Session's running work instead of refusing.
    */
@@ -108,8 +108,8 @@ export interface UiWorkspace {
    */
   unarchiveSession(sessionId: SessionId): Promise<void>
   /**
-   * Permanently delete a Session with its subagents and side conversations,
-   * and clear the current selection when the deletion removed it.
+   * Permanently delete a Session with its subagents and side conversations;
+   * when the deletion removed the current selection, the main view opens its Workspace's blank Session.
    * @param sessionId - Session to delete.
    * @returns every Session the deletion removed.
    * @throws {WorkspaceSessionDeleteError} when the Host refuses or the deletion fails.
@@ -137,8 +137,8 @@ export interface UiWorkspace {
    */
   unpinSession(sessionId: SessionId): Promise<void>
   /**
-   * Archive every unarchived Session of one Workspace and clear the current
-   * selection when it is among them. Archives nothing while any of them runs.
+   * Archive every unarchived Session of one Workspace; when the current selection is among them, the
+   * main view opens the Workspace's blank Session. Archives nothing while any of them runs.
    * @param workspaceId - Workspace whose Sessions are archived.
    * @returns the Sessions this call archived, in Workspace order.
    */
@@ -479,7 +479,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
 
   async archiveSession(sessionId: SessionId, options: { readonly stopActivity?: boolean } = {}): Promise<void> {
     await this.workspaces.archiveSession(sessionId, options)
-    if (this.mainReference?.sessionId === sessionId) this.clearMain()
+    if (this.mainReference?.sessionId === sessionId) this.leaveMain(sessionId)
   }
 
   async unarchiveSession(sessionId: SessionId): Promise<void> {
@@ -489,7 +489,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   async deleteSession(sessionId: SessionId): Promise<readonly SessionId[]> {
     const deleted = await this.workspaces.deleteSession(sessionId)
     const current = this.mainReference?.sessionId
-    if (current !== undefined && deleted.includes(current)) this.clearMain()
+    if (current !== undefined && deleted.includes(current)) this.leaveMain(current)
     return deleted
   }
 
@@ -506,7 +506,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   async archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]> {
     const archived = await this.workspaces.archiveAllSessions(workspaceId)
     const current = this.mainReference?.sessionId
-    if (current !== undefined && archived.includes(current)) this.clearMain()
+    if (current !== undefined && archived.includes(current)) this.leaveMain(current)
     return archived
   }
 
@@ -626,17 +626,17 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   }
 
   /**
-   * Clear a main view whose Session is archived or being permanently deleted.
+   * Leave a main view whose Session is archived or being permanently deleted.
    * A deletion set contains the subagents of its roots, so a subagent view
-   * inside a deleted Session is cleared too.
-   * @returns true when the current selection was cleared.
+   * inside a deleted Session is left too.
+   * @returns true when the current selection was left.
    */
   private clearHiddenCurrent(): boolean {
     const current = this.mainReference?.sessionId
     if (current === undefined) return false
     const { archivedSessionIds, deletingSessionIds } = this.workspaces.list.getSnapshot()
     if (!archivedSessionIds.includes(current) && !deletingSessionIds.includes(current)) return false
-    this.clearMain()
+    this.leaveMain(current)
     return true
   }
 
@@ -651,7 +651,22 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     if (this.mainReference !== reference) return
     const snapshot = reference.binding.session.getSnapshot()
     if (snapshot.openState !== 'error' || snapshot.openError?.code !== 'session/not-found') return
+    this.leaveMain(reference.sessionId)
+  }
+
+  /**
+   * Leave the main view's Session after it was archived, deleted, or found missing: clear it, then open the blank
+   * Session of the Workspace that lists it. The main view stays empty when no Workspace lists it; a failed opening
+   * is reported through the Workspace notice.
+   * @param current - the main view's Session.
+   */
+  private leaveMain(current: SessionId): void {
+    const workspaceId = this.workspaces.list.getSnapshot().items.find(item => item.sessionIds.includes(current))?.workspaceId
     this.clearMain()
+    if (workspaceId === undefined) return
+    void this.openWorkspace(workspaceId).catch((reason: unknown) => {
+      console.warn('opening the Workspace after leaving a Session failed:', reason)
+    })
   }
 
   private clearMain(): void {

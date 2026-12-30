@@ -694,6 +694,8 @@ describe('ui-workspace apply', () => {
     // Another plugin's menu asks through the service and raises the same confirmation; a later request replaces it.
     b.ctx.uiWorkspace.requestSessionDelete(sid('fresh'))
     expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'fresh', title: '', blank: true, sideConversation: false })
+    b.ctx.uiWorkspace.requestSessionDelete(sid('unlisted'))
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'unlisted', title: '', blank: false, sideConversation: false })
     b.ctx.uiWorkspace.requestSessionDelete(sid('doomed'))
     b.ctx.uiWorkspace.requestSessionDelete(sid('side'))
     expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'side', title: 'Side (2)', blank: false, sideConversation: true })
