@@ -36,10 +36,11 @@ export const zh = {
   'error.saveFailed': '保存失败：{message}',
   'error.editTooLarge': '文件超过 {limit}，无法编辑或保存',
   'error.notUtf8': '文件不是 UTF-8 文本，无法编辑',
-  conflictNotice: '磁盘上的文件已被外部修改，保存前请选择处理方式',
-  conflictDeleted: '磁盘上的文件已被删除，保存前请选择处理方式',
-  reloadFromDisk: '放弃改动并重新载入',
-  overwrite: '覆盖保存',
+  conflictNotice: '磁盘上的文件已被修改',
+  conflictDeleted: '磁盘上的文件已被删除',
+  forceSave: '强制保存',
+  forceSaveModifiedMessage: '强制保存会覆盖外部对这个文件的修改。',
+  forceSaveDeletedMessage: '强制保存会以当前内容重新创建这个文件。',
 } satisfies Record<string, string>
 
 /** Text-preview dictionary key union. */
@@ -75,10 +76,11 @@ export const en = {
   'error.saveFailed': 'Save failed: {message}',
   'error.editTooLarge': 'Files above {limit} cannot be edited or saved.',
   'error.notUtf8': 'Not a UTF-8 text file, so it cannot be edited.',
-  conflictNotice: 'The file changed on disk while you were editing it.',
-  conflictDeleted: 'The file was deleted on disk while you were editing it.',
-  reloadFromDisk: 'Discard & reload',
-  overwrite: 'Overwrite',
+  conflictNotice: 'The file on disk was modified',
+  conflictDeleted: 'The file on disk was deleted',
+  forceSave: 'Force save',
+  forceSaveModifiedMessage: 'Force saving will overwrite the changes made on disk.',
+  forceSaveDeletedMessage: 'Force saving will recreate the file with your current text.',
 } satisfies Record<SidebarDocumentPreviewKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -111,10 +113,11 @@ export const ja = {
   'error.saveFailed': '保存に失敗しました: {message}',
   'error.editTooLarge': '{limit} を超えるファイルは編集・保存できません。',
   'error.notUtf8': 'UTF-8 テキストではないため、編集できません。',
-  conflictNotice: '編集中のファイルがディスク上で変更されました。',
-  conflictDeleted: '編集中のファイルがディスク上から削除されました。',
-  reloadFromDisk: '破棄して再読み込み',
-  overwrite: '上書き保存',
+  conflictNotice: 'ディスク上のファイルが変更されました',
+  conflictDeleted: 'ディスク上のファイルが削除されました',
+  forceSave: '強制保存',
+  forceSaveModifiedMessage: '強制保存すると、ディスク上の変更が上書きされます。',
+  forceSaveDeletedMessage: '強制保存すると、現在の内容でファイルが再作成されます。',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -147,10 +150,11 @@ export const es = {
   'error.saveFailed': 'Error al guardar: {message}',
   'error.editTooLarge': 'Los archivos de más de {limit} no se pueden editar ni guardar.',
   'error.notUtf8': 'No es un archivo de texto UTF-8, así que no se puede editar.',
-  conflictNotice: 'El archivo cambió en el disco mientras lo editabas.',
-  conflictDeleted: 'El archivo se eliminó del disco mientras lo editabas.',
-  reloadFromDisk: 'Descartar y recargar',
-  overwrite: 'Sobrescribir',
+  conflictNotice: 'El archivo en disco fue modificado',
+  conflictDeleted: 'El archivo en disco fue eliminado',
+  forceSave: 'Forzar guardado',
+  forceSaveModifiedMessage: 'Forzar el guardado sobrescribirá los cambios hechos en el disco.',
+  forceSaveDeletedMessage: 'Forzar el guardado volverá a crear el archivo con el contenido actual.',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -183,10 +187,11 @@ export const fr = {
   'error.saveFailed': 'Échec de l’enregistrement : {message}',
   'error.editTooLarge': 'Les fichiers de plus de {limit} ne peuvent être ni modifiés ni enregistrés.',
   'error.notUtf8': 'Ce fichier n’est pas du texte UTF-8, il ne peut pas être modifié.',
-  conflictNotice: 'Le fichier a été modifié sur le disque pendant votre édition.',
-  conflictDeleted: 'Le fichier a été supprimé du disque pendant votre édition.',
-  reloadFromDisk: 'Abandonner et recharger',
-  overwrite: 'Écraser',
+  conflictNotice: 'Le fichier sur le disque a été modifié',
+  conflictDeleted: 'Le fichier sur le disque a été supprimé',
+  forceSave: 'Forcer l’enregistrement',
+  forceSaveModifiedMessage: 'Forcer l’enregistrement écrasera les modifications faites sur le disque.',
+  forceSaveDeletedMessage: 'Forcer l’enregistrement recréera le fichier avec votre contenu actuel.',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -219,10 +224,11 @@ export const de = {
   'error.saveFailed': 'Speichern fehlgeschlagen: {message}',
   'error.editTooLarge': 'Dateien über {limit} können nicht bearbeitet oder gespeichert werden.',
   'error.notUtf8': 'Keine UTF-8-Textdatei, Bearbeiten nicht möglich.',
-  conflictNotice: 'Die Datei wurde während der Bearbeitung auf dem Datenträger geändert.',
-  conflictDeleted: 'Die Datei wurde während der Bearbeitung vom Datenträger gelöscht.',
-  reloadFromDisk: 'Verwerfen & neu laden',
-  overwrite: 'Überschreiben',
+  conflictNotice: 'Die Datei auf dem Datenträger wurde geändert',
+  conflictDeleted: 'Die Datei auf dem Datenträger wurde gelöscht',
+  forceSave: 'Erzwungen speichern',
+  forceSaveModifiedMessage: 'Durch erzwungenes Speichern werden die Änderungen auf dem Datenträger überschrieben.',
+  forceSaveDeletedMessage: 'Durch erzwungenes Speichern wird die Datei mit dem aktuellen Inhalt neu erstellt.',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -255,10 +261,11 @@ export const ru = {
   'error.saveFailed': 'Не удалось сохранить: {message}',
   'error.editTooLarge': 'Файлы больше {limit} нельзя редактировать и сохранять.',
   'error.notUtf8': 'Это не текст в кодировке UTF-8, редактирование недоступно.',
-  conflictNotice: 'Файл был изменён на диске во время редактирования.',
-  conflictDeleted: 'Файл был удалён с диска во время редактирования.',
-  reloadFromDisk: 'Сбросить и обновить',
-  overwrite: 'Перезаписать',
+  conflictNotice: 'Файл на диске был изменён',
+  conflictDeleted: 'Файл на диске был удалён',
+  forceSave: 'Сохранить принудительно',
+  forceSaveModifiedMessage: 'Принудительное сохранение перезапишет изменения на диске.',
+  forceSaveDeletedMessage: 'Принудительное сохранение создаст файл заново с текущим текстом.',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -291,8 +298,9 @@ export const pt = {
   'error.saveFailed': 'Falha ao salvar: {message}',
   'error.editTooLarge': 'Arquivos acima de {limit} não podem ser editados nem salvos.',
   'error.notUtf8': 'Não é um arquivo de texto UTF-8, por isso não pode ser editado.',
-  conflictNotice: 'O arquivo foi alterado no disco enquanto você o editava.',
-  conflictDeleted: 'O arquivo foi excluído do disco enquanto você o editava.',
-  reloadFromDisk: 'Descartar e recarregar',
-  overwrite: 'Sobrescrever',
+  conflictNotice: 'O arquivo no disco foi modificado',
+  conflictDeleted: 'O arquivo no disco foi excluído',
+  forceSave: 'Forçar salvamento',
+  forceSaveModifiedMessage: 'Forçar o salvamento sobrescreverá as alterações feitas no disco.',
+  forceSaveDeletedMessage: 'Forçar o salvamento recriará o arquivo com o texto atual.',
 } satisfies Record<keyof typeof en, string>

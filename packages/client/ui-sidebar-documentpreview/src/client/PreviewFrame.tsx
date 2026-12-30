@@ -9,7 +9,6 @@ import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type { ContextMenuTriggerProps } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { PathLabel } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { EditNotice, type EditNoticeProps } from './EditNotices.tsx'
 import css from './TextPreview.module.css'
 
 /** The inputs both navigator Factory positions render from. */
@@ -39,9 +38,7 @@ export type PreviewFrameProps = NavigatorSeatProps & {
   readonly path: string
   /** Context menu handlers bound to the header path. */
   readonly pathTrigger: ContextMenuTriggerProps
-  /** What the notices about an edited file show; they stand above {@link PreviewFrameProps.banner}. */
-  readonly editNotice?: EditNoticeProps
-  /** A notice above the header. */
+  /** A notice below the header. */
   readonly banner?: ReactNode
   /** Controls between the path and the file handoff. */
   readonly tools?: ReactNode
@@ -59,18 +56,17 @@ export type PreviewFrameProps = NavigatorSeatProps & {
  * @returns the preview root.
  */
 export function PreviewFrame({
-  path, pathTrigger, editNotice, banner, tools, handoff, children, useTabInfo, renderFactorySlot, onNavigate, ...data
+  path, pathTrigger, banner, tools, handoff, children, useTabInfo, renderFactorySlot, onNavigate, ...data
 }: PreviewFrameProps): ReactNode {
   return (
     <div className={css.preview} {...data}>
-      {editNotice !== undefined && <EditNotice {...editNotice} />}
-      {banner}
       <div className={css.header}>
         <PathLabel path={path} className={css.path} data-textpreview-path {...pathTrigger} />
         {tools}
         <div className={css.externalActions}>{handoff}</div>
         <NavigatorToggleSeat useTabInfo={useTabInfo} renderFactorySlot={renderFactorySlot} />
       </div>
+      {banner}
       <div className={css.content} data-textpreview-content>
         {children}
         <NavigatorSeat useTabInfo={useTabInfo} renderFactorySlot={renderFactorySlot} onNavigate={onNavigate} />

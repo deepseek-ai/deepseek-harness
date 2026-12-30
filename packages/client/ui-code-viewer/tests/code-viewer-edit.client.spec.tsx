@@ -146,13 +146,13 @@ describe('edit mode', () => {
     expect(v.text()).toBe('  one\ntwo\n')
   })
 
-  it('saves for its caller in a conflict, also text without a change, and reports the outcome', async () => {
+  it('saves for its caller through the handle, also text without a change, and reports the outcome', async () => {
     const v = viewer()
     v.set(undefined)
     await act(async () => { v.handle()!.save!() })
     expect(v.onSave).not.toHaveBeenCalled()
 
-    v.set({ editing: true, document: loaded, dirty: false, conflict: true })
+    v.set({ editing: true, document: loaded, dirty: false })
     expect(v.button('Save')).toHaveProperty('disabled', true)
     await act(async () => { v.handle()!.save!() })
     expect(v.onSave).toHaveBeenCalledExactlyOnceWith('one\ntwo\n')
@@ -240,7 +240,7 @@ describe('edit mode', () => {
     expect(columns()).toEqual(readOnly)
   })
 
-  it('saves nothing while an input method composes or an outside change is unresolved', () => {
+  it('saves nothing while an input method composes or the text is clean', () => {
     const v = viewer()
     v.set({ editing: true, dirty: true, document: loaded })
     const editor = v.container.querySelector('.cm-editor')!
@@ -250,9 +250,7 @@ describe('edit mode', () => {
       fireEvent[end](editor)
       expect(v.button('Save')).toHaveProperty('disabled', false)
     }
-    v.set({ conflict: true })
-    expect(v.button('Save')).toHaveProperty('disabled', true)
-    v.set({ conflict: false, dirty: false })
+    v.set({ dirty: false })
     expect(v.button('Save')).toHaveProperty('disabled', true)
   })
 

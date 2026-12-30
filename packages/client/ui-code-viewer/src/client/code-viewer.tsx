@@ -34,7 +34,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
   const saving = edit?.saving === true
   const locked = edit?.loading === true
   const loadedDocument = edit?.document
-  const canSave = editing && edit.dirty === true && !saving && !locked && !composing && edit.conflict !== true
+  const canSave = editing && edit.dirty === true && !saving && !locked && !composing
   const pathKey = path ?? ''
   const previousPathKey = useRef(pathKey)
   const [highlightFailureKey, setHighlightFailureKey] = useState<string | undefined>(undefined)

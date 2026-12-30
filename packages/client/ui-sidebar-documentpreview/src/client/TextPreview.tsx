@@ -19,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-working-directory/types'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type { TextInjected } from './face.ts'
 import { revealableDirectory } from './directory-handoff.ts'
-import { UnsavedDialog } from './EditNotices.tsx'
+import { EditNotice, SaveConflictDialog, UnsavedDialog } from './EditNotices.tsx'
 import { emptyFailureRecourse, failureLine, namesDirectory } from './failure-line.ts'
 import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
@@ -67,7 +67,7 @@ export type TextPreviewProps =
  */
 export function TextPreview({
   useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
-  loadAll, reloadAll, prepareRenderer, loadEdit, exitEdit, setDirty, saveEdit, isOpen,
+  loadAll, reloadAll, prepareRenderer, loadEdit, exitEdit, setDirty, cancelSaveConflict, saveEdit, isOpen,
   useDocumentPreviews, renderSlot, renderFactorySlot, t,
   addResource, setResources, useContextMenu, sessionId, useDirectoryPreviews, useSession, useProjection,
 }: TextPreviewProps): ReactNode {
@@ -208,9 +208,9 @@ export function TextPreview({
   const edit = state?.edit
   const editing = edit !== undefined
   const phase = editPhase(edit)
-  const conflict = edit?.conflict === true
   const saving = phase === 'saving'
-  const missing = meta.failure?.code === 'workspace-file/not-found'
+  const saveConflict = edit?.saveConflict
+  const outsideChange = edit?.outsideChange === true && saveConflict === undefined
   const diverged = current?.version !== undefined && diskVersion !== undefined && diskChanged(current, diskVersion)
   const changed = diverged || state?.resourcesDirty === true
   // A version that could not be read is not read again until the user asks.
@@ -249,7 +249,8 @@ export function TextPreview({
       open()
     })
   }, [tab.id, tab.actions, guardUnsaved, exitEdit, isOpen])
-  const overwrite = useCallback((): void => { navigationRef.current?.save?.() }, [])
+  const forceSave = useCallback((): void => { navigationRef.current?.save?.() }, [])
+  const cancelConflict = useCallback((): void => { cancelSaveConflict(tab.id) }, [cancelSaveConflict, tab.id])
   const keepEditing = useCallback((): void => {
     setWaiting(undefined)
     actions.closing(tab.id, false)
@@ -289,7 +290,7 @@ export function TextPreview({
   // Clean text follows the disk. Unsaved text is compared with it, since a new version may hold the content it is based
   // on; any other outcome is a conflict. While a save is pending, the new version may be the one that it is writing.
   const follows = phase === 'clean' && current?.autoRefresh === true && changed && !unreadable && meta.status === 'live'
-  const compares = phase === 'unsaved' && diverged && meta.status === 'live'
+  const compares = phase === 'unsaved' && diverged && !unreadable && meta.status === 'live'
   useEffect(() => {
     if (current === undefined || current.loading) return
     if (follows) reloadNow()
@@ -300,7 +301,7 @@ export function TextPreview({
     // Metadata may go away while the file is edited, which must not drop the text.
     if (selected?.loading !== 'text-pages' || (!canRead && !editing)) return undefined
     return {
-      editing, document: edit?.document, dirty: edit?.dirty, saving, loading: replacing, conflict,
+      editing, document: edit?.document, dirty: edit?.dirty, saving, loading: replacing,
       onEnterEdit: () => {
         // The edited text belongs to this viewer, so one registered later must not take the tab over.
         actions.selected(tab.id, selected.id)
@@ -311,7 +312,7 @@ export function TextPreview({
       onSave: text => saveEdit(tab.id, file, signal, text),
     }
   }, [
-    canRead, selected, editing, edit?.document, edit?.dirty, saving, replacing, conflict,
+    canRead, selected, editing, edit?.document, edit?.dirty, saving, replacing,
     actions, loadEdit, exitEdit, setDirty, saveEdit, guardUnsaved, tab.id, file, signal, diskVersion,
   ])
   const content = useMemo((): DocumentContent | undefined => {
@@ -401,10 +402,7 @@ export function TextPreview({
       data-textpreview-state="text"
       data-textpreview-url={tab.contentId}
       data-document-preview={selected.id}
-      editNotice={{
-        t, conflict, missing, locked: saving || replacing, failure: state.editFailure, onReload: reloadNow, onOverwrite: overwrite,
-      }}
-      banner={meta.failure !== undefined && hasContent && !conflict
+      banner={meta.failure !== undefined && hasContent && !outsideChange && saveConflict === undefined
         ? (
           // The file's metadata failed — gone, or its workspace unknown — which
           // outranks a pending change; the pages already read stay under it.
@@ -525,6 +523,11 @@ export function TextPreview({
             && body.scrollTop + body.clientHeight >= body.scrollHeight - 1) loadNext()
         }}
       >
+        <EditNotice
+          t={t}
+          outsideChange={outsideChange}
+          failure={state.editFailure}
+        />
         {mode !== 'renderer' && !hasContent && current?.failure === undefined && (
           <LoadingIndicator label={t('loading')} />
         )}
@@ -590,6 +593,13 @@ export function TextPreview({
         open={tab.visible && phase !== 'clean' && (waiting !== undefined || state.closing === true)}
         onCancel={keepEditing}
         onDiscard={discard}
+      />
+      <SaveConflictDialog
+        t={t}
+        open={tab.visible && saveConflict !== undefined}
+        deleted={saveConflict === 'deleted'}
+        onCancel={cancelConflict}
+        onForceSave={forceSave}
       />
     </PreviewFrame>
   )

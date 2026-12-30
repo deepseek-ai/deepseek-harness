@@ -82,8 +82,10 @@ export interface EditDraft {
   readonly dirty: boolean
   /** Whether the answer of a save is outstanding. */
   readonly saving: boolean
-  /** Whether the disk holds other content than the draft is based on, until the user overwrites it or drops the draft. */
-  readonly conflict: boolean
+  /** Whether the non-blocking outside-change notice is shown above the editor, until reloaded, saved, or undone. */
+  readonly outsideChange: boolean
+  /** Refused save awaiting the user's choice whether to force save over a modified or deleted file. */
+  readonly saveConflict?: 'modified' | 'deleted' | undefined
 }
 
 /** The state that decides what a draft allows; only a `clean` one can be left without a question or follow the disk. */
@@ -91,15 +93,15 @@ export type EditPhase = 'clean' | 'unsaved' | 'saving' | 'conflict'
 
 /**
  * Tell a draft's state. A pending save outranks the other states so the version being written is not treated as an
- * outside change and text undone meanwhile stays protected until the save settles. A conflict otherwise outranks
- * `unsaved`, because only the user ends it.
+ * outside change and text undone meanwhile stays protected until the save settles. A refused save awaiting force-save
+ * confirmation otherwise outranks `unsaved`.
  * @param edit - the draft, or `undefined` outside edit mode.
  * @returns the one state that every decision about the draft reads.
  */
 export function editPhase(edit: EditDraft | undefined): EditPhase {
   if (edit === undefined) return 'clean'
   if (edit.saving) return 'saving'
-  if (edit.conflict) return 'conflict'
+  if (edit.saveConflict !== undefined) return 'conflict'
   return edit.dirty ? 'unsaved' : 'clean'
 }
 

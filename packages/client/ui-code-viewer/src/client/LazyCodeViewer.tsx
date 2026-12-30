@@ -18,8 +18,8 @@ export interface CodeViewerScrollNavigation {
   /** Restore a vertical scroll offset in pixels after viewport measurement. */
   readonly restoreScroll: (top: number) => void
   /**
-   * Save the edited text through `onSave`, also while `conflict` disables the viewer's own controls: the caller calls
-   * this once the user has chosen to overwrite the outside change.
+   * Save the edited text through `onSave`, also when the editor is clean: the caller calls this after the user confirms
+   * a force save over an outside change.
    */
   readonly save?: () => void
 }
@@ -68,8 +68,6 @@ export interface CodeViewerEditState {
   readonly saving?: boolean | undefined
   /** Whether a load that starts edit mode or replaces the edited text is pending; the text cannot change until it ends. */
   readonly loading?: boolean | undefined
-  /** Whether an outside change that the caller has not resolved yet disables saving. */
-  readonly conflict?: boolean | undefined
   /** Ask the caller to start edit mode with the complete text in `code`. */
   readonly onEnterEdit: () => void
   /** Ask the caller to end edit mode, which drops the edited text. */
