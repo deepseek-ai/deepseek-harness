@@ -75,8 +75,16 @@ it.skipIf(webSnapshotMode() === 'record')('resizing closes suggestions and prese
 
   const first = 'Reply with a one-sentence description of event sourcing,'
   const second = 'then stop.'
-  await writeComposerDraft(page, input, first)
+  const writeThreeLines = async (last: string): Promise<void> => {
+    await writeComposerDraft(page, input, 'one')
+    await input.press('Shift+Enter')
+    await page.keyboard.type('two')
+    await input.press('Shift+Enter')
+    await page.keyboard.type(last)
+  }
+  await writeThreeLines('three')
   await expand.click()
+  await writeComposerDraft(page, input, first)
   await page.keyboard.press('Enter')
   await page.keyboard.type(second)
   const draft = `${first}\n${second}`
@@ -90,14 +98,15 @@ it.skipIf(webSnapshotMode() === 'record')('resizing closes suggestions and prese
   await expect.poll(() => input.textContent()).toBe('')
 
   for (const toggle of [expand, collapse]) {
-    await writeComposerDraft(page, input, '/')
+    await writeThreeLines('@')
     await menu.waitFor()
     await toggle.click()
     await menu.waitFor({ state: 'hidden' })
-    expect(await input.textContent()).toBe('/')
+    expect(await input.innerText()).toBe('one\ntwo\n@')
     await writeComposerDraft(page, input, '')
   }
 
+  await writeThreeLines('three')
   await expand.click()
   await writeComposerDraft(page, input, '/go')
   await menu.getByRole('option', { name: /^Goal Set or view the goal/, selected: true }).waitFor()

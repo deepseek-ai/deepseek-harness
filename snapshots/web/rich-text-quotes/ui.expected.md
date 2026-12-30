@@ -128,7 +128,6 @@
   - paragraph:
     - button "Remove quote"
     - text: Settled reasoning source
-- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - 'button "Session mode: Legacy mode"': Legacy mode

@@ -20,7 +20,6 @@
 - text: Failed
 - 'button "Bash Error: tool call aborted before dispatch"'
 - textbox "Message or run a task, / commands, @ files or sessions"
-- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Full access"': Full access
 - 'button "Session mode: Legacy mode"': Legacy mode

@@ -37,7 +37,6 @@
 - 'button "feedback Feedback recorded for session {{seededId}} Anonymous user: {{uuid}}." [expanded]'
 - text: "Feedback recorded for session {{seededId}} Anonymous user: {{uuid}}."
 - textbox "Message or run a task, / commands, @ files or sessions"
-- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Read Only"': Read Only
 - 'button "Session mode: Legacy mode"': Legacy mode

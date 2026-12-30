@@ -367,7 +367,28 @@ describe('web e2e: composer draft scrolling', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
+  it('shows Expand only from the third line and keeps Collapse when the draft shrinks', async () => {
+    const expand = page.getByRole('button', { name: 'Expand composer' })
+    const collapse = page.getByRole('button', { name: 'Collapse composer' })
+    await typeDraft(page, LINE_ROWS)
+    await settleComposerHeight(page)
+    expect(await expand.count()).toBe(0)
+    await page.keyboard.press('Shift+Enter')
+    await expect.poll(() => expand.count()).toBe(1)
+    await page.keyboard.press('Backspace')
+    await expect.poll(() => expand.count()).toBe(0)
+    await page.keyboard.press('Shift+Enter')
+    await expand.click()
+    await typeDraft(page, ['short'])
+    await settleComposerHeight(page)
+    expect(await collapse.isVisible()).toBe(true)
+    await collapse.click()
+    await expect.poll(() => collapse.count()).toBe(0)
+    expect(await expand.count()).toBe(0)
+  }, 60_000)
+
   it('keeps the resize button ten pixels from both card edges without attachments', async () => {
+    await typeDraft(page, [...LINE_ROWS, 'third line'])
     const inset = await page.getByRole('button', { name: 'Expand composer' }).evaluate((button) => {
       const card = button.closest('[data-composer-card]')?.getBoundingClientRect()
       if (!card) throw new Error('Missing composer card')
@@ -444,20 +465,22 @@ describe('web e2e: composer draft scrolling', () => {
 
   it('inserts a newline on Enter while expanded and keeps the expansion', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded-enter'))
-    await typeDraft(page, ['first line'])
+    await typeDraft(page, [...LINE_ROWS, 'third line'])
     await page.getByRole('button', { name: 'Expand composer' }).click()
+    await typeDraft(page, ['first line'])
     await page.keyboard.press('Enter')
     await expect.poll(() => draftText(page)).toContain('first line\n')
     expect(await page.getByRole('button', { name: 'Collapse composer' }).getAttribute('aria-expanded')).toBe('true')
     await page.getByRole('button', { name: 'Collapse composer' }).click()
-    await expect.poll(() => page.getByRole('button', { name: 'Expand composer' }).count()).toBe(1)
+    await expect.poll(() => page.getByRole('button', { name: 'Expand composer' }).count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
   it('keeps the editor focused when blank space below a short expanded draft is pressed', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded-blank'))
-    await typeDraft(page, ['short line'])
+    await typeDraft(page, [...LINE_ROWS, 'third line'])
     await page.getByRole('button', { name: 'Expand composer' }).click()
+    await typeDraft(page, ['short line'])
     const scroll = page.locator('[data-input-scroll]').first()
     await expect.poll(() => scroll.evaluate(el => el.clientHeight)).toBeGreaterThan(100)
     const box = await scroll.boundingBox()
@@ -473,6 +496,7 @@ describe('web e2e: composer draft scrolling', () => {
   it('removes the resize button opacity transition under reduced motion', async () => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     try {
+      await typeDraft(page, [...LINE_ROWS, 'third line'])
       const button = page.getByRole('button', { name: 'Expand composer' })
       await expect.poll(() => button.evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s')
     } finally {

@@ -263,12 +263,10 @@ it('keeps mobile submission keyboard navigation in the composer while retaining 
             await page.keyboard.press(next)
             expect(await input.evaluate(element => document.activeElement === element)).toBe(true)
             await page.keyboard.press(next)
-            const expand = page.getByRole('button', { name: 'Expand composer', exact: true })
-            expect(await expand.evaluate(element => document.activeElement === element)).toBe(true)
-            await page.keyboard.press(next)
+            expect(await page.getByRole('button', { name: 'Expand composer', exact: true }).count()).toBe(0)
             const attachment = page.getByRole('button', { name: 'Add files or run commands', exact: true })
             expect(await attachment.evaluate(element => document.activeElement === element)).toBe(true)
-            observations.push(`- ${platform}: clears the draft; focus remains on the composer card through response completion, then advances to the editor, expand button and attachment button`)
+            observations.push(`- ${platform}: clears the draft; focus remains on the composer card through response completion, then advances to the editor and attachment button`)
           } else {
             observations.push(`- ${platform}: clears the draft; editor stays focused through response completion`)
           }

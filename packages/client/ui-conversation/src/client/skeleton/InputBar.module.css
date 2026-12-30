@@ -236,14 +236,13 @@
 .resizeButton:disabled { cursor: default; }
 .resizeButton:disabled > svg { opacity: 0.5; }
 
+/* A shortened expanded draft still needs its collapse control. */
+.scroll:not([data-draft-over-two-lines]) + .resizeButton[aria-expanded='false'] {
+  visibility: hidden;
+  opacity: 0;
+}
+
 @media (hover: hover) {
-  .resizeButton { opacity: 0; pointer-events: none; }
-  .card:hover .resizeButton,
-  .card:focus-within .resizeButton,
-  .resizeButton:focus-visible {
-    opacity: 1;
-    pointer-events: auto;
-  }
   .resizeButton:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 }
 
@@ -340,6 +339,7 @@
   user-select: none;
 }
 
+/* Keep the wrap width stable when the third line reveals the button. */
 .card[data-composer-expandable] .input { padding-inline-end: 32px; }
 .card[data-composer-expandable] .placeholder { inset-inline-end: 32px; }
 

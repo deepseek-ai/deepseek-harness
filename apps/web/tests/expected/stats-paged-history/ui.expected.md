@@ -292,7 +292,6 @@
 - text: 7/25 {{clock}}
 - button "Back to bottom"
 - textbox "Message or run a task, / commands, @ files or sessions"
-- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - 'button "Session mode: Legacy mode"': Legacy mode

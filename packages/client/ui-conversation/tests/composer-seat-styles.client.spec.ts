@@ -82,8 +82,8 @@ describe('composer resize control styles', () => {
   it('anchors the resize button to the draft below accessory and attachment rows', () => {
     expect(rule(inputBarCss, '.draft')).toMatch(/position:\s*relative;/)
     expect(rule(inputBarCss, '.resizeButton')).toMatch(/inset:\s*2px 10px auto auto;/)
-    expect(inputBarCss).toMatch(/\.card:hover\s+\.resizeButton/)
-    expect(inputBarCss).toMatch(/\.card:focus-within\s+\.resizeButton/)
+    expect(rule(inputBarCss, ".scroll:not([data-draft-over-two-lines]) + .resizeButton[aria-expanded='false']"))
+      .toMatch(/visibility:\s*hidden;/)
     expect(rule(inputBarCss, '.card[data-composer-expanded] > .draft > .scroll'))
       .toMatch(/height:\s*var\(--composer-expanded-height\);/)
   })

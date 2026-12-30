@@ -27,7 +27,6 @@
     - button "Remove queued message"
     - button "Steer queued message" [disabled]
 - textbox "Message or run a task, / commands, @ files or sessions"
-- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - 'button "Session mode: Legacy mode"': Legacy mode

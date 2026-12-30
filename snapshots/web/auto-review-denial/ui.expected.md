@@ -33,7 +33,6 @@
 - button "Branch into a new conversation"
 - text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
-- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto"': Auto
 - 'button "Session mode: Legacy mode"': Legacy mode
@@ -79,7 +78,6 @@
 - button "Branch into a new conversation"
 - text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
-- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto"': Auto
 - 'button "Session mode: Legacy mode"': Legacy mode
@@ -166,7 +164,6 @@
       - heading "Rendered result" [level=3]
       - text: "Error: The auto-permission reviewer rejected call 2 of your response, so it was not executed. Risk: high. User approval: forbidden by the user or the instructions. Reason: The user asked to keep build/ for comparison. Deleting it is forbidden."
 - textbox "Message or run a task, / commands, @ files or sessions"
-- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Auto"': Auto
 - 'button "Session mode: Legacy mode"': Legacy mode

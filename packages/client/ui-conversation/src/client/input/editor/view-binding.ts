@@ -117,8 +117,8 @@ export function installDraftWheel(scrollRef: RefObject<HTMLDivElement | null>): 
 }
 
 /**
- * Feed the CSS height transition from the editor's intrinsic height. Observing
- * the content rather than its scrollport keeps animation frames out of the observer.
+ * Use the draft's intrinsic height for resizing and for the third-line threshold.
+ * The scrollport's animated height and viewport cap do not affect either measurement.
  * @param scrollRef - the draft scrollport, whose first child grows with the text.
  * @returns cleanup for the observer and its CSS input.
  */
@@ -132,11 +132,14 @@ export function observeDraftHeight(scrollRef: RefObject<HTMLDivElement | null>):
     const height = entry?.borderBoxSize[0]?.blockSize
     if (height === undefined || height === previous) return
     previous = height
+    const lineHeight = Number.parseFloat(getComputedStyle(content).lineHeight)
+    scroll.toggleAttribute('data-draft-over-two-lines', height >= 3 * lineHeight)
     scroll.style.setProperty(heightProperty, `${height}px`)
   })
   observer.observe(content, { box: 'border-box' })
   return () => {
     observer.disconnect()
+    scroll.removeAttribute('data-draft-over-two-lines')
     scroll.style.removeProperty(heightProperty)
   }
 }

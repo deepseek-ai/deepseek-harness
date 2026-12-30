@@ -15,7 +15,6 @@
 - button "Injected context"
 - status: This turn failedThe API key is invalid or lacks permission. Check the key and base URL in Settings → Models.
 - textbox "Message or run a task, / commands, @ files or sessions"
-- button "Expand composer"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash

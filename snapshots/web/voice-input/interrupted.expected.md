@@ -1,5 +1,4 @@
 - textbox "Message or run a task, / commands, @ files or sessions"
-- button "Expand composer"
 - button "Cancel"
 - status "Recording was interrupted. Please try again."
 - button "Record again"
