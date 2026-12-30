@@ -110,9 +110,9 @@ The judged condition: name the service or instance that owns the value; if no ow
 ```ts
 // The shared value hangs on the session service instance; consumers inject it.
 interface Sessions { readonly current: string }
-declare const ctx: { get(name: 'sessions'): Sessions }
+declare const ctx: { readonly sessions: Sessions }
 
-const sessions = ctx.get('sessions')   // one owner, lifetime tied to the service
+const sessions = ctx.sessions   // one owner, lifetime tied to the service
 ```
 
 ```ts ignore-check

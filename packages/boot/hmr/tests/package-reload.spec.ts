@@ -264,6 +264,164 @@ function resolution(
   return calls
 }
 
+it('does not publish or update Include if root teardown starts while computing the next resolution', async () => {
+  const f = await fixture()
+  const calls = resolution(f.ctx, table('/packages/addon-2'))
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  vi.spyOn(ProfileRuntimeResolution.prototype, 'computeLatestResolution').mockImplementationOnce(async () => {
+    entered.resolve(undefined)
+    await release.promise
+    return new ProfileRuntimeResolution({ installAnchor: '', home: '', profileDir: undefined }, table('/packages/addon-2'))
+  })
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = vi.spyOn(include, 'update')
+  const dispose = vi.fn()
+  const other = [...f.ctx.loader.entries()].find(entry => entry.id === 'include:other')!
+  other.fiber!.ctx.effect(() => dispose)
+  const operation = f.reconcile()
+  await entered.promise
+  const shutdown = f.ctx.fiber.dispose()
+  release.resolve(undefined)
+  await expect(operation).rejects.toMatchObject({ code: 'NOT_LIVE' })
+  await shutdown
+  expect(calls).toEqual([])
+  expect(update).not.toHaveBeenCalled()
+  expect(dispose).toHaveBeenCalledOnce()
+})
+
+it('does not judge entries when root teardown starts during the final Loader wait', async () => {
+  const f = await fixture()
+  addon(f.dir, '2')
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = include.update.bind(include)
+  let waits: number | undefined
+  vi.spyOn(include, 'update').mockImplementationOnce(async (...args) => {
+    await update(...args)
+    waits = 0
+  })
+  let shutdown: Promise<void> | undefined
+  const settle = f.ctx.loader.await.bind(f.ctx.loader)
+  const wait = vi.spyOn(f.ctx.loader, 'await').mockImplementation(async () => {
+    // The retry pass waits once after the update; the next wait is the one before the activation judgment.
+    if (waits !== undefined && ++waits === 2) shutdown = f.ctx.fiber.dispose()
+    await settle()
+  })
+  onTestFinished(() => { wait.mockRestore() })
+  await expect(f.reconcile()).rejects.toMatchObject({ code: 'NOT_LIVE' })
+  expect(shutdown).toBeDefined()
+  await shutdown
+})
+
+it('stops reading failures without judging activation when root teardown starts during a re-import', async () => {
+  const f = await fixture()
+  quiet(f.ctx)
+  // An entry whose import fails keeps the judgment importing it again.
+  await f.ctx.loader.create({ name: 'late-plugin' })
+  await f.ctx.loader.await()
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = include.update.bind(include)
+  let waits: number | undefined
+  vi.spyOn(include, 'update').mockImplementationOnce(async (...args) => {
+    await update(...args)
+    waits = 0
+  })
+  const settle = f.ctx.loader.await.bind(f.ctx.loader)
+  const wait = vi.spyOn(f.ctx.loader, 'await').mockImplementation(async () => {
+    if (waits !== undefined) waits++
+    await settle()
+  })
+  onTestFinished(() => { wait.mockRestore() })
+  let shutdown: Promise<void> | undefined
+  const tree = f.ctx.loader
+  const load = tree.import.bind(tree)
+  const gate = Promise.withResolvers<undefined>()
+  const importing = vi.spyOn(tree, 'import').mockImplementation(async (...args): Promise<unknown> => {
+    // The judgment re-imports the failed entry after the final Loader wait; this import is still running when teardown starts.
+    if (waits === 2 && shutdown === undefined) {
+      shutdown = f.ctx.fiber.dispose()
+      await gate.promise
+    }
+    const loaded: unknown = await load(...args)
+    return loaded
+  })
+  onTestFinished(() => { importing.mockRestore() })
+  const reloaded = vi.fn()
+  f.ctx.on('app-boot/config-reload', reloaded)
+  addon(f.dir, '2')
+  try {
+    await expect(f.reconcile()).rejects.toMatchObject({ code: 'NOT_LIVE' })
+    expect(shutdown).toBeDefined()
+  } finally {
+    gate.resolve(undefined)
+    await shutdown
+  }
+  expect(reloaded).not.toHaveBeenCalled()
+})
+
+it('does not judge activation when root teardown starts as a re-import settles', async () => {
+  const f = await fixture()
+  quiet(f.ctx)
+  // An entry whose import fails keeps the judgment importing it again.
+  await f.ctx.loader.create({ name: 'late-plugin' })
+  await f.ctx.loader.await()
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = include.update.bind(include)
+  let waits: number | undefined
+  vi.spyOn(include, 'update').mockImplementationOnce(async (...args) => {
+    await update(...args)
+    waits = 0
+  })
+  const settle = f.ctx.loader.await.bind(f.ctx.loader)
+  const wait = vi.spyOn(f.ctx.loader, 'await').mockImplementation(async () => {
+    if (waits !== undefined) waits++
+    await settle()
+  })
+  onTestFinished(() => { wait.mockRestore() })
+  let shutdown: Promise<void> | undefined
+  const tree = f.ctx.loader
+  const load = tree.import.bind(tree)
+  const importing = vi.spyOn(tree, 'import').mockImplementation(async (...args): Promise<unknown> => {
+    try {
+      const loaded: unknown = await load(...args)
+      return loaded
+    } finally {
+      // Teardown starts in the turn the re-import after the final Loader wait settles.
+      if (waits === 2 && shutdown === undefined) queueMicrotask(() => { shutdown = f.ctx.fiber.dispose() })
+    }
+  })
+  onTestFinished(() => { importing.mockRestore() })
+  const reloaded = vi.fn()
+  f.ctx.on('app-boot/config-reload', reloaded)
+  addon(f.dir, '2')
+  try {
+    await expect(f.reconcile()).rejects.toMatchObject({ code: 'NOT_LIVE' })
+    expect(shutdown).toBeDefined()
+  } finally {
+    await shutdown
+  }
+  expect(reloaded).not.toHaveBeenCalled()
+})
+
+it('abandons restoring stopped rows without a warning when root teardown starts during the restore', async () => {
+  const f = await fixture()
+  const warn = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
+  onTestFinished(() => { warn.mockRestore() })
+  resolution(f.ctx, table('/packages/addon-2'), () => { throw new ResolutionRestartRequired('installation mapping changed') })
+  const include = [...f.ctx.loader.entries()].find(entry => entry.options.id === 'include') as Entry
+  const create = include.subgroup!.create.bind(include.subgroup!)
+  let shutdown: Promise<void> | undefined
+  const restoring = vi.spyOn(include.subgroup!, 'create').mockImplementationOnce(async (options) => {
+    shutdown = f.ctx.fiber.dispose()
+    return create(options)
+  })
+  onTestFinished(() => { restoring.mockRestore() })
+  f.select(['addon'])
+  await expect(f.reconcile()).resolves.toEqual({ warnings: [], pending: [], restartReason: 'package-moved' })
+  await shutdown
+  expect(warn).not.toHaveBeenCalled()
+})
+
 it('stops the rows a generation drops before publishing its resolution, then applies it', async () => {
   const f = await fixture()
   f.trace.length = 0

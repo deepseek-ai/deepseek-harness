@@ -12,7 +12,7 @@ import { inspect, parseEnv } from 'node:util'
 import { captureStartupComposition, type StartupCompositionDiagnostic } from './startup-diagnostics.ts'
 export type { StartupCompositionDiagnostic, StartupPluginState, StartupServiceState } from './startup-diagnostics.ts'
 import { basename, dirname, isAbsolute, resolve } from 'node:path'
-import { Context, type Fiber, type FiberState } from '@deepseek-ai/cordis'
+import { Context, FiberError, type Fiber, type FiberState } from '@deepseek-ai/cordis'
 import Loader, {
   EntryTree, EntryValidationError, formatIssues, relocate, validateOptions, type Entry, type EntryGroup, type EntryOptions,
 } from '@deepseek-ai/cordis-plugin-loader'
@@ -310,7 +310,9 @@ export interface ProfileRecomposition {
  * packages; the generation is applied to the root Include; entries that ran, and enabled entries whose import failed,
  * start afterwards when the update left them without a running fiber; and activation is judged. A failure before the generation applies,
  * including a publication the resolution rejects, which reports `package-moved`, puts the removed rows back at their
- * places, starting them again, and starts the entries that ran again. An entry waiting for a service is reported as a
+ * places and restarts entries; once root teardown starts, restoring stops, rows already restored keep running, and the
+ * original failure or `package-moved` outcome stands. Otherwise, once root teardown starts, the recomposition rejects with
+ * `NOT_LIVE` at its next step, Loader wait or failure read. An entry waiting for a service is reported as a
  * warning unless it is required. Patches are copied with `structuredClone`, so they hold no functions.
  * @param ctx Booted root context.
  * @param patches Complete ordered patch list.
@@ -342,10 +344,62 @@ export async function reconcileProfilePatches(
   return (await recompose(ctx, patches, binName, { requiredIds }, false)).warnings
 }
 
+/**
+ * The root lifetime one recomposition runs in. Root teardown drains HMR, whose queue holds the recomposition, so the
+ * recomposition must not start new steps or keep waiting for the Loader once that lifetime starts unloading.
+ */
+interface Composition {
+  readonly ctx: Context
+  /** The root's signal for the execution the recomposition started in; it stays aborted if the root restarts. */
+  readonly signal: AbortSignal
+}
+
+function shuttingDown(): FiberError {
+  return new FiberError('NOT_LIVE', 'Profile application is shutting down')
+}
+
+/** Throw `NOT_LIVE` once a recomposition's root lifetime has started unloading. */
+function assertNotShuttingDown(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw shuttingDown()
+}
+
+function assertComposing({ signal }: Composition): void {
+  assertNotShuttingDown(signal)
+}
+
+/**
+ * Start `operation` and wait for it, or stop with `NOT_LIVE` once `signal` aborts: before starting, while waiting, or
+ * in the same turn as the operation settles.
+ * @param operation Work the caller starts and waits for.
+ * @param signal Root lifetime of a recomposition; without it the wait is not interruptible.
+ * @returns The settled value of `operation`.
+ */
+async function unlessShuttingDown<T>(operation: () => Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  assertNotShuttingDown(signal)
+  if (signal === undefined) return operation()
+  const stopped = Promise.withResolvers<never>()
+  const abort = (): void => { stopped.reject(shuttingDown()) }
+  signal.addEventListener('abort', abort, { once: true })
+  let result: T
+  try {
+    result = await Promise.race([operation(), stopped.promise])
+  } finally {
+    signal.removeEventListener('abort', abort)
+  }
+  assertNotShuttingDown(signal)
+  return result
+}
+
+/** Wait until the Loader settles, or stop waiting with `NOT_LIVE` once root teardown starts. */
+async function settle(composing: Composition): Promise<void> {
+  await unlessShuttingDown(() => composing.ctx.loader.await(), composing.signal)
+}
+
 async function recompose(
   ctx: Context, patches: PatchOptions[], binName: string, options: ProfileRecompositionOptions, withResolution: boolean,
 ): Promise<ProfileRecomposition> {
   const { requiredIds = [], running = [] } = options
+  const composing: Composition = { ctx, signal: ctx.fiber.signal }
   let applying = false
   // The rows stopped first, which a failure before the generation applies puts back.
   let stopped: StoppedRow[] = []
@@ -365,6 +419,7 @@ async function recompose(
     const current = withResolution ? ctx.get('pluginPackages')?.resolution : undefined
     // A plain-data resolution has no inputs to recompute from.
     const successor = current instanceof ProfileRuntimeResolution ? await current.computeLatestResolution() : undefined
+    assertComposing(composing)
     if (successor !== undefined) {
       // Rows the generation no longer lists stop, and their disposal finishes, while their packages are still mapped.
       const listed = rowIds(structuredClone(patches))
@@ -389,7 +444,7 @@ async function recompose(
           row.parent.remove(row.options.id)
         }
         await Promise.allSettled(fibers.map(fiber => fiber.await()))
-        await ctx.loader.await()
+        await settle(composing)
       }
       try {
         publish(ctx, successor)
@@ -410,11 +465,14 @@ async function recompose(
       await entry.update({ config: { ...includeConfig, patches: prepared } })
     } finally {
       // Only rows whose Group did not update still need an explicit retry after the awaited update.
-      await resume(ctx, retried.filter(row => row.parent.data === priorData.get(row)))
+      await resume(composing, retried.filter(row => row.parent.data === priorData.get(row)))
     }
     await Promise.allSettled(previousFibers.map(fiber => fiber.await()))
-    await ctx.loader.await()
-    const failures = await inactiveEntries(ctx)
+    // Entries unloading for shutdown would be judged as failures, so the judgment runs only after a completed wait.
+    await settle(composing)
+    // Entries that start unloading while failures are read are not failures of this recomposition.
+    const failures = await inactiveEntries(ctx, true, composing.signal)
+    assertComposing(composing)
     const introduced = failures.filter((failure) => {
       if (requiredIds.includes(failure.id)) return true
       // An entry waiting for a service starts once a provider appears.
@@ -432,20 +490,24 @@ async function recompose(
       try {
         // Ascending original positions put each row back where it was.
         for (const { group, options, index } of stopped.toSorted((left, right) => left.index - right.index)) {
+          assertComposing(composing)
           // `create` starts the entry but leaves the group's option list as it is; that list is what the next update
           // compares against to remove the row.
           group.data.splice(index, 0, options)
           await group.create(options)
         }
-        await resume(ctx, running)
+        await resume(composing, running)
+        assertComposing(composing)
         // A restored row is a new Loader entry with the id of the one that ran.
         const ran = new Set(running.map(row => row.options.id))
-        for (const failure of await inactiveEntries(ctx)) {
+        const failures = await inactiveEntries(ctx, true, composing.signal)
+        assertComposing(composing)
+        for (const failure of failures) {
           if (ran.has(failure.id)) ctx.logger.warn(`${binName}: ${reloadDiagnostic(failure)}`)
         }
       } catch (error) {
-        // The recomposition's own failure is the outcome.
-        ctx.logger.warn(error)
+        // The recomposition's own failure is the outcome; shutdown abandons the restore without reporting it.
+        if (!composing.signal.aborted) ctx.logger.warn(error)
       }
     }
   }
@@ -515,11 +577,17 @@ function enabledEntry(entry: Entry): boolean {
 }
 
 /** Start invalidated entries the Loader still holds without a running fiber, then wait until it settles. */
-async function resume(ctx: Context, invalidated: readonly Entry[]): Promise<void> {
+async function resume(composing: Composition, invalidated: readonly Entry[]): Promise<void> {
+  const { ctx } = composing
+  assertComposing(composing)
   const entries = new Set(ctx.loader.entries())
   // A stopped entry starts again on update even with unchanged options; an unchanged Include does not update its rows.
-  for (const row of invalidated) if (entries.has(row) && (!row.fiber || row.fiber.isDisposed)) await row.update({}, false, true)
-  await ctx.loader.await()
+  for (const row of invalidated) {
+    if (!entries.has(row) || (row.fiber && !row.fiber.isDisposed)) continue
+    await row.update({}, false, true)
+    assertComposing(composing)
+  }
+  await settle(composing)
 }
 
 /**
@@ -1193,11 +1261,13 @@ function rejectedOptions(ctx: Context): InactiveEntry[] {
  * duplicate Loader notifications through the next process rejection checkpoint.
  * An entry whose import failed reports the error importing it raises now; without
  * `importNow` nothing is imported and the entry reports a failed import without the import error.
+ * With a recomposition's `signal`, reading stops with `NOT_LIVE` before each entry and each wait once it aborts.
  */
-async function inactiveEntries(ctx: Context, importNow = true): Promise<InactiveEntry[]> {
+async function inactiveEntries(ctx: Context, importNow = true, signal?: AbortSignal): Promise<InactiveEntry[]> {
   const failures: InactiveEntry[] = []
   const rejectionReasons: unknown[] = []
   for (const entry of ctx.loader.entries()) {
+    assertNotShuttingDown(signal)
     try {
       if (entry.disabled) continue
     } catch (error) {
@@ -1207,7 +1277,7 @@ async function inactiveEntries(ctx: Context, importNow = true): Promise<Inactive
     const fiber = entry.fiber
     // An entry whose import failed has no fiber, or keeps the disposed fiber of its previous activation.
     if (fiber === undefined || fiber.isDisposed) {
-      const failure = importNow ? await importFailure(entry) : undefined
+      const failure = importNow ? await unlessShuttingDown(() => importFailure(entry), signal) : undefined
       if (failure !== undefined) {
         failures.push({ ...identify(entry), outcome: { kind: 'failed', error: failure.error, phase: 'failed to import' } })
       } else {
@@ -1220,6 +1290,7 @@ async function inactiveEntries(ctx: Context, importNow = true): Promise<Inactive
     const state = fiber.state
     if (state === FIBER_FAILED) {
       try {
+        // A failed fiber's wait rejects with its recorded reason without waiting.
         await fiber.await()
       } catch (error) {
         rejectionReasons.push(error)
@@ -1238,7 +1309,7 @@ async function inactiveEntries(ctx: Context, importNow = true): Promise<Inactive
     }
   }
   failures.push(...rejectedOptions(ctx))
-  if (rejectionReasons.length > 0) await observeLoaderRejectionCheckpoint(rejectionReasons)
+  if (rejectionReasons.length > 0) await unlessShuttingDown(() => observeLoaderRejectionCheckpoint(rejectionReasons), signal)
   return failures
 }
 
@@ -1387,13 +1458,10 @@ export async function boot(
     await prepare?.(ctx)
     stage = 'plugin tree failed to load'
     await mountRootInclude(ctx, absoluteConfigPath, patches, bareModuleBaseUrl, binName)
-    // A surface can finish and dispose the whole tree while startup is still
-    // in flight, before the last entry settles. The Loader service goes with
-    // it, and the activation audit describes a live tree — reading `ctx.loader`
-    // past this point would throw a TypeError over an app that exited exactly
-    // as asked. Re-check after settlement before auditing the tree.
+    // A surface can exit during startup. The root can already be unloading
+    // while the Loader is still available to finish dependent cleanup.
     await ctx.get('loader')?.await()
-    if (ctx.get('loader') === undefined) return ctx
+    if (!ctx.fiber.isLive || ctx.get('loader') === undefined) return ctx
     await auditStartupEntries(ctx, binName)
     return ctx
   } catch (cause) {

@@ -390,9 +390,7 @@ export class InputHub implements SessionInputResolver {
   }
 
   private sessions(): ISessions {
-    const sessions = this.rootCtx.get('sessions')
-    if (sessions === undefined) throw new Error('conversation.input: sessions service unavailable')
-    return sessions
+    return this.rootCtx.sessions
   }
 
   private conversation(): ConversationAttachmentFace {

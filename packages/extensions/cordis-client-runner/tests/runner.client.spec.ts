@@ -18,7 +18,6 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type {
   CordisDynamicPackageId, CordisDynamicPluginId, CordisDynamicPluginRunId, SessionId,
 } from '@deepseek-ai/dsh-api-remotes/client'
-import type { ClientModuleSystem } from '@deepseek-ai/dsh-client-modules/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { DYNAMIC_CLIENT_REDIRECTS } from '../src/client/evaluator.ts'
 import { DynamicCordisPackageRunner } from '../src/client/runtime.ts'
@@ -122,7 +121,7 @@ async function boot(): Promise<Bench> {
   const runner = new DynamicCordisPackageRunner({
     ctx,
     loader,
-    modules: { invalidate: (id: string) => { invalidated.push(id) } } as unknown as ClientModuleSystem,
+    modules: { invalidate: (id: string) => { invalidated.push(id) } },
     slots: {
       onEntryError: (fn: EntryErrorListener) => {
         listener = fn

@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import type { Context } from '@deepseek-ai/cordis'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { createThreadChat, h, normalize, type Element, type UserRef } from '@deepseek-ai/cordis-plugin-im-core'
 import { ImChatKey, ImMessageKey, ImSourceId, type ImChat, type ImConfig, type ImMessage } from '../src/api.ts'
 import { ImError } from '../src/error.ts'
@@ -49,7 +49,10 @@ interface FakeStore {
 }
 
 function fakeContext(services: { http?: FakeHttp; attachments?: FakeStore; im?: unknown }): Context {
-  return { get: (name: string) => (services as Record<string, unknown>)[name] } as Context
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  for (const [name, service] of Object.entries(services)) ctx.provide(name, service)
+  return ctx
 }
 
 /** `ctx.http` stand-in: serves `bytes` for every URL and reports `mime`. */

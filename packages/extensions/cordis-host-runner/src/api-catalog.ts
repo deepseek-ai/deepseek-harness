@@ -2837,9 +2837,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Serialize a caller-owned mutation with all automatic reload paths.',
         parameters: [{ name: 'operation', description: 'Work that must not overlap module or configuration replacement.' }],
         returns: 'The operation result after its asynchronous work completes.',
+        throws: ['If a transaction is nested or shutdown begins before the operation starts.'],
       },
       {
-        signature: 'async watchConfig(filename: string, refresh: () => Promise<void>): Promise<() => Promise<void>>',
+        signature: 'watchConfig(filename: string, refresh: () => Promise<void>): Promise<() => Promise<void>>',
         description: 'Watch a configuration path through the same queue as module replacement.',
         parameters: [{ name: 'filename', description: 'Absolute path, which may not exist yet.' }, { name: 'refresh', description: 'Rebuilds configuration from its current files and awaits Loader completion.' }],
         returns: 'Disposer closing this registration and waiting for its pending refresh.',

@@ -552,7 +552,7 @@ describe('HarnessSdkJsonRpcServer', () => {
     await server.shutdown()
   })
 
-  it('reports an unloaded agent registry as a disposed agent', async () => {
+  it.each(['standalone', 'injected'])('reports an unloading or unloaded registry as a disposed agent (%s)', async (mode) => {
     const fixtureCtx = await memoryContext()
     const agent = await promptAgentFixture(fixtureCtx, { id: brandString<SessionId>('unregistered'), followup: vi.fn<Agent['followup']>() })
     const ctx = testContext()
@@ -565,13 +565,17 @@ describe('HarnessSdkJsonRpcServer', () => {
         })
       },
     })
-    const server = await initializedServer(ctx)
+    const scope = mode === 'injected' ? (await ctx.inject(['agents'], () => {})).ctx : ctx
+    const server = await initializedServer(scope)
     const prompt = () => server.prompt({ sessionId: 'unregistered', contentBlocks: [{ type: 'text', text: 'hi' }] })
     await prompt()
 
-    await registry.dispose()
-
-    await expect(prompt()).rejects.toThrow(/^session agent was disposed outside the server: unregistered; the agent loop was unloaded$/)
+    const failure = /^session agent was disposed outside the server: unregistered; the agent loop was unloaded$/
+    const disposing = registry.dispose()
+    if (mode === 'injected') expect(scope.agents.get(agent.id)).toBe(agent)
+    await expect(server.wait({ sessionId: 'unregistered' })).rejects.toThrow(failure)
+    await disposing
+    await expect(prompt()).rejects.toThrow(failure)
     await server.shutdown()
   })
 

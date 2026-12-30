@@ -287,7 +287,7 @@ describe('viewer image plugin', () => {
       .mockResolvedValueOnce({ ok: false, error: { code: 'liveshare/image-not-found', message: 'gone', details: {} } })
     const effects: (() => void)[] = []
     const ctx = {
-      get: (name: string) => (name === 'connection' ? { rpc: { call } } : undefined),
+      connection: { rpc: { call } },
       effect: (effect: () => () => void) => { effects.push(effect()) },
     }
     const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:plugin')
@@ -314,7 +314,7 @@ describe('viewer image plugin', () => {
         .mockResolvedValueOnce({ ok: false, error: { code: 'liveshare/image-not-referenced', message: 'later', details: {} } })
         .mockResolvedValueOnce({ ok: true, value: PNG_BODY })
       const effects: (() => void)[] = []
-      const ctx = { get: () => ({ rpc: { call } }), effect: (effect: () => () => void) => { effects.push(effect()) } }
+      const ctx = { connection: { rpc: { call } }, effect: (effect: () => () => void) => { effects.push(effect()) } }
       vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:timed')
       vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
       const element = image(FILE)

@@ -109,7 +109,7 @@ export interface DynamicCordisRunnerEnv {
   /** Client cordis Loader: dynamic packages become entries under it. */
   loader: Loader
   /** Module table, for factory invalidation before every (re-)registration. */
-  modules: ClientModuleSystem
+  modules: Pick<ClientModuleSystem, 'invalidate'>
   /** Slot registry, for the entry-crash supervision seam. */
   slots: SlotRegistry
   /** Route one `host.call` to the package's host half through the Remote namespace. */

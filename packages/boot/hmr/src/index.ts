@@ -253,7 +253,7 @@ class Hmr extends Service {
   private stashed = new Set<string>()
   private operations: Promise<unknown> = Promise.resolve()
   private readonly executing = new AsyncLocalStorage<boolean>()
-  private applicationReady: Promise<boolean> = Promise.resolve(true)
+  private profileScope?: ProfileScope
   private closing = false
   private readonly configPaths = new Set<string>()
   private readonly manifests = new PackageManifests()
@@ -261,23 +261,49 @@ class Hmr extends Service {
   /** Every module statically reachable from the process entry point, including those under node_modules; collected on first use. */
   private hostModules!: () => Promise<Set<string>>
 
+  // Include can still keep HMR active while an unloading ancestor waits for this queue to drain.
+  private isClosing(): boolean {
+    let fiber = this.ownerContext.fiber
+    while (true) {
+      if (!fiber.isLive) return true
+      if (!fiber.runtime) return this.closing
+      fiber = fiber.parent.fiber
+    }
+  }
+
   /** Serialize a caller-owned mutation with all automatic reload paths.
    * @param operation Work that must not overlap module or configuration replacement.
    * @returns The operation result after its asynchronous work completes.
+   * @throws If a transaction is nested or shutdown begins before the operation starts.
    */
   runExclusive<T>(operation: () => Promise<T>): Promise<T> {
     if (this.executing.getStore()) return Promise.reject(new Error('HMR transactions cannot be nested'))
+    if (this.isClosing()) return Promise.reject(disposedError())
     const task = this.operations.then(async () => {
-      if (this.closing) throw new Error('HMR is disposed')
+      if (this.isClosing()) throw disposedError()
       return this.executing.run(true, operation)
     })
     this.operations = task.catch(() => {})
     return task
   }
 
-  private runReload(operation: () => Promise<void>): Promise<void> {
+  /**
+   * Queue an automatic reload after application startup.
+   * @param operation Reload to run inside the transaction queue.
+   * @param scope Profile scope whose watch queued the reload; the reload is skipped once that scope ends.
+   */
+  private runReload(operation: () => Promise<void>, scope?: ProfileScope): Promise<void> {
+    if (this.isClosing()) return Promise.resolve()
     return this.runExclusive(async () => {
-      if (await this.applicationReady) await operation()
+      if (scope !== undefined) {
+        if (!await scope.ready || scope !== this.profileScope) return
+      } else {
+        // A module or standalone configuration reload waits for the current profile's startup, but outlives that
+        // profile: a scope resolves `ready` to false only when it ends, so the loop moves on to its successor, if any.
+        let current = this.profileScope
+        while (current !== undefined && !await current.ready) current = this.profileScope
+      }
+      if (!this.isClosing()) await operation()
     })
   }
 
@@ -286,20 +312,31 @@ class Hmr extends Service {
    * @param refresh Rebuilds configuration from its current files and awaits Loader completion.
    * @returns Disposer closing this registration and waiting for its pending refresh.
    */
-  async watchConfig(filename: string, refresh: () => Promise<void>): Promise<() => Promise<void>> {
+  watchConfig(filename: string, refresh: () => Promise<void>): Promise<() => Promise<void>> {
+    return this.watchInScope(this.ownerContext, filename, refresh)
+  }
+
+  private async watchInScope(
+    ctx: Context, filename: string, refresh: () => Promise<void>, scope?: ProfileScope,
+  ): Promise<() => Promise<void>> {
     const paths = [resolve(filename), canonicalPath(filename)]
     if (paths.some(path => this.configPaths.has(path))) throw new Error(`config path already registered: ${filename}`)
-    for (const path of paths) this.configPaths.add(path)
+    const release = ctx.effect(() => {
+      for (const path of paths) this.configPaths.add(path)
+      return () => { for (const path of paths) this.configPaths.delete(path) }
+    })
     try {
+      // HMR's own disposal drains the operation queue. A profile scope's disposal only closes its watches: an in-flight
+      // recomposition can wait for the provider whose removal ends that scope.
+      const drained = scope === undefined ? () => this.executing.getStore() === true : () => true
       const dispose = await this.executing.exit(() => watchExactConfig(
-        this.ownerContext, filename, this.config, () => this.runReload(refresh), () => this.executing.getStore() === true,
+        ctx, filename, this.config, () => this.runReload(refresh, scope), drained,
       ))
       return async () => {
-        await dispose()
-        for (const path of paths) this.configPaths.delete(path)
+        try { await dispose() } finally { await release() }
       }
     } catch (error) {
-      for (const path of paths) this.configPaths.delete(path)
+      await release()
       throw error
     }
   }
@@ -364,12 +401,11 @@ class Hmr extends Service {
       this.manifests.dispose()
     }
 
-    const profile = this.ownerContext.get('profileContext')
-    if (profile !== undefined) {
-      const ready = this.ownerContext.get('appReady')
+    await this.ownerContext.inject(['profileContext'], async (ctx) => {
+      const profile = ctx.profileContext
+      const ready = ctx.get('appReady')
       if (ready === undefined) throw new Error('Profile HMR requires application readiness')
       const started = Promise.withResolvers<boolean>()
-      this.applicationReady = started.promise
       const unsubscribe = ready.onReady(() => {
         // Plugins started with the application are recorded; modules loaded later are compared by modification time.
         try {
@@ -380,7 +416,13 @@ class Hmr extends Service {
         }
         started.resolve(true)
       })
-      yield () => { unsubscribe(); started.resolve(false); return Promise.resolve() }
+      const scope: ProfileScope = { ctx, ready: started.promise }
+      this.profileScope = scope
+      ctx.effect(() => () => {
+        delete this.profileScope
+        started.resolve(false)
+        unsubscribe()
+      })
       const manifestPath = join(profile.dir, 'package.json')
       // A file named by several layers or repeated `--patch` options, under any spelling, is watched and compared once.
       const canonicalFiles = new Set<string>()
@@ -410,9 +452,9 @@ class Hmr extends Service {
         lastBundles = bundles
         for (const diagnostic of warnings) this.ctx.logger.warn(diagnostic)
       }
-      for (const filename of patchFiles) await this.watchConfig(filename, () => refresh(false))
-      await this.watchConfig(manifestPath, () => refresh(true))
-    }
+      for (const filename of patchFiles) await this.watchInScope(ctx, filename, () => refresh(false), scope)
+      await this.watchInScope(ctx, manifestPath, () => refresh(true), scope)
+    })
 
     const { loader } = this.ctx
     const { root, ignored } = this.config
@@ -442,8 +484,7 @@ class Hmr extends Service {
 
     const changed = new Set<string>()
     const dispatch = this.ctx.debounce(() => {
-      void this.runExclusive(async () => {
-        if (!await this.applicationReady) return
+      void this.runReload(async () => {
         const batch = [...changed]
         changed.clear()
         const includes = new Set<Include>()
@@ -931,8 +972,10 @@ class Hmr extends Service {
    */
   async reconcileProfile(requiredIds: readonly string[] = []): Promise<ProfileReconciliation> {
     if (this.executing.getStore() !== true) throw new Error('HMR profile reconciliation must run inside runExclusive')
-    const profile = this.ownerContext.get('profileContext')
-    if (profile === undefined) throw new Error('HMR profile reconciliation requires profileContext')
+    const scope = this.profileScope
+    if (!scope) throw new Error('HMR profile reconciliation requires profileContext')
+    if (this.isClosing()) throw disposedError()
+    const profile = scope.ctx.profileContext
     // Entries this recomposition stops start again, and fail it when they cannot.
     const running = [...this.ctx.loader.entries()].filter(entry => entry.fiber?.isReady)
     // Read while the packages are still on disk, so a removed link's target is known in its real spellings.
@@ -973,6 +1016,8 @@ class Hmr extends Service {
           return job !== undefined && namespaceOf(job) === undefined
         }))
       }, undefined)
+      // Entries stopped above start again only through this recomposition, so only shutdown abandons it.
+      if (this.isClosing()) throw disposedError()
       const result = await recomposeProfile(this.ownerContext[Context.root], patches, 'dsh', { requiredIds, running })
       const restartReason = compared === undefined || unavailable ? 'module-comparison' : result.restartReason
       return { warnings: result.warnings, pending, ...restartReason === undefined ? {} : { restartReason } }
@@ -990,6 +1035,16 @@ class Hmr extends Service {
       }, undefined)
     }
   }
+}
+
+/** The `profileContext` child scope HMR watches the profile from, with its application-startup outcome. */
+interface ProfileScope {
+  readonly ctx: Context
+  readonly ready: Promise<boolean>
+}
+
+function disposedError(): Error {
+  return new Error('HMR is disposed')
 }
 
 /** Loaded profile modules compared with disk, with the roots that bound them. */

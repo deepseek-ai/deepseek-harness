@@ -975,6 +975,32 @@ describe('detached admission notices', () => {
     }])
   })
 
+  it('drops a detached failure that settles after the command service unloads', async () => {
+    const reply = Promise.withResolvers<never>()
+    const { source, mint, warm, notices, fiber } = await bench({ execute: () => reply.promise })
+    mint('s1')
+    await warm(proj('s1'))
+    menuPick(source, 'plan', proj('s1'))
+    await fiber.dispose()
+    reply.reject(new Error('late failure'))
+    await flush()
+    expect(notices).toEqual([])
+  })
+
+  it('drops a detached failure that settles after the command service restarts', async () => {
+    const reply = Promise.withResolvers<never>()
+    const { source, mint, warm, notices, fiber } = await bench({ execute: () => reply.promise })
+    mint('s1')
+    await warm(proj('s1'))
+    menuPick(source, 'plan', proj('s1'))
+    await fiber.restart()
+    await fiber
+    expect(fiber.isLive).toBe(true)
+    reply.reject(new Error('late failure'))
+    await flush()
+    expect(notices).toEqual([])
+  })
+
   it('a torn-down scope drops the failure notice', async () => {
     const { source, warm, notices, mint } = await bench({
       execute: () => Promise.reject(new Error('orphan failure')),

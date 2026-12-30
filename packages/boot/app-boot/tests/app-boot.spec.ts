@@ -1303,6 +1303,31 @@ describe('boot', () => {
     expect(ctx.get('loader')).toBeUndefined()
   })
 
+  it('skips the startup audit while root teardown still retains the Loader', async () => {
+    const dir = tmp()
+    writeFileSync(join(dir, 'cordis.yml'), '- id: optional\n  name: ./missing.mjs\n')
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const release = Promise.withResolvers<undefined>()
+    let disposing: Promise<void> | undefined
+    try {
+      const ctx = await boot(NAME, join(dir, 'cordis.yml'), [], async (ctx) => {
+        await ctx.inject(['dshPath'], (scope) => { scope.effect(() => () => release.promise) })
+        const settle = ctx.loader.await.bind(ctx.loader)
+        vi.spyOn(ctx.loader, 'await').mockImplementation(async () => {
+          await settle()
+          disposing = ctx.fiber.dispose()
+        })
+      })
+      expect(disposing).toBeDefined()
+      expect(ctx.get('loader')).toBeDefined()
+      expect(write).not.toHaveBeenCalledWith(expect.stringContaining(`${NAME}: warning:`))
+    } finally {
+      write.mockRestore()
+      release.resolve(undefined)
+      await disposing
+    }
+  })
+
   it('returns when disposal completes before root entry creation returns', async () => {
     const dir = tmp()
     writeFileSync(join(dir, 'cordis.yml'), '[]\n')

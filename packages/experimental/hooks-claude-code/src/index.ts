@@ -293,7 +293,7 @@ export function apply(ctx: Context, config: Config): void {
   // SubagentStart may inject child context; SubagentStop only observes. Both
   // use the child's directory and the generic agent-type matcher subject.
   ctx.on('subagent/start', (info) => {
-    const child = ctx.get('agents')?.get(info.id)
+    const child = ctx.agents.get(info.id)
     if (child !== undefined) subagentChildren.set(info.runId, child)
     detached.track(runPoint('SubagentStart', SUBAGENT_TYPE, subagentPayload('SubagentStart', info, child), { ...child ? { agent: child } : {}, signal: detached.signal })
       .then((merged) => {
@@ -303,7 +303,7 @@ export function apply(ctx: Context, config: Config): void {
       .catch((error: unknown) => { ctx.logger.warn(`hooks-claude-code: SubagentStart hook failed: ${String(error)}`) }))
   })
   ctx.on('subagent/end', (info) => {
-    const child = subagentChildren.get(info.runId) ?? ctx.get('agents')?.get(info.id)
+    const child = subagentChildren.get(info.runId) ?? ctx.agents.get(info.id)
     subagentChildren.delete(info.runId)
     // The end edge follows child disposal; committed Session state remains readable.
     detached.track(runPoint('SubagentStop', SUBAGENT_TYPE, subagentPayload('SubagentStop', info, child), { ...child ? { agent: child, directory: 'committed' } : {}, signal: detached.signal })

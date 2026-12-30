@@ -30,7 +30,7 @@ import {
 } from './viewer-read.ts'
 import { createViewerAccessPolicy, readerWriteRefusal, type ViewerAccessFacts } from './viewer-access-policy.ts'
 import { channelPluginLookup } from './rpc-channel-plugin.ts'
-import { bundleTitlesOf, type BundleTitleEntry, type BundleTitleSource } from './bundle-titles.ts'
+import { bundleTitlesOf, type BundleTitleEntry } from './bundle-titles.ts'
 import { createRelayTransport, processRelayEnvironment } from './relay-fetch.ts'
 import {
   EndpointOfferCache,
@@ -272,8 +272,7 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
   ctx.inject(['pluginManager'], (scope) => {
     const listing = new AbortController()
     scope.effect(() => () => { listing.abort() }, 'liveshare-share-host: bundle listing')
-    const manager = scope.get('pluginManager') as BundleTitleSource
-    void bundleTitlesOf(manager).then((titles) => {
+    void bundleTitlesOf(scope.pluginManager).then((titles) => {
       if (listing.signal.aborted) return
       reportedBundles = { titles, groupingOf: bundleGroupingOf(titles) }
       // A row's key becomes its bundle name, and core components leave the offer, so open reader snapshots

@@ -148,7 +148,7 @@ export function apply(ctx: Context, config: SyncedConfig<ConversationConfig>): v
   const sessions = ctx.sessions
   const slots = ctx.slots
   const fileUploadLimit = config.maxConcurrentFileUploads
-  const workspaceNavigation = ctx.get('uiWorkspace') as WorkspaceNavigation
+  const workspaceNavigation = (ctx as Context & { uiWorkspace: WorkspaceNavigation }).uiWorkspace
   const uiConversation = new UiConversation(ctx, sessions)
   uiConversation.userText.register(sessionReferenceRule)
   uiConversation.userText.register(collapseWhitespaceRule)

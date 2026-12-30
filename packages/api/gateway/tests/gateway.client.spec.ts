@@ -461,7 +461,9 @@ async function loaderReadinessBench(
   readiness: Promise<unknown>,
   carrier: 'in-process' | 'web' = 'in-process',
 ): Promise<{
+  readonly ctx: Context
   readonly client: Fiber
+  readonly call: ReturnType<typeof vi.fn<ConnectionHandle['rpc']['call']>>
   readonly start: ReturnType<typeof vi.fn<ConnectionHandle['start']>>
   readonly stop: ReturnType<typeof vi.fn<() => void>>
 }> {
@@ -471,7 +473,7 @@ async function loaderReadinessBench(
   const stop = vi.fn<() => void>()
   const start = vi.fn<ConnectionHandle['start']>(() => ({ stop }))
   const call = vi.fn<ConnectionHandle['rpc']['call']>()
-  ctx.provide('connection', {
+  const connection: ConnectionHandle = {
     interactions: 'answer',
     openWebSocket: openConnectionWebSocket,
     isLoopback: true,
@@ -481,11 +483,12 @@ async function loaderReadinessBench(
     rpc: carrier === 'web' ? { call } : { call, open: () => unexpectedInProcessStream() },
     registerGenerationSource: generation.register,
     start,
-  } satisfies ConnectionHandle)
+  }
+  await ctx.use((scope: Context) => { scope.provide('connection', connection) })
   ctx.provide('loader', { await: () => readiness })
   const client = ctx.use({ inject, apply })
   await client
-  return { client, start, stop }
+  return { ctx, client, call, start, stop }
 }
 
 type EventStreamItem =
@@ -760,6 +763,28 @@ describe('Client Remote transport readiness', () => {
 
     expect(start).not.toHaveBeenCalled()
     expect(stop).not.toHaveBeenCalled()
+  })
+
+  it('dispatches a cleanup call from a dependent of the draining root', async () => {
+    const readiness = deferredReadiness()
+    const { ctx, call } = await loaderReadinessBench(readiness.promise)
+    call.mockResolvedValue({ ok: true, value: { ref: 'released' } })
+    await ctx.remote.$mount({ package: '@fixture/probe', descriptors: [directDescriptor()] })
+    const { create } = ctx.remote.probe
+    let release: ReturnType<typeof create> | undefined
+    await ctx.use({
+      inject: ['loader'],
+      apply: (scope: Context) => { scope.effect(() => () => { release = create('agent-1', { objective: 'release' }) }) },
+    })
+    readiness.resolve()
+    const closing = ctx.fiber.dispose()
+    try {
+      await vi.waitFor(() => { expect(release).toBeDefined() })
+      await expect(release).resolves.toEqual({ ok: true, value: { ref: 'released' } })
+      expect(call).toHaveBeenCalledWith('/api', 'probe/create', expect.anything(), expect.any(AbortSignal))
+    } finally {
+      await closing
+    }
   })
 
   it('leaves the transport stopped when Loader settlement rejects', async () => {
@@ -2297,6 +2322,70 @@ describe('Client Typert API', () => {
     expect(signal?.aborted).toBe(true)
     expect(carrier.activeConnections).toBe(0)
     expect(ctx.get('remote')).toBeUndefined()
+  })
+
+  it('dispatches a cleanup call from a dependent of one namespace while Gateway unloads', async () => {
+    const call = vi.fn<ConnectionHandle['rpc']['call']>().mockResolvedValue({ ok: true, value: { ref: 'released' } })
+    const { ctx, client } = await benchFiber(call)
+    const dispose = await ctx.remote.$mount({ package: '@fixture/probe', descriptors: [directDescriptor()] })
+    const { create } = ctx.remote.probe
+    let release: Promise<unknown> | undefined
+    // The dependent holds only the namespace; it does not inject `remote` itself.
+    await ctx.inject(['remote:probe'], (scope: Context) => {
+      scope.effect(() => () => { release = create('agent-1', { objective: 'release' }) })
+    })
+    try {
+      await client.dispose()
+      await expect(release).resolves.toEqual({ ok: true, value: { ref: 'released' } })
+      expect(call).toHaveBeenCalledWith('/api', 'probe/create', expect.anything(), expect.any(AbortSignal))
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('dispatches and cancels calls while Gateway dependents drain', async () => {
+    const reply = Promise.withResolvers<Awaited<ReturnType<ConnectionHandle['rpc']['call']>>>()
+    const call = vi.fn<ConnectionHandle['rpc']['call']>().mockReturnValue(reply.promise)
+    const open = vi.fn<NonNullable<ConnectionHandle['rpc']['open']>>(() => (async function *() { yield 'first' })())
+    const { ctx, client } = await benchFiber(call, 'in-process', open)
+    const dispose = await ctx.remote.$mount({
+      package: '@fixture/probe', descriptors: [directDescriptor(), streamDescriptor()],
+    })
+    const draining = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const dependent = ctx.use({
+      inject: ['remote'],
+      apply(scope: Context) {
+        scope.effect(() => () => {
+          draining.resolve(undefined)
+          return release.promise
+        })
+      },
+    })
+    await dependent
+    const { create, watch } = ctx.remote.probe
+    const abort = new AbortController()
+    const pending = create('agent-1', { objective: 'ship' }, abort.signal)
+    const stream = watch('active')[Symbol.asyncIterator]()
+    const closing = client.dispose()
+    try {
+      await draining.promise
+      expect(ctx.connection).toBeDefined()
+      const late = create('agent-1', { objective: 'late' })
+      expect(call).toHaveBeenCalledTimes(2)
+      abort.abort()
+      await stream.return?.()
+      expect(call.mock.calls[0]?.[3]?.aborted).toBe(true)
+      expect(open.mock.calls[0]?.[3]?.aborted).toBe(true)
+      reply.resolve({ ok: true, value: { ref: 'late' } })
+      await expect(pending).resolves.toMatchObject({ ok: false, error: { code: 'gateway/cancelled' } })
+      await expect(late).resolves.toEqual({ ok: true, value: { ref: 'late' } })
+    } finally {
+      release.resolve(undefined)
+      await closing
+      await dependent.dispose()
+      await dispose()
+    }
   })
 
   it('rejects a generation when its Connection has been withdrawn', async () => {
