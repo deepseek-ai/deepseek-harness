@@ -454,7 +454,7 @@ describe('minimal image reading', () => {
     expect((await scaffold.ctx.attachments.readImage(image.attachment)).data.byteLength).toBe(69)
   })
 
-  it.skipIf(MODE === 'record')('previews the image beside the collapsed group title and row, reading its bytes only once shown', async () => {
+  it.skipIf(MODE === 'record')('previews the image beside the collapsed row and not beside its group title, reading its bytes only once shown', async () => {
     onTestFailed(() => { if (page !== undefined) void saveFailureShot(page, 'web-collapsed-read-image') })
     if (browser === undefined) throw new Error('image scenario browser has not started')
     await page?.close()
@@ -480,14 +480,12 @@ describe('minimal image reading', () => {
     const title = group.locator('[data-process-activity]')
     await title.waitFor()
     expect(await title.getAttribute('aria-expanded')).toBe('false')
-    await loaded(thumbnail(group))
-    expect(reads).toBe(1)
-    expect((await title.locator('xpath=..').boundingBox())?.height).toBe((await title.boundingBox())?.height)
+    // The closed group's title stays text only, so its images are still unread.
+    expect(await title.locator('xpath=..').locator('img, [role="img"]').count()).toBe(0)
+    expect(reads).toBe(0)
 
-    // Opening the group moves the thumbnail from its title to the row, without another read.
     await title.click()
     const collapsed = await collapsedImageRow(page)
-    await expect.poll(() => thumbnail(group).count()).toBe(1)
     await loaded(thumbnail(collapsed))
     expect(reads).toBe(1)
     const row = collapsed.locator('[data-disclosure-row]')

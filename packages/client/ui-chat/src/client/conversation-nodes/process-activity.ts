@@ -1,7 +1,7 @@
 /** Tool-category and live-detail interpretation owned by Chat grouping. */
 import { reasoningText } from '../reasoning-text.ts'
 import type { ToolArgs } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { ProcessActivity, ProcessActivitySummary, ProcessImage, RunningProcessActivity } from '../contract/process-groups.ts'
+import type { ProcessActivity, ProcessActivitySummary, RunningProcessActivity } from '../contract/process-groups.ts'
 import type { ChatNode } from '../contract/chat-nodes.ts'
 import { isRunningTool } from '../contract/chat-nodes.ts'
 import type { ToolCallBlock } from '../contract/snapshot.ts'
@@ -127,75 +127,14 @@ function liveToolDetail(name: string, args: ToolArgs): string {
   return args.closed() ? normalizeLiveToolDetail(name) : ''
 }
 
-/** Narrow persisted JSON to an object with readable fields. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-/**
- * Keep an address a preview may load or link.
- * @param value - a persisted field that should hold an address.
- * @returns the address when it is http(s) text, otherwise undefined.
- */
-function httpAddress(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined
-  try {
-    const { protocol } = new URL(value)
-    return protocol === 'http:' || protocol === 'https:' ? value : undefined
-  } catch {
-    // Text that is not an address has nothing to load.
-    return undefined
-  }
-}
-
-/**
- * Name a search image by its source: the title, or the hostname of the source address without one.
- * @param url - the source address.
- * @param title - the persisted title field.
- * @returns the title, the hostname, or the address itself when it has no hostname.
- */
-function sourceName(url: string, title: unknown): string {
-  if (typeof title === 'string' && title !== '') return title
-  try {
-    const { hostname } = new URL(url)
-    return hostname === '' ? url : hostname
-  } catch {
-    // Text that is not an address names itself.
-    return url
-  }
-}
-
-/**
- * Read the images a `web_search` result names, as the tiles of its result card load them: the thumbnail when its
- * address is http(s), otherwise the image itself, named by the source and linked to the source page. A source
- * without such an address, or whose persisted fields are not text, is left out, and so is every source of
- * metadata without a source list. Nodes are also built off the browser's page, so this applies the tile rule of
- * `WebBlock` without importing that component library.
- * @param meta - the result's persisted metadata.
- * @returns the images in result order.
- */
-function searchImages(meta: unknown): ProcessImage[] {
-  const sources = isRecord(meta) && Array.isArray(meta.sources) ? meta.sources : []
-  const images: ProcessImage[] = []
-  for (const source of sources) {
-    if (!isRecord(source) || typeof source.url !== 'string' || !isRecord(source.image)) continue
-    const url = httpAddress(source.image.thumbnailUrl) ?? httpAddress(source.image.url)
-    if (url === undefined) continue
-    const href = httpAddress(source.url)
-    images.push({ remote: { url, name: sourceName(source.url, source.title), ...href === undefined ? {} : { href } } })
-  }
-  return images
-}
-
 /**
  * Rank categories by distinct call count, breaking ties by first appearance.
  * A group whose members are all Context reports one `context` category counting those members; Context beside other members adds no count.
  * @param nodes - process members, including recursive tools.
- * @returns all ranked categories, the latest running tool category and bounded task detail, and the images read or found.
+ * @returns all ranked categories and the latest running tool category and bounded task detail.
  */
 export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySummary {
   const counts = new Map<ProcessActivity, number>()
-  const images: ProcessImage[] = []
   const seen = new Set<string>()
   let running: RunningProcessActivity | undefined
   let runningDetail = ''
@@ -214,12 +153,6 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
         runningTime = tool.time
       }
       counts.set(kind, (counts.get(kind) ?? 0) + 1)
-      if (!isRunningTool(tool) && !tool.isError) {
-        if (kind === 'readImage') {
-          for (const part of tool.content) if (part.type === 'image') images.push({ attachment: part.attachment })
-        }
-        if (kind === 'webSearch') images.push(...searchImages(tool.meta))
-      }
     }
     for (const child of tool.subCalls) visit(child)
   }
@@ -233,6 +166,5 @@ export function processActivity(nodes: readonly ChatNode[]): ProcessActivitySumm
     running,
     runningDetail,
     ...preparing ? { preparing: true } : {},
-    ...images.length > 0 ? { images } : {},
   }
 }

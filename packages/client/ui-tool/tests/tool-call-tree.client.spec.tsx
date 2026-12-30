@@ -334,14 +334,12 @@ describe('ToolCallTree', () => {
       { images: [{ attachment: image('b.png') }], loadImage: input.loadImage, align: 'start', inline: true },
     ])
 
-    // A narrow container leaves the thumbnails out beside a failed or interrupted state, which the row must keep whole.
-    const besideState = (over: Partial<ToolResultNode>) => {
-      const { container } = render(<ToolCallTree {...input} {...{ node: props({ ...block, ...over }).node }} />)
-      return container.querySelector('[data-program-call] [data-testid="images"]')!.parentElement!.hasAttribute('data-beside-state')
-    }
-    expect(besideState({})).toBe(false)
-    expect(besideState({ isError: true })).toBe(true)
-    expect(besideState({ isError: true, error: { name: 'InterruptedError', code: 'interrupted' } })).toBe(true)
+    // A program that failed or was interrupted ends its row with that state instead of images.
+    const previews = (over: Partial<ToolResultNode>) =>
+      render(<ToolCallTree {...input} {...{ node: props({ ...block, ...over }).node }} />).container.querySelectorAll('[data-testid="images"]').length
+    expect(previews({})).toBe(1)
+    expect(previews({ isError: true })).toBe(0)
+    expect(previews({ isError: true, error: { name: 'InterruptedError', code: 'interrupted' } })).toBe(0)
   })
 
   it('adds the images nested searches found to a closed program row, in call order with the images read', () => {

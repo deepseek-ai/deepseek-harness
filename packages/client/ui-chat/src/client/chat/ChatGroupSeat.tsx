@@ -24,7 +24,6 @@ type ChatGroupSeatProps = SeatProps & {
   readonly groupKey: GroupKey
   readonly useChatGroup: ChatFlowSlotProps['useChatGroup']
   readonly useGroupHeaderAction: ChatFlowSlotProps['useGroupHeaderAction']
-  readonly renderFactorySlot: ChatFlowSlotProps['renderFactorySlot']
 }
 const PROCESS_TITLE_MINIMUM_MS = 150
 
@@ -134,18 +133,8 @@ const ProcessGroupHeader = memo(function ProcessGroupHeader({ groupKey, useChatG
   )
 })
 
-/** The images a collapsed group read or found, beside its title and outside the title's toggle. */
-const ProcessGroupImages = memo(function ProcessGroupImages({ groupKey, useChatGroup, loadImage, renderFactorySlot }: Pick<
-  ChatGroupSeatProps, 'groupKey' | 'useChatGroup' | 'loadImage' | 'renderFactorySlot'>) {
-  const images = useChatGroup(groupKey, group => group?.data.summary.images)
-  if (images === undefined) return null
-  return renderFactorySlot('conversation.images.content', { images, loadImage, align: 'start', inline: true })
-})
-
 /** Render a process group with local disclosure and the existing outer-Turn visibility. */
-export const ChatGroupSeat = memo(function ChatGroupSeat({
-  groupKey, useChatGroup, useGroupHeaderAction, renderFactorySlot, ...props
-}: ChatGroupSeatProps) {
+export const ChatGroupSeat = memo(function ChatGroupSeat({ groupKey, useChatGroup, useGroupHeaderAction, ...props }: ChatGroupSeatProps) {
   const members = useChatGroup(groupKey, group => group?.members)
   const turn = useChatGroup(groupKey, group => group?.data.turn)
   const closed = useChatGroup(groupKey, group => group?.data.closed)
@@ -207,11 +196,9 @@ export const ChatGroupSeat = memo(function ChatGroupSeat({
       data-chat-flow-key={groupKey} data-chat-anchor-key={`group:${groupKey}`} data-chat-turn={turn}
       data-chat-paging-anchor={grouped && !open || undefined}
       data-step-process data-group-expanded-mode={!grouped || undefined}>
-      <div ref={headerRef} className={css.header}>
+      <div ref={headerRef}>
         <ProcessGroupHeader groupKey={groupKey} useChatGroup={useChatGroup}
           usePresentation={props.usePresentation} t={props.t} open={open} bodyId={bodyId} toggle={toggle} />
-        {!open && <ProcessGroupImages groupKey={groupKey} useChatGroup={useChatGroup}
-          loadImage={props.loadImage} renderFactorySlot={renderFactorySlot} />}
       </div>
       <div ref={bodyRef} id={bodyId} className={classes.join(' ')} data-step-process-body
         data-scroll-up={edges.canScrollUp || undefined} data-scroll-down={edges.canScrollDown || undefined}

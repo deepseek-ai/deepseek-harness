@@ -2,12 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { ConversationTimelineSnapshot, TurnLocation } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
-import { brandString } from '@deepseek-ai/dsh-brand'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
-import { webImagePreviews, type WebSourceView } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ChatConversationViewNode, ChatNode } from '../src/client/contract/chat-nodes.ts'
-import type { ToolResultNode } from '../src/client/contract/snapshot.ts'
 import { ChatSnapshotBuilder } from '../src/client/conversation-nodes/chat-snapshot-builder.ts'
 import { ProcessState } from '../src/client/conversation-nodes/process-groups.ts'
 import { processActivity } from '../src/client/conversation-nodes/process-activity.ts'
@@ -250,120 +246,6 @@ describe('Definition-owned Chat process groups', () => {
     h.builder.apply({ upserts: [settled], timeline })
     h.commit()
     expect(source.getSnapshot()?.data.summary).toEqual({ counts: [{ kind, count: 1 }], running: undefined, runningDetail: '' })
-  })
-
-  it('collects the images settled read_image calls returned, in call order', () => {
-    const image = (digit: string): ImageAttachmentRef => ({
-      attachmentId: brandString<AttachmentId>(`sha256:${digit.repeat(64)}`), mediaType: 'image/png', bytes: 1, width: 1, height: 1,
-    })
-    const read = (key: string, seq: number, digit: string, over?: Partial<ToolResultNode>): ChatNode<'tool-call'> => ({
-      ...tool(key, seq, 'read_image'),
-      data: { root: {
-        kind: 'tool-result', callId: key, seq, time: seq, callTime: seq, name: 'read_image', args: PartialArguments.EMPTY,
-        call: { name: 'read_image', argsRaw: '{}' },
-        content: [{ type: 'text', text: 'envelope' }, { type: 'image', attachment: image(digit) }],
-        isError: false, subCalls: [], ...over,
-      } },
-    })
-    const nested = read('nested', 6, '3').data.root
-    const h = harness([
-      read('first', 3, '1'), read('failed', 4, '2', { isError: true }), tool('running', 5, 'read_image'),
-      read('program', 6, '9', { name: 'run_code', call: { name: 'run_code', argsRaw: '{}' }, subCalls: [nested] }),
-    ])
-    const entry = h.store.entries[0]!
-    if (entry.kind !== 'group') throw new Error('expected group')
-    const source = h.store.groupSource(entry.key)
-    const ids = () => source.getSnapshot()?.data.summary.images
-      ?.map(image => 'attachment' in image ? image.attachment.attachmentId.slice(-1) : image.remote.url)
-    expect(ids()).toEqual(['1', '3'])
-    const before = source.getSnapshot()
-    // The same images under new Node identities leave the published summary in place.
-    h.builder.apply({ upserts: [read('first', 3, '1')], timeline })
-    h.commit()
-    expect(source.getSnapshot()).toBe(before)
-    h.builder.apply({ upserts: [read('first', 3, '7')], timeline })
-    h.commit()
-    expect(ids()).toEqual(['7', '3'])
-    // Ending the Turn keeps them.
-    const closed: ConversationTimelineSnapshot = { turnOrder: [1], turns: new Map([[1, { ...turn, status: 'closed' }]]) }
-    h.builder.apply({ upserts: [read('running', 5, '5')], timeline: closed })
-    h.commit()
-    expect(ids()).toEqual(['7', '5', '3'])
-  })
-
-  it('adds the images settled web_search results name, in call order with the images read', () => {
-    const attachment: ImageAttachmentRef = {
-      attachmentId: brandString<AttachmentId>(`sha256:${'1'.repeat(64)}`), mediaType: 'image/png', bytes: 1, width: 1, height: 1,
-    }
-    const settled = (key: string, seq: number, name: string, over: Partial<ToolResultNode>): ChatNode<'tool-call'> => ({
-      ...tool(key, seq, name),
-      data: { root: {
-        kind: 'tool-result', callId: key, seq, time: seq, callTime: seq, name, args: PartialArguments.EMPTY,
-        call: { name, argsRaw: '{}' }, content: [], isError: false, subCalls: [], ...over,
-      } },
-    })
-    const search = (key: string, seq: number, sources: unknown, over?: Partial<ToolResultNode>) =>
-      settled(key, seq, 'web_search', { meta: { sources, truncated: false }, ...over })
-    const bridge = (thumbnailUrl: unknown) => ({
-      url: 'https://photos.example/bridge', title: 'Bridge', image: { url: 'https://images.example/bridge.jpg', thumbnailUrl },
-    })
-    const h = harness([
-      settled('read', 3, 'read_image', { content: [{ type: 'image', attachment }] }),
-      search('found', 4, [
-        bridge('https://images.example/bridge.webp'),
-        // A page result, and sources whose persisted fields are not the ones a preview reads.
-        { url: 'https://docs.example/page', title: 'Page' },
-        'not a source', { title: 'No address', image: { url: 'https://images.example/lost.jpg' } },
-        { url: 'https://photos.example/odd', image: { url: 7 } },
-        // An image whose only address is not http(s) has nothing to load.
-        { url: 'https://photos.example/local', image: { url: 'file:///tmp/local.png', thumbnailUrl: 9 } },
-        { url: 'https://photos.example/tower', title: 7, image: { url: 'https://images.example/tower.jpg' } },
-      ]),
-      search('failed', 5, [bridge(undefined)], { isError: true }),
-      search('unlisted', 6, 'none'),
-      settled('bare', 7, 'web_search', {}),
-      tool('running', 8, 'web_search'),
-    ])
-    const entry = h.store.entries[0]!
-    if (entry.kind !== 'group') throw new Error('expected group')
-    const source = h.store.groupSource(entry.key)
-    expect(source.getSnapshot()?.data.summary.images).toEqual([
-      { attachment },
-      { remote: { url: 'https://images.example/bridge.webp', name: 'Bridge', href: 'https://photos.example/bridge' } },
-      { remote: { url: 'https://images.example/tower.jpg', name: 'photos.example', href: 'https://photos.example/tower' } },
-    ])
-    // The group previews what the result card's tiles load, by the card's own rule.
-    const listed: WebSourceView[] = [
-      { url: 'https://photos.example/bridge', title: 'Bridge', image: { url: 'https://images.example/bridge.jpg', thumbnailUrl: 'https://images.example/bridge.webp' } },
-      { url: 'https://photos.example/bridge', title: 'Bridge', image: { url: 'https://images.example/bridge.jpg', thumbnailUrl: 'data:image/png;base64,AAAA' } },
-      { url: 'https://photos.example/tower', title: '', image: { url: 'https://images.example/tower.jpg' } },
-      { url: 'file:///tmp/page.html', image: { url: 'https://images.example/local.jpg' } },
-      { url: 'not an address', image: { url: 'https://images.example/odd.jpg' } },
-      { url: 'https://photos.example/blocked', image: { url: 'javascript:alert(1)' } },
-    ]
-    const card = harness([search('card', 3, listed)])
-    const cardEntry = card.store.entries[0]!
-    if (cardEntry.kind !== 'group') throw new Error('expected group')
-    expect(card.store.groupSource(cardEntry.key).getSnapshot()?.data.summary.images)
-      .toEqual(webImagePreviews(listed).map(remote => ({ remote })))
-    const before = source.getSnapshot()
-    // The same addresses under a new Node identity leave the published summary in place.
-    h.builder.apply({ upserts: [search('found', 4, [bridge('https://images.example/bridge.webp'), {
-      url: 'https://photos.example/tower', image: { url: 'https://images.example/tower.jpg' },
-    }])], timeline })
-    h.commit()
-    expect(source.getSnapshot()).toBe(before)
-    h.builder.apply({ upserts: [search('found', 4, [bridge('https://images.example/other.webp'), {
-      url: 'https://photos.example/tower', image: { url: 'https://images.example/tower.jpg' },
-    }])], timeline })
-    h.commit()
-    expect(source.getSnapshot()?.data.summary.images?.map(image => 'remote' in image ? image.remote.url : 'read')).toEqual([
-      'read', 'https://images.example/other.webp', 'https://images.example/tower.jpg',
-    ])
-    // A read image in the place of a found one is another summary.
-    h.builder.apply({ upserts: [settled('found', 4, 'read_image', { content: [{ type: 'image', attachment }, { type: 'image', attachment }] })], timeline })
-    h.commit()
-    expect(source.getSnapshot()?.data.summary.images).toEqual([{ attachment }, { attachment }, { attachment }])
   })
 
   it.each(['process', 'turn', 'input'] as const)('ends the group at a Node declared at %s, whatever its kind', (position) => {
