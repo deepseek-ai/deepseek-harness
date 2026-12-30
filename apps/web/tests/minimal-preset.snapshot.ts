@@ -385,10 +385,17 @@ describe('minimal image reading', () => {
     return page
   }
 
-  async function imageCard(current: Page): Promise<Locator> {
+  /** The read_image row, revealed from its folded Turn but not opened. */
+  async function collapsedImageRow(current: Page): Promise<Locator> {
     const card = current.locator('[data-tool="read_image"]').first()
     await card.waitFor({ state: 'attached' })
     await expandOwningTurnProcess(current, card)
+    expect(await card.locator('[data-disclosure-row]').getAttribute('aria-expanded')).toBe('false')
+    return card
+  }
+
+  async function imageCard(current: Page): Promise<Locator> {
+    const card = await collapsedImageRow(current)
     const row = card.locator('[data-disclosure-row]')
     if (await row.getAttribute('aria-expanded') === 'false') await row.click()
     return card
@@ -445,6 +452,64 @@ describe('minimal image reading', () => {
     if (image?.type !== 'image') throw new Error('minimal read_image produced no durable image')
     expect(image.attachment).toMatchObject({ mediaType: 'image/png', width: 1, height: 1, bytes: 69 })
     expect((await scaffold.ctx.attachments.readImage(image.attachment)).data.byteLength).toBe(69)
+  })
+
+  it.skipIf(MODE === 'record')('previews the image beside the collapsed row and not beside its group title, reading its bytes only once shown', async () => {
+    onTestFailed(() => { if (page !== undefined) void saveFailureShot(page, 'web-collapsed-read-image') })
+    if (browser === undefined) throw new Error('image scenario browser has not started')
+    await page?.close()
+    page = await newEnglishPage(browser)
+    let reads = 0
+    page.on('request', (request) => { if (new URL(request.url()).pathname === '/api/session/attachment') reads += 1 })
+    await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await page.locator('[role="treeitem"]').first().click()
+    await page.locator(`[data-row-key="session:${handle.agent.session.id}"]`).click()
+    await page.getByText('MINIMAL_IMAGE_OK', { exact: true }).waitFor()
+    // The finished Turn folds the group and its row, which stay mounted.
+    const card = page.locator('[data-tool="read_image"]').first()
+    await card.waitFor({ state: 'attached' })
+    expect(await card.isVisible()).toBe(false)
+    await page.evaluate(() => new Promise((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(resolve) }) }))
+    expect(reads).toBe(0)
+
+    const group = page.locator('[data-chat-group-key]').filter({ has: card })
+    const thumbnail = (within: Locator) => within.getByRole('button', { name: 'red.png, click to view original', exact: true })
+    const loaded = (image: Locator) => expect.poll(() => image.locator('img')
+      .evaluate(img => img instanceof HTMLImageElement && img.naturalWidth)).toBe(1)
+    await page.locator('[data-turn-process]').first().click()
+    const title = group.locator('[data-process-activity]')
+    await title.waitFor()
+    expect(await title.getAttribute('aria-expanded')).toBe('false')
+    // The closed group's title stays text only, so its images are still unread.
+    expect(await title.locator('xpath=..').locator('img, [role="img"]').count()).toBe(0)
+    expect(reads).toBe(0)
+
+    await title.click()
+    const collapsed = await collapsedImageRow(page)
+    await loaded(thumbnail(collapsed))
+    expect(reads).toBe(1)
+    const row = collapsed.locator('[data-disclosure-row]')
+    expect((await collapsed.boundingBox())?.height).toBe((await row.boundingBox())?.height)
+
+    // Pointing at the thumbnail magnifies the image; activating it opens the original and leaves the row closed.
+    await thumbnail(collapsed).hover()
+    expect(await thumbnail(collapsed).evaluate(element => getComputedStyle(element).cursor)).toBe('zoom-in')
+    const caption = page.getByText('red.png', { exact: true }).and(page.locator('body > span *'))
+    await caption.waitFor()
+    // The card stays clear of the rows that follow.
+    const [captionBox, thumbnailBox] = [await caption.boundingBox(), await thumbnail(collapsed).boundingBox()]
+    expect(captionBox!.y + captionBox!.height).toBeLessThan(thumbnailBox!.y)
+    await thumbnail(collapsed).click()
+    const lightbox = page.getByRole('dialog')
+    await lightbox.waitFor()
+    await caption.waitFor({ state: 'detached' })
+    // Closing the original returns focus to the thumbnail without magnifying it again.
+    await page.mouse.move(2, 2)
+    await page.keyboard.press('Escape')
+    await lightbox.waitFor({ state: 'detached' })
+    await expect.poll(() => thumbnail(collapsed).evaluate(element => element === document.activeElement)).toBe(true)
+    expect(await caption.count()).toBe(0)
+    expect(await row.getAttribute('aria-expanded')).toBe('false')
   })
 
   it.skipIf(MODE === 'record')('renders the existing image tool card and preview', async () => {
@@ -584,6 +649,8 @@ describe('minimal image reading', () => {
     await unlink(path)
     try {
       page = await openSession(missingId)
+      const collapsed = await collapsedImageRow(page)
+      await collapsed.getByRole('button', { name: 'Image failed to load; click to retry', exact: true }).waitFor()
       const card = await imageCard(page)
       await card.getByRole('button', { name: 'Image failed to load; click to retry', exact: true }).waitFor()
       expect(await card.getByText('Loading image…', { exact: true }).count()).toBe(0)

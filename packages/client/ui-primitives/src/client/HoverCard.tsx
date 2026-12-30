@@ -44,6 +44,8 @@ const ANCHORED: CardPosition = {}
  * @param props.widthAnchorRef - optional element whose width and horizontal position size the preview.
  * @param props.inline - keep the anchor in prose; show a contained preview on hover or keyboard focus.
  * Its hover region connects the anchor and preview across the visual gap.
+ * @param props.above - prefer the side above the anchor for an inline card, which otherwise prefers below. A card
+ * that does not fit on its preferred side takes the side with more room.
  * @param props.fitContent - size an inline card to its content within the usual width cap.
  * @param props.disabled - suppress opening; turning true dismisses an open card,
  * and turning false while a hover-capable pointer remains inside the anchor without an intervening anchor press restarts the dwell delay.
@@ -60,12 +62,13 @@ const ANCHORED: CardPosition = {}
  */
 export function HoverCard({
   anchor, content, openDelayMs = 500, disabled = false, grouped = false,
-  copyText, copyLabel, copiedLabel, variant = 'compact', widthAnchorRef, inline = false, fitContent = false,
+  copyText, copyLabel, copiedLabel, variant = 'compact', widthAnchorRef, inline = false, above: preferAbove = false, fitContent = false,
   side = 'end', gap, surface = 'dark',
 }: {
   anchor: ReactNode
   /** Inline media preview using the shared menu material and keyboard focus. */
   inline?: boolean
+  above?: boolean
   fitContent?: boolean
   content: ReactNode
   openDelayMs?: number
@@ -241,7 +244,8 @@ export function HoverCard({
       const belowTop = Math.max(topMargin, r.bottom + ANCHOR_GAP)
       const above = Math.max(0, r.top - ANCHOR_GAP - topMargin)
       const below = Math.max(0, window.innerHeight - belowTop - VIEWPORT_MARGIN)
-      const onTop = height > below && above > below
+      const fitsPreferredSide = height <= (preferAbove ? above : below)
+      const onTop = fitsPreferredSide ? preferAbove : above > below
       const maxHeight = onTop ? above : below
       const left = Math.max(VIEWPORT_MARGIN, Math.min(r.left, window.innerWidth - width - VIEWPORT_MARGIN))
       const top = onTop ? r.top - ANCHOR_GAP - Math.min(height, maxHeight) : belowTop
@@ -276,7 +280,7 @@ export function HoverCard({
       window.removeEventListener('scroll', place, true)
       window.removeEventListener('resize', place)
     }
-  }, [open, compact, variant, widthAnchorRef, positioned, fitContent, dismissImmediately])
+  }, [open, compact, variant, widthAnchorRef, positioned, fitContent, preferAbove, dismissImmediately])
 
   const copy = async (text: string): Promise<void> => {
     if (copied || copyingRef.current) return

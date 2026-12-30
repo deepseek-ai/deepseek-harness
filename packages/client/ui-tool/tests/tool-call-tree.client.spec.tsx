@@ -9,6 +9,8 @@ import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/cl
 import type { ToolCallBlock, ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
+import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallOwnerProps, ToolTreeProps } from '../src/client/contract/slots.ts'
 import { ToolCallTree } from '../src/client/tool/ToolCallTree.tsx'
 import { zh } from '@deepseek-ai/dsh-client-ui-conversation/src/client/locales.ts'
@@ -292,6 +294,52 @@ describe('ToolCallTree', () => {
     const block = root('w1', { name: 'read', argsRaw: '{"path":"/h/docs/a.ts"}' })
     const view = render(<ToolCallTree {...props(block, '/h')} />)
     expect(view.getByText('~/docs/a.ts')).toBeTruthy()
+  })
+
+  it('shows the images nested calls read beside a closed program row, outside its toggle', () => {
+    const image = (name: string) => ({
+      attachmentId: brandString<AttachmentId>(name), mediaType: 'image/png' as const, bytes: 1, width: 1, height: 1, name,
+    })
+    const read = (name: string, over?: Partial<ToolResultNode>): ToolResultNode => ({
+      ...root(name, { name: 'read_image', argsRaw: JSON.stringify({ file_path: name }) }), parentCallId: 'program',
+      content: [
+        { type: 'text', text: `<path>${name}</path>\n<type>image</type>\n<content>\nimage/png image\n</content>` },
+        { type: 'image', attachment: image(name) },
+      ],
+      ...over,
+    })
+    const program = (callId: string, subCalls: ToolCallBlock[]): ToolResultNode => ({
+      ...root(callId, { name: 'run_code', argsRaw: '{"code":"","description":"Read images"}' }), subCalls,
+    })
+    const block = program('program', [
+      root('list', { name: 'bash', argsRaw: '{"command":"ls"}' }), read('a.png'), read('failed.png', { isError: true }),
+      program('inner', [read('b.png')]),
+    ])
+    const renderFactorySlot = vi.fn((_name: string, _input: object) => <i data-testid="images" />)
+    const input = { ...props(block), renderFactorySlot: renderFactorySlot as ToolTreeProps['renderFactorySlot'] }
+    const view = render(<ToolCallTree {...input} />)
+    expect(renderFactorySlot).toHaveBeenCalledExactlyOnceWith('conversation.images.content', {
+      images: [{ attachment: image('a.png') }, { attachment: image('b.png') }],
+      loadImage: input.loadImage, align: 'start', inline: true,
+    })
+    const row = view.container.querySelector('[data-program-call] [data-disclosure-row]')!
+    expect(row.contains(view.getByTestId('images'))).toBe(false)
+    fireEvent.click(view.getByTestId('images'))
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+
+    // Open, the program leaves its images to its own rows; the closed program inside it shows its image.
+    renderFactorySlot.mockClear()
+    fireEvent.click(row)
+    expect(renderFactorySlot.mock.calls.map(([, owner]) => owner)).toEqual([
+      { images: [{ attachment: image('b.png') }], loadImage: input.loadImage, align: 'start', inline: true },
+    ])
+
+    // A program that failed or was interrupted ends its row with that state instead of images.
+    const previews = (over: Partial<ToolResultNode>) =>
+      render(<ToolCallTree {...input} {...{ node: props({ ...block, ...over }).node }} />).container.querySelectorAll('[data-testid="images"]').length
+    expect(previews({})).toBe(1)
+    expect(previews({ isError: true })).toBe(0)
+    expect(previews({ isError: true, error: { name: 'InterruptedError', code: 'interrupted' } })).toBe(0)
   })
 
   it('supplies the annotations of each call to the seat of its row, outside the disclosure target', () => {
