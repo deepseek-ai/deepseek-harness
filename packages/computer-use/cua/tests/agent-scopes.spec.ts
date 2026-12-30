@@ -802,7 +802,7 @@ it('skips extension reloads while provider unload waits for an injected consumer
 it('skips readiness for a runtime superseded before the Agent creation listener resumes', async () => {
   const { ctx } = await setup()
   await ctx.use(provider, {})
-  const { agent } = await create('cua-before-readiness', 'standard')
+  const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-before-readiness') })
   const runtime = [...ctx[Context.components].get(NodeRuntime)?.fibers ?? []][0]
   if (runtime === undefined) throw new Error('missing private runtime fixture')
   const previous = ctx.tools.get('cua_run_code', agent)
