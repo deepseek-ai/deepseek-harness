@@ -11,8 +11,8 @@ describe('bundled Windows ACL diagnosis skill', () => {
   it('registers the packaged body and removes the candidate on disposal', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(SkillRegistry)
-      const fiber = await ctx.plugin({
+      await ctx.use(SkillRegistry)
+      const fiber = await ctx.use({
         name: 'acl-skill-registration',
         inject: ['skills'],
         apply: (inner: Context) => { registerAclDiagnosisSkill(inner) },
@@ -56,8 +56,8 @@ describe('bundled Windows ACL diagnosis skill', () => {
   ])('rejects an extracted skill with %s', async (_name, raw, message) => {
     const ctx = new Context()
     try {
-      await ctx.plugin(SkillRegistry)
-      await ctx.plugin({ name: 'acl-skill-invalid-resource', inject: ['skills'], apply: registerAclDiagnosisSkill })
+      await ctx.use(SkillRegistry)
+      await ctx.use({ name: 'acl-skill-invalid-resource', inject: ['skills'], apply: registerAclDiagnosisSkill })
       const skill = await ctx.skills.get(ACL_DIAGNOSIS_SKILL)
       if (skill?.resourceBase?.kind !== 'directory') throw new Error('Missing physical skill resource directory')
       writeFileSync(join(skill.resourceBase.path, 'SKILL.md'), raw)

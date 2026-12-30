@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Revisión de autorización automática",
-    "description": "Añade el modo de acceso “Auto review”: antes de cada llamada a una herramienta, un modelo comprueba la llamada frente a lo que usted pidió; las llamadas permitidas se ejecutan de inmediato y las denegadas esperan su aprobación.",
+    "title": "Modo de permisos automático",
+    "description": "Añade el modo automático, que usa un modelo para evaluar automáticamente si las acciones del agente son peligrosas antes de ejecutarlas.",
     "detail": "docs/DETAIL.md"
   }
 }

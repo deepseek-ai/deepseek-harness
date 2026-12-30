@@ -43,7 +43,7 @@ async function mount(url = 'https://login.example/ui/', protocol: 'http:' | 'htt
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const routes: (WebRoute | WebResourceRoute)[] = []
-  await ctx.plugin(MemoryCredentials)
+  await ctx.use(MemoryCredentials)
   ctx.provide('webServer', {
     host: '127.0.0.1', protocol,
     register(route: WebRoute | WebResourceRoute) {
@@ -52,9 +52,9 @@ async function mount(url = 'https://login.example/ui/', protocol: 'http:' | 'htt
     },
   } as WebServer)
   ctx.provide('webApp', { getAdvertisedUrl: () => url })
-  await ctx.plugin(Connection, { trustedHosts: ['login.example', 'other.example', '127.login.example'] })
-  if (withToken) await ctx.plugin(Token, { cookieMaxAgeDays: 30 })
-  const fiber = ctx.plugin(RemoteConnection, RemoteConnection.Config({ ticketLifetimeMs: 120_000, pollIntervalMs: 1000 }))
+  await ctx.use(Connection, { trustedHosts: ['login.example', 'other.example', '127.login.example'] })
+  if (withToken) await ctx.use(Token, { cookieMaxAgeDays: 30 })
+  const fiber = ctx.use(RemoteConnection, RemoteConnection.Config({ ticketLifetimeMs: 120_000, pollIntervalMs: 1000 }))
   await fiber
   const registered = routes.find((entry): entry is WebResourceRoute => entry.path === '/' && 'resource' in entry)!
   const route: WebRoute = {
@@ -335,14 +335,14 @@ it('registers a QR Peer admitted from headers when the Hub mounts and reuses it 
   const headers = { host: 'login.example', cookie: first.headers['set-cookie']!.split(';', 1)[0]! }
   const beforeHub = ctx.connection.admit({ headers })
   if ('rejection' in beforeHub) throw new Error('QR credential was rejected without a Device Hub')
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   expect(ctx.deviceHub.lookup(beforeHub.peer)?.id).toBeDefined()
   expect(ctx.connection.admit({ headers, socket: carrier() })).toEqual(beforeHub)
 })
 
 it('enriches the same QR login with browser hints and preserves them on a reduced request', async () => {
   const { route, service, ctx, registered } = await mount('https://login.example/ui/', 'https:', false)
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   const ticket = service.create()
   const page = await registered.resource(new Request(ticket.url))
   expect(page.headers.get('accept-ch')).toBe('Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List')
@@ -378,7 +378,7 @@ it('enriches the same QR login with browser hints and preserves them on a reduce
 
 it('keeps one QR Peer when a resumed login describes a different browser and system', async () => {
   const { route, service, ctx } = await mount('https://login.example/ui/', 'https:', false)
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   const issuedAt = Date.now()
   vi.spyOn(Date, 'now').mockReturnValue(issuedAt)
   const result = await exchange(route, credential(service.create()))
@@ -436,7 +436,7 @@ it('keeps a headers-only login until its signed expiry even when overlapping req
 
 it('retries updated browser details after Hub refuses to register them', async () => {
   const { ctx, headers, admit } = await qrSession()
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   const peer = admit()
   const updated = { headers: { ...headers, 'sec-ch-ua-model': '"Pixel 8"', 'sec-ch-ua-platform': '"Android"' } }
   const failure = new Error('Device registration failed')
@@ -449,7 +449,7 @@ it('retries updated browser details after Hub refuses to register them', async (
 
 it('declines a request cancelled by a directory observer during admission', async () => {
   const { ctx, headers, admit } = await qrSession()
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   const controller = new AbortController()
   const release = ctx.deviceHub.observeLifecycle((event) => { if (event.type === 'bound') controller.abort() })
   expect(ctx.connection.admit({ headers, signal: controller.signal })).toEqual({ rejection: 401 })
@@ -488,7 +488,7 @@ it('admits a subsequent request immediately even when one effect on the retiring
 it('keeps an externally disposed Peer in logout cleanup until its upgrade confirms close', async () => {
   const registrations = vi.spyOn(DeviceHub.prototype, 'registerLogoutProvider')
   const { ctx, headers, admit } = await qrSession()
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   const signal = new AbortController()
   const peer = admit(signal.signal)
   expect(admit()).toBe(peer)
@@ -517,7 +517,7 @@ it('keeps an externally disposed Peer in logout cleanup until its upgrade confir
 it('retries concurrent logout dispatches after a Peer misses its close deadline', async () => {
   const registrations = vi.spyOn(DeviceHub.prototype, 'registerLogoutProvider')
   const { ctx, headers, admit } = await qrSession()
-  const hub = ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  const hub = ctx.use(DeviceHub, DeviceHub.Config({}))
   await hub
   const provider = registrations.mock.calls[0]![1]
   const peer = admit()
@@ -534,7 +534,7 @@ it('retries concurrent logout dispatches after a Peer misses its close deadline'
     await entered.promise
     const retry = expect(provider.revokeDevice(id)).resolves.toEqual({ state: 'partial' })
     await hub.dispose()
-    await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+    await ctx.use(DeviceHub, DeviceHub.Config({}))
     expect(ctx.deviceHub.lookup(peer)).toBeUndefined()
     await vi.advanceTimersByTimeAsync(3000)
     await Promise.all([first, retry])
@@ -549,7 +549,7 @@ it('retries concurrent logout dispatches after a Peer misses its close deadline'
 it('revokes the signed login after its last request has already released the Peer', async () => {
   const registrations = vi.spyOn(DeviceHub.prototype, 'registerLogoutProvider')
   const { ctx, headers, admit } = await qrSession()
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   const signal = new AbortController()
   const peer = admit(signal.signal)
   const id = ctx.deviceHub.lookup(peer)!.id
@@ -563,7 +563,7 @@ it('revokes the signed login after its last request has already released the Pee
 
 it('issues separate login cookies and devices for QR redemptions in the same millisecond', async () => {
   const { ctx, route, service } = await mount('https://login.example/ui/', 'https:', false)
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   vi.spyOn(Date, 'now').mockReturnValue(Date.now())
   const first = await exchange(route, credential(service.create()))
   expect(first.status).toBe(204)
@@ -586,7 +586,7 @@ it('issues separate login cookies and devices for QR redemptions in the same mil
 
 it('keeps a QR Peer, original login time, and later expiry when another tab uses a new invitation', async () => {
   const { ctx, route, service } = await mount('https://login.example/ui/', 'https:', false)
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
   try {
     const day = 86_400_000
@@ -620,7 +620,7 @@ it('keeps a QR Peer, original login time, and later expiry when another tab uses
 it('creates a distinct login if a fresh invitation is redeemed with a revoked Cookie', async () => {
   const registrations = vi.spyOn(DeviceHub.prototype, 'registerLogoutProvider')
   const { ctx, route, service } = await mount('https://login.example/ui/', 'https:', false)
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   const original = await exchange(route, credential(service.create()))
   const headers = { host: 'login.example', cookie: original.cookies[0]!.split(';', 1)[0]! }
   const admission = ctx.connection.admit({ headers })
@@ -640,7 +640,7 @@ it('creates a distinct login if a fresh invitation is redeemed with a revoked Co
 
 it('keeps a QR Peer usable and registers it again when just the Hub reloads', async () => {
   const { route, service, ctx } = await mount('https://login.example/ui/', 'https:', false)
-  const hub = ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  const hub = ctx.use(DeviceHub, DeviceHub.Config({}))
   await hub
   const exchanged = await exchange(route, credential(service.create()), { 'user-agent': 'Mozilla/5.0 (iPhone)' })
   const [cookie] = exchanged.cookies
@@ -654,7 +654,7 @@ it('keeps a QR Peer usable and registers it again when just the Hub reloads', as
   if ('rejection' in duringReload) throw new Error('QR credential was rejected during Hub reload')
   expect(duringReload.peer.id).toBe(admitted.peer.id)
   expect(admitted.peer.signal.aborted).toBe(false)
-  await ctx.plugin(DeviceHub, DeviceHub.Config({}))
+  await ctx.use(DeviceHub, DeviceHub.Config({}))
   expect(ctx.deviceHub.lookup(admitted.peer)).toEqual(device)
 })
 

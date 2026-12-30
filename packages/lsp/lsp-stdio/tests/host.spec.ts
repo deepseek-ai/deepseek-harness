@@ -24,7 +24,7 @@ beforeEach(async () => {
   ws = join(root, 'ws')
   await mkdir(ws)
   ctx = new Context()
-  await ctx.plugin(LocalFileSystem, { cwd: root })
+  await ctx.use(LocalFileSystem, { cwd: root })
   fs = ctx.fs as LocalFileSystem
 })
 

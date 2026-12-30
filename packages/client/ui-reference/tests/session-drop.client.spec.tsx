@@ -241,7 +241,7 @@ describe('Session drop registration', () => {
     const focus = vi.spyOn(shell, 'focus').mockImplementation(() => {})
     const resolveInput = vi.fn(() => shell)
     runtime.ctx.provide('conversation', { input: { for: resolveInput } })
-    const fiber = runtime.ctx.plugin({
+    const fiber = runtime.ctx.use({
       inject: ['slots', 'sessions', 'conversation', 'locale'],
       apply: (ctx) => { registerSessionDrop(ctx, locale.bind('reference')) },
     })

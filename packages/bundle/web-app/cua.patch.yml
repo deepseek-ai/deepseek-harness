@@ -13,14 +13,10 @@
           name: '@deepseek-ai/dsh-cua-macos'
           inject: [cuaEnabled]
           disabled: !!js process.platform !== 'darwin'
-          config:
-            agentPreset: ptc
         - id: cua-windows
           name: '@deepseek-ai/dsh-cua-windows'
           inject: [cuaEnabled]
           disabled: !!js process.platform !== 'win32'
-          config:
-            agentPreset: ptc
         - id: frame-forwarding
           name: '@deepseek-ai/dsh-frame-forwarding'
           inject: [cuaEnabled]

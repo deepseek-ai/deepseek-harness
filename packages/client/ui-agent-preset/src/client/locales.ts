@@ -21,17 +21,25 @@ export type AgentPresetSettingsKey =
   | 'presetStandardDescription'
   | 'presetChatName'
   | 'presetChatDescription'
-  | 'presetPtcName'
-  | 'presetPtcDescription'
+  | 'presetAgentName'
+  | 'presetAgentDescription'
   | 'presetMinimalName'
   | 'presetMinimalDescription'
-  | 'presetCordisName'
-  | 'presetCordisDescription'
   | 'inUse'
   | 'noDescription'
   | 'brokenBadge'
   | 'switchRefused'
-  | 'standardUnavailable'
+  | 'advancedSettings'
+  | 'enableChat'
+  | 'chatHint'
+  | 'chatDefaultHint'
+  | 'chatSaveError'
+  | 'legacyEnabled'
+  | 'legacyHint'
+  | 'chooseMode'
+  | 'legacySaveError'
+  | 'modePrompt'
+  | 'pluginPrompt'
   | 'close'
   | 'creatorDraft'
   | 'createPlugin'
@@ -44,35 +52,29 @@ export type AgentPresetSettingsKey =
 export const en: Record<AgentPresetSettingsKey, string> = {
   ...guideEn,
   builtInGroup: 'Built-in', customGroup: 'Custom',
-  sectionIntro: 'Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to DSH.',
+  sectionIntro: 'Choose the default mode for new tasks. If several modes are available, you can switch before sending the first message.',
 
-  seatHint: 'Choose the agent preset for your new task',
-  composerSeatHint: 'Choose the agent preset this task continues with',
-  composerSeatLabel: 'Agent preset: {name}',
+  seatHint: 'Choose a mode for your new task',
+  composerSeatHint: 'Choose a mode to continue this task',
+  composerSeatLabel: 'Session mode: {name}',
   composerNoticeTitle: 'You can switch modes before starting the conversation',
-  composerNoticeBody:
-    'The mode sets the agent’s tools and how it works. Use Standard mode to carry out tasks, or Chat mode for conversation and everyday search.',
-  headerHint: 'The agent preset chosen when this task started',
-  nav: 'Agent presets',
+  composerNoticeBody: 'Choose Agent Mode to write code, draft documents, or analyze data. Use Chat mode for questions and web searches.',
+  headerHint: 'The mode selected when this task started',
+  nav: 'Session modes',
 
   setDefault: 'Set as new task default',
   view: 'View configuration',
 
-  presetStandardName: 'Standard mode',
-  presetStandardDescription:
-    'Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.',
+  presetStandardName: 'Legacy mode',
+  presetStandardDescription: 'The agent calls tools directly to search, edit files, and run commands. Use this mode for workflows that depend on direct tool calls.',
   presetChatName: 'Chat mode',
   presetChatDescription:
     'A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.',
-  presetPtcName: 'PTC mode',
-  presetPtcDescription:
-    'Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.',
+  presetAgentName: 'Agent Mode',
+  presetAgentDescription: 'Write code, draft documents, and analyze data. With Computer Use enabled, the agent can work in apps you authorize.',
   presetMinimalName: 'Minimal mode',
   presetMinimalDescription:
     'The agent uses a terminal and image reading, with context compaction. Useful for testing and comparing its basic performance.',
-  presetCordisName: 'Creator mode',
-  presetCordisDescription:
-    'Customize DSH through conversation. Let the agent write plugins that add features or UI, or combine tools and prompts to create your own mode.',
 
   inUse: 'New task default',
 
@@ -80,47 +82,54 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   brokenBadge: 'Failed to load',
 
   switchRefused: 'Could not switch to {name}: {reason}',
-  standardUnavailable: 'Standard mode is unavailable. Restore it or choose another available mode.',
+  advancedSettings: 'Advanced settings',
+  enableChat: 'Enable Chat mode',
+  chatHint: 'When enabled, you can select Chat mode for new tasks.',
+  chatDefaultHint: 'Choose another default mode before turning off Chat.',
+  chatSaveError: 'Could not save the Chat mode setting. Try again.',
+  legacyEnabled: 'Enable legacy mode (formerly Standard mode)',
+  legacyHint: 'When enabled, you can select Legacy mode for new tasks.',
+  chooseMode: 'Choose a mode',
+  legacySaveError: 'Could not save the legacy mode setting. Try again.',
+  modePrompt: 'Help me create a custom session mode.',
+  pluginPrompt: 'Help me create a DSH plugin.',
 
   close: 'Close',
 
-  creatorDraft: 'Let the agent help me create a preset',
+  creatorDraft: 'Let the agent create a session mode',
   createPlugin: 'Let the agent create a plugin',
-  createPluginDescription: 'Enter Creator mode and make your own DSH plugin',
-  createPluginChecking: 'Checking whether Creator mode is available',
+  createPluginDescription: 'Create a DSH plugin in Agent Mode',
+  createPluginChecking: 'Checking whether Agent Mode is available',
   createPluginUnavailable: 'Temporarily unavailable. Reopen this menu to retry',
-  createPluginMissing: 'Creator mode is not included in this configuration',
-
+  createPluginMissing: 'Agent Mode is unavailable in this configuration',
 }
 
 /** Simplified Chinese copy. */
 export const zh: Record<AgentPresetSettingsKey, string> = {
   ...guideZh,
   builtInGroup: '内置', customGroup: '自定义',
-  sectionIntro: '选择 Agent 的工具和工作方式。日常任务用「标准模式」，扩展 DSH 的能力用「创造模式」。',
+  sectionIntro: '选择新任务的默认模式。有多个模式可选时，你可以在发送第一条消息前切换。',
 
-  seatHint: '选择新任务使用的 Agent 预设',
-  composerSeatHint: '选择继续本任务使用的 Agent 预设',
-  composerSeatLabel: 'Agent 预设：{name}',
+  seatHint: '选择新任务的会话模式',
+  composerSeatHint: '选择继续本任务的会话模式',
+  composerSeatLabel: '会话模式：{name}',
   composerNoticeTitle: '开始对话前可以切换模式',
-  composerNoticeBody: '会话模式会影响工具调用、工作方式等，执行任务可选用「标准模式」，聊天和日常搜索可用「聊天模式」。',
-  headerHint: '本任务的 Agent 预设，在任务开始时确定',
-  nav: 'Agent 预设',
+  composerNoticeBody: '编写代码、撰写文档或分析数据请选择「智能体模式」。提问和联网搜索可用「聊天模式」。',
+  headerHint: '本任务开始时选择的会话模式',
+  nav: '会话模式',
 
   setDefault: '设为新任务默认',
   view: '查看配置',
 
-  presetStandardName: '标准模式',
-  presetStandardDescription: '处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。',
+  presetStandardName: '传统模式',
+  presetStandardDescription: 'Agent 直接调用工具来检索资料、编辑文件和运行命令，适用于依赖直接调用工具的工作流。',
   presetChatName: '聊天模式',
   presetChatDescription:
     '接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。',
-  presetPtcName: 'PTC 模式',
-  presetPtcDescription: '包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。',
+  presetAgentName: '智能体模式',
+  presetAgentDescription: '编写代码、撰写文档、分析数据。开启「自动电脑操作」后，智能体还可以操作你授权的应用。',
   presetMinimalName: '极简模式',
   presetMinimalDescription: 'Agent 使用终端和图片读取工具，并支持上下文压缩，适合测试和对比其基础表现。',
-  presetCordisName: '创造模式',
-  presetCordisDescription: '用对话定制 DSH：让 Agent 编写插件，添加新功能或界面；也能组合工具和提示词，创建自己的模式。',
 
   inUse: '新任务默认',
 
@@ -128,17 +137,26 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   brokenBadge: '加载失败',
 
   switchRefused: '无法切换到「{name}」：{reason}',
-  standardUnavailable: '标准模式不可用，请恢复该模式或选择其他可用模式。',
+  advancedSettings: '高级设置',
+  enableChat: '启用聊天模式',
+  chatHint: '启用后，可在新任务中选择聊天模式。',
+  chatDefaultHint: '请先选择其他默认模式，再关闭聊天模式',
+  chatSaveError: '无法保存聊天模式设置，请重试',
+  legacyEnabled: '启用传统模式（原标准模式）',
+  legacyHint: '启用后，可在新任务中选择传统模式。',
+  chooseMode: '选择模式',
+  legacySaveError: '无法保存传统模式设置，请重试',
+  modePrompt: '帮我创建一个自定义会话模式。',
+  pluginPrompt: '帮我创建一个 DSH 插件。',
 
   close: '关闭',
 
-  creatorDraft: '让 Agent 帮我创建预设模式',
+  creatorDraft: '让 Agent 创建会话模式',
   createPlugin: '让 Agent 创建插件',
-  createPluginDescription: '进入创造模式，制作属于你的 DSH 插件',
-  createPluginChecking: '正在确认创造模式是否可用',
+  createPluginDescription: '在智能体模式下创建 DSH 插件',
+  createPluginChecking: '正在确认智能体模式是否可用',
   createPluginUnavailable: '暂时不可用，请重新打开菜单重试',
-  createPluginMissing: '当前配置未提供创造模式',
-
+  createPluginMissing: '当前配置未提供智能体模式',
 }
 
 // The resolution itself is the shared fold in `dsh-agent-preset-registry/display`,
@@ -152,75 +170,76 @@ export const ja = {
   ...guideJa,
   'builtInGroup': '組み込み',
   'customGroup': 'カスタム',
-  'sectionIntro': 'エージェントのツールと動作を選択します。日々のタスクには標準モードを、DSH に機能を追加するにはクリエイターモードを使用してください。',
-  'seatHint': '新しいタスクで使用するエージェントプリセットを選択',
-  'composerSeatHint': 'このタスクを続けるエージェントプリセットを選択',
-  'composerSeatLabel': 'エージェントプリセット: {name}',
+  sectionIntro: '新しいタスクの既定のモードを選びます。利用できるモードが複数ある場合は、最初のメッセージを送る前に切り替えられます。',
+  seatHint: '新しいタスクのモードを選択',
+  composerSeatHint: 'このタスクを続けるモードを選択',
+  composerSeatLabel: 'セッションモード：{name}',
   'composerNoticeTitle': '会話を始める前にモードを切り替えられます',
-  'composerNoticeBody':
-    'モードによって、エージェントのツールと動作が変わります。タスクの実行には標準モードを、会話や日常の検索にはチャットモードを使用してください。',
-  'headerHint': 'このタスクの開始時に選択されたエージェントプリセット',
-  'nav': 'エージェントプリセット',
+  composerNoticeBody: 'コードの作成や文書作成、データ分析にはエージェントモード、質問やウェブ検索にはチャットモードを選びます。',
+  headerHint: 'タスク開始時に選んだモード',
+  nav: 'セッションモード',
   'setDefault': '新しいタスクの既定に設定',
   'view': '設定を表示',
-  'presetStandardName': '標準モード',
-  'presetStandardDescription': 'コード、ファイル、情報を扱います。検索、編集、ターミナルコマンドなどのツールを必要に応じて利用でき、ほとんどのタスクに適しています。',
+  presetStandardName: 'レガシーモード',
+  presetStandardDescription: 'ツールを直接呼び出して検索、ファイル編集、コマンド実行を行います。直接のツール呼び出しが必要な作業に適しています。',
   'presetChatName': 'チャットモード',
   'presetChatDescription':
     'DeepSeek ウェブ版に近い会話体験です。必要に応じてウェブ検索やリンクの読み取りを行って回答します。ファイルの読み書きやコマンドの実行は行いません。',
-  'presetPtcName': 'PTC モード',
-  'presetPtcDescription': '標準モードのすべての機能を含みます。ツールを一括で呼び出し、その結果を絞り込み、整理、重複排除、集計、要約するタスクに適しています。',
+  presetAgentName: 'エージェントモード',
+  presetAgentDescription: 'コードの作成、文書の作成、データの分析ができます。Computer Use を有効にすると、許可したアプリも操作できます。',
   'presetMinimalName': '最小モード',
   'presetMinimalDescription': 'エージェントはターミナルと画像読み取りを使用し、コンテキスト圧縮にも対応します。基本的な性能のテストや比較に役立ちます。',
-  'presetCordisName': 'クリエイターモード',
-  'presetCordisDescription': '会話を通じて DSH をカスタマイズします。機能や UI を追加するプラグインをエージェントに書かせたり、ツールとプロンプトを組み合わせて独自のモードを作成したりできます。',
   'inUse': '新しいタスクの既定',
   'noDescription': '説明はありません。',
   'brokenBadge': '読み込みに失敗',
   'switchRefused': '{name} に切り替えられませんでした: {reason}',
-  'standardUnavailable': '標準モードは利用できません。復元するか、利用可能な別のモードを選択してください。',
+  advancedSettings: '詳細設定',
+  enableChat: 'チャットモードを有効にする',
+  chatHint: '有効にすると、新しいタスクでチャットモードを選べます。',
+  chatDefaultHint: 'チャットモードを無効にするには、先に別のモードを既定に設定してください。',
+  chatSaveError: 'チャットモードの設定を保存できませんでした。再試行してください。',
+  legacyEnabled: 'レガシーモード（旧標準モード）を有効にする',
+  legacyHint: '有効にすると、新しいタスクでレガシーモードを選べます。',
+  chooseMode: 'モードを選択',
+  legacySaveError: 'レガシーモードの設定を保存できませんでした。再試行してください。',
+  modePrompt: 'カスタムセッションモードの作成を手伝ってください。',
+  pluginPrompt: 'DSH プラグインの作成を手伝ってください。',
   'close': '閉じる',
-  'creatorDraft': 'エージェントにプリセット作成を手伝ってもらう',
+  creatorDraft: 'エージェントにセッションモードの作成を依頼',
   'createPlugin': 'エージェントにプラグインを作成してもらう',
-  'createPluginDescription': 'クリエイターモードに入り、独自の DSH プラグインを作成',
-  'createPluginChecking': 'クリエイターモードが利用可能か確認中',
+  createPluginDescription: 'エージェントモードで DSH プラグインを作成',
+  createPluginChecking: 'エージェントモードが利用可能か確認しています',
   'createPluginUnavailable': '一時的に利用できません。このメニューを開き直して再試行してください',
-  'createPluginMissing': 'この構成にはクリエイターモードが含まれていません',
+  createPluginMissing: 'この構成ではエージェントモードを利用できません',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
   ...guideEs,
   builtInGroup: 'Incorporado', customGroup: 'personalizado',
-  sectionIntro: 'Elija las herramientas del agente y cómo funciona. Utilice el modo Estándar para las tareas diarias o el modo Creador para agregar capacidades a DSH.',
+  sectionIntro: 'Elija el modo predeterminado para tareas nuevas. Si hay varios modos disponibles, puede cambiar de modo antes de enviar el primer mensaje.',
 
-  seatHint: 'Elija el agente preestablecido para su nueva tarea',
-  composerSeatHint: 'Elija el agente preestablecido con el que continúa esta tarea',
-  composerSeatLabel: 'Agente preestablecido: {name}',
+  seatHint: 'Elija el modo de la nueva tarea',
+  composerSeatHint: 'Elija el modo para continuar la tarea',
+  composerSeatLabel: 'Modo de sesión: {name}',
   composerNoticeTitle: 'Puede cambiar de modo antes de iniciar la conversación',
-  composerNoticeBody:
-    'El modo define las herramientas del agente y cómo funciona. Utilice el modo Estándar para realizar tareas o el modo Chat para conversar y hacer búsquedas cotidianas.',
-  headerHint: 'El agente preestablecido elegido cuando comenzó esta tarea',
-  nav: 'Ajustes preestablecidos del agente',
+  composerNoticeBody: 'Elija el modo agente para escribir código, redactar documentos o analizar datos. Use el modo chat para hacer preguntas y buscar en la web.',
+  headerHint: 'Modo elegido al iniciar esta tarea',
+  nav: 'Modos de sesión',
 
   setDefault: 'Establecer como nueva tarea predeterminada',
   view: 'Ver configuración',
 
-  presetStandardName: 'Modo estándar',
-  presetStandardDescription:
-    'Trabaje con código, archivos e información. Adecuado para la mayoría de las tareas, con búsqueda, edición, comandos de terminal y otras herramientas disponibles según sea necesario.',
+  presetStandardName: 'Modo clásico',
+  presetStandardDescription: 'El agente llama directamente a las herramientas para buscar, editar archivos y ejecutar comandos. Úselo si necesita llamadas directas.',
   presetChatName: 'Modo chat',
   presetChatDescription:
     'Una conversación parecida a la de DeepSeek en la web. El agente busca en la web y lee enlaces cuando hace falta; no lee ni modifica archivos ni ejecuta comandos.',
-  presetPtcName: 'Modo PTC',
-  presetPtcDescription:
-    'Incluye todas las capacidades del modo Estándar. Más adecuado para tareas que llaman a herramientas en lotes y luego filtran, organizan, deduplican, cuentan o resumen los resultados.',
+  presetAgentName: 'Modo agente',
+  presetAgentDescription: 'Escriba código, redacte documentos y analice datos. Si activa el uso de la computadora, el agente podrá utilizar las aplicaciones que autorice.',
   presetMinimalName: 'modo mínimo',
   presetMinimalDescription:
     'El agente utiliza un terminal y lectura de imágenes, con compactación de contexto. Útil para probar y comparar su rendimiento básico.',
-  presetCordisName: 'Modo creador',
-  presetCordisDescription:
-    'Personaliza DSH a través de la conversación. Deje que el agente escriba complementos que agreguen funciones o interfaz de usuario, o combine herramientas e indicaciones para crear su propio modo.',
 
   inUse: 'Nueva tarea predeterminada',
 
@@ -228,52 +247,55 @@ export const es = {
   brokenBadge: 'No se pudo cargar',
 
   switchRefused: 'No se pudo cambiar a {name}: {reason}',
-  standardUnavailable: 'El modo estándar no está disponible. Restáuralo o elige otro modo disponible.',
+  advancedSettings: 'Configuración avanzada',
+  enableChat: 'Activar el modo chat',
+  chatHint: 'Al activarlo, podrá elegir el modo chat para las tareas nuevas.',
+  chatDefaultHint: 'Elija otro modo predeterminado antes de desactivar el modo chat.',
+  chatSaveError: 'No se pudo guardar la configuración del modo chat. Inténtelo de nuevo.',
+  legacyEnabled: 'Activar el modo clásico (antes Modo estándar)',
+  legacyHint: 'Al activarlo, podrá elegir el modo clásico para las tareas nuevas.',
+  chooseMode: 'Elegir modo',
+  legacySaveError: 'No se pudo guardar la configuración del modo clásico. Inténtelo de nuevo.',
+  modePrompt: 'Ayúdame a crear un modo de sesión personalizado.',
+  pluginPrompt: 'Ayúdame a crear un complemento de DSH.',
 
   close: 'Cerrar',
 
-  creatorDraft: 'Deja que el agente me ayude a crear un preset',
+  creatorDraft: 'Deje que el agente cree un modo de sesión',
   createPlugin: 'Deje que el agente cree un complemento',
-  createPluginDescription: 'Ingrese al modo Creador y cree su propio complemento DSH',
-  createPluginChecking: 'Comprobando si el modo Creador está disponible',
+  createPluginDescription: 'Cree un complemento de DSH en el modo agente',
+  createPluginChecking: 'Comprobando la disponibilidad del modo agente',
   createPluginUnavailable: 'Temporalmente no disponible. Vuelve a abrir este menú para volver a intentarlo.',
-  createPluginMissing: 'El modo creador no está incluido en esta configuración.',
-
+  createPluginMissing: 'El modo agente no está disponible en esta configuración',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
   ...guideFr,
   builtInGroup: 'Intégré', customGroup: 'Personnalisé',
-  sectionIntro: 'Choisissez les outils de l’agent et son fonctionnement. Utilisez le mode Standard pour les tâches quotidiennes ou le mode Créateur pour ajouter des fonctionnalités à DSH.',
+  sectionIntro: 'Choisissez le mode par défaut des nouvelles tâches. Si plusieurs modes sont disponibles, vous pouvez en changer avant d’envoyer le premier message.',
 
-  seatHint: "Choisissez le préréglage d'agent pour votre nouvelle tâche",
-  composerSeatHint: "Choisissez le préréglage d'agent avec lequel cette tâche continue",
-  composerSeatLabel: "Préréglage d'agent : {name}",
+  seatHint: 'Choisir le mode de la nouvelle tâche',
+  composerSeatHint: 'Choisir le mode pour poursuivre la tâche',
+  composerSeatLabel: 'Mode de session : {name}',
   composerNoticeTitle: 'Vous pouvez changer de mode avant de commencer la conversation',
-  composerNoticeBody:
-    'Le mode définit les outils de l’agent et son fonctionnement. Utilisez le mode Standard pour réaliser des tâches ou le mode Discussion pour converser et faire des recherches courantes.',
-  headerHint: "Le préréglage d'agent choisi au démarrage de cette tâche",
-  nav: "Préréglages d'agent",
+  composerNoticeBody: 'Choisissez le mode agent pour écrire du code, rédiger des documents ou analyser des données. Utilisez le mode discussion pour poser des questions et faire des recherches en ligne.',
+  headerHint: 'Mode choisi au début de cette tâche',
+  nav: 'Modes de session',
 
   setDefault: 'Définir comme nouvelle tâche par défaut',
   view: 'Afficher la configuration',
 
-  presetStandardName: 'Mode standard',
-  presetStandardDescription:
-    'Travaillez avec du code, des fichiers et des informations. Convient à la plupart des tâches, avec recherche, édition, commandes de terminal et autres outils disponibles selon les besoins.',
+  presetStandardName: 'Mode classique',
+  presetStandardDescription: 'L’agent appelle directement les outils pour chercher, modifier des fichiers et exécuter des commandes. Ce mode convient aux tâches qui nécessitent des appels directs.',
   presetChatName: 'Mode discussion',
   presetChatDescription:
     "Une conversation proche de celle de DeepSeek sur le web. L'agent recherche sur le web et lit des liens au besoin ; il ne lit ni ne modifie de fichiers et n'exécute aucune commande.",
-  presetPtcName: 'Mode PTC',
-  presetPtcDescription:
-    'Inclut toutes les fonctionnalités du mode Standard. Mieux adapté aux tâches qui appellent des outils par lots, puis filtrent, organisent, dédupliquent, comptent ou résument les résultats.',
+  presetAgentName: 'Mode agent',
+  presetAgentDescription: 'Écrivez du code, rédigez des documents et analysez des données. Si vous activez l’utilisation de l’ordinateur, l’agent peut utiliser les applications que vous autorisez.',
   presetMinimalName: 'Mode minimal',
   presetMinimalDescription:
     "L'agent utilise un terminal et une lecture d'image, avec compactage du contexte. Utile pour tester et comparer ses performances de base.",
-  presetCordisName: 'Mode Créateur',
-  presetCordisDescription:
-    "Personnalisez DSH via la conversation. Laissez l'agent écrire des plugins qui ajoutent des fonctionnalités ou une interface utilisateur, ou combinez des outils et des invites pour créer votre propre mode.",
 
   inUse: 'Nouvelle tâche par défaut',
 
@@ -281,52 +303,55 @@ export const fr = {
   brokenBadge: 'Échec du chargement',
 
   switchRefused: 'Impossible de passer à {name} : {reason}',
-  standardUnavailable: "Le mode standard n'est pas disponible. Restaurez-le ou choisissez un autre mode disponible.",
+  advancedSettings: 'Paramètres avancés',
+  enableChat: 'Activer le mode discussion',
+  chatHint: 'Une fois cette option activée, vous pouvez choisir le mode discussion pour les nouvelles tâches.',
+  chatDefaultHint: 'Choisissez un autre mode par défaut avant de désactiver le mode discussion.',
+  chatSaveError: 'Impossible d’enregistrer le réglage du mode discussion. Réessayez.',
+  legacyEnabled: 'Activer le mode classique (anciennement Mode standard)',
+  legacyHint: 'Une fois cette option activée, vous pouvez choisir le mode classique pour les nouvelles tâches.',
+  chooseMode: 'Choisir un mode',
+  legacySaveError: 'Impossible d’enregistrer le réglage du mode classique. Réessayez.',
+  modePrompt: 'Aide-moi à créer un mode de session personnalisé.',
+  pluginPrompt: 'Aide-moi à créer un plugin DSH.',
 
   close: 'Fermer',
 
-  creatorDraft: "Laissez l'agent m'aider à créer un préréglage",
+  creatorDraft: 'Demander à l’agent de créer un mode de session',
   createPlugin: "Laissez l'agent créer un plugin",
-  createPluginDescription: 'Entrez en mode Créateur et créez votre propre plugin DSH',
-  createPluginChecking: 'Vérifier si le mode Créateur est disponible',
+  createPluginDescription: 'Créer un plugin DSH en mode agent',
+  createPluginChecking: 'Vérification de la disponibilité du mode agent',
   createPluginUnavailable: 'Temporairement indisponible. Rouvrez ce menu pour réessayer',
-  createPluginMissing: "Le mode Créateur n'est pas inclus dans cette configuration",
-
+  createPluginMissing: 'Le mode agent est indisponible dans cette configuration',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
 export const de = {
   ...guideDe,
   builtInGroup: 'Eingebaut', customGroup: 'Benutzerdefiniert',
-  sectionIntro: 'Wählen Sie die Tools des Agenten und deren Funktionsweise aus. Verwenden Sie den Standardmodus für alltägliche Aufgaben oder den Creator-Modus, um DSH Funktionen hinzuzufügen.',
+  sectionIntro: 'Wählen Sie den Standard für neue Aufgaben. Wenn mehrere Modi verfügbar sind, können Sie vor der ersten Nachricht den Modus wechseln.',
 
-  seatHint: 'Wählen Sie die Agentenvoreinstellung für Ihre neue Aufgabe',
-  composerSeatHint: 'Wählen Sie die Agentenvoreinstellung, mit der diese Aufgabe fortgesetzt wird',
-  composerSeatLabel: 'Agentenvoreinstellung: {name}',
+  seatHint: 'Modus für die neue Aufgabe wählen',
+  composerSeatHint: 'Modus zum Fortsetzen der Aufgabe wählen',
+  composerSeatLabel: 'Sitzungsmodus: {name}',
   composerNoticeTitle: 'Sie können den Modus wechseln, bevor Sie die Unterhaltung beginnen',
-  composerNoticeBody:
-    'Der Modus legt die Tools des Agenten und seine Arbeitsweise fest. Verwenden Sie den Standardmodus für Aufgaben oder den Chatmodus für Unterhaltungen und alltägliche Suchen.',
-  headerHint: 'Die Agentenvoreinstellung, die beim Start dieser Aufgabe ausgewählt wurde',
-  nav: 'Agentenvoreinstellungen',
+  composerNoticeBody: 'Wählen Sie den Agentenmodus, um Code zu schreiben, Dokumente zu erstellen oder Daten zu analysieren. Für Fragen und Websuchen wählen Sie den Chatmodus.',
+  headerHint: 'Beim Start der Aufgabe gewählter Modus',
+  nav: 'Sitzungsmodi',
 
   setDefault: 'Als Standard für neue Aufgabe festlegen',
   view: 'Konfiguration anzeigen',
 
-  presetStandardName: 'Standardmodus',
-  presetStandardDescription:
-    'Arbeiten Sie mit Code, Dateien und Informationen. Geeignet für die meisten Aufgaben, da bei Bedarf Suche, Bearbeitung, Terminalbefehle und andere Tools verfügbar sind.',
+  presetStandardName: 'Klassischer Modus',
+  presetStandardDescription: 'Der Agent ruft Werkzeuge direkt auf, um zu suchen, Dateien zu bearbeiten und Befehle auszuführen. Für Abläufe, die direkte Aufrufe benötigen.',
   presetChatName: 'Chatmodus',
   presetChatDescription:
     'Eine Unterhaltung ähnlich wie mit DeepSeek im Web. Der Agent sucht bei Bedarf im Web und liest Links; er liest und ändert keine Dateien und führt keine Befehle aus.',
-  presetPtcName: 'PTC-Modus',
-  presetPtcDescription:
-    'Beinhaltet alle Funktionen des Standardmodus. Besser geeignet für Aufgaben, bei denen Tools stapelweise aufgerufen und die Ergebnisse dann gefiltert, organisiert, dedupliziert, gezählt oder zusammengefasst werden.',
+  presetAgentName: 'Agentenmodus',
+  presetAgentDescription: 'Schreiben Sie Code, erstellen Sie Dokumente und analysieren Sie Daten. Bei aktivierter Computernutzung kann der Agent freigegebene Apps bedienen.',
   presetMinimalName: 'Minimalmodus',
   presetMinimalDescription:
     'Der Agent verwendet ein Terminal und das Lesen von Bildern mit Kontextkomprimierung. Nützlich zum Testen und Vergleichen der Grundleistung.',
-  presetCordisName: 'Erstellermodus',
-  presetCordisDescription:
-    'Passen Sie DSH durch Gespräche an. Lassen Sie den Agenten Plugins schreiben, die Funktionen oder Benutzeroberflächen hinzufügen, oder kombinieren Sie Tools und Eingabeaufforderungen, um Ihren eigenen Modus zu erstellen.',
 
   inUse: 'Neuer Aufgabenstandard',
 
@@ -334,52 +359,55 @@ export const de = {
   brokenBadge: 'Laden fehlgeschlagen',
 
   switchRefused: 'Konnte nicht zu {name} wechseln: {reason}',
-  standardUnavailable: 'Der Standardmodus ist nicht verfügbar. Stellen Sie es wieder her oder wählen Sie einen anderen verfügbaren Modus.',
+  advancedSettings: 'Erweiterte Einstellungen',
+  enableChat: 'Chatmodus aktivieren',
+  chatHint: 'Nach der Aktivierung können Sie den Chatmodus für neue Aufgaben auswählen.',
+  chatDefaultHint: 'Wählen Sie einen anderen Standardmodus, bevor Sie den Chatmodus deaktivieren.',
+  chatSaveError: 'Die Einstellung für den Chatmodus konnte nicht gespeichert werden. Versuchen Sie es erneut.',
+  legacyEnabled: 'Klassischen Modus aktivieren (zuvor Standardmodus)',
+  legacyHint: 'Nach der Aktivierung können Sie für neue Aufgaben den klassischen Modus auswählen.',
+  chooseMode: 'Modus wählen',
+  legacySaveError: 'Der klassische Modus konnte nicht gespeichert werden. Versuchen Sie es erneut.',
+  modePrompt: 'Hilf mir, einen eigenen Sitzungsmodus zu erstellen.',
+  pluginPrompt: 'Hilf mir, ein DSH-Plugin zu erstellen.',
 
   close: 'Schließen',
 
-  creatorDraft: 'Lassen Sie sich vom Agenten beim Erstellen einer Voreinstellung helfen',
+  creatorDraft: 'Sitzungsmodus vom Agenten erstellen lassen',
   createPlugin: 'Lassen Sie den Agenten ein Plugin erstellen',
-  createPluginDescription: 'Wechseln Sie in den Erstellermodus und erstellen Sie Ihr eigenes DSH-Plugin',
-  createPluginChecking: 'Prüfen, ob der Creator-Modus verfügbar ist',
+  createPluginDescription: 'Ein DSH-Plugin im Agentenmodus erstellen',
+  createPluginChecking: 'Verfügbarkeit des Agentenmodus wird geprüft',
   createPluginUnavailable: 'Vorübergehend nicht verfügbar. Öffnen Sie dieses Menü erneut, um es erneut zu versuchen',
-  createPluginMissing: 'Der Creator-Modus ist in dieser Konfiguration nicht enthalten',
-
+  createPluginMissing: 'Der Agentenmodus ist in dieser Konfiguration nicht verfügbar',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   ...guideRu,
   builtInGroup: 'Встроенный', customGroup: 'Пользовательский',
-  sectionIntro: 'Выберите инструменты агента и то, как он работает. Используйте стандартный режим для повседневных задач или режим создателя, чтобы расширить возможности DSH.',
+  sectionIntro: 'Выберите режим по умолчанию для новых задач. Если доступно несколько режимов, их можно переключать до отправки первого сообщения.',
 
-  seatHint: 'Выберите пресет агента для вашей новой задачи',
-  composerSeatHint: 'Выберите пресет агента, с которым продолжится эта задача',
-  composerSeatLabel: 'Пресет агента: {name}',
+  seatHint: 'Выберите режим новой задачи',
+  composerSeatHint: 'Выберите режим для продолжения задачи',
+  composerSeatLabel: 'Режим сеанса: {name}',
   composerNoticeTitle: 'Перед началом диалога можно сменить режим',
-  composerNoticeBody:
-    'Режим определяет инструменты агента и то, как он работает. Используйте стандартный режим для выполнения задач или режим чата для общения и повседневного поиска.',
-  headerHint: 'Пресет агента, выбранный при запуске этой задачи',
-  nav: 'Пресеты агента',
+  composerNoticeBody: 'Для написания кода, создания документов и анализа данных выберите режим агента. Для вопросов и поиска в интернете используйте режим чата.',
+  headerHint: 'Режим, выбранный в начале задачи',
+  nav: 'Режимы сеанса',
 
   setDefault: 'Сделать по умолчанию для новых задач',
   view: 'Посмотреть конфигурацию',
 
-  presetStandardName: 'Стандартный режим',
-  presetStandardDescription:
-    'Работает с кодом, файлами и информацией. Подходит для большинства задач: поиск, редактирование, команды терминала и другие инструменты доступны по мере необходимости.',
+  presetStandardName: 'Классический режим',
+  presetStandardDescription: 'Агент напрямую вызывает инструменты для поиска, изменения файлов и выполнения команд. Подходит для задач, требующих прямых вызовов.',
   presetChatName: 'Режим чата',
   presetChatDescription:
     'Диалог, близкий к веб-версии DeepSeek. Агент при необходимости ищет в интернете и читает ссылки; он не читает и не изменяет файлы и не выполняет команды.',
-  presetPtcName: 'Режим PTC',
-  presetPtcDescription:
-    'Включает все возможности стандартного режима. Лучше подходит для задач, которые вызывают инструменты в пакетном режиме, а затем фильтруют, упорядочивают, очищают от дубликатов, подсчитывают или обобщают результаты.',
+  presetAgentName: 'Режим агента',
+  presetAgentDescription: 'Пишите код, создавайте документы и анализируйте данные. Если включить Computer Use, агент сможет работать в приложениях, к которым вы разрешите доступ.',
   presetMinimalName: 'Минимальный режим',
   presetMinimalDescription:
     'Агент использует терминал и чтение изображений, а также поддерживает сжатие контекста. Полезно для тестирования и сравнения его базовой производительности.',
-  presetCordisName: 'Режим создателя',
-  presetCordisDescription:
-    'Позволяет настраивать DSH в диалоге. Агент может писать плагины, которые добавляют функции или элементы интерфейса, а также комбинировать инструменты и промпты, чтобы создать ваш собственный режим.',
 
   inUse: 'По умолчанию для новых задач',
 
@@ -387,52 +415,55 @@ export const ru = {
   brokenBadge: 'Не удалось загрузить',
 
   switchRefused: 'Не удалось переключиться на {name}: {reason}',
-  standardUnavailable: 'Стандартный режим недоступен. Восстановите его или выберите другой доступный режим.',
+  advancedSettings: 'Дополнительные настройки',
+  enableChat: 'Включить режим чата',
+  chatHint: 'После включения режим чата можно выбрать для новых задач.',
+  chatDefaultHint: 'Перед отключением режима чата выберите другой режим по умолчанию.',
+  chatSaveError: 'Не удалось сохранить настройку режима чата. Повторите попытку.',
+  legacyEnabled: 'Включить классический режим (ранее «Стандартный режим»)',
+  legacyHint: 'После включения классический режим можно выбрать для новых задач.',
+  chooseMode: 'Выберите режим',
+  legacySaveError: 'Не удалось сохранить настройку классического режима. Повторите попытку.',
+  modePrompt: 'Помоги мне создать собственный режим сеанса.',
+  pluginPrompt: 'Помоги мне создать плагин DSH.',
 
   close: 'Закрыть',
 
-  creatorDraft: 'Создать пресет с помощью агента',
+  creatorDraft: 'Создать режим сеанса с помощью агента',
   createPlugin: 'Создать плагин с помощью агента',
-  createPluginDescription: 'Войдите в режим создателя и создайте свой собственный плагин DSH',
-  createPluginChecking: 'Проверка доступности режима создателя',
+  createPluginDescription: 'Создать плагин DSH в режиме агента',
+  createPluginChecking: 'Проверка доступности режима агента',
   createPluginUnavailable: 'Временно недоступно. Откройте это меню еще раз, чтобы повторить попытку',
-  createPluginMissing: 'Режим создателя не включен в эту конфигурацию',
-
+  createPluginMissing: 'Режим агента недоступен в этой конфигурации',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
   ...guidePt,
   builtInGroup: 'Integrado', customGroup: 'Personalizado',
-  sectionIntro: 'Escolha as ferramentas do agente e como funciona. Use o modo Padrão para tarefas diárias ou o modo Criador para adicionar recursos ao DSH.',
+  sectionIntro: 'Escolha o modo padrão para novas tarefas. Se houver vários modos disponíveis, você pode mudar de modo antes de enviar a primeira mensagem.',
 
-  seatHint: 'Escolha a predefinição de agente para sua nova tarefa',
-  composerSeatHint: 'Escolha a predefinição de agente com a qual esta tarefa continua',
-  composerSeatLabel: 'Predefinição de agente: {name}',
+  seatHint: 'Escolha o modo para a nova tarefa',
+  composerSeatHint: 'Escolha o modo para continuar esta tarefa',
+  composerSeatLabel: 'Modo de sessão: {name}',
   composerNoticeTitle: 'Você pode trocar de modo antes de começar a conversa',
-  composerNoticeBody:
-    'O modo define as ferramentas do agente e como ele funciona. Use o modo Padrão para executar tarefas ou o modo de conversa para conversar e fazer buscas do dia a dia.',
-  headerHint: 'A predefinição do agente escolhida quando esta tarefa foi iniciada',
-  nav: 'Predefinições de agente',
+  composerNoticeBody: 'Escolha o modo agente para escrever código, criar documentos ou analisar dados. Use o modo de conversa para perguntas e pesquisas na web.',
+  headerHint: 'Modo escolhido no início da tarefa',
+  nav: 'Modos de sessão',
 
   setDefault: 'Definir como nova tarefa padrão',
   view: 'Ver configuração',
 
-  presetStandardName: 'Modo padrão',
-  presetStandardDescription:
-    'Trabalhe com código, arquivos e informações. Adequado para a maioria das tarefas, com pesquisa, edição, comandos de terminal e outras ferramentas disponíveis conforme necessário.',
+  presetStandardName: 'Modo clássico',
+  presetStandardDescription: 'O agente chama ferramentas diretamente para pesquisar, editar arquivos e executar comandos. Use quando seu fluxo de trabalho exigir chamadas diretas.',
   presetChatName: 'Modo de conversa',
   presetChatDescription:
     'Uma conversa parecida com a do DeepSeek na web. O agente pesquisa na web e lê links quando necessário; ele não lê nem altera arquivos e não executa comandos.',
-  presetPtcName: 'modo PTC',
-  presetPtcDescription:
-    'Inclui todos os recursos do modo Padrão. Mais adequado para tarefas que chamam ferramentas em lotes e depois filtram, organizam, desduplicam, contam ou resumem os resultados.',
+  presetAgentName: 'Modo agente',
+  presetAgentDescription: 'Escreva código, crie documentos e analise dados. Se você ativar o uso do computador, o agente poderá usar os aplicativos que você autorizar.',
   presetMinimalName: 'Modo mínimo',
   presetMinimalDescription:
     'O agente utiliza terminal e leitura de imagens, com compactação de contexto. Útil para testar e comparar seu desempenho básico.',
-  presetCordisName: 'Modo criador',
-  presetCordisDescription:
-    'Personalize DSH por meio de conversa. Deixe o agente escrever plug-ins que adicionem recursos ou UI, ou combine ferramentas e prompts para criar seu próprio modo.',
 
   inUse: 'Novo padrão de tarefa',
 
@@ -440,15 +471,24 @@ export const pt = {
   brokenBadge: 'Falha ao carregar',
 
   switchRefused: 'Não foi possível mudar para {name}: {reason}',
-  standardUnavailable: 'O modo padrão não está disponível. Restaure-o ou escolha outro modo disponível.',
+  advancedSettings: 'Configurações avançadas',
+  enableChat: 'Ativar modo de conversa',
+  chatHint: 'Quando ativado, você pode escolher o modo de conversa para novas tarefas.',
+  chatDefaultHint: 'Escolha outro modo padrão antes de desativar o modo de conversa.',
+  chatSaveError: 'Não foi possível salvar a configuração do modo de conversa. Tente novamente.',
+  legacyEnabled: 'Ativar modo clássico (antes Modo padrão)',
+  legacyHint: 'Quando ativado, você pode escolher o modo clássico para novas tarefas.',
+  chooseMode: 'Escolher modo',
+  legacySaveError: 'Não foi possível salvar a configuração do modo clássico. Tente novamente.',
+  modePrompt: 'Ajude-me a criar um modo de sessão personalizado.',
+  pluginPrompt: 'Ajude-me a criar um plugin do DSH.',
 
   close: 'Fechar',
 
-  creatorDraft: 'Deixe o agente me ajudar a criar uma predefinição',
+  creatorDraft: 'Deixe o agente criar um modo de sessão',
   createPlugin: 'Deixe o agente criar um plugin',
-  createPluginDescription: 'Entre no modo Criador e crie seu próprio plug-in DSH',
-  createPluginChecking: 'Verificando se o modo Criador está disponível',
+  createPluginDescription: 'Crie um plugin do DSH no modo agente',
+  createPluginChecking: 'Verificando a disponibilidade do modo agente',
   createPluginUnavailable: 'Temporariamente indisponível. Reabra este menu para tentar novamente',
-  createPluginMissing: 'O modo criador não está incluído nesta configuração',
-
+  createPluginMissing: 'O modo agente não está disponível nesta configuração',
 } satisfies Record<keyof typeof en, string>

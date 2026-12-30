@@ -211,9 +211,9 @@ export interface BridgeHarness {
   replacePrimaryProviders: (providers: string[]) => void
   closeClientTransport: () => Promise<void>
   abortClientTransport: () => Promise<void>
-  acpFiber: Awaited<ReturnType<Context['plugin']>>
+  acpFiber: Awaited<ReturnType<Context['use']>>
   /** The AgentLoop fiber, so a test can reload the loop out from under the bridge. */
-  loopFiber: Awaited<ReturnType<Context['plugin']>>
+  loopFiber: Awaited<ReturnType<Context['use']>>
   dispose: () => Promise<void>
 }
 
@@ -233,10 +233,10 @@ export async function makeBridgeHarness(options: {
   const ownsPersistenceRoot = options.persistenceRoot === undefined
   const persistenceRoot = options.persistenceRoot ?? await mkdtemp(join(tmpdir(), 'dsh-acp-test-'))
   await mountAgentLoopTestDependencies(ctx, { systemPrompt: { personaPrefix: options.persona ?? '' } })
-  await ctx.plugin(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
-  await ctx.plugin(TokenMeter)
-  if (options.attachments !== false) await ctx.plugin(MemoryAttachmentStore)
-  const loopFiber = await ctx.plugin(AgentLoop, {})
+  await ctx.use(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
+  await ctx.use(TokenMeter)
+  if (options.attachments !== false) await ctx.use(MemoryAttachmentStore)
+  const loopFiber = await ctx.use(AgentLoop, {})
   const primaryAdapter = ctx.llm.registerAdapter(['mock'], adapter)
 
   const agentToClient = new TransformStream<Uint8Array, Uint8Array>()
@@ -289,7 +289,7 @@ export async function makeBridgeHarness(options: {
   const config = { stream: agentStream, ...options.config } as AcpConfig
   if (!(options.config && 'provider' in options.config)) config.provider = 'mock'
   if (!(options.config && 'model' in options.config)) config.model = 'mock'
-  harness.acpFiber = await ctx.plugin({
+  harness.acpFiber = await ctx.use({
     name: 'acp-test',
     inject: [...AcpPlugin.inject],
     apply: (inner: Context) => { AcpPlugin.apply(inner, config) },

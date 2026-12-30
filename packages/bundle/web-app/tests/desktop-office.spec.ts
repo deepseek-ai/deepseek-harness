@@ -77,16 +77,16 @@ async function boot(profile: string, primaryRuntime: (root: string) => string | 
   })
   ctx.provide('dshHomePath', dshHomePath)
   provideWorkingDirectoryFixture(ctx, workspace)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(SkillRegistry)
-  await ctx.plugin(LocalFileSystem, { cwd: workspace })
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(AgentRegistry)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(SkillRegistry)
+  await ctx.use(LocalFileSystem, { cwd: workspace })
   ctx.baseUrl = 'file:///'
-  await ctx.plugin(Loader).await()
+  await ctx.use(Loader).await()
   ctx.loader.builtins.dependencies = WorkspaceDependencies
   ctx.loader.builtins.office = SkillOffice
   ctx.loader.builtins.officeKit = OfficeKit

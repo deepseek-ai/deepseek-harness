@@ -2,6 +2,9 @@
 import { resolve } from 'node:path'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
+import SkillRegistry from '@deepseek-ai/dsh-skill'
+import * as ToolCua from '@deepseek-ai/dsh-tool-cua'
+import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
@@ -14,7 +17,7 @@ import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { CuaConfig, installCua, type CuaProgramExtension } from '../src/index.ts'
+import { apply, Config, CuaConfig, installCua, type CuaProgramExtension } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const programPrompt = 'Fixture CUA program guidance\n\nAccessibility tree defaults: maxElements=2000, maxDepth=25.\n\nMaximum click holdMs: 5000 ms.'
@@ -46,22 +49,28 @@ const provider = {
   },
 }
 
+const programRow = { name: 'cordis:tool-cua' }
+const rawRow = { ...programRow, config: { exposedTool: 'cua' } }
+
 async function setup(presetIds: readonly string[] | false = ['standard', 'ptc'], withSandbox = true) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   ctx.baseUrl = import.meta.url
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
+  ctx.loader.builtins['tool-cua'] = ToolCua
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  if (withSandbox) await ctx.plugin(Sandbox)
-  await ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
+  if (withSandbox) await ctx.use(Sandbox)
+  await ctx.use(SandboxPolicy, { mode: 'danger-full-access' })
   await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(ComputerUseRegistry)
-  await ctx.plugin(Subprocess, [])
+  await ctx.use(ComputerUseRegistry)
+  await ctx.use(Subprocess, [])
   if (presetIds !== false) {
-    await ctx.plugin(AgentPresets, { default: 'standard' })
+    await ctx.use(AgentPresets, { default: 'standard' })
     for (const id of presetIds) {
-      await ctx.plugin({ inject: ['agentPresets'], async* apply(owner: Context) {
-        yield await owner.agentPresets.register({ id, plugins: [] })
+      await ctx.use({ inject: ['agentPresets'], async* apply(owner: Context) {
+        const row = id === 'ptc' || id === 'custom-raw' ? rawRow : programRow
+        const plugins = id === 'off' ? [] : [{ ...row, disabled: id === 'disabled' }]
+        yield await owner.agentPresets.register({ id, plugins })
       } })
     }
   }
@@ -89,9 +98,9 @@ async function commitPrompt(ctx: Context, agent: Agent) {
 
 /** Mount the preset registry with one `ptc` preset in a composition that started without them. */
 async function mountPtcRegistry(ctx: Context) {
-  const registry = await ctx.plugin(AgentPresets, { default: 'ptc' })
-  const declaration = await ctx.plugin({ inject: ['agentPresets'], async* apply(owner: Context) {
-    yield await owner.agentPresets.register({ id: 'ptc', plugins: [] })
+  const registry = await ctx.use(AgentPresets, { default: 'ptc' })
+  const declaration = await ctx.use({ inject: ['agentPresets'], async* apply(owner: Context) {
+    yield await owner.agentPresets.register({ id: 'ptc', plugins: [rawRow] })
   } })
   return { registry, declaration }
 }
@@ -121,7 +130,7 @@ it.each([
 it.each([false, true])('warns at provider startup only when user simulation is enabled (%s)', async (simulateUserInput) => {
   const { ctx } = await setup(false)
   const warnings: string[] = []
-  await ctx.plugin({ ...provider, apply(owner: Context, config: CuaConfig) {
+  await ctx.use({ ...provider, apply(owner: Context, config: CuaConfig) {
     const warn = vi.spyOn(owner.logger, 'warn').mockImplementation((message) => { warnings.push(String(message)) })
     try { provider.apply(owner, config) } finally { warn.mockRestore() }
   } }, { simulateUserInput })
@@ -131,18 +140,17 @@ it.each([false, true])('warns at provider startup only when user simulation is e
   ] : [])
 })
 
-it('gives every Agent off the configured preset a program tool without changing the shared runtime', async () => {
-  const { ctx, create } = await setup(['standard', 'ptc', 'cordis', 'minimal', 'custom'])
+it('gives opted-in presets and uncomposed Agents a program tool without changing the shared runtime', async () => {
+  const { ctx, create } = await setup(['standard', 'ptc', 'custom'])
   const shared = { programFormat: 'function-body', retainsState: false }
   ctx.provide('ptcRuntime', shared)
-  const mounted = await ctx.plugin(provider, {})
-  for (const preset of ['standard', 'cordis', 'minimal', 'custom']) {
+  const mounted = await ctx.use(provider, {})
+  for (const preset of ['standard', 'custom']) {
     const handle = await create(`cua-${preset}`, preset)
     expect(ctx.tools.getAll(handle.agent).map(tool => tool.name)).toContain('cua_run_code')
     expect(ctx.tools.get('cua', handle.agent)).toBeUndefined()
     expect(ctx.tools.get('cua_run_code', handle.agent)?.description).toContain('global cua object is ready')
     await handle.dispose()
-    expect(ctx.tools.get('cua_run_code', handle.agent)).toBeUndefined()
   }
   const uncomposed = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-uncomposed') })
   expect(ctx.tools.get('cua_run_code', uncomposed.agent)).toBeDefined()
@@ -160,7 +168,7 @@ it('gives every Agent off the configured preset a program tool without changing 
 
 it('skips the standalone environment reminder when a fork uses raw CUA', async () => {
   const { ctx, create } = await setup()
-  await ctx.plugin(provider, {})
+  await ctx.use(provider, {})
   const { agent: parent } = await create('cua-parent', 'standard')
   await commitPrompt(ctx, parent)
   const data = await ctx.sessionData.create(
@@ -178,12 +186,15 @@ it('skips the standalone environment reminder when a fork uses raw CUA', async (
   }, async () => ({ kind: 'enter' as const, messages: [] }))).resolves.toEqual({ kind: 'enter', messages: [] })
 })
 
-it('keeps explicitly configured global raw-tool registration', async () => {
+it('limits opted-in presets and Agents without a preset to cua under a raw-only provider', async () => {
   const { ctx, create } = await setup()
-  const mounted = await ctx.plugin(provider, { agentPreset: false })
+  const mounted = await ctx.use(provider, { agentPreset: false })
   const handle = await create('cua-global', 'standard')
-  expect(ctx.tools.get('cua', handle.agent)).toBeDefined()
-  expect(ctx.tools.get('cua_run_code', handle.agent)).toBeUndefined()
+  const uncomposed = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-raw-uncomposed') })
+  for (const { agent } of [handle, uncomposed]) {
+    expect(ctx.tools.get('cua', agent)).toBeDefined()
+    expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
+  }
   const guidance = (await cuaPrompts(ctx, handle.agent)).join('\n')
   expect(guidance).toContain('Fixture CUA guidance')
   expect(guidance).not.toContain('Raw tools use { method, params }')
@@ -191,15 +202,19 @@ it('keeps explicitly configured global raw-tool registration', async () => {
   expect(ctx.get('cuaPrograms')).toBeUndefined()
   await mounted.dispose()
   expect(ctx.tools.get('cua', handle.agent)).toBeUndefined()
+  expect(ctx.tools.get('cua', uncomposed.agent)).toBeUndefined()
 })
 
 it('gives Agents a program tool in a composition without a preset registry', async () => {
   const { ctx } = await setup(false)
   expect(ctx.get('agentPresets')).toBeUndefined()
   const existing = await ctx.agents.create({ sessionId: brandString<SessionId>('no-registry-existing') })
-  const mounted = await ctx.plugin(provider, {})
+  const mounted = await ctx.use(provider, {})
   await expect.poll(() => ctx.tools.get('cua_run_code', existing.agent)).toBeDefined()
+  const creationListeners = () => ctx.events.dispatch('serial', ['agent/created']).length
+  const before = creationListeners()
   const fresh = await ctx.agents.create({ sessionId: brandString<SessionId>('no-registry-fresh') })
+  expect(creationListeners()).toBe(before)
   expect(ctx.tools.getAll(fresh.agent).map(tool => tool.name)).toContain('cua_run_code')
   expect(ctx.tools.get('cua', fresh.agent)).toBeUndefined()
   expect(await cuaPrompts(ctx, fresh.agent)).toEqual([programPrompt])
@@ -211,51 +226,189 @@ it('gives Agents a program tool in a composition without a preset registry', asy
   expect(ctx.get('cuaPrograms')).toBeUndefined()
 })
 
-it('switches the tool form when the preset registry loads, unloads, and loads again', async () => {
+it('does not enable a fallback on a retired preset when the registry unloads', async () => {
   const { ctx, create } = await setup(false)
-  await ctx.plugin(provider, {})
+  await ctx.use(provider, {})
   const early = await ctx.agents.create({ sessionId: brandString<SessionId>('registry-early') })
-  expect(ctx.tools.get('cua_run_code', early.agent)).toBeDefined()
   const { registry, declaration } = await mountPtcRegistry(ctx)
   const ptc = await create('registry-ptc', 'ptc')
   expect(ctx.tools.get('cua', ptc.agent)).toBeDefined()
-  expect(ctx.tools.get('cua_run_code', ptc.agent)).toBeUndefined()
-  expect(ctx.tools.get('cua_run_code', early.agent)).toBeDefined()
-  expect(ctx.tools.get('cua', early.agent)).toBeUndefined()
   await registry.dispose()
-  await expect.poll(() => ctx.tools.get('cua_run_code', ptc.agent)).toBeDefined()
+  expect(ctx.tools.get('cua_run_code', ptc.agent)).toBeUndefined()
   expect(ctx.tools.get('cua', ptc.agent)).toBeUndefined()
-  expect(await cuaPrompts(ctx, ptc.agent)).toEqual([programPrompt])
-  // A registry mounted again holds no composition for an Agent created under the previous one.
-  await ctx.plugin(AgentPresets, { default: 'ptc' })
+  expect(await cuaPrompts(ctx, ptc.agent)).toEqual([])
+  await ctx.use(AgentPresets, { default: 'ptc' })
   await expect.poll(() => declaration.state).toBe(FiberState.ACTIVE)
   const remounted = await create('registry-remounted', 'ptc')
   expect(ctx.tools.get('cua', remounted.agent)).toBeDefined()
-  expect(ctx.tools.get('cua_run_code', remounted.agent)).toBeUndefined()
-  expect(ctx.tools.get('cua_run_code', ptc.agent)).toBeDefined()
-  expect(ctx.tools.get('cua', ptc.agent)).toBeUndefined()
+  expect(ctx.tools.get('cua_run_code', early.agent)).toBeDefined()
+  expect(ctx.tools.get('cua_run_code', ptc.agent)).toBeUndefined()
 })
 
-it('keeps other Agents current when one registration fails as the preset registry unloads', async () => {
-  const { ctx, create } = await setup(false)
-  const mounted = await ctx.plugin(provider, {})
-  const { registry } = await mountPtcRegistry(ctx)
-  const failing = await create('unload-failing', 'ptc')
-  const other = await create('unload-other', 'ptc')
-  expect(ctx.tools.get('cua', failing.agent)).toBeDefined()
-  expect(ctx.tools.get('cua', other.agent)).toBeDefined()
-  const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => {})
-  const section = vi.spyOn(ctx.systemPrompt, 'section').mockImplementationOnce(() => { throw new Error('program prompt failed') })
-  onTestFinished(() => { section.mockRestore(); warn.mockRestore() })
-  await registry.dispose()
-  await expect.poll(() => ctx.tools.get('cua_run_code', other.agent)).toBeDefined()
-  expect(warn.mock.calls).toEqual([['CUA tool scope update failed: Error: program prompt failed']])
-  expect(ctx.tools.get('cua', failing.agent)).toBeUndefined()
-  expect(ctx.tools.get('cua_run_code', failing.agent)).toBeUndefined()
-  // The registry's next load retries the Agent whose registration failed.
-  await ctx.plugin(AgentPresets, { default: 'ptc' })
-  await expect.poll(() => ctx.tools.get('cua_run_code', failing.agent)).toBeDefined()
-  expect(await cuaPrompts(ctx, failing.agent)).toEqual([programPrompt])
+it.each(['ptc', false] as const)('withdraws calls, guidance and the skill together with agentPreset=%s', async (agentPreset) => {
+  const { ctx, create } = await setup(['standard', 'custom-raw', 'off', 'disabled'])
+  await ctx.use(SkillRegistry)
+  const handle = await create('without-cua', 'off')
+  const mounted = await ctx.use(provider, { agentPreset })
+  const raw = await create('with-raw', 'custom-raw')
+  const enabled = await create('with-cua', 'standard')
+  const disabled = await create('disabled-row', 'disabled')
+  expect(ctx.tools.get('cua', raw.agent)).toBeDefined()
+  expect(ctx.tools.get('cua_run_code', raw.agent)).toBeUndefined()
+  const name = agentPreset === false ? 'cua' : 'cua_run_code'
+  expect(ctx.tools.get(name, enabled.agent)).toBeDefined()
+  expect(await ctx.skills.get('computer-use', { scope: enabled.agent })).toBeDefined()
+  for (const { agent } of [handle, disabled]) {
+    expect(await cuaPrompts(ctx, agent)).toEqual([])
+    expect(await ctx.skills.get('computer-use', { scope: agent })).toBeUndefined()
+    const batch = await ctx.tools.execute({
+      agent, signal: new AbortController().signal,
+      calls: ['cua', 'cua_run_code'].map(tool => ({
+        type: 'tool-call', id: brandString<ToolCallId>(tool), name: tool, arguments: '{}',
+      })),
+    })
+    expect(batch.results.map(item => item.result.error?.info?.code)).toEqual(['UNKNOWN_TOOL', 'UNKNOWN_TOOL'])
+  }
+  await ctx.agentPresets.select(handle.agent, 'standard')
+  expect(ctx.tools.get(name, handle.agent)).toBeDefined()
+  await ctx.agentPresets.select(handle.agent, 'off')
+  expect(ctx.tools.get(name, handle.agent)).toBeUndefined()
+  expect(await cuaPrompts(ctx, handle.agent)).toEqual([])
+  expect(await ctx.skills.get('computer-use', { scope: handle.agent })).toBeUndefined()
+  expect(ctx.tools.get(name, enabled.agent)).toBeDefined()
+  await mounted.dispose()
+  expect(await ctx.skills.get('computer-use', { scope: enabled.agent })).toBeUndefined()
+})
+
+it.each([
+  { enabled: false },
+  { disabled: true },
+  { mode: 'raw' },
+  { exposedTool: 'raw' },
+  { exposedTool: 'program' },
+  { exposedTool: 'tools.cua' },
+])('refuses invalid tool-cua settings %j instead of exposing the default tool', async (config) => {
+  const { ctx, create } = await setup([])
+  await ctx.use(provider, {})
+  await ctx.use({ inject: ['agentPresets'], async* apply(owner: Context) {
+    yield await owner.agentPresets.register({ id: 'invalid', plugins: [{ ...programRow, config }] })
+  } })
+  expect((await ctx.agentPresets.resolve('invalid')).broken).toContain('tool-cua')
+  await expect(create('bad-setting', 'invalid')).rejects.toThrow()
+})
+
+it.each(['cua_run_code', 'cua'] as const)('requires the Host switch and an active preset row for %s', async (exposedTool) => {
+  const { ctx, create } = await setup(['standard'])
+  await ctx.use(SkillRegistry)
+  for (const disabled of [false, true]) {
+    await ctx.use({ inject: ['agentPresets'], async* apply(owner: Context) {
+      yield await owner.agentPresets.register({
+        id: disabled ? 'opt-out' : 'on', plugins: [{ ...programRow, disabled, config: { exposedTool } }],
+      })
+    } })
+  }
+  Object.assign(ctx.loader.builtins, { 'ui-cua': { apply, Config }, 'fixture-cua': provider })
+  const settings = ctx.loader.resolve(await ctx.loader.create({ name: 'cordis:ui-cua', config: { enabled: false } }))
+  await ctx.loader.create({ name: 'cordis:fixture-cua', inject: ['cuaEnabled'] })
+  await ctx.loader.await()
+  const active = await create('explicit-on', 'on')
+  const inactive = await create('explicit-off', 'opt-out')
+  const defaults = await create('implicit-on', 'standard')
+  const toolNames = (agent: Agent) => ctx.tools.getAll(agent).map(tool => tool.name)
+    .filter(name => name === 'cua' || name === 'cua_run_code')
+  const check = async (enabled: boolean) => {
+    await expect.poll(() => toolNames(active.agent)).toEqual(enabled ? [exposedTool] : [])
+    expect(toolNames(defaults.agent)).toEqual(enabled ? ['cua_run_code'] : [])
+    expect(toolNames(inactive.agent)).toEqual([])
+    expect(await cuaPrompts(ctx, inactive.agent)).toEqual([])
+    expect(await ctx.skills.get('computer-use', { scope: inactive.agent })).toBeUndefined()
+    expect(await cuaPrompts(ctx, active.agent)).toHaveLength(enabled ? 1 : 0)
+    expect((await ctx.skills.get('computer-use', { scope: active.agent })) !== undefined).toBe(enabled)
+  }
+  await check(false)
+  for (const enabled of [true, false, true]) {
+    await settings.update({ config: { enabled } })
+    await ctx.loader.await()
+    await check(enabled)
+  }
+})
+
+it('does not wait for a missing program runtime when the preset omits CUA', async () => {
+  const { ctx, create } = await setup(['off', 'standard'], false)
+  await ctx.use(provider, {})
+  const { agent } = await create('disabled-no-runtime', 'off')
+  expect(await cuaPrompts(ctx, agent)).toEqual([])
+  await expect(create('enabled-no-runtime', 'standard')).rejects.toThrow('CUA program tool is unavailable')
+})
+
+it.each([
+  { agentPreset: 'ptc', name: 'cua_run_code', args: { code: 'inspect(1)', description: 'Check admission' } },
+  { agentPreset: false, name: 'cua', args: { method: 'getCapabilities', params: {} } },
+] as const)('applies restrictions to inherited $name before and after Agent creation', async ({ agentPreset, name, args }) => {
+  const { ctx } = await setup(false)
+  await ctx.use(SkillRegistry)
+  await ctx.use(provider, { agentPreset })
+  const { agent: other } = await ctx.agents.create({ sessionId: brandString<SessionId>('other') })
+  const { agent } = await ctx.agents.create({
+    sessionId: brandString<SessionId>('restricted'),
+    setup: (scope) => { scope.tools.restrict({ allow: [name] }) },
+  })
+  const call = { type: 'tool-call' as const, id: brandString<ToolCallId>('restricted-cua'), name, arguments: JSON.stringify(args) }
+  const request = { calls: [call], signal: new AbortController().signal }
+  const unowned = await ctx.tools.execute(request)
+  expect(unowned.results[0]?.result.error?.info?.code).toBe('TOOL_CONTEXT_UNAVAILABLE')
+  const definition = ctx.tools.get(name, agent)
+  expect(definition).toBeDefined()
+  await expect.poll(() => ctx.skills.get('computer-use', { scope: agent })).toBeDefined()
+  const restore = agent.ctx.tools.restrict({ deny: [name] })
+  expect(ctx.tools.get(name, agent)).toBeUndefined()
+  expect(ctx.tools.getAll(agent).map(tool => tool.name)).not.toContain(name)
+  expect((await ctx.tools.execute({ ...request, agent })).results[0]?.result.error?.info?.code).toBe('UNKNOWN_TOOL')
+  expect(await cuaPrompts(ctx, agent)).toEqual([])
+  await expect.poll(() => ctx.skills.get('computer-use', { scope: agent })).toBeUndefined()
+  expect(ctx.tools.get(name, other)).toBe(definition)
+  expect(await cuaPrompts(ctx, other)).toHaveLength(1)
+  restore()
+  expect(ctx.tools.get(name, agent)).toBe(definition)
+  expect(await cuaPrompts(ctx, agent)).toHaveLength(1)
+  await expect.poll(() => ctx.skills.get('computer-use', { scope: agent })).toBeDefined()
+})
+
+it('preserves restrictions for Agents without a preset across program reloads', async () => {
+  const { ctx } = await setup(false)
+  const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('pre-existing') })
+  const restore = agent.ctx.tools.restrict({ deny: ['cua_run_code'] })
+  await ctx.use(provider, {})
+  const { agent: other } = await ctx.agents.create({ sessionId: brandString<SessionId>('available') })
+  const previous = ctx.tools.get('cua_run_code', other)
+  expect(previous).toBeDefined()
+  expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
+  const remove = ctx.cuaPrograms.registerExtension(extension)
+  onTestFinished(remove)
+  await expect.poll(() => {
+    const current = ctx.tools.get('cua_run_code', other)
+    return current !== undefined && current !== previous
+  }).toBe(true)
+  expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
+  expect(await cuaPrompts(ctx, agent)).toEqual([])
+  restore()
+  expect(ctx.tools.get('cua_run_code', agent)).toBe(ctx.tools.get('cua_run_code', other))
+  expect(await cuaPrompts(ctx, agent)).toEqual([programPrompt])
+})
+
+it.each(['ptc', false] as const)('withdraws the default tool before reporting the first preset binding (%s)', async (agentPreset) => {
+  const { ctx } = await setup(['off'])
+  await ctx.use(provider, { agentPreset })
+  const name = agentPreset === false ? 'cua' : 'cua_run_code'
+  const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('uncomposed-off') })
+  expect(ctx.tools.get(name, agent)).toBeDefined()
+  const changes: boolean[] = []
+  ctx.on('tools/change', () => { changes.push(ctx.tools.get(name, agent) !== undefined) })
+  await ctx.agentPresets.select(agent, 'off')
+  expect(changes.length).toBeGreaterThan(0)
+  expect(changes).not.toContain(true)
+  expect(ctx.tools.get(name, agent)).toBeUndefined()
+  expect(await cuaPrompts(ctx, agent)).toEqual([])
 })
 
 it('selects one CUA transport for existing and new Agents and removes both on unload', async () => {
@@ -263,7 +416,7 @@ it('selects one CUA transport for existing and new Agents and removes both on un
   const existing = await create('existing', 'ptc')
   const standard = await create('standard', 'standard')
   expect(ctx.tools.get('cua', existing.agent)).toBeUndefined()
-  const mounted = await ctx.plugin(provider, {})
+  const mounted = await ctx.use(provider, {})
   await expect.poll(() => ctx.tools.get('cua', existing.agent)).toBeDefined()
   expect(ctx.tools.get('cua', standard.agent)).toBeUndefined()
   await expect.poll(() => ctx.tools.get('cua_run_code', standard.agent)).toBeDefined()
@@ -284,7 +437,7 @@ it('selects one CUA transport for existing and new Agents and removes both on un
   await expect.poll(() => ctx.tools.get('cua', existing.agent)).toBeDefined()
   await commitPrompt(ctx, existing.agent)
   await fresh.dispose()
-  expect(ctx.tools.get('cua', fresh.agent)).toBeUndefined()
+  expect(ctx.tools.get('cua', existing.agent)).toBeDefined()
   await mounted.dispose()
   expect(ctx.tools.get('cua_run_code', standard.agent)).toBeUndefined()
   expect(ctx.tools.get('cua', existing.agent)).toBeUndefined()
@@ -295,7 +448,7 @@ it('selects one CUA transport for existing and new Agents and removes both on un
     .toContainEqual({ type: 'text', text: 'The CUA instructions no longer apply.' })
   expect((await ctx.systemPrompt.assemble({ scope: existing.agent })).sections
     .some(section => section.name === 'computer-use:dsh-cua')).toBe(false)
-  const reloaded = await ctx.plugin(provider, {})
+  const reloaded = await ctx.use(provider, {})
   await expect.poll(() => ctx.tools.get('cua', existing.agent)).toBeDefined()
   expect(ctx.tools.get('cua', standard.agent)).toBeUndefined()
   await reloaded.dispose()
@@ -305,7 +458,7 @@ it('keeps initialization registered while program tools reload their directory d
   const { ctx, create } = await setup()
   const register = vi.spyOn(NodeRuntime.prototype, 'registerEnvironmentInitializer')
   onTestFinished(() => { register.mockRestore() })
-  await ctx.plugin(provider, {})
+  await ctx.use(provider, {})
   expect(register).toHaveBeenCalledOnce()
   const standard = await create('cua-dependency-standard', 'standard')
   const ptc = await create('cua-dependency-ptc', 'ptc')
@@ -315,14 +468,14 @@ it('keeps initialization registered while program tools reload their directory d
   expect(previous).toBeDefined()
   expect(raw).toBeDefined()
   expect(rawPrompts).toHaveLength(1)
-  const directoryProvider = [...ctx.registry.get(WorkingDirectory)?.fibers ?? []][0]
+  const directoryProvider = [...ctx[Context.components].get(WorkingDirectory)?.fibers ?? []][0]
   expect(directoryProvider).toBeDefined()
   await directoryProvider?.dispose()
   expect(ctx.tools.get('cua_run_code', standard.agent)).toBeUndefined()
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)
   expect(await cuaPrompts(ctx, ptc.agent)).toEqual(rawPrompts)
   expect(await cuaPrompts(ctx, standard.agent)).toEqual([])
-  await ctx.plugin(WorkingDirectory)
+  await ctx.use(WorkingDirectory)
   await expect.poll(() => ctx.tools.get('cua_run_code', standard.agent)).toBeDefined()
   expect(ctx.tools.get('cua_run_code', standard.agent) === previous).toBe(false)
   expect(register).toHaveBeenCalledOnce()
@@ -340,13 +493,13 @@ it('keeps raw CUA and the shared runtime while the private runtime is absent', a
   const { ctx, create } = await setup()
   const shared = { programFormat: 'repl', retainsState: true }
   ctx.provide('ptcRuntime', shared)
-  await ctx.plugin(provider, {})
+  await ctx.use(provider, {})
   const standard = await create('private-loss-standard', 'standard')
   const ptc = await create('private-loss-ptc', 'ptc')
   const raw = ctx.tools.get('cua', ptc.agent)
   const rawPrompts = await cuaPrompts(ctx, ptc.agent)
   const previous = ctx.tools.get('cua_run_code', standard.agent)
-  const privateRuntime = [...ctx.registry.get(NodeRuntime)?.fibers ?? []][0]
+  const privateRuntime = [...ctx[Context.components].get(NodeRuntime)?.fibers ?? []][0]
   if (privateRuntime === undefined) throw new Error('missing private runtime fixture')
   await privateRuntime.dispose()
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)
@@ -356,7 +509,7 @@ it('keeps raw CUA and the shared runtime while the private runtime is absent', a
   expect(ctx.get('ptcRuntime')).toBe(shared)
   const fresh = await create('private-loss-new-ptc', 'ptc')
   expect(ctx.tools.get('cua', fresh.agent)).toBe(raw)
-  await privateRuntime.parent.plugin(NodeRuntime, {})
+  await privateRuntime.parent.use(NodeRuntime, {})
   await expect.poll(() => ctx.tools.get('cua_run_code', standard.agent)).toBeDefined()
   expect(ctx.tools.get('cua_run_code', standard.agent) === previous).toBe(false)
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)
@@ -365,7 +518,7 @@ it('keeps raw CUA and the shared runtime while the private runtime is absent', a
 
 it('creates raw Agents while private runtime startup is pending', async () => {
   const { ctx, create } = await setup(undefined, false)
-  await ctx.plugin(provider, {})
+  await ctx.use(provider, {})
   const ptc = await create('private-pending-ptc', 'ptc')
   const raw = ctx.tools.get('cua', ptc.agent)
   expect(raw).toBeDefined()
@@ -374,7 +527,7 @@ it('creates raw Agents while private runtime startup is pending', async () => {
   await expect(create('private-pending-standard', 'standard')).rejects.toThrow('CUA program tool is unavailable')
   await expect(ctx.agents.create({ sessionId: brandString<SessionId>('private-pending-uncomposed') }))
     .rejects.toThrow('CUA program tool is unavailable')
-  await ctx.plugin(Sandbox)
+  await ctx.use(Sandbox)
   const standard = await create('private-restored-standard', 'standard')
   expect(ctx.tools.get('cua_run_code', standard.agent)).toBeDefined()
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)
@@ -385,7 +538,7 @@ it('creates raw Agents at every point of provider startup while the private runt
   const report = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   onTestFinished(() => { report.mockRestore() })
   const { agent } = await create('startup-ptc', 'ptc')
-  const starting = ctx.plugin(provider, { standaloneRunCode: { runtime: { maxOutputBytes: 1 } } })
+  const starting = ctx.use(provider, { standaloneRunCode: { runtime: { maxOutputBytes: 1 } } })
   // A real creation spans several microtasks. The provider's listener is the only one here, so each
   // announcement reaches it in the microtask that sends it.
   const outcomes: Promise<string>[] = []
@@ -407,28 +560,28 @@ it('uses a corrected private runtime after the failed instance is replaced', asy
   const { ctx, create } = await setup()
   const report = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   onTestFinished(() => { report.mockRestore() })
-  await ctx.plugin(provider, { standaloneRunCode: { runtime: { maxOutputBytes: 1 } } })
+  await ctx.use(provider, { standaloneRunCode: { runtime: { maxOutputBytes: 1 } } })
   const ptc = await create('failed-node-ptc', 'ptc')
   const raw = ctx.tools.get('cua', ptc.agent)
   expect(raw).toBeDefined()
-  const failed = [...ctx.registry.get(NodeRuntime)?.fibers ?? []][0]
+  const failed = [...ctx[Context.components].get(NodeRuntime)?.fibers ?? []][0]
   if (failed === undefined) throw new Error('missing failed private runtime')
   await expect(create('failed-node-standard', 'standard')).rejects.toThrow('maxOutputBytes')
   await failed.dispose()
-  await failed.parent.plugin(NodeRuntime, {})
+  await failed.parent.use(NodeRuntime, {})
   const standard = await create('replacement-node-standard', 'standard')
   expect(ctx.tools.get('cua_run_code', standard.agent)).toBeDefined()
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)
   expect((await cuaPrompts(ctx, ptc.agent)).join('')).toContain('Fixture CUA guidance')
 })
 
-it('ignores a queued raw creation listener after optional CUA unload', async () => {
+it.each(['ptc', 'standard'])('ignores a queued %s creation listener after optional CUA unload', async (preset) => {
   const { ctx, create } = await setup()
-  const mounted = await ctx.plugin(provider, {})
+  const mounted = await ctx.use(provider, {})
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
   const resume: PromiseWithResolvers<void> = Promise.withResolvers()
   ctx.on('agent/created', async () => { entered.resolve(); await resume.promise }, { prepend: true })
-  const creating = create('queued-raw-unload', 'ptc')
+  const creating = create('queued-provider-unload', preset)
   try {
     await entered.promise
     await mounted.dispose()
@@ -442,7 +595,7 @@ it('ignores a queued raw creation listener after optional CUA unload', async () 
 
 it('ignores an Agent creation that completes while the provider unloads', async () => {
   const { ctx, create } = await setup()
-  const mounted = await ctx.plugin(provider, {})
+  const mounted = await ctx.use(provider, {})
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
   const resume: PromiseWithResolvers<void> = Promise.withResolvers()
   const register = vi.spyOn(ctx.tools, 'register')
@@ -463,10 +616,10 @@ it('ignores an Agent creation that completes while the provider unloads', async 
   } finally { resume.resolve(); await creating }
 })
 
-it('finishes Agent creation when optional CUA unloads during private readiness', async () => {
+it.each([true, false])('finishes Agent creation when CUA unloads during private readiness (preset: %s)', async (composed) => {
   const { ctx, create } = await setup()
-  const mounted = await ctx.plugin(provider, {})
-  const runtime = [...ctx.registry.get(NodeRuntime)?.fibers ?? []][0]
+  const mounted = await ctx.use(provider, {})
+  const runtime = [...ctx[Context.components].get(NodeRuntime)?.fibers ?? []][0]
   if (runtime === undefined) throw new Error('missing private runtime fixture')
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
   const resume: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -477,7 +630,8 @@ it('finishes Agent creation when optional CUA unloads during private readiness',
     return ready()
   })
   onTestFinished(() => { waiting.mockRestore(); resume.resolve() })
-  const creating = create('waiting-program-unload', 'standard')
+  const creating = composed ? create('waiting-program-unload', 'standard')
+    : ctx.agents.create({ sessionId: brandString<SessionId>('waiting-uncomposed-unload') })
   try {
     await entered.promise
     await mounted.dispose()
@@ -495,7 +649,7 @@ it('creates raw Agents even when private initialization registration fails', asy
     .mockImplementation(() => { throw new Error('private initializer failed') })
   const report = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   onTestFinished(() => { register.mockRestore(); report.mockRestore() })
-  await ctx.plugin(provider, {})
+  await ctx.use(provider, {})
   const ptc = await create('private-failed-ptc', 'ptc')
   expect(ctx.tools.get('cua', ptc.agent)).toBeDefined()
   expect((await cuaPrompts(ctx, ptc.agent)).join('')).toContain('Fixture CUA guidance')
@@ -505,9 +659,9 @@ it('creates raw Agents even when private initialization registration fails', asy
 
 it('switches modes synchronously without exposing both tools while programs are unavailable', async () => {
   const { ctx, create } = await setup()
-  await ctx.plugin(provider, {})
+  await ctx.use(provider, {})
   const owner = await create('unavailable-switch', 'ptc')
-  const directoryProvider = [...ctx.registry.get(WorkingDirectory)?.fibers ?? []][0]
+  const directoryProvider = [...ctx[Context.components].get(WorkingDirectory)?.fibers ?? []][0]
   if (directoryProvider === undefined) throw new Error('missing directory fixture')
   await directoryProvider.dispose()
   const counts: number[] = []
@@ -521,7 +675,7 @@ it('switches modes synchronously without exposing both tools while programs are 
   await ctx.agentPresets.select(owner.agent, 'ptc')
   expect(ctx.tools.get('cua', owner.agent)).toBeDefined()
   expect((await cuaPrompts(ctx, owner.agent)).join('')).toContain('Fixture CUA guidance')
-  await ctx.plugin(WorkingDirectory)
+  await ctx.use(WorkingDirectory)
   await ctx.agentPresets.select(owner.agent, 'standard')
   await expect.poll(() => ctx.tools.get('cua_run_code', owner.agent)).toBeDefined()
   expect(ctx.tools.get('cua', owner.agent)).toBeUndefined()
@@ -532,11 +686,11 @@ it('switches modes synchronously without exposing both tools while programs are 
 
 it('rolls back a partial program publication without withdrawing raw CUA', async () => {
   const { ctx, create } = await setup()
-  await ctx.plugin(provider, {})
+  await ctx.use(provider, {})
   const standard = await create('publication-standard', 'standard')
   const ptc = await create('publication-ptc', 'ptc')
   const raw = ctx.tools.get('cua', ptc.agent)
-  const directoryProvider = [...ctx.registry.get(WorkingDirectory)?.fibers ?? []][0]
+  const directoryProvider = [...ctx[Context.components].get(WorkingDirectory)?.fibers ?? []][0]
   if (directoryProvider === undefined) throw new Error('missing directory fixture')
   await directoryProvider.dispose()
   const attempted: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -546,13 +700,13 @@ it('rolls back a partial program publication without withdrawing raw CUA', async
   })
   const report = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   onTestFinished(() => { section.mockRestore(); report.mockRestore() })
-  await ctx.plugin(WorkingDirectory)
+  await ctx.use(WorkingDirectory)
   await attempted.promise
   expect(ctx.tools.get('cua_run_code', standard.agent)).toBeUndefined()
   expect(await cuaPrompts(ctx, standard.agent)).toEqual([])
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)
   expect((await cuaPrompts(ctx, ptc.agent)).join('')).toContain('Fixture CUA guidance')
-  const fibers = [...ctx.registry.values()].flatMap(runtime => [...runtime.fibers])
+  const fibers = [...ctx[Context.components].values()].flatMap(runtime => [...runtime.fibers])
   const failed = fibers.find(fiber => fiber.runtime?.name === 'cua-program-tools')
   const initializer = fibers.find(fiber => fiber.runtime?.name === 'cua-program-initializer')
   if (failed === undefined || initializer === undefined) throw new Error('missing program lifecycle fixture')
@@ -566,30 +720,23 @@ it('rolls back a partial program publication without withdrawing raw CUA', async
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)
 })
 
-it('ignores unloaded Session selections and reports a failed live scope update', async () => {
+it('reports a legacy raw preset ID and uses the tool form selected by each row', async () => {
   const { ctx, create } = await setup()
-  const handle = await create('active', 'ptc')
-  const mounted = await ctx.plugin(provider, {})
-  await expect.poll(() => ctx.tools.get('cua', handle.agent)).toBeDefined()
-  const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => {})
-  const lookup = vi.spyOn(ctx.agentPresets, 'composedPreset')
-  onTestFinished(() => { lookup.mockRestore(); warn.mockRestore() })
-  ctx.emit('agent-preset/selected', brandString<SessionId>('unloaded'), 'ptc')
-  expect(lookup).not.toHaveBeenCalled()
-  lookup.mockImplementationOnce(() => { throw new Error('Preset lookup failed during reload') })
-  ctx.emit('agent-preset/selected', handle.agent.id, 'ptc')
-  await expect.poll(() => warn.mock.calls).toEqual([['CUA tool scope update failed: Error: Preset lookup failed during reload']])
-  expect(ctx.tools.get('cua', handle.agent)).toBeDefined()
-  await ctx.agentPresets.select(handle.agent, 'standard')
-  await expect.poll(() => ctx.tools.get('cua', handle.agent)).toBeUndefined()
+  const warnings: string[] = []
+  await ctx.use({ ...provider, apply(owner: Context, config: CuaConfig) {
+    const warn = vi.spyOn(owner.logger, 'warn').mockImplementation((message) => { warnings.push(String(message)) })
+    try { provider.apply(owner, config) } finally { warn.mockRestore() }
+  } }, { agentPreset: 'standard' })
+  expect(warnings).toEqual([expect.stringContaining('exposedTool: cua')])
+  expect(ctx.tools.get('cua_run_code', (await create('program', 'standard')).agent)).toBeDefined()
 })
 
 it('accepts a matching preset registered after the CUA provider', async () => {
   const { ctx, create } = await setup([])
-  await ctx.plugin(provider, {})
+  await ctx.use(provider, {})
   expect(ctx.tools.get('cua')).toBeUndefined()
-  await ctx.plugin({ inject: ['agentPresets'], async* apply(owner: Context) {
-    yield await owner.agentPresets.register({ id: 'ptc', plugins: [] })
+  await ctx.use({ inject: ['agentPresets'], async* apply(owner: Context) {
+    yield await owner.agentPresets.register({ id: 'ptc', plugins: [rawRow] })
   } })
   const handle = await create('late-preset', 'ptc')
   expect(ctx.tools.get('cua', handle.agent)).toBeDefined()
@@ -604,7 +751,7 @@ it.each([
 ] as const)('provides CUA initialization for $programFormat/$retainsState', async (runtime) => {
   const { ctx, create } = await setup()
   ctx.provide('ptcRuntime', runtime)
-  await ctx.plugin(provider, {})
+  await ctx.use(provider, {})
   const owner = await create('cua-runtime-guidance', 'ptc')
   const prompt = (await ctx.systemPrompt.assemble({ scope: owner.agent })).sections.find(section => section.name === 'computer-use:dsh-cua')?.text
   expect(prompt).toBeDefined()
@@ -622,12 +769,12 @@ function admittedMessages(assembly: import('@deepseek-ai/dsh-system-prompt').Pro
 
 it('skips extension reloads while provider unload waits for an injected consumer', async () => {
   const { ctx, create } = await setup()
-  const mounted = await ctx.plugin(provider, {})
+  const mounted = await ctx.use(provider, {})
   const { agent } = await create('cua-consumer-cleanup', 'standard')
   const programs = ctx.cuaPrograms
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
   const resume: PromiseWithResolvers<void> = Promise.withResolvers()
-  await ctx.plugin({
+  await ctx.use({
     inject: ['cuaPrograms'],
     apply(owner: Context) {
       const unregister = owner.cuaPrograms.registerExtension(extension)
@@ -648,15 +795,15 @@ it('skips extension reloads while provider unload waits for an injected consumer
     await disposing
   }
   expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
-  await ctx.plugin(provider, {})
+  await ctx.use(provider, {})
   await expect.poll(() => ctx.tools.get('cua_run_code', agent)).toBeDefined()
 })
 
 it('skips readiness for a runtime superseded before the Agent creation listener resumes', async () => {
-  const { ctx, create } = await setup()
-  await ctx.plugin(provider, {})
-  const { agent } = await create('cua-before-readiness', 'standard')
-  const runtime = [...ctx.registry.get(NodeRuntime)?.fibers ?? []][0]
+  const { ctx } = await setup()
+  await ctx.use(provider, {})
+  const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-before-readiness') })
+  const runtime = [...ctx[Context.components].get(NodeRuntime)?.fibers ?? []][0]
   if (runtime === undefined) throw new Error('missing private runtime fixture')
   const previous = ctx.tools.get('cua_run_code', agent)
   expect(previous).toBeDefined()
@@ -673,8 +820,8 @@ it('skips readiness for a runtime superseded before the Agent creation listener 
 
 it.each(['resolves', 'rejects'])('waits for the replacement when superseded runtime readiness %s', async (outcome) => {
   const { ctx, create } = await setup()
-  await ctx.plugin(provider, {})
-  const runtime = [...ctx.registry.get(NodeRuntime)?.fibers ?? []][0]
+  await ctx.use(provider, {})
+  const runtime = [...ctx[Context.components].get(NodeRuntime)?.fibers ?? []][0]
   if (runtime === undefined) throw new Error('missing private runtime fixture')
   const unloading: PromiseWithResolvers<void> = Promise.withResolvers()
   runtime.ctx.effect(() => () => { unloading.resolve() })
@@ -708,7 +855,7 @@ function failFirstInitializerRemoval(ctx: Context) {
 it.each(['extension change', 'provider unload'])('retries failed initializer removal on %s', async (action) => {
   const { ctx, create } = await setup()
   const { dispose, failure, report } = failFirstInitializerRemoval(ctx)
-  const mounted = await ctx.plugin(provider, {})
+  const mounted = await ctx.use(provider, {})
   const { agent } = await create('cua-retry', 'standard')
   const unregister = ctx.cuaPrograms.registerExtension(extension)
   await vi.waitFor(() => { expect(report).toHaveBeenCalledWith(expect.stringContaining('CUA'), failure) })
@@ -728,20 +875,20 @@ it.each(['extension change', 'provider unload'])('retries failed initializer rem
 it('keeps a failed initializer removal visible across sandbox reload and replaces the runtime once', async () => {
   const { ctx, create } = await setup()
   const { dispose, failure } = failFirstInitializerRemoval(ctx)
-  await ctx.plugin(provider, {})
+  await ctx.use(provider, {})
   const { agent } = await create('cua-sandbox-retry', 'standard')
-  const [sandbox] = ctx.registry.get(Sandbox)?.fibers ?? []
+  const [sandbox] = ctx[Context.components].get(Sandbox)?.fibers ?? []
   if (!sandbox) throw new Error('missing sandbox fixture')
   await sandbox.dispose()
   await expect(ctx.cuaPrograms.release(agent)).rejects.toBe(failure)
-  await ctx.plugin(Sandbox)
+  await ctx.use(Sandbox)
   await expect(create('cua-failed-sandbox', 'standard')).rejects.toBe(failure)
   expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
   const unregister = ctx.cuaPrograms.registerExtension(extension)
   try {
     await ctx.cuaPrograms.release(agent)
     expect(dispose).toHaveBeenCalledTimes(2)
-    expect(ctx.registry.get(NodeRuntime)?.fibers.size).toBe(1)
+    expect(ctx[Context.components].get(NodeRuntime)?.fibers.size).toBe(1)
     const fresh = await create('cua-restored-sandbox', 'standard')
     expect(ctx.tools.get('cua_run_code', fresh.agent)).toBeDefined()
   } finally { unregister() }

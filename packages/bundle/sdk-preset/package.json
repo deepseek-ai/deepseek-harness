@@ -26,11 +26,10 @@
   "files": [
     "lib/index.js",
     "cordis.patch.yml",
-    "presets/standard.patch.yml",
-    "presets/chat.patch.yml",
     "presets/ptc.patch.yml",
+    "presets/chat.patch.yml",
+    "presets/standard.patch.yml",
     "presets/minimal.patch.yml",
-    "presets/cordis.patch.yml",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -41,11 +40,10 @@
     "bundle": {
       "patch": [
         "./cordis.patch.yml",
-        "./presets/standard.patch.yml",
-        "./presets/chat.patch.yml",
         "./presets/ptc.patch.yml",
-        "./presets/minimal.patch.yml",
-        "./presets/cordis.patch.yml"
+        "./presets/chat.patch.yml",
+        "./presets/standard.patch.yml",
+        "./presets/minimal.patch.yml"
       ]
     }
   },
@@ -80,6 +78,7 @@
     "@deepseek-ai/dsh-tool-pwsh-persistent": "workspace:*",
     "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
     "@deepseek-ai/dsh-tool-registry-ptc": "workspace:*",
+    "@deepseek-ai/dsh-tool-cua": "workspace:*",
     "@deepseek-ai/dsh-tool-schedule": "workspace:*",
     "@deepseek-ai/dsh-tool-skill": "workspace:*",
     "@deepseek-ai/dsh-tool-subagent": "workspace:*",

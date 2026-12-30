@@ -22,7 +22,7 @@ async function shell(path: string, rc = '', envFile = '') {
   await writeFile(join(home, '.bashrc'), `PS1='${PROMPT_MARKER} '\n${rc}\n`)
   const ctx = new Context()
   cleanups.push(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(LocalSubprocessRuntime)
   const handle = await ctx.subprocess.spawnTerminal({ argv: [path, '-i'], cwd: home, env: { HOME: home, ZDOTDIR: home }, rows: 24, cols: 80, terminalType: 'xterm-256color', graceMs: 200, shellActivity: true })
   cleanups.push(() => handle.terminate())
   let output = ''

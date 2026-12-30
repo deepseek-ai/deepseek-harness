@@ -434,6 +434,11 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'The native provider owns application consent and cancellation; the optional Client page queries and changes those decisions through its Remote.',
   },
   {
+    key: 'cuaTools', pkg: 'cua', title: 'Computer use tools for Agent presets',
+    mode: 'core', consumers: ['tool-cua'],
+    note: 'A preset mounts the tool, guidance and optional skill together. The native provider owns authorization and the private program runtime.',
+  },
+  {
     key: 'cuaPrograms', pkg: 'cua', title: 'Computer Use program environments',
     mode: 'core', consumers: ['cua-mcp'],
     note: 'The provider owns the retained cua_run_code runtime; a host without a model releases one Agent\'s environment and reads the configured screenshot request target through it.',

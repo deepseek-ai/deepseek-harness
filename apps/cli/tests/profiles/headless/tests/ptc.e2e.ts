@@ -67,30 +67,30 @@ async function ptcModeHarness(cwd: string): Promise<Context> {
     systemPrompt: { personaPrefix: PERSONA },
     tools: { mode: 'ptc' },
   })
-  await harness.plugin(AgentLoop, {})
-  await harness.plugin(DeepSeekAuth)
-  await harness.plugin(LlmDeepSeek)
-  if (harness.get('subprocess') === undefined) await harness.plugin(LocalSubprocessRuntime)
-  await harness.plugin(BashEnvPlugin)
-  await harness.plugin(LocalBashExecutor, { cwd, timeoutMs: 30_000 })
-  await harness.plugin(ToolBash)
+  await harness.use(AgentLoop, {})
+  await harness.use(DeepSeekAuth)
+  await harness.use(LlmDeepSeek)
+  if (harness.get('subprocess') === undefined) await harness.use(LocalSubprocessRuntime)
+  await harness.use(BashEnvPlugin)
+  await harness.use(LocalBashExecutor, { cwd, timeoutMs: 30_000 })
+  await harness.use(ToolBash)
   await mountRuntime(harness, SCOPED_REPL)
   return harness
 }
 
 async function workspacePtcModeHarness(): Promise<Context> {
   const harness = new Context()
-  await harness.plugin(LocalFileSystem, { cwd: '/' })
+  await harness.use(LocalFileSystem, { cwd: '/' })
   await mountAgentLoopTestDependencies(harness, {
     workingDirectory: true,
     systemPrompt: { personaPrefix: PERSONA },
     tools: { mode: 'ptc' },
   })
-  await harness.plugin(ToolFs)
-  await harness.plugin(AgentInstructions, { maxBytes: 65536 })
-  await harness.plugin(AgentLoop, {})
-  await harness.plugin(DeepSeekAuth)
-  await harness.plugin(LlmDeepSeek, { models: [{ id: 'deepseek-v4-flash' }] })
+  await harness.use(ToolFs)
+  await harness.use(AgentInstructions, { maxBytes: 65536 })
+  await harness.use(AgentLoop, {})
+  await harness.use(DeepSeekAuth)
+  await harness.use(LlmDeepSeek, { models: [{ id: 'deepseek-v4-flash' }] })
   await mountRuntime(harness, SCOPED_REPL)
   return harness
 }
@@ -129,13 +129,13 @@ function completion(result: ToolExecutionResult): unknown {
 
 async function mountRuntime(harness: Context, mode: PtcMode): Promise<void> {
   onTestFinished(async () => { await harness.fiber.dispose() })
-  if (!harness.get('sessions')) await harness.plugin(SessionStore)
-  if (!harness.get('fs')) await harness.plugin(LocalFileSystem)
-  if (!harness.get('subprocess')) await harness.plugin(LocalSubprocessRuntime)
-  if (!harness.get('sandbox')) await harness.plugin(Sandbox, {})
-  if (!harness.get('sessionProjections')) await harness.plugin(SessionProjectionRegistry)
-  if (!harness.get('sandboxPolicy')) await harness.plugin(SandboxPolicy, { mode: 'danger-full-access' })
-  await harness.plugin(NodeRuntime, mode.config)
+  if (!harness.get('sessions')) await harness.use(SessionStore)
+  if (!harness.get('fs')) await harness.use(LocalFileSystem)
+  if (!harness.get('subprocess')) await harness.use(LocalSubprocessRuntime)
+  if (!harness.get('sandbox')) await harness.use(Sandbox, {})
+  if (!harness.get('sessionProjections')) await harness.use(SessionProjectionRegistry)
+  if (!harness.get('sandboxPolicy')) await harness.use(SandboxPolicy, { mode: 'danger-full-access' })
+  await harness.use(NodeRuntime, mode.config)
 }
 
 /** Keyless real-process harness for direct typed-binding acceptance tests. */
@@ -157,12 +157,12 @@ async function typedNativeHarness(mode: PtcMode): Promise<Context> {
 /** Keyless real-process harness with the task-owned bash lifecycle. */
 async function backgroundPtcModeHarness(mode: PtcMode, cwd: string): Promise<Context> {
   const harness = await typedPtcModeHarness(mode)
-  await harness.plugin(LocalJobRegistry)
-  await harness.plugin(ToolJobs, {})
-  if (harness.get('subprocess') === undefined) await harness.plugin(LocalSubprocessRuntime)
-  await harness.plugin(BashEnvPlugin)
-  await harness.plugin(LocalBashExecutor, { cwd, timeoutMs: 30_000 })
-  await harness.plugin(ToolBash)
+  await harness.use(LocalJobRegistry)
+  await harness.use(ToolJobs, {})
+  if (harness.get('subprocess') === undefined) await harness.use(LocalSubprocessRuntime)
+  await harness.use(BashEnvPlugin)
+  await harness.use(LocalBashExecutor, { cwd, timeoutMs: 30_000 })
+  await harness.use(ToolBash)
   return harness
 }
 
@@ -173,9 +173,9 @@ describe('PTC mode typed values (scoped REPL): keyless real-process contracts', 
     const path = join(workdir, 'a.txt')
     await writeFile(path, 'alpha\nbeta\n')
     ctx = await typedPtcModeHarness(mode)
-    await ctx.plugin(ToolFs)
+    await ctx.use(ToolFs)
     const reference = await typedNativeHarness(mode)
-    await reference.plugin(ToolFs)
+    await reference.use(ToolFs)
 
     const formatted = `<path>${path}</path>\n<type>file</type>\n<content>\n1: alpha\n2: beta\n\n(End of file - total 2 lines)\n</content>`
     const native = await executeToolFixture(reference, {
@@ -357,8 +357,8 @@ describe('PTC mode typed values (scoped REPL): keyless real-process contracts', 
 
   it('uses runtime inspection results directly through PTC', async () => {
     ctx = await typedPtcModeHarness(mode)
-    await ctx.plugin(CordisHostRunner)
-    await ctx.plugin(ToolCordis)
+    await ctx.use(CordisHostRunner)
+    await ctx.use(ToolCordis)
     const agent = {
       ctx,
       id: brandString<SessionId>('ptc-cordis'),

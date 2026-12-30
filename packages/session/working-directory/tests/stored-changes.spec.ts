@@ -20,8 +20,8 @@ async function fixture() {
   const ctx = new Context()
   try {
     await mountAgentLoopTestDependencies(ctx, { systemPrompt: { includeRuntimeContext: false } })
-    await ctx.plugin(LocalFileSystem, { cwd: project })
-    await ctx.plugin(WorkingDirectory, {})
+    await ctx.use(LocalFileSystem, { cwd: project })
+    await ctx.use(WorkingDirectory, {})
     const harness = await mountAgentLoopTestHarness(ctx)
     let sessions = 0
     return {

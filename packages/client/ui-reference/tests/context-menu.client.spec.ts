@@ -42,7 +42,7 @@ async function bench() {
   const menus = new MenuRegistry(failed)
   onTestFinished(() => { menus.dispose() })
   runtime.ctx.provide('contextMenus', { register: menus.register.bind(menus) })
-  const fiber = runtime.ctx.plugin({
+  const fiber = runtime.ctx.use({
     inject: ['slots', 'sessions', 'conversation', 'contextMenus', 'locale'],
     apply: (ctx) => { registerReferenceMenu(ctx, locale.bind('reference')) },
   })

@@ -14,14 +14,14 @@ export const inject = ['systemPrompt']
  */
 export async function apply(ctx: Context): Promise<void> {
   const sectionName = 'snapshot:shared'
-  const parent = ctx.plugin(Object.assign((inner: Context) => {
+  const parent = ctx.use(Object.assign((inner: Context) => {
     inner.systemPrompt.section({
       name: sectionName, order: 400, text: 'Parent instructions: read task.txt.',
       replacement: 'The parent instructions apply again.', retirement: 'The parent instructions no longer apply.',
     })
   }, { inject: ['systemPrompt'] }))
   await parent
-  let child: ReturnType<Context['plugin']> | undefined
+  let child: ReturnType<Context['use']> | undefined
   let reads = 0
   ctx.on('tools/post-execute', async (exec, result, next) => {
     const downstream = await next()
@@ -29,7 +29,7 @@ export async function apply(ctx: Context): Promise<void> {
     assert(exec.agent, 'section override fixture requires an Agent')
     reads++
     if (reads === 1) {
-      child = exec.agent.ctx.plugin(Object.assign((inner: Context) => {
+      child = exec.agent.ctx.use(Object.assign((inner: Context) => {
         inner.systemPrompt.section({
           name: sectionName, order: 400, text: 'Child instructions: read task.txt again.',
           replacement: 'The child instructions now apply.', retirement: 'The child instructions no longer apply.',

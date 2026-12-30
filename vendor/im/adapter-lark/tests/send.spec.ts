@@ -53,9 +53,9 @@ function routes(overrides: Record<string, Route> = {}): Record<string, Route> {
 async function mount(overrides: Record<string, Route> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
-  await ctx.plugin(Markdown)
+  await ctx.use(Http)
+  await ctx.use(Satori)
+  await ctx.use(Markdown)
   const calls: Call[] = []
   const table = routes(overrides)
   ctx.on('http/fetch', async (url: URL, init: any) => {

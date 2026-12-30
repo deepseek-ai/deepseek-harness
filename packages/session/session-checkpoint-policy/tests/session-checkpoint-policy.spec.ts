@@ -25,7 +25,7 @@ const contexts: Context[] = []
 async function mountPersistence(ctx: Context): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-checkpoint-policy-'))
   ctx.effect(() => () => rm(root, { recursive: true, force: true }), 'session-checkpoint-policy.spec mountPersistence()')
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+  await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
 }
 
 class RecordingAdapter extends LlmAdapter {
@@ -39,15 +39,15 @@ class RecordingAdapter extends LlmAdapter {
 async function setup(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(LlmRuntime)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   await mountPersistence(ctx)
-  await ctx.plugin(checkpointPolicy)
+  await ctx.use(checkpointPolicy)
   return ctx
 }
 
@@ -252,19 +252,19 @@ describe('session-checkpoint-policy lifecycle', () => {
   it('removes its wrappers when the owning fiber is disposed', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(LlmRuntime)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     await mountPersistence(ctx)
     const session = await liveSession(ctx, brandString<SessionId>('disposed-policy'))
     let flushes = 0
     ctx.on('session/flush', () => { flushes += 1 })
     ctx.llm.registerAdapter(['mock'], new RecordingAdapter([]))
-    const fiber = await ctx.plugin(checkpointPolicy)
+    const fiber = await ctx.use(checkpointPolicy)
     await drain(ctx.llm.stream({ provider: 'mock', model: 'mock', messages: [], sessionId: session.id }))
     expect(flushes).toBe(1)
     await fiber.dispose()

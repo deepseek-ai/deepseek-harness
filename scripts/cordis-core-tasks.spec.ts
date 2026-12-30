@@ -1,5 +1,5 @@
-/** Fiber tasks and execution signals (vendor U7, cordiverse/cordis#441). */
-import { Context, CordisError, FiberState } from '@deepseek-ai/cordis'
+/** Fiber tasks and execution signals (vendor U7, cordiverse/cordis#441 and part of #499). */
+import { Context, FiberError, FiberState } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished } from 'vitest'
 
 declare module '@deepseek-ai/cordis' {
@@ -47,7 +47,7 @@ describe('Cordis fiber tasks', () => {
     const ctx = root()
     const gate = Promise.withResolvers<undefined>()
     const timeline: string[] = []
-    const provider = ctx.plugin((ctx) => {
+    const provider = ctx.use((ctx) => {
       ctx.provide('fiberTaskBar', {
         async run() {
           await gate.promise
@@ -68,10 +68,10 @@ describe('Cordis fiber tasks', () => {
     expect(timeline).toEqual(['run', 'provider disposed'])
   })
 
-  it('aborts the signal after the fiber stops running', async () => {
+  it('aborts the signal synchronously when unloading starts, before the status notification', async () => {
     const ctx = root()
     const timeline: string[] = []
-    const fiber = ctx.plugin((ctx) => {
+    const fiber = ctx.use((ctx) => {
       ctx.effect(() => () => timeline.push('disposed'))
     })
     await fiber
@@ -89,47 +89,27 @@ describe('Cordis fiber tasks', () => {
         error = reason
       }
     })
-    await fiber.restart()
-    await fiber
+    ctx.on('internal/status', (target) => {
+      if (target === fiber.ctx.fiber && target.state === FiberState.UNLOADING) timeline.push('status')
+    })
+    const restarting = fiber.restart()
     expect(signal.aborted).toBe(true)
-    expect(timeline).toEqual(['aborted', 'disposed'])
+    expect(timeline).toEqual(['aborted', 'status'])
+    await restarting
+    await fiber
+    expect(timeline).toEqual(['aborted', 'status', 'disposed'])
     expect(state).toBe(FiberState.UNLOADING)
-    expect(error).toBeInstanceOf(CordisError)
-    expect((error as CordisError).code).toBe('INACTIVE_EFFECT')
+    expect(error).toBeInstanceOf(FiberError)
+    expect((error as FiberError).code).toBe('NOT_LIVE')
     expect(called).toBe(false)
     const next = fiber.signal
     expect(next).not.toBe(signal)
     expect(next.aborted).toBe(false)
   })
 
-  it('allows abort listeners to restart the fiber', async () => {
-    const ctx = root()
-    let count = 0
-    const fiber = ctx.plugin(() => {
-      count++
-    })
-    await fiber
-    fiber.signal.addEventListener('abort', () => { void fiber.restart() })
-    await fiber.restart()
-    await fiber
-    expect(fiber.state).toBe(FiberState.ACTIVE)
-    expect(count).toBe(2)
-  })
-
-  it('allows abort listeners to dispose the fiber', async () => {
-    const ctx = root()
-    const fiber = ctx.plugin(() => {})
-    await fiber
-    fiber.signal.addEventListener('abort', () => { void fiber.dispose() })
-    await fiber.restart()
-    await sleep()
-    await fiber
-    expect(fiber.state).toBe(FiberState.DISPOSED)
-  })
-
   it('keeps the signal during an in-place update', async () => {
     const ctx = root()
-    const fiber = ctx.plugin((ctx, _config: { value: number }) => {
+    const fiber = ctx.use((ctx, _config: { value: number }) => {
       ctx.on('internal/update', () => {})
     }, { value: 1 })
     await fiber
@@ -144,7 +124,7 @@ describe('Cordis fiber tasks', () => {
     const gate = Promise.withResolvers<undefined>()
     const errors: unknown[] = []
     let called = false
-    const fiber = ctx.plugin((ctx) => {
+    const fiber = ctx.use((ctx) => {
       ctx.on(event as never, () => {
         try {
           void ctx.fiber.task(() => called = true)
@@ -159,12 +139,12 @@ describe('Cordis fiber tasks', () => {
     // The listener is still registered while unloading waits for the task.
     ctx.emit(event as never)
     expect(errors).toHaveLength(1)
-    expect((errors[0] as CordisError).code).toBe('INACTIVE_EFFECT')
+    expect((errors[0] as FiberError).code).toBe('NOT_LIVE')
     expect(called).toBe(false)
     expect(fiber.signal.aborted).toBe(true)
     gate.resolve(undefined)
     await disposing
-    expect(() => fiber.task(() => {})).toThrow(CordisError)
+    expect(() => fiber.task(() => {})).toThrow(FiberError)
     expect(fiber.signal.aborted).toBe(true)
   })
 
@@ -172,7 +152,7 @@ describe('Cordis fiber tasks', () => {
     const ctx = root()
     const gate = Promise.withResolvers<undefined>()
     const timeline: string[] = []
-    const fiber = ctx.plugin((ctx) => {
+    const fiber = ctx.use((ctx) => {
       ctx.effect(() => () => timeline.push('disposed'))
     })
     await fiber
@@ -212,7 +192,7 @@ describe('Cordis fiber tasks', () => {
 
   it('passes the result and the error of a task to the caller', async () => {
     const ctx = root()
-    const fiber = ctx.plugin(() => {})
+    const fiber = ctx.use(() => {})
     await fiber
     await expect(fiber.task(() => 1)).resolves.toBe(1)
     await expect(fiber.task(async () => 2)).resolves.toBe(2)

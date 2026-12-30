@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
+import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import { relativeTime } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { UserTextNodeProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
@@ -22,7 +22,7 @@ import { createPathPresence, type MentionSessionId } from './path-presence.ts'
 import { fileReferenceRule, folderReferenceRule, mentionPath } from './user-text-rules.ts'
 export type {} from './user-text-rules.ts'
 import type {
-  ClientSessionContext, InputTriggerCrumb, InputTriggerServiceContract, InputTriggerSource,
+  ClientSessionContext, InputTriggerCrumb, InputTriggerSource,
 } from '@deepseek-ai/dsh-client-input-trigger/client'
 import { formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference/types'
@@ -57,7 +57,7 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
   ctx.inject(['contextMenus', 'conversation'], (menuCtx) => { registerReferenceMenu(menuCtx, t) })
   ctx.inject(['conversation'], (dropCtx) => { registerSessionDrop(dropCtx, t) })
-  const sessions = ctx.get('sessions') as ISessions
+  const sessions = ctx.sessions
   const localDirectory = (id: MentionSessionId) => listedWorkingDirectory(sessions.list.getSnapshot(), id)
   const presence = createPathPresence((sessionId, path, signal) => {
     const binding = sessions.binding(sessionId)
@@ -195,7 +195,7 @@ export function apply(ctx: ClientContext): void {
       serialize: ref => Promise.resolve(ref),
     },
   }
-  const inputTriggers = ctx.get('inputTriggers') as InputTriggerServiceContract
+  const inputTriggers = ctx.inputTriggers
   ctx.effect(() => inputTriggers.registerSource(source), 'ui-reference: @ source')
 }
 

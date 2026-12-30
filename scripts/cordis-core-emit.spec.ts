@@ -46,7 +46,7 @@ describe('Cordis ctx.emit() listener errors', () => {
     const ctx = root()
     const reason = new Error('async listener failed')
     let pluginFiber!: Fiber
-    await ctx.plugin((child: Context) => {
+    await ctx.use((child: Context) => {
       pluginFiber = child.fiber
       child.on('emit-isolate-async' as never, async () => { throw reason })
     })

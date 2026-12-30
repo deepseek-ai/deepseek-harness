@@ -34,6 +34,8 @@ Linux x64/arm64 packages contain the static Landlock executable and separate gli
 
 From this directory, `pnpm build:ts` builds the entry, `pnpm build:native` builds the host's declared native payload, and `pnpm build:test-oracle` builds an independent flock syscall fixture. Then `pnpm test` exercises entry, lock, packaging, and available kernel behavior. Linux requires musl-gcc for a complete build; macOS uses cc. The root `pnpm run build:native-system` builds only the current host addon for source tests.
 
+When a draft pull request matches the [Node Addon System](../../.github/workflows/node-addon-system.yml) path filters, the first attempt runs both Linux builders. Marking the pull request ready for review starts all four builders, including Intel and Apple silicon Macs, without a new push. To test macOS earlier, select **Re-run all jobs** on the latest Node Addon System run.
+
 The [architecture](docs/architecture.md), [packaging](docs/packaging.md), and [release procedure](docs/release.md) own implementation and publication details.
 
 ### Dev Note

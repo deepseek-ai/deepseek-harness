@@ -28,7 +28,7 @@ let page: DingtalkPage
 beforeAll(async () => {
   host = await createHost()
   // `binDir` and `skillsDir` download nothing, so the release prefix is never requested.
-  await host.ctx.plugin(Dingtalk, {
+  await host.ctx.use(Dingtalk, {
     binDir: host.binDir, skillsDir: host.skillsDir, releaseUrls: ['https://releases.invalid/download'], releaseTimeoutMs: 5_000,
   })
   page = host.pages[0]!

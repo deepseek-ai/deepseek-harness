@@ -8,6 +8,18 @@
 /context:
   en: d707178e82df6cac
   zh: 804f9c94b618ac5d
+/context/ctx-reflect:
+  en: 91e589e598eae097
+  zh: aa9e480779e7e626
+/context/ctx-registry:
+  en: 8fb564389eb9f81b
+  zh: 6a72f658b856da18
+/context/ctx-accessor:
+  en: ae7b50b33f6f2f38
+  zh: d2183de817adf2a2
+/context/ctx-mixin:
+  en: 5b3798eb24bae645
+  zh: f7b2edcb56d16af5
 /context/ctx-extend-meta:
   en: fb7d6c4d1efc144a
   zh: 6f6c0385dbdd6afe
@@ -26,12 +38,6 @@
 /context/ctx-logger:
   en: 2f4076c95f125c0a
   zh: cbf26ede7dc404d2
-/context/ctx-reflect:
-  en: 7ba0d57a758fa1b8
-  zh: f5afc92797c8f0ce
-/context/ctx-registry:
-  en: fa4a92792e3b7c06
-  zh: ca9dfb1c725d4a2e
 /context/ctx-std:
   en: 70ced5d4a906da53
   zh: af04d046c7ae6895
@@ -53,24 +59,24 @@
 /context/static-members/context-intercept:
   en: 85dac871397c0ff5
   zh: bca9be8c77370543
+/context/static-members/context-services:
+  en: 8e580a8ba859f98b
+  zh: 566f23f42fc4c0fc
+/context/static-members/context-components:
+  en: beb1ab2742a0ed43
+  zh: aea5362b8590ba39
 /context/static-members/context-is-value:
   en: 47153ceb06148d8f
   zh: 27c88f218eb8859a
 /context/service-store-and-mixins:
   en: 9f7ca8a6a0f80512
   zh: 05e8cbc30e5709fc
-/context/service-store-and-mixins/ctx-get-name-strict:
-  en: c513386ddce81eff
-  zh: 4a5ff7d3aa8958ac
+/context/service-store-and-mixins/ctx-get-name:
+  en: 1f81aa4243377e1d
+  zh: 69748fc2b148cfbf
 /context/service-store-and-mixins/ctx-set-name-value:
   en: e7d295ba5e5dacb9
   zh: e8df6641b91d1653
 /context/service-store-and-mixins/ctx-provide-name-value:
   en: 5d62e920c885b5db
   zh: 1da5e1204583b291
-/context/service-store-and-mixins/ctx-accessor-name-options:
-  en: f347d63970107f92
-  zh: 073e7ab0b3ab4c71
-/context/service-store-and-mixins/ctx-mixin-name-mixins:
-  en: 467a7c4e53c2e669
-  zh: 078e35ade2564a28

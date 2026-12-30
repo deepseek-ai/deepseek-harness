@@ -68,13 +68,8 @@ export const InputBar = memo(function InputBar({
   const promptError = useSession(s => s.promptError) ?? null
   const running = useSession(s => s.running) ?? false
   const retryableFailure = useProjection('conversationContinuation') ?? undefined
-  const pendingHumanInput = useProjection('inbox', inbox =>
-    inbox?.['next-step'].some(message =>
-      typeof message === 'object' && message !== null && 'source' in message
-      && typeof message.source === 'object' && message.source !== null && 'kind' in message.source
-      && message.source.kind === 'user') ?? false)
+  const hasUnsettledInput = useSession(s => s.inbox.hasUnsettled) ?? false
   const historyOpen = useSession(s => s.openState === 'open') ?? false
-  const submissionPending = useSession(s => s.pendingSubmissions.length > 0) ?? false
   const subagent = useSession(s => s.subagent) ?? null
   const removed = useSession(s => s.removed) ?? false
   // Plan mode swaps the composer placeholder (the projection is the folded
@@ -359,7 +354,7 @@ export const InputBar = memo(function InputBar({
   // click would send a plain message, since uploads and command adjudication may prevent delivery.
   const primaryStops = running && steeringAvailable && !sending && (empty || blocked !== undefined)
   const primaryRetries = !running && subagent === null && empty && retryableFailure !== undefined
-    && !pendingHumanInput && historyOpen && !submissionPending && !disabled && input.queue.length === 0
+    && !hasUnsettledInput && historyOpen && !disabled && input.queue.length === 0
     && input.phase === 'plain' && retry !== undefined
   const primaryResumesQueue = !running && steeringAvailable && empty && !disabled && !machineBusy
     && input.phase === 'plain' && input.queue.length > 0 && resumeQueue !== undefined && !resumeQueueDenied

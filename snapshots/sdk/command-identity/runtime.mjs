@@ -6,7 +6,7 @@ export function apply(ctx) {
   ctx.on('agent/created', async ({ agent }) => {
     const permission = ctx.commands.find(agent, 'permission')
     if (permission === undefined) throw new Error('Snapshot requires the native permission definition')
-    await agent.ctx.plugin({
+    await agent.ctx.use({
       name: 'snapshot-scoped-command-identity',
       inject: ['commands'],
       apply(inner) {

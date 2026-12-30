@@ -120,13 +120,13 @@ async function measure(args: Args) {
     const json = new JsonStorageBackend(root)
     const { backend, batches, singles } = counted(json)
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(Storage)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SystemPrompt, {})
+    await ctx.use(ToolRuntime)
+    await ctx.use(Storage)
     ctx.effect(() => ctx.storage.backend.register('fixture', backend))
     const facility = new DomainFacility(ctx, { backend: 'fixture' })
     ctx.effect(() => {
@@ -144,7 +144,7 @@ async function measure(args: Args) {
     ctx.on('session/flush', async () => {})
 
     const openStart = performance.now()
-    await ctx.plugin(ScheduleService, {})
+    await ctx.use(ScheduleService, {})
     const openMs = performance.now() - openStart
     const start = performance.now()
     const result = args.mode === 'batch'

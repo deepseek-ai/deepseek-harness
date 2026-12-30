@@ -16,9 +16,9 @@ const tick = () => new Promise<void>(resolve => setTimeout(resolve, 0))
 
 async function setup() {
   const ctx = new Context()
-  // `ctx.plugin()` applies the plugin in a microtask; awaiting the fiber makes the services available here.
-  await ctx.plugin(Satori)
-  await ctx.plugin(Http)
+  // `ctx.use()` applies the plugin in a microtask; awaiting the fiber makes the services available here.
+  await ctx.use(Satori)
+  await ctx.use(Http)
   const bot = new TestBot(ctx, {}, { id: 'test:bot', platform: 'test' })
   bot.selfId = 'bot1'
   return { ctx, bot }

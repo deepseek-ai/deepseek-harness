@@ -13,11 +13,11 @@ import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 async function setup() {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(Sessions)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjections)
+  await ctx.use(Sessions)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjections)
   const calls = new PtcCalls(ctx)
-  await ctx.plugin(SandboxPolicy, { mode: 'workspace-write' })
+  await ctx.use(SandboxPolicy, { mode: 'workspace-write' })
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('ptc-calls') })
   const policy = () => ctx.sandboxPolicy.resolve({ session })
   const signal = new AbortController().signal

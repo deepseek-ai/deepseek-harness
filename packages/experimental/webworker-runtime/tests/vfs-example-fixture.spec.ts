@@ -169,7 +169,7 @@ describe('WebWorker preview VFS example', () => {
   it('restores the main production log with paging and tool coverage', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const { meta, inheritedEventCount, events } = readSession(VFS_EXAMPLE_SESSION_IDS.main)
     expect(meta).toMatchObject({
       id: VFS_EXAMPLE_SESSION_IDS.main,
@@ -309,7 +309,7 @@ describe('WebWorker preview VFS example', () => {
   it('restores one-shot and continuable child Sessions with durable descriptors', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const expected = [
       [VFS_EXAMPLE_SESSION_IDS.oneShot, 'one-shot'],
       [VFS_EXAMPLE_SESSION_IDS.continuable, 'continuable'],

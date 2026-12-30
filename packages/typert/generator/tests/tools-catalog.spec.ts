@@ -29,7 +29,7 @@ describe('model-driven tool package generation', () => {
     temporaryRoots.push(root)
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(TypertRegistry)
+    await ctx.use(TypertRegistry)
     const registry = ctx.typert
     for (const name of ['tools', 'tool-registry-ptc']) {
       const artifact = new FaceModelEmitter(host).emit(`@deepseek-ai/dsh-${name}`)

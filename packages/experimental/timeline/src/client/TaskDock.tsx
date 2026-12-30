@@ -53,7 +53,7 @@ export function TaskDock({
       value.blank &&
       !value.running &&
       !value.awaitingFirstTurn &&
-      value.pendingSubmissions.length === 0,
+      !value.inbox.hasUnsettled,
   )
   const [removing, setRemoving] = useState(false)
   const [failed, setFailed] = useState<{ sessionId: typeof sessionId; tree: Tree['id'] }>()

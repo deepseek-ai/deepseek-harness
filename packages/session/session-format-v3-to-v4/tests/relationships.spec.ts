@@ -28,7 +28,7 @@ const request = () => row('request/header', { reason: 'initial', header: { confi
 let ctx: Context
 beforeEach(async () => {
   ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
 })
 afterEach(async () => {
   await ctx.fiber.dispose()

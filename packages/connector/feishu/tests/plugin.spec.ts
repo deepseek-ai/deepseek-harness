@@ -42,7 +42,7 @@ describe('Feishu plugin', () => {
   const runtimeContext = async () => renderContextSections(await ctx.systemPrompt.assemble())
 
   it('lists the packaged feishu skill and loads its entry without running lark-cli', async () => {
-    await ctx.plugin(Feishu, { binDir })
+    await ctx.use(Feishu, { binDir })
 
     expect(await ctx.skills.list()).toEqual([{
       name: 'feishu',
@@ -64,7 +64,7 @@ describe('Feishu plugin', () => {
   })
 
   it('withdraws the runtime context and the skill on disposal', async () => {
-    const fiber = await ctx.plugin(Feishu, { binDir })
+    const fiber = await ctx.use(Feishu, { binDir })
     expect(await runtimeContext()).toEqual([{
       name: 'feishu:cli',
       text: cliPathContextText({ product: 'Feishu', program: 'lark-cli', executable: join(binDir, executableFileName(process.platform)) }, process.platform),
@@ -79,7 +79,7 @@ describe('Feishu plugin', () => {
   })
 
   it('shows the account on the Plugins page while the registry runs, and withdraws it with the plugin', async () => {
-    const fiber = await ctx.plugin(Feishu, { binDir })
+    const fiber = await ctx.use(Feishu, { binDir })
     expect(host.pages).toHaveLength(1)
     expect(host.pages[0]).toMatchObject({ key: FEISHU_PACKAGE, packageName: FEISHU_PACKAGE })
     expect(host.pages[0]!.source.snapshot().account.state).toBe('unchecked')

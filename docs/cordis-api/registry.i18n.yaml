@@ -9,8 +9,11 @@
   en: 002c10f39db567b7
   zh: 4bfdc14c16c43162
 /registry/ctx-inject-deps-callback:
-  en: 4b88f0257e7142b0
-  zh: 87342b92ed897b8c
+  en: 0680cc613b1b4e6c
+  zh: a6888c6c088aabf9
+/registry/ctx-use-plugin-args:
+  en: 137133cf5a438747
+  zh: f765b37ec1adfa2d
 /registry/ctx-plugin-plugin-args:
   en: cb5653c1791e78c1
   zh: 5d5e6e0d1e48264c

@@ -87,7 +87,7 @@ it('loads from cordis.yml and logs the native screenshot before the next model r
 
   const context = ctx = new Context()
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   context.loader.internal = {
     version: 'v2',

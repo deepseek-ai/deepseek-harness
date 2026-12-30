@@ -51,7 +51,7 @@ describe.skipIf(MODE === 'record').each(CASES)('web e2e: $name', (scenario) => {
     const edit = page.locator('[data-variant="edit"]')
     expect(await edit.textContent()).toContain(scenario.totals)
     expect(await edit.locator('[data-diff]').count()).toBe(0)
-    await edit.locator('[data-expandable]').click()
+    await edit.locator('[data-expandable]').click({ position: { x: 8, y: 12 } })
     const card = edit.locator('[data-diff]')
     await card.waitFor()
     expect(await card.getByText(scenario.shared, { exact: true }).count()).toBe(1)

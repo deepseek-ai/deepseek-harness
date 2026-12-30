@@ -11,7 +11,7 @@ import { Context } from 'cordis'
 import Loader from '@cordisjs/plugin-loader'
 
 const root = new Context()
-await root.plugin(Loader, { baseUrl: import.meta.url })
+await root.use(Loader, { baseUrl: import.meta.url })
 
 const id = await root.loader.create({
   name: './plugins/example',

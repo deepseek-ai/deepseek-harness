@@ -15,4 +15,4 @@ it('validates and updates onboarding preferences without remounting', async () =
   expect(configuration.entry.fiber).toBe(configuration.fiber)
 })
 
-it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(ctx => ctx.plugin(HostPlugin)))
+it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(ctx => ctx.use(HostPlugin)))

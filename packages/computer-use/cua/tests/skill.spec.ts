@@ -1,6 +1,8 @@
 /** A native CUA provider registers the packaged computer-use skill in a mounted skill registry while `offerSkill` is on. */
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
@@ -40,31 +42,33 @@ async function host(): Promise<Context> {
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(ComputerUseRegistry)
-  await ctx.plugin(Subprocess, [])
+  await ctx.use(ComputerUseRegistry)
+  await ctx.use(Subprocess, [])
   return ctx
 }
 
 it('registers no skill when offerSkill is false', async () => {
   const ctx = await host()
-  await ctx.plugin(SkillRegistry)
-  const entry = await ctx.plugin(provider, { offerSkill: false })
+  await ctx.use(SkillRegistry)
+  const { agent: scope } = await ctx.agents.create({ sessionId: brandString<SessionId>('skill') })
+  const entry = await ctx.use(provider, { offerSkill: false, agentPreset: false })
 
   expect(entry.state).toBe(FiberState.ACTIVE)
-  expect(await ctx.skills.list()).toEqual([])
-  expect(await ctx.skills.get('computer-use')).toBeUndefined()
+  expect(await ctx.skills.list({ scope })).toEqual([])
+  expect(await ctx.skills.get('computer-use', { scope })).toBeUndefined()
 })
 
 it('lists the skill by default, loads the packaged rules, and withdraws both with the provider', async () => {
   const ctx = await host()
-  await ctx.plugin(SkillRegistry)
-  const entry = await ctx.plugin(provider, {})
+  await ctx.use(SkillRegistry)
+  const { agent: scope } = await ctx.agents.create({ sessionId: brandString<SessionId>('skill') })
+  const entry = await ctx.use(provider, { agentPreset: false })
 
-  expect(await ctx.skills.list()).toEqual([SUMMARY])
+  expect(await ctx.skills.list({ scope })).toEqual([SUMMARY])
   const packaged = await readFile(new URL('../assets/computer-use.md', import.meta.url), 'utf8')
-  expect(await ctx.skills.get('computer-use')).toEqual({ ...SUMMARY, content: packaged.trimEnd() })
+  expect(await ctx.skills.get('computer-use', { scope })).toEqual({ ...SUMMARY, content: packaged.trimEnd() })
 
   await entry.dispose()
-  expect(await ctx.skills.list()).toEqual([])
-  expect(await ctx.skills.get('computer-use')).toBeUndefined()
+  expect(await ctx.skills.list({ scope })).toEqual([])
+  expect(await ctx.skills.get('computer-use', { scope })).toBeUndefined()
 })

@@ -360,22 +360,30 @@ it.skipIf(process.platform === 'win32').each(companions)(
       rmSync(dir, { recursive: true, force: true })
     })
     const summary = join(dir, 'summary')
+    // Shell startup diagnostics can appear on stderr before the first gh call.
+    const argsFile = join(dir, 'gh-args')
     const tag = 'dsh-v0.2.3-alpha.4'
     const url = `https://github.com/${repository}/actions/runs/123`
     const run = (mockUrl: string) => spawnSync('bash', ['-eo', 'pipefail', '-c', `
       gh() {
-        printf '%s\\n' "$@" >&2
+        printf '%s\\n' "$@" >> "$GH_ARGS_FILE"
         printf '%s' "$MOCK_RUN_URL"
       }
       ${step.run}
     `], {
       encoding: 'utf8',
-      env: { GITHUB_REPOSITORY: repository, GITHUB_REF_NAME: tag, GITHUB_STEP_SUMMARY: summary, MOCK_RUN_URL: mockUrl },
+      env: {
+        GITHUB_REPOSITORY: repository,
+        GITHUB_REF_NAME: tag,
+        GITHUB_STEP_SUMMARY: summary,
+        GH_ARGS_FILE: argsFile,
+        MOCK_RUN_URL: mockUrl,
+      },
     })
     const success = run(url)
     expect(success.error).toBeUndefined()
-    expect(success.status).toBe(0)
-    expect(success.stderr.trim().split('\n')).toEqual([
+    expect(success.status, success.stderr).toBe(0)
+    expect(readFileSync(argsFile, 'utf8').trimEnd().split('\n')).toEqual([
       'api', '--method', 'POST', '-H', 'X-GitHub-Api-Version: 2026-03-10',
       `repos/${repository}/actions/workflows/${workflowFile}/dispatches`,
       '-f', `ref=${tag}`, ...inputs, '--jq', '.html_url // empty',

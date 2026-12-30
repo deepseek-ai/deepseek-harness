@@ -46,8 +46,8 @@ export function apply(ctx: Context): void {
     } finally {
       await domain.close()
     }
-    await ctx.plugin(ScheduleService, {})
-    await ctx.plugin({
+    await ctx.use(ScheduleService, {})
+    await ctx.use({
       name: 'source-task-input-consumer',
       inject: ['schedule'],
       apply(scope: Context) {

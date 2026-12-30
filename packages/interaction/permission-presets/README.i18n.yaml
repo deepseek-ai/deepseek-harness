@@ -9,8 +9,8 @@
   en: 083e8c1dbc2c401a
   zh: 07b62096a7a24447
 /deepseek-ai-dsh-permission-presets/summary:
-  en: 75a5c477313feb23
-  zh: 9e036411e14edf1b
+  en: 3b54d55b392b2f31
+  zh: 86487bbb3db94b2b
 /deepseek-ai-dsh-permission-presets/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,17 +18,17 @@
   en: 0b93409c92e2a769
   zh: 4b4e10636760bb15
 /deepseek-ai-dsh-permission-presets/use-this-package/configuring-presets:
-  en: c561222e0c816e45
-  zh: bdab7b277c9564b7
+  en: 4b4286f6f526d967
+  zh: 1eb94c61aa996b61
 /deepseek-ai-dsh-permission-presets/use-this-package/switching-presets:
   en: ede3169d799a7578
   zh: cb88e3ade597e486
 /deepseek-ai-dsh-permission-presets/use-this-package/what-users-see:
-  en: 628a5bdd956e206c
-  zh: 172be9a9748d65ce
+  en: 723728cb37980bc1
+  zh: 3384f34f927529b6
 /deepseek-ai-dsh-permission-presets/use-this-package/session-defaults:
-  en: 6230bcaf4127f2d5
-  zh: 3c33ebde3daaf6a5
+  en: 1658607695e56fae
+  zh: 9356cfd39ef3527e
 /deepseek-ai-dsh-permission-presets/understand-the-implementation:
   en: f5c37bc882b3f0d1
   zh: 8203bea78976aefc
@@ -39,8 +39,8 @@
   en: b01849a5fa73aae9
   zh: cbd7fcf50117502b
 /deepseek-ai-dsh-permission-presets/understand-the-implementation/read-side-and-custom:
-  en: 7d8e406d2fb801e6
-  zh: 9207f6ea1ebb2747
+  en: 9c8f51767a8ae588
+  zh: f91d18968b61e96d
 /deepseek-ai-dsh-permission-presets/understand-the-implementation/session-pinning-and-blank-reuse:
   en: 88a6095e3e4a8ec8
   zh: 150ab4dc54292c77
@@ -57,8 +57,8 @@
   en: 40294c1c31b74824
   zh: ef3368fe16abff21
 /deepseek-ai-dsh-permission-presets/known-limitations-and-deferred-work:
-  en: 8f245d69661be63f
-  zh: d14108248083eaa5
+  en: d7a2cc141f32d401
+  zh: c3241acf8d5c2c5b
 /deepseek-ai-dsh-permission-presets/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

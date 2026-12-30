@@ -122,16 +122,16 @@ async function fixture() {
     await new Promise<void>((resolve) => { server.close(() => { resolve() }); server.closeAllConnections() })
   })
   const ctx = new Context()
-  const credentials = ctx.plugin(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
+  const credentials = ctx.use(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
   await credentials
-  const authorization = ctx.plugin(AuthorizationService)
+  const authorization = ctx.use(AuthorizationService)
   await authorization
   // The composed client identity is this fixture's choice; `null` is the web profile's documented setting.
-  const provider = ctx.plugin(DeepSeekAccount, {
+  const provider = ctx.use(DeepSeekAccount, {
     platformOrigin: origin, harnessOrigin: origin, allowLoopbackHttp: true, requestTimeoutMs: 5_000, desktopPlatform: null,
   })
   await provider
-  const service = ctx.plugin(DeepSeekAccountNotifications, { requestTimeoutMs: 5_000 })
+  const service = ctx.use(DeepSeekAccountNotifications, { requestTimeoutMs: 5_000 })
   await service
   cleanups.push(async () => {
     await service.dispose(); await provider.dispose(); await authorization.dispose(); await credentials.dispose()

@@ -195,7 +195,7 @@ describe('adaptive directory picker client half', () => {
   it.each(['native', 'browse'] as const)('follows the %s access regime of its provider', async (kind) => {
     vi.stubGlobal(DIRECTORY_PICKER_BACKEND_KEY, { kind })
     const ctx = new Context()
-    await ctx.plugin(SlotRegistry).await()
+    await ctx.use(SlotRegistry).await()
     const allows = vi.fn(() => false)
     new StaticRemoteAccess(ctx, allows)
     const slots = ctx.get('slots') as SlotRegistry
@@ -203,7 +203,7 @@ describe('adaptive directory picker client half', () => {
       name: 'root',
       children: Object.fromEntries(HOLES.map(name => [name, { kind: 'single', scope: 'root' }])),
     } as never, () => null)
-    const fiber = ctx.plugin({ inject: [...inject], apply })
+    const fiber = ctx.use({ inject: [...inject], apply })
     await fiber.await()
     if (kind === 'native') {
       // Unchanged native regime: no picker access, no flow and no occupancy.

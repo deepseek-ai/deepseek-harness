@@ -29,7 +29,7 @@ export function registerFileMenus(ctx: Context, actions: FileActions, t: (key: F
   ) => async (signal: AbortSignal): Promise<Blob> => {
     const result = await ctx.remote.workspaceFiles.readBytes(sessionId, locationOf(path, hostId), {}, signal)
     if (!result.ok) throw new Error(error)
-    return new Blob([new Uint8Array(result.value.data)], { type: mediaType })
+    return result.value.data.slice(0, result.value.data.size, mediaType)
   }
   const save = async (source: FileActionSource, mode: 'download' | 'saveAs'): Promise<void> => {
     const result = await actions.save(source, mode)

@@ -8,7 +8,7 @@ import type { Harness } from './harness.ts'
 export async function mountSearchSubprocess(harness: Harness): Promise<string> {
   const home = join(harness.outside, 'home')
   await mkdir(home)
-  await harness.ctx.plugin(LocalSubprocessRuntime)
+  await harness.ctx.use(LocalSubprocessRuntime)
   const spawn = harness.ctx.subprocess.spawn.bind(harness.ctx.subprocess)
   harness.ctx.subprocess.spawn = spec => spawn({
     ...spec,

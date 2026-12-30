@@ -29,10 +29,7 @@ function unwrap<T>(result: RemoteResult<T>): T {
   return result.value
 }
 
-/**
- * Register native preview in a document with frame forwarding whose Host renders this workspace locally; others keep
- * the existing preview.
- */
+/** Register native preview when the document supports frame forwarding and the Host can render native previews. */
 async function register(ctx: Context): Promise<void> {
   const frames = ctx.frameForwarding
   const availability = await ctx.remote.officePreview.availability()
@@ -62,7 +59,7 @@ async function register(ctx: Context): Promise<void> {
  * @returns Disposer withdrawing the UI before its Remote contribution.
  */
 export async function mountOfficePreview(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
-  const remote = ctx.plugin(scope => scope.remote.$mount(contribution))
+  const remote = ctx.use(scope => scope.remote.$mount(contribution))
   const ui = ctx.inject(['remote:officePreview', 'frameForwarding', ...inject.slice(1)], async (scope) => {
     await remote
     await register(scope)

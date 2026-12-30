@@ -60,7 +60,7 @@ function namespace(hosts: readonly ExecHostOptionHost[] = [BUILD]) {
 async function base(remoteFace = namespace()) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
   const remote = new MountingRemote(ctx, { execHostOption: remoteFace.face })
@@ -80,7 +80,7 @@ async function base(remoteFace = namespace()) {
 
 async function bench(remoteFace = namespace()) {
   const services = await base(remoteFace)
-  const fiber = services.ctx.plugin({ inject: [...inject], apply: (child: Context) => mountExecHost(child, contribution) })
+  const fiber = services.ctx.use({ inject: [...inject], apply: (child: Context) => mountExecHost(child, contribution) })
   await fiber.await()
   return { ...services, fiber }
 }
@@ -138,7 +138,7 @@ it('leaves every surface\'s own directory flow alone, and carries the action\'s 
   const { ctx, slots, face: remoteFace } = services
   const Picker = () => null
   ctx.slots.register({ name: HOLES[1] }, Picker)
-  const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountExecHost(child, contribution) })
+  const fiber = ctx.use({ inject: [...inject], apply: (child: Context) => mountExecHost(child, contribution) })
   await fiber.await()
   await vi.waitFor(() => { expect(actionEntry(slots)).toBeDefined() })
   // The page's picker is the only entry of its hole, and a hole without one stays empty.
@@ -226,7 +226,7 @@ it('withdraws the Remote when the row cannot register', async () => {
     if (name === 'conversation.session.panel.environment.row') throw new Error('slot failed')
     return original(name, ...rest)
   })
-  const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountExecHost(child, contribution) })
+  const fiber = ctx.use({ inject: [...inject], apply: (child: Context) => mountExecHost(child, contribution) })
   await expect(fiber).rejects.toThrow('slot failed')
   expect(remote.unmounted).toHaveBeenCalledOnce()
   // The host list the failed mount opened is closed with it.
@@ -240,10 +240,10 @@ it('loads the browser entry through its generated Remote contribution', async ()
   expect(browser.inject).toEqual(inject)
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const remote = new MountingRemote(ctx, { execHostOption: namespace().face })
-  const fiber = ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
+  const fiber = ctx.use({ inject: [...browser.inject], apply: browser.apply })
   await fiber.await()
   expect(remote.mounted).toHaveBeenCalledWith(contribution)
   await fiber.dispose()

@@ -245,7 +245,7 @@ describe('SidebarRightTabRegistry — lifetime', () => {
   it('drops a type registered inside another plugin\'s effect when that plugin is disposed', async () => {
     const ctx = new Context()
     const registry = new SidebarRightTabRegistry(ctx)
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       apply(inner: Context) {
         inner.effect(() => registry.register(typeFor('text', ['dsh-resource://file/**'])), 'test: text type')
       },

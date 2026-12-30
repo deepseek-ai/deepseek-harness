@@ -6,7 +6,7 @@ import type { DeepSeekAuthCredential } from '@deepseek-ai/dsh-deepseek-auth'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { arch, platform, release } from 'node:os'
 import { promises as streamPromises } from 'node:stream'
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context, Service, type Disposable } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
@@ -99,7 +99,7 @@ interface Attempt {
   running: Promise<void>
   origin: string
   loginSource: 'web' | 'desktop'
-  disposeCallback?: () => boolean
+  disposeCallback?: Disposable<void>
   callback?: ServerResponse
   initialProfile?: { token: string; value: AccountDetails['profile'] }
   completionUrl?: string

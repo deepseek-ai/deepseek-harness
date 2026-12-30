@@ -59,7 +59,7 @@ async function send(
 ) {
   const server = await mockServer([{ status: 401, body: JSON.stringify({ error: { message: 'fixture rejection' } }) }])
   const ctx = new Context()
-  const runtime = ctx.plugin(LlmRuntime)
+  const runtime = ctx.use(LlmRuntime)
   try {
     await runtime
     // The serializer requires an API key even though the local server does not authenticate.
@@ -98,7 +98,7 @@ describe('serialized conversation updates', () => {
     const server = await mockServer([{ events }, { events }])
     const ctx = new Context()
     try {
-      await ctx.plugin(LlmRuntime)
+      await ctx.use(LlmRuntime)
       const adapter = new LlmPiAi.PiAiAdapter({
         profiles: () => resolveProfiles({ openai: { baseURL: server.url, transport: 'sse' } }),
         resolveApiKey: () => Promise.resolve('sk-fixture-key'),

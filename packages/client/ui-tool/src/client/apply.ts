@@ -50,19 +50,20 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     children: {
       'tool.call.toolview': { kind: 'keyed', scope: 'session' },
+      'tool.call.annotation': { kind: 'list', scope: 'session', inline: true },
     },
     inject: toolInject,
   }, ToolCallTree))
 
-  ctx.plugin(bashToolviewSample)
-  ctx.plugin(readToolview)
-  ctx.plugin(readImageToolview)
-  ctx.plugin(officeToolview)
-  ctx.plugin(fileMutationToolview)
-  ctx.plugin(searchToolview)
-  ctx.plugin(sourceCodeToolview)
-  ctx.plugin(webToolview)
-  ctx.plugin(todoToolview)
-  ctx.plugin(detailsToolview)
-  ctx.plugin(askQuestionToolview)
+  ctx.use(bashToolviewSample)
+  ctx.use(readToolview)
+  ctx.use(readImageToolview)
+  ctx.use(officeToolview)
+  ctx.use(fileMutationToolview)
+  ctx.use(searchToolview)
+  ctx.use(sourceCodeToolview)
+  ctx.use(webToolview)
+  ctx.use(todoToolview)
+  ctx.use(detailsToolview)
+  ctx.use(askQuestionToolview)
 }

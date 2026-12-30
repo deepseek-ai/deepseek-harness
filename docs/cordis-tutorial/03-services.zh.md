@@ -30,7 +30,7 @@ export class GreeterService extends Service {
 export const name = 'greeter'
 
 export function apply(ctx: Context) {
-  ctx.plugin(GreeterService)
+  ctx.use(GreeterService)
 }
 ```
 
@@ -39,7 +39,7 @@ export function apply(ctx: Context) {
 - **运行时**：`super(ctx, 'greeter')` 以名称 `greeter` 注册该实例。此后，任何插件都可以通过 `ctx.greeter` 访问它。注册属于 effect，卸载提供方时会移除该服务。
 - **编译时**：`declare module '@deepseek-ai/cordis'` 块使用 TypeScript 声明合并，把 `greeter` 加入 `Context` 接口，使 `ctx.greeter` 在各处都能通过类型检查。它不会生成代码；没有该声明时，服务在运行时仍能工作，但消费方会失去类型安全。
 
-`Service` 子类本身就是插件（第 1 章介绍的类形态），因此 `ctx.plugin(GreeterService)` 会像挂载其他插件一样挂载它。
+`Service` 子类本身就是插件（第 1 章介绍的类形态），因此 `ctx.use(GreeterService)` 会像挂载其他插件一样挂载它。
 
 ## 使用 `inject` 消费服务
 

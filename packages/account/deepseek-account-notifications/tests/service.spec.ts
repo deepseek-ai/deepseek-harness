@@ -21,7 +21,7 @@ async function fixture(options: { requestTimeoutMs?: number; signedIn?: boolean 
   const account = businessApiAccount('https://harness.example.test')
   if (options.signedIn !== false) account.signIn()
   ctx.provide('deepseekAccount', account.service as never)
-  const service = ctx.plugin(DeepSeekAccountNotifications, { requestTimeoutMs: options.requestTimeoutMs ?? 5_000 })
+  const service = ctx.use(DeepSeekAccountNotifications, { requestTimeoutMs: options.requestTimeoutMs ?? 5_000 })
   await service
   return { ctx, service, api: ctx.deepseekAccountNotifications, account }
 }

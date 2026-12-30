@@ -21,9 +21,11 @@ export type ReadOfficeDocument = (file: SessionFile, signal: AbortSignal) => Pro
 /** Authorized cached reads carry explicit scheduling intent to the Host. */
 export type ReadOfficeBytes = (file: SessionFile, signal: AbortSignal, priority: OfficeKitPriority) => ReturnType<ReadOfficeDocument>
 
+/** Authorize one Office source and report its current identity and version. */
+export type StatOfficeSource = (file: SessionFile, signal: AbortSignal) => Promise<RemoteResult<WorkspaceFileStat>>
+
 type Result = Awaited<ReturnType<ReadOfficeDocument>>
 type Success = Extract<Result, { ok: true }>
-type Stat = (file: SessionFile, signal: AbortSignal) => Promise<RemoteResult<WorkspaceFileStat>>
 interface Pending {
   readonly controller: AbortController
   readonly promise: Promise<Result>
@@ -46,15 +48,15 @@ export class OfficePreviewCache {
 
   /**
    * @param stat - authorized source metadata lookup.
-   * @param convert - Host render Remote returning binary PDF bytes borrowed read-only by callers.
+   * @param convert - Host render Remote returning a PDF Blob shared by callers.
    * @param maxEntries - maximum completed results retained.
-   * @param maxBytes - maximum retained PDF byteLength.
+   * @param maxBytes - maximum total PDF bytes.
    * @param maxPending - maximum unsettled Host conversion requests, including cancellation teardown.
    * @param maxReaders - maximum readers, including metadata lookups.
    * @param generation - current Host renderer generation, checked before cached reuse.
    * @param busy - localized capacity failure.
    */
-  constructor(private readonly stat: Stat, private readonly convert: ReadOfficeBytes,
+  constructor(private readonly stat: StatOfficeSource, private readonly convert: ReadOfficeBytes,
     private readonly maxEntries: number, private readonly maxBytes: number,
     private readonly maxPending: number, private readonly maxReaders: number,
     private readonly currentGeneration: (signal: AbortSignal) => Promise<RemoteResult<OfficeKitGeneration>>,
@@ -66,7 +68,7 @@ export class OfficePreviewCache {
    * @param file - Session authorization scope and source path.
    * @param signal - this caller's lifetime.
    * @param priority - foreground preview or speculative read.
-   * @returns current PDF bytes borrowed read-only, or a declared source-read failure; cancellation rejects.
+   * @returns the current PDF Blob, or a declared source-read failure; cancellation rejects.
    */
   async read(file: SessionFile, signal: AbortSignal, priority: OfficeKitPriority = 'foreground'): Promise<Result> {
     signal.throwIfAborted()
@@ -107,7 +109,9 @@ export class OfficePreviewCache {
     signal.throwIfAborted()
     if (!metadata.ok) return metadata
     if (generation.value !== this.generation) throw this.superseded
-    const key = JSON.stringify([generation.value, file.sessionId, metadata.value.absolutePath, metadata.value.version])
+    const key = JSON.stringify([
+      generation.value, file.sessionId, file.hostId ?? null, metadata.value.absolutePath, metadata.value.version,
+    ])
     const cached = this.ready.get(key)
     if (cached !== undefined) {
       this.ready.delete(key)
@@ -179,13 +183,13 @@ export class OfficePreviewCache {
 
   private retain(key: string, result: Success): void {
     const previous = this.ready.get(key)
-    if (previous !== undefined) { this.ready.delete(key); this.bytes -= previous.value.data.byteLength }
-    const size = result.value.data.byteLength
+    if (previous !== undefined) { this.ready.delete(key); this.bytes -= previous.value.data.size }
+    const size = result.value.data.size
     if (size > this.maxBytes) return
     while (this.ready.size >= this.maxEntries || this.bytes + size > this.maxBytes) {
       const oldest = this.ready.entries().next().value as [string, Success]
       this.ready.delete(oldest[0])
-      this.bytes -= oldest[1].value.data.byteLength
+      this.bytes -= oldest[1].value.data.size
     }
     this.ready.set(key, result)
     this.bytes += size

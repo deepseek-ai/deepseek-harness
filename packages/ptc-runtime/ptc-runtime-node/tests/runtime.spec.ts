@@ -14,7 +14,7 @@ import { mountRuntime } from './setup.ts'
 const sandboxUsable = await (async () => {
   const probe = new Context()
   try {
-    await probe.plugin(Sandbox, {})
+    await probe.use(Sandbox, {})
     await probe.sandbox.confine([process.execPath, '--version'], { mode: 'read-only', workspaceRoot: process.cwd() })
     return true
   } catch (error: unknown) {

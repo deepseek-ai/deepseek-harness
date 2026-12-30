@@ -13,6 +13,92 @@ Cordis 插件的根依赖容器和子依赖容器。
 
 [源码](../../vendor/cordis/src/context.ts)
 
+### ctx.reflect
+
+```ts cordis-catalog
+/**
+ * The service registry.
+ *
+ * @deprecated Use `ctx[Context.services]` instead.
+ * @returns the service registry.
+ */
+get reflect(): ServiceRegistry
+```
+
+服务注册表。
+
+**返回**服务注册表。
+
+[源码](../../vendor/cordis/src/context.ts)
+
+### ctx.registry
+
+```ts cordis-catalog
+/**
+ * The component registry.
+ *
+ * @deprecated Use `ctx[Context.components]` instead.
+ * @returns the component registry.
+ */
+get registry(): ComponentRegistry
+```
+
+组件注册表。
+
+**返回**组件注册表。
+
+[源码](../../vendor/cordis/src/context.ts)
+
+### ctx.accessor
+
+```ts cordis-catalog
+/**
+ * Define a computed context property backed by get/set hooks.
+ *
+ * The accessor is removed when the current fiber unloads. Throws if the name is already declared.
+ *
+ * @deprecated Use `ctx[Context.services].accessor(name, options)` instead.
+ * @param name — the context property name.
+ * @param options — the `get` hook and optional `set` hook.
+ * @returns a disposer that removes the accessor.
+ */
+get accessor(): (name: string, options: Omit<Property.Accessor, 'type'>) => () => void
+```
+
+定义一个由 get/set 钩子支持的计算型上下文属性。
+
+当前 fiber 卸载时会移除该访问器。如果该名称已被声明，则抛出异常。
+
+**返回**一个移除该访问器的资源释放函数。
+
+[源码](../../vendor/cordis/src/context.ts)
+
+### ctx.mixin
+
+```ts cordis-catalog
+/**
+ * Expose selected members of a service directly on `ctx`.
+ *
+ * Each mixed-in key becomes an accessor that forwards to the service
+ * (binding methods to it), so e.g. `ctx.on` forwards to `ctx.events.on`.
+ * Mixins are removed when the current fiber unloads.
+ *
+ * @deprecated Use `ctx[Context.services].mixin(name, mixins)` instead.
+ * @param source — the context property holding the source service, or a source object.
+ * @param mixins — keys to forward, or a source-key → ctx-key map.
+ * @returns a disposer that removes all created accessors.
+ */
+get mixin(): (source: any, mixins: string[] | Dict<string>) => () => void
+```
+
+直接在 `ctx` 上公开服务的指定成员。
+
+每个混入的键都会成为一个转发到该服务的访问器，并将方法绑定到该服务。例如，`ctx.on` 会转发到 `ctx.events.on`。当前 fiber 卸载时会移除这些混入。
+
+**返回**一个移除所有已创建访问器的资源释放函数。
+
+[源码](../../vendor/cordis/src/context.ts)
+
 ### ctx.extend(meta?)
 
 ```ts cordis-catalog
@@ -134,28 +220,6 @@ logger: LoggerService
 
 [源码](../../vendor/cordis/src/context.ts)
 
-### ctx.reflect
-
-```ts cordis-catalog
-/** The reflection layer backing the context proxy (`ctx.get`, `ctx.provide`, ...). */
-reflect: ReflectService
-```
-
-为上下文代理提供支持的反射层（`ctx.get`、`ctx.provide` 等）。
-
-[源码](../../vendor/cordis/src/context.ts)
-
-### ctx.registry
-
-```ts cordis-catalog
-/** The plugin registry. Its methods are mixed onto `ctx` (`ctx.plugin`, `ctx.inject`). */
-registry: RegistryService
-```
-
-插件注册表。它的方法会混入 `ctx`（`ctx.plugin`、`ctx.inject`）。
-
-[源码](../../vendor/cordis/src/context.ts)
-
 ### ctx.std
 
 ```ts cordis-catalog
@@ -224,6 +288,28 @@ static readonly intercept: unique symbol
 
 [源码](../../vendor/cordis/src/context.ts)
 
+### Context.services
+
+```ts cordis-catalog
+/** Symbol key for the service registry (`ctx[Context.services]`). */
+static readonly services: unique symbol
+```
+
+服务注册表的 symbol 键（`ctx[Context.services]`）。
+
+[源码](../../vendor/cordis/src/context.ts)
+
+### Context.components
+
+```ts cordis-catalog
+/** Symbol key for the component registry (`ctx[Context.components]`). */
+static readonly components: unique symbol
+```
+
+组件注册表的 symbol 键（`ctx[Context.components]`）。
+
+[源码](../../vendor/cordis/src/context.ts)
+
 ### Context.is(value)
 
 ```ts cordis-catalog
@@ -251,27 +337,28 @@ static is(value: any): value is Context
 
 ## 服务存储与混入
 
-### ctx.get(name, strict?)
+### ctx.get(name)
 
 ```ts cordis-catalog
 /**
- * Read a service from the store without the inject requirement.
+ * Get a service value without requiring `inject`.
+ *
+ * Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not ready (`fiber.isReady` is false) is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
  *
  * @param name — the service name.
- * @param strict — when `true` (default), only return implementations
- * whose providing fiber is currently active.
- * @returns the service value, or `undefined` when not (yet) provided.
+ * @returns the service value, or `undefined` when not available.
  */
-get<K extends string & keyof this>(name: K, strict?: boolean): undefined | this[K]
-get(name: string, strict?: boolean): any
+get<K extends string & keyof this>(name: K): undefined | this[K]
+get(name: string): any
 ```
 
-从存储中读取服务，无需满足注入要求。
+获取服务值，无需满足 `inject` 要求。
+
+如果当前隔离域中没有 fiber 提供该服务，则返回 `undefined`。当调用方 fiber 或其祖先提供该服务，或调用代码已注入该服务时，即使提供方尚未就绪（`fiber.isReady` 为 false），仍会返回该实现。
 
 - `name`：服务名称。
-- `strict`：设为 `true`（默认值）时，仅返回其提供方 fiber 当前处于活动状态的实现。
 
-**返回**服务值；如果尚未提供，则返回 `undefined`。
+**返回**服务值；不可用时返回 `undefined`。
 
 [源码](../../vendor/cordis/src/reflect.ts)
 
@@ -327,55 +414,5 @@ fiber 激活后，该服务对同一隔离作用域内的依赖方可见；当�
 - `value`：服务值。
 
 **返回**一个用于取消注册该服务的资源释放函数。
-
-[源码](../../vendor/cordis/src/reflect.ts)
-
-### ctx.accessor(name, options)
-
-```ts cordis-catalog
-/**
- * Define a computed context property backed by get/set hooks.
- *
- * The accessor is removed when the current fiber unloads. Throws if the
- * name is already declared.
- *
- * @param name — the context property name.
- * @param options — the `get` hook and optional `set` hook.
- */
-accessor(name: string, options: Omit<Property.Accessor, 'type'>): void
-```
-
-定义一个由 get/set 钩子支持的计算型上下文属性。
-
-当前 fiber 卸载时会移除该访问器。如果该名称已被声明，则抛出异常。
-
-- `name`：上下文属性名称。
-- `options`：`get` 钩子和可选的 `set` 钩子。
-
-[源码](../../vendor/cordis/src/reflect.ts)
-
-### ctx.mixin(name, mixins)
-
-```ts cordis-catalog
-/**
- * Expose selected members of a service directly on `ctx`.
- *
- * Each mixed-in key becomes an accessor that forwards to the service
- * (binding methods to it), so e.g. `ctx.on` forwards to `ctx.events.on`.
- * Mixins are removed when the current fiber unloads.
- *
- * @param name — the context property holding the source service.
- * @param mixins — keys to forward, or a source-key → ctx-key map.
- */
-mixin<K extends string & keyof this>(name: K, mixins: (keyof this & keyof this[K])[] | Dict<string>): void
-mixin<T extends {}>(source: T, mixins: (keyof this & keyof T)[] | Dict<string>): void
-```
-
-直接在 `ctx` 上公开服务的指定成员。
-
-每个混入的键都会成为一个转发到该服务的访问器，并将方法绑定到该服务。例如，`ctx.on` 会转发到 `ctx.events.on`。当前 fiber 卸载时会移除这些混入。
-
-- `name`：存放源服务的上下文属性。
-- `mixins`：要转发的键，或从源键到 ctx 键的映射。
 
 [源码](../../vendor/cordis/src/reflect.ts)

@@ -16,10 +16,11 @@ import type { PromptContentPart, QueueAction, SessionRequestId } from '../../typ
 import type { PendingSubmissionAttachment, SessionSnapshot } from './snapshot.ts'
 
 /**
- * Why a local submission echo left the snapshot: `observed` when its durable
- * `user/message` event or host queue occurrence arrived (with the admitted
- * attachment references in prompt order), `failed` when the prompt was rejected,
- * threw, or was aborted before acceptance.
+ * Why a local submission echo retired: `observed` when its durable `user/message`
+ * event, Host `inbox['next-turn']` row, or a reconnect baseline past its last
+ * projected sequence superseded it (with admitted attachment references in prompt
+ * order); `failed` when it was abandoned or rejected before acceptance, canceled
+ * in `admitting.settled`, or discarded by `Session.dispose()`.
  */
 export type PendingSubmissionRetirement =
   | {
@@ -76,14 +77,15 @@ export interface ISession {
   executionWorkingDirectory(): string | undefined
   /**
    * Register one local submission echo before the caller serializes and sends
-   * the prompt. The echo reconciles against Host events from then on, and
-   * enters `snapshot.pendingSubmissions` once the Host accepted the prompt:
-   * when {@link prompt} reports the receipt or an Inbox row carrying the
-   * request id arrives, whichever comes first. The Chat echoes persist until
-   * durable admission; transcript identities also wait for the Inbox claim
-   * watermark so stale queue rows stay suppressed. Queued echoes retire on
-   * queue acceptance. Identified failures retire submissions that have not
-   * already reached durable admission.
+   * the prompt. The echo reconciles against Host `inbox` and `admitting`
+   * projections and `session/follow` history inside the Session inbox reconciler,
+   * and enters `snapshot.inbox` once the Host accepts the prompt: when
+   * {@link prompt} reports the receipt or an Inbox row carrying the request id
+   * arrives, whichever comes first. `queued` echoes retire once observed in
+   * `inbox['next-turn']`; echoes claimed into `admitting.admitting` or `steering`
+   * persist until their durable `user/message` arrives. Canceled settlements
+   * and identified failures retire submissions that have not reached durable
+   * admission.
    * @param input - echo content and the optional settlement callback.
    * @returns the minted identity for {@link prompt} plus the pre-prompt abandon path.
    */
@@ -104,7 +106,7 @@ export interface ISession {
     mode: 'queue' | 'steer',
     signal?: AbortSignal,
     requestId?: SessionRequestId,
-  ): Promise<RemoteResult<{ accepted: true }>>
+  ): Promise<RemoteResult<{ readonly accepted: true; readonly admitted?: boolean }>>
   /**
    * Resolve one stored image using this Session's gateway permission scope.
    * @param attachment - complete image reference from the folded session log.

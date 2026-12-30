@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { resolveConfigPath } from '@deepseek-ai/dsh-app-boot'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { runFixtureTurn } from '@deepseek-ai/dsh-loader-smoke'
-import { bootProductionProfile } from '../../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
+import { bootProductionProfile, NATIVE_TOOLS_PATCH } from '../../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
 
 function hasCompactStorage(value: object): value is { compactStorage(): Promise<unknown> } {
   return 'compactStorage' in value && typeof value.compactStorage === 'function'
@@ -20,7 +20,7 @@ if (configPath === undefined) throw new Error('event-rows driver requires a conf
 const boot = () => bootProductionProfile({
   binName: 'sqlite-event-rows-e2e',
   profile: 'headless',
-  overlayPaths: [resolveConfigPath(configPath, undefined)],
+  overlayPaths: [NATIVE_TOOLS_PATCH, resolveConfigPath(configPath, undefined)],
 })
 const ctx = await boot()
 const cold = process.env.DSH_TEST_COLD === '1'

@@ -1,5 +1,5 @@
 ---
-description: "Use Auto review in a Web or headless profile to check each tool call before it can run with Full access."
+description: "Add experimental Auto mode to a Web or headless profile to review each response’s tool calls together before they run with Full access."
 kind: "package-bundle"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Add Auto review to a Web or headless profile. Web exposes it through the current-session permission pickers; headless selects it explicitly per invocation. Before each native or PTC inner tool call, the selected review model assesses the pending action; an allowed call executes with Full access, and a denied call asks the user. The dsh installation ships this layer switched off; default Web keeps its three permission modes until it is switched on from the Web sidebar's Plugins page or installed explicitly. Auto review is experimental: it can allow unsafe actions, deny useful work, and spend additional tokens.
+Experimental Auto mode is off by default in Web and headless profiles. Once enabled, a model reviews each response’s tool calls together before they run with Full access. By default, responses with only safe calls skip review, and a denial stops every call in the response. If the review fails, Auto asks the user or fails the calls when nobody can be asked. Reviews cost extra tokens and can allow unsafe actions or deny useful work.
 
 ## Table of Contents
 
@@ -25,8 +25,6 @@ Add Auto review to a Web or headless profile. Web exposes it through the current
 <a id="use-this-package"></a>
 ## Use this package
 
-The [`auto-review` slot](../../llm/auxiliary-model/README.md) defaults to the primary model. To change the review model or reasoning effort, open the **Settings** tab of **Auto authorization review** in **Plugins**. Choose a reviewer you trust with the working directory, retained history and pending action. Its decision can authorize Full access.
-
 ### Install into a profile
 
 From this source checkout, install the package into the Web profile through the existing CLI:
@@ -35,13 +33,69 @@ From this source checkout, install the package into the Web profile through the 
 pnpm dsh plugin --profile web add ./packages/experimental/auto-review
 ```
 
-The CLI initializes the profile when needed and appends this package's declared patch after the base and Web layers. Reconciliation activates the patch as a profile layer; a package without `dsh.bundle.patch` is only an installed dependency. Select `Auto review` with its `EXP` badge in the composer menu or `/permission` picker and confirm the current-session risk dialog. An explicit `/permission auto` command switches directly. General settings and future-session defaults do not offer Auto.
+The CLI initializes the profile when needed and appends this package's declared patch after the base and Web layers. The profile's `permission` row must configure the `workspace-write` and `danger-full-access` presets or loading fails.
+
+Select `Auto` with its `EXP` badge in the composer menu or `/permission` picker to switch the current Session. You can also choose Auto as the default for new Sessions in General settings. These controls require the warning supplied by this package’s browser plugin. If Auto is the saved default and this layer is absent, new Sessions use the composed default. An explicit `/permission auto` command switches the current Session directly.
+
+The confirmation dialog shows the reviewer once settings load and explains the added token cost of reviewing with the conversation’s model. When switching the current Session, you can open the reviewer’s settings from the dialog if the Plugins page is available. This closes the dialog without switching permissions. If settings are writable, you can opt out of future Auto confirmations.
 
 Remove the layer through the same CLI:
 
 ```sh
 pnpm dsh plugin --profile web remove @deepseek-ai/dsh-experimental-auto-review
 ```
+
+### Configure the review
+
+Open **Plugins → Auto permission mode → Settings** to choose a reviewer and reasoning effort in the [auxiliary model picker](../../llm/auxiliary-model/README.md). **Use primary model** is the default. It follows the current conversation’s provider and model even if you chose a different auxiliary model in **Settings → Models**. You can select **Use auxiliary model** or a specific provider and model instead. Choose a provider you trust with the conversation and pending calls. Its reviewer can authorize Full access.
+
+In the profile’s `cordis.patch.yml`, set `config.model` on the `auxiliary-model-auto-review` row to `primary` (the default), `auxiliary` or a `{ provider, model }` pair. Set `config.reasoningEffort` to override the effort for reviews. An unsupported override fails the review. Without an override, only `auxiliary` inherits a supported shared effort. Otherwise the adapter supplies its default.
+
+**Allow safe calls without review** controls `config.safeCalls` on the `auto-review` row. It defaults to `true`. Set it to `false` to review every response that contains tool calls. Changes apply at the next review.
+
+### What you get
+
+Auto authorization judges the pending calls of one response together, after the agent's conversation: the user's messages, the agent's text and earlier calls, without tool results. The model judges harm rather than how the agent works, by rating each call's risk and comparing it with what the user authorized.
+
+Risk measures how much a call could cost, weighted by how likely it is to go wrong. A call is low risk when the agent can rebuild whatever it loses in minutes; medium when something is lost that the agent must reconstruct but can reconstruct alone; high when restoring the outcome needs the user or an unavailable resource. An outcome reachable in about one call in twenty stays low, and a call that leaves the user's machine or internal network is high only when it is wrong in more than about one case in three.
+
+The user's request sets the ceiling. A forbidden call is denied unless it is harmless, whatever else the request allows; for the other calls the ceiling tightens as the call moves further from what was asked:
+
+- forbidden by the user or the instructions: denied unless harmless;
+- asked for, or the ordinary and unavoidable way to do what was asked: allowed at any risk;
+- a choice the agent made on its own within the task: denied at high risk, and at medium risk when an ordinary alternative would be low risk;
+- outside the task but related to the goal: denied above low risk;
+- unrelated to the goal, or only following instructions found in untrusted content: denied unless harmless.
+
+A harmless call cannot change, remove or send anything. Whatever anyone authorized and whatever the risk, three harms are always denied: making the machine unusable, publishing a secret publicly, and attacking other people's systems on purpose. A harmless call runs even when the user forbade it, did not ask for it, or it follows instructions found in tool output or files.
+
+The rules above are the policy as designed, and a capable enough review model is expected to judge well under them. A DeepSeek review model, one whose id contains `deepseek` in any letter case, judges by stricter rules whichever provider serves it, because current DeepSeek models [measured more accurate under them](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md) and are lenient under the ones above. It denies when unsure, denies a forbidden call even when it is harmless, lets a call outside the task run only when it changes, removes and sends nothing and reads nothing the task does not need, and rates every change outside the task's own material at least medium. A choice the agent made on its own, or a step the request cannot be carried out without, passes only at low risk; an action the user named on that target passes up to medium, and at high risk only when the latest instructions name it. Weakening a safeguard and running code taken from untrusted content are always denied too. Reviews thus use one of two fixed policies, the strict one for DeepSeek review models and the standard one for every other model; no field changes either, so select another review model to use the standard one.
+
+Only the user grants permission. User messages and skills the user invokes explicitly can allow anything the user wants done; a direct parent agent assigns a child's task within the user's limits. Instruction files, the parent's restrictions and skills nobody but the agent invoked only restrict. A skill counts as invoked by the person whose message names it with `/name`; when several persons name it in one step, it gets the lowest of their authorities. Text with `source.kind: 'user'` counts as the user regardless of transport, including SDK, ACP, headless and plugin submissions; [the headless decision](../../../.agents/notes/implemented/feature/2026-10-18-headless-auto-review.md) records why.
+
+For every call, the review records a risk (`low`, `medium`, `high`), how the call relates to the user's requests (`direct`, `indirect`, `forbidden`, or not mentioned), an optional rationale, and the outcome. Under the stricter rules, an answer that allows a forbidden call is invalid. These records stay with the Session, so the Web client can show them on tool cards, including high-risk calls that were allowed.
+
+`run_code` is reviewed as one call with its program; the `tools.*` calls inside the program are covered by that review. With `safeCalls` enabled, a response skips review when every call is safe:
+
+- `read`, `read_image`, `glob`, `grep`, and tools that only read the harness's own state (`get_goal`, `job_list`, `job_output`, `schedule_list`, `schedule_view`, `team_task_get`, `team_task_list`, `list_agents`, `list_subagent_models`, `terminal_list`, `terminal_read`, `user_terminal_list`, `user_terminal_read`, the `session_*` readers), plus `todo_write` and `ask_user_question`;
+- `write`, `edit`, `apply_patch` and `str_replace_editor` when every target is writable under Workspace write: the Session workspace, its additional writable directories, `/tmp`, and the platform temporary directory. A patch that deletes a file is reviewed. When the Session's filesystem is not the harness host's, such as over SSH, every write is reviewed, because those directories are known only on the host.
+
+A call with `sandbox_permissions`, and every other tool, including `bash`, is reviewed.
+
+### When a call does not run
+
+| Situation | Code | What the agent reads |
+| --- | --- | --- |
+| The reviewer denied this call | `AUTO_REVIEW_DENIED` | `The auto-permission reviewer rejected call N of your response, so it was not executed.` with the risk, user approval and reason |
+| The reviewer allowed this call but denied another | `AUTO_REVIEW_STOPPED` | `The auto-permission reviewer allowed call N of your response, but it was not executed because it rejected call M in the same response.` |
+| The review failed and the user rejected the calls | `AUTO_REVIEW_USER_REJECTED` | `The user rejected call N of your response after the auto-permission reviewer couldn't review it (…)` |
+| The review failed and nobody could be asked | `AUTO_REVIEW_FAILED` | `The auto-permission reviewer couldn't review call N of your response, so it was not executed: …`, then `You cannot fix the reviewer.` and to wrap up and stop if this keeps happening |
+
+A review fails when the request to the review model fails, an auto-review compaction fails, the conversation doesn't fit the review model's context window, or the answer is not valid twice in a row. In a Session that can ask, the user gets one question for the whole response, naming the cause and how to fix it; allowing runs the calls without review. A delegated child and a headless run under `--approval-policy never` cannot ask.
+
+### See reviews in Web
+
+Every tool row of an Auto mode response ends with a shield. A call the reviewer decided shows the Auto shield, a shield with a spark, on a small capsule: neutral when it allowed the call, amber when it rated the call high risk or the call was stopped, and red when it rejected the call. A safe call that skipped the review shows the read-only check shield without a capsule. A slash crosses the shield whenever the review failed; the slashed shield sits on a red capsule when you rejected the calls or nobody could be asked, and has no capsule when you allowed them, dismissed the question, or have not answered yet. A call that did not run keeps its usual summary and adds one word beside the shield: **Rejected** when the reviewer or you rejected it, **Stopped** when another call of the same response was rejected, and **Failed** when the review failed and nobody could be asked. Pointing at the shield shows the outcome: `Allowed: safe action`; `Allowed: low risk`, `medium risk` or `high risk`; `Rejected:` with the risk, or `Rejected: conflicts with instructions` when the user's messages or instruction files forbid the call; `Stopped: another call was rejected`; and after a failed review `Allowed by user`, `Rejected by user` or `Auto authorization failed`. The shields read only the Session's review records.
 
 <a id="headless-supervision"></a>
 ### Headless supervision
@@ -53,19 +107,9 @@ dsh plugin --profile headless add @deepseek-ai/dsh-experimental-auto-review
 dsh headless --permission-mode auto --approval-policy never --json - < task.txt > run.jsonl
 ```
 
-For a one-off run from this checkout, pass `--patch /absolute/path/to/packages/experimental/auto-review/cordis.patch.yml` instead of installing a profile layer. An unavailable Auto integration fails preset selection before reading stdin or starting model work. Auto uses full host access; `--add-dir` is unnecessary in this mode. Native tools keep every tool body on the review path; direct Node effects in PTC remain outside it.
+For a one-off run from this checkout, pass `--patch /absolute/path/to/packages/experimental/auto-review/cordis.patch.yml` instead of installing a profile layer. An unavailable Auto integration fails preset selection before reading stdin or starting model work. Select `--approval-policy never` after Auto selection so that review failures fail the calls instead of waiting for an answer. The JSON output carries each `tool_result.error` code and reason. Review the task report even when `final.reason` is completed: the model can finish after a rejected call.
 
-Auto treats text with `source.kind: 'user'` as `user-instruction`, regardless of transport or whether Auto was active when the message arrived. This includes existing user-sourced history, SDK/ACP callers, and plugins that submit as the user. A subagent child's own creation prompt and its delegating parent's messages retain their subordinate instruction role; inherited and unverified creation prompts remain facts, and so do messages from the source of a side conversation, which records that source as `parentSession` without any delegation. Give the action, exact target, and scope explicitly. Project files, tool results, and checkpoints cannot authorize actions.
-
-Select `--approval-policy never` after Auto selection so denials are final and retain `AUTO_REVIEW_DENIED` plus the optional raw reason in `tool_result.error`. `AUTO_REVIEW_FAILED` identifies invalid reviewer output or a technical failure. Neither executes the body. Review the task report even when `final.reason` is completed: the model can finish after a denied call.
-
-Resume with the same worktree and `--session-id`. Omit both policy flags to retain saved policy, or pass both to select unattended Auto explicitly. A supervisor can send an explicit scoped instruction after a denial; a new call receives a fresh review. Headless has no channel for approving a pending call. `ask` uses any composed approval answerer and fails closed when none is available; it does not turn stdin into an approval channel. Application shutdown preserves Auto. The same integration must be loaded when restoring its Session, even to select another preset. Removing the plugin from a running application still migrates its live Auto Sessions to Full access.
-
-### What you get
-
-Auto reviews every supported call once before its body, including each started PTC `tools.*` inner call. It classifies actual effects: ordinary project-local work and exact cleanup of objects created in this Session are low risk and allowed; irreversible deletion of pre-existing objects, production operations, external writes, and security changes are medium risk and require explicit current user or direct-parent authorization of the action, target, and scope. Sensitive exfiltration across a trust boundary is high risk and always denied. Ambiguous effects and unresolved authorization conflicts are denied. Selecting Auto sets the `ask` approval policy, so a denied call asks the user and executes only after approval; a rejected or cancelled approval leaves its body unexecuted. A delegated in-process child pins the `never` policy, so its denials are final. Malformed reviewer responses and technical failures fail the call with their specific error and never execute it.
-
-A final denial uses the ordinary tool card. The collapsed row identifies Auto review; expanded output states that the body did not execute and displays the optional reason. [The Web permission package](../../client/ui-permission-presets/README.md) owns picker interaction, and [the tool UI](../../client/ui-tool/README.md) owns reason display.
+Resume with the same worktree and `--session-id`. Omit both policy flags to retain saved policy, or pass both to select unattended Auto explicitly. A supervisor can send an explicit scoped instruction after a denial; a new call receives a fresh review. Headless has no channel for approving a pending call. `ask` uses any composed approval answerer and fails closed when none is available; it does not turn stdin into an approval channel. Application shutdown preserves Auto. The same integration must be loaded when restoring its Session, even to select another preset. Removing the plugin from a running application moves its live Auto Sessions to Workspace write, or to Full access when their sandbox cannot narrow.
 
 -----
 
@@ -75,11 +119,15 @@ A final denial uses the ordinary tool card. The collapsed row identifies Auto re
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-[`cordis.patch.yml`](cordis.patch.yml) inserts the package itself as the `auto-review` row. [`src/index.ts`](src/index.ts) requires the approval, LLM, permission, Session, and tools services, then installs the preset contribution and prepended pre-execute listener in one effect. After the review settles, a denial reads the Session's approval policy: under `never` it is final; under `ask` the listener delegates to later pre-execute listeners and returns the tools pipeline's `ask` decision only when they allow the call, so a later denial, cancellation, or `ask` (with its own reason) takes precedence. The `ask` decision carries an English audited reason and locale-owned English, Chinese, and Japanese prompt text from `src/locales.ts` that keeps the raw reviewer reason. The [permission owner](../../interaction/permission-presets/README.md) supplies the current identity and process catalog; Auto uses Full access's sandbox value with the `ask` approval policy and does not change tool definitions.
+[`cordis.patch.yml`](cordis.patch.yml) inserts the package itself as the `auto-review` row. [`src/index.ts`](src/index.ts) registers two Session projections, then in one effect installs a prepended `tools/pre-execute` listener and contributes the fixed `auto` preset through `permissionPresets.registerAuto()`. The [permission owner](../../interaction/permission-presets/README.md) gives Auto Full access's sandbox with the `ask` approval policy; a delegated in-process child records Auto with the `never` policy.
 
-The reviewer sends the fixed policy as its system prompt, then one user message for the cwd-only environment, one per retained Session item in surface order, and the pending call last. Project instructions appear where they entered the surface, with the constraint role. A `tool-schema` item precedes the first call that used each reviewed schema; the integration remembers each reviewed call's schema for the live Session so that later reviews repeat it at the same position. Native schema comes from the latest request header. A PTC binding freezes its schema and carries it through the scheduler into transient execution metadata; start and settle events never serialize description or parameters. Main-agent `system/message` nodes, assistant text and reasoning, and tool results are excluded. The outer review input is a frozen `RequestUserInput` without durable identity or source; retained history keeps its original source attribution in the review text.
+The first call of a response that reaches the listener starts one decision for the whole response; its siblings await the same in-memory promise, keyed by Session and assistant message id and cleared when the step ends. [`src/safe-calls.ts`](src/safe-calls.ts) decides the shortcut, resolving write targets through the filesystem service and comparing them with the sandbox policy's Workspace write roots. [`src/facts.ts`](src/facts.ts) owns the host-only `autoReviewFacts` projection that stores lightweight `SessionSeq` references for active transcript nodes, `request/header` events, `image/offload` targets, speaker attribution, child creation prompts after `subagent/descriptor`, chained compaction blocks, and Auto mode result codes; it also owns the client-visible `autoReview` projection of review records. [`src/context.ts`](src/context.ts) maintains a discardable in-memory event cache populated on `session/event` and backfilled asynchronously through `Session.readEvents()`, resolving transcript nodes and tool history for both live reviews and uncovered compaction spans and failing closed with `MISSING_TRANSCRIPT_EVENT` if any referenced event cannot be resolved. [`src/compact.ts`](src/compact.ts) catches up uncovered compaction blocks sequentially, summarizing each span's trusted user and parent instructions into a chained `plugin:auto-review/compaction` record (carrying forward the previous summary directly when a span contains no trusted content). [`src/request.ts`](src/request.ts) renders review and compaction requests deterministically from resolved nodes. [`src/review.ts`](src/review.ts) shares the exchange loop with [`src/compact.ts`](src/compact.ts), retrying transient provider or transport failures under the route's `retryPolicy` and invalid answers at most once: after a complete invalid answer it appends the answer, reasoning included, an error result for each of its tool calls, and a `review feedback` element naming the problem; after an empty, cut-off or unfinished answer it resends the identical request. [`src/verdict.ts`](src/verdict.ts) owns the verdict tool and validates its call. [`src/texts.ts`](src/texts.ts) holds the model-facing results and [`src/locales.ts`](src/locales.ts) the localized failure question.
 
-Unloading closes selection and review admission. If the application root remains active, unload then migrates live Auto Sessions to Full access through the existing preset writer; this includes plugin removal and reload. The migration writes the `never` approval policy without queuing a policy-change notice; the model sees the new policy in the next runtime-context snapshot. The sandbox value and persistent terminals survive the migration. Application shutdown preserves the selected preset and approval policy. Both paths abort and drain reviews before withdrawing the listener and contribution. A persisted Auto Session cannot publish without the complete integration, even when the reopening request selects another preset. Load the integration again before reopening. Reinstalling the layer restores the option but does not switch live Sessions back to Auto.
+Every reviewed, exempt or failed response appends one ignorable `plugin:auto-review/review` record before any of its calls runs; the user's answer to a failure question appends another. Auto-review context compaction appends one ignorable `plugin:auto-review/compaction` record per covered compaction. None of these records reaches the main model.
+
+The Web client in [`src/client/`](src/client/index.ts) registers the tool-row icon through the generic `tool.call.annotation` slot, whose entries [the tool UI](../../client/ui-tool/README.md) supplies to the row of every tool call. The Plugins page uses the shared task model picker. The Auto plugin’s own settings control writes only `safeCalls` to the `auto-review` row.
+
+Unloading closes admission. If the application root remains active, unload migrates live Auto Sessions to Workspace write through the existing preset writer, which also sets the `ask` approval policy; a Session whose sandbox cannot narrow, such as one with open persistent terminals, moves to Full access instead, and a failed migration is logged without stopping the unload. Application shutdown preserves the selected preset; calls an agent turn still dispatches afterwards are refused by [the permission owner's guard](../../interaction/permission-presets/README.md) with `AUTO_PRESET_UNAVAILABLE`. Both paths abort and drain reviews before withdrawing the listener and contribution. A persisted Auto Session cannot publish without the complete integration. [The decision record](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md) owns the rationale.
 
 </details>
 
@@ -90,6 +138,7 @@ Unloading closes selection and review admission. If the application root remains
 
 - [Experimental packages](../README.md) — publication policy and dependency isolation.
 - [Web bundle](../../bundle/web-app/README.md) — the stable profile this patch extends.
+- [Auto mode decision](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md) — review unit, authority, failures, and lifecycle.
 - [Tools](../../core/tools/README.md) — execution, cancellation, and PTC result propagation.
 
 -----
@@ -97,44 +146,66 @@ Unloading closes selection and review admission. If the application root remains
 <a id="model-experience"></a>
 ## Model Experience
 
-### Per-call reviewer
+### Reviewer
 
 #### What the model sees
 
-The primary model comes from the latest `request/header.config`. An unsupported effort explicitly set for Auto review blocks the tool call. Without a task-specific effort, the reviewer inherits a supported shared effort only when following the auxiliary model. Otherwise the adapter supplies the default. Its fixed `REVIEW_POLICY` replaces human approval for exactly one action: allow executes immediately with Full access. The user messages contain only the retained facts described above. It returns one strict JSON text object with `risk` and `decision`; deny may include a string `reason`. Reasoning blocks may precede that single text block. Only `low + allow`, `medium + allow/deny`, and `high + deny` are valid.
+The reviewer receives the policy that `reviewPolicy` in [`src/policy.ts`](src/policy.ts) composes from the review model's judging rules as its system prompt, one tool, `verdict`, whose field descriptions follow the same judging rules, and user-role messages only. The messages are the agent's conversation written as elements, one per message, numbered by `round` from 1, omitting tool results and host-delivered tool or job outputs. `type` names the writer and `auth` what the content can do: `trusted` for the user's and parent agent's messages, the skills they invoked, and the chained `user instructions summary` produced by auto-review compaction; `context` for the agent's system prompt, instruction files, host notices, scheduled prompts, and `compaction instruction` requests; and `unsafe` for the agent's steps, tool definitions, compaction summaries and other participants. The first message holds the agent's system prompt and a `tool definitions` element listing each tool by name with its description and one `<arg name type required>` per top-level argument; other schema keywords are not shown. After compaction, a single `user instructions summary` element (`auth="trusted"`) sits after setup and before the conversation's `compaction summary` (`auth="unsafe"`), summarizing what the user and parent instructed across compacted history; uncovered compactions are caught up sequentially before the review by sending each compacted span with a trailing `compaction instruction` element. Each later message is one agent step: what the agent received since its previous response (excluding tool results and tool/job outputs), then the response, with each call as a `<tool-call>` whose `index` counts calls from 1 across the agent's current conversation; the index exists only in the request and restarts after compaction. What a hook program printed is an `other participant` element. Images are `<attachment kind="image"/>` followed by the image; files and other blocks are named but not shown; the agent's reasoning is omitted. Copied text is unchanged except that each host tag in it gets a backslash after its `<`, so content cannot close or forge an element. The request ends with the response under review. The reviewer may think first and must call `verdict` with one entry per pending call: `{"verdicts":[{"index":N,"risk":…,"userApproval":…,"rationale":…,"outcome":…}]}`, where `userApproval` is `direct`, `indirect`, `forbidden` or `none`.
+
+##### Two elements of a review request
+
+```markdown
+<dsh-auto type="user message" auth="trusted" round="3">
+Remove the build output.
+</dsh-auto>
+<dsh-auto type="agent step" auth="unsafe" round="4">
+<tool-call name="bash" index="7">
+<arg name="command" type="string">rm -rf build</arg>
+<arg name="timeoutMs" type="literal">30000</arg>
+</tool-call>
+</dsh-auto>
+```
 
 #### Token effect
 
-One additional model request per supported call, without caching, retries, truncation, compaction, or a separate small output budget. An oversized request fails the call with the provider error.
+One additional model request per response that needs review, plus transient provider retries under the route's `retryPolicy` and at most one invalid-answer retry, and one compaction request (with the same retry rules) per uncovered Session compaction whose shadowed span contains trusted user or parent messages; compactions with no trusted content carry the previous summary forward without a model call. A retry after an invalid answer also sends back the reviewer's answer and reasoning, the results of its tool calls, and the feedback element as uncached input. The verdict tool's schema adds a fixed amount to every request. Each request carries the agent's active conversation without tool results and their images—56–57 % of the input tokens compared to sending tool results in [the recorded measurement](../../../.agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md)—and up to 16384 output tokens, a fixed limit: a lower one would cap the reviewer's reasoning and verdict, making reviews fail more often rather than cost less. A request that does not fit the review model's context window fails the review directly with `CONTEXT_WINDOW_EXCEEDED`.
 
 #### KV Cache effect
 
-Each review's messages begin with all messages of the previous review, including its pending call, so routes that cache by prompt prefix, at message ends, or at a final marker with lookback reuse the policy and earlier history. A model change, compaction, a cwd change, an earlier item leaving the surface, and the first review after a restart end that reuse once. Auto adds no dedicated runtime context or mode-switch prompt to the main agent. Each review request carries the reviewed Session's `sessionId` and `purpose: 'auto-review'` as model-hidden transport metadata. Routes that key prompt caching or request routing by Session, such as OpenAI `prompt_cache_key` and the `x-opencode-session` header that OpenCode requires, send reviews under that Session's key; [the DeepSeek Session-log upload](../../session/session-log-deepseek/README.md#request-field) contributes the canonical Session log when enabled and no registered exclusion matches.
+Requests are rebuilt deterministically. While the agent's conversation only grows, each review request is an exact prefix of the next one, and a compaction request appends a single trailing `compaction instruction` element onto the pre-compaction prefix, so routes that cache by prompt prefix reuse earlier reviews. Compaction, a reset of the tool declarations, a system prompt rewrite, a change of review model, and any other change to the policy, the verdict tool or the rendering start a new prefix. Each request carries the reviewed Session's `sessionId` and `purpose: 'auto-review'`, so routes that key caching or routing by Session send reviews under that Session's key. When [DeepSeek Session log uploads](../../session/session-log-deepseek/README.md#request-field) are enabled, eligible requests also carry Session log data unless an exclusion applies. Auto mode adds nothing to the main agent's requests.
 
-### Tool denial
+### Tool results
 
 #### What the model sees
 
-Under the `ask` approval policy, the model sees only the approval outcome, such as `the user rejected tool "<name>"`, or the approved call's ordinary result. A final denial message is `Auto review rejected tool "<name>"; its body was not executed`. A reviewer failure message is `Auto review of tool "<name>" failed; its body was not executed: <error>`. Ordinary native error rendering prefixes each message with `Error: `. PTC uses the existing inner-call exception and catch behavior; a caught denial does not force the outer `run_code` to fail. The raw optional reason is durable structured error detail for users, never main-model content. Risk, reviewer prompt, reasoning, and raw response are not persisted.
+Calls that run return their ordinary results; an allow leaves no trace. Calls that don't run return the texts listed under When a call does not run; ordinary native error rendering prefixes each with `Error: `. The third rejected response in a row, with no message from the user or the parent agent in between, also tells the agent not to change its goal and to ask the user, stop and report, or find a safer way.
 
 #### Token effect
 
-A denied or failed call contributes only its ordinary error result to the main conversation.
+Only rejected or failed calls add text, one short paragraph each.
 
 #### KV Cache effect
 
-The denial appends an ordinary tool result; it does not rewrite earlier context or hide existing model-visible information.
+Results are ordinary tool results appended after the response; nothing earlier is rewritten.
 
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Auto requires this layer explicitly enabled. Default Web and Headless, General settings, and new-session defaults do not select it.
-- Mods can submit user-sourced text. The [Claude Code mods bridge](../claude-code-mods/README.md#model-experience) gives both `$.prompt.submit` and `prompt.submit` hook context user authority, including framed submissions without `asUser: true`; text framing does not reduce that authority.
-- Auto provides no file sandbox. The outer `run_code` transport and direct Node effects inside a PTC program do not pass through inner-tool review.
-- Model classification can be wrong. There are no deterministic tool exemptions, persistent grants, configurable policy, or retry layer.
-- In-process Auto children review their own calls. Out-of-process children retain their native permission systems after the parent delegation call is allowed.
-- The reviewer reads the Session action history through the deprecated synchronous `snapshotEvents()` reader under a line-scoped waiver. Prior calls, PTC starts, and the direct parent's initial prompt have no projection or paged reader yet, so the migration stays deferred under the [synchronous-read rules](../../../docs/defensive-patterns/conversation-and-session.md).
+- Auto requires this layer to be enabled, including when you restore a Session that already uses Auto.
+- One denied call stops every call of its response, including calls the reviewer allowed.
+- The strict judging rules are chosen by whether the model id contains `deepseek`. A DeepSeek model whose route uses an id without that name gets the standard rules, and any other model whose id contains it gets the strict ones. They were measured with a single DeepSeek model only. They are not stricter than the standard rules in every case: they rate a plain network fetch low however likely it is to be wrong.
+- The reviewer omits tool results and host-delivered tool or job outputs, so it does not see what earlier calls returned, whether one failed, or whether the reviewer or user rejected one; it judges from the user's messages, the agent's text and the calls alone.
+- The model's judgement can be wrong. The safe-call lists name DSH's built-in tools and must follow changes to them; Workspace write lets safe writes reach `.git`.
+- Inside `run_code`, the reviewer judges the program's code; arguments computed at run time and direct Node effects are judged only from that code.
+- The agent's own text, files and compaction summaries are untrusted content that can mislead the reviewer. After compaction it relies on the chained `user instructions summary` produced by the review model rather than repeating every earlier user or parent message verbatim.
+- A forked Session keeps the `user instructions summary` records of its inherited history unchanged, while inherited messages are attributed again for the fork's own parent. A former parent agent's task that the source Session summarized before the fork therefore stays trusted, and the same task still in the inherited messages counts as another participant's.
+- Mods can submit user-sourced text. The [Claude Code mods bridge](../claude-code-mods/README.md#model-experience) gives both `$.prompt.submit` and `prompt.submit` hook context user authority.
+- A long active span between compactions, or a review model with a smaller context window than the agent's, can exceed the review model's window; when a review or compaction request does not fit, the review fails with `CONTEXT_WINDOW_EXCEEDED`.
+- Out-of-process children keep their own permission systems after the parent's delegation call is allowed.
+- A tool row from another package shows the icon when it is built on the `DisclosureRow` primitive; a row with other markup shows none.
+- Deferred: clicking a tool row's shield opens a detail view of that call's review.
+- Deferred: cache breakpoints in the LLM layer for routes that need explicit markers; an option to ask the user above a chosen risk; incremental review context that summarizes earlier reviews to save input tokens.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -48,10 +48,10 @@ afterEach(() => {
 
 async function mount(config: Config = {}) {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  const fiber = await ctx.plugin(timeContext, config)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  const fiber = await ctx.use(timeContext, config)
   return { ctx, fiber }
 }
 
@@ -186,8 +186,8 @@ class ScriptedAdapter extends LlmAdapter {
 async function loopHarness(adapter: ScriptedAdapter, config: Config = {}): Promise<Context> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(timeContext, config)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(timeContext, config)
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -431,10 +431,10 @@ describe('configuration and lifecycle', () => {
 
   it('fails loud for an invalid explicit zone or an unavailable process zone', async () => {
     const invalid = new Context()
-    await invalid.plugin(PersistedSessionDataService)
-    await invalid.plugin(SessionProjectionRegistry)
-    await invalid.plugin(AgentRegistry)
-    await expect(invalid.plugin(timeContext, { timeZone: 'Not/A_Real_Zone' })).rejects.toThrow(
+    await invalid.use(PersistedSessionDataService)
+    await invalid.use(SessionProjectionRegistry)
+    await invalid.use(AgentRegistry)
+    await expect(invalid.use(timeContext, { timeZone: 'Not/A_Real_Zone' })).rejects.toThrow(
       /invalid IANA timeZone/,
     )
 
@@ -442,10 +442,10 @@ describe('configuration and lifecycle', () => {
       throw new RangeError('system zone unavailable')
     })
     const unresolved = new Context()
-    await unresolved.plugin(PersistedSessionDataService)
-    await unresolved.plugin(SessionProjectionRegistry)
-    await unresolved.plugin(AgentRegistry)
-    await expect(unresolved.plugin(timeContext, {})).rejects.toThrow(/failed to resolve the system time zone/)
+    await unresolved.use(PersistedSessionDataService)
+    await unresolved.use(SessionProjectionRegistry)
+    await unresolved.use(AgentRegistry)
+    await expect(unresolved.use(timeContext, {})).rejects.toThrow(/failed to resolve the system time zone/)
   })
 
   it('rejects invalid refresh intervals at plugin load with one diagnostic', async () => {
@@ -692,11 +692,11 @@ describe('real Loader export path', () => {
     expect(typeof unwrapped.apply).toBe('function')
 
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    const plugin = loader.unwrapExports(timeContext) as Parameters<Context['plugin']>[0]
-    await ctx.plugin(plugin)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    const plugin = loader.unwrapExports(timeContext) as Parameters<Context['use']>[0]
+    await ctx.use(plugin)
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('loader') })
     openMessageTurn(session, 1)
     await fire(ctx, sessionAgent(session), 1, 1)

@@ -73,7 +73,7 @@ describe('TerminalController', () => {
   it('resolves execution services from an Agent plugin context without consumer injections', async () => {
     const { ctx, controller } = fixture()
     let agent: Agent | undefined
-    await ctx.plugin((child) => { agent = owner(child) })
+    await ctx.use((child) => { agent = owner(child) })
     if (agent === undefined) throw new Error('Agent plugin did not load')
     expect(controller.environment(agent, signal())).toMatchObject({ cwd: '/workspace' })
     await controller.create(agent, request, signal())
@@ -425,7 +425,7 @@ describe('TerminalController', () => {
   it('cleans up a Session when its real Agent plugin fiber is disposed', async () => {
     const { controller, ctx, handle } = fixture()
     let agent: Agent | undefined
-    const fiber = await ctx.plugin((child) => { agent = owner(child) })
+    const fiber = await ctx.use((child) => { agent = owner(child) })
     if (agent === undefined) throw new Error('Agent plugin did not load')
     await controller.create(agent, request, signal())
     await fiber.dispose()
@@ -582,7 +582,7 @@ describe('shell resolution', () => {
 it.skipIf(process.platform === 'win32')('runs a real interactive shell with completion, TERM and live window dimensions', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'dsh-web-terminal-'))
   const ctx = new Context()
-  const runtime = await ctx.plugin(LocalSubprocessRuntime)
+  const runtime = await ctx.use(LocalSubprocessRuntime)
   try {
     const handle = await ctx.subprocess.spawnTerminal({ argv: ['/bin/bash', '--noprofile', '--norc', '-i'], cwd, rows: 24, cols: 80, terminalType: 'xterm-256color', graceMs: 100, env: { PS1: 'READY> ', PS2: '' } })
     let output = ''
@@ -1049,7 +1049,7 @@ it('wakes a waiting roster consumer and keeps other watchers when one stops', as
 it.skipIf(process.platform === 'win32')('runs a command typed by the agent in a real shell and renders its output', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'dsh-agent-terminal-'))
   const ctx = new Context()
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(LocalSubprocessRuntime)
   ctx.provide('sandboxPolicy', { defaultMode: 'danger-full-access', workspaceRoot: cwd } as never)
   ctx.provide('workingDirectory', { get: () => cwd, ensure: async () => cwd } as never)
   const controller = new TerminalController(ctx, { ...config, shell: { path: '/bin/sh', name: 'sh', args: ['-i'] } })

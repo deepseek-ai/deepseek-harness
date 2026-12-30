@@ -17,7 +17,7 @@ import { ACTION, fixture, proposal } from './fixture.ts'
 async function memoryFixtureContext(): Promise<Context> {
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   return fixtureCtx
 }
 
@@ -110,7 +110,7 @@ it('replays v3 replacements from the log and restores a current checkpoint with 
   const events = session.snapshotEvents()
   // A checkpoint replay runs through a Memory provider that registers the unit alone.
   const replayCtx = await memoryFixtureContext()
-  await replayCtx.plugin(SessionProjectionRegistry)
+  await replayCtx.use(SessionProjectionRegistry)
   await replayCtx.sessionProjections.register(projection)
   const restore = (checkpoint: CheckpointRows) => restoreCheckpoint(replayCtx, checkpoint, {
     header: session.header, events, inheritedEventCount: session.inheritedEventCount, eventState: 'shared-frozen',

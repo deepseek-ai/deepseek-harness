@@ -28,12 +28,12 @@ export async function profileComposition(ctx: Context, home: string, baseFile: s
   }
   ctx.provide('profileContext', profile)
   ctx.provide('appReady', { onReady: (listener: () => void) => { listener(); return () => {} } })
-  await ctx.plugin(ConfigEditor)
-  await ctx.plugin(Settings)
+  await ctx.use(ConfigEditor)
+  await ctx.use(Settings)
   await mountRootInclude(ctx, join(dir, 'cordis.yml'), readProfilePatches('test', profile))
   await ctx.loader.await()
-  await ctx.plugin(Timer)
-  await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
+  await ctx.use(Timer)
+  await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
   await ctx.hmr.runExclusive(async () => {})
   return profile.patchPath
 }

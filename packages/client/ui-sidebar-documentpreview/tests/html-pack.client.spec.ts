@@ -7,9 +7,9 @@ import type { DocumentFileBytes } from '../src/client/rpc.ts'
 
 const source = '<link rel="stylesheet" href="./main.css"><script src="./main.js"></script>'
 
-const utf8 = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text)
-const file = (data: Uint8Array<ArrayBuffer>): DocumentFileBytes => ({
-  absolutePath: '/workspace/asset', version: 'v1', offset: 0, data, bytes: data.byteLength, eof: true,
+const utf8 = (text: string): Blob => new Blob([text])
+const file = (data: Blob): DocumentFileBytes => ({
+  absolutePath: '/workspace/asset', version: 'v1', offset: 0, data, bytes: data.size, eof: true,
 })
 
 describe('packHtml', () => {
@@ -56,22 +56,22 @@ describe('packHtml', () => {
   it('accepts the fixed per-asset limit and rejects oversized roots and assets', async () => {
     const mebibyte = 1024 * 1024
     const html = utf8('<script src="a.js"></script>')
-    const read = vi.fn<ReadHtmlRelative>().mockResolvedValue(file(new Uint8Array(4 * mebibyte)))
+    const read = vi.fn<ReadHtmlRelative>().mockResolvedValue(file(new Blob([new Uint8Array(4 * mebibyte)])))
     const signal = new AbortController().signal
-    await expect(packHtml(html, read, signal)).resolves.toMatchObject({ data: html })
-    await expect(packHtml(new Uint8Array(32 * mebibyte + 1), read, signal)).rejects.toThrow('total byte limit')
-    read.mockResolvedValue(file(new Uint8Array(4 * mebibyte + 1)))
+    expect((await packHtml(html, read, signal)).data).toEqual(new Uint8Array(await html.arrayBuffer()))
+    await expect(packHtml(new Blob([new Uint8Array(32 * mebibyte + 1)]), read, signal)).rejects.toThrow('total byte limit')
+    read.mockResolvedValue(file(new Blob([new Uint8Array(4 * mebibyte + 1)])))
     await expect(packHtml(html, read, signal)).rejects.toThrow('asset exceeds')
   })
 
   it('rejects fixed aggregate and asset-count limits', async () => {
     const mebibyte = 1024 * 1024
     const aggregate = Array.from({ length: 8 }, (_, index) => `<script src="${index}.js"></script>`).join('')
-    const read = vi.fn<ReadHtmlRelative>().mockResolvedValue(file(new Uint8Array(4 * mebibyte)))
+    const read = vi.fn<ReadHtmlRelative>().mockResolvedValue(file(new Blob([new Uint8Array(4 * mebibyte)])))
     await expect(packHtml(utf8(aggregate), read, new AbortController().signal)).rejects.toThrow('total byte limit')
 
     const count = Array.from({ length: 65 }, (_, index) => `<script src="${index}.js"></script>`).join('')
-    read.mockResolvedValue(file(new Uint8Array()))
+    read.mockResolvedValue(file(new Blob()))
     await expect(packHtml(utf8(count), read, new AbortController().signal)).rejects.toThrow('asset count limit')
     expect(read).toHaveBeenCalledTimes(8 + 64)
   })
@@ -79,8 +79,24 @@ describe('packHtml', () => {
   it('propagates read errors and rejects malformed resource text instead of returning a partial package', async () => {
     const read = vi.fn<ReadHtmlRelative>().mockRejectedValue(new Error('outside workspace'))
     await expect(packHtml(utf8(source), read, new AbortController().signal)).rejects.toThrow('outside workspace')
-    read.mockResolvedValue(file(new Uint8Array([255])))
+    read.mockResolvedValue(file(new Blob([new Uint8Array([255])])))
     await expect(packHtml(utf8(source), read, new AbortController().signal)).rejects.toThrow()
+  })
+
+  it('stops packaging when cancellation wins a pending asset Blob read', async () => {
+    const controller = new AbortController()
+    const pending = Promise.withResolvers<ArrayBuffer>()
+    const started = Promise.withResolvers<undefined>()
+    const asset = utf8('body{}')
+    vi.spyOn(asset, 'arrayBuffer').mockImplementation(() => {
+      started.resolve(undefined)
+      return pending.promise
+    })
+    const packing = packHtml(utf8('<link rel="stylesheet" href="style.css">'), async () => file(asset), controller.signal)
+    await started.promise
+    controller.abort()
+    pending.resolve(new ArrayBuffer(0))
+    await expect(packing).rejects.toMatchObject({ name: 'AbortError' })
   })
 
   it('does not read after abort and discards a read that settles after cancellation', async () => {
@@ -88,7 +104,7 @@ describe('packHtml', () => {
     const read = vi.fn<ReadHtmlRelative>().mockReturnValue(pending.promise)
     const controller = new AbortController()
     const packing = packHtml(utf8(source), read, controller.signal)
-    expect(read).toHaveBeenCalledOnce()
+    await vi.waitFor(() => { expect(read).toHaveBeenCalledOnce() })
     const rejected = expect(packing).rejects.toMatchObject({ name: 'AbortError' })
     controller.abort()
     pending.resolve(file(utf8('body{}')))

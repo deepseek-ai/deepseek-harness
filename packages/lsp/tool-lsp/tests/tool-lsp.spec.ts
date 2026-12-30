@@ -39,14 +39,14 @@ async function mount(
 ): Promise<{ ctx: Context }> {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(Lsp)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(Lsp)
   if (provider) (ctx.lsp as Lsp).registerProvider(provider)
-  await ctx.plugin(ToolLsp, config)
+  await ctx.use(ToolLsp, config)
   return { ctx }
 }
 

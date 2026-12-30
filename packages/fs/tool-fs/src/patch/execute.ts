@@ -59,7 +59,7 @@ export async function commitPatch(
         case 'add': {
           const intent = await destinationIntent(ctx, exec, target)
           started = true
-          const result = await fs.writeText(target, operation.content, intent, exec.signal, policy)
+          const result = await fs.writeText(target, operation.content, { createMode: 0o644, expected: intent }, exec.signal, policy)
           ctx.emit('fs/observed', target, { kind: 'present', version: result.version }, exec)
           outcome = { status: 'completed', operation: record, changes: [{ path: fs.processPath(target), before: result.before, after: result.after }] }
           break

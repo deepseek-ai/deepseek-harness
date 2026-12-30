@@ -123,7 +123,7 @@ def test_copy_package_omits_generated_carriers_before_staging_one_target(tmp_pat
 
 @pytest.mark.parametrize(
     ("target", "with_helper"),
-    [("linux-x64", False), ("macos-arm64", True), ("macos-x64", True), ("win-x64.exe", False)],
+    [("linux-x64", False), ("linux-arm64", False), ("macos-arm64", True), ("macos-x64", True), ("win-x64.exe", False)],
 )
 def test_stage_runtime_copies_platform_payload(
     tmp_path: Path, target: str, with_helper: bool
@@ -140,6 +140,11 @@ def test_stage_runtime_copies_platform_payload(
     ripgrep.write_bytes(b"ripgrep")
     ripgrep.chmod(0o755)
     expected[ripgrep.name] = b"ripgrep"
+    if target.startswith("linux-"):
+        launcher = Path(f"{executable}-landlock-run")
+        launcher.write_bytes(b"landlock")
+        launcher.chmod(0o755)
+        expected[launcher.name] = b"landlock"
     if with_helper:
         spawn_helper = Path(f"{executable}-spawn-helper")
         spawn_helper.write_bytes(b"helper")

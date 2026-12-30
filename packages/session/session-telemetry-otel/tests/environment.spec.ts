@@ -83,10 +83,10 @@ async function mockCollector(): Promise<{ url: string; captures: Capture[] }> {
 
 async function boot(url: string) {
   const ctx = new Context()
-  ctx.plugin(OTel)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  const fiber = await ctx.plugin(OpenTelemetrySessionBackend, {
+  ctx.use(OTel)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  const fiber = await ctx.use(OpenTelemetrySessionBackend, {
     mode: SessionTelemetryMode.FEEDBACK_ONLY,
     exporter: { url },
   })

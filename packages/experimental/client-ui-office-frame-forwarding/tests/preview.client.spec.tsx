@@ -97,7 +97,7 @@ test('native readiness reports the source version and owns the presentation acti
 
 test('byte-backed content retains its native attempt without a renderer version observer', () => {
   const { props } = fixture()
-  render(<Preview {...props} content={{ kind: 'bytes', data: new Uint8Array() }} />)
+  render(<Preview {...props} content={{ kind: 'bytes', data: new Blob() }} />)
   fireEvent.click(screen.getByRole('button', { name: 'Native loaded' }))
   expect(screen.getByText('read-only preview')).toBeDefined()
 })

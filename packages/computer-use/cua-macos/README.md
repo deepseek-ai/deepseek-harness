@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Inspect macOS permissions, select running applications and windows, read accessibility trees, capture screenshots from a selected window, and send input. By default, Standard, Creator, and Minimal use retained objects through `cua_run_code`. PTC uses its existing runtime. The built-in Chat preset excludes CUA tools. The Swift helper uses macOS frameworks directly and adapts selected MIT-licensed Cua Driver behavior. The [shared CUA package](../cua/README.md) owns tool registration and the dedicated runtime; this provider owns native operations.
+Inspect macOS permissions, select running applications and windows, read accessibility trees, capture screenshots from a selected window, and send input. By default, Legacy mode uses retained objects through `cua_run_code`. Agent Mode can use approved apps alongside other tools through `run_code`. Chat and Minimal exclude CUA tools. The Swift helper uses macOS frameworks directly and adapts selected MIT-licensed Cua Driver behavior. The [shared CUA package](../cua/README.md) owns tool registration and the dedicated runtime; this provider owns native operations.
 
 ## Table of Contents
 
@@ -51,7 +51,7 @@ For an `official` build, supply both variables and use the full `Developer ID Ap
 
 | Field | Default | Meaning |
 | --- | --- | --- |
-| `agentPreset` | `ptc` | Register raw `cua` for this preset and `cua_run_code` for other Agents while its [program services](../cua/README.md#use-this-package) are available. `false` registers raw `cua` globally. The preset’s tool restrictions still apply. |
+| `agentPreset` | `ptc` | Strings enable the program runtime. `false` limits this provider to raw calls. Each preset uses [`tool-cua`](../tool-cua/README.md) to opt in and select a tool form. |
 | `offerSkill` | `true` | Register the [`computer-use` skill](../cua/README.md#computer-use-skill-switch) while a skill registry is mounted. |
 | `standaloneRunCode.runtime` / `standaloneRunCode.executor` | shared Node / PTC limits | Resource, launch, and nested-call settings for the dedicated CUA runtime; see [CUA](../cua/README.md). |
 | `screenshotTarget` | unset | Fixed `{ longEdge, maxBytes }` request-image target for screenshots. Unset resolves the target from the Agent's model route and refuses capture when that route declares no image input. |

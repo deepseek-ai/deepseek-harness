@@ -95,7 +95,7 @@ it('keeps the failure line for a directory link without the file browser, rather
 it('previews a linked file without the file browser, with no navigator or toggle beside it', async () => {
   const { page, errors, column } = await open('./no-sidebar-files.overlay.yml', 'composition-no-files')
   await page.getByRole('button', { name: 'src/example.txt:24–30', exact: true }).click()
-  await expect.poll(() => column.locator('[data-textpreview-target="24"]').textContent()).toBe('source line 24\n')
+  await expect.poll(() => column.locator('[data-code-viewer-mark="24"]').textContent()).toBe('source line 24')
   expect(await column.locator('[data-files-navigator], [data-files-navigator-toggle]').count()).toBe(0)
   expect(await column.locator('[data-textpreview-content] > *').evaluateAll(children =>
     children.map(child => child.hasAttribute('data-textpreview-body')))).toEqual([true])

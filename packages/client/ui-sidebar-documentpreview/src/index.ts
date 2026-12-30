@@ -14,6 +14,7 @@ export const Config: z<{ office?: Partial<OfficeLimits>; excel?: Partial<ExcelLi
     maxCachedBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(OFFICE_DEFAULTS.maxCachedBytes),
     maxPending: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(OFFICE_DEFAULTS.maxPending),
     maxReaders: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(OFFICE_DEFAULTS.maxReaders),
+    remoteReadTimeoutMs: z.natural().min(1).max(2_147_483_647).default(OFFICE_DEFAULTS.remoteReadTimeoutMs),
   }).default({}).volatile(),
   excel: z.object({
     maxBytes: z.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(EXCEL_DEFAULTS.maxBytes),

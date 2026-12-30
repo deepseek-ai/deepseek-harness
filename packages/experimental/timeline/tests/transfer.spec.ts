@@ -314,8 +314,8 @@ describe('task-tree transfer through public storage', () => {
 describe('human Timeline command', () => {
   it('imports without a session working directory and reports filesystem and result failures', async () => {
     const f = await fixture()
-    await f.ctx.plugin(Commands)
-    await f.ctx.plugin(FsLocal, { cwd: f.root })
+    await f.ctx.use(Commands)
+    await f.ctx.use(FsLocal, { cwd: f.root })
     const { agent } = await f.ctx.agents.create({
       sessionId: SessionId('no-working-directory'),
       agentOptions: { provider: 'fixture', model: 'timeline' },
@@ -333,7 +333,7 @@ describe('human Timeline command', () => {
   })
   it('explains duplicate flags, unavailable filesystems and failed reads', async () => {
     const f = await fixture()
-    await f.ctx.plugin(Commands)
+    await f.ctx.use(Commands)
     const run = (text: string) => f.ctx.commands.execute(f.agent, text, [], new AbortController().signal)
     expect((await run('/timeline plan.timeline.json'))?.result.kind).toBe('error')
     const duplicate = (await run('/timeline @plan.timeline.json --copy --copy'))?.result
@@ -342,14 +342,14 @@ describe('human Timeline command', () => {
     const unavailable = (await run('/timeline @plan.timeline.json'))?.result
     expect(unavailable?.kind).toBe('error')
     expect(unavailable?.kind === 'error' && unavailable.text).toContain('filesystem is unavailable')
-    await f.ctx.plugin(FsLocal, { cwd: f.root })
+    await f.ctx.use(FsLocal, { cwd: f.root })
     expect((await run(`/timeline @${join(f.root, 'absent.timeline.json')}`))?.result.kind).toBe('error')
     expect(f.ctx.timeline.stateOf(f.agent.session).view.trees).toEqual([])
   })
   it('reports a saved continuation even when admission cannot be confirmed', async () => {
     const f = await fixture()
-    await f.ctx.plugin(Commands)
-    await f.ctx.plugin(FsLocal, { cwd: f.root })
+    await f.ctx.use(Commands)
+    await f.ctx.use(FsLocal, { cwd: f.root })
     const path = join(f.root, 'plan.timeline.json')
     await writeFile(path, Checkpoint.fromJson({ ...checkpoint, tasks: [], discussions: [] }).toString())
     const run = () => f.ctx.commands.execute(f.agent, `/timeline @"${path}" --continue`, [], new AbortController().signal)
@@ -373,8 +373,8 @@ describe('human Timeline command', () => {
   })
   it('imports a quoted @file into a blank session before any model request, then supports an explicit continuation', async () => {
     const f = await fixture()
-    await f.ctx.plugin(Commands)
-    await f.ctx.plugin(FsLocal, { cwd: f.root })
+    await f.ctx.use(Commands)
+    await f.ctx.use(FsLocal, { cwd: f.root })
     const path = join(f.root, 'my plan.timeline.json')
     await writeFile(path, Checkpoint.fromJson(checkpoint).toString())
     const signal = new AbortController().signal

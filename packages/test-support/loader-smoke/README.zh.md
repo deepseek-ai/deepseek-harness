@@ -47,6 +47,8 @@ const result = await runLoaderSmoke({
 
 Profile 集成 driver 使用仅限仓库内部的 `tests/fixtures/production-profile.ts` helper。它通过 `loadProfile` 加载指定的已交付 profile 及其组合包 patch，计算 runtime resolution，并通过 `PluginPackages` 安装它，然后把组合包 patch 与测试 `*.patch.yml` 文件依次交给 `boot` 挂载的根 `cordis:include`。这些 patch 应只包含测试提供方或模型、隔离持久化路径及被测对象专用变更。只需要 agent loop 而不测试 profile 集成的包级单元测试改为在本地挂载 `dsh-agent-loop-testkit`。
 
+[Headless 测试驱动](tests/fixtures/headless-driver.ts)在场景补丁之前应用 [`NATIVE_TOOLS_PATCH`](../../../apps/cli/config/examples/native.patch.yml)，以保留逐个工具调用。要测试默认的 `run_code` 接口，请直接运行 `dsh --profile headless`。
+
 ### 驱动 fixture 轮次
 
 `runFixtureTurn(ctx, options)` 让一项任务通过恰好一个已配置的根 agent：它等待任务进入持久收件箱，把规范事件转发给你的观察器，刷写会话，并返回最终 assistant 文本与累计用量。示例本地的 driver 继续负责配置、渲染与断言。

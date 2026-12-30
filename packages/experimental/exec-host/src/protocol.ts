@@ -25,17 +25,18 @@ export interface ExecHostProtocolVersion {
 }
 
 /**
- * Protocol this release speaks, and the version its `auth` request names. In protocol 1.0 a peer sends a message larger
- * than `maxFrameBytes` as `part` frames, a run names by hash a definition its connection already holds, a daemon
+ * Protocol this release speaks, and the version its `auth` request names. Protocol 2.0 requires explicit creation
+ * modes for `env.files` writes. A peer sends a message larger than `maxFrameBytes` as `part` frames.
+ * A run names a definition its connection already holds by hash. The daemon
  * applies the sandbox policy a run carries, and a daemon answers a run, including a cancelled one, only after every
  * process the run started through `exec` has ended, and reports its canonical `home` directory in its `auth` reply.
  */
-export const EXEC_HOST_PROTOCOL_VERSION: ExecHostProtocolVersion = { major: 1, minor: 0 }
+export const EXEC_HOST_PROTOCOL_VERSION: ExecHostProtocolVersion = { major: 2, minor: 0 }
 
 /**
  * Names of the behavior the daemon of this release implements beyond protocol `major.0`, which its `auth` reply and its
  * artifact banner list. A later minor appends names and never reuses one, and a peer ignores a name it does not know.
- * Protocol 1.0 defines none.
+ * Protocol 2.0 defines none.
  */
 export const EXEC_HOST_CAPABILITIES: readonly string[] = []
 

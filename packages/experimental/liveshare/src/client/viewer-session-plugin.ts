@@ -12,7 +12,7 @@
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { ComposerBlock } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
+import type {} from '@deepseek-ai/dsh-client-connection/client'
 // Type-only: pulls the `remoteAccess` Client service merge.
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 // Type-only: pulls the `locale` Client service merge.
@@ -187,13 +187,13 @@ export function apply(ctx: ClientContext): void {
     'liveshare: name an owner-only plugin route once',
   )
   ctx.effect(
-    () => installViewerRpcWarnings(ctx.get('connection') as ConnectionHandle, document, t),
+    () => installViewerRpcWarnings(ctx.connection, document, t),
     'liveshare: name an owner-only RPC route once',
   )
   // A Connection that lost its carrier cannot read the Session right now; the Connection layer
   // reconnects by itself, so the page states `offline` until a generation is connected again.
   ctx.effect(() => {
-    const state = (ctx.get('connection') as ConnectionHandle).state
+    const state = ctx.connection.state
     const note = (): void => {
       const current = state.getSnapshot()
       if (current === 'connected') noteViewerStatusFacts({ feedFailed: false })
@@ -239,9 +239,7 @@ export function apply(ctx: ClientContext): void {
   openSharedSession(ctx)
   const sessionId = target?.sessionId
   if (sessionId === undefined || sessionId === '') return
-  const sessions = ctx.get('sessions') as SessionsView | undefined
-  /* v8 ignore next -- `sessions` is in this plugin's inject list, so apply runs only once it exists. */
-  if (sessions === undefined) return
+  const sessions = ctx.sessions as SessionsView
   /**
    * Keep every composer on this page honest. Each Session states what this page holds for it: the
    * Sessions the page presents or created, plus whatever Session the reader has switched to, so a

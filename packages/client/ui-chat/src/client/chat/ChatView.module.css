@@ -129,7 +129,7 @@
    with two rows that show nothing; if one did, its first visible row would sit
    4px to 16px lower. */
 .column > :global([data-slot="conversation.chat.flow"]):not(.older + *) > :is([hidden], [data-chat-empty]):first-child
-  + :is([data-chat-flow-key], [data-submission-echo], [data-pending-steering], .running) {
+  + :is([data-chat-flow-key], [data-submission-echo], [data-pending-steering], [data-inbox-admitting], .running) {
   margin-top: 0;
 }
 
@@ -140,7 +140,9 @@
 }
 
 :is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-group-part="response"]:not([hidden]):not(:empty) + [data-chat-flow-key]:not([data-chat-steering-batch]),
-:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-group-part="response"]:not([hidden]):not(:empty) + :is([data-submission-echo], [data-pending-steering]) {
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-group-part="response"]:not([hidden]):not(:empty) + [data-submission-echo]:not([data-chat-steering-batch]),
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-group-part="response"]:not([hidden]):not(:empty) + [data-pending-steering]:not([data-chat-steering-batch]),
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-group-part="response"]:not([hidden]):not(:empty) + [data-inbox-admitting]:not([data-chat-steering-batch]) {
   --dsh-chat-flow-gap: 12px;
 }
 
@@ -208,7 +210,9 @@
    hidden control: a hidden row takes no gap either way. */
 .flowItem[data-chat-flow-kind="turn-process"],
 :is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"] + [data-chat-flow-key]:not([hidden]):not([data-chat-steering-batch]),
-:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"]:not([data-chat-empty]) + :is([data-submission-echo], [data-pending-steering]) {
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"]:not([data-chat-empty]) + [data-submission-echo]:not([data-chat-steering-batch]),
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"]:not([data-chat-empty]) + [data-pending-steering]:not([data-chat-steering-batch]),
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-flow-kind="turn-process"]:not([data-chat-empty]) + [data-inbox-admitting]:not([data-chat-steering-batch]) {
   --dsh-chat-flow-gap: 16px;
 }
 
@@ -221,7 +225,7 @@
    echo sits directly below the running status, so admission swaps the two
    without moving any bubble. Neighbour gap rules exclude the batch start so
    this slot always applies. */
-:is(.column, :global([data-slot="conversation.chat.flow"])) > .flowItem[data-chat-steering-batch="start"] {
+:is(.column, :global([data-slot="conversation.chat.flow"])) > [data-chat-steering-batch="start"] {
   --dsh-chat-flow-gap: calc(44px + var(--dsh-content-font-delta, 0px));
 }
 

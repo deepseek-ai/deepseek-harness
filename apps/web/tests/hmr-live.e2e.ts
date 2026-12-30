@@ -107,7 +107,7 @@ it('hot-reloads a real client-plugin source edit without refreshing the page', a
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
   const failures: unknown[] = []
   try {
-    subprocessFiber = await subprocessCtx.plugin(LocalSubprocessRuntime)
+    subprocessFiber = await subprocessCtx.use(LocalSubprocessRuntime)
     // Watchers only: the built `dsh web` below is the server under test, and the
     // built tree is this lane's precondition rather than something to rebuild.
     watcher = subprocessCtx.subprocess.spawn(spawnSpec(

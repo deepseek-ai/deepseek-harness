@@ -65,8 +65,8 @@ describe('subagent catalog projection', () => {
   it('records an external child once with its label and creation time', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(MemorySessionDataService)
+      await ctx.use(SessionStore)
+      await ctx.use(MemorySessionDataService)
       const parent = await createLiveSession(ctx, { id: header.id })
       const before = Date.now()
       establishExternalCatalogChild(parent, brandString<SessionId>('external'), 'External work', 'agent-1')
@@ -88,9 +88,9 @@ describe('subagent catalog projection', () => {
   it('publishes detached catalog views and changes only for new own facts', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.use(SessionStore)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
       await ctx.sessionProjections.register(subagentCatalogProjectionDefinition)
       const parent = await createLiveSession(ctx, { id: header.id })
       const changes = vi.fn()
@@ -213,9 +213,9 @@ describe('subagent catalog projection', () => {
   ])('refuses to restore a catalog containing an invalid fact: %j', async (data) => {
     const ctx = new Context()
     try {
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.use(SessionStore)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
       await ctx.sessionProjections.register(subagentCatalogProjectionDefinition)
       const events = [
         fact(0, 'valid-child', 0, { mode: 'one-shot' }),
@@ -262,8 +262,8 @@ describe('named catalog membership', () => {
   it('reuses version-6 unnamed checkpoints and folds only the named suffix', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
       const apply = vi.fn(subagentCatalogProjectionDefinition.apply)
       await ctx.sessionProjections.register({ ...subagentCatalogProjectionDefinition, apply })
       const historical: SessionEvent<'subagent/catalog'>[] = [

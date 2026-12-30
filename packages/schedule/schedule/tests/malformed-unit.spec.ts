@@ -22,7 +22,7 @@ afterEach(async () => {
 async function open() {
   const root = await mkdtemp(join(tmpdir(), 'dsh-schedule-malformed-')); roots.push(root)
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(Storage)
+  await ctx.use(Storage)
   const backend = new JsonStorageBackend(root)
   ctx.storage.backend.register('json', backend)
   const facility = new DomainFacility(ctx, { backend: 'json' })

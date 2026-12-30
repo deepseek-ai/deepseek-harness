@@ -18,11 +18,11 @@ function browserError(code: BrowserSessionErrorCode, message: string) {
 async function fixture() {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   async function owner(id: string) {
-    const fiber = ctx.plugin(() => {})
+    const fiber = ctx.use(() => {})
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>(id) })
     const agent: Agent = {
       id: session.id, session, ctx: fiber.ctx, options: {}, status: 'idle',

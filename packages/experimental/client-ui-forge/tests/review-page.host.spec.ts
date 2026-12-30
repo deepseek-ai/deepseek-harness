@@ -171,9 +171,9 @@ class ViewerProvider implements ForgeProvider {
 }
 
 /** Register a {@link ViewerProvider} on a fiber of its own, which the caller may dispose to withdraw it. */
-async function registerViewer(opened: Bench): Promise<{ provider: ViewerProvider; registration: ReturnType<Context['plugin']> }> {
+async function registerViewer(opened: Bench): Promise<{ provider: ViewerProvider; registration: ReturnType<Context['use']> }> {
   const provider = new ViewerProvider()
-  const registration = opened.ctx.plugin({ inject: ['forge'], apply(child: Context) { child.forge.register(provider) } })
+  const registration = opened.ctx.use({ inject: ['forge'], apply(child: Context) { child.forge.register(provider) } })
   await registration
   return { provider, registration }
 }
@@ -668,7 +668,7 @@ describe('forgePanel review page configuration', () => {
     const opened = await page()
     await opened.panel.dispose()
 
-    await expect(opened.ctx.plugin(ForgePanelController, config)).rejects.toThrow(message)
+    await expect(opened.ctx.use(ForgePanelController, config)).rejects.toThrow(message)
   })
 
   it('accepts a largest backoff equal to the longer interval', async () => {

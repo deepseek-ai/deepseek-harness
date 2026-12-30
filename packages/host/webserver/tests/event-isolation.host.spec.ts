@@ -11,8 +11,8 @@ it('filters HTTP, upgrade, and index listeners while retaining explicitly global
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const isolated = ctx.isolate('webServer')
-  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 }).await()
-  await isolated.plugin(WebServer, { host: '127.0.0.1', port: 0 }).await()
+  await ctx.use(WebServer, { host: '127.0.0.1', port: 0 }).await()
+  await isolated.use(WebServer, { host: '127.0.0.1', port: 0 }).await()
   const servers = [ctx.webServer, isolated.webServer]
   const calls: string[] = []
   ctx.on('webserver/request', async function (this: unknown, _req: IncomingMessage, _res: ServerResponse, next: () => Promise<void>) {

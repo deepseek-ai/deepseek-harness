@@ -1,6 +1,4 @@
-# Test-only patch over the shipped headless profile: the SQLite provider
-# replaces the JSONL one. The production bundle layers own the agent services,
-# tools, and defaults.
+# Store the mock model’s native shell call in SQLite under its platform tool name.
 - id: headless-startup
   disabled: true
 

@@ -32,7 +32,7 @@ function mountedMemory(ctx: Context): MemorySessionDataService {
 describe('MemorySessionDataService', () => {
   it('creates data in memory, marking a fork child at its inherited cut', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const fresh = await ctx.sessionData.create(buildSessionHeader(id('memory-fresh')))
     expect(fresh.seq).toBe(0)
     const child = await ctx.sessionData.create(buildSessionHeader(id('memory-fork'), { isSeeded: true }), {
@@ -46,7 +46,7 @@ describe('MemorySessionDataService', () => {
 
   it('restores decoded logs with the requested aliasing and independent writable data', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const memory = mountedMemory(ctx)
     const header = buildSessionHeader(id('memory-restore'))
     const adopted = [...prefix]
@@ -75,7 +75,7 @@ describe('MemorySessionDataService', () => {
 
   it('rejects a decoded log that fails validation', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     expect(() => mountedMemory(ctx).replayDecodedLog({
       header: buildSessionHeader(id('memory-bad-seq')),
       events: [{ type: 'turn/start', seq: SessionSeq(5), time: 0, data: { turn: 1 } }],
@@ -87,7 +87,7 @@ describe('MemorySessionDataService', () => {
 
   it('reports every write and read open as not found', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const absent = new SessionPersistenceNotFoundError(id('absent'))
     await expect(ctx.sessionData.open(id('absent'), { mode: 'write' })).rejects.toThrow(absent)
     await expect(ctx.sessionData.open(id('absent'), { mode: 'read' })).rejects.toThrow(absent)

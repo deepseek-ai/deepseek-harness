@@ -23,6 +23,8 @@ Discover Windows applications, obtain consent, then inspect and operate their wi
 <a id="setup"></a>
 ## Setup and configuration
 
+Choose `cua` or `cua_run_code` on the preset's [`tool-cua` row](../tool-cua/README.md#use-this-package). On Web and Desktop, the Computer use switch on the Plugins page applies to all presets.
+
 Windows x64 Desktop and npm installations include the helper under `native/bin/win-x64`. On native Windows the [source build](../../../docs/development.md#cua-helper-build) uses the .NET 10 SDK on PATH to publish a self-contained helper for the host architecture. Run `pnpm run build:native-cua` at the repository root to rebuild just the helper. Activation reads `native/.build/prepared/<arch>/selection.json` without running `dotnet`.
 
 Set `helperPath` to the absolute path of an existing executable to override the selection, such as an ARM64 build on an installed Windows ARM64 Host. The package commands `pnpm run build:native:x64` and `pnpm run build:native:arm64` write to `native/bin` without selecting a local build. To use the standalone win-x64 ZIP, extract the entire archive and point `helperPath` at its exe. The framework-dependent `build:native` output in `native/bin/local` requires a matching Windows .NET runtime and an explicit `helperPath`.

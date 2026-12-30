@@ -121,7 +121,7 @@ export class TurnRecorder {
   private host: Pick<Paths, 'home' | 'temporaryRoots'> | undefined
   /** Located repositories by canonical Session directory, reused across turns; an absent entry keeps retrying each turn. */
   private readonly repositories = new Map<string, Repository>()
-  /** Temporary directory holding this Session's snapshot objects, scratch indexes, and captured copies. */
+  /** Temporary directory holding this Session's snapshot objects, private indexes, and captured copies. */
   private scratch: Promise<string> | undefined
   /** Records by the sequence of the event that announced them. */
   private readonly records = new Map<number, TurnRecord>()
@@ -299,7 +299,11 @@ export class TurnRecorder {
     if (git === null) return null
     const workspace = await locateGitWorkspace(git, cwd, () => this.scratchDir(), signal)
     if (workspace === null) return null
-    const repository = { git, workspace }
+    // Directories of one worktree share its private index; a moved worktree keeps gitDir but changes root.
+    const known = [...this.repositories.values()].find(
+      ({ workspace: { root, gitDir } }) => root === workspace.root && gitDir === workspace.gitDir,
+    )
+    const repository = known ?? { git, workspace }
     this.repositories.set(cwd, repository)
     return repository
   }

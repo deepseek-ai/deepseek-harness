@@ -10,7 +10,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import type { Config as LocalConfig } from '@deepseek-ai/dsh-fs-local'
 import { FsError } from '@deepseek-ai/dsh-fs'
-import type { FsDeleteOutcome, FsMoveOutcome, FsEditOutcome, FsEditRequest, FsTarget, FsVersion, FsWriteIntent, FsWriteBytesOutcome, FsWriteOutcome } from '@deepseek-ai/dsh-fs'
+import type { FsDeleteOutcome, FsMoveOutcome, FsEditOutcome, FsEditRequest, FsTarget, FsVersion, FsWriteOptions, FsWriteBytesOutcome, FsWriteOutcome } from '@deepseek-ai/dsh-fs'
 import { writableRoots } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
@@ -51,7 +51,9 @@ export class SandboxedFileSystem extends LocalFileSystem {
    * atomic write. See {@link checkedTarget}.
    * @param target - the resolved target to write.
    * @param content - the full new file content.
-   * @param expected - the write intent guarding the write; omit for unconditional.
+   * @param options - `createMode` is an integer from 0o000 through 0o777. It applies only to new files,
+   *   subject to the POSIX host's umask. Replacements preserve the target's read, write, and execute bits.
+   *   Omit `options.expected` to allow unconditional creation or replacement.
    * @param signal - aborts before atomic publication takes effect.
    * @param sandboxPolicy - the per-call mode and workspace root; omit to use
    *   the deployment fallback.
@@ -60,11 +62,11 @@ export class SandboxedFileSystem extends LocalFileSystem {
   override async writeText(
     target: FsTarget,
     content: string,
-    expected?: FsWriteIntent,
+    options: FsWriteOptions,
     signal?: AbortSignal,
     sandboxPolicy?: SandboxExecutionPolicy,
   ): Promise<FsWriteOutcome> {
-    return super.writeText(await this.checkedTarget(target, sandboxPolicy), content, expected, signal)
+    return super.writeText(await this.checkedTarget(target, sandboxPolicy), content, options, signal)
   }
 
   /**
@@ -72,7 +74,9 @@ export class SandboxedFileSystem extends LocalFileSystem {
    * atomic write. See {@link checkedTarget}.
    * @param target - the resolved target to write.
    * @param data - the exact bytes to store.
-   * @param expected - the write intent guarding the write; omit for unconditional.
+   * @param options - `createMode` is an integer from 0o000 through 0o777. It applies only to new files,
+   *   subject to the POSIX host's umask. Replacements preserve the target's read, write, and execute bits.
+   *   Omit `options.expected` to allow unconditional creation or replacement.
    * @param signal - aborts before atomic publication takes effect.
    * @param sandboxPolicy - the per-call mode and workspace root; omit to use
    *   the deployment fallback.
@@ -81,11 +85,11 @@ export class SandboxedFileSystem extends LocalFileSystem {
   override async writeBytes(
     target: FsTarget,
     data: Uint8Array,
-    expected?: FsWriteIntent,
+    options: FsWriteOptions,
     signal?: AbortSignal,
     sandboxPolicy?: SandboxExecutionPolicy,
   ): Promise<FsWriteBytesOutcome> {
-    return super.writeBytes(await this.checkedTarget(target, sandboxPolicy), data, expected, signal)
+    return super.writeBytes(await this.checkedTarget(target, sandboxPolicy), data, options, signal)
   }
 
   /**

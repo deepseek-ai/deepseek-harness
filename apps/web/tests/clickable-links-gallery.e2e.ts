@@ -411,9 +411,11 @@ describe('web e2e: clickable links gallery', () => {
             await row.evaluate((element, value) => { element.closest<HTMLElement>('[data-sample]')!.style.width = value }, width)
             const geometry = await exitBadge.evaluate((badge) => {
               const description = badge.previousElementSibling!
+              const header = badge.closest('[data-disclosure-header]')!
               const row = badge.closest('[data-disclosure-row]')!
               const textRect = description.getBoundingClientRect()
               const badgeRect = badge.getBoundingClientRect()
+              const headerRect = header.getBoundingClientRect()
               const rowRect = row.getBoundingClientRect()
               return {
                 neutral: getComputedStyle(description).color === getComputedStyle(row).color,
@@ -423,7 +425,7 @@ describe('web e2e: clickable links gallery', () => {
                 ellipsis: getComputedStyle(description).textOverflow === 'ellipsis',
                 singleLine: Math.abs(rowRect.height - textRect.height) < 1,
                 height: rowRect.height,
-                rowWidth: rowRect.width,
+                headerWidth: headerRect.width,
                 gap: badgeRect.left - textRect.right,
               }
             })
@@ -433,7 +435,7 @@ describe('web e2e: clickable links gallery', () => {
             expect(geometry.inline, context).toBe(true)
             expect(geometry.singleLine, context).toBe(true)
             expect(geometry.height, context).toBeCloseTo(24, 0)
-            expect(geometry.rowWidth, context).toBeCloseTo(Number.parseFloat(width), 0)
+            expect(geometry.headerWidth, context).toBeCloseTo(Number.parseFloat(width), 0)
             if (long || width === '760px') expect(geometry.truncated, context).toBe(long)
             expect(geometry.ellipsis, context).toBe(true)
             expect(geometry.gap, context).toBeCloseTo(8, 0)
@@ -454,8 +456,9 @@ describe('web e2e: clickable links gallery', () => {
       await fetchPopup.close()
     }
     expect(await page.locator('[data-web="fetch"]').count()).toBe(0)
-    // A row-center click can hit a nested summary link and invoke its opener;
-    // right-edge clicks expand the card itself.
+    // Row-center and right-edge clicks can hit a nested summary link inside a
+    // content-width disclosure button; left-edge clicks hit the icon/verb and
+    // expand the card.
     for (const row of [
       /^Search clickable link styles/,
       /^Fetch /,
@@ -468,7 +471,7 @@ describe('web e2e: clickable links gallery', () => {
       const toggle = page.getByRole('button', { name: row }).first()
       await toggle.waitFor({ timeout: 10_000 })
       const box = await toggle.boundingBox()
-      await toggle.click(box === null ? {} : { position: { x: box.width - 8, y: box.height / 2 } })
+      await toggle.click(box === null ? {} : { position: { x: 8, y: box.height / 2 } })
     }
     const noExitCommand = page.locator('[data-sample="bash"]').filter({ hasText: 'Build the site' })
     expect(await noExitCommand.getAttribute('data-state')).toBe('error')

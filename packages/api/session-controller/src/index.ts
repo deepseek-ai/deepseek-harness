@@ -159,12 +159,12 @@ export class SessionController extends TypertRemoteService {
     ctx.fiber.assertLive()
     await this.listState.initialize()
     ctx.fiber.assertLive()
-    ctx.plugin(SessionMediaReferences)
-    ctx.plugin(SessionSkillCatalog)
+    ctx.use(SessionMediaReferences)
+    ctx.use(SessionSkillCatalog)
     // An archived Session, or a subagent descendant of one, runs no model step
     // until it is restored; what it still runs is stopped by the owners that
     // answer the Workspace registry's archive-admission events.
-    ctx.plugin(ArchivedSessionGate)
+    ctx.use(ArchivedSessionGate)
 
     ctx.on('session/created', (session) => {
       ctx.emit('api-session/added', this.listState.summaryFor(session))

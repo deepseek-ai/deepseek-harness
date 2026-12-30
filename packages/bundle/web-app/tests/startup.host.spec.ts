@@ -5,7 +5,7 @@ import * as AppBoot from '@deepseek-ai/dsh-app-boot'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { createLaunchEnvironmentSnapshot, DSH_LAUNCH_ENVIRONMENT_KEY } from '@deepseek-ai/dsh-launch-environment'
 import type { WebServer } from '@deepseek-ai/dsh-host-webserver'
-import { apply, type Config, internals } from '../src/index.ts'
+import { apply, type Config, inject, internals } from '../src/index.ts'
 
 const originalOpen = internals.openBrowser
 afterEach(() => { internals.openBrowser = originalOpen; vi.restoreAllMocks() })
@@ -75,7 +75,7 @@ it('honors no-open while still printing the login URL', async () => {
 it('waits for Loader settlement and suppresses a disposed publication', async () => {
   const gate = Promise.withResolvers<undefined>()
   const first = await setup({ settle: () => gate.promise })
-  const plugin = first.ctx.plugin({ apply(scope: Context) { publishStartup(scope, { printUrl: true, openBrowser: true }, first.baseUrl) } })
+  const plugin = first.ctx.use({ apply(scope: Context) { publishStartup(scope, { printUrl: true, openBrowser: true }, first.baseUrl) } })
   await plugin.await()
   expect(first.log).not.toHaveBeenCalled()
   await plugin.dispose()
@@ -86,26 +86,43 @@ it('waits for Loader settlement and suppresses a disposed publication', async ()
   expect(first.open).not.toHaveBeenCalled()
 })
 
-it.each(['disposed', 'unavailable'] as const)('does not publish when startup becomes %s during the audit', async (state) => {
+it.each(['disposed', 'unavailable', 'unloading'] as const)('does not publish when startup becomes %s during the audit', async (state) => {
   const entered = Promise.withResolvers<undefined>()
   const audited = Promise.withResolvers<undefined>()
   const { ctx, baseUrl, log, open } = await setup({ settle: () => Promise.resolve() })
+  const server = ctx.webServer
   vi.spyOn(AppBoot, 'auditStartupEntries').mockImplementation(() => {
     entered.resolve(undefined)
     return audited.promise
   })
-  const plugin = ctx.plugin({ apply(scope: Context) { publishStartup(scope, { printUrl: true, openBrowser: true }, baseUrl) } })
+  const plugin = ctx.use({ inject, apply }, { printUrl: true, openBrowser: true, publicUrl: baseUrl(), surfaceContext: false })
+  const release = Promise.withResolvers<undefined>()
+  let disposing: Promise<void> | undefined
   try {
     await plugin.await()
     await entered.promise
     if (state === 'disposed') await plugin.dispose()
-    else ctx.set('webServer', undefined)
+    else if (state === 'unavailable') ctx.set('webServer', undefined)
+    else {
+      await ctx.inject(['webApp'], (scope) => { scope.effect(() => () => release.promise) })
+      disposing = ctx.fiber.dispose()
+      expect(plugin.ctx.webServer).toBeDefined()
+    }
   } finally {
     audited.resolve(undefined)
     await audited.promise
+    release.resolve(undefined)
+    await disposing
   }
   expect(log).not.toHaveBeenCalled()
   expect(open).not.toHaveBeenCalled()
+  if (state === 'unavailable') {
+    // A missing server must not consume the one announcement for this application.
+    await plugin.dispose()
+    ctx.set('webServer', server)
+    publishStartup(ctx, { printUrl: true, openBrowser: false }, baseUrl)
+    await vi.waitFor(() => { expect(log).toHaveBeenCalledOnce() })
+  }
 })
 
 it('joins a cancelled browser handoff without reporting it as a launch failure', async () => {
@@ -115,7 +132,7 @@ it('joins a cancelled browser handoff without reporting it as a launch failure',
   internals.openBrowser = open
   let disposing: Promise<void> | undefined
   try {
-    const plugin = ctx.plugin({ apply(scope: Context) { publishStartup(scope, { printUrl: false, openBrowser: true }, baseUrl) } })
+    const plugin = ctx.use({ apply(scope: Context) { publishStartup(scope, { printUrl: false, openBrowser: true }, baseUrl) } })
     await plugin.await()
     expect(open).toHaveBeenCalledOnce()
     const signal = open.mock.calls[0]![1]!
@@ -176,7 +193,7 @@ it.each([
 ])('announces=$announces after the $id sibling fails', async ({ id, announces }) => {
   const { ctx, baseUrl, log, open } = await setup()
   ctx.baseUrl = 'file:///'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.failure = () => { throw new Error('sibling rejected') }
   await ctx.loader.root.update([{ id, name: 'cordis:failure' }])
   await ctx.loader.await()
@@ -192,10 +209,10 @@ it.each([
 it('publishes at most once across WebApp reloads in the same application', async () => {
   const { ctx, baseUrl, log, open } = await setup()
   const config = { printUrl: true, openBrowser: true, publicUrl: baseUrl(), surfaceContext: false }
-  const first = ctx.plugin({ apply }, config)
+  const first = ctx.use({ apply }, config)
   await first.await()
   await first.dispose()
-  await ctx.plugin({ apply }, config).await()
+  await ctx.use({ apply }, config).await()
   expect(log).toHaveBeenCalledTimes(2)
   expect(open).toHaveBeenCalledOnce()
 })

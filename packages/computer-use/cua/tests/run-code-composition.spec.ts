@@ -8,6 +8,7 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import * as ToolCua from '@deepseek-ai/dsh-tool-cua'
 import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
@@ -91,7 +92,7 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
     standard: {
       inject: ['agentPresets'],
       async * apply(owner: Context) {
-        yield await owner.agentPresets.register({ id: 'standard', plugins: [{ name: 'cordis:native' }] })
+        yield await owner.agentPresets.register({ id: 'standard', plugins: [{ name: 'cordis:native' }, { name: 'cordis:tool-cua' }] })
       },
     },
     outside: {
@@ -135,8 +136,8 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
   const configPath = join(directory, 'cordis.yml')
   await writeFile(configPath, JSON.stringify(entries, null, 2) + '\n')
   ctx.baseUrl = pathToFileURL(directory).href + '/'
-  await ctx.plugin(Loader)
-  Object.assign(ctx.loader.builtins, modules, { include: Include })
+  await ctx.use(Loader)
+  Object.assign(ctx.loader.builtins, modules, { include: Include, 'tool-cua': ToolCua })
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) await entry.fiber?.await()
@@ -232,6 +233,25 @@ it('presents the object API, retains raw bindings and CUA objects, and preserves
   expect(ctx.ptcRuntime.retainsState).toBe(true)
 })
 
+it('keeps late tool bindings but neither CUA form when a PTC preset omits tool-cua', async () => {
+  const { ctx, agent, model, run, native } = await setup([
+    'inspect([typeof tools.cua, typeof tools.cua_run_code, await tools.late_tool({})].join(","))',
+  ])
+  ctx.loader.builtins.ptc = PtcToolRegistry
+  await ctx.use({ inject: ['agentPresets'], async* apply(owner: Context) {
+    yield await owner.agentPresets.register({ id: 'ptc', plugins: [{ name: 'cordis:ptc' }] })
+  } })
+  await ctx.agentPresets.select(agent, 'ptc')
+  ctx.tools.register(defineTool({
+    name: 'late_tool', description: 'Available after preset selection.', parameters: {},
+    output: { schema: { type: 'string' }, render: () => [] }, execute: async () => 'available',
+  }))
+  model.toolName = 'run_code'
+  await run()
+  expect(JSON.stringify(model.requests[1]?.messages.at(-1)?.content)).toContain('undefined,undefined,available')
+  expect(native.state.openedChannels).toBe(0)
+})
+
 it.each(['direct', 'binding'] as const)('reacquires CUA handles in a fork through a %s entry while the parent retains its handles', async (entry) => {
   const { ctx, agent, model, run } = await setup(['var app = await cua.getApp("test.fixture")'])
   await run()
@@ -243,7 +263,7 @@ it.each(['direct', 'binding'] as const)('reacquires CUA handles in a fork throug
   const { agent: child } = await ctx.agents.createFromData(data, {
     setup: async (owner) => {
       if (entry === 'direct') await ctx.agentPresets.mount(owner, 'standard')
-      else await owner.plugin(PtcToolRegistry)
+      else await owner.use(PtcToolRegistry)
     },
   })
   model.toolName = entry === 'binding' ? 'run_code' : 'cua_run_code'
@@ -287,7 +307,7 @@ it('merges cuaPrograms extensions into cua_run_code and reloads on extension cha
   ])
   const tab = { id: '1', browserId: 'fixture-edge' }
   const initialTool = ctx.tools.get('cua_run_code', agent)
-  const extensionPlugin = await ctx.plugin({
+  const extensionPlugin = await ctx.use({
     inject: ['cuaPrograms'],
     apply(owner: Context) {
       owner.effect(() => owner.cuaPrograms.registerExtension({
@@ -353,7 +373,7 @@ it.each(['before', 'after'])('keeps an extension when the first owner unregister
 it('applies pre-registered extensions on first mount and skips reload after disposal', async () => {
   const { ctx } = await setup([])
   let disposeExt: (() => void) | undefined
-  await ctx.plugin({
+  await ctx.use({
     inject: ['cuaPrograms'],
     apply(owner: Context) {
       disposeExt = owner.cuaPrograms.registerExtension({
@@ -699,7 +719,7 @@ it.each([
   const program = (code: string) => tool === 'run_code'
     ? `await tools.cua_run_code({ code: ${JSON.stringify(code)}, description: "Use the fixture" })` : code
   const f = await setup([program(holdProgram)], 'macos', undefined, true, true)
-  if (tool === 'run_code') await f.agent.ctx.plugin(PtcToolRegistry)
+  if (tool === 'run_code') await f.agent.ctx.use(PtcToolRegistry)
   f.model.toolName = tool
   const removePolicy = f.ctx.on('tools/post-execute', async (exec, _result, next) => exec.name === tool
     ? { kind: 'block', feedback: [{ type: 'text', text: 'Policy rejected output' }], info: { name: 'HookError', code: 'HOOK_BLOCKED' } }
@@ -761,7 +781,7 @@ it.each([
 it('cleans up a rejected nested program even when its enclosing run_code handles the failure', async () => {
   const f = await setup([`try { await tools.cua_run_code({ code: ${JSON.stringify(holdProgram)}, description: "Hold W" }) } catch { inspect("handled") }`],
     'macos', undefined, true, true)
-  await f.agent.ctx.plugin(PtcToolRegistry)
+  await f.agent.ctx.use(PtcToolRegistry)
   f.model.toolName = 'run_code'
   f.ctx.on('tools/post-execute', async (exec, _result, next) => exec.name === 'cua_run_code' && exec.parent
     ? { kind: 'block', feedback: [{ type: 'text', text: 'Nested policy refusal' }] } : next())
@@ -1091,7 +1111,7 @@ it('waits and reports cleanup refusal when user stop arrives as the program retu
 
 it('emits only the final outer reminder for a nested CUA program', async () => {
   const f = await setup([`await tools.cua_run_code({ code: ${JSON.stringify(holdProgram)}, description: "Hold W" })`], 'macos', undefined, true, true)
-  await f.agent.ctx.plugin(PtcToolRegistry)
+  await f.agent.ctx.use(PtcToolRegistry)
   f.model.toolName = 'run_code'
   await f.run()
   expect(reminders(f.agent)).toHaveLength(1)

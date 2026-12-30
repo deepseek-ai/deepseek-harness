@@ -18,9 +18,9 @@ async function fixture() {
   cleanups.push(() => rm(home, { recursive: true, force: true }))
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
-  await ctx.plugin(AuthorizationService)
-  const provider = ctx.plugin(DeepSeekAccount)
+  await ctx.use(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
+  await ctx.use(AuthorizationService)
+  const provider = ctx.use(DeepSeekAccount)
   await provider
   return { ctx, account: ctx.deepseekAccount, provider }
 }

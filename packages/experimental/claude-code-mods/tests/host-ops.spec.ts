@@ -41,9 +41,9 @@ const mod: LoadedMod = { name: 'unit-mod', version: undefined, root: '/mods/unit
 
 async function setup(ctx = new Context()) {
   contexts.push(ctx)
-  if (ctx.get('sessionData') === undefined) await ctx.plugin(MemorySessionDataService)
-  if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
-  if (ctx.get('agents') === undefined) await ctx.plugin(AgentRegistry)
+  if (ctx.get('sessionData') === undefined) await ctx.use(MemorySessionDataService)
+  if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
+  if (ctx.get('agents') === undefined) await ctx.use(AgentRegistry)
   const registrations = new Map<string, Set<() => void>>()
   const ops = createHostOps({
     ctx,
@@ -115,10 +115,10 @@ describe('values', () => {
 describe('services a deployment did not compose', () => {
   it('lists tools like ctx.tools, failing without a selected root', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
     const { call } = await setup(ctx)
     await expect(call('tool.list', {})).rejects.toMatchObject({ name: 'ToolRegistryUnavailableError', code: 'TOOL_REGISTRY_UNAVAILABLE' })
   })
@@ -180,7 +180,7 @@ describe('files through the filesystem seam', () => {
     const root = mkdtempSync(join(tmpdir(), 'dsh-cc-mods-fs-'))
     dirs.push(root)
     const ctx = new Context()
-    await ctx.plugin(LocalFileSystem, { cwd: root })
+    await ctx.use(LocalFileSystem, { cwd: root })
     const { call } = await setup(ctx)
     provideWorkingDirectoryFixture(ctx)
     writeFileSync(join(root, 'small.txt'), 'small')
@@ -205,7 +205,7 @@ describe('files through the filesystem seam', () => {
 describe('processes through the subprocess seam', () => {
   it('runs argv with an explicit cwd and env, and reports a signal-terminated child', async () => {
     const ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     const { call } = await setup(ctx)
     const cwd = mkdtempSync(join(tmpdir(), 'dsh-cc-mods-proc-'))
     dirs.push(cwd)
@@ -271,11 +271,11 @@ describe('registrations outside a session', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(CommandRuntime)
+    await ctx.use(CommandRuntime)
     const { call, registrations, engine } = await setup(ctx)
     const fixtureCtx = new Context()
     contexts.push(fixtureCtx)
-    await fixtureCtx.plugin(MemorySessionDataService)
+    await fixtureCtx.use(MemorySessionDataService)
     await call('command.register', { name: 'Global', description: 'global command' })
     await call('tool.register', { name: 'global_tool', description: 'global tool' })
     expect(ctx.tools.getAll().map(tool => tool.name)).toContain('mcp__unit-mod__global_tool')
@@ -320,7 +320,7 @@ describe('the committed directory owner', () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
     const harness = await mountAgentLoopTestHarness(ctx)
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     const { call } = await setup(ctx)
     const agent = await harness.create(brandString<SessionId>('directory-owner'), {}, { cwd: origin })
     await ctx.workingDirectory.set(agent, current)
@@ -351,8 +351,8 @@ describe('the committed directory owner', () => {
 
   it('fails explicitly when a session-bound operation has no directory owner', async () => {
     const { ctx, call } = await setup()
-    await ctx.plugin(LocalFileSystem)
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem)
+    await ctx.use(LocalSubprocessRuntime)
     const agent = await fakeAgent(ctx)
     for (const [op, input] of [['session.cwd', {}], ['fs.read', { path: 'x' }], ['fs.stat', { path: 'x' }], ['process.run', { argv: [process.execPath] }]] as const) {
       await expect(call(op, input, agent)).rejects.toThrow(/dsh-working-directory/)

@@ -277,7 +277,7 @@ schema 校验会在执行前拒绝缺失或非数组的 `queries` 字段以及�
 - **HTML→markdown 转换会省略无法安全表示的输入**——[turndown](https://github.com/mixmark-io/turndown) 会通过真实 DOM 转换至多 `fetchMaxOutputChars` 个源字符。512 层嵌套守卫与转换异常会产生固定省略标记，而不是返回原始 HTML；表格 `colspan` 仍不受支持，因为 GFM 无法表示跨列单元格。
 - **面向模型的接口有意保持精简，后续扩展暂缓**：`max_results` 保持为配置上限（不是模型参数），`web_fetch` 只接受 `url`（没有 `format`／`prompt`／LLM（大语言模型）摘要模式）。
 - **就绪状态在状态变化时更新，而不是每个步骤都更新**：插件在该 Agent 的路由、某个已存储的凭据、账号登录状态或已注册的 Web 提供方变化时再次检查。在检查运行期间开始的步骤使用先前的回答，因此模型切换后的第一个步骤可能声明一个调用会以 `WEB_PROVIDER_CREDENTIAL_MISSING` 失败的工具，或省略一个本可正常使用的工具。就绪判断读取的部分设置没有对应的变化事件，编辑这些设置（Web 提供方的字面 `apiKey` 或其 `apiKeyEnv` 名称、`searchProvider` 或 `fetchProvider` 选择，或某条模型路由的设置）会在该 Agent 的下一次检查时生效。跟随默认模型的空白 Web 会话会在另一个会话保存新的默认模型时切换路由，且没有对应事件：其第一个步骤使用针对旧路由检查得到的回答，该步骤的 `request/header` 会启动一次检查；如果新路由未就绪，该工具会在模型回答期间被撤下，因此已声明的 `web_search` 调用以 `UNKNOWN_TOOL` 失败；若该调用在检查结算之前开始，则以 `WEB_PROVIDER_CREDENTIAL_MISSING` 失败。
-- **抓取不请求审批**——随产品交付的 `cordis`、`code` 与 `standard` preset 在所有 sandbox 和审批模式下公开 `web_fetch`。HTTP 提供方不限制目标地址，因此模型可以访问 loopback 与内网主机，并向任何可访问的 URL 发送数据。需要逐次确认的部署必须添加 `tools/pre-execute` 策略或禁用抓取。
+- **抓取不请求审批**——随产品交付的 `chat`、`ptc` 与 `standard` preset 在所有 sandbox 和审批模式下公开 `web_fetch`。HTTP 提供方不限制目标地址，因此模型可以访问 loopback 与内网主机，并向任何可访问的 URL 发送数据。需要逐次确认的部署必须添加 `tools/pre-execute` 策略或禁用抓取。
 
 <a id="dev-note"></a>
 ### 开发备注

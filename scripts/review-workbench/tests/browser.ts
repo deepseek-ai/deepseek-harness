@@ -198,6 +198,8 @@ try {
       await tab.mouse.click(2, 2)
       await picker.waitFor({ state: 'hidden' })
       const removed = tab.locator('.decl').filter({ hasText: 'Request.origin' })
+      assert.deepEqual(await removed.locator('.signature-line.remove').allTextContents(), ["origin?: 'side'"])
+      assert.equal(await removed.locator('.signature-line.add, .signature mark').count(), 0)
       await removed.locator('.diff-links a').click()
       await tab.waitForSelector('.line.remove.sought')
       assert.match(await tab.locator('.sought').innerText(), /origin/)
@@ -207,6 +209,8 @@ try {
       await currentFile(tree, 'request.ts')
       assert(await removed.evaluate(el => el === document.activeElement))
       const added = tab.locator('.decl').filter({ hasText: 'Request.title' })
+      assert.deepEqual(await added.locator('.signature-line.add').allTextContents(), ['title?: string'])
+      assert.equal(await added.locator('.signature-line.remove, .signature mark').count(), 0)
       await added.locator('.diff-links a').click()
       await tab.waitForSelector('.line.add.sought')
       assert.match(await tab.locator('.sought').innerText(), /title/)
@@ -281,10 +285,14 @@ try {
       await frame.locator('.file-tree [title="docs/renamed.md"]').waitFor()
       assert.deepEqual(await paths(scopedFiles), all)
       const inventory = 'docs/persistence-schema.json'
+      const api = 'packages/a/b/src/index.ts'
+      const mode = (name: string) => `mode: '${name}<${'x'.repeat(80)}>'`
       function revision(added: boolean) {
         sample.add(inventory, retrySnapshot(added))
-        sample.git('add', inventory)
-        sample.git('commit', '-qm', 'Record schema')
+        const method = `open(path: string, ${mode(added ? 'write' : 'read')}, signal: AbortSignal): Promise<Response>`
+        sample.add(api, `export interface Reader {\n${added ? '  /** Open a file. */\n' : ''}  ${method}\n}\n`)
+        sample.git('add', inventory, api)
+        sample.git('commit', '-qm', 'Record schema and API')
         return sample.git('rev-parse', 'HEAD')
       }
       const base = revision(false)
@@ -310,6 +318,33 @@ try {
       assert.equal(await plain.locator('.property-line.add:visible').count(), 3)
       await plain.locator('.event-name').click()
       assert.match(await plain.locator('.event-body').innerText(), /always/)
+      await tab.locator('aside [href="#123/api"]').click()
+      await plain.locator('label[for="tab-api"]').click()
+      for (const page of [tab, plain]) {
+        const viewport = page.viewportSize()
+        await page.setViewportSize({ width: 390, height: 844 })
+        const signature = page.locator('.decl .signature')
+        await signature.waitFor()
+        const rows = signature.locator('.signature-line')
+        assert.deepEqual(await rows.evaluateAll(lines => lines.map(line => [
+          getComputedStyle(line, '::before').content.match(/[−+]/u)?.[0] ?? '', line.textContent,
+        ])), [
+          ['', 'open('], ['', '  path: string,'],
+          ['−', `  ${mode('read')},`], ['+', `  ${mode('write')},`],
+          ['', '  signal: AbortSignal,'], ['', '): Promise<Response>'],
+        ])
+        assert.deepEqual(await signature.locator('mark').allTextContents(), ['read', 'write'])
+        assert(await rows.evaluateAll(lines => lines.every(line => line.scrollWidth <= line.clientWidth + 1)))
+        assert(await signature.evaluate(el => el.getBoundingClientRect().right <= innerWidth + 1))
+        if (viewport) await page.setViewportSize(viewport)
+      }
+      for (const [label, side, value] of [['Base L2', 'remove', 'read'], ['Head L3', 'add', 'write']] as const) {
+        await tab.getByRole('link', { name: label }).click()
+        assert((await tab.locator(`.line.${side}.sought code`).innerText()).includes(mode(value)))
+        await tab.getByText('Back to API').click()
+      }
+      await plain.getByText('View context · L3').click()
+      assert((await plain.locator('.page-api .line.add.sought code').innerText()).includes(mode('write')))
       await plain.setContent(embedded)
       assert.equal(embedded.includes('.embedded:has('), false)
       await plain.locator('label[for="tab-locale"]').click()

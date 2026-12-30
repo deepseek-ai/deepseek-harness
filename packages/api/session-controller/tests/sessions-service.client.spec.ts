@@ -678,7 +678,7 @@ describe('scope tree', () => {
 describe('Agent scope disposal lifecycle', () => {
   it('root disposal runs Agent scope effects', async ({ bench }) => {
     const b = bench()
-    const readiness = b.ctx.plugin(() => undefined)
+    const readiness = b.ctx.use(() => undefined)
     await readiness
     b.svc.handleSessionAdded({ agentAvailable: true,
       sessionId: sid('live'), updatedAt: 1, running: false, blank: true,
@@ -745,7 +745,7 @@ describe('Agent scope disposal lifecycle', () => {
         }),
       })
     })
-    const readiness = b.ctx.plugin(() => undefined)
+    const readiness = b.ctx.use(() => undefined)
     await readiness
     await feedList(b, [{ id: 's1' }])
     using _reference = b.svc.retain(sid('s1'), { source: 'controllerOperation' })
@@ -812,7 +812,7 @@ describe('Agent scope disposal lifecycle', () => {
         }),
       })
     })
-    const readiness = b.ctx.plugin(() => undefined)
+    const readiness = b.ctx.use(() => undefined)
     await readiness
     const sessionIds = Array.from({ length: 24 }, (_, index) => sid(`load-${String(index)}`))
     const retained = sessionIds.at(-1)

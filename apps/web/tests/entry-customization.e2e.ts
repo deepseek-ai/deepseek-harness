@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium, type Browser, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { launchWebScaffold, watchConsole, type WebScaffold, type WebConsoleTripwire } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
 
 describe('default navigation entry customization', () => {
   let scaffold: WebScaffold | undefined
@@ -19,6 +19,7 @@ describe('default navigation entry customization', () => {
     page = await newEnglishPage(browser)
     tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+    await connectFreshWorkspace(page, scaffold.workspaceCwd)
   })
 
   afterAll(async () => {
@@ -52,6 +53,18 @@ describe('default navigation entry customization', () => {
       await tasks.click()
       await page.getByRole('heading', { name: 'Automation tasks', exact: true }).waitFor()
     }
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
+  })
+
+  it('opens an Agent Mode draft for a plugin with a left sidebar entry', async () => {
+    onTestFailed(() => saveFailureShot(page, 'entry-customization-draft'))
+    const nav = page.getByRole('navigation', { name: 'Global panels' })
+    await nav.getByRole('button', { name: 'More', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Create your plugin', exact: true }).click()
+    await page.getByRole('button', { name: 'Agent Mode', exact: true }).waitFor()
+    const draft = page.locator('[data-composer-input]:visible')
+    await expect.poll(() => draft.innerText()).toBe('Create a DSH plugin with a left sidebar entry.')
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
   })

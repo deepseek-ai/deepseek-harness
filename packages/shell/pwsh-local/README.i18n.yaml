@@ -21,8 +21,8 @@
   en: 84f220a1eec48f24
   zh: 72cf0681212efe82
 /deepseek-ai-dsh-pwsh-local/use-this-package/minimal-configuration:
-  en: 47119e8b4e884a5d
-  zh: f9dfb155f06c4b73
+  en: 34ee27da7b457b9f
+  zh: 9375962fb332a63b
 /deepseek-ai-dsh-pwsh-local/use-this-package/running-commands:
   en: d0efd217ca8ce07d
   zh: 76eda93aa7300f87
@@ -30,23 +30,23 @@
   en: 3c580842cc8452af
   zh: 5a156670a7cacc2a
 /deepseek-ai-dsh-pwsh-local/use-this-package/adjusting-budgets-at-runtime:
-  en: 1098db4c932a48f8
-  zh: 33f78ab65dbfeb1d
+  en: d20c3e716b68b0cf
+  zh: 6d82c3ef6193db13
 /deepseek-ai-dsh-pwsh-local/understand-the-implementation:
   en: 05e2abe4a25886fd
   zh: 3f7f1326dc3c1d3f
 /deepseek-ai-dsh-pwsh-local/understand-the-implementation/design-concept:
-  en: d065be99a0cea908
-  zh: 50eee843e3b6860c
+  en: a6cc1702032885f5
+  zh: 10bc25d1ef1d2a79
 /deepseek-ai-dsh-pwsh-local/understand-the-implementation/source-map:
-  en: aa160f9ec57ff627
-  zh: 048d3292dddf1d8b
+  en: e02b72f957d590f6
+  zh: 166b6f6d19955b8b
 /deepseek-ai-dsh-pwsh-local/understand-the-implementation/main-flow:
   en: 01e0fba97152a626
   zh: 93a031345e6de0bb
 /deepseek-ai-dsh-pwsh-local/understand-the-implementation/invariants-and-ownership:
-  en: db6d1d14205d38ed
-  zh: 148b3764daee54e8
+  en: abdce34343ee6d2b
+  zh: db6f3642a6fd78ad
 /deepseek-ai-dsh-pwsh-local/further-exploration:
   en: f88bd1a14fe62416
   zh: a7c4a8c9ce49d374

@@ -33,8 +33,8 @@ async function core(persistenceRoot?: string) {
   const ctx = new Context()
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  if (persistenceRoot !== undefined) await ctx.plugin(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
-  await ctx.plugin(AgentLoop, {})
+  if (persistenceRoot !== undefined) await ctx.use(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
+  await ctx.use(AgentLoop, {})
   return ctx
 }
 
@@ -80,7 +80,7 @@ describe('serial creation listener integrations', () => {
     const ctx = await core()
     const errors: unknown[] = []
     ctx.logger.error = ((error: unknown) => { errors.push(error) }) as typeof ctx.logger.error
-    await ctx.plugin(LocalFileReference)
+    await ctx.use(LocalFileReference)
     try {
       await expect(ctx.agents.create({
         sessionId: brandString<SessionId>('review-file-reference'),
@@ -119,7 +119,7 @@ describe('serial creation listener integrations', () => {
       },
     } as never)
     const { producer, delivery } = dueWorkProducer(sessionId, plugin)
-    await ctx.plugin(producer)
+    await ctx.use(producer)
     const inserted: unknown[] = []
     ctx.on('agent/inbox/inserted', ({ message }) => { inserted.push(message.source) })
     const entered = Promise.withResolvers<undefined>()

@@ -35,10 +35,10 @@ async function harness(config: Config, script: ConstructorParameters<typeof Mock
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(AgentLoop, {})
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const fiber = await ctx.plugin(latestReminder, config)
+  const fiber = await ctx.use(latestReminder, config)
   const agent = await createTestAgent(ctx, brandString<SessionId>('reminder'), { provider: 'mock', model: 'mock' })
   return { ctx, adapter, agent, fiber }
 }
@@ -168,13 +168,13 @@ describe('latest-reminder', () => {
     onTestFinished(async () => { await ctx.fiber.dispose() })
     await mountAgentLoopTestDependencies(ctx)
 
-    await expect(Promise.resolve(ctx.plugin(latestReminder, { timeZone: 'Mars/Olympus' }))).rejects.toMatchObject({
+    await expect(Promise.resolve(ctx.use(latestReminder, { timeZone: 'Mars/Olympus' }))).rejects.toMatchObject({
       name: 'HarnessError',
       code: 'LATEST_REMINDER_INVALID_CONFIG',
       message: 'latest-reminder: invalid IANA timeZone "Mars/Olympus"',
       cause: expect.any(RangeError) as RangeError,
     })
-    await expect(Promise.resolve(ctx.plugin(latestReminder, { language: 'ko' as never }))).rejects.toThrow()
+    await expect(Promise.resolve(ctx.use(latestReminder, { language: 'ko' as never }))).rejects.toThrow()
   })
 
   it('stops adding lines once the plugin is disposed', async () => {

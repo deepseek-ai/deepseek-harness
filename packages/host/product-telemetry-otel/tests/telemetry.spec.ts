@@ -58,7 +58,7 @@ function config(endpoint: string, overrides: Partial<Config> = {}): Config {
 
 function context() {
   const ctx = new Context()
-  const ready = ctx.plugin(OTel)
+  const ready = ctx.use(OTel)
   cleanup.push(async () => { await ready; await ctx.fiber.dispose() })
   return ctx
 }
@@ -69,7 +69,7 @@ describe('explicit product telemetry', () => {
   it.each(['gzip', 'none', undefined] as const)('drains typed events with %s compression and removes the service', async (compression) => {
     const target = await collector()
     const ctx = context()
-    const fiber = await ctx.plugin(ProductTelemetry, config(target.endpoint, compression === undefined ? {} : { compression }))
+    const fiber = await ctx.use(ProductTelemetry, config(target.endpoint, compression === undefined ? {} : { compression }))
     const service = ctx.productTelemetry
     expect(target.captures).toEqual([])
     service.emit({ ...event, attributes: { text: 'test', count: 2, duration: 1.5, synthetic: true, model: { provider: 'test', count: 1, enabled: false } } })
@@ -104,7 +104,7 @@ describe('explicit product telemetry', () => {
     vi.stubEnv('OTEL_EXPORTER_OTLP_LOGS_HEADERS', 'x-log-token=synthetic-token,x-channel=other-collector')
     const target = await collector()
     const ctx = context()
-    const fiber = await ctx.plugin(ProductTelemetry, config(target.endpoint))
+    const fiber = await ctx.use(ProductTelemetry, config(target.endpoint))
     ctx.productTelemetry.emit(event)
     await fiber.dispose()
     expect(target.captures).toHaveLength(1)
@@ -117,7 +117,7 @@ describe('explicit product telemetry', () => {
 
   it('does not export on mount or empty shutdown', async () => {
     const target = await collector()
-    const fiber = await context().plugin(ProductTelemetry, config(target.endpoint))
+    const fiber = await context().use(ProductTelemetry, config(target.endpoint))
     await fiber.dispose()
     expect(target.captures).toEqual([])
   })
@@ -125,7 +125,7 @@ describe('explicit product telemetry', () => {
   it('exports at the batch threshold and retries a transient rejection', async () => {
     const target = await collector([503, 200])
     const ctx = context()
-    await ctx.plugin(ProductTelemetry, config(target.endpoint, { maxExportBatchSize: 1 }))
+    await ctx.use(ProductTelemetry, config(target.endpoint, { maxExportBatchSize: 1 }))
     ctx.productTelemetry.emit(event)
     await vi.waitFor(() => { expect(target.captures).toHaveLength(2) }, { timeout: 10_000 })
     expect(target.captures[0]?.body).toEqual(target.captures[1]?.body)
@@ -134,7 +134,7 @@ describe('explicit product telemetry', () => {
   it('exports a partial batch on its configured interval', async () => {
     const target = await collector()
     const ctx = context()
-    await ctx.plugin(ProductTelemetry, config(target.endpoint, { scheduledDelayMillis: 10 }))
+    await ctx.use(ProductTelemetry, config(target.endpoint, { scheduledDelayMillis: 10 }))
     ctx.productTelemetry.emit(event)
     await vi.waitFor(() => { expect(target.captures).toHaveLength(1) })
   })
@@ -143,7 +143,7 @@ describe('explicit product telemetry', () => {
     const target = await collector([400])
     const ctx = context()
     const warn = vi.spyOn(ctx.logger, 'warn')
-    const fiber = await ctx.plugin(ProductTelemetry, config(target.endpoint))
+    const fiber = await ctx.use(ProductTelemetry, config(target.endpoint))
     expect(() => { ctx.productTelemetry.emit(event) }).not.toThrow()
     await fiber.dispose()
     expect(target.captures).toHaveLength(1)
@@ -179,7 +179,7 @@ describe('explicit product telemetry', () => {
     vi.stubEnv(name, value)
     const target = await collector()
     const ctx = context()
-    const fiber = await ctx.plugin(ProductTelemetry, config(target.endpoint))
+    const fiber = await ctx.use(ProductTelemetry, config(target.endpoint))
     ctx.productTelemetry.emit(event)
     await fiber.dispose()
     expect(target.captures[0]?.headers['content-encoding']).toBe('gzip')
@@ -208,7 +208,7 @@ describe('explicit product telemetry', () => {
     if (address === null || typeof address === 'string') throw new Error('collector has no port')
     const ctx = context()
     const warn = vi.spyOn(ctx.logger, 'warn')
-    const fiber = await ctx.plugin(ProductTelemetry, config(`http://127.0.0.1:${address.port}/v1/logs`, {
+    const fiber = await ctx.use(ProductTelemetry, config(`http://127.0.0.1:${address.port}/v1/logs`, {
       maxExportBatchSize: 1, shutdownTimeoutMillis: 50,
     }))
     ctx.productTelemetry.emit(event)
@@ -223,8 +223,8 @@ it('drains the dependent product channel when the shared OTel plugin unloads', a
   const target = await collector()
   const ctx = new Context()
   cleanup.push(() => ctx.fiber.dispose())
-  const service = await ctx.plugin(OTel)
-  await ctx.plugin(ProductTelemetry, config(target.endpoint))
+  const service = await ctx.use(OTel)
+  await ctx.use(ProductTelemetry, config(target.endpoint))
   ctx.productTelemetry.emit(event)
   await service.dispose()
   expect(ctx.get('otel')).toBeUndefined()

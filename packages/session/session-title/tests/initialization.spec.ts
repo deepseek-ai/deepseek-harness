@@ -23,11 +23,11 @@ async function setup(key: 'title' | 'titleInput' | 'titleSnapshot') {
     release.resolve(undefined)
     await ctx.fiber.dispose()
   })
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(LlmRuntime)
   const register = ctx.sessionProjections.register.bind(ctx.sessionProjections)
   const spy = vi.spyOn(ctx.sessionProjections, 'register').mockImplementation(async (definition) => {
     const handle = await register(definition)
@@ -58,7 +58,7 @@ function titleWritten(ctx: Context, session: Session, kind: 'fallback' | 'provid
 describe('SessionTitleService activation', () => {
   it.each(['title', 'titleInput', 'titleSnapshot'] as const)('retains the first message while %s registration is pending', async (key) => {
     const { ctx, entered, release } = await setup(key)
-    const fiber = ctx.plugin(SessionTitleService, CONFIG)
+    const fiber = ctx.use(SessionTitleService, CONFIG)
     await entered
     expect(ctx.get('sessionTitle')).toBeUndefined()
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('title-activation-pending-registration') })
@@ -88,7 +88,7 @@ describe('SessionTitleService activation', () => {
         },
       })
     })
-    const fiber = ctx.plugin(SessionTitleService, CONFIG)
+    const fiber = ctx.use(SessionTitleService, CONFIG)
     await entered
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('title-before-provider-registration') })
     session.append('turn/start', { turn: 1 })
@@ -121,7 +121,7 @@ describe('SessionTitleService activation', () => {
 
   it('does not title a Session disposed before activation', async () => {
     const { ctx, entered, release } = await setup('title')
-    const fiber = ctx.plugin(SessionTitleService, CONFIG)
+    const fiber = ctx.use(SessionTitleService, CONFIG)
     await entered
     const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('session-1')))
     let removed: Session
@@ -152,7 +152,7 @@ describe('SessionTitleService activation', () => {
 
   it.each(['dispose', 'reject'] as const)('does not write a title after activation %s', async (ending) => {
     const { ctx, entered, release } = await setup('titleInput')
-    const fiber = ctx.plugin(SessionTitleService, CONFIG)
+    const fiber = ctx.use(SessionTitleService, CONFIG)
     await entered
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('title-input-never-commit') })
     message(session, 'Never commit this title')
@@ -173,7 +173,7 @@ describe('SessionTitleService activation', () => {
   it('ignores a message that arrives while the service unloads', async () => {
     const { ctx, release } = await setup('title')
     release.resolve(undefined)
-    const fiber = await ctx.plugin(SessionTitleService, CONFIG)
+    const fiber = await ctx.use(SessionTitleService, CONFIG)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('title-message-during-unload') })
     const held = Promise.withResolvers<undefined>()
     void fiber.task(() => held.promise)
@@ -198,7 +198,7 @@ describe('SessionTitleService activation', () => {
       const get = vi.spyOn(ctx.sessionTitle, 'get').mockImplementationOnce(() => { throw new Error('title read failed') })
       onTestFinished(() => { get.mockRestore() })
     })
-    const fiber = ctx.plugin(SessionTitleService, CONFIG)
+    const fiber = ctx.use(SessionTitleService, CONFIG)
     await entered
     message(await createLiveSession(ctx, { id: brandString<SessionId>('title-deferred-failure-subject') }), 'Failed title read')
     const live = await createLiveSession(ctx, { id: brandString<SessionId>('title-deferred-failure-unaffected') })

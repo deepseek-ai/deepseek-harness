@@ -31,8 +31,9 @@ async function findWatchRoot(filename: string): Promise<{ filename: string; root
  * @param filename Absolute patch-file path.
  * @param options Deployment watcher options; configuration watches enable write stabilization by default.
  * @param refresh Callback for additions, changes, and removals.
- * @param inTransaction Whether disposal is running inside the refresh being removed.
- * @returns A disposer that closes the watcher and drains its current refresh.
+ * @param inTransaction Whether disposal skips waiting for the current refresh: it runs inside that refresh, or another
+ *   owner already waits for it.
+ * @returns A disposer that closes the watcher and, unless `inTransaction` holds, drains its current refresh.
  * @throws When path resolution, watcher startup, or effect registration fails.
  */
 export async function watchConfig(

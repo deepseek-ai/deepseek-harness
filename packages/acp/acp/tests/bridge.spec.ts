@@ -108,7 +108,7 @@ describe('automation-only ACP bridge', () => {
       const link = join(scratch, 'link')
       await mkdir(real)
       await symlink(real, link)
-      await harness.ctx.plugin(LocalFileSystem, { cwd: real })
+      await harness.ctx.use(LocalFileSystem, { cwd: real })
       await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
       const { sessionId } = await harness.client.newSession({ cwd: link, mcpServers: [] })
       expect(harness.ctx.agents.get(brandString<SessionId>(sessionId))?.session.header.cwd).toBe(real)

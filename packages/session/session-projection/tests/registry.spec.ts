@@ -118,9 +118,9 @@ const cutUnit = (): ProjectionDefinition<'test/cut', number> => ({
 
 async function harness(): Promise<{ ctx: Context; session: SessionInterface }> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('registry-drive-harness') }) }
 }
 
@@ -171,9 +171,9 @@ function sequenceName(sequence: readonly number[], prefix: string): string {
 describe('SessionProjectionRegistry drive', () => {
   it('supplies the exact inherited cut to live, restored, and hydrated projection initialization', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     const cut = await ctx.sessionProjections.register(cutUnit())
     const inherited: SessionEvent[] = [
       { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
@@ -326,7 +326,7 @@ describe('SessionProjectionRegistry drive', () => {
     const { ctx, session } = await harness()
     await ctx.sessionProjections.register(marksUnit())
     const notifications: (readonly string[])[] = []
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
+    const fiber = await ctx.use(Object.assign((inner: Context) => {
       inner.sessionProjections.onEventChanged((_session, changes) => {
         notifications.push(changes.map(change => change.key))
       })
@@ -612,7 +612,7 @@ describe('SessionProjectionRegistry drive', () => {
   it('freezes a released unit: checkpoints keep its last cell while every live face skips it', async () => {
     const { ctx, session } = await harness()
     vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    const owner = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const owner = await ctx.use(Object.assign(async (inner: Context) => {
       await inner.sessionProjections.register(marksUnit())
     }, { inject: ['sessionProjections'] }))
     await ctx.sessionProjections.register(countUnit())
@@ -651,7 +651,7 @@ describe('SessionProjectionRegistry drive', () => {
 
   it('re-registering a released key refolds the Session instead of continuing the frozen cell', async () => {
     const { ctx, session } = await harness()
-    const owner = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const owner = await ctx.use(Object.assign(async (inner: Context) => {
       await inner.sessionProjections.register(marksUnit())
     }, { inject: ['sessionProjections'] }))
     const released = mark(session, ['released'])
@@ -670,7 +670,7 @@ describe('SessionProjectionRegistry drive', () => {
   it('removes registrations and change listeners when their owning fiber unloads (HMR safety)', async () => {
     const { ctx, session } = await harness()
     const notifications: string[] = []
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = await ctx.use(Object.assign(async (inner: Context) => {
       await inner.sessionProjections.register(marksUnit())
       inner.sessionProjections.onChanged((_session, key) => {
         notifications.push(key)
@@ -688,7 +688,7 @@ describe('SessionProjectionRegistry drive', () => {
     const { ctx, session } = await harness()
     onTestFinished(async () => { await ctx.fiber.dispose() })
     let observed: MarksState | undefined
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = await ctx.use(Object.assign(async (inner: Context) => {
       const handle = await inner.sessionProjections.register(marksUnit())
       inner.effect(() => () => { observed = handle.stateOf(session) })
     }, { inject: ['sessionProjections'] }))
@@ -1161,9 +1161,9 @@ describe('SessionProjectionRegistry drive', () => {
 
   it('keeps a cell built before a fresh Session is announced', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     const stable = await ctx.sessionProjections.register(stableViewUnit(state => state.value))
     const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('projection-early-cell')))
     let session: SessionInterface

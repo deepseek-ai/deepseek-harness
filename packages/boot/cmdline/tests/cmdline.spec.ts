@@ -150,7 +150,7 @@ export function apply(ctx) { return globalThis.__provideDemoArgs(ctx) }
     ],
   }]
   const ctx = new Context()
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   provideCmdline(ctx, { args, exit: code => void observed.exits.push(code) })
   await ctx.loader.create({

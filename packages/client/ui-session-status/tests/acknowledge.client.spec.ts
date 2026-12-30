@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { AgentContext, SessionBinding, SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
+import { EMPTY_INBOX_DISPLAY, type AgentContext, type SessionBinding, type SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import { FixtureSession, type SessionFixtureSnapshot } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -35,7 +35,7 @@ function harness({ manual = false, completedTurn = 1, selected = true, ready = t
     sessionId: id, completedTurn, failed: false, readTurn: 0, manualUnread: manual,
   } } }, { flush: 'sync' })
   const lifecycle = createSnapshotStore<SessionFixtureSnapshot>({
-    sessionId: id, pendingSubmissions: [], running: false, subagent: null, removed: false,
+    sessionId: id, inbox: EMPTY_INBOX_DISPLAY, running: false, subagent: null, removed: false,
     openState: 'open', openError: null, hasMore: false, loadingOlder: false, promptError: null,
     historyLoadStatus: 'idle', historyWasPartial: false,
     blank: false, lastAgentError: null, promptAttempted: false, awaitingFirstTurn: false,

@@ -56,7 +56,7 @@ export function runtimeRoster(ctx: Context): RuntimeRoster {
       if (typeof namespace !== 'object' || namespace === null) continue
       for (const value of Object.values(namespace)) {
         if (typeof value !== 'function' && (typeof value !== 'object' || value === null)) continue
-        const callback = ctx.registry.resolve(value as Plugin)
+        const callback = ctx[Symbol.for('cordis.components') as typeof Context.components].resolve(value as Plugin)
         if (callback === undefined) continue
         const urls = callbacks.get(callback) ?? []
         if (!urls.includes(url)) urls.push(url)
@@ -67,7 +67,7 @@ export function runtimeRoster(ctx: Context): RuntimeRoster {
   for (const path of Object.keys(createRequire(import.meta.url).cache)) modules.add(pathToFileURL(path).href)
   return {
     entries: [...ctx.loader.entries()].map(entry => ({ id: entry.id, name: entry.options.name, state: entry.fiber?.state })),
-    plugins: [...ctx.registry.values()].flatMap(runtime => [...runtime.fibers].map(fiber => ({
+    plugins: [...ctx[Symbol.for('cordis.components') as typeof Context.components].values()].flatMap(runtime => [...runtime.fibers].map(fiber => ({
       name: runtime.name ?? runtime.callback.name,
       owner: fiber.entry?.options.name,
       state: fiber.state,

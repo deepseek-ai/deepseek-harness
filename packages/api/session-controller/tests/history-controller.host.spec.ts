@@ -19,7 +19,7 @@ afterEach(async () => {
 async function fixture() {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(SessionStore)
+  await ctx.use(SessionStore)
   await installSessionReadTestServices(ctx)
   const history = new HistoryController(ctx)
   const web = new WebController(ctx, history, (observation) => { observation[Symbol.dispose]() })

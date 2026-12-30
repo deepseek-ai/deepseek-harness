@@ -17,7 +17,7 @@ async function fixture(storage: 'sqlite' | 'jsonl' = 'sqlite') {
   const ctx = new Context()
   onTestFinished(async () => { try { await ctx.fiber.dispose() } finally { await rm(root, { recursive: true, force: true }) } })
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(storage === 'sqlite' ? sqlitePersistence : persistence, { root, compression: 'none' })
+  await ctx.use(storage === 'sqlite' ? sqlitePersistence : persistence, { root, compression: 'none' })
   await mountAgentLoopTestHarness(ctx)
   return { ctx, root }
 }

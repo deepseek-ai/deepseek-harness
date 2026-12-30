@@ -34,7 +34,7 @@ const files = new ExecHostFiles(ctx.execHosts).files(handle)
 const target = await files.resolve('src/index.ts', { cwd: '/srv/app' })
 const text = await files.readText(target)
 // The policy names paths on the exec host's machine.
-await files.writeText(target, `${text}\n`, undefined, signal, { mode: 'workspace-write', workspaceRoot: '/srv/app' })
+await files.writeText(target, `${text}\n`, { createMode: 0o644 }, signal, { mode: 'workspace-write', workspaceRoot: '/srv/app' })
 ```
 
 `files(handle)` 返回的操作，其目标属于该执行主机。目标的 `targetKey` 是执行主机句柄与该执行主机的 realpath 以 NUL 分隔的组合，因此不同执行主机的目标与本地文件系统的目标绝不会共用同一个键；`processPath` 即该 realpath。相对路径先按 `cwd` 解析，再按守护进程的工作目录解析；`~` 不展开。

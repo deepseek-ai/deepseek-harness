@@ -764,7 +764,7 @@ test('retracts a marked approval when a Tech Approver requests the waived Produc
   assert.equal(result.state, 'pending')
   assert.equal(apis.reviewCalls.at(-1).body.event, 'DISMISS')
   assert.match(apis.comments[0].body, /## Product approval required\n\n@turtle1999 requested approval from a member of the `product-approvers` team or their delegate\./u)
-  assert.doesNotMatch(apis.comments[0].body, /0 non-comment|waived by/u)
+  assert.doesNotMatch(apis.comments[0].body, /0 non-exempt|waived by/u)
 })
 
 test('a Tech delegate can request waived Product approval without approving and loses that authority on cancellation', async () => {
@@ -1542,7 +1542,7 @@ test('holds approval and renders matched files in status comment when Product Ap
   const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
   assert.match(String(body), /## Weighted approval: 2\/2 points/u)
   assert.doesNotMatch(String(body), /more approval point/u)
-  assert.match(String(body), /^## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team or their delegate \(22 non-comment product files changed\):/mu)
+  assert.match(String(body), /^## Product approval required\n\nProduct approval is required from a member of the `product-approvers` team or their delegate \(22 non-exempt product files changed\):/mu)
   assert.match(String(body), /- `packages\/client\/pkg-01\/src\/index\.ts`/u)
   assert.match(String(body), /- `packages\/client\/pkg-20\/src\/index\.ts`/u)
   assert.doesNotMatch(String(body), /pkg-21/u)

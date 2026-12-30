@@ -8,6 +8,7 @@ name: CI Windows
 # Python's "python checks passed".
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_call:
 permissions:
   contents: read
@@ -67,9 +68,8 @@ jobs:
   # Observational checks reuse the successful build and remain non-blocking.
   # Dependabot PRs are excluded from the self-hosted pool and stay queued for
   # the hosted runner.
-  # Blacksmith uses 2 vCPU for file-serial native tests, 8 for the coverage
-  # report merge, and 16 for coverage shards and the shared
-  # build/observational workspace.
+  # Blacksmith assigns 2 vCPUs to file-serial native tests, 8 to each coverage
+  # shard and the report, and 16 to the shared build and diagnostics job.
   windows-build:
     # Runs beside the publisher smoke; windows checks passed requires both.
     if: *validate
@@ -79,7 +79,9 @@ jobs:
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
           || 'dsh-windows-2025-16core' }}
-    name: windows node 24 / build & observational
+    name: >-
+      ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft || github.run_attempt > 1)
+          && 'windows node 24 / build & observational' || 'windows node 24 / build' }}
     timeout-minutes: 60
     env:
       # A failing build or site aborts the sibling gate on the same runner.
@@ -153,6 +155,9 @@ jobs:
           ./apps/desktop/tests/windows-runner-network-process.ps1
       - name: Run Windows observational gates on built artifacts
         id: observational
+        if: &full >-
+          (github.event_name == 'pull_request' && (!github.event.pull_request.draft || github.run_attempt > 1))
+          || (github.event_name == 'push' && github.ref == 'refs/heads/master')
         continue-on-error: true
         timeout-minutes: 15
         shell: pwsh
@@ -178,9 +183,9 @@ jobs:
           job-index: ${{ strategy.job-index || 0 }}
 
   windows-coverage:
-    if: *validate
+    if: *full
     runs-on: >-
-      ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-16vcpu-windows-2025'
+      ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-8vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "dsh-win-ci", "windows"]')
@@ -274,7 +279,7 @@ jobs:
   # `windows checks passed`.
   windows-coverage-report:
     needs: windows-coverage
-    if: *validate
+    if: *full
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_WINDOWS == 'blacksmith' && 'blacksmith-8vcpu-windows-2025'
           || vars.DSH_CI_FAILOVER_WINDOWS == 'selfhosted'
@@ -408,7 +413,8 @@ jobs:
   # ci.yml's "all checks passed": every blocking job in THIS workflow is
   # listed in `needs`. The bookkeeping job follows the Linux failover switch.
   windows-checks-passed:
-    name: windows checks passed
+    # Draft runs can omit checks and must never supply the protected name.
+    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && 'draft Windows checks' || 'windows checks passed' }}
     runs-on: >-
       ${{ vars.DSH_CI_FAILOVER_LINUX == 'blacksmith' && 'blacksmith-4vcpu-ubuntu-2404'
           || vars.DSH_CI_FAILOVER_LINUX == 'selfhosted'
@@ -418,10 +424,13 @@ jobs:
     needs: [windows-publisher, windows-build, windows-coverage, windows-coverage-report, windows-native-tests]
     if: ${{ !cancelled() && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/master')) }}
     steps:
+      # Re-running only failed jobs can leave the draft's deferred jobs skipped.
       - name: Fail if any needed job did not succeed
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        if: >-
+          contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+          || (contains(needs.*.result, 'skipped') && !(github.event_name == 'pull_request' && github.event.pull_request.draft))
         run: |
           echo "::error::Needed job results: ${{ join(needs.*.result, ', ') }}"
           exit 1
-      - name: Windows checks passed
-        run: echo "All needed jobs succeeded (${{ join(needs.*.result, ', ') }})"
+      - name: Report job results
+        run: echo "Job results ${{ join(needs.*.result, ', ') }}"

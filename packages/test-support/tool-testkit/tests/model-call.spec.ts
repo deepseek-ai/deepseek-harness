@@ -13,10 +13,10 @@ import { executeDefinitionFixture, executeModelToolFixture, stepToolNames } from
 async function setup(): Promise<{ ctx: Context; received: unknown[] }> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
   ctx.tools.setRoot(new NativeToolRegistry())
   const received: unknown[] = []
   ctx.tools.register(defineTool({

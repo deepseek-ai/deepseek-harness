@@ -22,12 +22,12 @@ async function scenario(path: 'sdk' | 'native', cwd: string) {
   let server: HarnessSdkJsonRpcServer | undefined
   try {
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-    await ctx.plugin(AgentLoop, {})
-    await ctx.plugin(CommandRuntime)
-    await ctx.plugin(GoalService, { defaultMaxGoalRounds: 2 })
-    await ctx.plugin(CommandGoal)
-    await ctx.plugin(GoalDriver)
-    await ctx.plugin(GoalTools, {})
+    await ctx.use(AgentLoop, {})
+    await ctx.use(CommandRuntime)
+    await ctx.use(GoalService, { defaultMaxGoalRounds: 2 })
+    await ctx.use(CommandGoal)
+    await ctx.use(GoalDriver)
+    await ctx.use(GoalTools, {})
     const model = new MockAdapter([textResponse('READY'), textResponse('FIRST'), textResponse('SECOND')])
     ctx.effect(() => ctx.llm.registerAdapter(['goal-parity'], model))
     server = new HarnessSdkJsonRpcServer(ctx, {

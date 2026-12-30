@@ -75,7 +75,7 @@ describe('experimental Inspector Host DevTools routes', () => {
       registerUpgrade: (route) => { upgrades.push(route); return () => {} },
     }
     context.provide('webServer', webServer as WebServer)
-    await context.plugin(Connection).await()
+    await context.use(Connection).await()
     const connection = context.connection
     const peer = options.principal === undefined ? connection.browserPeer : connection.createPeer({ principal: options.principal })
     context.connection.authentication.register({
@@ -85,7 +85,7 @@ describe('experimental Inspector Host DevTools routes', () => {
     context.logger.exporter({ levels: { default: 3 }, export: (message) => { messages.push(message) } })
     options.before?.(context)
     // Stall profiling stays off: a running V8 CPU profiler discards the coverage counts of code compiled before it started.
-    const fiber = context.plugin({ name, inject: [...inject], Config, apply }, { port: 0, captureFetch: false, profileStalls: false })
+    const fiber = context.use({ name, inject: [...inject], Config, apply }, { port: 0, captureFetch: false, profileStalls: false })
     return { fiber, routes, upgrades, messages }
   }
 

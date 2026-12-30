@@ -11,8 +11,8 @@ async function setup(replacements: object[]) {
   const ctx = new Context()
   ctx.baseUrl = new URL('./', import.meta.url).href
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(Loader)
-  await ctx.plugin(Timer)
+  await ctx.use(Loader)
+  await ctx.use(Timer)
   const originals = replacements.map(() => () => {})
   const urls = originals.map((_, index) => new URL(`plugin-${index}.js`, ctx.baseUrl).href)
   // Isolate module resolution and cache eviction from Node's process-wide loader.
@@ -31,7 +31,7 @@ async function setup(replacements: object[]) {
   }
   await ctx.loader.await()
   const { default: Hmr } = await import(vendorHmr) as { default: Plugin }
-  await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
+  await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
   const hmr = ctx.get('hmr') as object
   const stashed = Reflect.get(hmr, 'stashed') as Set<string>
   const partialReload = Reflect.get(hmr, 'partialReload') as () => Promise<void>
@@ -43,8 +43,8 @@ it('replaces every entry sharing a runtime with its own raw config', async () =>
   const replacement = () => {}
   const { ctx, originals, entries, reload } = await setup([replacement])
   await reload()
-  expect(ctx.registry.has(originals[0]!)).toBe(false)
-  expect(ctx.registry.get(replacement)?.fibers.size).toBe(2)
+  expect(ctx[Context.components].has(originals[0]!)).toBe(false)
+  expect(ctx[Context.components].get(replacement)?.fibers.size).toBe(2)
   for (const [index, entry] of entries.entries()) {
     expect(entry.fiber?.runtime?.callback).toBe(replacement)
     expect(entry.fiber?.rawConfig).toEqual({ index })
@@ -56,8 +56,8 @@ it('restores only attempted plugins when the second replacement is invalid', asy
   const { ctx, originals, entries, reload } = await setup([replacement, {}, () => {}])
   const untouched = entries[3]!.fiber
   await reload()
-  expect(ctx.registry.has(replacement)).toBe(false)
-  expect(originals.map(plugin => ctx.registry.get(plugin)?.fibers.size)).toEqual([2, 1, 1])
+  expect(ctx[Context.components].has(replacement)).toBe(false)
+  expect(originals.map(plugin => ctx[Context.components].get(plugin)?.fibers.size)).toEqual([2, 1, 1])
   expect(entries[3]!.fiber).toBe(untouched)
   for (const entry of entries) expect(entry.fiber?.isDisposed).toBe(false)
 })

@@ -73,10 +73,10 @@ async function setup(allow: boolean, history: number | 'off' = 30_000, simulateU
   await writeFile(configPath, profile + simulation + `    recentActivityWindowMs: ${history}\n` + (allow ? '' : '    blockSystemInput: true\n'))
   await mountAgentLoopTestDependencies(ctx)
   await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(ComputerUseRegistry)
-  await ctx.plugin(SubprocessLocal)
+  await ctx.use(ComputerUseRegistry)
+  await ctx.use(SubprocessLocal)
   ctx.baseUrl = `${pathToFileURL(directory).href}/`
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   Object.assign(ctx.loader.builtins, { include: Include, 'windows-provider': WindowsProvider })
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
@@ -100,6 +100,8 @@ async function setup(allow: boolean, history: number | 'off' = 30_000, simulateU
 it.each([false, true])('shows and dispatches explicit Windows system input only when allowed=%s', async (allow) => {
   const { ctx, agent, call } = await setup(allow)
   expect(ctx.tools.get('cua', agent)).toBeDefined()
+  expect(ctx.tools.get('cua')).toBe(ctx.tools.get('cua', agent))
+  expect(ctx.tools.get('cua_run_code', agent)).toBeUndefined()
   const prompt = await ctx.systemPrompt.assemble({ scope: agent })
   const promptText = prompt.sections.find(section => section.name === 'computer-use:dsh-cua')?.text
   if (promptText === undefined) throw new Error('Windows CUA prompt section is missing')
@@ -121,7 +123,7 @@ it.each([false, true])('shows and dispatches explicit Windows system input only 
   expect((await call({ method: 'getCapabilities', params: {} })).value).toMatchObject({ platform: 'windows', systemInput: allow })
   expect(ctx.cuaAccess.systemInputConfiguration().blocked).toBe(!allow)
 
-  await ctx.plugin(UserQuestions)
+  await ctx.use(UserQuestions)
   const ask = vi.spyOn(ctx.userQuestions, 'ask').mockImplementation(async ({ questions }) => ({
     answers: [{ id: questions[0]!.id, selected: ['Allow for this session'] }],
   }))
@@ -207,7 +209,7 @@ it('rejects invalid input and forwards application searches with the Windows pro
 it.each(['USER_ACTIVE', 'DESKTOP_QUEUE_TIMEOUT', 'INPUT_GAP_TIMEOUT'])(
   'preserves %s without a second Host dispatch or an extra activity reminder', async (code) => {
     const { ctx, call, step } = await setup(true, 'off')
-    await ctx.plugin(UserQuestions)
+    await ctx.use(UserQuestions)
     ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
     native.request.mockResolvedValueOnce({ appHandle: 'editor', name: 'Editor', running: true,
       authorization: { id: 'a'.repeat(64), name: 'Editor' } })
@@ -223,7 +225,7 @@ it.each(['USER_ACTIVE', 'DESKTOP_QUEUE_TIMEOUT', 'INPUT_GAP_TIMEOUT'])(
   })
 
 async function selectEditor(f: Awaited<ReturnType<typeof setup>>) {
-  await f.ctx.plugin(UserQuestions)
+  await f.ctx.use(UserQuestions)
   f.ctx.on('user-questions/request', async () => ({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] }))
   native.request.mockResolvedValueOnce({ appHandle: 'app-one', name: 'Editor', running: true,
     authorization: { id: 'a'.repeat(64), name: 'Editor' } })

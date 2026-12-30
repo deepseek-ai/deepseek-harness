@@ -64,7 +64,7 @@ The profile restricts file writes and process visibility; the rest of the host f
 
 `--ro-bind / /` makes the host tree readable and read-only. `--dev /dev` mounts a fresh `/dev`. `--unshare-pid` with `--proc /proc` gives the command a private PID namespace: the command manages its own descendants but cannot see host processes, so procfs links such as `/proc/1/root` cannot bypass the read-only mounts. `--die-with-parent` kills the sandboxed processes when the process that started `bwrap` dies. The [historical private-PID note](../../../.agents/notes/archived/bug-fix/2026-08-06-bwrap-private-pid-namespace.md) records why the PID namespace is private.
 
-Under `workspace-write`, `--tmpfs /tmp` replaces `/tmp` with an empty file system that disappears when the command exits, and one `--bind` per root makes the workspace root and each explicit extra directory writable. `workspaceWritableRoots` from [`dsh-sandbox`](../../sandbox/sandbox/README.md) supplies those roots canonical and deduplicated, and raises `SandboxInvalidRootError` for an unusable extra directory.
+Under `workspace-write`, `--tmpfs /tmp` replaces `/tmp` with an empty file system that disappears when the command exits, and one `--bind` per root makes the workspace root and each explicit extra directory writable. `workspaceWritableRoots` from [`dsh-sandbox`](../../sandbox/sandbox/README.md) supplies those roots canonical and deduplicated, and raises `SandboxInvalidRootError` for an unusable extra directory. If the running executable and the loaded Bubblewrap module share a directory under `/tmp` — for example an AppImage mounted or extracted under `/tmp` — the profile binds that shared application directory back read-only after the private `/tmp`, before the workspace mounts, so workers can start the packaged executable and load its libraries while other temporary files stay hidden.
 
 ### Diagnostics
 
@@ -75,6 +75,7 @@ Under `workspace-write`, `--tmpfs /tmp` replaces `/tmp` with an empty file syste
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | `bwrapProfileArgs`, `bwrapRunnerArgv`, `BWRAP_DENIAL_SIGNATURES`, and `BWRAP_RUNNER_FAILURE_RULES` |
+| [`src/runtime.ts`](src/runtime.ts) | `temporaryRuntimeMount`, which finds the shared application directory under `/tmp` hidden by the private temp mount |
 
 </details>
 

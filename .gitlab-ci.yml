@@ -37,6 +37,20 @@ sdk-wheel:
     - corepack enable
     - pnpm install --frozen-lockfile
     - pnpm run verify-runtime-closure
+    - |
+      if [ "${PLATFORM#linux-}" != "$PLATFORM" ]; then
+        if ! command -v musl-gcc >/dev/null; then
+          if [ "$(id -u)" -eq 0 ]; then
+            apt-get update -qq
+            apt-get install -yq musl-tools
+          else
+            sudo -n apt-get update -qq
+            sudo -n apt-get install -yq musl-tools
+          fi
+        fi
+        pnpm --dir native/system run build:native
+        test -x "native/system/packages/$PLATFORM/bin/landlock-run"
+      fi
     - pnpm exec tsx scripts/build-exe-for-python-sdk.ts --targets="$PKG_TARGET"
     - EXE="$PWD/dist-exe/deepseek-harness-sdk-runtime-$PLATFORM"
     - test -x "$EXE"

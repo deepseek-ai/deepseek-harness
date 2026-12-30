@@ -24,7 +24,7 @@ async function setup(kind: 'file' | 'directory' | 'missing' = 'file') {
   })
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalFileSystem)
+  await ctx.use(LocalFileSystem)
   const path = resolve('/workspace/file.txt')
   const target = { targetKey: brandString<FsTargetKey>(path), displayPath: 'file.txt' }
   const stat = vi.spyOn(ctx.fs, 'stat').mockResolvedValue(kind === 'missing'

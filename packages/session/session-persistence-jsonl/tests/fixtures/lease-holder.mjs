@@ -11,7 +11,7 @@ import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-j
 
 const [root, sessionId] = process.argv.slice(2)
 const ctx = new Context()
-await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
 const handle = await ctx.sessionPersistence.create({
   version: SESSION_FORMAT_VERSION,
   id: sessionId,

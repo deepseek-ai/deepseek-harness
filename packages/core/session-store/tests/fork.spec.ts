@@ -21,8 +21,8 @@ declare module '@deepseek-ai/dsh-session/types' {
 async function setup(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
   return ctx
 }
 

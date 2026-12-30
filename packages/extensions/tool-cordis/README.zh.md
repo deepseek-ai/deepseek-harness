@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-编写插件代码前查询 Host 和 Client 的运行时 API。Desktop 标准模式、创造模式和 SDK profile 同时提供这个只读工具与 Plugin Manager，后者负责持久化 profile 变更。检查注册表和 Host provider 由 Cordis host runner 提供；浏览器查询需要已连接的页面。
+编写插件代码前查询 Host 和 Client 的运行时 API。Desktop 智能体模式、传统模式和 SDK profile 同时提供这个只读工具与 Plugin Manager，后者负责持久化 profile 变更。检查注册表和 Host provider 由 Cordis host runner 提供；浏览器查询需要已连接的页面。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-Desktop 标准模式、创造模式和 SDK profile 包含这个工具。其他组合需要在宿主组合里挂载一次 `@deepseek-ai/dsh-cordis-host-runner`，它提供 `cordisInspect` 并注册 [Host provider](../cordis-host-runner/README.zh.md#host-inspect-providers)；再在每个要暴露这个工具的 agent preset 里挂载 `@deepseek-ai/dsh-tool-cordis`。调用 `cordis_inspect` 时省略 `query` 以发现 provider，再传入包含 `platform`、`provider`、`method` 及可选 `input` 的 `query` 对象，读取 provider 的具体方法和类型。没有 Agent 的查询以 `ToolContextUnavailableError` 失败。通过 [Plugin Manager](../../boot/plugin-manager/README.zh.md) 安装包含插件代码或 MCP 配置的组合包。
+Desktop 智能体模式、传统模式和 SDK profile 包含这个工具。其他组合需要在宿主组合里挂载一次 `@deepseek-ai/dsh-cordis-host-runner`，它提供 `cordisInspect` 并注册 [Host provider](../cordis-host-runner/README.zh.md#host-inspect-providers)；再在每个要暴露这个工具的 agent preset 里挂载 `@deepseek-ai/dsh-tool-cordis`。调用 `cordis_inspect` 时省略 `query` 以发现 provider，再传入包含 `platform`、`provider`、`method` 及可选 `input` 的 `query` 对象，读取 provider 的具体方法和类型。没有 Agent 的查询以 `ToolContextUnavailableError` 失败。通过 [Plugin Manager](../../boot/plugin-manager/README.zh.md) 安装包含插件代码或 MCP 配置的组合包。
 
 -----
 
@@ -54,11 +54,11 @@ preset 行通过 Cordis effect 注册这个工具，并查询共享的 `cordisIn
 
 #### 模型所见
 
-[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-cordis) 描述一个只读检查工具，其描述说明目录发现和查询方式，不添加 system prompt 段落。在 `standard` 和 `cordis` preset 中，首轮 skill catalog 携带随附的 `dsh-doc` 技能的描述，该技能覆盖关于 DSH 的问题，以及构建或修改 DSH 插件、MCP 连接和 agent preset 的请求；其参考资料覆盖 Plugin Manager、MCP 设置、Client 打包和 slot 注册。查询结果包含所请求的 API 声明、当前工具 schema、带 Config 状态的运行中 entry 目录、单个 entry 投影后的 Config JSON Schema，或当前运行的 DSH 版本。
+[工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-cordis) 描述一个只读检查工具，其描述说明目录发现和查询方式，不添加 system prompt 段落。在 `ptc` 和 `standard` preset 中，首轮 skill catalog 携带随附的 `dsh-doc` 技能的描述，该技能覆盖关于 DSH 的问题，以及构建或修改 DSH 插件、MCP 连接和 agent preset 的请求；其参考资料覆盖 Plugin Manager、MCP 设置、Client 打包和 slot 注册。查询结果包含所请求的 API 声明、当前工具 schema、带 Config 状态的运行中 entry 目录、单个 entry 投影后的 Config JSON Schema，或当前运行的 DSH 版本。
 
 #### Token 影响
 
-在随发行版提供的 Desktop 标准模式、创造模式和 SDK profile 中，此插件向每次模型请求提供一个工具 schema。查询结果追加到转录中；精确查询避免加载无关声明。
+智能体模式将此工具作为 `run_code` 的绑定，传统模式和默认 SDK profile 将它作为原生工具。查询结果追加到转录中；精确查询避免加载无关声明。
 
 #### KV Cache 影响
 

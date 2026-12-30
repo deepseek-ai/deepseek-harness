@@ -891,20 +891,22 @@ describe('coverage file shards', () => {
     index: number,
     files: readonly string[],
     root: string,
-    blobs = [`shard-${index}-partition-1.json`],
+    count = 2,
   ): Promise<void> {
+    const blobs = [`shard-${index}-partition-1.json`]
     const directory = join(input, `coverage-blobs-${index}`)
     await mkdir(join(directory, 'blobs'), { recursive: true })
     for (const blob of blobs) await writeFile(join(directory, 'blobs', blob), JSON.stringify([join(root, 'packages', 'a', 'src', 'index.ts')]))
-    await writeFile(join(directory, 'shard.json'), JSON.stringify({ shard: `${index}/2`, root, files, blobs }))
+    await writeFile(join(directory, 'shard.json'), JSON.stringify({ shard: `${index}/${count}`, root, files, blobs }))
     await writeFile(join(directory, 'times.json'), JSON.stringify(files.map(file => ({ file, duration: 7 }))))
   }
 
-  async function mergeFixture(first: readonly string[], second: readonly string[]) {
+  async function mergeFixture(...shards: readonly (readonly string[])[]) {
     const root = await temporaryRoot()
     const input = await temporaryRoot()
-    await writeShardOutput(input, 1, first, root)
-    await writeShardOutput(input, 2, second, otherCheckout)
+    for (const [index, files] of shards.entries()) {
+      await writeShardOutput(input, index + 1, files, index === 0 ? root : otherCheckout, shards.length)
+    }
     const commands: CoverageCommand[] = []
     const merge = () => mergeCoverageShards({
       root,
@@ -919,8 +921,11 @@ describe('coverage file shards', () => {
     return { root, input, commands, merge }
   }
 
-  it('merges every shard blob once and records the shard durations', async () => {
-    const { root, commands, merge } = await mergeFixture(['a.spec.ts', 'c.spec.ts'], ['b.spec.ts'])
+  it.each([
+    { count: 2, shards: [['a.spec.ts', 'c.spec.ts'], ['b.spec.ts']] },
+    { count: 3, shards: [['a.spec.ts'], ['b.spec.ts'], ['c.spec.ts']] },
+  ])('merges $count shards once and records their durations', async ({ shards }) => {
+    const { root, commands, merge } = await mergeFixture(...shards)
 
     await expect(merge()).resolves.toBe(0)
 
@@ -988,9 +993,18 @@ describe('coverage file shards', () => {
     expect(commands).toEqual([])
   })
 
-  it('refuses a missing shard', async () => {
-    const { input, commands, merge } = await mergeFixture(['a.spec.ts', 'c.spec.ts'], ['b.spec.ts'])
-    await rm(join(input, 'coverage-blobs-2'), { recursive: true })
+  it.each([2, 3])('refuses a missing final shard of %i', async (count) => {
+    const files = [['a.spec.ts'], ['b.spec.ts'], ['c.spec.ts']]
+    const { input, commands, merge } = await mergeFixture(...files.slice(0, count))
+    await rm(join(input, `coverage-blobs-${count}`), { recursive: true })
+
+    await expect(merge()).rejects.toThrow(/expected shards 1..n of one count/)
+    expect(commands).toEqual([])
+  })
+
+  it('refuses a leftover third shard alongside a two-shard retry', async () => {
+    const { root, input, commands, merge } = await mergeFixture(['a.spec.ts', 'c.spec.ts'], ['b.spec.ts'])
+    await writeShardOutput(input, 3, ['c.spec.ts'], root, 3)
 
     await expect(merge()).rejects.toThrow(/expected shards 1..n of one count/)
     expect(commands).toEqual([])

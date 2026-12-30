@@ -3,10 +3,13 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { FOCUS_PATCH_REVISION, isFocusPatchSupported, patchElectronBinary } from '../packaging/electron-focus-patch/patch.ts'
 
 /** Workspace and runtime settings captured for Launch Services cold starts. */
 export interface DevelopmentAppOptions {
   readonly electron: string
+  /** Architecture reported by the installed Electron executable. */
+  readonly arch: string
   readonly appRoot: string
   readonly directory: string
   readonly home: string
@@ -20,7 +23,7 @@ export interface DevelopmentAppOptions {
 function quote(value: string): string { return `'${value.replaceAll("'", "'\\''")}'` }
 
 /**
- * Prepare and register a disposable .app without changing the installed Electron package.
+ * Prepare and register a disposable .app. Only a successfully signed bundle can be reused.
  * @param options - Current workspace, Electron binary, and private development locations.
  * @returns executable used by the supported desktop development launcher.
  */
@@ -28,10 +31,12 @@ export function prepareDevelopmentApp(options: DevelopmentAppOptions): string {
   const source = dirname(dirname(dirname(options.electron)))
   const bundle = join(options.directory, 'Harness Dev.app')
   const executable = join(bundle, 'Contents', 'MacOS', 'HarnessDev')
-  const stamp = join(bundle, 'Contents', 'Resources', 'dsh-development.json')
+  const stamp = join(options.directory, 'dsh-development.json')
   const launcher = developmentLauncher(options, bundle)
-  const identity = JSON.stringify({ ...options, launcher, plist: readFileSync(join(source, 'Contents', 'Info.plist'), 'utf8') })
-  if (!existsSync(stamp) || readFileSync(stamp, 'utf8') !== identity) {
+  const identity = JSON.stringify({ ...options, launcher, focusPatch: FOCUS_PATCH_REVISION,
+    plist: readFileSync(join(source, 'Contents', 'Info.plist'), 'utf8') })
+  if (!existsSync(executable) || !existsSync(stamp) || readFileSync(stamp, 'utf8') !== identity) {
+    rmSync(stamp, { force: true })
     rmSync(bundle, { recursive: true, force: true })
     execFileSync('/usr/bin/ditto', [source, bundle])
     const plist = join(bundle, 'Contents', 'Info.plist')
@@ -46,8 +51,14 @@ export function prepareDevelopmentApp(options: DevelopmentAppOptions): string {
       execFileSync('/usr/bin/plutil', ['-replace', key, '-json', JSON.stringify(value), plist])
     }
     writeFileSync(executable, launcher, { mode: 0o755 })
-    writeFileSync(stamp, identity, { mode: 0o600 })
+    if (isFocusPatchSupported('darwin', options.arch)) {
+      patchElectronBinary(join(bundle, 'Contents', 'Frameworks', 'Electron Framework.framework', 'Versions', 'A',
+        'Electron Framework'), 'darwin', options.arch)
+    } else {
+      console.warn(`desktop development: no focus patch for darwin/${options.arch}; the development runtime keeps stock focus routing`)
+    }
     execFileSync('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', bundle], { stdio: 'pipe' })
+    writeFileSync(stamp, identity, { mode: 0o600, flag: 'wx' })
   }
   execFileSync('/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister', ['-f', bundle])
   return executable

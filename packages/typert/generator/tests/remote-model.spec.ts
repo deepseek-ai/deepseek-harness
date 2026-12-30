@@ -226,12 +226,12 @@ describe('Remote model generation', { timeout: 60_000 }, () => {
 async function readBytes() {
   const result = await ctx.remote.goals.bytes()
   if (!result.ok) return
-  const data: Uint8Array<ArrayBuffer> = result.value.data
-  new Blob([data])
+  const data: Blob = result.value.data
+  await data.arrayBuffer()
   // @ts-expect-error binary results do not carry base64 strings.
   const base64: string = result.value.data
-  // @ts-expect-error the Client bytes have ordinary ArrayBuffer backing.
-  const shared: Uint8Array<SharedArrayBuffer> = result.value.data
+  // @ts-expect-error the Client exposes an immutable Blob.
+  const shared: Uint8Array = result.value.data
   void base64
   void shared
 }
@@ -309,34 +309,42 @@ export interface BinaryTree {
       if (descriptor === undefined) throw new Error(`descriptor missing: ${method}`)
       return descriptor.result
     }
-    const content = new Uint8Array([128, 255])
-    const leaf = { name: 'leaf', files: [], pair: [content], tail: ['parts', content], choice: content, variants: [], chunks: {} }
-    const value = {
-      ...leaf, content, files: [{ ...leaf, content: null }], pair: [content, { raw: content }],
-      choice: { preview: content }, variants: [{ content, size: 2 }], chunks: { 'a.b/c': content },
+    function tree<T>(content: T) {
+      const leaf = { name: 'leaf', files: [], pair: [content], tail: ['parts', content], choice: content, variants: [], chunks: {} }
+      const value = {
+        ...leaf, content, files: [{ ...leaf, content: null }], pair: [content, { raw: content }],
+        choice: { preview: content }, variants: [{ content, size: 2 }], chunks: { 'a.b/c': content },
+      }
+      return { leaf, value }
     }
-    expect(codec('tree').decode?.(value)).toEqual(value)
-    const parsed = codec('tree').decode?.(value) as typeof value
-    expect(parsed.content).toBe(content)
+    const blob = new Blob([new Uint8Array([128, 255])])
+    const { value: decoded, leaf } = tree(blob)
+    expect(() => codec('raw').decode?.(new Uint8Array())).toThrow()
+    expect(codec('raw').create().safeParse(blob).success).toBe(false)
+    expect(codec('tree').decode?.(decoded)).toEqual(decoded)
+    const parsed = codec('tree').decode?.(decoded) as typeof decoded
+    expect(parsed.content).toBe(blob)
     expect(Object.isFrozen(parsed.files)).toBe(true)
     expect(Object.isFrozen(parsed.pair)).toBe(true)
-    expect(parsed.pair[0]).toBe(content)
-    expect(parsed.variants[0]?.content).toBe(content)
-    expect(parsed.tail[1]).toBe(content)
-    expect(Object.isFrozen(content)).toBe(false)
+    expect(parsed.pair[0]).toBe(blob)
+    expect(parsed.variants[0]?.content).toBe(blob)
+    expect(parsed.tail[1]).toBe(blob)
+    expect(Object.isFrozen(blob)).toBe(false)
     expect(codec('tree').decode?.(leaf)).toEqual(leaf)
-    expect(() => codec('tree').decode?.({ ...value, files: [{ ...leaf, content: 'base64' }] })).toThrow()
-    expect(() => codec('tree').decode?.({ ...value, variants: [{ content, size: '2' }] })).toThrow()
-    expect(codec('raw').decode?.(content)).toBe(content)
+    expect(() => codec('tree').decode?.({ ...decoded, files: [{ ...leaf, content: 'base64' }] })).toThrow()
+    expect(() => codec('tree').decode?.({ ...decoded, variants: [{ content: blob, size: '2' }] })).toThrow()
+    expect(codec('raw').decode?.(blob)).toBe(blob)
     expect(codec('nullable').decode?.(null)).toBe(null)
-    expect(codec('nullable').decode?.(content)).toBe(content)
+    expect(codec('nullable').decode?.(blob)).toBe(blob)
     expect(codec('maybe').decode?.(undefined)).toBeUndefined()
-    expect(codec('maybe').decode?.(content)).toBe(content)
+    expect(codec('maybe').decode?.(blob)).toBe(blob)
     expect(() => codec('raw').decode?.([128, 255])).toThrow()
-    expect(codec('array').decode?.([content])).toEqual([content])
-    expect((codec('array').decode?.([content]) as Uint8Array[])[0]).toBe(content)
+    expect(codec('array').decode?.([blob])).toEqual([blob])
+    expect((codec('array').decode?.([blob]) as Blob[])[0]).toBe(blob)
     expect(codec('create').decode).toBeUndefined()
     expect(codec('create').encode).toBeUndefined()
+    const content = new Uint8Array([128, 255])
+    const { value } = tree(content)
     const attachments: { bytes: Uint8Array; path: readonly (string | number)[] }[] = []
     const writeBytes = (bytes: Uint8Array, path: readonly (string | number)[]): null => {
       attachments.push({ bytes, path })
@@ -399,22 +407,23 @@ import type { BinaryTree, FileName } from '@fixture/remote/types'
 async function binaryTree() {
   const result = await ctx.remote.goals.tree()
   if (!result.ok) return
+  // @ts-expect-error the Host type still uses Uint8Array.
   const tree: BinaryTree = result.value
   const name: FileName = result.value.name
   const leaf = result.value.files[0]!
-  if (leaf.content) new Blob([leaf.content])
-  const pair: readonly [Uint8Array<ArrayBuffer>, { readonly raw: Uint8Array<ArrayBuffer> }?] = leaf.pair
-  const choice: Uint8Array<ArrayBuffer> | { readonly preview: Uint8Array<ArrayBuffer> } = leaf.choice
-  const chunk: Uint8Array<ArrayBuffer> = leaf.chunks['file']!
+  if (leaf.content) await leaf.content.arrayBuffer()
+  const pair: readonly [Blob, { readonly raw: Blob }?] = leaf.pair
+  const choice: Blob | { readonly preview: Blob } = leaf.choice
+  const chunk: Blob = leaf.chunks['file']!
   // @ts-expect-error array readonly modifier is preserved.
   result.value.files.push(leaf)
   // @ts-expect-error property readonly modifier is preserved.
   result.value.name = name
   const raw = await ctx.remote.goals.raw()
-  if (raw.ok) new Blob([raw.value])
-  const maybe: Promise<RemoteResult<Uint8Array<ArrayBuffer> | void>> = ctx.remote.goals.maybe()
+  if (raw.ok) await raw.value.arrayBuffer()
+  const maybe: Promise<RemoteResult<Blob | void>> = ctx.remote.goals.maybe()
   const absent = await maybe
-  if (absent.ok && absent.value !== undefined) new Blob([absent.value])
+  if (absent.ok && absent.value !== undefined) await absent.value.arrayBuffer()
   void tree; void pair; void choice; void chunk
 }
 void binaryTree

@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
-import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
+import type {} from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
@@ -112,7 +112,7 @@ function register(ctx: Context, reconnectDelay: () => number): void {
     name: 'shell.overlay', id: 'app-cast', locale: 'appCast', inject: () => layer,
     children: { 'app-cast.overlay': { kind: 'keyed', scope: 'root' } },
   }, FloatLayer))
-  const { generation } = ctx.get('connection') as ConnectionHandle
+  const { generation } = ctx.connection
   const follow = (): void => {
     runtime.watch(generation.getSnapshot() ? sidebar.mounted.getSnapshot() : undefined)
   }

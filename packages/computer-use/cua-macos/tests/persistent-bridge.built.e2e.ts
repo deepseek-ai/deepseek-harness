@@ -44,14 +44,14 @@ it.skipIf(process.platform === 'win32' || !existsSync(bridge) || !existsSync(boo
       const helperPath = await installNativeFixture(cwd)
       closeFixture = await startFixtureHost(helperPath)
       await mountAgentLoopTestDependencies(ctx)
-      await ctx.plugin(FileSystem)
-      await ctx.plugin(Subprocess)
-      await ctx.plugin(LocalAttachmentStore, { dshHome: join(cwd, 'home') })
-      await ctx.plugin(ComputerUseRegistry)
-      await ctx.plugin(Sandbox)
-      await ctx.plugin(SandboxPolicy)
-      await ctx.plugin(NodeRuntime, { launch: { kind: 'node-script', executable: process.execPath, bootstrapPath: bootstrap } })
-      await ctx.plugin(Loader)
+      await ctx.use(FileSystem)
+      await ctx.use(Subprocess)
+      await ctx.use(LocalAttachmentStore, { dshHome: join(cwd, 'home') })
+      await ctx.use(ComputerUseRegistry)
+      await ctx.use(Sandbox)
+      await ctx.use(SandboxPolicy)
+      await ctx.use(NodeRuntime, { launch: { kind: 'node-script', executable: process.execPath, bootstrapPath: bootstrap } })
+      await ctx.use(Loader)
       ctx.loader.builtins.cua = Cua
       const entry = await ctx.loader.create({ name: 'cordis:cua', config: { agentPreset: false, helperPath, allowedApps: [{ 'id': 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'name': 'Fixture', 'executablePath': '/fixture/app' }] } })
       await ctx.loader.resolve(entry).fiber!.await()
@@ -80,7 +80,7 @@ it.skipIf(process.platform === 'win32' || !existsSync(bridge) || !existsSync(boo
         } } }],
       }))
       expect((await run('await import("@deepseek-ai/dsh-cua/bridge")', 'unresolved')).error?.message).toContain('Cannot find package')
-      const section = (await ctx.systemPrompt.assemble()).sections.find(value => value.name === 'computer-use:dsh-cua')
+      const section = (await ctx.systemPrompt.assemble({ scope: handle.agent })).sections.find(value => value.name === 'computer-use:dsh-cua')
       const initialization = section?.text.match(/Persistent PTC initialization:\n\n```ts\n([\s\S]*?)\n```/u)?.[1]
       expect(initialization).toContain('/lib/bridge.js')
       const first = await run(`${initialization}

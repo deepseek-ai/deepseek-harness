@@ -115,10 +115,10 @@ beforeEach(async () => {
 async function harness(model: string, config: Partial<Config> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(E2eAttachmentStore)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(LlmDeepSeek, {
+  await ctx.use(LlmRuntime)
+  await ctx.use(E2eAttachmentStore)
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(LlmDeepSeek, {
     baseURL: Protocol.PUBLIC_BASE_URL,
     ...model === VISION ? { models: [{ id: VISION, inputModalities: ['text', 'image'] }] } : {},
     ...config,
@@ -161,10 +161,10 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
   it.skipIf(process.env.DEEPSEEK_FLASH_E2E !== '1')('deepseek-flash accepts images and retains system updates', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(LocalAttachments)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, { baseURL: Protocol.PUBLIC_BASE_URL, maxTokens: 4096 })
+    await ctx.use(LlmRuntime)
+    await ctx.use(LocalAttachments)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, { baseURL: Protocol.PUBLIC_BASE_URL, maxTokens: 4096 })
     const model = 'deepseek-flash'
     await expect(ctx.llm.resolveModelInfo('deepseek-official', model)).resolves.toMatchObject({
       inputModalities: ['text', 'image'], systemPromptUpdate: 'in-history',
@@ -193,7 +193,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
     if (key === undefined) throw new Error('e2e ran without DEEPSEEK_API_KEY')
     const baseURL = Protocol.PUBLIC_BASE_URL
     const ctx = await harness(VISION, { baseURL })
-    await ctx.plugin(E2eAttachmentStore)
+    await ctx.use(E2eAttachmentStore)
     const attachments = ctx.attachments as E2eAttachmentStore
     let uploadedFile: Protocol.DeepSeekFileIdType | undefined
     const nativeFetch = globalThis.fetch
@@ -236,17 +236,17 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
   it('accepts subagent headers alongside the session-log and plugin-package request fields', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(Loader)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-    await ctx.plugin(SessionLogDeepSeek, { enabled: true })
-    await ctx.plugin(PluginPackageInventoryDeepSeek)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, { baseURL: Protocol.PUBLIC_BASE_URL, thinking: 'disabled' })
+    await ctx.use(Loader)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(DeepSeekLlmApiExtensionRegistry)
+    await ctx.use(SessionLogDeepSeek, { enabled: true })
+    await ctx.use(PluginPackageInventoryDeepSeek)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, { baseURL: Protocol.PUBLIC_BASE_URL, thinking: 'disabled' })
     const parent = await createLiveSession(ctx, { id: brandString<SessionId>('real-subagent-header-parent') })
     const session = await createLiveSession(ctx, {
       id: brandString<SessionId>('real-extension-fields'),
@@ -278,10 +278,10 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)('llm-deepseek e2e (real API)', ()
       vi.stubEnv('DEEPSEEK_API_KEY', '')
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(LlmRuntime)
-      await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
-      await ctx.plugin(DeepSeekAuth)
-      await ctx.plugin(LlmDeepSeek, { baseURL: Protocol.PUBLIC_BASE_URL })
+      await ctx.use(LlmRuntime)
+      await ctx.use(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
+      await ctx.use(DeepSeekAuth)
+      await ctx.use(LlmDeepSeek, { baseURL: Protocol.PUBLIC_BASE_URL })
 
       const result = await assemble(ctx, {
         model: FLASH,

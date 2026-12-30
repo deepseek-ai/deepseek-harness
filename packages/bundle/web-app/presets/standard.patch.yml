@@ -6,7 +6,8 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: standard
-        order: 1
+        order: 3
+        availability: legacy
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
@@ -34,6 +35,10 @@
               sampleOverCapGlobResults: false
           - id: tool-jobs
             name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-cua
+            name: '@deepseek-ai/dsh-tool-cua'
+            config:
+              exposedTool: cua_run_code
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
           - id: skill-filesystem

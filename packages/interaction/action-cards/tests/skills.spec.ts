@@ -13,8 +13,8 @@ const cardSkill = { name: 'card-skill', description: 'Use card-skill.', provider
 
 /** Mount the skill registry and a kind plugin that registers {@link cardSkill} through `skillProvider`. */
 async function mountCardSkill(f: Fixture) {
-  await f.ctx.plugin(Skills)
-  return f.ctx.plugin({ name: 'card-skill-kind', inject: ['actionCards', 'skills'], apply: (inner: Context) => {
+  await f.ctx.use(Skills)
+  return f.ctx.use({ name: 'card-skill-kind', inject: ['actionCards', 'skills'], apply: (inner: Context) => {
     inner.skills.registerProvider(inner.actionCards.skillProvider(cardSkill, () => Promise.resolve({ ...cardSkill, content: 'Offer the card.' })))
   } })
 }

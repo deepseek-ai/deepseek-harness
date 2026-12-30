@@ -43,7 +43,7 @@ it.skipIf(webSnapshotMode() === 'record')('guides voice setup, records from stan
   })
   let preparation: SpeechPreparationState = { phase: 'unprepared' }
   const readinessListeners = new Set<() => void>()
-  await scaffold.ctx.plugin({ inject: ['speechToText'], apply(ctx) {
+  await scaffold.ctx.use({ inject: ['speechToText'], apply(ctx) {
     ctx.effect(() => ctx.speechToText.register({
       info: { id: 'sensevoice-local' as SpeechProviderId, name: 'Recorded recognizer', location: 'host-local', languages: ['auto'] },
       preparation: {

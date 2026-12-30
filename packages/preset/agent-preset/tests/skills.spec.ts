@@ -50,8 +50,8 @@ describe('the shipped dsh-doc skill', () => {
   async function loadRoot(root: string, test: TestContext) {
     const ctx = new Context()
     test.onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SkillRegistry)
-    await ctx.plugin(SkillFileSystem, { includeDefaultRoots: false, watch: false, customSkillDirs: [root] })
+    await ctx.use(SkillRegistry)
+    await ctx.use(SkillFileSystem, { includeDefaultRoots: false, watch: false, customSkillDirs: [root] })
     return ctx
   }
 

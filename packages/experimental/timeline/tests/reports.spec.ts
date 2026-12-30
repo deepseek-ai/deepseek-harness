@@ -37,7 +37,7 @@ afterEach(async () => {
 
 async function memoryContext(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   onTestFinished(() => ctx.fiber.dispose())
   return ctx
 }
@@ -644,7 +644,7 @@ describe('background summaries through a real agent loop', () => {
       defaultEffort: ReasoningEffortId('maximum'),
     }
     const f = await running({ reportMaxTokens: 512 }, adapter)
-    await f.ctx.plugin(AuxiliaryModel)
+    await f.ctx.use(AuxiliaryModel)
     const reports = new Adapter()
     reports.reasoning = adapter.reasoning
     f.ctx.effect(() => f.ctx.llm.registerAdapter(['reports'], reports))
@@ -668,7 +668,7 @@ describe('background summaries through a real agent loop', () => {
     [{ model: 'auxiliary', reasoningEffort: 'unsupported' }, 'unsupported'],
   ] as const)('rejects %o before recording or dispatching a request', async (preference, diagnostic) => {
     const f = await running()
-    await f.ctx.plugin(AuxiliaryModel)
+    await f.ctx.use(AuxiliaryModel)
     await liveConfig(f.ctx, reportModel, preference)
     await vi.advanceTimersByTimeAsync(60000)
     await vi.waitFor(() => {
@@ -1001,7 +1001,7 @@ describe('background summaries through a real agent loop', () => {
     await f.agent.whenIdle()
     await f.plugin.dispose()
     await vi.advanceTimersByTimeAsync(3600000)
-    await f.ctx.plugin(Timeline, { intervalMs: 60000, rollupFactors: [2] })
+    await f.ctx.use(Timeline, { intervalMs: 60000, rollupFactors: [2] })
     f.adapter.release = Promise.withResolvers<undefined>()
     f.adapter.ready = Promise.withResolvers<undefined>()
     f.start()
@@ -1093,7 +1093,7 @@ describe('background summaries through a real agent loop', () => {
     fixtures.push(f)
     await f.plugin.dispose()
     const parent = {}
-    await createScope(f.ctx, parent).ctx.plugin(Timeline, { intervalMs: 60000 })
+    await createScope(f.ctx, parent).ctx.use(Timeline, { intervalMs: 60000 })
     const inside = await f.ctx.agents.create({
       sessionId: SessionId('inside-timeline-scope'),
       meta: { cwd: process.cwd() },
@@ -1125,8 +1125,8 @@ describe('background summaries through a real agent loop', () => {
   it('keeps the report slot registered until the last Timeline instance unloads', async () => {
     const f = await setup()
     fixtures.push(f)
-    await f.ctx.plugin(AuxiliaryModel)
-    const scoped = await createScope(f.ctx, {}).ctx.isolate('timeline').plugin(Timeline, { intervalMs: 60000 })
+    await f.ctx.use(AuxiliaryModel)
+    const scoped = await createScope(f.ctx, {}).ctx.isolate('timeline').use(Timeline, { intervalMs: 60000 })
     const tasks = () => f.ctx.auxiliaryModel.list().map(task => task.id)
     expect(tasks()).toEqual(['timeline-report'])
     await f.plugin.dispose()
@@ -1138,7 +1138,7 @@ describe('background summaries through a real agent loop', () => {
     const f = await setup({ intervalMs: 60000 })
     fixtures.push(f)
     const parent = {}
-    const scoped = await createScope(f.ctx, parent).ctx.isolate('timeline').plugin(Timeline, { intervalMs: 60000 })
+    const scoped = await createScope(f.ctx, parent).ctx.isolate('timeline').use(Timeline, { intervalMs: 60000 })
     try {
       const { agent } = await f.ctx.agents.create({
         sessionId: SessionId('timeline-shared-projection'),
@@ -1164,7 +1164,7 @@ describe('background summaries through a real agent loop', () => {
     const f = await setup({ intervalMs: 60000 })
     fixtures.push(f)
     const parent = {}
-    const scoped = await createScope(f.ctx, parent).ctx.isolate('timeline').plugin(SecondTimeline, { intervalMs: 60000 })
+    const scoped = await createScope(f.ctx, parent).ctx.isolate('timeline').use(SecondTimeline, { intervalMs: 60000 })
     try {
       const { agent } = await f.ctx.agents.create({
         sessionId: SessionId('timeline-second-copy'),
@@ -1206,7 +1206,7 @@ describe('background summaries through a real agent loop', () => {
     const f = await setup({ intervalMs: 60000 })
     fixtures.push(f)
     const parent = {}
-    const scoped = await createScope(f.ctx, parent).ctx.isolate('timeline').plugin(Timeline, { intervalMs: 60000 })
+    const scoped = await createScope(f.ctx, parent).ctx.isolate('timeline').use(Timeline, { intervalMs: 60000 })
     f.ctx.tools.register(defineTool({
       name: 'todo_write', description: 'Inherited Todo', parameters: {}, output: textOutput,
       execute: () => Promise.resolve('Unexpected write'),
@@ -1242,7 +1242,7 @@ describe('background summaries through a real agent loop', () => {
     }
     await vi.advanceTimersByTimeAsync(240000)
     await f.plugin.dispose()
-    await f.ctx.plugin(Timeline, config)
+    await f.ctx.use(Timeline, config)
     await vi.advanceTimersByTimeAsync(60000)
     await f.waitRecords('plugin:timeline/report', 3)
     expect(f.reports().map(report => report.level)).toEqual([0, 0, 1])
@@ -1255,7 +1255,7 @@ describe('background summaries through a real agent loop', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
     await vi.advanceTimersByTimeAsync(8 * 3600000)
     await f.plugin.dispose()
-    await f.ctx.plugin(Timeline, { intervalMs: 900000, rollupFactors: [4, 4] })
+    await f.ctx.use(Timeline, { intervalMs: 900000, rollupFactors: [4, 4] })
     await vi.advanceTimersByTimeAsync(8 * 3600000)
     expect(f.reports()).toHaveLength(0)
     expect(f.adapter.checks).toHaveLength(0)

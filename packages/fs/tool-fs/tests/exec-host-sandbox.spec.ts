@@ -167,17 +167,17 @@ async function setup(options: {
 } = {}): Promise<void> {
   const context = new Context()
   provideWorkingDirectoryFixture(context, '/local/project')
-  await context.plugin(PersistedSessionDataService)
-  await context.plugin(SessionProjectionRegistry)
-  await context.plugin(SystemPrompt)
-  await context.plugin(ToolRuntime)
-  await context.plugin(NativeToolRegistry)
-  if (options.mode !== undefined) await context.plugin(SandboxPolicyService, { mode: options.mode })
-  await context.plugin(options.mode === undefined || options.unconfined === true ? RefusingFs : ConfiningRefusingFs)
-  await context.plugin(FsPolicy)
-  if (options.approval === true) await context.plugin(ApprovalService)
-  await context.plugin(ToolFs)
-  await context.plugin(FakeExecHosts, registryConfig)
+  await context.use(PersistedSessionDataService)
+  await context.use(SessionProjectionRegistry)
+  await context.use(SystemPrompt)
+  await context.use(ToolRuntime)
+  await context.use(NativeToolRegistry)
+  if (options.mode !== undefined) await context.use(SandboxPolicyService, { mode: options.mode })
+  await context.use(options.mode === undefined || options.unconfined === true ? RefusingFs : ConfiningRefusingFs)
+  await context.use(FsPolicy)
+  if (options.approval === true) await context.use(ApprovalService)
+  await context.use(ToolFs)
+  await context.use(FakeExecHosts, registryConfig)
   const fake = context.get('execHosts') as FakeExecHosts
   // The fake answers runs and capabilities itself, so the registration only names the exec host.
   context.effect(() => fake.register({ handle: fake.handle(buildHost), displayName: 'Build host' }, {

@@ -56,7 +56,7 @@ it('restores an open proposal and a later dismissal across a plugin reload and S
   const later = await f.propose('card-creation-2', { ...proposal, title: 'Checklist' })
   await f.act('dismiss', 'page', undefined, f.agent, later)
   await f.fiber.dispose()
-  await f.ctx.plugin(CreationRecommendations)
+  await f.ctx.use(CreationRecommendations)
   await f.agentHandle.dispose()
   const data = await f.ctx.sessionData.create(f.agent.id, undefined, { seed: [...f.events] })
   const reopened = await f.ctx.agents.createFromData(data)

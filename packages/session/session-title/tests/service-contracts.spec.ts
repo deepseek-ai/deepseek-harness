@@ -9,7 +9,7 @@ import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 async function memoryFixtureContext(): Promise<Context> {
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   return fixtureCtx
 }
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -43,11 +43,11 @@ async function settle(): Promise<void> {
 
 async function setup(config: Config = CONFIG): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SessionTitleService, config)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SessionTitleService, config)
   return ctx
 }
 
@@ -268,10 +268,10 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
 
   it('cancels a queued fallback when the session-title service unloads', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const lifecycle: { fiber?: Fiber; session?: SessionInterface; inactiveRefresh?: Promise<unknown> } = {}
     ctx.on('internal/plugin', (subject) => {
       if (subject !== lifecycle.fiber || !subject.isDisposed || lifecycle.session === undefined) return
@@ -285,7 +285,7 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
         (error: unknown) => error,
       )
     })
-    const fiber = await ctx.plugin(SessionTitleService, CONFIG)
+    const fiber = await ctx.use(SessionTitleService, CONFIG)
     lifecycle.fiber = fiber
     const session = await startSession(ctx, 'service-dispose-fallback')
     lifecycle.session = session
@@ -303,11 +303,11 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
 
   it('suppresses a queued fallback failure after service unload begins', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    const fiber = await ctx.plugin(SessionTitleService, CONFIG)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    const fiber = await ctx.use(SessionTitleService, CONFIG)
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
     const session = await startSession(ctx, 'service-unload-started-fallback')
     appendPrompt(session, 'Start fallback before unloading the service')
@@ -321,11 +321,11 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
 
   it('aborts pending and active provider work and drains ignored cancellation during service unload', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    const fiber = await ctx.plugin(SessionTitleService, CONFIG)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    const fiber = await ctx.use(SessionTitleService, CONFIG)
     const result = deferred<SessionTitleProviderResult>()
     const requests: SessionTitleProviderRequest[] = []
     ctx.sessionTitle.register({

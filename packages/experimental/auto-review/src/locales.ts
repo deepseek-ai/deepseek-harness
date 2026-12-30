@@ -1,69 +1,108 @@
-/** Locale-owned approval text; reviewer reasons remain verbatim in every language. */
+/** Locale-owned text of the prompt that asks the user when Auto authorization couldn't run; the cause stays verbatim. */
 
-/** English approval messages. */
-export const en = {
-  denied: 'Auto review denied this call.',
-  deniedWithReason: (reason: string): string => `Auto review denied this call: ${reason}`,
-}
-
-/** Chinese approval messages. */
-export const zh = {
-  denied: 'Auto review 拒绝了此调用。',
-  deniedWithReason: (reason: string): string => `Auto review 拒绝了此调用：${reason}`,
-} satisfies typeof en
-
-/** Japanese approval messages. */
-export const ja = {
-  denied: '自動認可レビューがこの呼び出しを拒否しました。',
-  deniedWithReason: (reason: string): string => `自動認可レビューがこの呼び出しを拒否しました：${reason}`,
-} satisfies typeof en
-
-/** Spanish dictionary, checked against the English keys. */
-export const es = {
-  denied: 'Auto review ha denegado esta llamada.',
-  deniedWithReason: (reason: string): string => `Auto review ha denegado esta llamada: ${reason}`,
-} satisfies typeof en
-
-/** French dictionary, checked against the English keys. */
-export const fr = {
-  denied: 'Auto review a refusé cet appel.',
-  deniedWithReason: (reason: string): string => `Auto review a refusé cet appel : ${reason}`,
-} satisfies typeof en
-
-/** German dictionary, checked against the English keys. */
-export const de = {
-  denied: 'Auto review hat diesen Aufruf abgelehnt.',
-  deniedWithReason: (reason: string): string => `Auto review hat diesen Aufruf abgelehnt: ${reason}`,
-} satisfies typeof en
-
-/** Russian dictionary, checked against the English keys. */
-export const ru = {
-  denied: 'Автопроверка отклонила этот вызов.',
-  deniedWithReason: (reason: string): string => `Автопроверка отклонила этот вызов: ${reason}`,
-} satisfies typeof en
-
-/** Portuguese dictionary, checked against the English keys. */
-export const pt = {
-  denied: 'Auto review negou esta chamada.',
-  deniedWithReason: (reason: string): string => `Auto review negou esta chamada: ${reason}`,
-} satisfies typeof en
+/** Text of one locale's failure prompt. */
+type FailurePrompt = (count: number, cause: string) => string
 
 /**
- * Build all display translations without translating the reviewer's raw reason.
- * @param reason - optional reviewer explanation.
+ * English prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
+ * @returns the prompt text.
+ */
+export const en: FailurePrompt = (count, cause) =>
+  `Auto authorization couldn't run for ${count === 1 ? 'this tool call' : `these ${count} tool calls`}: ${cause}. `
+  + `Allow runs ${count === 1 ? 'it' : 'them'} without review. To fix this, choose another review model in Plugins → Auto permission mode, or switch to another permission mode.`
+
+/**
+ * Chinese prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
+ * @returns the prompt text.
+ */
+export const zh: FailurePrompt = (count, cause) =>
+  `自动授权无法检查${count === 1 ? '此工具调用' : `这 ${count} 个工具调用`}：${cause}。`
+  + '允许后将不经审查直接运行。如需解决，请在“插件 → 自动权限模式”中更换审查模型，或切换到其他权限模式。'
+
+/**
+ * Japanese prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
+ * @returns the prompt text.
+ */
+export const ja: FailurePrompt = (count, cause) =>
+  `自動認可で${count === 1 ? 'このツール呼び出し' : ` ${count} 件のツール呼び出し`}を確認できませんでした: ${cause}。`
+  + '許可するとレビューなしで実行されます。解決するには「プラグイン → 自動権限モード」で別のレビューモデルを選ぶか、別の権限モードに切り替えてください。'
+
+/**
+ * Spanish prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
+ * @returns the prompt text.
+ */
+export const es: FailurePrompt = (count, cause) =>
+  `La autorización automática no pudo comprobar ${count === 1 ? 'esta llamada a herramienta' : `estas ${count} llamadas a herramientas`}: ${cause}. `
+  + `${count === 1 ? 'Si la permites, se ejecutará' : 'Si las permites, se ejecutarán'} sin revisión. `
+  + 'Para solucionarlo, elige otro modelo de revisión en Complementos → Modo de permisos automático o cambia a otro modo de permisos.'
+
+/**
+ * French prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
+ * @returns the prompt text.
+ */
+export const fr: FailurePrompt = (count, cause) =>
+  `L’autorisation automatique n’a pas pu vérifier ${count === 1 ? 'cet appel d’outil' : `ces ${count} appels d’outils`} : ${cause}. `
+  + `${count === 1 ? 'Si vous l’autorisez, il s’exécute' : 'Si vous les autorisez, ils s’exécutent'} sans examen. `
+  + 'Pour corriger cela, choisissez un autre modèle d’examen dans Plugins → Mode d’autorisation automatique ou passez à un autre mode d’autorisation.'
+
+/**
+ * German prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
+ * @returns the prompt text.
+ */
+export const de: FailurePrompt = (count, cause) =>
+  `Die automatische Autorisierung konnte ${count === 1 ? 'diesen Tool-Aufruf' : `diese ${count} Tool-Aufrufe`} nicht prüfen: ${cause}. `
+  + `Wenn Sie ${count === 1 ? 'ihn zulassen, wird er' : 'sie zulassen, werden sie'} ohne Prüfung ausgeführt. `
+  + 'Wählen Sie zur Behebung unter Plugins → Automatischer Berechtigungsmodus ein anderes Prüfmodell oder wechseln Sie in einen anderen Berechtigungsmodus.'
+
+/**
+ * Russian prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
+ * @returns the prompt text.
+ */
+export const ru: FailurePrompt = (count, cause) =>
+  `Автоматической авторизации не удалось проверить ${count === 1 ? 'этот вызов инструмента' : `эти вызовы инструментов (${count})`}: ${cause}. `
+  + `Если разрешить, ${count === 1 ? 'он выполнится' : 'они выполнятся'} без проверки. `
+  + 'Чтобы исправить это, выберите другую модель проверки в разделе «Плагины → Автоматический режим разрешений» или переключитесь на другой режим разрешений.'
+
+/**
+ * Portuguese prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
+ * @returns the prompt text.
+ */
+export const pt: FailurePrompt = (count, cause) =>
+  `A autorização automática não conseguiu verificar ${count === 1 ? 'esta chamada de ferramenta' : `estas ${count} chamadas de ferramentas`}: ${cause}. `
+  + `Se você permitir, ${count === 1 ? 'ela será executada' : 'elas serão executadas'} sem revisão. `
+  + 'Para corrigir, escolha outro modelo de revisão em Plug-ins → Modo de permissão automático ou mude para outro modo de permissão.'
+
+/**
+ * Build every translation of the failure prompt.
+ * @param count - number of tool calls in the response.
+ * @param cause - English cause, kept verbatim.
  * @returns text for the Client's localized-text resolver.
  */
-export function deniedDisplayReason(reason?: string): Record<'en' | 'zh' | 'ja' | 'es' | 'fr' | 'de' | 'ru' | 'pt', string> {
-  return reason === undefined
-    ? { en: en.denied, zh: zh.denied, ja: ja.denied, es: es.denied, fr: fr.denied, de: de.denied, ru: ru.denied, pt: pt.denied }
-    : {
-      en: en.deniedWithReason(reason),
-      zh: zh.deniedWithReason(reason),
-      ja: ja.deniedWithReason(reason),
-      es: es.deniedWithReason(reason),
-      fr: fr.deniedWithReason(reason),
-      de: de.deniedWithReason(reason),
-      ru: ru.deniedWithReason(reason),
-      pt: pt.deniedWithReason(reason),
-    }
+export function failurePrompt(count: number, cause: string): Record<'en' | 'zh' | 'ja' | 'es' | 'fr' | 'de' | 'ru' | 'pt', string> {
+  return {
+    en: en(count, cause),
+    zh: zh(count, cause),
+    ja: ja(count, cause),
+    es: es(count, cause),
+    fr: fr(count, cause),
+    de: de(count, cause),
+    ru: ru(count, cause),
+    pt: pt(count, cause),
+  }
 }

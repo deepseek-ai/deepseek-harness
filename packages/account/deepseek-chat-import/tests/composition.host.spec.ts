@@ -129,7 +129,7 @@ async function boot(
     },
   } as never)
   context.provide('attachments', { saveImage } as never)
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-session-store', SessionStore],

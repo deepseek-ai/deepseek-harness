@@ -549,7 +549,10 @@ it('retains a known query failure throughout management and refresh', () => {
   expect(f.state.getSnapshot().changing).toBe(true)
 })
 
-it.each([en, zh])('shows the intro caution above the PTC recommendation and outside the system permissions section', (dictionary) => {
+it.each([
+  [en, 'Agent Mode'],
+  [zh, '智能体模式'],
+] as const)('shows the intro caution above the recommendation and outside the system permissions section', (dictionary, mode) => {
   const f = fixture()
   f.publish({ ...observe(value) })
   render(<PermissionPanel {...f.props} t={makeTranslate(dictionary)} />)
@@ -558,13 +561,14 @@ it.each([en, zh])('shows the intro caution above the PTC recommendation and outs
   expect(caution.tagName).toBe('STRONG')
   const introParagraph = caution.closest('p')!
   expect(introParagraph.textContent).toBe(dictionary.intro.replace('{caution}', dictionary.introCaution))
-  const ptc = screen.getByText(dictionary.ptcRecommendation)
+  const recommendation = screen.getByText(dictionary.agentModeRecommendation)
+  expect(recommendation.textContent).toContain(mode)
   const heading = screen.getByRole('heading', { name: dictionary.title })
   const requirements = screen.getByRole('region', { name: dictionary.title })
   expect(within(requirements).queryByText(dictionary.introCaution)).toBeNull()
-  expect(within(requirements).queryByText(dictionary.ptcRecommendation)).toBeNull()
-  expect(introParagraph.compareDocumentPosition(ptc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(ptc.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(within(requirements).queryByText(dictionary.agentModeRecommendation)).toBeNull()
+  expect(introParagraph.compareDocumentPosition(recommendation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(recommendation.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
 it('lets a Windows user allow system input requests without macOS permission controls', async () => {
@@ -621,10 +625,10 @@ it.each([true, false, null] as const)('omits system permissions on Windows and p
   const intro = screen.getByText(en.introCaution)
   const instructions = screen.getByText(en.windowsInstructions)
   const privileges = screen.getByText(en.standardPrivileges)
-  const ptc = screen.getByText(en.ptcRecommendation)
+  const recommendation = screen.getByText(en.agentModeRecommendation)
   expect(intro.compareDocumentPosition(instructions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   expect(instructions.compareDocumentPosition(privileges) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  expect(privileges.compareDocumentPosition(ptc) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(privileges.compareDocumentPosition(recommendation) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   if (sessionLocked === true) {
     const note = screen.getByText(en.windowsLockedTitle).closest('[role="note"]')!
     expect(within(note as HTMLElement).getByText(en.windowsLockedBody)).toBeTruthy()

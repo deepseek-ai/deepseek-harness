@@ -22,14 +22,14 @@ it('contributes file and image operations without open-in-app and withdraws them
   ctx.provide('contextMenus', { register: registry.register.bind(registry), notify } as never)
   const registerLocale = vi.fn(() => () => {})
   ctx.provide('locale', { register: registerLocale, bind: () => (key: string) => key } as never)
-  const readBytes = vi.fn(async () => ({ ok: true as const, value: { data: [1, 2, 3] } }))
+  const readBytes = vi.fn(async () => ({ ok: true as const, value: { data: new Blob([Uint8Array.of(1, 2, 3)]) } }))
   const workspaceFiles = {
     stat: async () => ({ ok: true, value: { absolutePath: '/workspace/image.png' } }),
     readBytes,
   }
   const desktopFiles = { open: vi.fn() }
   runtime.remote.provideNamespaces({ workspaceFiles, desktopFiles })
-  const fiber = ctx.plugin({ apply })
+  const fiber = ctx.use({ apply })
   await fiber.await()
   try {
     await vi.waitFor(() => { expect(registerLocale).toHaveBeenCalledOnce() })
@@ -43,7 +43,9 @@ it('contributes file and image operations without open-in-app and withdraws them
     ])
     expect(file.source.getSnapshot().find(action => action.id.endsWith('/download'))?.disabled).toBe(false)
     const save = vi.spyOn(ctx.fileActions, 'save').mockImplementation(async (source: FileActionSource) => {
-      await source.read!(new AbortController().signal)
+      const file = await source.read!(new AbortController().signal)
+      expect(file.type).toBe('text/plain')
+      expect(Array.from(new Uint8Array(await file.arrayBuffer()))).toEqual([1, 2, 3])
       return { status: 'requested' }
     })
     const downloading = registry.resolve({ kind: 'file', value: { sessionId: brandString<SessionId>('files'), path: 'report.txt' } })

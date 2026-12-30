@@ -236,7 +236,7 @@ describe('materialized module records', () => {
     const exports = await modules.import('react-dom/client')
     const ctx = new Context()
     try {
-      await ctx.plugin(Loader)
+      await ctx.use(Loader)
       ctx.loader.internal = modules as never
       await modules.entries.start(ctx.loader, modules.manifest)
       await modules.entries.sync({ rev: '1', entries: [], batches: [] })

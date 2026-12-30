@@ -17,7 +17,7 @@ declare module '@deepseek-ai/cordis' {
 /** Mount a host plugin and mint a scope inside it. */
 async function mintScope(ctx: Context, key: object): Promise<Scope> {
   let scope!: Scope
-  await ctx.plugin((inner: Context) => { scope = createScope(inner, key) })
+  await ctx.use((inner: Context) => { scope = createScope(inner, key) })
   return scope
 }
 
@@ -42,7 +42,7 @@ describe('createScope', () => {
     const ctx = new Context()
     const events: string[] = []
     let scope!: Scope
-    await ctx.plugin((inner: Context) => {
+    await ctx.use((inner: Context) => {
       scope = createScope(inner, { name: 'sync' })
       scope.ctx.effect(() => () => void events.push('disposed'))
       events.push('registered')
@@ -75,7 +75,7 @@ describe('createScope', () => {
     const ctx = new Context()
     const order: string[] = []
     let dispose!: () => Promise<void> | void
-    await ctx.plugin((inner: Context) => {
+    await ctx.use((inner: Context) => {
       dispose = inner.effect(function* () {
         yield () => void order.push('outer')
         const scope = createScope(inner, { name: 'nested' })

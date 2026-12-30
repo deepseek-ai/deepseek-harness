@@ -146,7 +146,7 @@ async function setup(
   // The service reports what the instructions read; the switch-style plugin around it is not needed here.
   if (options?.hostSwitch !== undefined) ctx.provide('execHostPolicy', options.hostSwitch)
   if (transport !== undefined) {
-    await ctx.plugin(ExecHostRegistry, {
+    await ctx.use(ExecHostRegistry, {
       maxFrameBytes: Math.min(64 * 1024, options?.maxMessageBytes ?? 1024 * 1024),
       maxMessageBytes: options?.maxMessageBytes ?? 1024 * 1024,
       maxPending: 8,
@@ -167,7 +167,7 @@ async function setup(
     disposeHost = unregister
     ctx.effect(() => unregister)
   }
-  await ctx.plugin(AgentInstructions, {
+  await ctx.use(AgentInstructions, {
     maxBytes: options?.maxBytes ?? 65536,
     ...options?.maxSourceBytes === undefined ? {} : { maxSourceBytes: options.maxSourceBytes },
   })
@@ -185,7 +185,7 @@ const single = (): HostSwitch => hostSwitching(false)
 /** Create a real LocalFileSystem rooted at `cwd` and a disposer for direct snapshot unit tests. */
 async function localFiles(cwd: string): Promise<{ files: LocalFileSystem; dispose: () => Promise<void> }> {
   const ctx = new Context()
-  await ctx.plugin(LocalFileSystem, { cwd })
+  await ctx.use(LocalFileSystem, { cwd })
   return { files: ctx.fs as LocalFileSystem, dispose: () => ctx.fiber.dispose() }
 }
 
@@ -1044,7 +1044,7 @@ describe('workspace instructions of the selected checkout', () => {
       const resumedCtx = new Context()
       const resumedRpcs: number[] = []
       await mountAgentLoopTestDependencies(resumedCtx, { workingDirectory: true })
-      await resumedCtx.plugin(ExecHostRegistry, {
+      await resumedCtx.use(ExecHostRegistry, {
         maxFrameBytes: 64 * 1024, maxMessageBytes: 1024 * 1024, maxPending: 8,
         cancelGraceMs: 2000, killGraceMs: 500, connectTimeoutMs: 10_000,
       })
@@ -1058,7 +1058,7 @@ describe('workspace instructions of the selected checkout', () => {
         }
       })
       resumedCtx.effect(() => registry.register({ handle: registry.handle('build'), displayName: 'Build host' }, inProcess))
-      await resumedCtx.plugin(AgentInstructions, { maxBytes: 65536 })
+      await resumedCtx.use(AgentInstructions, { maxBytes: 65536 })
       try {
         const resumed = text(await step(resumedCtx, agent))
         expect(resumedRpcs).toHaveLength(1)

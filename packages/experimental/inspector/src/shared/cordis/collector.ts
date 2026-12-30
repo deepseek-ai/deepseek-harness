@@ -147,7 +147,7 @@ function collectContexts(root: Context): { readonly root: ContextInfo; readonly 
   }
 
   const rootInfo = ensure(root) as ContextInfo
-  for (const runtime of root.registry.values()) {
+  for (const runtime of root[Context.components].values()) {
     for (const fiber of runtime.fibers) {
       if (fiber.isDisposed) continue
       ensure(fiber.parent)

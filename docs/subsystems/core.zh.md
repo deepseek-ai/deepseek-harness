@@ -636,9 +636,9 @@ Registry of YAML-declared presets and the revisions live Agents retain.
 
 ```ts cordis-catalog
 /**
- * Read the preset recorded for a Session, including selections no longer in the roster.
+ * Resolve the Session's recorded preset for continuation, including presets hidden from the picker.
  * @param session - Session whose committed preset selection is read.
- * @returns the recorded preset, or null when none was selected.
+ * @returns the effective preset id, or null when none was selected.
  */
 presetForSession(session: Session): string | null
 
@@ -659,8 +659,8 @@ inspectCompositions(ctx?: Context): AgentPresetInspection[]
  */
 async list(): Promise<AgentPreset[]>
 
-/** Read the selection roster.
- * @returns Current presets, each marked when it is the default.
+/** Read the selection roster, with built-ins first and each group in configured order.
+ * @returns Picker choices, metadata for hidden selections and the installed Legacy switch policy.
  */
 @Remote('list') async remoteExportList(): Promise<AgentPresetRoster>
 
@@ -703,9 +703,9 @@ composedPreset(ctx: Context): string | undefined
  */
 @Remote('composed') remoteComposedPreset(agent: Agent): Promise<string | null>
 
-/** Read the display metadata for the preset a Session records.
+/** Read the display metadata for the Session's effective preset.
  * @param agent Target Agent.
- * @returns The recorded preset's display source, or null when none is recorded or its definition is unavailable.
+ * @returns The resolved display source, or null without a recorded selection or a matching definition.
  */
 @Remote('label') remoteLabel(agent: Agent): PresetDisplaySource | null
 
@@ -716,22 +716,17 @@ composedPreset(ctx: Context): string | undefined
  */
 serviceFor<K extends string & keyof Context>(agent: { ctx: Context }, name: K): Context[K] | undefined
 
-/** Rebind an Agent whose preset can still change; the caller owns that check.
- * @param ctx Agent context.
- * @param id Requested preset.
- * @returns The bound identity.
- */
-async recompose(ctx: Context, id: string): Promise<AgentPreset>
-
 /** Select a preset while no turn is running and none has started under the
  * Session's recorded preset. A Session that records no preset stays
  * selectable whatever turns its log holds. A Session whose log records the
  * preset and whose Agent runs its current revision keeps its composition;
- * nothing is logged or announced.
+ * nothing is logged or announced. A change binds the preset and emits
+ * `tools/change` before recording `agent-preset/selected` in the Session.
  * @param agent Target Agent.
  * @param agentPreset Requested identity.
  * @returns Committed preset identity.
  * @throws RemoteError `agent-preset/locked` once the Session's preset is fixed.
+ * @throws RemoteError `agent-preset/not-found` when the resolved id has no declaration.
  */
 @Remote('select') async select(agent: Agent, agentPreset: string): Promise<string>
 

@@ -14,7 +14,7 @@ import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
-    /** More menu rows: navigation actions, and Creator draft prompts. */
+    /** Navigation actions and Agent Mode draft prompts for the More menu. */
     entryCustomization: keyof typeof en
   }
 }
@@ -47,7 +47,7 @@ export function apply(ctx: Context): void {
     createPlugin: () => {
       ctx.get('productAnalytics')?.track('more_menu_item_click', { region, action: 'create_plugin' })
       ctx.uiWorkspace.startSession(undefined, {
-        agentPreset: 'cordis', prompt: t(`createPrompt.${region}`), whenDraftExists: 'append',
+        agentPreset: 'ptc', prompt: t(`createPrompt.${region}`), whenDraftExists: 'append',
       })
     },
   })

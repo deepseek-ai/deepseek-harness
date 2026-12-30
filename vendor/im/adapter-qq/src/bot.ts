@@ -137,7 +137,7 @@ export class QQBot extends Adapter<QQConfig, QQModes> {
       },
     })
  // `transport: 'none'` runs REST only, so it never creates a socket. The client assigns `bot.adapter` in its constructor.
-    if (config.transport !== 'none') ctx.plugin(WsClient, this)
+    if (config.transport !== 'none') ctx.use(WsClient, this)
   }
 
   /** The two modes, built on first use so that a REST-only bot never needs them. */

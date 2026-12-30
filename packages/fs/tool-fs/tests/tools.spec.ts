@@ -25,6 +25,7 @@ import type {
   FsPathInfo,
   FsTarget,
   FsWriteIntent,
+  FsWriteOptions,
   FsWriteOutcome,
 } from '@deepseek-ai/dsh-fs'
 import * as FsPolicy from '@deepseek-ai/dsh-fs-observation-policy'
@@ -99,9 +100,9 @@ class FakeFs extends FileSystem {
   override async listDir(_target: FsTarget): Promise<FsDirEntry[]> {
     return []
   }
-  override async writeText(target: FsTarget, content: string, expected?: FsWriteIntent): Promise<FsWriteOutcome> {
+  override async writeText(target: FsTarget, content: string, options: FsWriteOptions): Promise<FsWriteOutcome> {
     this.throwIfArmed()
-    this.writeIntents.push(expected)
+    this.writeIntents.push(options.expected)
     const before = this.files.get(target.targetKey) ?? null
     this.files.set(target.targetKey, content)
     return { operation: before !== null ? 'update' : 'create', version: brandString<FsVersion>('v2'), before, after: content }
@@ -119,14 +120,14 @@ class FakeFs extends FileSystem {
 async function setup(config: ToolFs.Config = {}) {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(FakeFs)
-  await ctx.plugin(FsPolicy)
-  await ctx.plugin(ToolFs, config)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(FakeFs)
+  await ctx.use(FsPolicy)
+  await ctx.use(ToolFs, config)
   const fs = ctx.fs as FakeFs
   return { ctx, fs }
 }
@@ -234,26 +235,26 @@ describe('registration', () => {
   it('stays pending until ctx.fs exists (inject)', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(ToolFs) // no fs provider
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(ToolFs) // no fs provider
     expect(ctx.tools.getAll()).toHaveLength(0)
   })
 
   it('unregisters everything on fiber disposal (HMR safety)', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(FakeFs)
-    await ctx.plugin(FsPolicy)
-    const fiber = await ctx.plugin(ToolFs)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(FakeFs)
+    await ctx.use(FsPolicy)
+    const fiber = await ctx.use(ToolFs)
     // Each tool contributes BOTH a schema and a prompt section; disposal must
     // withdraw both, not just the schemas.
     expect(ctx.tools.getAll()).toHaveLength(4)
@@ -854,14 +855,14 @@ describe('read caps are plugin config', () => {
   async function setupWith(config: ToolFs.Config) {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(FakeFs)
-    await ctx.plugin(FsPolicy)
-    await ctx.plugin(ToolFs, config)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(FakeFs)
+    await ctx.use(FsPolicy)
+    await ctx.use(ToolFs, config)
     return { ctx, fs: ctx.fs as FakeFs }
   }
 
@@ -916,13 +917,13 @@ describe('read caps are plugin config', () => {
   ] as const)('rejects a non-positive or fractional %s at load', async (name, config) => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(FakeFs)
-    await expect(ctx.plugin(ToolFs, config)).rejects.toThrow(new RegExp(`tool-fs: ${name} must be a positive integer`))
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(FakeFs)
+    await expect(ctx.use(ToolFs, config)).rejects.toThrow(new RegExp(`tool-fs: ${name} must be a positive integer`))
   })
 
   it('has no default export (namespace plugin export shape)', () => {
@@ -932,8 +933,8 @@ describe('read caps are plugin config', () => {
 
 /** Session owner for escalation agents, so their Sessions append and fold like live ones. */
 const sessionHost = new Context()
-await sessionHost.plugin(SessionStore)
-await sessionHost.plugin(MemorySessionDataService)
+await sessionHost.use(SessionStore)
+await sessionHost.use(MemorySessionDataService)
 afterAll(() => sessionHost.fiber.dispose())
 /** Escalation Sessions created by the running test; the first keeps the stable id the stamps assert. */
 let escalationSessions = 0
@@ -948,12 +949,12 @@ describe('sandbox escalation API (write/edit)', () => {
     override async writeText(
       target: FsTarget,
       content: string,
-      expected?: FsWriteIntent,
+      options: FsWriteOptions,
       _signal?: AbortSignal,
       sandboxPolicy?: SandboxExecutionPolicy,
     ): Promise<FsWriteOutcome> {
       this.stamped.push(sandboxPolicy)
-      return super.writeText(target, content, expected)
+      return super.writeText(target, content, options)
     }
     override async editText(
       target: FsTarget,
@@ -970,17 +971,17 @@ describe('sandbox escalation API (write/edit)', () => {
   async function setupConfining(opts: { approval?: boolean } = {}) {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write' })
-    await ctx.plugin(SandboxingFakeFs)
-    await ctx.plugin(FsPolicy)
-    if (opts.approval === true) await ctx.plugin(ApprovalService)
-    await ctx.plugin(ToolFs)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SandboxPolicyService, { mode: 'workspace-write' })
+    await ctx.use(SandboxingFakeFs)
+    await ctx.use(FsPolicy)
+    if (opts.approval === true) await ctx.use(ApprovalService)
+    await ctx.use(ToolFs)
     return { ctx, fs: ctx.fs as SandboxingFakeFs }
   }
 
@@ -988,7 +989,7 @@ describe('sandbox escalation API (write/edit)', () => {
   async function escalationAgent(records: Array<{ type: 'sandbox/mode'; data: { mode: SandboxMode } }> = []): Promise<object> {
     const ordinal = ++escalationSessions
     if (ordinal === 1) onTestFinished(() => { escalationSessions = 0 })
-    const owner = sessionHost.plugin({ inject: ['sessions'], apply: () => {} })
+    const owner = sessionHost.use({ inject: ['sessions'], apply: () => {} })
     onTestFinished(() => owner.dispose())
     const id = brandString<SessionId>(ordinal === 1 ? 'sess-fs-esc' : `sess-fs-esc-${ordinal}`)
     const session = await createLiveSession(owner.ctx, { id, meta: { cwd: '/session-project' } })
@@ -1024,13 +1025,13 @@ describe('sandbox escalation API (write/edit)', () => {
   it('fails load when a confining filesystem has no shared sandbox-policy resolver', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(SandboxingFakeFs)
-    await expect(ctx.plugin(ToolFs)).rejects.toThrow('tool-fs: the mounted filesystem confines but ctx.sandboxPolicy is missing')
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(SandboxingFakeFs)
+    await expect(ctx.use(ToolFs)).rejects.toThrow('tool-fs: the mounted filesystem confines but ctx.sandboxPolicy is missing')
   })
 
   it('advertises no escalation fields under a non-confining backend', async () => {
@@ -1253,7 +1254,7 @@ describe('sandbox escalation API (write/edit)', () => {
 async function guidanceScope(ctx: Context) {
   const key = {}
   let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) },
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) },
     { inject: ['tools', 'systemPrompt'] }))
   return { key, scope }
 }
@@ -1311,14 +1312,14 @@ describe('filesystem guidance under a PTC root', () => {
   it('renders the guidance of the tools programs can call', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(GuidancePtcRuntime)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(PtcToolRegistry)
-    await ctx.plugin(FakeFs)
-    await ctx.plugin(ToolFs)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(GuidancePtcRuntime)
+    await ctx.use(ToolRuntime)
+    await ctx.use(PtcToolRegistry)
+    await ctx.use(FakeFs)
+    await ctx.use(ToolFs)
     const { key, scope } = await guidanceScope(ctx)
     const guidance = async () => (await ctx.systemPrompt.assemble({ scope: key })).sections
       .filter(section => ['tool:read', 'tool:write', 'tool:edit'].includes(section.name) && section.text !== '')

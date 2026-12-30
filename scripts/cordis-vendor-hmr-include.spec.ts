@@ -18,15 +18,15 @@ it('logs a rejected Include refresh instead of leaving it unhandled', async () =
   const ctx = new Context()
   ctx.baseUrl = pathToFileURL(dir).href + '/'
   onTestFinished(async () => { await ctx.fiber.dispose(); rmSync(dir, { recursive: true, force: true }) })
-  await ctx.plugin(Loader)
-  await ctx.plugin(Timer)
+  await ctx.use(Loader)
+  await ctx.use(Timer)
   ctx.loader.builtins.include = Include
   const file = join(dir, 'nested.yml')
   writeFileSync(file, '[]\n')
   const id = await ctx.loader.create({ name: 'cordis:include', config: { path: './nested.yml' } })
   await ctx.loader.await()
   const { default: Hmr } = await import(vendorHmr) as { default: Plugin }
-  await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
+  await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
   // The service keeps its chokidar watcher private; the test drives its change listener directly.
   const watcher = Reflect.get(ctx.get('hmr') as object, 'watcher') as { emit(event: 'change', path: string): boolean }
   const include = ctx.loader.resolve(id).subtree as Include

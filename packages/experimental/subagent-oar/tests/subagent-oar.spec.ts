@@ -59,12 +59,12 @@ describe('OAR provider composition', () => {
     expect(loader.unwrapExports(oar)).toBe(oar)
     const ctx = new Context()
     try {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
       await mountWorkingDirectoryFixture(ctx)
-      await ctx.plugin(SubagentRuntime)
-      const first = await ctx.plugin(oar, { runtime: 'codex', providerName: 'codex-test', timeoutMs: 120_000 })
-      const second = await ctx.plugin(oar, { runtime: 'claude', providerName: 'claude-test' })
+      await ctx.use(SubagentRuntime)
+      const first = await ctx.use(oar, { runtime: 'codex', providerName: 'codex-test', timeoutMs: 120_000 })
+      const second = await ctx.use(oar, { runtime: 'claude', providerName: 'claude-test' })
       expect(ctx.subagents.getProvider('codex-test')).toMatchObject({
         name: 'codex-test',
         capabilities: { agentOptions: false, agentPreset: false, depthLimit: false },
@@ -83,11 +83,11 @@ describe('OAR provider composition', () => {
   it('rejects a runtime that OAR does not register', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
       await mountWorkingDirectoryFixture(ctx)
-      await ctx.plugin(SubagentRuntime)
-      await expect(ctx.plugin(oar, { runtime: 'missing-oar-runtime' })).rejects.toThrow('unknown runtime')
+      await ctx.use(SubagentRuntime)
+      await expect(ctx.use(oar, { runtime: 'missing-oar-runtime' })).rejects.toThrow('unknown runtime')
     } finally {
       await ctx.fiber.dispose()
     }
@@ -108,11 +108,11 @@ describe('OAR provider composition', () => {
     })
     const ctx = new Context()
     try {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
       await mountWorkingDirectoryFixture(ctx)
-      await ctx.plugin(SubagentRuntime)
-      await ctx.plugin(oar, { runtime: 'codex', model: 'native-model', effort: 'high' })
+      await ctx.use(SubagentRuntime)
+      await ctx.use(oar, { runtime: 'codex', model: 'native-model', effort: 'high' })
       const provider = ctx.subagents.getProvider('oar')
       const run = await provider!.start!(await request())
       await expect(run.result).resolves.toMatchObject({ output: [{ type: 'text', text: 'registered answer' }] })
@@ -131,10 +131,10 @@ describe('OAR provider composition', () => {
   it('supports direct provider composition with the declared defaults', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
       await mountWorkingDirectoryFixture(ctx)
-      await ctx.plugin(SubagentRuntime)
+      await ctx.use(SubagentRuntime)
       oar.apply(ctx, { runtime: 'codex' })
       expect(ctx.subagents.getProvider('oar')).toBeDefined()
     } finally {

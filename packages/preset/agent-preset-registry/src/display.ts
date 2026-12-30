@@ -9,6 +9,9 @@
 
 import type { BuiltInPresetCopyKey, PresetDisplaySource, PresetDisplayText } from './types.ts'
 
+/** Picker restrictions accepted on preset declarations. Omit the field for ordinary choices. */
+export const PRESET_AVAILABILITIES = ['legacy', 'hidden'] as const
+
 interface PresetLocaleKeys {
   readonly name: BuiltInPresetCopyKey
   readonly description: BuiltInPresetCopyKey
@@ -17,9 +20,8 @@ interface PresetLocaleKeys {
 const BUILT_IN_PRESET_KEYS: Readonly<Partial<Record<string, PresetLocaleKeys>>> = {
   standard: { name: 'presetStandardName', description: 'presetStandardDescription' },
   chat: { name: 'presetChatName', description: 'presetChatDescription' },
-  ptc: { name: 'presetPtcName', description: 'presetPtcDescription' },
+  ptc: { name: 'presetAgentName', description: 'presetAgentDescription' },
   minimal: { name: 'presetMinimalName', description: 'presetMinimalDescription' },
-  cordis: { name: 'presetCordisName', description: 'presetCordisDescription' },
 }
 
 /**
@@ -29,7 +31,7 @@ const BUILT_IN_PRESET_KEYS: Readonly<Partial<Record<string, PresetLocaleKeys>>> 
  * @returns true for a shipped preset id without a published name.
  */
 export function isBuiltInPreset(preset: PresetDisplaySource): boolean {
-  return preset.name === undefined && BUILT_IN_PRESET_KEYS[preset.id] !== undefined
+  return preset.name === undefined && Object.hasOwn(BUILT_IN_PRESET_KEYS, preset.id)
 }
 
 /**

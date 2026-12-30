@@ -19,13 +19,13 @@ it.skipIf(process.env.DSH_COMPUTER_USE_NATIVE_E2E !== '1')(
   async ({ signal }) => {
     const ctx = new Context()
     try {
-      await ctx.plugin(ComputerUseRegistry)
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
-      const provider = ctx.plugin(NativeProvider)
+      await ctx.use(ComputerUseRegistry)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
+      const provider = ctx.use(NativeProvider)
       await provider
       expect(ctx.computerUse.providerName).toBe('cua-driver-native')
       const names = ctx.tools.getAll().map(tool => tool.name)

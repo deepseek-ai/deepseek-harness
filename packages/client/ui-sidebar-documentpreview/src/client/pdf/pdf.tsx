@@ -32,11 +32,11 @@ export type PdfBodyProps = DocumentPreviewProps & PropsLocale<'sidebarPdf'> & Pr
 type LoadState =
   | {
     readonly kind: 'loaded'
-    readonly data: Uint8Array<ArrayBuffer>
+    readonly data: Blob
     readonly width: number
     readonly applyZoom: NonNullable<ZoomViewportProps['applyZoom']>
   }
-  | { readonly kind: 'failed'; readonly data: Uint8Array<ArrayBuffer>; readonly error: unknown }
+  | { readonly kind: 'failed'; readonly data: Blob; readonly error: unknown }
 
 const DEFAULT_PDF_VIEW: PdfView = { position: { page: 1 } }
 const FIT_WIDTH: ZoomPreference = { kind: 'fit-width' }

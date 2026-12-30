@@ -36,7 +36,7 @@ type WireEvent =
 interface ApplyHarness {
   ctx: Context
   /** The plugin fiber used by the bare-dispose case. */
-  fiber: Awaited<ReturnType<Context['plugin']>>
+  fiber: Awaited<ReturnType<Context['use']>>
   /** Frames, write completions, and exits in observation order. */
   events: WireEvent[]
   /** Stands in for `process`; SIGTERM has an owner, as under the launcher. */
@@ -88,8 +88,8 @@ async function mountPlugin(
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
   if (options.workingDirectory !== false) await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(JsonlSessionPersistence, { root: storageDir })
+  await ctx.use(AgentLoop, {})
+  await ctx.use(JsonlSessionPersistence, { root: storageDir })
   await new Promise(resolve => setTimeout(resolve, 50))
   await options.beforeServer?.(ctx)
 
@@ -132,7 +132,7 @@ async function mountPlugin(
   ctx.effect(() => () => { events.push({ kind: 'root-disposed' }) }, 'jsonrpc test root-disposal witness')
   const processEvents = new EventEmitter()
   processEvents.on('SIGTERM', () => {})
-  const fiber = await ctx.plugin(jsonrpc, {
+  const fiber = await ctx.use(jsonrpc, {
     input,
     output,
     exit,
@@ -214,7 +214,7 @@ describe('dsh-sdk-jsonrpc-server plugin apply', () => {
     let delayedEntry: Promise<string> | undefined
     const harness = await mountPlugin(storageDir, {
       beforeServer: async (ctx) => {
-        await ctx.plugin(Loader)
+        await ctx.use(Loader)
         ctx.loader.builtins['delayed-readiness'] = {
           inject: ['llm'],
           async apply(entryCtx: Context) {
@@ -379,7 +379,7 @@ describe('dsh-sdk-jsonrpc-server plugin apply', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
     vi.stubEnv('DEEPSEEK_BASE_URL', llmServer.url)
     const harness = await mountPlugin(storageDir, {
-      beforeServer: async (ctx) => { await ctx.plugin(SubagentRuntime) },
+      beforeServer: async (ctx) => { await ctx.use(SubagentRuntime) },
     })
     const release = Promise.withResolvers<undefined>()
     try {
@@ -544,7 +544,7 @@ describe('dsh-sdk-jsonrpc-server plugin apply', () => {
       expect(initialized.result).toEqual({ serverInfo: { name: 'deepseek-harness-sdk-runtime', version: '0.0.1' } })
       expect((await request('absent', 'session/working-directory/get', { sessionId: 'directory' })).error).toEqual(unavailable)
 
-      const provider = await harness.ctx.plugin(FixtureWorkingDirectory)
+      const provider = await harness.ctx.use(FixtureWorkingDirectory)
       const read = await request('mounted', 'session/working-directory/get', { sessionId: 'directory' })
       expect(read.result).toEqual({ cwd: storageDir })
 

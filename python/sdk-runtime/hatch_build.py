@@ -84,6 +84,8 @@ class RuntimeBuildHook(BuildHookInterface):
             if expected_executable.endswith(".exe")
             else [expected_executable, f"{expected_executable}-rg"]
         )
+        if "-linux-" in expected_executable:
+            expected_files.append(f"{expected_executable}-landlock-run")
         if "-macos-" in expected_executable:
             expected_files.append(f"{expected_executable}-spawn-helper")
         resources = runtime_dir / target

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import z from '@deepseek-ai/schemastery'
-import { Context, CordisError, Service } from '@deepseek-ai/cordis'
+import { Context, FiberError, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SourceError } from './source-error.ts'
 import type { AutomationCandidate } from './source-types.ts'
@@ -412,7 +412,7 @@ export class ScheduleService extends TypertRemoteService {
    * A receipt write can fail after the inbox is persisted; submission does not retry.
    */
   async submit(id: ScheduleId, candidate: AutomationCandidate): Promise<void> {
-    if (this.ctx.fiber.isDisposed) throw new CordisError('INACTIVE_EFFECT')
+    if (this.ctx.fiber.isDisposed) throw new FiberError('DISPOSED')
     const runtime = this.runtime
     if (this.owner.signal !== this.ownerSignal || runtime === undefined) {
       throw new SourceError('The Schedule runtime is unavailable.', 'SOURCE_TASK_RECEIVER_UNAVAILABLE')

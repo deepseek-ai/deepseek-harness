@@ -32,7 +32,7 @@ const FACTORY = 'factory:directory.browser.native'
 /** Raw registry bench: observes contributed definitions without needing a render pass. */
 async function bench(allows: (action: string) => boolean = () => true) {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry).await()
   new StaticRemoteAccess(ctx, allows)
   const pickDirectory = vi.fn(async (): Promise<string | null> => '/tmp/picked')
   ctx.provide('uiWorkspace', { pickDirectory } as never)
@@ -63,7 +63,7 @@ describe('directory-picker-native client half', () => {
 
   it('registers its Factory definition with no hole declared and no backend mounted, and leaves with its fiber', async () => {
     const b = await bench()
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    const fiber = b.ctx.use({ inject: [...inject], apply })
     await fiber.await()
     expect(b.slots.snapshot(FACTORY)).toMatchObject([{ type: 'factory', name: 'directory.browser.native', scope: 'root', children: [] }])
     // Registry-contribution disposal proof: the fiber going down withdraws the definition.
@@ -74,7 +74,7 @@ describe('directory-picker-native client half', () => {
   it('withholds the definition while the current Peer may not open the Host chooser', async () => {
     const allows = vi.fn(() => false)
     const b = await bench(allows)
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    const fiber = b.ctx.use({ inject: [...inject], apply })
     await fiber.await()
     expect(allows).toHaveBeenCalledWith('directoryPicker/pick')
     expect(b.slots.snapshot(FACTORY)).toEqual([])
@@ -83,9 +83,9 @@ describe('directory-picker-native client half', () => {
 
   it('fails loudly instead of deduplicating a duplicate package row', async () => {
     const b = await bench()
-    const first = b.ctx.plugin({ inject: [...inject], apply })
+    const first = b.ctx.use({ inject: [...inject], apply })
     await first.await()
-    const duplicate = b.ctx.plugin({ inject: [...inject], apply })
+    const duplicate = b.ctx.use({ inject: [...inject], apply })
     await expect(duplicate.await()).rejects.toThrow(/already has a definition/)
     expect(b.slots.snapshot(FACTORY)).toHaveLength(1)
     await first.dispose()

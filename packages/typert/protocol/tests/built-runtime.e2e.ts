@@ -21,7 +21,7 @@ it('recognizes source and built Cordis Contexts in an active built RemoteAccess 
       const root = new Context()
       let observed
       try {
-        await root.plugin({ apply(ctx) {
+        await root.use({ apply(ctx) {
           const access = new RemoteAccess(ctx)
           const guestInvocation = {
             request: { namespace: 'session', method: 'search', args: {} },
@@ -33,7 +33,7 @@ it('recognizes source and built Cordis Contexts in an active built RemoteAccess 
             sameConstructor: ctx instanceof BuiltContext,
             recognized: BuiltContext.is(ctx),
             active: !!ctx.fiber.runtime,
-            accessor: Object.hasOwn(root.reflect.props, 'invocation'),
+            accessor: Object.hasOwn(root[Context.services].props, 'invocation'),
             outside: ctx.invocation ?? null,
             allowsOutside: access.ctx.remoteAccess.allows({ kind: 'global' }),
             preservedGuest: guest.invocation === guestInvocation,

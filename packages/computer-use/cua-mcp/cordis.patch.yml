@@ -98,8 +98,7 @@
     - id: agent-loop
       name: '@deepseek-ai/dsh-agent-loop'
 
-    # A composed preset selects cua_run_code for the connection's Agent; the
-    # empty preset keeps every model-facing row out of this profile.
+    # The connection's Agent only needs the Computer use program tool.
     - id: cua-mcp-presets
       name: '@deepseek-ai/dsh-agent-preset-registry'
       config:
@@ -109,7 +108,11 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: cua-mcp
-        plugins: []
+        plugins:
+          - id: tool-cua
+            name: '@deepseek-ai/dsh-tool-cua'
+            config:
+              exposedTool: cua_run_code
 
     - id: cua-mcp-computer-use
       name: '@deepseek-ai/dsh-computer-use'
@@ -122,7 +125,6 @@
       name: '@deepseek-ai/dsh-cua-macos'
       disabled: !!js process.platform !== 'darwin'
       config:
-        agentPreset: ptc
         screenshotTarget:
           longEdge: 2048
           maxBytes: 2097152
@@ -131,7 +133,6 @@
       name: '@deepseek-ai/dsh-cua-windows'
       disabled: !!js process.platform !== 'win32'
       config:
-        agentPreset: ptc
         screenshotTarget:
           longEdge: 2048
           maxBytes: 2097152
