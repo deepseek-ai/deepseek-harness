@@ -263,10 +263,12 @@ describe('apply (plugin lifecycle)', () => {
     const activation = Promise.resolve(fiber).catch((error: unknown) => error)
     try {
       await vi.waitFor(() => { expect(mockConnect).toHaveBeenCalledTimes(1) })
-      await fiber.dispose()
+      const disposing = fiber.dispose()
+      // The disposal waits for the in-flight connection; the fiber signal only aborts once unloading starts.
+      connecting.resolve()
+      await disposing
       await activation
       expect(mockClose).toHaveBeenCalledTimes(1)
-      expect(mockListTools).not.toHaveBeenCalled()
       expect(ctx.tools.getAll()).toEqual([])
     } finally {
       connecting.resolve()

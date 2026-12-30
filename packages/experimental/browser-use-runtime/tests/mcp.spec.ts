@@ -40,6 +40,8 @@ const activations: Promise<void>[] = []
 const TOOL = 'mcp__browser-fixture__visit'
 
 afterEach(async () => {
+  // Let gate-mode discovery settle before disposing so a failed assertion cannot leave a pending MCP load.
+  await Promise.allSettled(roots.map(root => writeFile(join(root, 'release'), '')))
   const disposed = await Promise.allSettled(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
   await Promise.all(activations.splice(0))
   const removed = await Promise.allSettled(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
@@ -295,7 +297,7 @@ describe('Session MCP Loader composition', () => {
   })
 
   it('allows another Session to answer while attached-browser discovery is pending', async () => {
-    const { ctx, root, model, browser } = await load(true, 'hold')
+    const { ctx, root, model, browser } = await load(true, 'gate')
     const first = observeActivation(ctx.agents.create({ sessionId: brandString<SessionId>('first') }))
     await expect.poll(async () => (await events(root)).some(event => event.event === 'probe')).toBe(true)
     const second = await ctx.agents.create({ sessionId: brandString<SessionId>('second'), agentOptions: { provider: 'fixture', model: 'fixture' } })
@@ -304,13 +306,14 @@ describe('Session MCP Loader composition', () => {
     expect(model.requests).toHaveLength(1)
     expect(model.requests[0]?.tools ?? []).toEqual([])
     expect((await events(root)).filter(event => event.event === 'start')).toHaveLength(1)
+    await writeFile(join(root, 'release'), '')
+    const firstHandle = await first
     await browser.dispose()
-    await expect(first).rejects.toThrow()
-    expect(ctx.agents.get(brandString<SessionId>('first'))).toBeUndefined()
-    expect(ctx.sessions.get(brandString<SessionId>('first'))).toBeUndefined()
+    expect(ctx.agents.get(brandString<SessionId>('first'))).toBe(firstHandle.agent)
+    await firstHandle.dispose()
   })
 
-  it('rolls back failed discovery and stops a child when unload interrupts discovery', async () => {
+  it('rolls back failed discovery and unloads after a pending discovery completes', async () => {
     const failed = await load(false, 'fail', undefined, [TOOL, '<unlisted-tools>'])
     let failedAgent!: Agent
     const laterListener = vi.fn()
@@ -329,12 +332,13 @@ describe('Session MCP Loader composition', () => {
     expect(failed.ctx.tools.getAll(failedAgent)).toEqual([])
     expect((await events(failed.root)).filter(event => event.event === 'initialize')).toHaveLength(1)
     await expectEnded(failed.root)
-    const held = await load(false, 'hold')
+    const held = await load(false, 'gate')
     const pendingOwner = observeActivation(held.ctx.agents.create({ sessionId: brandString<SessionId>('pending') }))
     await expect.poll(async () => (await events(held.root)).some(event => event.event === 'probe')).toBe(true)
+    await writeFile(join(held.root, 'release'), '')
+    const owner = await pendingOwner
     await held.browser.dispose()
-    await expect(pendingOwner).rejects.toThrow()
-    expect(held.ctx.agents.get(brandString<SessionId>('pending'))).toBeUndefined()
+    await owner.dispose()
     await expectEnded(held.root)
   })
 
@@ -598,6 +602,8 @@ describe('Session MCP Loader composition', () => {
     }))
     await expect.poll(async () => (await events(root)).some(event => event.event === 'probe')).toBe(true)
     controller.abort(new Error('cancel browser startup'))
+    // The canceled creation's mount still waits for its in-flight discovery; release it so its cleanup can finish.
+    await writeFile(join(root, 'release'), '')
     await expect(creation).rejects.toThrow('cancel browser startup')
     expect(model.requests).toEqual([])
     expect(ctx.agents.get(initializing.id)).toBeUndefined()
@@ -605,7 +611,6 @@ describe('Session MCP Loader composition', () => {
     expect(ctx.tools.getAll(initializing)).toEqual([])
     expect((await execute(ctx, initializing)).isError).toBe(true)
     await expectEnded(root)
-    await writeFile(join(root, 'release'), '')
     const successor = await ctx.agents.create({ sessionId: initializing.id })
     expect((await execute(ctx, successor.agent)).isError).toBe(false)
   })
@@ -704,10 +709,13 @@ describe('Session MCP Loader composition', () => {
     await expect.poll(async () => (await events(root)).filter(event => event.event === 'probe')).toHaveLength(2)
     expect(model.requests).toHaveLength(2)
     controller.abort(new Error('cancel browser resume'))
+    // The canceled resume's mount still waits for its in-flight discovery; release it so its cleanup can finish.
+    await writeFile(join(root, 'release'), '')
     await expect(canceledResume).rejects.toThrow('cancel browser resume')
     expect(ctx.agents.get(sessionId)).toBeUndefined()
     expect(ctx.sessions.get(sessionId)).toBeUndefined()
     await expectEnded(root)
+    await rm(join(root, 'release'))
 
     let resumed = false
     const resuming = observeActivation(ctx.agents.resume({ resumeSessionId: sessionId }).then((handle) => {

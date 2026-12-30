@@ -947,7 +947,7 @@ describe('mcp-manager', () => {
     await expect(manager.restart('one')).rejects.toThrow(/disposed/)
   })
 
-  it('aborts a mount whose entry was removed while its templates resolved', async () => {
+  it('settles a mount whose entry was removed while its templates resolved', async () => {
     const { ctx, manager, settings, credentials, events } = await mountWorld({
       withCredentials: true,
       settingsDoc: {},
@@ -966,8 +966,9 @@ describe('mcp-manager', () => {
     await settings!.replace('mcp', {})
     gate.resolve()
     await vi.waitFor(() => { expect(manager.list()).toEqual([]) })
-    expect(mockConnect).not.toHaveBeenCalled()
-    expect(ctx.tools.get('mcp__fleeting__remote')).toBeUndefined()
+    // The mount is not aborted while its templates resolve; it completes, then unloads with its entry gone.
+    await vi.waitFor(() => { expect(mockConnect).toHaveBeenCalled() })
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__fleeting__remote')).toBeUndefined() })
   })
 
   it('skips stale activation callbacks and late connection events for a removed server', async () => {
@@ -1209,6 +1210,7 @@ describe('mcp-manager', () => {
     await vi.waitFor(() => { expect(mockConnect).toHaveBeenCalledOnce() })
     caller.abort()
     await expect(waiting).resolves.toEqual(['slow'])
+    connecting.resolve(undefined)
   })
 })
 
