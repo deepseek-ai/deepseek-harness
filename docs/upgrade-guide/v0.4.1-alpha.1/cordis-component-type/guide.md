@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-`@deepseek-ai/cordis` exports `Component` where it previously exported `Plugin`. The namespace members keep their names: `Component.Function`, `Component.Constructor`, `Component.Object`, `Component.Base`, `Component.Transform`, and `Component.Runtime` replace the `Plugin.*` types. `Plugin` is no longer exported. Runtime APIs, `ctx.use()`, and the deprecated `ctx.plugin()` alias are unchanged, as are the `ctx.registry` key and `RegistryService`.
+`@deepseek-ai/cordis` exports `Component` where it previously exported `Plugin`. The namespace members keep their names: `Component.Function`, `Component.Constructor`, `Component.Object`, `Component.Base`, `Component.Transform`, and `Component.Runtime` replace the `Plugin.*` types. `Plugin` is no longer exported. This type rename does not affect `ctx.use()` or the deprecated `ctx.plugin()` alias.
 
 This affects TypeScript consumers that import the Cordis entrypoint type or annotate plugin values with `Plugin` or `Plugin.*`.
 

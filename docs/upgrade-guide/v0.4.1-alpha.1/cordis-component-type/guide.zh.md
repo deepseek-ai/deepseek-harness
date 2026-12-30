@@ -9,7 +9,7 @@ description: "Cordis 将 Plugin 类型与命名空间更名为 Component，IM co
 
 ## 变更
 
-`@deepseek-ai/cordis` 将原先导出的 `Plugin` 更名为 `Component`。命名空间成员名称不变：`Component.Function`、`Component.Constructor`、`Component.Object`、`Component.Base`、`Component.Transform` 和 `Component.Runtime` 分别取代对应的 `Plugin.*` 类型。`Plugin` 不再导出。运行时 API、`ctx.use()` 和已弃用的 `ctx.plugin()` 别名不变，`ctx.registry` 键与 `RegistryService` 也不变。
+`@deepseek-ai/cordis` 将原先导出的 `Plugin` 更名为 `Component`。命名空间成员名称不变：`Component.Function`、`Component.Constructor`、`Component.Object`、`Component.Base`、`Component.Transform` 和 `Component.Runtime` 分别取代对应的 `Plugin.*` 类型。`Plugin` 不再导出。此次类型更名不影响 `ctx.use()` 和已弃用的 `ctx.plugin()` 别名。
 
 受影响的是导入 Cordis 入口类型，或用 `Plugin` 或 `Plugin.*` 标注插件值的 TypeScript 使用方。
 
