@@ -7,9 +7,11 @@
  * uses `fiber.signal`, and one that needs to veto its own event needs a public extension point.
  *
  * Discovery is syntax-aware: an `on`, `once`, `emit`, `parallel`, `serial`, `bail`, or `waterfall`
- * call with a string literal (or a substitution-free template literal) starting with `internal/`
- * is a use wherever the method is reached. `internal/config` is exempt. Aliased, computed, or
- * assembled event names are outside the check. Only first-party production source is scanned.
+ * call whose event-name argument is a string literal (or a substitution-free template literal)
+ * starting with `internal/` is a use wherever the method is reached. The event-name argument is the
+ * first argument, or the second for an emit-family call whose `thisArg` occupies the first.
+ * `internal/config` is exempt. Aliased, computed, or assembled event names are outside the check.
+ * Only first-party production source is scanned.
  * `scripts/cordis-internal-events.allowlist.json` records the remaining uses with their reasons;
  * an entry that no longer matches a use fails the gate so the list stays current.
  */
@@ -98,8 +100,12 @@ export function findCordisInternalEventUses(file: string, sourceText: string): C
     if (ts.isCallExpression(node)) {
       const method = eventMethod(node.expression)
       if (method !== undefined) {
-        for (const argument of node.arguments) {
-          if (!ts.isStringLiteralLike(argument)) continue
+        const first = node.arguments[0]
+        const candidates = method === 'on' || method === 'once'
+          ? [first]
+          : first !== undefined && ts.isStringLiteralLike(first) ? [first] : [node.arguments[1]]
+        for (const argument of candidates) {
+          if (argument === undefined || !ts.isStringLiteralLike(argument)) continue
           if (!argument.text.startsWith(INTERNAL_EVENT_PREFIX) || argument.text === CONFIG_EVENT) continue
           uses.push({
             file,

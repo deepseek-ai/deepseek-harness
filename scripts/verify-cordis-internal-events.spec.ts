@@ -73,6 +73,8 @@ describe('findCordisInternalEventUses', () => {
       "ctx.on('internal/config', listener)",
       "ctx.waterfall('internal/config', fiber, next)",
       "ctx.on('session/event', listener)",
+      "ctx.emit('session/event', 'internal/status')",
+      "ctx.waterfall('session/event', ctx, name, 'internal/status')",
       "requireBuiltin('internal/modules/esm/loader')",
       "const data = { name: 'internal/status' }",
       "const event = 'internal/status'",
