@@ -101,9 +101,10 @@ export function findCordisInternalEventUses(file: string, sourceText: string): C
       const method = eventMethod(node.expression)
       if (method !== undefined) {
         const first = node.arguments[0]
-        const candidates = method === 'on' || method === 'once'
-          ? [first]
-          : first !== undefined && ts.isStringLiteralLike(first) ? [first] : [node.arguments[1]]
+        let candidates: readonly (ts.Expression | undefined)[]
+        if (method === 'on' || method === 'once') candidates = [first]
+        else if (first !== undefined && ts.isStringLiteralLike(first)) candidates = [first]
+        else candidates = [node.arguments[1]]
         for (const argument of candidates) {
           if (argument === undefined || !ts.isStringLiteralLike(argument)) continue
           if (!argument.text.startsWith(INTERNAL_EVENT_PREFIX) || argument.text === CONFIG_EVENT) continue
