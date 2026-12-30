@@ -289,7 +289,7 @@ describe('typert-protocol Remote declarations', () => {
 
   it('provides the invocation accessor for a plain Service bound with bindTypertRemote', async () => {
     const root = new Context()
-    expect(Object.hasOwn(root.reflect.props, 'invocation')).toBe(false)
+    expect(Object.hasOwn(root[Context.services].props, 'invocation')).toBe(false)
     class Plain extends Service {
       readonly typertRemote = bindTypertRemote(this, 'plain')
 
@@ -298,7 +298,7 @@ describe('typert-protocol Remote declarations', () => {
       }
     }
     await root.use(Plain)
-    expect(Object.hasOwn(root.reflect.props, 'invocation')).toBe(true)
+    expect(Object.hasOwn(root[Context.services].props, 'invocation')).toBe(true)
     expect(root.invocation).toBeUndefined()
     expect((root.get('plain') as Plain).typertRemote.namespace).toBe('plain')
   })

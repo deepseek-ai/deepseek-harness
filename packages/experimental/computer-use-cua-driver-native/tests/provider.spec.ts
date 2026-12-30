@@ -216,7 +216,7 @@ describe('Cua Driver native provider', () => {
     }
     const fiber = ctx.use(NativeProvider)
     await fiber
-    const dependency = [...ctx.registry.get(service)!.fibers][0]!
+    const dependency = [...ctx[Context.components].get(service)!.fibers][0]!
     const restart = dependency.restart()
     try {
       await shutdownStarted.promise

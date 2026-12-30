@@ -579,7 +579,7 @@ it('restores shared entries and a programmatic instance when split replacements 
   const secondNamespace = f.second.moduleNamespace
   const programmatic = (await f.ctx.use(f.firstPlugin)).ctx.fiber
   expect(programmatic.entry).toBeUndefined()
-  expect(liveFibers(f.ctx.registry.get(f.firstPlugin))).toHaveLength(3)
+  expect(liveFibers(f.ctx[Context.components].get(f.firstPlugin))).toHaveLength(3)
   file(join(f.pkg, 'a.mjs'), plugin('a-split'))
   file(join(f.pkg, 'c.mjs'), plugin('c-split'))
   await expect(f.emit(join(f.pkg, 'a.mjs'), join(f.pkg, 'c.mjs'))).rejects.toThrow(
@@ -590,7 +590,7 @@ it('restores shared entries and a programmatic instance when split replacements 
   expect(f.second.moduleNamespace).toBe(secondNamespace)
   expect(cachedNamespace(f, 'a.mjs')).toBe(firstNamespace)
   expect(cachedNamespace(f, 'c.mjs')).toBe(secondNamespace)
-  const restored = f.ctx.registry.get(f.firstPlugin)
+  const restored = f.ctx[Context.components].get(f.firstPlugin)
   const fibers = liveFibers(restored)
   expect(fibers).toHaveLength(3)
   expect(fibers.filter(fiber => fiber.entry === undefined)).toHaveLength(1)
@@ -616,7 +616,7 @@ it.each(['import', 'activation'] as const)('restores every shared entry when one
   expect(f.second.moduleNamespace).toBe(secondNamespace)
   expect(cachedNamespace(f, 'a.mjs')).toBe(firstNamespace)
   expect(cachedNamespace(f, 'c.mjs')).toBe(secondNamespace)
-  const restored = f.ctx.registry.get(f.firstPlugin)
+  const restored = f.ctx[Context.components].get(f.firstPlugin)
   expect(f.entry.fiber?.runtime).toBe(restored)
   expect(f.second.fiber?.runtime).toBe(restored)
   expect(liveFibers(restored)).toHaveLength(2)

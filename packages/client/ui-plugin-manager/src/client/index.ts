@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-theme/client'
 // Type-only: the ctx.modules Context merge.
 import type {} from '@deepseek-ai/dsh-client-modules/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: the root `main` keyed slot the page registers into, declared by
 // ui-layout with the panel id brand, and the `sidebar.panellist` list the
 // entry registers into, declared by ui-sidebar.
@@ -217,7 +217,7 @@ export function apply(ctx: ClientContext): void {
         instance.actions.setTab('installed')
         instance.actions.setView({ kind: 'list' })
       }
-      const disposeNavigation = ctx.reflect.provide('pluginNavigation', {
+      const disposeNavigation = ctx[ClientContext.services].provide('pluginNavigation', {
         openList,
         openItem: (id: string) => {
           openList()

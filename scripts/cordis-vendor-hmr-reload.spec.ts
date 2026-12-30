@@ -43,8 +43,8 @@ it('replaces every entry sharing a runtime with its own raw config', async () =>
   const replacement = () => {}
   const { ctx, originals, entries, reload } = await setup([replacement])
   await reload()
-  expect(ctx.registry.has(originals[0]!)).toBe(false)
-  expect(ctx.registry.get(replacement)?.fibers.size).toBe(2)
+  expect(ctx[Context.components].has(originals[0]!)).toBe(false)
+  expect(ctx[Context.components].get(replacement)?.fibers.size).toBe(2)
   for (const [index, entry] of entries.entries()) {
     expect(entry.fiber?.runtime?.callback).toBe(replacement)
     expect(entry.fiber?.rawConfig).toEqual({ index })
@@ -56,8 +56,8 @@ it('restores only attempted plugins when the second replacement is invalid', asy
   const { ctx, originals, entries, reload } = await setup([replacement, {}, () => {}])
   const untouched = entries[3]!.fiber
   await reload()
-  expect(ctx.registry.has(replacement)).toBe(false)
-  expect(originals.map(plugin => ctx.registry.get(plugin)?.fibers.size)).toEqual([2, 1, 1])
+  expect(ctx[Context.components].has(replacement)).toBe(false)
+  expect(originals.map(plugin => ctx[Context.components].get(plugin)?.fibers.size)).toEqual([2, 1, 1])
   expect(entries[3]!.fiber).toBe(untouched)
   for (const entry of entries) expect(entry.fiber?.isDisposed).toBe(false)
 })

@@ -104,7 +104,7 @@ describe('Cordis rc.11 lifecycle', () => {
     ctx.provide('rc11View', 'outer')
     await ctx.inject(['rc11View'], async (owner) => {
       const isolated = owner.isolate('rc11View')
-      const withdraw = isolated.reflect.provide('rc11View', 'inner')
+      const withdraw = isolated[Context.services].provide('rc11View', 'inner')
       expect(owner.rc11View).toBe('outer')
       expect(isolated.rc11View).toBe('inner')
       await isolated.use((child) => { expect(child.rc11View).toBe('inner') })

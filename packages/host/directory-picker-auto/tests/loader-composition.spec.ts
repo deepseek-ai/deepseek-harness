@@ -287,7 +287,7 @@ describe('real Loader composition', () => {
     // A retry of the same chooser entry follows the Loader's reload path:
     // forget the failed fiber, then init again. It samples again and mounts cleanly.
     const failed = chooser.fiber!
-    chooser.ctx.registry.delete(failed.runtime!.callback)
+    chooser.ctx[Context.components].delete(failed.runtime!.callback)
     delete chooser.fiber
     await chooser.refresh()
     await chooser.fiber!.await()

@@ -1,7 +1,7 @@
 /** Chromium acceptance of the shipped Web profile's actual Client plugin and module registries. */
 
 import { FiberState } from '@deepseek-ai/cordis'
-import type { Context, Plugin, RegistryService } from '@deepseek-ai/cordis'
+import type { Context, Plugin, ComponentRegistry } from '@deepseek-ai/cordis'
 import type { ClientModuleLoader, ClientModuleLoaderTarget } from '@deepseek-ai/dsh-client-modules/client'
 import { chromium } from 'playwright'
 import { hasExperimentalPackageReference } from '../../../scripts/experimental-package-policy.ts'
@@ -19,18 +19,19 @@ async function readClientRoster() {
   const { ctx, modules } = observation
   if (ctx === undefined || modules === undefined) throw new Error('Real Client registry was not observed')
   await ctx.loader.await()
+  const components = ctx[Symbol.for('cordis.components') as typeof Context.components]
   const callbacks = new Map<object, string[]>()
   for (const [id, record] of modules.loadCache) {
     if (typeof record.exports !== 'object' || record.exports === null) continue
     for (const value of Object.values(record.exports)) {
       if (typeof value !== 'function' && (typeof value !== 'object' || value === null)) continue
-      const callback = ctx.registry.resolve(value as Plugin)
+      const callback = components.resolve(value as Plugin)
       if (callback !== undefined) callbacks.set(callback, [...callbacks.get(callback) ?? [], id])
     }
   }
   return {
     entries: [...ctx.loader.entries()].map(entry => ({ name: entry.options.name, state: entry.fiber?.state })),
-    plugins: [...ctx.registry.values()].flatMap(runtime => [...runtime.fibers].map(fiber => ({
+    plugins: [...components.values()].flatMap(runtime => [...runtime.fibers].map(fiber => ({
       name: runtime.name ?? runtime.callback.name,
       owner: fiber.entry?.options.name,
       state: fiber.state,
@@ -75,13 +76,13 @@ it('activates the actual default Client registry without experimental packages',
                 async: async (specifier: string): Promise<never> => forbidRequire(specifier),
                 asset: forbidRequire,
               })
-              const Registry = cordis.factory(require).RegistryService
-              if (typeof Registry !== 'function') throw new Error('Cordis platform adapter did not export RegistryService')
-              const prototype = (Registry as typeof RegistryService).prototype
+              const Registry = cordis.factory(require).ComponentRegistry
+              if (typeof Registry !== 'function') throw new Error('Cordis platform adapter did not export ComponentRegistry')
+              const prototype = (Registry as typeof ComponentRegistry).prototype
               // eslint-disable-next-line @typescript-eslint/unbound-method -- apply() preserves the runtime registry receiver.
               const use = prototype.use
               // Capture the first real root and immediately restore the registry method.
-              prototype.use = function (...args: Parameters<RegistryService['use']>) {
+              prototype.use = function (...args: Parameters<ComponentRegistry['use']>) {
                 prototype.use = use
                 // This init script runs in the page, where the test's `Context` import is unavailable.
                 observation.ctx = this.ctx[Symbol.for('cordis.root') as typeof Context.root]

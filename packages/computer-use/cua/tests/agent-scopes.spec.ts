@@ -468,7 +468,7 @@ it('keeps initialization registered while program tools reload their directory d
   expect(previous).toBeDefined()
   expect(raw).toBeDefined()
   expect(rawPrompts).toHaveLength(1)
-  const directoryProvider = [...ctx.registry.get(WorkingDirectory)?.fibers ?? []][0]
+  const directoryProvider = [...ctx[Context.components].get(WorkingDirectory)?.fibers ?? []][0]
   expect(directoryProvider).toBeDefined()
   await directoryProvider?.dispose()
   expect(ctx.tools.get('cua_run_code', standard.agent)).toBeUndefined()
@@ -499,7 +499,7 @@ it('keeps raw CUA and the shared runtime while the private runtime is absent', a
   const raw = ctx.tools.get('cua', ptc.agent)
   const rawPrompts = await cuaPrompts(ctx, ptc.agent)
   const previous = ctx.tools.get('cua_run_code', standard.agent)
-  const privateRuntime = [...ctx.registry.get(NodeRuntime)?.fibers ?? []][0]
+  const privateRuntime = [...ctx[Context.components].get(NodeRuntime)?.fibers ?? []][0]
   if (privateRuntime === undefined) throw new Error('missing private runtime fixture')
   await privateRuntime.dispose()
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)
@@ -564,7 +564,7 @@ it('uses a corrected private runtime after the failed instance is replaced', asy
   const ptc = await create('failed-node-ptc', 'ptc')
   const raw = ctx.tools.get('cua', ptc.agent)
   expect(raw).toBeDefined()
-  const failed = [...ctx.registry.get(NodeRuntime)?.fibers ?? []][0]
+  const failed = [...ctx[Context.components].get(NodeRuntime)?.fibers ?? []][0]
   if (failed === undefined) throw new Error('missing failed private runtime')
   await expect(create('failed-node-standard', 'standard')).rejects.toThrow('maxOutputBytes')
   await failed.dispose()
@@ -619,7 +619,7 @@ it('ignores an Agent creation that completes while the provider unloads', async 
 it.each([true, false])('finishes Agent creation when CUA unloads during private readiness (preset: %s)', async (composed) => {
   const { ctx, create } = await setup()
   const mounted = await ctx.use(provider, {})
-  const runtime = [...ctx.registry.get(NodeRuntime)?.fibers ?? []][0]
+  const runtime = [...ctx[Context.components].get(NodeRuntime)?.fibers ?? []][0]
   if (runtime === undefined) throw new Error('missing private runtime fixture')
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
   const resume: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -661,7 +661,7 @@ it('switches modes synchronously without exposing both tools while programs are 
   const { ctx, create } = await setup()
   await ctx.use(provider, {})
   const owner = await create('unavailable-switch', 'ptc')
-  const directoryProvider = [...ctx.registry.get(WorkingDirectory)?.fibers ?? []][0]
+  const directoryProvider = [...ctx[Context.components].get(WorkingDirectory)?.fibers ?? []][0]
   if (directoryProvider === undefined) throw new Error('missing directory fixture')
   await directoryProvider.dispose()
   const counts: number[] = []
@@ -690,7 +690,7 @@ it('rolls back a partial program publication without withdrawing raw CUA', async
   const standard = await create('publication-standard', 'standard')
   const ptc = await create('publication-ptc', 'ptc')
   const raw = ctx.tools.get('cua', ptc.agent)
-  const directoryProvider = [...ctx.registry.get(WorkingDirectory)?.fibers ?? []][0]
+  const directoryProvider = [...ctx[Context.components].get(WorkingDirectory)?.fibers ?? []][0]
   if (directoryProvider === undefined) throw new Error('missing directory fixture')
   await directoryProvider.dispose()
   const attempted: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -706,7 +706,7 @@ it('rolls back a partial program publication without withdrawing raw CUA', async
   expect(await cuaPrompts(ctx, standard.agent)).toEqual([])
   expect(ctx.tools.get('cua', ptc.agent)).toBe(raw)
   expect((await cuaPrompts(ctx, ptc.agent)).join('')).toContain('Fixture CUA guidance')
-  const fibers = [...ctx.registry.values()].flatMap(runtime => [...runtime.fibers])
+  const fibers = [...ctx[Context.components].values()].flatMap(runtime => [...runtime.fibers])
   const failed = fibers.find(fiber => fiber.runtime?.name === 'cua-program-tools')
   const initializer = fibers.find(fiber => fiber.runtime?.name === 'cua-program-initializer')
   if (failed === undefined || initializer === undefined) throw new Error('missing program lifecycle fixture')
@@ -803,7 +803,7 @@ it('skips readiness for a runtime superseded before the Agent creation listener 
   const { ctx } = await setup()
   await ctx.use(provider, {})
   const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-before-readiness') })
-  const runtime = [...ctx.registry.get(NodeRuntime)?.fibers ?? []][0]
+  const runtime = [...ctx[Context.components].get(NodeRuntime)?.fibers ?? []][0]
   if (runtime === undefined) throw new Error('missing private runtime fixture')
   const previous = ctx.tools.get('cua_run_code', agent)
   expect(previous).toBeDefined()
@@ -821,7 +821,7 @@ it('skips readiness for a runtime superseded before the Agent creation listener 
 it.each(['resolves', 'rejects'])('waits for the replacement when superseded runtime readiness %s', async (outcome) => {
   const { ctx, create } = await setup()
   await ctx.use(provider, {})
-  const runtime = [...ctx.registry.get(NodeRuntime)?.fibers ?? []][0]
+  const runtime = [...ctx[Context.components].get(NodeRuntime)?.fibers ?? []][0]
   if (runtime === undefined) throw new Error('missing private runtime fixture')
   const unloading: PromiseWithResolvers<void> = Promise.withResolvers()
   runtime.ctx.effect(() => () => { unloading.resolve() })
@@ -877,7 +877,7 @@ it('keeps a failed initializer removal visible across sandbox reload and replace
   const { dispose, failure } = failFirstInitializerRemoval(ctx)
   await ctx.use(provider, {})
   const { agent } = await create('cua-sandbox-retry', 'standard')
-  const [sandbox] = ctx.registry.get(Sandbox)?.fibers ?? []
+  const [sandbox] = ctx[Context.components].get(Sandbox)?.fibers ?? []
   if (!sandbox) throw new Error('missing sandbox fixture')
   await sandbox.dispose()
   await expect(ctx.cuaPrograms.release(agent)).rejects.toBe(failure)
@@ -888,7 +888,7 @@ it('keeps a failed initializer removal visible across sandbox reload and replace
   try {
     await ctx.cuaPrograms.release(agent)
     expect(dispose).toHaveBeenCalledTimes(2)
-    expect(ctx.registry.get(NodeRuntime)?.fibers.size).toBe(1)
+    expect(ctx[Context.components].get(NodeRuntime)?.fibers.size).toBe(1)
     const fresh = await create('cua-restored-sandbox', 'standard')
     expect(ctx.tools.get('cua_run_code', fresh.agent)).toBeDefined()
   } finally { unregister() }

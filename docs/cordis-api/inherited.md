@@ -13,9 +13,9 @@ This file is GENERATED from source (`scripts/gen-cordis-catalog.ts`) and verifie
 - `ctx.emit / ctx.parallel / ctx.serial / ctx.bail / ctx.waterfall` — Dispatch an event (sync / awaited / first-bail / short-circuit chain). ([`vendor/cordis/src/events.ts`](../../vendor/cordis/src/events.ts))
 - `ctx.use / ctx.inject` — Load a plugin / declare required services. ([`vendor/cordis/src/registry.ts`](../../vendor/cordis/src/registry.ts))
 - `ctx.effect` — Register a disposable side effect tied to the fiber. ([`vendor/cordis/src/fiber.ts`](../../vendor/cordis/src/fiber.ts))
-- `ctx.get / ctx.set / ctx.provide / ctx.accessor / ctx.mixin` — Low-level service-store access and binding. ([`vendor/cordis/src/reflect.ts`](../../vendor/cordis/src/reflect.ts))
+- `ctx.get / ctx.set / ctx.provide` — Low-level service-store access and binding. ([`vendor/cordis/src/reflect.ts`](../../vendor/cordis/src/reflect.ts))
 - `ctx.extend / ctx.isolate / ctx.intercept` — Derive a child context (scoped services / isolation / interception). ([`vendor/cordis/src/context.ts`](../../vendor/cordis/src/context.ts))
-- `ctx[Context.root] / ctx.fiber / ctx.registry / ctx.reflect / ctx.events / ctx.logger` — Ambient handles onto the running context graph. ([`vendor/cordis/src/context.ts`](../../vendor/cordis/src/context.ts))
+- `ctx[Context.root] / ctx.fiber / ctx[Context.components] / ctx[Context.services] / ctx.events / ctx.logger` — Ambient handles onto the running context graph. ([`vendor/cordis/src/context.ts`](../../vendor/cordis/src/context.ts))
 - `ctx.std.timer (+ interval / timeout / throttle / debounce)` — Disposable timer helpers. The `std:timer` key is provided at runtime; the four supported helpers are mixed onto ctx directly (declared via Pick). ([`vendor/timer/src/index.ts`](../../vendor/timer/src/index.ts))
 - `ctx.loader` — The config Loader that booted the app (present under the loader). ([`vendor/loader/src/index.ts`](../../vendor/loader/src/index.ts))
 

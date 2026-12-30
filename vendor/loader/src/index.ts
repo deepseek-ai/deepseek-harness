@@ -99,7 +99,7 @@ export class Loader extends EntryTree {
       noShadow: true,
     })
 
-    ctx.reflect.provide('loader', this, this[Service.check])
+    ctx[Context.services].provide('loader', this, this[Service.check])
 
     // the source config each entry fiber last resolved
     const sources = new WeakMap<Fiber, any>()
@@ -169,7 +169,7 @@ export class Loader extends EntryTree {
       // case 4: fiber is disposed on behalf of plugin deletion (such as plugin hmr)
       // self-dispose: ctx.fiber.dispose() -> fiber / runtime dispose -> delete(plugin)
       // plugin hmr: delete(plugin) -> runtime dispose -> fiber dispose
-      if (!ctx.registry.has(fiber.runtime!.callback)) return
+      if (!ctx[Context.components].has(fiber.runtime!.callback)) return
 
       // case 5: the entry's tree is being disposed
       if (fiber.entry.parent.tree.ctx.fiber.isDisposed) return

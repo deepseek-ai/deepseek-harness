@@ -1,7 +1,7 @@
 /** Token's live browser logins, their directory bindings and accepted connections. */
 import { Socket } from 'node:net'
 import type { Duplex } from 'node:stream'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { ConnectionTrustRequest, PeerScope } from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-device-hub'
 import type { DeviceId, DeviceLogin } from '@deepseek-ai/dsh-device-hub/types'
@@ -72,7 +72,7 @@ export class TokenLoginPeers {
    * @param identified - records the directory's identified device against its Token credential.
    */
   attachHub(scope: Context, identified: (fingerprint: string, deviceId: DeviceId) => void): void {
-    const hub = this.ctx.reflect.trace(scope.deviceHub)
+    const hub = this.ctx[Context.services].trace(scope.deviceHub)
     for (const login of this.logins.values()) {
       if (!login.peer.signal.aborted && !login.closing) hub.bindLogin(login.peer, login.device)
     }

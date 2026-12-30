@@ -342,7 +342,7 @@ export class EventsService {
   on(name: string | symbol, listener: (...args: any) => any, options: EventOptions = {}) {
     // handle special events
     this.ctx.fiber.assertLive()
-    listener = this.ctx.reflect.bind(listener)
+    listener = this.ctx[Context.services].bind(listener)
     const result = this.bail(this.ctx, 'internal/listener', name, listener, options)
     if (result) return result
 

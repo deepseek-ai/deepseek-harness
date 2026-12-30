@@ -286,7 +286,7 @@ export class Fiber {
     }
 
     if (runtime) {
-      this.id = parent.registry.counter
+      this.id = parent[symbols.components].counter
       this.ctx = this.context = parent.extend({ fiber: this })
 
       this._runner = {
@@ -316,8 +316,8 @@ export class Fiber {
           this._failure = undefined
           emitPluginDisposed(this.context, this)
           runtime.fibers.delete(this)
-          if (!runtime.fibers.size && this.ctx.registry.get(runtime.callback) === runtime) {
-            this.ctx.registry.delete(runtime.callback)
+          if (!runtime.fibers.size && this.ctx[Context.components].get(runtime.callback) === runtime) {
+            this.ctx[Context.components].delete(runtime.callback)
           }
           this._setEpoch(INACTIVE)
           // `inertia` never rejects: `_reload` and `_unload` both log their
@@ -674,15 +674,15 @@ export class Fiber {
     this.context.emit('internal/status', this, oldState)
 
     if (wasReady === this.isReady) return
-    for (const key of Reflect.ownKeys(this.ctx.reflect.store)) {
-      const impl = this.ctx.reflect.store[key as symbol]
+    for (const key of Reflect.ownKeys(this.ctx[Context.services].store)) {
+      const impl = this.ctx[Context.services].store[key as symbol]
       if (impl.ctx.fiber !== this) continue
-      this.ctx.isolate(impl.name, impl.isolate).reflect.notify([impl.name])
+      this.ctx.isolate(impl.name, impl.isolate)[symbols.services].notify([impl.name])
     }
   }
 
   _checkImpl(name: string) {
-    const impl = this.ctx.reflect._getImpl(name, true)
+    const impl = this.ctx[Context.services]._getImpl(name, true)
     if (!impl) return delete this._store[name]
     try {
       if (impl.check && !impl.check.call(getTraceable(this.ctx, impl.value))) {

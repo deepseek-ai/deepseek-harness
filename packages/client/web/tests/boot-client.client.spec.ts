@@ -55,7 +55,7 @@ describe('bootClient', () => {
   it('activates every seeded row without touching the bundle transport', async () => {
     const graph = graphOf(['provider', 'consumer'])
     const { modules, loaded } = modulesOf(graph, {
-      provider: { apply: (ctx: Context) => { ctx.reflect.provide('x', { marker: 'x' }) } },
+      provider: { apply: (ctx: Context) => { ctx[Context.services].provide('x', { marker: 'x' }) } },
       consumer: { inject: ['x'], apply: () => {} },
     })
     const ctx = new Context()

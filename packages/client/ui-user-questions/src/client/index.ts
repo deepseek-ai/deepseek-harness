@@ -3,7 +3,7 @@
  * pending request and use the same answer channel.
  * @see [The plan-review card](../../README.md#the-plan-review-card)
  */
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { AdmittingWireState, InboxWireState } from '@deepseek-ai/dsh-agent/types'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -428,7 +428,7 @@ export function apply(ctx: ClientContext): void {
   )
   const cards = new QuestionCards(registerPendingInteraction)
   ctx.effect(() => () => { cards.dispose() }, 'ui-user-questions: cards')
-  const disposePanels = ctx.reflect.provide('userQuestionPanels', {
+  const disposePanels = ctx[ClientContext.services].provide('userQuestionPanels', {
     reveal: (sessionId, callId) => cards.reveal(sessionId, callId),
     review: (sessionId, callId, record) => cards.review(sessionId, callId, record),
   } satisfies UserQuestionPanels)

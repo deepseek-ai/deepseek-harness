@@ -64,6 +64,8 @@ export const symbols = {
   filter: Symbol.for('cordis.filter') as typeof Context.filter,
   isolate: Symbol.for('cordis.isolate') as typeof Context.isolate,
   intercept: Symbol.for('cordis.intercept') as typeof Context.intercept,
+  services: Symbol.for('cordis.services') as typeof Context.services,
+  components: Symbol.for('cordis.components') as typeof Context.components,
 
   // service symbols
   init: Symbol.for('cordis.init') as typeof Service.init,
@@ -186,7 +188,7 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       // service-key surface, so a hand-written tracker whose `associate` still
       // contains `.` reaches the entry `provide()` stored under `:` (P19).
       const associated = tracker.associate && normalizeServiceName(`${tracker.associate}:${prop}`)
-      if (associated && useSite.reflect.props[associated]) {
+      if (associated && useSite[symbols.services].props[associated]) {
         return Reflect.get(ctx, associated, withProp(ctx, symbols.receiver, receiver))
       }
       let shadow: any, innerValue: any
@@ -215,7 +217,7 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
         return Reflect.set(target, prop, value, receiver)
       }
       const associated = tracker.associate && normalizeServiceName(`${tracker.associate}:${prop}`)
-      if (associated && useSite.reflect.props[associated]) {
+      if (associated && useSite[symbols.services].props[associated]) {
         return Reflect.set(ctx, associated, value, withProp(ctx, symbols.receiver, receiver))
       }
       const shadow = createShadow(useSite, target, tracker.property, receiver)
