@@ -383,12 +383,16 @@ describe('CI workflow', () => {
         jobs: ['node-24', 'node-24-coverage', 'node-24-coverage-report', 'node-24-lint', 'node-24-bench', 'node-24-build', 'node-24-typecheck-cross-check', 'node-24-consumers', 'node-24-web-snapshot'],
         saver: 'node-24',
         guard: "vars.DSH_CI_FAILOVER_LINUX != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'",
+        unguardedRestore: ['node-24-bench'],
+        configure: { shell: undefined, if: undefined },
       },
       {
         file: '.github/workflows/ci-windows.yml',
         jobs: ['windows-build', 'windows-coverage', 'windows-coverage-report', 'windows-native-tests'],
         saver: 'windows-build',
         guard: "vars.DSH_CI_FAILOVER_WINDOWS != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'",
+        unguardedRestore: [],
+        configure: { shell: 'pwsh', if: "vars.DSH_CI_FAILOVER_WINDOWS != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'" },
       },
     ]
     for (const lane of lanes) {
@@ -403,15 +407,32 @@ describe('CI workflow', () => {
         const restore = restores[0]
         if (restore === undefined) throw new TypeError(`${jobName} must restore the pnpm store`)
         expect(restore).toMatchObject({ with: { path, key, 'restore-keys': restoreKeys } })
-        const restoreIf = restore.if
-        if (restoreIf !== undefined) expect(restoreIf).toBe(lane.guard)
+        if (lane.unguardedRestore.includes(jobName)) expect(restore.if, jobName).toBeUndefined()
+        else expect(restore.if, jobName).toBe(lane.guard)
+        const restoreIndex = steps.indexOf(restore)
         const configure = steps.findIndex(step => step.id === 'pnpm-store')
         expect(configure, jobName).toBeGreaterThan(-1)
-        expect(configure, jobName).toBeLessThan(steps.indexOf(restore))
+        expect(configure, jobName).toBeLessThan(restoreIndex)
+        const configureStep = steps[configure]
+        if (configureStep === undefined) throw new TypeError(`${jobName} must configure the pnpm store path`)
+        expect(configureStep.name, jobName).toBe('Configure pnpm store path')
+        expect(configureStep.if, jobName).toBe(lane.configure.if)
+        expect(configureStep.shell, jobName).toBe(lane.configure.shell)
+        expect(String(configureStep.run), jobName).toContain('PNPM_CONFIG_STORE_DIR=')
+        expect(String(configureStep.run), jobName).toContain('pnpm store path --silent')
+        expect(String(configureStep.run), jobName).toContain('GITHUB_OUTPUT')
+        const install = steps.findIndex((step, index) => index > restoreIndex
+          && typeof step.name === 'string' && step.name.startsWith('Install'))
+        expect(install, jobName).toBeGreaterThan(restoreIndex)
         const savesHere = steps.filter(step => step.uses === 'actions/cache/save@v6.1.0'
           && isRecord(step.with) && step.with.path === path)
-        if (jobName === lane.saver) saves.push(...savesHere)
-        else expect(savesHere, jobName).toEqual([])
+        if (jobName === lane.saver) {
+          expect(savesHere, jobName).toHaveLength(1)
+          const save = savesHere[0]
+          if (save === undefined) throw new TypeError(`${jobName} must save the pnpm store`)
+          expect(steps.indexOf(save), jobName).toBeGreaterThan(install)
+          saves.push(save)
+        } else expect(savesHere, jobName).toEqual([])
       }
       expect(saves, lane.file).toHaveLength(1)
       expect(saves[0]).toMatchObject({
