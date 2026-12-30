@@ -298,24 +298,29 @@ const SUMMARY_KEYS: Record<ToolRowVariant, readonly string[]> = {
 }
 
 
+/** The image a search call searches by: one on the web, named by its host, or one of the conversation. */
+export type SearchImageSource =
+  | { readonly kind: 'address'; readonly name: string }
+  | { readonly kind: 'conversation' }
+
 /**
- * Name the query image of a search call that searches by image: the host of an
- * http(s) source. An image of the conversation is named in the call by a content
- * id or a read-only path, which is no name for a reader, so it yields an empty
- * name and the search row words the summary.
+ * Classify the `image.source` of a search call the way the tool does: whitespace around it is ignored, an
+ * http(s) address is an image on the web, and any other text names an image of the conversation.
  * @param image - the call's `image` argument.
- * @returns the name, or undefined when the call names no image source.
+ * @returns the source, or undefined when the call names no image source.
  */
-function searchImageName(image: unknown): string | undefined {
+export function searchImageSource(image: unknown): SearchImageSource | undefined {
   if (typeof image !== 'object' || image === null) return undefined
   const { source } = image as Record<string, unknown>
-  if (typeof source !== 'string' || source.trim() === '') return undefined
-  if (!/^https?:\/\//iu.test(source)) return ''
+  if (typeof source !== 'string') return undefined
+  const text = source.trim()
+  if (text === '') return undefined
+  if (!/^https?:\/\//iu.test(text)) return { kind: 'conversation' }
   try {
-    return new URL(source).hostname
+    return { kind: 'address', name: new URL(text).hostname }
   } catch {
     // An address that does not parse names itself.
-    return source
+    return { kind: 'address', name: text }
   }
 }
 
@@ -327,9 +332,10 @@ function deriveSummary(variant: ToolRowVariant, argsRaw: string): string {
     const queries = args.queries.filter((query: unknown): query is string => typeof query === 'string' && query !== '')
     if (queries.length > 0) return queries.map(firstLine).join(', ')
   }
-  // A search by image may carry no query text; its image names the call instead.
-  const imageName = variant === 'search' ? searchImageName(args.image) : undefined
-  if (imageName !== undefined) return firstLine(imageName)
+  // A search by image may carry no query text; its image names the call instead. The call names an image of the
+  // conversation by a content id or a read-only path, which is no name for a reader: the search row words that summary.
+  const image = variant === 'search' ? searchImageSource(args.image) : undefined
+  if (image !== undefined) return image.kind === 'address' ? firstLine(image.name) : ''
   const picked = pickString(args, SUMMARY_KEYS[variant])
   if (picked !== undefined) return firstLine(picked)
   for (const v of Object.values(args)) {

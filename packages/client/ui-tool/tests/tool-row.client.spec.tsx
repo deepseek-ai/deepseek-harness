@@ -158,6 +158,8 @@ describe('tool-call-model', () => {
     const summary = (source: string) =>
       toolRowModel('web_search', running({ name: 'web_search', argsRaw: JSON.stringify({ image: { source } }) })).summary
     expect(summary('https://img.example.com/a/b.png')).toBe('img.example.com')
+    expect(summary(' https://img.example.com/a/b.png ')).toBe('img.example.com')
+    expect(summary('https://')).toBe('https://')
     const digest = 'ab'.repeat(32)
     // The call names such an image by a content id or a read-only path; neither is shown.
     for (const source of [`sha256:${digest}`, digest, `/store/objects/ab/${digest}`, '/store/objects/b9/b970cd']) expect(summary(source)).toBe('')

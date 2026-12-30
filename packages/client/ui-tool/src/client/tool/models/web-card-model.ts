@@ -1,7 +1,7 @@
 /** Pure web-card derivation from raw web result metadata. @module */
 import { webImagePreviews, type WebBlockProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { MessageImageSource } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { ToolCallBlock } from './tool-call-model.ts'
+import { searchImageSource, type ToolCallBlock } from './tool-call-model.ts'
 import { parsedToolCall } from './raw-tool-call.ts'
 
 type DistributiveOmit<T, K extends keyof T> = T extends unknown ? Omit<T, K> : never
@@ -162,7 +162,7 @@ export function searchesByConversationImage(block: ToolCallBlock): boolean {
   if (call?.name !== 'web_search') return false
   const { queries, image } = call.args
   if (Array.isArray(queries) && queries.some(nonBlank)) return false
-  return isRecord(image) && nonBlank(image.source) && !/^https?:\/\//iu.test(image.source.trim())
+  return searchImageSource(image)?.kind === 'conversation'
 }
 
 /**

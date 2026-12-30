@@ -9,6 +9,7 @@ import type { MessageImagesContentInput } from '@deepseek-ai/dsh-client-ui-conve
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { IconGlobeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { searchesByConversationImage, webCardModel, webFetchHref, webPreviewImages } from '../src/client/tool/models/web-card-model.ts'
+import { toolRowModel } from '../src/client/tool/models/tool-call-model.ts'
 import { GenericToolCard } from '../src/client/tool/toolviews/GenericToolCard.tsx'
 import { WebRow, webToolview } from '../src/client/tool/toolviews/web-row.tsx'
 import { contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
@@ -240,10 +241,21 @@ describe('searchesByConversationImage', () => {
     expect(searchesByConversationImage(runningSearch({ argsRaw: JSON.stringify({ image: { source: digest } }) }))).toBe(true)
   })
 
+  it('agrees with the row summary: a source is named by its host or worded as a conversation image, never neither', () => {
+    for (const source of ['https://images.example.com/full.jpg', ' https://images.example.com/full.jpg ', `sha256:${digest}`, ` ${digest} `]) {
+      const block = search(JSON.stringify({ image: { source } }))
+      const named = toolRowModel('web_search', block).summary !== ''
+      expect({ source, named, conversation: searchesByConversationImage(block) })
+        .toEqual({ source, named: source.includes('https://'), conversation: !source.includes('https://') })
+    }
+  })
+
   it('is false when query text, an image address, or no image names the search, and for other tools', () => {
     expect(searchesByConversationImage(search(JSON.stringify({ image: { source: digest }, queries: ['at night'] })))).toBe(false)
     expect(searchesByConversationImage(search('{"image":{"source":"https://images.example.com/full.jpg"}}'))).toBe(false)
     expect(searchesByConversationImage(search('{"image":{"source":" "}}'))).toBe(false)
+    expect(searchesByConversationImage(search('{"image":{"source":7}}'))).toBe(false)
+    expect(searchesByConversationImage(search('{"image":"sha256:abab"}'))).toBe(false)
     expect(searchesByConversationImage(settledSearch())).toBe(false)
     expect(searchesByConversationImage(settledFetch())).toBe(false)
     expect(searchesByConversationImage(settledSearch({ call: null }))).toBe(false)
