@@ -158,6 +158,7 @@ export class ChatViewport {
     this.historyPrepend = null
     this.stopPreserving()
     this.motion.clear()
+    this.elements?.composer?.removeAttribute('data-input-fold')
     if (this.elements !== null) this.elements.scroller.style.overflowAnchor = ''
     this.dropClosing()
     const scroller = this.elements?.scroller
@@ -349,6 +350,7 @@ export class ChatViewport {
         if (!tail) reference = this.readingReference()
         const referenceBefore = reference === null ? 0 : screenTop(reference)
         elements.column.dataset.inputFold = ''
+        elements.composer?.setAttribute('data-input-fold', '')
         if (reference !== null) {
           referenceTop = screenTop(reference)
           above -= referenceTop - referenceBefore
@@ -423,6 +425,7 @@ export class ChatViewport {
         // Commit the final sibling margins while their fold transition override still applies.
         void elements.column.offsetHeight
         delete elements.column.dataset.inputFold
+        elements.composer?.removeAttribute('data-input-fold')
         if (!tail || cancelled) {
           if (!tail && reference?.isConnected === true && reference.closest('[hidden]') === null) {
             // Committing the hidden rows settles their neighbours' spacing; keep the reference still.

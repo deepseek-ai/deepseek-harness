@@ -177,6 +177,12 @@
   height: 0;
 }
 
+/* Only the scrollport uses this measurement. Text inside it changes on every keystroke. */
+@property --dsh-composer-content-height {
+  syntax: '*';
+  inherits: false;
+}
+
 /* The draft's scrollport, and the ONLY scrolling box in the composer. The
    contenteditable grows with its content inside. Short windows lower the
    resting cap so manual expansion still gives the draft more room. */
@@ -189,7 +195,7 @@
      requested height, which can exceed the space left by the other rows. */
   flex: 1 1 auto;
   min-height: 36px;
-  height: min(var(--composer-content-height), var(--composer-rest-height));
+  height: min(var(--dsh-composer-content-height), var(--composer-rest-height));
   max-height: var(--composer-rest-height);
   overflow-y: auto;
   transition-property: var(--dsh-composer-transition-properties, height, max-height);

@@ -1932,6 +1932,7 @@ describe('web e2e: long Chat scroll contract', () => {
       await expectBottom(page)
       const input = page.locator('[data-composer-input][contenteditable="true"]').last()
       const height = () => page.locator('[data-composer-seat]').evaluate(element => element.getBoundingClientRect().height)
+      await settleComposerHeight(page)
       const resting = await height()
       // The tall draft gives the browser an offset to restore: without one, width changes never leave the tail.
       await input.click()
@@ -1939,7 +1940,11 @@ describe('web e2e: long Chat scroll contract', () => {
         await page.keyboard.type(`line ${line}`)
         await page.keyboard.press('Shift+Enter')
       }
-      await expect.poll(height).toBeGreaterThan(resting + 200)
+      const draft = page.locator('[data-input-scroll]').last()
+      await expect.poll(() => draft.evaluate(el =>
+        el.clientHeight === Number.parseFloat(getComputedStyle(el).maxHeight) && el.scrollHeight > el.clientHeight,
+      )).toBe(true)
+      expect(await height()).toBeGreaterThan(resting)
       await page.keyboard.press('ControlOrMeta+A')
       await page.keyboard.press('Backspace')
       await expect.poll(height).toBe(resting)
@@ -1954,6 +1959,7 @@ describe('web e2e: long Chat scroll contract', () => {
       await input.click()
       for (let line = 0; line < 6; line++) await page.keyboard.press('Shift+Enter')
       await expect.poll(height).toBeGreaterThan(resting)
+      await settleComposerHeight(page)
       await expectBottom(page)
       expect(await page.getByRole('button', { name: 'Back to bottom', exact: true }).count()).toBe(0)
       assertClean(world)

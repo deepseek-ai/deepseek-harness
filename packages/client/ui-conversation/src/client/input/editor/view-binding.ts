@@ -126,7 +126,7 @@ export function observeDraftHeight(scrollRef: RefObject<HTMLDivElement | null>):
   const scroll = scrollRef.current
   const content = scroll?.firstElementChild
   if (scroll === null || content == null) return
-  const heightProperty = '--composer-content-height'
+  const heightProperty = '--dsh-composer-content-height'
   let previous: number | undefined
   const observer = new ResizeObserver(([entry]) => {
     const height = entry?.borderBoxSize[0]?.blockSize

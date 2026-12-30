@@ -686,7 +686,7 @@
 }
 
 /* Keep the bottom of the transcript fixed while previous work details fold. */
-.scrollBody:has([data-input-fold]) {
+.composerSeat[data-input-fold] {
   --dsh-composer-transition-properties: none;
 }
 
