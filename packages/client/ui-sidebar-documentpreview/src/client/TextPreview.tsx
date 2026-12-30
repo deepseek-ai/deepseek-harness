@@ -67,7 +67,8 @@ export type TextPreviewProps =
  */
 export function TextPreview({
   useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
-  loadAll, reloadAll, prepareRenderer, loadEdit, exitEdit, setDirty, cancelSaveConflict, saveEdit, isOpen,
+  loadAll, reloadAll, prepareRenderer, loadEdit, exitEdit, toggleAutoRefresh,
+  confirmLeave, answerUnsaved, setDirty, cancelSaveConflict, saveEdit, isOpen,
   useDocumentPreviews, renderSlot, renderFactorySlot, t,
   addResource, setResources, useContextMenu, sessionId, useDirectoryPreviews, useSession, useProjection,
 }: TextPreviewProps): ReactNode {
@@ -213,14 +214,6 @@ export function TextPreview({
   const outsideChange = edit?.outsideChange === true && saveConflict === undefined
   const diverged = current?.version !== undefined && diskVersion !== undefined && diskChanged(current, diskVersion)
   const changed = diverged || state?.resourcesDirty === true
-  // A version that could not be read is not read again until the user asks.
-  const unreadable = state?.editFailure !== undefined && state.editFailure.failedDiskVersion === diskVersion
-  // An action that drops unsaved text waits until the user agrees or a pending save stores the text.
-  const [waiting, setWaiting] = useState<(() => void) | undefined>(undefined)
-  const guardUnsaved = useCallback((action: () => void): void => {
-    if (phase === 'clean') action()
-    else setWaiting(() => action)
-  }, [phase])
   const reloadNow = useCallback((): void => {
     if (!canRead) return
     if (editing) loadEdit(tab.id, file, signal, diskVersion, true)
@@ -228,15 +221,21 @@ export function TextPreview({
     else if (mode === 'bytes-complete') reloadAll(tab.id, file, signal, diskVersion)
     else rendererReload()
   }, [canRead, editing, mode, loadEdit, reloadPages, reloadAll, rendererReload, tab.id, file, signal, diskVersion])
-  const reload = useCallback((): void => { guardUnsaved(reloadNow) }, [guardUnsaved, reloadNow])
+  const reload = useCallback((): void => {
+    void (async () => {
+      if (phase !== 'clean' && !(await confirmLeave(tab.id))) return
+      reloadNow()
+    })()
+  }, [phase, confirmLeave, tab.id, reloadNow])
   const selectViewer = useCallback((id: string): void => {
     setMenuOpen(false)
     if (id === selected?.id) return
-    guardUnsaved(() => {
+    void (async () => {
+      if (phase !== 'clean' && !(await confirmLeave(tab.id))) return
       exitEdit(tab.id)
       actions.selected(tab.id, id)
-    })
-  }, [actions, tab.id, selected?.id, guardUnsaved, exitEdit])
+    })()
+  }, [actions, tab.id, selected?.id, phase, confirmLeave, exitEdit])
   const navigate = useCallback((address: string): void => {
     const open = (): void => { tab.actions.openResource(address, { replaceTab: true }) }
     // The tab that already shows the file comes to the front, so this one stays as it is.
@@ -244,23 +243,16 @@ export function TextPreview({
       open()
       return
     }
-    guardUnsaved(() => {
+    void (async () => {
+      if (phase !== 'clean' && !(await confirmLeave(tab.id))) return
       exitEdit(tab.id)
       open()
-    })
-  }, [tab.id, tab.actions, guardUnsaved, exitEdit, isOpen])
+    })()
+  }, [tab.id, tab.actions, phase, confirmLeave, exitEdit, isOpen])
   const forceSave = useCallback((): void => { navigationRef.current?.save?.() }, [])
   const cancelConflict = useCallback((): void => { cancelSaveConflict(tab.id) }, [cancelSaveConflict, tab.id])
-  const keepEditing = useCallback((): void => {
-    setWaiting(undefined)
-    actions.closing(tab.id, false)
-  }, [actions, tab.id])
-  const discard = useCallback((): void => {
-    setWaiting(undefined)
-    // Without an action the tab itself is closing, which follows once the draft is gone.
-    if (waiting === undefined) exitEdit(tab.id)
-    else waiting()
-  }, [waiting, exitEdit, tab.id])
+  const keepEditing = useCallback((): void => { answerUnsaved(tab.id, false) }, [answerUnsaved, tab.id])
+  const discard = useCallback((): void => { answerUnsaved(tab.id, true) }, [answerUnsaved, tab.id])
   const closeViewerMenu = useCallback((): void => { setMenuOpen(false) }, [])
   useEffect(() => tab.actions.bindCommands({ refresh: reload }), [tab.actions, reload])
   // A link may name a directory, which the Host refuses to read as a file: the
@@ -281,21 +273,8 @@ export function TextPreview({
     tab.actions.close()
   }, [handOver, tab.actions, file])
   useEffect(() => {
-    if (phase !== 'clean') return
-    if (state?.closing) tab.actions.close()
-    if (waiting === undefined) return
-    setWaiting(undefined)
-    waiting()
-  }, [state?.closing, phase, waiting, tab.actions])
-  // Clean text follows the disk. Unsaved text is compared with it, since a new version may hold the content it is based
-  // on; any other outcome is a conflict. While a save is pending, the new version may be the one that it is writing.
-  const follows = phase === 'clean' && current?.autoRefresh === true && changed && !unreadable && meta.status === 'live'
-  const compares = phase === 'unsaved' && diverged && !unreadable && meta.status === 'live'
-  useEffect(() => {
-    if (current === undefined || current.loading) return
-    if (follows) reloadNow()
-    if (compares) loadEdit(tab.id, file, signal, diskVersion)
-  }, [follows, compares, current?.loading, reloadNow, loadEdit, tab.id, file, signal, diskVersion])
+    if (!editing && state?.autoRefresh && changed && current !== undefined && !current.loading && meta.status === 'live') reloadNow()
+  }, [editing, state?.autoRefresh, changed, current?.loading, meta.status, reloadNow])
   const replacing = state?.editLoading === 'replace'
   const editController = useMemo((): DocumentEditController | undefined => {
     // Metadata may go away while the file is edited, which must not drop the text.
@@ -307,13 +286,18 @@ export function TextPreview({
         actions.selected(tab.id, selected.id)
         loadEdit(tab.id, file, signal, diskVersion)
       },
-      onExitEdit: () => { guardUnsaved(() => { exitEdit(tab.id) }) },
+      onExitEdit: () => {
+        void (async () => {
+          if (phase !== 'clean' && !(await confirmLeave(tab.id))) return
+          exitEdit(tab.id)
+        })()
+      },
       onDirtyChange: (value) => { setDirty(tab.id, value) },
       onSave: text => saveEdit(tab.id, file, signal, text),
     }
   }, [
     canRead, selected, editing, edit?.document, edit?.dirty, saving, replacing,
-    actions, loadEdit, exitEdit, setDirty, saveEdit, guardUnsaved, tab.id, file, signal, diskVersion,
+    phase, confirmLeave, actions, loadEdit, exitEdit, setDirty, saveEdit, tab.id, file, signal, diskVersion,
   ])
   const content = useMemo((): DocumentContent | undefined => {
     if (mode === 'renderer') {
@@ -420,7 +404,7 @@ export function TextPreview({
             </button>
           </p>
         )
-        : changed && state.editLoading === undefined && phase === 'clean' && !(editing && follows) && (
+        : changed && state.editLoading === undefined && phase === 'clean' && (
           <p className={css.changed} data-textpreview-changed>
             <span>{t('changed')}</span>
             <button
@@ -480,7 +464,7 @@ export function TextPreview({
             <Tooltip label={t(state.autoRefresh ? 'autoRefresh.disable' : 'autoRefresh.enable')} side="bottom" delayMs={500}>
               <button type="button" className={css.tool} aria-label={t('autoRefresh')}
                 aria-pressed={state.autoRefresh} data-textpreview-tool="auto-refresh"
-                onClick={() => { actions.toggledAutoRefresh(tab.id) }}>
+                onClick={() => { toggleAutoRefresh(tab.id, signal) }}>
                 {state.autoRefresh ? <IconPauseOutlineRegular /> : <IconPlayOutlineRegular />}
               </button>
             </Tooltip>
@@ -590,7 +574,7 @@ export function TextPreview({
       </div>
       <UnsavedDialog
         t={t}
-        open={tab.visible && phase !== 'clean' && (waiting !== undefined || state.closing === true)}
+        open={tab.visible && phase !== 'clean' && edit?.asking === true}
         onCancel={keepEditing}
         onDiscard={discard}
       />

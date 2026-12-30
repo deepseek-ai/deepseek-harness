@@ -76,11 +76,20 @@ export interface WorkspaceByteReadOptions {
   readonly baseFile?: string
 }
 
-/** What one `writeBytes` call expects to find on disk; anything else is a conflict. */
-export interface WorkspaceByteWriteOptions {
-  /** Version the write replaces, or `null` when no file may exist at the path. */
-  readonly expectedVersion: string | null
+/** Create a regular file only while nothing exists at the path. */
+export interface WorkspaceByteCreateOptions {
+  readonly kind: 'create'
 }
+
+/** Replace an existing regular file only while its version matches `baseVersion`. */
+export interface WorkspaceByteReplaceOptions {
+  readonly kind: 'replace'
+  /** Opaque version from a prior `stat`, `read`, `readBytes`, or `writeBytes`. */
+  readonly baseVersion: string
+}
+
+/** What one `writeBytes` call expects to find on disk; anything else is a conflict. */
+export type WorkspaceByteWriteOptions = WorkspaceByteCreateOptions | WorkspaceByteReplaceOptions
 
 /**
  * Host byte window before Remote encoding. The browser receives a Blob in the data field.

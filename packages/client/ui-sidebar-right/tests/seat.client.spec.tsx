@@ -14,7 +14,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { PaneId, SplitId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { dockPaneIds, getPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { apply, inject, type SidebarRightTabDefinition } from '../src/client/index.ts'
+import { apply, inject } from '../src/client/index.ts'
 import { intentsFor } from '../src/client/shell/SidebarRight.tsx'
 import { registerSidebarShortcuts } from '../src/client/shortcuts.ts'
 import { ShortcutRegistry } from '@deepseek-ai/dsh-client-shortcuts/src/client/registry.ts'
@@ -76,9 +76,7 @@ function transition(property = 'transform') {
   }
 }
 
-async function mountSeat(
-  viewportWidth = 1440, canShow = true, entryCount = 0, opener = false, keepMounted: SidebarRightTabDefinition['keepMounted'] = false,
-) {
+async function mountSeat(viewportWidth = 1440, canShow = true, entryCount = 0, opener = false, keepMounted = false) {
   const runtime = await SlotTestRuntime.create()
   runtimes.push(runtime)
   const frame = { openRightbar: vi.fn(), closeRightbar: vi.fn(), panelInfo: runtime.panelInfo }
@@ -1372,26 +1370,50 @@ describe('the reveal glow', () => {
   })
 })
 
-it('asks a keepMounted function per tab when hiding a tab or retiring a Session view', async () => {
-  const kept = new Set<string>()
-  const h = await mountSeat(1440, true, 0, false, (sessionId, tabId) => kept.has(`${sessionId}:${tabId}`))
-  await h.runtime.sessions.add({ id: OTHER })
+it('keeps only the retained tab mounted while hidden or in a background Session, and drops both once released there', async () => {
+  const h = await mountSeat()
+  await act(async () => { await h.runtime.sessions.add({ id: OTHER }) })
   const a = h.open('a.txt')
   const b = h.open('b.txt')
-  kept.add(`${SESSION}:${b.id}`)
-  h.open('a.txt')
-  expect(document.querySelector(`[data-tab-body="${b.id}"]`)?.getAttribute('data-instance')).toBe('2')
+  const body = (id: TabId) => document.querySelector(`[data-tab-body="${id}"]`)
+  const sessionView = () => document.querySelector(`[data-sidebar-right-session="${SESSION}"]`)
+  const edited = body(b.id)!
+  const occurrence = h.controller.tabDomain.occurrence(SESSION, b)
+  let release!: () => void
+  act(() => { release = occurrence.retain() })
+
+  act(() => { h.controller.focus(a.id) })
+  expect(body(b.id)).toBe(edited)
+  expect(edited.closest('[data-dockkit-content]')).toHaveProperty('inert', true)
+  act(() => { h.controller.focus(b.id) })
+  expect(body(b.id)).toBe(edited)
+  expect(body(a.id)).toBeNull()
+
+  act(() => { h.selectSession(OTHER) })
+  expect(sessionView()).toHaveProperty('hidden', true)
+  expect(body(b.id)).toBe(edited)
+  act(() => { h.selectSession(SESSION) })
+  expect(body(b.id)).toBe(edited)
+
+  // Releasing the last hold in the background unmounts the body and gives up the Session view.
+  act(() => { h.selectSession(OTHER) })
+  act(() => { release() })
+  expect(edited.isConnected).toBe(false)
+  expect(sessionView()).toBeNull()
+  act(() => { h.selectSession(SESSION) })
+  expect(body(b.id)).not.toBeNull()
+  expect(body(b.id)).not.toBe(edited)
+})
+
+it('unmounts a hidden body as soon as its tab is no longer retained', async () => {
+  const h = await mountSeat()
+  const a = h.open('a.txt')
+  const body = element(h.view.container, `[data-tab-body="${a.id}"]`)
+  const occurrence = h.controller.tabDomain.occurrence(SESSION, a)
+  let release!: () => void
+  act(() => { release = occurrence.retain() })
   h.open('b.txt')
-  expect(document.querySelector(`[data-tab-body="${a.id}"]`)).toBeNull()
-
-  act(() => { h.selectSession(OTHER) })
-  expect(document.querySelector(`[data-sidebar-right-session="${SESSION}"][hidden]`)).not.toBeNull()
-  expect(document.querySelector(`[data-tab-body="${b.id}"]`)?.getAttribute('data-instance')).toBe('2')
-
-  act(() => { h.selectSession(SESSION) })
-  kept.clear()
-  act(() => { h.selectSession(OTHER) })
-  expect(document.querySelector(`[data-sidebar-right-session="${SESSION}"]`)).toBeNull()
-  act(() => { h.selectSession(SESSION) })
-  expect(Number(document.querySelector(`[data-tab-body="${b.id}"]`)?.getAttribute('data-instance'))).toBeGreaterThan(2)
+  expect(body.isConnected).toBe(true)
+  act(() => { release() })
+  expect(body.isConnected).toBe(false)
 })

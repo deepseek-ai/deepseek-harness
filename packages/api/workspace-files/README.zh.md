@@ -32,7 +32,7 @@ kind: "package-reference"
 | `stat(sessionId, location)` | `WorkspaceFileStat { absolutePath, version, bytes? }` | 已授权主机上绝对路径普通文件的身份、版本与大小，不含内容 |
 | `read(sessionId, location, { offset?, limit? })` | `WorkspaceFileText` = stat + `{ offset, text, lines, eof }` | 绝对路径上 UTF-8 文本文件的一个行窗口；`lines` 计行数，使单个空行与越过文件末尾的页可区分 |
 | `readBytes(sessionId, location, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | 完整文件或字节范围在 Host 上是 `Uint8Array`，在浏览器中是 `Blob`；相对 `location.path` 需传入绝对 `baseFile` |
-| `writeBytes(sessionId, location, data, { expectedVersion })` | 所写文件的 `WorkspaceFileStat` | 用 base64 编码的字节替换或新建绝对路径上的一个普通文件 |
+| `writeBytes(sessionId, location, data, options)` | 所写文件的 `WorkspaceFileStat` | 用 base64 编码的字节新建（`{ kind: 'create' }`）或替换（`{ kind: 'replace', baseVersion }`）绝对路径上的一个普通文件 |
 | `list(sessionId, location)` | `WorkspaceDirectoryListing { path, entries, truncated }` | 限定在 Session 于 `location.hostId` 已授权根内的单个目录直接子项 |
 | `search(sessionId, location, { query, excludedPaths, includeHidden, respectGitignore })` | `WorkspaceFileSearchResult { matches, truncated, incomplete }` | `location.path`（须位于 `location.hostId` 的已授权根内）中名称或相对路径包含查询的条目 |
 | `changes(sessionId, location)` | `WorkspaceFileWatchFrame` 流 | 订阅就绪确认，随后为单个文件或限定在工作区授权根内目录直接子项的失效通知 |
@@ -55,7 +55,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 写入
 
-`writeBytes(sessionId, { path, hostId? }, data, { expectedVersion })` 写入 `data` 中以规范 base64 表示的字节；文本编码由 Client 负责。`expectedVersion` 是调用方最近一次读到或写出的版本，只有文件仍是该版本时才写入。传 `null` 表示新建文件及其缺少的目录，仅在该路径不存在任何内容时生效。磁盘处于其他状态时以 `workspace-file/conflict` 失败且不作任何改动，因此调用方不会覆盖自己没见过的修改。返回值带有供下次写入使用的版本。文件通过重命名替换，读取方不会看到只写了一半的内容。
+`writeBytes(sessionId, { path, hostId? }, data, options)` 写入 `data` 中以规范 base64 表示的字节；文本编码由 Client 负责。`{ kind: 'replace', baseVersion }` 指明调用方最近一次读到或写出的版本，只有文件仍是该版本时才写入。`{ kind: 'create' }` 新建文件及其缺少的目录，仅在该路径不存在任何内容时生效。磁盘处于其他状态时以 `workspace-file/conflict` 失败且不作任何改动，因此调用方不会覆盖自己没见过的修改。返回值带有供下次写入使用的版本。文件通过重命名替换，读取方不会看到只写了一半的内容。
 
 内容超过 `maxFileBytes` 或执行主机的消息上限时，以 `workspace-file/too-large` 失败；其他形式的 base64 以 `gateway/bad-request` 失败。只要 Session 已授权的主机能写，工作区内外的路径都可以写入，且不受 Session 沙箱模式影响：该模式约束的是 Agent，而本方法服务于 Web Client 前的用户。LiveShare 不向任何访客提供此方法。
 
@@ -95,7 +95,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 失败
 
-每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举、搜索或监听）、`workspace-file/watch-unsupported`（监听初始化失败或远程主机不支持监听）、`workspace-file/host-not-authorized`（请求的 `hostId` 未向该 Session 授权）、`workspace-file/host-unavailable`（执行主机不可用或 cold Session 主机未能校验）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口或完整文件上限）、`workspace-file/changed`（读取期间文件变更、移动或消失）、`workspace-file/conflict`（写入时文件不是预期版本）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）以及 `workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）。调用方按代码分支，绝不按消息文本。
+每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举、搜索或监听）、`workspace-file/watch-unsupported`（监听初始化失败或远程主机不支持监听）、`workspace-file/host-not-authorized`（请求的 `hostId` 未向该 Session 授权）、`workspace-file/host-unavailable`（执行主机不可用或 cold Session 主机未能校验）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口或完整文件上限）、`workspace-file/changed`（读取期间文件变更、移动或消失）、`workspace-file/conflict`（`replace` 写入时文件不是 `baseVersion`，或 `create` 写入时路径上已有内容）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）以及 `workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）。调用方按代码分支，绝不按消息文本。
 
 ### Client 文件资源
 

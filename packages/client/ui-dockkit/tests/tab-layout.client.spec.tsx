@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
-import type { ComponentProps } from 'react'
+import { useSyncExternalStore, type ComponentProps } from 'react'
 import { TabLayout } from '../src/client/components/TabLayout.tsx'
 import { DockController } from '../src/client/engine/controller.ts'
 import { getNode, getPane } from '../src/client/engine/tree.ts'
@@ -125,6 +125,37 @@ it('retains visited bodies and hands keyboard focus to the newly selected strip'
   expect(body.closest('[data-dockkit-content]')).toHaveProperty('inert', false)
   act(() => { controller.setExpanded(false); h.redraw() })
   expect(h.body(second)).toBe(body)
+})
+
+it('keeps a hidden body only while its own subscription retains the tab', () => {
+  let retained: TabId | undefined
+  const listeners = new Set<() => void>()
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }
+  const useTabKeepMounted = (tabId: TabId) => useSyncExternalStore(subscribe, () => retained) === tabId
+  const retain = (tabId: TabId | undefined) => {
+    act(() => {
+      retained = tabId
+      for (const listener of listeners) listener()
+    })
+  }
+  const controller = seededController()
+  controller.setExpanded(true)
+  const first = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
+  const second = controller.openContent({ kind: 'file', contentId: 'file:b', title: 'B' })
+  const h = mounted(controller, { keepMounted: () => false, useTabKeepMounted })
+  const body = h.body(second)
+  retain(second)
+  fireEvent.click(h.node(`[data-dockkit-tab="${first}"]`))
+  expect(h.body(second)).toBe(body)
+  h.redraw({ active: false })
+  expect(h.body(second)).toBe(body)
+  expect(h.view.container.querySelector(`[data-body="${first}"]`)).toBeNull()
+  // The layout itself does not change, so only the subscription can unmount the body.
+  retain(undefined)
+  expect(body.isConnected).toBe(false)
 })
 
 it('mounts a requested retained body while its tab and the Sidebar are hidden', () => {

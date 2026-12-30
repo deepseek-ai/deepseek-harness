@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** Which tabs stay mounted in edit mode, which ask before they close, and when the browser confirms leaving the page. */
+/** Which tabs ask before their draft is dropped, how each question settles, and when the browser confirms leaving the page. */
 import { expect, it, onTestFinished, vi } from 'vitest'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -15,57 +15,91 @@ function confirmsLeaving(): boolean {
   return !window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
 }
 
+function controls() {
+  return { setAsking: vi.fn(), discard: vi.fn() }
+}
+
 it('asks in the unsaved tab of the same Session only, until its changes are gone', () => {
   const unsaved = new UnsavedTabs()
-  const setClosing = vi.fn()
-  const release = unsaved.add(SESSION, TAB, setClosing)
+  const tab = controls()
+  const release = unsaved.add(SESSION, TAB, tab)
 
-  expect(unsaved.ask(OTHER_SESSION, TAB)).toBe(false)
-  expect(setClosing).not.toHaveBeenCalled()
-  expect(unsaved.ask(SESSION, TAB)).toBe(true)
-  expect(setClosing).toHaveBeenCalledExactlyOnceWith(true)
+  expect(unsaved.confirm(OTHER_SESSION, TAB)).toBeUndefined()
+  expect(tab.setAsking).not.toHaveBeenCalled()
+  expect(unsaved.confirm(SESSION, TAB)).toBeInstanceOf(Promise)
+  expect(tab.setAsking).toHaveBeenCalledExactlyOnceWith(true)
 
   release()
-  expect(unsaved.ask(SESSION, TAB)).toBe(false)
+  expect(tab.setAsking).toHaveBeenLastCalledWith(false)
+  expect(unsaved.confirm(SESSION, TAB)).toBeUndefined()
 })
 
-it('asks in one tab at a time when several close at once', () => {
+it.each([true, false])('settles the question with the answer %s, and leaves dropping the draft to whoever asked', async (confirmed) => {
   const unsaved = new UnsavedTabs()
-  const first = vi.fn()
-  const second = vi.fn()
+  const tab = controls()
+  unsaved.add(SESSION, TAB, tab)
+  const answer = unsaved.confirm(SESSION, TAB)
+  unsaved.answer(OTHER_SESSION, TAB, !confirmed)
+  expect(tab.setAsking).toHaveBeenLastCalledWith(true)
+  unsaved.answer(SESSION, TAB, confirmed)
+  await expect(answer).resolves.toBe(confirmed)
+  expect(tab.setAsking).toHaveBeenLastCalledWith(false)
+  // An answer without an open question changes nothing.
+  unsaved.answer(SESSION, TAB, !confirmed)
+  expect(tab.discard).not.toHaveBeenCalled()
+
+  unsaved.discard(OTHER_SESSION, TAB)
+  expect(tab.discard).not.toHaveBeenCalled()
+  unsaved.discard(SESSION, TAB)
+  expect(tab.discard).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['the text is clean again', true],
+  ['the draft is gone', false],
+])('settles an open question once %s', async (_case, clean) => {
+  const unsaved = new UnsavedTabs()
+  const release = unsaved.add(SESSION, TAB, controls())
+  const answer = unsaved.confirm(SESSION, TAB)
+  release(clean)
+  release(!clean)
+  await expect(answer).resolves.toBe(clean)
+})
+
+it('asks in one tab at a time: a later question refuses the earlier one', async () => {
+  const unsaved = new UnsavedTabs()
+  const first = controls()
+  const second = controls()
   unsaved.add(SESSION, TAB, first)
   unsaved.add(SESSION, SECOND_TAB, second)
-  unsaved.ask(SESSION, TAB)
-  unsaved.ask(SESSION, SECOND_TAB)
-  expect(first).toHaveBeenLastCalledWith(false)
-  expect(second).toHaveBeenLastCalledWith(true)
+  const earlier = unsaved.confirm(SESSION, TAB)
+  const replaced = unsaved.confirm(SESSION, SECOND_TAB)
+  await expect(earlier).resolves.toBe(false)
+  expect(first.setAsking).toHaveBeenLastCalledWith(false)
+  expect(second.setAsking).toHaveBeenLastCalledWith(true)
+
+  // Asking again in the same tab leaves its dialog open for the new question only.
+  const latest = unsaved.confirm(SESSION, SECOND_TAB)
+  await expect(replaced).resolves.toBe(false)
+  expect(second.setAsking).toHaveBeenLastCalledWith(true)
+  unsaved.answer(SESSION, SECOND_TAB, true)
+  await expect(latest).resolves.toBe(true)
 })
 
-it('records which tabs are in edit mode until edit mode or the plugin ends', () => {
-  const unsaved = new UnsavedTabs()
-  const stop = unsaved.guardPage()
-  const release = unsaved.edit(SESSION, TAB)
-  unsaved.edit(OTHER_SESSION, SECOND_TAB)
-  expect(unsaved.isEditing(SESSION, TAB)).toBe(true)
-  expect(unsaved.isEditing(OTHER_SESSION, TAB)).toBe(false)
-  release()
-  expect(unsaved.isEditing(SESSION, TAB)).toBe(false)
-  expect(unsaved.isEditing(OTHER_SESSION, SECOND_TAB)).toBe(true)
-  stop()
-  expect(unsaved.isEditing(OTHER_SESSION, SECOND_TAB)).toBe(false)
-})
-
-it('confirms leaving the page while any tab is unsaved', () => {
+it('confirms leaving the page while any tab is unsaved, and refuses open questions when the plugin ends', async () => {
   const unsaved = new UnsavedTabs()
   const stop = unsaved.guardPage()
   onTestFinished(stop)
   expect(confirmsLeaving()).toBe(false)
 
-  const release = unsaved.add(SESSION, TAB, () => {})
-  unsaved.add(OTHER_SESSION, TAB, () => {})
+  const release = unsaved.add(SESSION, TAB, controls())
+  unsaved.add(OTHER_SESSION, TAB, controls())
   release()
   expect(confirmsLeaving()).toBe(true)
 
+  const answer = unsaved.confirm(OTHER_SESSION, TAB)
   stop()
+  await expect(answer).resolves.toBe(false)
   expect(confirmsLeaving()).toBe(false)
+  expect(unsaved.confirm(OTHER_SESSION, TAB)).toBeUndefined()
 })

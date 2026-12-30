@@ -20,7 +20,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { GUIDE_KIND, isContentTab, pageAddress } from '../contract/seed.ts'
 import { dockLabels } from '../labels.ts'
 import type { SidebarRightFlash, SidebarRightOpenTabOptions } from '../service.ts'
-import { keepsTabMounted, type SidebarRightTabDefinition } from '../tab-registry.ts'
+import type { SidebarRightTabDefinition } from '../tab-registry.ts'
 import type { createSidebarRightStore, SurfaceState } from '../stores.ts'
 import { canCloseTab } from '../stores.ts'
 import type { TabOccurrence } from '../tab-domain.ts'
@@ -101,6 +101,7 @@ export interface SidebarRightInjected {
   }
   readonly keyedHooks: {
     readonly tabNavigation: (key: string) => HostObservable<SidebarRightTabNavigation>
+    readonly tabKeepMounted: (key: string) => HostObservable<boolean>
   }
   /** Read a committed record's lifetime; never creates an occurrence. */
   readonly occurrence: (tab: Pick<TabRecord, 'id'>) => TabOccurrence
@@ -131,6 +132,7 @@ interface PanelProps {
   readonly shortcuts: readonly ShortcutCatalogEntry[]
   readonly useTabTypes: RightbarSeatProps['useTabTypes']
   readonly useTabNavigation: RightbarSeatProps['useTabNavigation']
+  readonly useTabKeepMounted: RightbarSeatProps['useTabKeepMounted']
   readonly useStore: Store['useStore']
   readonly useFlash: RightbarSeatProps['useFlash']
   readonly occurrence: SidebarRightInjected['occurrence']
@@ -176,12 +178,12 @@ export function intentsFor(sessionId: SessionId, actions: Store['actions'], open
   }
 }
 
-function retainsBody(sessionId: SessionId, tab: TabRecord, definition: SidebarRightTabDefinition | undefined): boolean {
-  return definition !== undefined && (keepsTabMounted(definition, sessionId, tab.id) || isContentTab(tab))
+function retainsBody(tab: TabRecord, definition: SidebarRightTabDefinition | undefined): boolean {
+  return definition !== undefined && (definition.keepMounted === true || isContentTab(tab))
 }
 
 /** One tab's slot dispatch: which seat, and what to render when no type registered. */
-interface TabSlotProps extends Pick<PanelProps, 'renderSlot' | 'occurrence' | 'useTabTypes' | 'useTabNavigation' | 'useStore' | 'fullscreen' | 'active' | 'retainTab' | 'shortcuts'> {
+interface TabSlotProps extends Pick<PanelProps, 'renderSlot' | 'occurrence' | 'useTabTypes' | 'useTabNavigation' | 'useTabKeepMounted' | 'useStore' | 'fullscreen' | 'active' | 'retainTab' | 'shortcuts'> {
   readonly tab: TabRecord
   readonly seat: 'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title'
   readonly fallback: ReactNode
@@ -191,13 +193,14 @@ interface TabSlotProps extends Pick<PanelProps, 'renderSlot' | 'occurrence' | 'u
  * Dispatch one tab's body or title with stable framework hooks and record lifetime.
  */
 function TabSlot({
-  renderSlot, occurrence, useTabTypes, useTabNavigation, useStore, fullscreen, shortcuts, active, retainTab, tab, seat, fallback,
+  renderSlot, occurrence, useTabTypes, useTabNavigation, useTabKeepMounted, useStore,
+  fullscreen, shortcuts, active, retainTab, tab, seat, fallback,
 }: TabSlotProps): ReactNode {
-  const { id, sessionId, signal, tabActions } = occurrence(tab)
+  const { id, signal, tabActions } = occurrence(tab)
   const definition = useTabTypes(types => types.find(definition => definition.kind === tab.kind))
-  useLayoutEffect(() => seat === 'sidebar.right.pane.tab'
-    ? retainTab(tab.id, signal, () => retainsBody(sessionId, tab, definition))
-    : undefined, [seat, retainTab, sessionId, tab, definition, signal])
+  const tabKeepMounted = useTabKeepMounted(tab.id) === true
+  const retained = seat === 'sidebar.right.pane.tab' && (retainsBody(tab, definition) || tabKeepMounted)
+  useLayoutEffect(() => retained ? retainTab(tab.id, signal) : undefined, [retained, retainTab, tab.id, signal])
   const hookContext = useMemo((): TabHookContext => ({
     tabId: tab.id,
     shortcuts,
@@ -301,7 +304,7 @@ function PanelChrome({ sessionId, fullscreen, actions, t, shortcuts, toggleFulls
  * anchored to the frame's right edge and slid off it while collapsed.
  */
 function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<HTMLDivElement | null> }): ReactNode {
-  const { sessionId, surface, actions, t, openTab, width, reportRoom, fullscreen, panelRef, useTabNavigation } = panel
+  const { sessionId, surface, actions, t, openTab, width, reportRoom, fullscreen, panelRef, useTabNavigation, useTabKeepMounted } = panel
   const { expanded } = surface.layout
   const types = panel.useTabTypes(value => value)
   const flash = panel.useFlash(value => value)
@@ -330,7 +333,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
     [surface.layout])
   const canDockCloseTab = useCallback((tabId: TabId): boolean => canCloseTab(surface, tabId), [surface])
   const keepTabMounted = useCallback((tab: TabRecord): boolean =>
-    retainsBody(sessionId, tab, types.find(type => type.kind === tab.kind)), [sessionId, types])
+    retainsBody(tab, types.find(type => type.kind === tab.kind)), [types])
   const split = dockPaneIds(surface.layout).length > 1
   return (
     <div
@@ -363,6 +366,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
           renderTabTitle={titlesFor(panel)}
           active={panel.active}
           keepMounted={keepTabMounted}
+          useTabKeepMounted={useTabKeepMounted}
           useTabNavigation={useTabNavigation}
           getTabTriggerProps={panel.getTabTriggerProps} tabMenuOpen={panel.tabMenuOpen}
           chrome={<PanelChrome
@@ -387,8 +391,8 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
  */
 export function RightbarSeat({
   sessionId, width, viewportWidth, canShow, useStore, actions, t, renderSlot, syncPresentation, measureRoom,
-  openTab, closeTab, dropOutside, useContextMenu, useContextMenuTarget, useTabTypes, useTabNavigation, occurrence, retainTab,
-  active, useShortcuts, splitPane, toggleFullscreen, useFlash,
+  openTab, closeTab, dropOutside, useContextMenu, useContextMenuTarget, useTabTypes, useTabNavigation, useTabKeepMounted,
+  occurrence, retainTab, active, useShortcuts, splitPane, toggleFullscreen, useFlash,
 }: RightbarSeatProps): ReactNode {
   const { getTriggerProps } = useContextMenu()
   const getTabTriggerProps: PanelProps['getTabTriggerProps'] = (tab, paneId, handlers) =>
@@ -457,7 +461,7 @@ export function RightbarSeat({
   if (surface === undefined) return null
   const panel: PanelProps = {
     sessionId, actions, t, renderSlot, surface, openTab, closeTab, dropOutside, getTabTriggerProps, tabMenuOpen,
-    useTabTypes, useTabNavigation,
+    useTabTypes, useTabNavigation, useTabKeepMounted,
     useStore, useFlash, occurrence,
     fullscreen, autoFullscreen, reportRoom, active, retainTab, shortcuts, splitPane, toggleFullscreen,
   }

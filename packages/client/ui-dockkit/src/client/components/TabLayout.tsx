@@ -16,6 +16,8 @@ import css from './dockkit.module.css'
 export interface TabRetention {
   /** Whether an initialized body survives hiding; omitted means visibility-mounted. */
   readonly keepMounted?: (tab: TabRecord) => boolean
+  /** Subscribe to whether one tab's initialized body survives hiding. Keep the same hook throughout the layout's lifetime. */
+  readonly useTabKeepMounted?: (tabId: TabId) => boolean | undefined
   /** Subscribe to each tab's open mode and revision. Keep the same hook throughout the layout's lifetime. */
   readonly useTabNavigation?: (tabId: TabId) => TabNavigation | undefined
   /** Whether this layout's Session is on screen; defaults to true. */
@@ -43,13 +45,18 @@ function useNoTabNavigation(): undefined {
   return undefined
 }
 
+function useNoTabKeepMounted(): undefined {
+  return undefined
+}
+
 /** A tab's ancestors stay identical across selection, pane moves and floating. */
 function TabHost({ state, callbacks, intents, tab, pane, column, floats, focusRequest, offsets, keepMounted,
-  useTabNavigation = useNoTabNavigation, active = true }: TabHostProps): ReactNode {
+  useTabKeepMounted = useNoTabKeepMounted, useTabNavigation = useNoTabNavigation, active = true }: TabHostProps): ReactNode {
   const floating = pane.host === 'float'
   const selected = floating || pane.activeTabId === tab.id
   const visible = active && selected && (floating || state.expanded)
-  const retained = keepMounted?.(tab) ?? false
+  const dynamicKeepMounted = useTabKeepMounted(tab.id) === true
+  const retained = (keepMounted?.(tab) ?? false) || dynamicKeepMounted
   const navigation = useTabNavigation(tab.id)
   const [shownRevision, setShownRevision] = useState<number>()
   const eager = navigation?.openMode === 'background-eager' && navigation.revision !== shownRevision

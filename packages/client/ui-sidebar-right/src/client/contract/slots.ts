@@ -29,13 +29,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
       scope: 'session'
       owner: RightbarOwnerProps & {
         readonly active: boolean
-        /**
-         * @param tabId - mounted body.
-         * @param signal - tab occurrence lifetime.
-         * @param retained - whether the body must outlive its display.
-         * @returns releases the View-owned hold.
-         */
-        readonly retainTab: (tabId: TabId, signal: AbortSignal, retained: () => boolean) => () => void
+        /** @param tabId - retained body. @param signal - tab occurrence lifetime. @returns releases the View-owned hold. */
+        readonly retainTab: (tabId: TabId, signal: AbortSignal) => () => void
       }
     }
     /**

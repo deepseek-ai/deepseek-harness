@@ -6651,8 +6651,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async writeBytes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, data: string, options: WorkspaceByteWriteOptions, signal: AbortSignal, ): Promise<WorkspaceFileStat>',
-        description: 'Atomically create or replace one regular file with exact bytes. The write takes place only while the file still has `options.expectedVersion`, or, when that is `null`, while nothing exists at the path; otherwise it fails with `workspace-file/conflict` and leaves the disk unchanged. Directories, symlinks, and content above `maxFileBytes` are refused. The Session\'s sandbox mode confines its Agent, not the user, so it does not apply here.',
-        parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute file path.' }, { name: 'data', description: 'canonical base64 encoding of the complete new content.' }, { name: 'options', description: 'the version being replaced, or `null` to create the file.' }, { name: 'signal', description: 'caller cancellation.' }],
+        description: 'Atomically create or replace one regular file with exact bytes. A `create` write takes place only while nothing exists at the path, and a `replace` write only while the file still has `options.baseVersion`; otherwise it fails with `workspace-file/conflict` and leaves the disk unchanged. Directories, symlinks, and content above `maxFileBytes` are refused. The Session\'s sandbox mode confines its Agent, not the user, so it does not apply here.',
+        parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute file path.' }, { name: 'data', description: 'canonical base64 encoding of the complete new content.' }, { name: 'options', description: 'whether to create a missing file or replace `baseVersion`.' }, { name: 'signal', description: 'caller cancellation.' }],
         returns: 'the written file\'s absolute path, version, and byte size.',
       },
       {
@@ -14937,6 +14937,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceBaseline {\n    readonly items: readonly WorkspaceView[];\n    readonly environments: readonly EnvironmentView[];\n    readonly archivedSessionIds: readonly SessionId[];\n    readonly pinnedSessionIds: readonly SessionId[];\n    readonly capabilities: WorkspaceCapabilities;\n}',
   },
   {
+    name: 'WorkspaceByteCreateOptions',
+    declaration: 'export interface WorkspaceByteCreateOptions {\n    readonly kind: \'create\';\n}',
+  },
+  {
     name: 'WorkspaceByteRange',
     declaration: 'export interface WorkspaceByteRange {\n    readonly offset?: number;\n    readonly length?: number;\n}',
   },
@@ -14945,8 +14949,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceByteReadOptions {\n    readonly range?: WorkspaceByteRange;\n    readonly baseFile?: string;\n}',
   },
   {
+    name: 'WorkspaceByteReplaceOptions',
+    declaration: 'export interface WorkspaceByteReplaceOptions {\n    readonly kind: \'replace\';\n    readonly baseVersion: string;\n}',
+  },
+  {
     name: 'WorkspaceByteWriteOptions',
-    declaration: 'export interface WorkspaceByteWriteOptions {\n    readonly expectedVersion: string | null;\n}',
+    declaration: 'export type WorkspaceByteWriteOptions = WorkspaceByteCreateOptions | WorkspaceByteReplaceOptions;',
   },
   {
     name: 'WorkspaceCapabilities',

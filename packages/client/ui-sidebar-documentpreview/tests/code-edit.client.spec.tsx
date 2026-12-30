@@ -86,11 +86,13 @@ function openPreview() {
   const view = render(element())
   const get = (marker: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-${marker}]`)
   const click = async (marker: string): Promise<void> => {
-    fireEvent.click(await waitFor(() => {
+    const button = await waitFor(() => {
       const button = get(marker)
       expect(button, marker).toHaveProperty('disabled', false)
       return button!
-    }))
+    })
+    // What a click asks for may wait for the answer to a question, which settles as a promise.
+    await act(async () => { fireEvent.click(button) })
   }
   return {
     base, bytes: base.bytes, ...base.access, tabActions: base.tabActions, get, click,
@@ -111,14 +113,18 @@ function openPreview() {
       definitions = [{ ...code, id: 'new-viewer', title: () => 'New' }, ...definitions]
       view.rerender(element())
     },
+    /** Ask from outside the tab body whether its unsaved text may go, as closing the tab does. */
+    confirm: () => {
+      let answer: Promise<boolean> | undefined
+      act(() => { answer = base.access.unsaved.confirm(SESSION, TAB_ID) })
+      return answer
+    },
     /** Publish what the disk now holds: a version, or a failure to read the file's metadata. */
     disk: (next: string | RemoteFailure) => {
-      if (typeof next === 'string') {
-        base.setFailure(undefined)
-        base.setVersion(next)
-      } else {
-        base.setFailure(next)
-      }
+      act(() => {
+        base.setFailure(typeof next === 'string' ? undefined : next)
+        if (typeof next === 'string') base.setVersion(next)
+      })
       view.rerender(element())
     },
     rerender: () => { view.rerender(element()) },
@@ -145,7 +151,9 @@ describe('editing a code preview', () => {
     await h.click('code-viewer-save')
     await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
     expect(h.get('textpreview-edit-failed')).toBeNull()
-    expect(h.write.mock.lastCall?.slice(0, 3)).toEqual([FILE, new TextEncoder().encode('mine\n'), 'v1'])
+    expect(h.write.mock.lastCall?.slice(0, 3)).toEqual(
+      [FILE, new TextEncoder().encode('mine\n'), { kind: 'replace', baseVersion: 'v1' }],
+    )
     await h.click('code-viewer-exit-edit')
     expect(h.text()).toBe('mine\n')
   })
@@ -222,8 +230,8 @@ describe('editing a code preview', () => {
     await waitFor(() => { expect(h.get('code-viewer-save')).toHaveProperty('disabled', false) })
     expect(h.text()).toBe('mine!\n')
     expect(h.get('code-viewer-dirty')).not.toBeNull()
-    act(() => { expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(true) })
-    expect(h.tabActions.close).not.toHaveBeenCalled()
+    expect(h.confirm()).toBeInstanceOf(Promise)
+    expect(h.get('textpreview-unsaved-discard')).not.toBeNull()
   })
 
   it('shows a load failure without false conflict, and follows the disk again once edits are undone', async () => {
@@ -341,7 +349,9 @@ describe('editing a code preview', () => {
     h.bytes.mockResolvedValue(complete('mine\n', 'v2'))
     await h.click('textpreview-force-save-confirm')
     await waitFor(() => { expect(h.base.instance.getSnapshot().byTab[TAB_ID]).toMatchObject({ version: 'v2', edit: { dirty: false } }) })
-    expect(h.write.mock.lastCall?.slice(0, 3)).toEqual([FILE, new TextEncoder().encode('mine\n'), 'latest'])
+    expect(h.write.mock.lastCall?.slice(0, 3)).toEqual(
+      [FILE, new TextEncoder().encode('mine\n'), { kind: 'replace', baseVersion: 'latest' }],
+    )
     expect(h.text()).toBe('mine\n')
     await h.click('code-viewer-exit-edit')
     expect(h.get('textpreview-unsaved-discard')).toBeNull()
@@ -397,7 +407,7 @@ describe('editing a code preview', () => {
     h.write.mockResolvedValueOnce(stat('v3'))
     await h.click('code-viewer-save')
     await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
-    expect(h.write.mock.lastCall?.[2]).toBe('v2+attributes')
+    expect(h.write.mock.lastCall?.[2]).toEqual({ kind: 'replace', baseVersion: 'v2+attributes' })
   })
 
   it('reports no conflict for its own save, whichever arrives first: the answer or the new metadata', async () => {
@@ -416,11 +426,10 @@ describe('editing a code preview', () => {
     // Two quick saves: metadata still reports the first one while the next edit is typed.
     h.type('mine 2\n')
     h.write.mockResolvedValueOnce(stat('v3'))
+    h.bytes.mockResolvedValue(complete('mine 2\n', 'v3'))
     await h.click('code-viewer-save')
     await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
-    h.bytes.mockResolvedValue(complete('mine 2\n', 'v3'))
     h.type('mine 3\n')
-    h.rerender()
     await waitFor(() => { expect(h.bytes).toHaveBeenCalledTimes(2) })
     await waitFor(() => { expect(h.base.instance.getSnapshot().byTab[TAB_ID]?.loading).toBe(false) })
     expect(h.get('textpreview-conflict')).toBeNull()
@@ -464,7 +473,7 @@ describe('editing a code preview', () => {
     h.write.mockResolvedValueOnce(stat('v2'))
     await h.click('textpreview-force-save-confirm')
     await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
-    expect(h.write.mock.lastCall?.[2]).toBeNull()
+    expect(h.write.mock.lastCall?.[2]).toEqual({ kind: 'create' })
   })
 
   it('asks before leaving unsaved text, and does what was asked once the user discards it', async () => {
@@ -504,40 +513,94 @@ describe('editing a code preview', () => {
     expect(h.get('other-viewer')).not.toBeNull()
   })
 
-  it('closes an unsaved tab only once the user discards the text', async () => {
+  it('shows a question asked from outside the tab body, and passes its answer on without touching the draft', async () => {
+    const h = openPreview()
+    await h.edit()
+    expect(h.confirm()).toBeUndefined()
+    h.type('mine\n')
+    const kept = h.confirm()
+    await h.click('textpreview-unsaved-cancel')
+    await expect(kept).resolves.toBe(false)
+    expect(h.get('textpreview-unsaved-cancel')).toBeNull()
+
+    const dropped = h.confirm()
+    await h.click('textpreview-unsaved-discard')
+    await expect(dropped).resolves.toBe(true)
+    expect(h.get('textpreview-unsaved-discard')).toBeNull()
+    expect(h.text()).toBe('mine\n')
+    // The tab body leaves closing to whoever asked.
+    expect(h.tabActions.close).not.toHaveBeenCalled()
+  })
+
+  it.each(['reload', 'switch the viewer', 'open another file'] as const)('keeps the text and the editor when the user declines to %s', async (request) => {
     const h = openPreview()
     await h.edit()
     h.type('mine\n')
-    act(() => { expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(true) })
+    if (request === 'reload') await h.click('textpreview-tool="reload"')
+    else if (request === 'open another file') h.openFile(OTHER_ADDRESS)
+    else {
+      await h.click('document-viewer-menu')
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Other' }))
+    }
     await h.click('textpreview-unsaved-cancel')
+    expect(h.get('textpreview-unsaved-cancel')).toBeNull()
+    expect(h.get('code-viewer-editing')).not.toBeNull()
+    expect(h.get('other-viewer')).toBeNull()
     expect(h.text()).toBe('mine\n')
-    // The tab stays open also once nothing is unsaved any more.
-    h.undo()
-    expect(h.tabActions.close).not.toHaveBeenCalled()
-
-    h.type('mine\n')
-    act(() => { h.unsaved.ask(SESSION, TAB_ID) })
-    await h.click('textpreview-unsaved-discard')
-    await waitFor(() => { expect(h.tabActions.close).toHaveBeenCalledOnce() })
-    expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(false)
+    expect(h.bytes).toHaveBeenCalledOnce()
+    expect(h.tabActions.openResource).not.toHaveBeenCalled()
   })
 
-  it.each(['closes the tab', 'opens the other file'] as const)('%s without an answer once a pending save has stored the text', async (outcome) => {
+  it('refuses an earlier request to leave when another one asks in the same tab', async () => {
     const h = openPreview()
-    const done = outcome === 'closes the tab' ? h.tabActions.close : h.tabActions.openResource
+    await h.edit()
+    h.type('mine\n')
+    await h.click('code-viewer-exit-edit')
+    const closing = h.confirm()
+    await h.click('textpreview-unsaved-discard')
+    await expect(closing).resolves.toBe(true)
+    // Only the latest request goes ahead, so edit mode has not ended.
+    expect(h.get('code-viewer-editing')).not.toBeNull()
+    expect(h.text()).toBe('mine\n')
+  })
+
+  it.each([
+    ['a pending save has stored', 'opens the other file'],
+    ['a pending save has stored', 'ends edit mode'],
+    ['undoing has restored', 'opens the other file'],
+  ] as const)('goes ahead without an answer once %s the text, and %s', async (settled, request) => {
+    const h = openPreview()
     await h.edit()
     h.type('mine\n')
     const answer = Promise.withResolvers<ReturnType<typeof stat>>()
-    h.write.mockReturnValueOnce(answer.promise)
-    await h.click('code-viewer-save')
-    if (outcome === 'closes the tab') act(() => { h.unsaved.ask(SESSION, TAB_ID) })
+    if (settled === 'a pending save has stored') {
+      h.write.mockReturnValueOnce(answer.promise)
+      await h.click('code-viewer-save')
+    }
+    if (request === 'ends edit mode') await h.click('code-viewer-exit-edit')
     else h.openFile(OTHER_ADDRESS)
     expect(h.get('textpreview-unsaved-discard')).not.toBeNull()
-    expect(done).not.toHaveBeenCalled()
+    expect(h.tabActions.openResource).not.toHaveBeenCalled()
+    expect(h.get('code-viewer-editing')).not.toBeNull()
 
-    await act(async () => { answer.resolve(stat('v2')) })
-    await waitFor(() => { expect(done).toHaveBeenCalledOnce() })
+    if (settled === 'a pending save has stored') await act(async () => { answer.resolve(stat('v2')) })
+    else await act(async () => { h.undo() })
+    await waitFor(() => { expect(h.get('code-viewer-editing')).toBeNull() })
+    expect(h.tabActions.openResource).toHaveBeenCalledTimes(request === 'ends edit mode' ? 0 : 1)
     expect(h.get('textpreview-unsaved-discard')).toBeNull()
+  })
+
+  it('announces an outside change to clean text while automatic refresh is off, and follows it once it is on again', async () => {
+    const h = openPreview()
+    await h.edit()
+    await h.click('textpreview-tool="auto-refresh"')
+    h.bytes.mockResolvedValue(complete('theirs\n', 'v2'))
+    h.disk('v2')
+    expect(h.get('textpreview-changed')).not.toBeNull()
+    expect(h.text()).toBe('const a = 1\nconst b = 2\n')
+    await h.click('textpreview-tool="auto-refresh"')
+    await waitFor(() => { expect(h.text()).toBe('theirs\n') })
+    expect(h.get('textpreview-changed')).toBeNull()
   })
 
   it('keeps the editor when a directory takes the place of the file, and shows the directory after editing', async () => {

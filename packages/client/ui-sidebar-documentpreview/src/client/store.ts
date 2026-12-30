@@ -52,8 +52,6 @@ export interface TextTabState {
   editLoading?: 'replace' | 'refresh'
   /** Why the last load or save for editing failed. */
   editFailure?: EditFailure
-  /** Whether the user is closing this tab: it closes once nothing is unsaved. */
-  closing?: boolean
   /** A page read is in flight. */
   loading: boolean
   /** Why the last page read failed; cleared by the next page. */
@@ -86,6 +84,8 @@ export interface EditDraft {
   readonly outsideChange: boolean
   /** Refused save awaiting the user's choice whether to force save over a modified or deleted file. */
   readonly saveConflict?: 'modified' | 'deleted' | undefined
+  /** Whether the confirmation to discard unsaved text is open in this tab. */
+  readonly asking?: boolean | undefined
 }
 
 /** The state that decides what a draft allows; only a `clean` one can be left without a question or follow the disk. */
@@ -164,7 +164,6 @@ type TextActions = {
   editLoading: (draft: TextState, tabId: TabId, loading: 'replace' | 'refresh') => void
   edited: (draft: TextState, tabId: TabId, edit: EditDraft | undefined, result: EditResult) => void
   dirtied: (draft: TextState, tabId: TabId, edit: EditDraft) => void
-  closing: (draft: TextState, tabId: TabId, closing: boolean) => void
   selected: (draft: TextState, tabId: TabId, rendererId: string | undefined) => void
   loading: (draft: TextState, tabId: TabId, mode?: DocumentLoadMode, observedVersion?: string, contentRendererId?: string) => void
   rendered: (draft: TextState, tabId: TabId, revision: number, version: string) => void
@@ -241,7 +240,6 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
       },
       /** @param d - draft. @param tabId - the edited tab. @param edit - edit state with the new `dirty`; no operation ends. */
       dirtied: (d, tabId: TabId, edit: EditDraft) => { bucket(d, tabId).edit = edit },
-      closing: (d, tabId: TabId, closing: boolean) => { bucket(d, tabId).closing = closing },
       /** @param d - draft. @param tabId - owning tab. @param rendererId - manual choice, or automatic selection. */
       selected: (d, tabId: TabId, rendererId: string | undefined) => {
         if (rendererId === undefined) delete bucket(d, tabId).rendererId

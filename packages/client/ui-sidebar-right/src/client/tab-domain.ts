@@ -7,7 +7,7 @@ import type { Branded } from '@deepseek-ai/dsh-brand'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import type { LayoutState, PaneId, TabId, TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { findTabPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
-import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SidebarRightTabActions, SidebarRightTabCommands, SidebarRightTabNavigation, SidebarRightTabPlacement } from './contract/slots.ts'
 import type { SidebarRightOpenResourceOptions, SidebarRightOpenTabOptions, SidebarRightPlacement } from './service.ts'
@@ -44,6 +44,13 @@ export interface TabOccurrence {
   readonly signal: AbortSignal
   /** The latest navigation aimed at the record; `set` on every `navigate`. */
   readonly navigation: SnapshotStore<SidebarRightTabNavigation>
+  /** Whether this tab's initialized body must stay mounted while hidden or off-screen. */
+  readonly keepMounted: ObservableSnapshot<boolean>
+  /**
+   * Keep `keepMounted` true until the returned disposer runs or the occurrence ends.
+   * @returns idempotent disposer releasing this hold.
+   */
+  retain(): () => void
   /** Stable for the occurrence's life, so a body may hold it. */
   readonly tabActions: SidebarRightTabActions
 }
@@ -148,6 +155,23 @@ export class TabDomain {
   private hold(sessionId: SessionId, tabId: TabId, navigation: SidebarRightTabNavigation): Held {
     const controller = new AbortController()
     const bindings = new Map<() => void, SidebarRightTabCommands>()
+    const keepMounted = createSnapshotStore(false)
+    let retains = 0
+    const retain = (): (() => void) => {
+      if (controller.signal.aborted) return () => {}
+      retains += 1
+      if (retains === 1) keepMounted.set(true)
+      let active = true
+      const release = (): void => {
+        if (!active) return
+        active = false
+        controller.signal.removeEventListener('abort', release)
+        retains -= 1
+        if (retains === 0) keepMounted.set(false)
+      }
+      controller.signal.addEventListener('abort', release, { once: true })
+      return release
+    }
     const { navigator } = this
     // Where an open from this tab lands, read at call time because the tab may
     // have been dragged since: `replaceTab: true` names this tab; otherwise the
@@ -169,6 +193,8 @@ export class TabDomain {
       commands: {},
       signal: controller.signal,
       navigation: createSnapshotStore(navigation),
+      keepMounted,
+      retain,
       paneId: undefined,
       pinned: false,
       tabActions: {

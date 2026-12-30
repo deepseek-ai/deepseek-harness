@@ -264,14 +264,14 @@ describe('single Session with dual host (local + dev-01) and multi-dir roots thr
     const localWrite = vi.spyOn(ctx.fs, 'writeBytes')
     try {
       await writeFile(file.path, 'previous')
-      const { version: expectedVersion } = await files.stat(scope, file, signal)
+      const { version: baseVersion } = await files.stat(scope, file, signal)
       const data = Uint8Array.from([0, 0xff, 0x80, 0x0a])
       const encoded = Buffer.from(data).toString('base64')
-      const written = await files.writeBytes(scope, file, encoded, { expectedVersion }, signal)
+      const written = await files.writeBytes(scope, file, encoded, { kind: 'replace', baseVersion }, signal)
       await expect(files.readBytes(scope, file, {}, signal)).resolves.toMatchObject({ data, version: written.version })
-      await expect(files.writeBytes(scope, file, '', { expectedVersion }, signal))
+      await expect(files.writeBytes(scope, file, '', { kind: 'replace', baseVersion }, signal))
         .rejects.toMatchObject({ code: 'workspace-file/conflict' })
-      await expect(files.writeBytes(scope, { ...file, hostId: 'unknown' }, '', { expectedVersion: null }, signal))
+      await expect(files.writeBytes(scope, { ...file, hostId: 'unknown' }, '', { kind: 'create' }, signal))
         .rejects.toMatchObject({ code: 'workspace-file/host-not-authorized' })
       expect(localWrite).not.toHaveBeenCalled()
     } finally {

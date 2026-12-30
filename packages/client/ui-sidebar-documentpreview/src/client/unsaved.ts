@@ -1,72 +1,98 @@
 /**
- * Edited and unsaved tabs across Sessions: `keepMounted` keeps tabs in edit mode mounted with their Sessions, and
- * closing an unsaved tab or leaving the page asks first.
+ * Unsaved tabs across Sessions: leaving unsaved text asks first, and only one tab asks at a time.
  */
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
-/** One tab with unsaved changes. */
-interface UnsavedTab {
-  readonly sessionId: SessionId
-  readonly tabId: TabId
-  readonly setClosing: (closing: boolean) => void
-  readonly release: () => void
+/** Controls of one tab that currently holds unsaved changes. */
+export interface UnsavedTabControls {
+  /** Show or hide the confirmation dialog in this tab. */
+  readonly setAsking: (asking: boolean) => void
+  /** Drop the draft so a confirmed close outside the tab body can proceed without asking again. */
+  readonly discard: () => void
 }
 
-/** Edited and unsaved tabs of one plugin instance. */
+/** One tab with unsaved changes. */
+interface UnsavedTab extends UnsavedTabControls {
+  readonly sessionId: SessionId
+  readonly tabId: TabId
+  resolve?: (confirmed: boolean) => void
+  readonly release: (clean?: boolean) => void
+}
+
+/** Unsaved tabs of one plugin instance. */
 export class UnsavedTabs {
-  private readonly edited = new Set<{ readonly sessionId: SessionId; readonly tabId: TabId }>()
   private readonly tabs = new Set<UnsavedTab>()
-
-  /**
-   * Record that a tab is in edit mode, so the Sidebar keeps its editor and Session view mounted.
-   * @param sessionId - Session holding the tab.
-   * @param tabId - edited tab.
-   * @returns ends the record once edit mode ends.
-   */
-  edit(sessionId: SessionId, tabId: TabId): () => void {
-    const entry = { sessionId, tabId }
-    this.edited.add(entry)
-    return () => { this.edited.delete(entry) }
-  }
-
-  /**
-   * Check whether a tab is in edit mode.
-   * @param sessionId - Session holding the tab.
-   * @param tabId - tab to look up.
-   * @returns whether the tab is in edit mode.
-   */
-  readonly isEditing = (sessionId: SessionId, tabId: TabId): boolean =>
-    [...this.edited].some(tab => tab.sessionId === sessionId && tab.tabId === tabId)
 
   /**
    * Record that a tab has unsaved changes.
    * @param sessionId - Session holding the tab.
    * @param tabId - edited tab.
-   * @param setClosing - starts or withdraws the question in that tab whether to discard the changes and close it.
-   * @returns ends the record once nothing is unsaved.
+   * @param controls - dialog visibility and draft teardown for this tab.
+   * @returns ends the record; passing `true` settles any open question as confirmed because the text is now clean.
    */
-  add(sessionId: SessionId, tabId: TabId, setClosing: (closing: boolean) => void): () => void {
+  add(sessionId: SessionId, tabId: TabId, controls: UnsavedTabControls): (clean?: boolean) => void {
     const tab: UnsavedTab = {
-      sessionId, tabId, setClosing,
-      release: () => { this.tabs.delete(tab) },
+      sessionId, tabId, ...controls,
+      release: (clean = false) => {
+        if (!this.tabs.delete(tab)) return
+        tab.setAsking(false)
+        const resolve = tab.resolve
+        delete tab.resolve
+        resolve?.(clean)
+      },
     }
     this.tabs.add(tab)
     return tab.release
   }
 
+  private find(sessionId: SessionId, tabId: TabId): UnsavedTab | undefined {
+    return [...this.tabs].find(tab => tab.sessionId === sessionId && tab.tabId === tabId)
+  }
+
   /**
-   * Ask in a tab whether to discard its unsaved changes. Only one tab asks at a time, so closing several at once asks in
-   * the last unsaved one and leaves the others open.
+   * Start a confirmation when a tab is unsaved. Only one tab asks at a time, so closing several at once cancels earlier
+   * questions and asks in the last unsaved tab.
    * @param sessionId - Session holding the tab.
-   * @param tabId - tab about to close.
-   * @returns whether the tab has unsaved changes and must stay open for the answer.
+   * @param tabId - tab about to lose its draft.
+   * @returns a promise resolving to the user's answer, or `undefined` when nothing is unsaved.
    */
-  ask(sessionId: SessionId, tabId: TabId): boolean {
-    const asked = [...this.tabs].find(tab => tab.sessionId === sessionId && tab.tabId === tabId)
-    if (asked === undefined) return false
-    for (const tab of this.tabs) tab.setClosing(tab === asked)
-    return true
+  confirm(sessionId: SessionId, tabId: TabId): Promise<boolean> | undefined {
+    const asked = this.find(sessionId, tabId)
+    if (asked === undefined) return undefined
+    for (const tab of this.tabs) {
+      const previous = tab.resolve
+      delete tab.resolve
+      previous?.(false)
+      tab.setAsking(tab === asked)
+    }
+    const { promise, resolve } = Promise.withResolvers<boolean>()
+    asked.resolve = resolve
+    return promise
+  }
+
+  /**
+   * Settle the open confirmation in a tab.
+   * @param sessionId - Session holding the tab.
+   * @param tabId - tab whose dialog was answered.
+   * @param confirmed - whether the user chose to discard unsaved changes.
+   */
+  answer(sessionId: SessionId, tabId: TabId, confirmed: boolean): void {
+    const asked = this.find(sessionId, tabId)
+    if (asked === undefined) return
+    asked.setAsking(false)
+    const resolve = asked.resolve
+    delete asked.resolve
+    resolve?.(confirmed)
+  }
+
+  /**
+   * Drop a tab's draft after a caller outside the tab body received confirmation.
+   * @param sessionId - Session holding the tab.
+   * @param tabId - confirmed tab.
+   */
+  discard(sessionId: SessionId, tabId: TabId): void {
+    this.find(sessionId, tabId)?.discard()
   }
 
   /**
@@ -78,8 +104,7 @@ export class UnsavedTabs {
     window.addEventListener('beforeunload', confirmLeaving)
     return () => {
       window.removeEventListener('beforeunload', confirmLeaving)
-      this.edited.clear()
-      for (const tab of this.tabs) tab.release()
+      for (const tab of [...this.tabs]) tab.release(false)
     }
   }
 }

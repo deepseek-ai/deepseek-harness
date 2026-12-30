@@ -150,6 +150,51 @@ describe('TabDomain — navigation', () => {
   })
 })
 
+describe('TabDomain — body retention', () => {
+  it('keeps one tab mounted until its last hold is released, notifying only when the answer changes', () => {
+    const { domain, controller, current } = harness()
+    const tabId = controller.openContent({ kind: 'text', contentId: 'dsh-resource://file/session/s-one/a.txt', title: 'a' })
+    const sibling = controller.openContent({ kind: 'text', contentId: 'dsh-resource://file/session/s-one/b.txt', title: 'b' })
+    domain.sync(SESSION, current())
+    const occurrence = domain.occurrence(SESSION, { id: tabId })
+    const { keepMounted } = occurrence
+    const seen = vi.fn()
+    keepMounted.subscribe(seen)
+    expect(keepMounted.getSnapshot()).toBe(false)
+    const first = occurrence.retain()
+    const second = occurrence.retain()
+    expect(keepMounted.getSnapshot()).toBe(true)
+    expect(domain.occurrence(SESSION, { id: sibling }).keepMounted.getSnapshot()).toBe(false)
+    first()
+    first()
+    expect(keepMounted.getSnapshot()).toBe(true)
+    second()
+    expect(keepMounted.getSnapshot()).toBe(false)
+    expect(seen).toHaveBeenCalledTimes(2)
+  })
+
+  it('ends every hold with the record, and gives an undone close a new occurrence that nothing holds', () => {
+    const { domain, controller, current } = harness()
+    const tabId = controller.openContent({ kind: 'text', contentId: 'dsh-resource://file/session/s-one/a.txt', title: 'a' })
+    domain.sync(SESSION, current())
+    const closed = domain.occurrence(SESSION, { id: tabId })
+    const release = closed.retain()
+    controller.closeTab(tabId)
+    domain.sync(SESSION, current())
+    expect(closed.keepMounted.getSnapshot()).toBe(false)
+    release()
+    closed.retain()()
+    expect(closed.keepMounted.getSnapshot()).toBe(false)
+
+    controller.undo()
+    domain.sync(SESSION, current())
+    const restored = domain.occurrence(SESSION, { id: tabId })
+    restored.retain()
+    release()
+    expect(restored.keepMounted.getSnapshot()).toBe(true)
+  })
+})
+
 describe('TabDomain — a tab\'s own actions', () => {
   it('opens into the pane holding the tab at call time, including after it was moved', () => {
     const { domain, navigator, controller, current } = harness()

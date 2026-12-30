@@ -15,6 +15,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SidebarRightCloseHandler } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { SidebarRightTabRegistry } from '@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tab-registry.ts'
+import { TabDomain } from '@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tab-domain.ts'
 import { TEXTPREVIEW_ID, TEXTPREVIEW_KIND } from '../src/client/definition.ts'
 import { apply, inject } from '../src/client/index.ts'
 import { OfficeFontAction } from '../src/client/office/OfficeFontAction.tsx'
@@ -36,7 +37,7 @@ import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import { en, ja, zh, es, fr, de, ru, pt } from '../src/client/locales.ts'
 import type { textFace } from '../src/client/face.ts'
 import type { TextPreviewInjected } from '../src/client/TextPreview.tsx'
-import type { TabId, TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TextStore } from '../src/client/store.ts'
 import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../src/defaults.ts'
@@ -85,9 +86,17 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   const stat = vi.fn<ClientRemote['workspaceFiles']['stat']>(async () => answered('v3'))
   const closeHandlers = new Map<string, SidebarRightCloseHandler>()
   const focus = vi.fn()
+  // Closing asks the registered handler again, as the real controller does.
+  const closed = vi.fn()
+  const closeIn = vi.fn((sessionId: SessionId, tabId: TabRecord['id']) => {
+    if (closeHandlers.get(TEXTPREVIEW_KIND)?.(sessionId, { id: tabId } as TabRecord) !== false) closed(sessionId, tabId)
+  })
+  const tabDomain = new TabDomain({ openResourceIn: vi.fn(), openTabIn: vi.fn(), closeIn }, vi.fn())
   ctx.provide('sidebarRight', {
     mounted: { getSnapshot: () => SESSION },
     focus,
+    closeIn,
+    tabDomain,
     tabsIn: (sessionId: SessionId) => sessionId === SESSION
       ? [{ kind: TEXTPREVIEW_KIND, contentId: ADDRESS }, { kind: 'other-kind', contentId: `${ADDRESS}.bak` }]
       : [],
@@ -104,7 +113,7 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   const fiber = ctx.use({ inject: [...inject], apply }, syncedConfig<DocumentPreviewConfig>(values))
   onTestFinished(async () => { await fiber.dispose() })
   await fiber
-  return { ctx, tabs, registered, dictionaries, fiber, read, readBytes, writeBytes, stat, closeHandlers, focus }
+  return { ctx, tabs, registered, dictionaries, fiber, read, readBytes, writeBytes, stat, closeHandlers, focus, closeIn, closed, tabDomain }
 }
 
 describe('ui-sidebar-documentpreview apply', () => {
@@ -250,33 +259,36 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(inject('s-other' as SessionId, instance.actions).isOpen(ADDRESS)).toBe(false)
   })
 
-  it('saves drafts through the workspace Remote, keeps edited tabs mounted, and holds unsaved tabs and the page for an answer', async () => {
-    const { tabs, registered, readBytes, writeBytes, stat, closeHandlers, focus, fiber } = await boot()
-    readBytes.mockImplementation(async () => complete('one\n'))
-    const registration = registered.find(entry => entry.component === TextPreview)
+  /** Boot the plugin with one-line files, and start editing the same tab id in the Sessions a spec names. */
+  async function bootEditing() {
+    const h = await boot()
+    h.readBytes.mockImplementation(async () => complete('one\n'))
+    const registration = h.registered.find(entry => entry.component === TextPreview)
     if (registration === undefined) throw new Error('missing preview registration')
-    const keepMounted = tabs.get(TEXTPREVIEW_KIND)?.keepMounted as (sessionId: SessionId, tabId: TabId) => boolean
     const edit = async (sessionId: SessionId) => {
       const instance = (registration.store as TextStore).create()
       const face = (registration.inject as ReturnType<typeof textFace>)(sessionId, instance.actions)
       const controller = new AbortController()
       const { signal } = controller
       onTestFinished(() => { controller.abort() })
+      h.tabDomain.navigate(sessionId, TAB_ID, { address: ADDRESS, params: undefined })
+      const { keepMounted } = h.tabDomain.occurrence(sessionId, { id: TAB_ID })
+      expect(keepMounted.getSnapshot()).toBe(false)
       face.loadEdit(TAB_ID, FILE, signal)
       await vi.waitFor(() => { expect(instance.getSnapshot().byTab[TAB_ID]?.edit).toBeDefined() })
-      return { face, signal, closing: () => instance.getSnapshot().byTab[TAB_ID]?.closing }
+      return {
+        face, signal, draft: () => instance.getSnapshot().byTab[TAB_ID]?.edit, mounted: () => keepMounted.getSnapshot(),
+      }
     }
-    const close = (sessionId: SessionId) => closeHandlers.get(TEXTPREVIEW_KIND)?.(sessionId, { id: TAB_ID } as TabRecord)
     const leavesPage = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+    return { ...h, edit, leavesPage }
+  }
 
-    const { face, signal, closing } = await edit(SESSION)
-    expect(keepMounted(SESSION, TAB_ID)).toBe(true)
-    expect(close(SESSION)).toBeUndefined()
+  it('saves drafts through the workspace Remote and keeps the tab mounted throughout edit mode', async () => {
+    const { edit, readBytes, writeBytes, stat } = await bootEditing()
+    const { face, signal, mounted } = await edit(SESSION)
+    expect(mounted()).toBe(true)
     face.setDirty(TAB_ID, true)
-    expect(close(SESSION)).toBe(false)
-    expect(closing()).toBe(true)
-    expect(focus).toHaveBeenCalledExactlyOnceWith(TAB_ID, { reveal: true })
-    expect(leavesPage()).toBe(false)
 
     // The file changed on disk, so the first save is refused and the second one overwrites it.
     writeBytes.mockResolvedValueOnce({ ok: false, error: new RemoteError('workspace-file/conflict', 'changed', { path: FILE.path }) })
@@ -285,25 +297,65 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(stat).not.toHaveBeenCalled()
     await expect(face.saveEdit(TAB_ID, FILE, signal, 'é')).resolves.toBe(true)
     expect(stat).toHaveBeenCalledExactlyOnceWith(FILE.sessionId, { path: FILE.path }, expect.any(AbortSignal))
-    face.setDirty(TAB_ID, false)
-    expect(keepMounted(SESSION, TAB_ID)).toBe(true)
     expect(writeBytes.mock.calls.map(call => call.slice(0, 4))).toEqual(['v1', 'v3'].map(
-      expectedVersion => [FILE.sessionId, { path: FILE.path }, 'w6k=', { expectedVersion }],
+      baseVersion => [FILE.sessionId, { path: FILE.path }, 'w6k=', { kind: 'replace', baseVersion }],
     ))
-    expect(close(SESSION)).toBeUndefined()
-    expect(leavesPage()).toBe(true)
+    face.setDirty(TAB_ID, false)
+    expect(mounted()).toBe(true)
     face.exitEdit(TAB_ID)
-    expect(keepMounted(SESSION, TAB_ID)).toBe(false)
+    expect(mounted()).toBe(false)
+  })
 
-    // A Session in the background asks when its tab shows again.
-    const other = 's-background' as SessionId
-    const background = await edit(other)
-    background.face.setDirty(TAB_ID, true)
-    expect(close(other)).toBe(false)
-    expect(focus).toHaveBeenCalledOnce()
-    expect(keepMounted(other, TAB_ID)).toBe(true)
+  it('keeps an unsaved tab and the page open until the user agrees to lose the text, then closes the tab', async () => {
+    const { edit, closeIn, closed, focus, leavesPage } = await bootEditing()
+    const { face, draft, mounted } = await edit(SESSION)
+    expect(leavesPage()).toBe(true)
+    face.setDirty(TAB_ID, true)
+    expect(leavesPage()).toBe(false)
+    closeIn(SESSION, TAB_ID)
+    expect(draft()?.asking).toBe(true)
+    expect(focus).toHaveBeenCalledExactlyOnceWith(TAB_ID, { reveal: true })
+    face.answerUnsaved(TAB_ID, false)
+    await Promise.resolve()
+    expect(draft()).toMatchObject({ dirty: true, asking: false })
+    expect(closed).not.toHaveBeenCalled()
+
+    closeIn(SESSION, TAB_ID)
+    face.answerUnsaved(TAB_ID, true)
+    await vi.waitFor(() => { expect(closed).toHaveBeenCalledExactlyOnceWith(SESSION, TAB_ID) })
+    expect(draft()).toBeUndefined()
+    expect(mounted()).toBe(false)
+    expect(leavesPage()).toBe(true)
+  })
+
+  it('closes a tab without an answer once its text is saved, and one without unsaved text at once', async () => {
+    const { edit, closeIn, closed } = await bootEditing()
+    const { face, signal, draft } = await edit(SESSION)
+    face.setDirty(TAB_ID, true)
+    const saved = face.saveEdit(TAB_ID, FILE, signal, 'two\n')
+    closeIn(SESSION, TAB_ID)
+    await expect(saved).resolves.toBe(true)
+    expect(closed).not.toHaveBeenCalled()
+    face.setDirty(TAB_ID, false)
+    await vi.waitFor(() => { expect(closed).toHaveBeenCalledOnce() })
+    // The tab record ends the edit; closing had nothing to discard.
+    expect(draft()).toMatchObject({ dirty: false, asking: false })
+    closeIn(SESSION, TAB_ID)
+    expect(closed).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks in a background Session without taking focus, and lets go of every tab when the plugin is disposed', async () => {
+    const { edit, closeIn, closed, closeHandlers, focus, fiber, leavesPage } = await bootEditing()
+    const { face, draft, mounted } = await edit('s-background' as SessionId)
+    face.setDirty(TAB_ID, true)
+    closeIn('s-background' as SessionId, TAB_ID)
+    expect(draft()?.asking).toBe(true)
+    expect(focus).not.toHaveBeenCalled()
+    expect(mounted()).toBe(true)
+
     await fiber.dispose()
-    expect(keepMounted(other, TAB_ID)).toBe(false)
+    expect(mounted()).toBe(false)
+    expect(closed).not.toHaveBeenCalled()
     expect(closeHandlers.size).toBe(0)
     expect(leavesPage()).toBe(true)
   })

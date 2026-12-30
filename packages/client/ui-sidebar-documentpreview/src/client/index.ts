@@ -102,13 +102,22 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
 
   const store = createTextStore()
   const unsaved = new UnsavedTabs()
-  // The mounted editor holds edited text, its undo history, and its find panel.
-  ctx.effect(() => ctx.sidebarRightTabs.register({ ...textDefinition(), keepMounted: unsaved.isEditing }), 'ui-sidebar-documentpreview: text type')
+  const retained = new Set<() => void>()
+  ctx.effect(() => () => {
+    for (const release of [...retained]) release()
+  }, 'ui-sidebar-documentpreview: retained tabs')
+  ctx.effect(() => ctx.sidebarRightTabs.register(textDefinition()), 'ui-sidebar-documentpreview: text type')
   ctx.effect(() => unsaved.guardPage(), 'ui-sidebar-documentpreview: leaving the page')
   ctx.effect(() => ctx.sidebarRight.registerCloseHandler(TEXTPREVIEW_KIND, (sessionId, tab) => {
-    if (!unsaved.ask(sessionId, tab.id)) return undefined
+    const confirmed = unsaved.confirm(sessionId, tab.id)
+    if (confirmed === undefined) return undefined
     // The question shows in the tab's body, which only the selected tab renders.
     if (ctx.sidebarRight.mounted.getSnapshot() === sessionId) ctx.sidebarRight.focus(tab.id, { reveal: true })
+    void confirmed.then((ok) => {
+      if (!ok) return
+      unsaved.discard(sessionId, tab.id)
+      ctx.sidebarRight.closeIn(sessionId, tab.id)
+    })
     return false
   }), 'ui-sidebar-documentpreview: closing an unsaved tab')
   const face = textFace(
@@ -116,11 +125,21 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
     (file, signal) => ctx.remote.workspaceFiles.readBytes(file.sessionId, locationOf(file), {}, signal),
     ctx.resources,
     {
-      write: (file, data, expectedVersion, signal) => ctx.remote.workspaceFiles.writeBytes(
-        file.sessionId, locationOf(file), bytesToBase64(data), { expectedVersion }, signal,
+      write: (file, data, options, signal) => ctx.remote.workspaceFiles.writeBytes(
+        file.sessionId, locationOf(file), bytesToBase64(data), options, signal,
       ),
       stat: (file, signal) => ctx.remote.workspaceFiles.stat(file.sessionId, locationOf(file), signal),
       unsaved,
+      // The mounted editor holds edited text, its undo history, and its find panel.
+      retain: (sessionId, tabId) => {
+        const releaseOccurrence = ctx.sidebarRight.tabDomain.occurrence(sessionId, { id: tabId }).retain()
+        const release = (): void => {
+          if (!retained.delete(release)) return
+          releaseOccurrence()
+        }
+        retained.add(release)
+        return release
+      },
     },
   )
   const source = { getSnapshot: previews.getSnapshot, subscribe: previews.subscribe }

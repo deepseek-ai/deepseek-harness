@@ -397,14 +397,14 @@ export class WorkspaceFiles extends TypertRemoteService {
   }
 
   /**
-   * Atomically create or replace one regular file with exact bytes. The write takes place only while the file still
-   * has `options.expectedVersion`, or, when that is `null`, while nothing exists at the path; otherwise it fails with
-   * `workspace-file/conflict` and leaves the disk unchanged. Directories, symlinks, and content above `maxFileBytes`
-   * are refused. The Session's sandbox mode confines its Agent, not the user, so it does not apply here.
+   * Atomically create or replace one regular file with exact bytes. A `create` write takes place only while nothing
+   * exists at the path, and a `replace` write only while the file still has `options.baseVersion`; otherwise it fails
+   * with `workspace-file/conflict` and leaves the disk unchanged. Directories, symlinks, and content above
+   * `maxFileBytes` are refused. The Session's sandbox mode confines its Agent, not the user, so it does not apply here.
    * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
    * @param location - target host and absolute file path.
    * @param data - canonical base64 encoding of the complete new content.
-   * @param options - the version being replaced, or `null` to create the file.
+   * @param options - whether to create a missing file or replace `baseVersion`.
    * @param signal - caller cancellation.
    * @returns the written file's absolute path, version, and byte size.
    */
@@ -417,7 +417,6 @@ export class WorkspaceFiles extends TypertRemoteService {
     signal: AbortSignal,
   ): Promise<WorkspaceFileStat> {
     const { path } = location
-    const { expectedVersion } = options
     const host = authorizeLocation(workspaceFileScope, location)
     const { rootDir } = workspaceFileScope.roots.find(root => root.host === host) as WorkspaceRootBinding
     const bytes = Buffer.from(data, 'base64')
@@ -434,9 +433,7 @@ export class WorkspaceFiles extends TypertRemoteService {
       if (entry !== undefined && entry.type !== 'file') {
         throw new RemoteError('workspace-file/not-regular-file', `"${path}" is a ${entry.type}`, { path, kind: entry.type })
       }
-      const expected: FsWriteIntent = expectedVersion === null
-        ? { kind: 'createIfAbsent' }
-        : { kind: 'replaceIfVersion', version: expectedVersion as FsVersion }
+      const expected = writeIntentOf(options)
       try {
         const target = await access.fs.resolve(path, { signal })
         const { version } = await access.fs.writeBytes(
@@ -754,6 +751,24 @@ export class WorkspaceFiles extends TypertRemoteService {
       }
       throw error
     }
+  }
+}
+
+/* v8 ignore start -- exhaustive WorkspaceByteWriteOptions discriminant */
+function assertNever(value: never): never {
+  throw new Error(`Unexpected workspace byte write option: ${JSON.stringify(value)}`)
+}
+/* v8 ignore stop */
+
+function writeIntentOf(options: WorkspaceByteWriteOptions): FsWriteIntent {
+  switch (options.kind) {
+    case 'create':
+      return { kind: 'createIfAbsent' }
+    case 'replace':
+      return { kind: 'replaceIfVersion', version: options.baseVersion as FsVersion }
+    /* v8 ignore next 2 -- exhaustive WorkspaceByteWriteOptions discriminant */
+    default:
+      return assertNever(options)
   }
 }
 

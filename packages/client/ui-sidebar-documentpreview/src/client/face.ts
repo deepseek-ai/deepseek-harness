@@ -9,6 +9,8 @@ import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import type { WorkspaceByteWriteOptions, WorkspaceFileStat } from '@deepseek-ai/dsh-api-workspace-files/types'
+import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import {
   locationOf, type ReadDocumentBytes, type ReadWorkspaceFilePage, type SessionFile, type StatDocument, type WriteDocumentBytes,
 } from './rpc.ts'
@@ -16,7 +18,7 @@ import { editPhase, type EditDraft, type EditFailure, type EditResult, type Text
 import type { UnsavedTabs } from './unsaved.ts'
 import { decodeUtf8, encodeUtf8, sameBytes } from './utf8.ts'
 import type { DocumentLoadMode } from './document/registry.ts'
-import type { Resources } from '@deepseek-ai/dsh-client-resources/client'
+import type { ResourceSnapshot, Resources } from '@deepseek-ai/dsh-client-resources/client'
 import { ResourceGroup } from './document/resource-group.ts'
 
 /** The preview's injected business face, as the body receives it. */
@@ -90,6 +92,25 @@ export interface TextInjected {
   readonly loadEdit: (tabId: TabId, file: SessionFile, signal: AbortSignal, observedVersion?: string, discard?: boolean) => void
   /** Drop the draft and return to the read-only preview of the last loaded or saved text. @param tabId - owning tab. */
   readonly exitEdit: (tabId: TabId) => void
+  /**
+   * Toggle automatic refresh for a tab and immediately catch up an edited clean file when turned on.
+   * @param tabId - owning tab.
+   * @param signal - tab lifetime.
+   */
+  readonly toggleAutoRefresh: (tabId: TabId, signal: AbortSignal) => void
+  /**
+   * Ask the user before an action drops unsaved changes; resolves `true` immediately when nothing is unsaved, or once
+   * the user discards the draft or a pending save finishes cleanly.
+   * @param tabId - owning tab.
+   * @returns whether the caller may proceed.
+   */
+  readonly confirmLeave: (tabId: TabId) => Promise<boolean>
+  /**
+   * Settle the unsaved-changes dialog in a tab.
+   * @param tabId - owning tab.
+   * @param confirmed - whether the user chose to discard unsaved changes.
+   */
+  readonly answerUnsaved: (tabId: TabId, confirmed: boolean) => void
   /** Record whether the editor's text differs from the one on disk. @param tabId - owning tab. @param dirty - whether it differs. */
   readonly setDirty: (tabId: TabId, dirty: boolean) => void
   /** Close the force-save confirmation without writing, keeping the draft as it is. @param tabId - owning tab. */
@@ -112,6 +133,8 @@ export interface DocumentEditing {
   readonly write: WriteDocumentBytes
   readonly stat: StatDocument
   readonly unsaved: UnsavedTabs
+  /** Keep a tab's initialized body and Session view mounted while edit mode lasts. */
+  readonly retain?: (sessionId: SessionId, tabId: TabId) => () => void
 }
 
 /**
@@ -121,21 +144,34 @@ export interface DocumentEditing {
  */
 interface TabReads {
   group: ResourceGroup
+  address?: string
   generation: number
   version: string | undefined
+  observedVersion?: string | undefined
+  failedDiskVersion?: string | undefined
+  autoRefresh: boolean
   mode: DocumentLoadMode
   rendererId?: string
   controller?: AbortController
   /** Present only in edit mode; `data` is the file as last loaded or saved. */
   edit?: { readonly draft: EditDraft; readonly data: Uint8Array }
+  /** Whether a complete read for edit mode is currently in flight. */
+  editInFlight: boolean
+  /** Subscription to the edited file's metadata source; active throughout edit mode. */
+  watch?: {
+    readonly file: SessionFile
+    readonly signal: AbortSignal
+    readonly source: ReturnType<Resources['source']>
+    readonly stop: () => void
+  }
   /** Disk version already compared while unsaved; a newer disk version compares again. */
   comparedVersion?: string | undefined
   /** Cancels the latest edit operation: a load, a save, or a version check. */
   editWork: AbortController
-  /** Ends the edit-mode record; present throughout edit mode. */
-  edited?: () => void
+  /** Releases the tab occurrence's `keepMounted` hold; present throughout edit mode. */
+  retained?: () => void
   /** Ends the unsaved-tab record; present only while the draft has unsaved changes. */
-  unsaved?: () => void
+  unsaved?: (clean?: boolean) => void
 }
 
 /**
@@ -156,26 +192,45 @@ export function textFace(
 ): (sessionId: SessionId, actions: BoundActions<TextStore>) => TextInjected {
   const create = (sessionId: SessionId, actions: BoundActions<TextStore>): TextInjected => {
     const tabs = new Map<TabId, TabReads>()
-    const trackUnsaved = (tabId: TabId, reads: TabReads): void => {
+    const setAsking = (tabId: TabId, reads: TabReads, asking: boolean): void => {
+      if (reads.edit === undefined || Boolean(reads.edit.draft.asking) === asking) return
+      const draft = { ...reads.edit.draft, asking }
+      reads.edit = { ...reads.edit, draft }
+      actions.dirtied(tabId, draft)
+    }
+    const trackUnsaved = (tabId: TabId, reads: TabReads, clean = false): void => {
       if (reads.edit !== undefined) {
-        reads.edited ??= editing.unsaved.edit(sessionId, tabId)
+        const retain = editing.retain
+        if (retain !== undefined) reads.retained ??= retain(sessionId, tabId)
       } else {
-        reads.edited?.()
-        delete reads.edited
+        reads.watch?.stop()
+        delete reads.watch
+        reads.retained?.()
+        delete reads.retained
       }
       if (editPhase(reads.edit?.draft) !== 'clean') {
-        reads.unsaved ??= editing.unsaved.add(sessionId, tabId, (closing) => { actions.closing(tabId, closing) })
+        reads.unsaved ??= editing.unsaved.add(sessionId, tabId, {
+          setAsking: (asking) => { setAsking(tabId, reads, asking) },
+          discard: () => { endEdit(tabId, reads) },
+        })
       } else {
-        reads.unsaved?.()
+        reads.unsaved?.(clean)
         delete reads.unsaved
       }
     }
-    const publishEdit = (tabId: TabId, reads: TabReads, edit: TabReads['edit'], result: EditResult = {}): void => {
+    const publishEdit = (tabId: TabId, reads: TabReads, edit: TabReads['edit'], result: EditResult = {}, clean = false): void => {
+      reads.editInFlight = false
       if (edit === undefined) delete reads.edit
       else reads.edit = edit
-      if (result.version !== undefined) reads.version = result.version
+      if (result.failure === undefined) delete reads.failedDiskVersion
+      else reads.failedDiskVersion = result.failure.failedDiskVersion
+      if (result.version !== undefined) {
+        reads.version = result.version
+        if (result.observedVersion !== undefined) reads.observedVersion = result.observedVersion
+      }
       actions.edited(tabId, edit?.draft, result)
-      trackUnsaved(tabId, reads)
+      trackUnsaved(tabId, reads, clean)
+      syncDiskEdit(tabId, reads)
     }
     /** End an operation that leaves the edited text, if there is one, as it is. */
     const settleEdit = (tabId: TabId, reads: TabReads, change: Partial<EditDraft>, result?: EditResult): void => {
@@ -184,6 +239,7 @@ export function textFace(
     /** Start an edit operation; a later one, the end of edit mode, or the end of the tab aborts it. */
     const beginEditWork = (reads: TabReads, signal: AbortSignal): AbortSignal => {
       reads.editWork.abort()
+      reads.editInFlight = false
       reads.editWork = new AbortController()
       return AbortSignal.any([signal, reads.editWork.signal])
     }
@@ -209,7 +265,8 @@ export function textFace(
       const held = tabs.get(tabId)
       if (held !== undefined) return held
       const created: TabReads = {
-        generation: 0, version: undefined, mode: 'text-pages', editWork: new AbortController(),
+        generation: 0, version: undefined, autoRefresh: true, mode: 'text-pages',
+        editInFlight: false, editWork: new AbortController(),
         group: new ResourceGroup(resources, (version) => { actions.resourceChanged(tabId, version) }),
       }
       tabs.set(tabId, created)
@@ -232,6 +289,8 @@ export function textFace(
         reads.mode = mode
         reads.generation++
         reads.version = undefined
+        delete reads.observedVersion
+        delete reads.failedDiskVersion
         actions.reset(tabId)
       }
       return reads
@@ -240,6 +299,7 @@ export function textFace(
       if (signal.aborted) return
       const reads = modeOf(tabId, signal, 'text-pages')
       const { generation } = reads
+      if (reads.version === undefined && reads.observedVersion === undefined) reads.observedVersion = observedVersion
       actions.loading(tabId, 'text-pages', observedVersion)
       void read(file.sessionId, locationOf(file), offset, signal).then((result) => {
         if (signal.aborted || reads.generation !== generation) return
@@ -293,73 +353,114 @@ export function textFace(
       endEdit(tabId, reads)
       reads.generation += 1
       reads.version = undefined
+      delete reads.observedVersion
+      delete reads.failedDiskVersion
       actions.reset(tabId)
       if (mode === 'text-pages') loadPage(tabId, file, 1, signal, observedVersion)
       else loadAll(tabId, file, signal, observedVersion)
+    }
+    const loadEdit = (
+      tabId: TabId, file: SessionFile, signal: AbortSignal, observedVersion?: string, discard = false,
+    ): void => {
+      if (signal.aborted) return
+      const reads = modeOf(tabId, signal, 'text-pages')
+      const alreadyCompared = observedVersion !== undefined && reads.comparedVersion === observedVersion
+      if (!discard && reads.edit?.draft.dirty === true && alreadyCompared) return
+      // A page still in flight must not join the complete text or restart the preview.
+      reads.generation += 1
+      const replaces = reads.edit === undefined || (discard && reads.edit.draft.dirty)
+      const lifetime = beginEditWork(reads, signal)
+      reads.editInFlight = true
+      actions.editLoading(tabId, replaces ? 'replace' : 'refresh')
+      void readContent(file, lifetime).then((result) => {
+        if (lifetime.aborted) return
+        const { edit } = reads
+        // Text typed since the read started counts as well.
+        const unsaved = !replaces && edit?.draft.dirty === true
+        const fail = (failure: EditFailure): void => {
+          settleEdit(tabId, reads, {}, { failure })
+        }
+        if (!result.ok) {
+          fail({ kind: 'load', error: result.error, failedDiskVersion: observedVersion })
+          return
+        }
+        const { data, version } = result.value
+        if (!replaces && edit !== undefined && sameBytes(data, edit.data)) {
+          delete reads.comparedVersion
+          settleEdit(tabId, reads, { outsideChange: false, saveConflict: undefined }, { version, observedVersion })
+          return
+        }
+        if (unsaved) {
+          reads.comparedVersion = observedVersion
+          settleEdit(tabId, reads, { outsideChange: true })
+          return
+        }
+        const decoded = decodeUtf8(data)
+        if (decoded === undefined) {
+          fail({ kind: 'not-utf8', failedDiskVersion: observedVersion })
+          return
+        }
+        const { text, ...document } = decoded
+        delete reads.comparedVersion
+        if (reads.watch === undefined) {
+          const address = reads.address ?? sessionFileAddress(file.sessionId, file.path, file.hostId)
+          const source = resources.source(address)
+          reads.watch = { file, signal, source, stop: source.subscribe(() => { syncDiskEdit(tabId, reads) }) }
+        }
+        const draft = { document, dirty: false, saving: false, outsideChange: false }
+        publishEdit(tabId, reads, { draft, data }, { version, text, observedVersion }, true)
+      })
+    }
+    // Clean text follows the disk; unsaved text compares bytes with it; a pending save or force-save prompt waits.
+    const syncDiskEdit = (tabId: TabId, reads: TabReads): void => {
+      const { watch, edit } = reads
+      if (watch === undefined || edit === undefined || reads.editInFlight || watch.signal.aborted) return
+      const phase = editPhase(edit.draft)
+      if (phase === 'saving' || phase === 'conflict' || (phase === 'clean' && !reads.autoRefresh)) return
+      const snapshot = watch.source.getSnapshot() as ResourceSnapshot<WorkspaceFileStat>
+      if (snapshot.status !== 'live' || snapshot.value === undefined) return
+      const diskVersion = snapshot.value.version
+      if (reads.version === undefined || diskVersion === reads.version || diskVersion === reads.observedVersion) return
+      if (reads.failedDiskVersion !== undefined && reads.failedDiskVersion === diskVersion) return
+      if (phase === 'unsaved' && reads.comparedVersion === diskVersion) return
+      loadEdit(tabId, watch.file, watch.signal, diskVersion)
     }
     return {
       addResource: (tabId, address, signal) => {
         if (!signal.aborted) readsOf(tabId, signal).group.add(address)
       },
       setResources: (tabId, addresses, signal) => {
-        if (!signal.aborted) readsOf(tabId, signal).group.set(addresses)
+        if (signal.aborted) return
+        const reads = readsOf(tabId, signal)
+        if (addresses[0] !== undefined) reads.address = addresses[0]
+        reads.group.set(addresses)
       },
       loadPage, reloadPages: restart, loadAll,
       prepareRenderer: (tabId, signal, rendererId, observedVersion, reload = false) => {
         if (signal.aborted) return
-        modeOf(tabId, signal, 'renderer', rendererId)
-        if (reload) actions.reset(tabId)
+        const reads = modeOf(tabId, signal, 'renderer', rendererId)
+        if (reload) {
+          delete reads.observedVersion
+          delete reads.failedDiskVersion
+          actions.reset(tabId)
+        }
         actions.loading(tabId, 'renderer', observedVersion, rendererId)
       },
       reloadAll: (tabId, file, signal, observedVersion) => { restart(tabId, file, signal, observedVersion, 'bytes-complete') },
-      loadEdit: (tabId, file, signal, observedVersion, discard = false) => {
-        if (signal.aborted) return
-        const reads = modeOf(tabId, signal, 'text-pages')
-        const alreadyCompared = observedVersion !== undefined && reads.comparedVersion === observedVersion
-        if (!discard && reads.edit?.draft.dirty === true && alreadyCompared) return
-        // A page still in flight must not join the complete text or restart the preview.
-        reads.generation += 1
-        const replaces = reads.edit === undefined || (discard && reads.edit.draft.dirty)
-        const lifetime = beginEditWork(reads, signal)
-        actions.editLoading(tabId, replaces ? 'replace' : 'refresh')
-        void readContent(file, lifetime).then((result) => {
-          if (lifetime.aborted) return
-          const { edit } = reads
-          // Text typed since the read started counts as well.
-          const unsaved = !replaces && edit?.draft.dirty === true
-          const fail = (failure: EditFailure): void => {
-            settleEdit(tabId, reads, {}, { failure })
-          }
-          if (!result.ok) {
-            fail({ kind: 'load', error: result.error, failedDiskVersion: observedVersion })
-            return
-          }
-          const { data, version } = result.value
-          if (!replaces && edit !== undefined && sameBytes(data, edit.data)) {
-            delete reads.comparedVersion
-            settleEdit(tabId, reads, { outsideChange: false, saveConflict: undefined }, { version, observedVersion })
-            return
-          }
-          if (unsaved) {
-            reads.comparedVersion = observedVersion
-            settleEdit(tabId, reads, { outsideChange: true })
-            return
-          }
-          const decoded = decodeUtf8(data)
-          if (decoded === undefined) {
-            fail({ kind: 'not-utf8', failedDiskVersion: observedVersion })
-            return
-          }
-          const { text, ...document } = decoded
-          delete reads.comparedVersion
-          const draft = { document, dirty: false, saving: false, outsideChange: false }
-          publishEdit(tabId, reads, { draft, data }, { version, text, observedVersion })
-        })
-      },
+      loadEdit,
       exitEdit: (tabId) => {
         const reads = tabs.get(tabId)
         if (reads !== undefined) endEdit(tabId, reads)
       },
+      toggleAutoRefresh: (tabId, signal) => {
+        if (signal.aborted) return
+        const reads = readsOf(tabId, signal)
+        reads.autoRefresh = !reads.autoRefresh
+        actions.toggledAutoRefresh(tabId)
+        syncDiskEdit(tabId, reads)
+      },
+      confirmLeave: tabId => editing.unsaved.confirm(sessionId, tabId) ?? Promise.resolve(true),
+      answerUnsaved: (tabId, confirmed) => { editing.unsaved.answer(sessionId, tabId, confirmed) },
       setDirty: (tabId, dirty) => {
         const reads = tabs.get(tabId)
         if (reads?.edit === undefined || reads.edit.draft.dirty === dirty) return
@@ -367,7 +468,8 @@ export function textFace(
         const draft = { ...reads.edit.draft, dirty, ...(!dirty ? { outsideChange: false } : {}) }
         reads.edit = { ...reads.edit, draft }
         actions.dirtied(tabId, draft)
-        trackUnsaved(tabId, reads)
+        trackUnsaved(tabId, reads, !dirty)
+        if (!dirty) syncDiskEdit(tabId, reads)
       },
       cancelSaveConflict: (tabId) => {
         const reads = tabs.get(tabId)
@@ -376,13 +478,14 @@ export function textFace(
         reads.edit = { ...reads.edit, draft }
         actions.dirtied(tabId, draft)
         trackUnsaved(tabId, reads)
+        syncDiskEdit(tabId, reads)
       },
       saveEdit: async (tabId, file, signal, text) => {
         const reads = tabs.get(tabId)
         if (signal.aborted || reads?.edit === undefined || reads.version === undefined || reads.edit.draft.saving) return false
         const { draft: { document, saveConflict }, data: base } = reads.edit
         const force = saveConflict !== undefined
-        let replaced: string | null = reads.version
+        let target: WorkspaceByteWriteOptions = { kind: 'replace', baseVersion: reads.version }
         const lifetime = beginEditWork(reads, signal)
         settleEdit(tabId, reads, { saving: true, saveConflict: undefined })
         if (force) {
@@ -392,17 +495,17 @@ export function textFace(
             settleEdit(tabId, reads, { dirty: true }, { failure: { kind: 'save', error: disk.error } })
             return false
           }
-          replaced = disk.ok ? disk.value.version : null
+          target = disk.ok ? { kind: 'replace', baseVersion: disk.value.version } : { kind: 'create' }
         }
         const data = encodeUtf8(text, document)
-        let result = await editing.write(file, data, replaced, lifetime)
+        let result = await editing.write(file, data, target, lifetime)
         let conflictKind: 'modified' | 'deleted' = 'modified'
         const aborted = (): boolean => lifetime.aborted
         if (!lifetime.aborted && !result.ok && result.error.code === 'workspace-file/conflict') {
           const disk = await readContent(file, lifetime)
           if (aborted()) return false
           if (!force && disk.ok && sameBytes(disk.value.data, base)) {
-            result = await editing.write(file, data, disk.value.version, lifetime)
+            result = await editing.write(file, data, { kind: 'replace', baseVersion: disk.value.version }, lifetime)
           } else if (!disk.ok && disk.error.code === 'workspace-file/not-found') {
             conflictKind = 'deleted'
           }

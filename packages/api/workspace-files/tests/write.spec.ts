@@ -23,7 +23,7 @@ afterEach(async () => {
 })
 
 describe('workspaceFiles.writeBytes', () => {
-  it('replaces the expected version with the exact bytes and reports the new version', async () => {
+  it('replaces the base version with the exact bytes and reports the new version', async () => {
     const file = join(harness.workspace, 'data.bin')
     await writeFile(file, 'old')
     const endpoint = harness.endpoint()
@@ -31,7 +31,7 @@ describe('workspaceFiles.writeBytes', () => {
     const bytes = Uint8Array.from({ length: 256 }, (_, index) => index)
 
     const written = await endpoint.writeBytes(
-      harness.scope, local('data.bin'), base64(bytes), { expectedVersion: before.version }, signal(),
+      harness.scope, local('data.bin'), base64(bytes), { kind: 'replace', baseVersion: before.version }, signal(),
     )
 
     expect(written).toEqual({ ...await endpoint.stat(harness.scope, local('data.bin'), signal()), bytes: 256 })
@@ -43,8 +43,8 @@ describe('workspaceFiles.writeBytes', () => {
     const endpoint = harness.endpoint()
     const target = local('new/dir/empty.txt')
 
-    expect(await endpoint.writeBytes(harness.scope, target, '', { expectedVersion: null }, signal())).toMatchObject({ bytes: 0 })
-    expect(await failureOf(endpoint.writeBytes(harness.scope, target, base64('x'), { expectedVersion: null }, signal())))
+    expect(await endpoint.writeBytes(harness.scope, target, '', { kind: 'create' }, signal())).toMatchObject({ bytes: 0 })
+    expect(await failureOf(endpoint.writeBytes(harness.scope, target, base64('x'), { kind: 'create' }, signal())))
       .toEqual({ code: 'workspace-file/conflict', details: target })
     expect(await readFile(target.path, 'utf8')).toBe('')
   })
@@ -55,7 +55,7 @@ describe('workspaceFiles.writeBytes', () => {
     const endpoint = harness.endpoint()
     const { version } = await endpoint.stat(harness.scope, local('notes.ts'), signal())
     const conflict = { code: 'workspace-file/conflict', details: local('notes.ts') }
-    const write = () => endpoint.writeBytes(harness.scope, local('notes.ts'), base64('mine'), { expectedVersion: version }, signal())
+    const write = () => endpoint.writeBytes(harness.scope, local('notes.ts'), base64('mine'), { kind: 'replace', baseVersion: version }, signal())
 
     // The other writer finishes after this call has started but before the backend compares versions.
     const resolve = harness.ctx.fs.resolve.bind(harness.ctx.fs)
@@ -74,7 +74,7 @@ describe('workspaceFiles.writeBytes', () => {
   it.each(['not base64!', 'YQ', 'YR==', '_-8=', ' YQ=='])('refuses %j instead of storing other bytes', async (data) => {
     const write = vi.spyOn(harness.ctx.fs, 'writeBytes')
     expect(await failureOf(harness.endpoint().writeBytes(
-      harness.scope, local('new.txt'), data, { expectedVersion: null }, signal(),
+      harness.scope, local('new.txt'), data, { kind: 'create' }, signal(),
     ))).toEqual({ code: 'gateway/bad-request', details: {} })
     expect(write).not.toHaveBeenCalled()
   })
@@ -82,10 +82,10 @@ describe('workspaceFiles.writeBytes', () => {
   it('accepts content at maxFileBytes and refuses one byte more', async () => {
     const endpoint = harness.endpoint({ maxFileBytes: 8 })
     const target = local('capped.txt')
-    const { version } = await endpoint.writeBytes(harness.scope, target, base64('12345678'), { expectedVersion: null }, signal())
+    const { version } = await endpoint.writeBytes(harness.scope, target, base64('12345678'), { kind: 'create' }, signal())
 
     expect(await failureOf(endpoint.writeBytes(
-      harness.scope, target, base64('123456789'), { expectedVersion: version }, signal(),
+      harness.scope, target, base64('123456789'), { kind: 'replace', baseVersion: version }, signal(),
     ))).toEqual({ code: 'workspace-file/too-large', details: { ...target, limit: 8 } })
     expect(await readFile(target.path, 'utf8')).toBe('12345678')
   })
@@ -98,7 +98,7 @@ describe('workspaceFiles.writeBytes', () => {
 
     for (const [name, kind] of [['link.ts', 'symlink'], ['dangling.ts', 'symlink'], ['dir', 'directory']] as const) {
       expect(await failureOf(harness.endpoint().writeBytes(
-        harness.scope, local(name), base64('x'), { expectedVersion: null }, signal(),
+        harness.scope, local(name), base64('x'), { kind: 'create' }, signal(),
       ))).toEqual({ code: 'workspace-file/not-regular-file', details: { ...local(name), kind } })
     }
     expect(await readFile(join(harness.outside, 'outside.ts'), 'utf8')).toBe('old')
@@ -107,7 +107,7 @@ describe('workspaceFiles.writeBytes', () => {
   it('reaches files outside the workspace without the Session sandbox mode', async () => {
     const write = vi.spyOn(harness.ctx.fs, 'writeBytes')
     const target = { path: `${harness.outside}/new.ts` }
-    await harness.endpoint().writeBytes(harness.scope, target, base64('x'), { expectedVersion: null }, signal())
+    await harness.endpoint().writeBytes(harness.scope, target, base64('x'), { kind: 'create' }, signal())
 
     expect(await readFile(target.path, 'utf8')).toBe('x')
     expect(write.mock.calls[0]?.[4]).toEqual({ mode: 'danger-full-access', workspaceRoot: harness.scope.roots[0]?.rootDir })
@@ -117,18 +117,18 @@ describe('workspaceFiles.writeBytes', () => {
     await writeFile(join(harness.workspace, 'plain.ts'), 'plain')
     const endpoint = harness.endpoint()
     expect(await failureOf(endpoint.writeBytes(
-      harness.scope, local('plain.ts/child.ts'), base64('x'), { expectedVersion: null }, signal(),
+      harness.scope, local('plain.ts/child.ts'), base64('x'), { kind: 'create' }, signal(),
     ))).toEqual({ code: 'workspace-file/not-found', details: local('plain.ts/child.ts') })
 
     const failure = new Error('disk failure')
     vi.spyOn(harness.ctx.fs, 'writeBytes').mockRejectedValueOnce(failure)
-    await expect(endpoint.writeBytes(harness.scope, local('new.ts'), base64('x'), { expectedVersion: null }, signal()))
+    await expect(endpoint.writeBytes(harness.scope, local('new.ts'), base64('x'), { kind: 'create' }, signal()))
       .rejects.toBe(failure)
   })
 
   it('writes nothing once the caller has cancelled', async () => {
     await expect(harness.endpoint().writeBytes(
-      harness.scope, local('new.ts'), base64('x'), { expectedVersion: null }, AbortSignal.abort(new Error('cancelled')),
+      harness.scope, local('new.ts'), base64('x'), { kind: 'create' }, AbortSignal.abort(new Error('cancelled')),
     )).rejects.toThrow()
     await expect(readFile(join(harness.workspace, 'new.ts'))).rejects.toMatchObject({ code: 'ENOENT' })
   })

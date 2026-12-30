@@ -13,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-api-workspace-files/remote'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteDecoded } from '@deepseek-ai/dsh-typert-protocol'
 import type {
-  WorkspaceFileBytes, WorkspaceFileStat, WorkspaceFileText, WorkspaceLocation,
+  WorkspaceByteWriteOptions, WorkspaceFileBytes, WorkspaceFileStat, WorkspaceFileText, WorkspaceLocation,
 } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { parseFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 
@@ -96,17 +96,17 @@ export type DocumentFileBytes = RemoteDecoded<WorkspaceFileBytes>
 export type ReadDocumentBytes = (file: SessionFile, signal: AbortSignal) => Promise<RemoteResult<DocumentFileBytes>>
 
 /**
- * Replace a complete file through the Host endpoint.
+ * Create or replace a complete file through the Host endpoint.
  * @param file - Session and path decoded from the tab address.
  * @param data - complete new content.
- * @param expectedVersion - disk version being replaced, or `null` to create the file.
+ * @param options - whether to create a missing file or replace `baseVersion`.
  * @param signal - write cancellation.
  * @returns the written file's metadata, or a declared failure such as `workspace-file/conflict`.
  */
 export type WriteDocumentBytes = (
   file: SessionFile,
   data: Uint8Array,
-  expectedVersion: string | null,
+  options: WorkspaceByteWriteOptions,
   signal: AbortSignal,
 ) => Promise<RemoteResult<WorkspaceFileStat>>
 

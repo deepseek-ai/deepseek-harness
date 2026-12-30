@@ -17,7 +17,7 @@ import { act } from '@testing-library/react'
 import { createElement, useSyncExternalStore } from 'react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
-import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
+import type { ResourceSnapshot, Resources } from '@deepseek-ai/dsh-client-resources/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceFileStat, WorkspaceFileText } from '@deepseek-ai/dsh-api-workspace-files/types'
 import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -170,9 +170,9 @@ export interface Harness {
   props: (navigation?: { params?: unknown; revision: number }) => TextPreviewProps
   /** Script what one offset resolves to from now on. */
   script(offset: number, result: RemoteResult<WorkspaceFileText>): void
-  /** Publish another metadata version without acknowledging any tab's content. */
+  /** Publish another metadata version to every subscriber without acknowledging any tab's content. */
   setVersion(version: string | undefined): void
-  /** Script the next render's `useResource` as failed with `failure`, or live again with `undefined`. */
+  /** Publish the metadata as failed with `failure`, or live again with `undefined`. */
   setFailure(failure: RemoteFailure | undefined): void
   /** Report whether the `files` page type is registered, which the handoff asks before it opens one. */
   setFileBrowser(registered: boolean): void
@@ -201,10 +201,13 @@ export function harness(
     Promise.resolve(pages[offset] ?? failure('workspace-file/not-found', { path: PATH })))
   const bytes = vi.fn<ReadDocumentBytes>()
   const access = editAccess()
-  const face = textFace(read, bytes, createResources(), access)(SESSION, instance.actions)
-  const current = { version: 'v1' as string | undefined, failure: undefined as RemoteFailure | undefined, snapshot: meta('v1', undefined) }
-  const refresh = (): void => { current.snapshot = meta(current.version, current.failure) }
-  const useResource = vi.fn<() => ResourceSnapshot<WorkspaceFileStat>>(() => current.snapshot)
+  const current = { version: 'v1' as string | undefined, failure: undefined as RemoteFailure | undefined }
+  // The face subscribes to the same source that the component's `useResource` reads.
+  const metadata = createSnapshotStore(meta(current.version, current.failure))
+  const resources: Resources = { source: () => metadata, register: () => () => {}, pin: () => {} }
+  const face = textFace(read, bytes, resources, access)(SESSION, instance.actions)
+  const refresh = (): void => { act(() => { metadata.set(meta(current.version, current.failure)) }) }
+  const useResource = vi.fn<() => ResourceSnapshot<WorkspaceFileStat>>(() => metadata.getSnapshot())
   const controller = new AbortController()
   onTestFinished(() => { controller.abort() })
   const tabActions = { bindCommands: vi.fn(() => vi.fn()), openResource: vi.fn(), openTab: vi.fn(), close: vi.fn(), replace: vi.fn() }
@@ -256,7 +259,7 @@ export function harness(
     bytes,
     access,
     controller,
-    get file() { return current.snapshot.value },
+    get file() { return metadata.getSnapshot().value },
     useResource,
     props,
     script(offset, result) { pages[offset] = result },
