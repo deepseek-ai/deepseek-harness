@@ -565,6 +565,16 @@
   }
 }
 
+/* The unsaved state in words, for assistive technology only. */
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
 /* The chip's height and corner, so it reads as one more tab in the row. */
 .addTab {
   display: flex;

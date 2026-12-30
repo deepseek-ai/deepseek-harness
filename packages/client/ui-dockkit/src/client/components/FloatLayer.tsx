@@ -320,6 +320,7 @@ export function FloatHeader({ paneId, tab, labels, intents, renderTabTitle, canC
       onPointerDown={(event) => { drag('move', paneId, event) }}>
       <div className={clsx(css.tab, css.floatTitle)} data-dockkit-float-title>
         <TabTitle>{renderTabTitle?.(tab) ?? tab.title}</TabTitle>
+        {dirty && <span className={css.visuallyHidden}>{labels.unsavedTab}</span>}
       </div>
       {dirty && <span className={clsx(css.tabDirtyDot, css.floatDirtyDot)} data-dockkit-tab-dirty={tab.id} aria-hidden="true" />}
       <div className={css.stripFill} />

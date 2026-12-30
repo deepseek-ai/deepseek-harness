@@ -16,6 +16,7 @@ import { dockPaneIds, getPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { apply, inject } from '../src/client/index.ts'
 import { intentsFor } from '../src/client/shell/SidebarRight.tsx'
+import { en } from '../src/client/locales.ts'
 import { registerSidebarShortcuts } from '../src/client/shortcuts.ts'
 import { ShortcutRegistry } from '@deepseek-ai/dsh-client-shortcuts/src/client/registry.ts'
 import type { SidebarRightTabInfo, SidebarRightTabMenuOwnerProps } from '../src/client/contract/slots.ts'
@@ -1429,6 +1430,7 @@ it('marks a tab with unsaved changes on its chip and on its floating header, unt
   act(() => { clean = h.controller.tabDomain.occurrence(SESSION, a).markDirty() })
   expect(marked()).toEqual([a.id])
   expect(element(h.view.container, '[data-dockkit-tab-dirty]').getAttribute('data-dockkit-tab')).toBe(a.id)
+  expect(element(h.view.container, '[data-dockkit-tab-dirty]').textContent).toContain(en['dock.unsavedTab'])
   act(() => { h.controller.float(a.id) })
   expect(marked()).toEqual([a.id])
   expect(element(h.view.container, '[data-dockkit-tab-dirty]').closest('[data-dockkit-float-grip]')).not.toBeNull()

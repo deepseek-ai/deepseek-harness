@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useSyncExternalStore, type ComponentProps } from 'react'
 import { DockLayout, DockSurface } from '../src/client/components/DockSurface.tsx'
 import { FloatLayer } from '../src/client/components/FloatLayer.tsx'
@@ -173,6 +173,8 @@ function surfaceProps(controller: DockController) {
 }
 
 const marked = () => [...document.querySelectorAll('[data-dockkit-tab-dirty]')]
+/** The tabs whose accessible name says they hold unsaved changes. */
+const announced = () => screen.queryAllByRole('tab', { name: new RegExp(TEST_LABELS.unsavedTab, 'u') })
 
 it.each([
   { name: 'DockSurface', Layout: DockSurface },
@@ -180,6 +182,7 @@ it.each([
 ])('marks a tab with unsaved changes on its chip in a $name, closable or not, without rendering the other chips again', ({ Layout }) => {
   const { useFlag: useTabDirty, flag } = tabFlag()
   const controller = seededController()
+  controller.setExpanded(true)
   const background = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
   controller.openContent({ kind: 'file', contentId: 'file:b', title: 'B' })
   const closeTab = vi.spyOn(controller, 'closeTab').mockReturnValue()
@@ -193,22 +196,26 @@ it.each([
   const props = { ...surfaceProps(controller), renderTabTitle, useTabDirty }
   const view = render(<Layout {...props} />)
   expect(marked()).toEqual([])
+  expect(announced()).toEqual([])
   renderTabTitle.mockClear()
   flag(background)
   expect(renderTabTitle.mock.calls.map(([tab]) => tab.id)).toEqual([background])
   const chip = view.container.querySelector<HTMLElement>(`[data-dockkit-tab="${background}"]`)!
   expect(marked()).toEqual([chip])
+  expect(announced()).toEqual([chip])
   expect(chip.getAttribute('data-dockkit-tab-dirty')).toBe(background)
   expect(chip.querySelectorAll('[data-dockkit-tab-close] > [aria-hidden="true"]')).toHaveLength(2)
-  fireEvent.click(chip.querySelector('[data-dockkit-tab-close]')!)
+  fireEvent.click(within(chip).getByRole('button', { name: TEST_LABELS.closeTab }))
   expect(closeTab).toHaveBeenCalledExactlyOnceWith(background)
 
   view.rerender(<Layout {...props} canCloseTab={() => false} />)
   expect(marked()).toEqual([chip])
+  expect(announced()).toEqual([chip])
   expect(chip.querySelector('[data-dockkit-tab-close]')).toBeNull()
   expect(chip.querySelectorAll('[aria-hidden="true"]')).toHaveLength(1)
   flag(undefined)
   expect(marked()).toEqual([])
+  expect(announced()).toEqual([])
   expect(chip.querySelector('[aria-hidden="true"]')).toBeNull()
 })
 
@@ -228,8 +235,11 @@ it.each([
   render(<Layout {...surfaceProps(controller)} useTabDirty={useTabDirty} />)
   expect(marked().map(mark => [mark.getAttribute('data-dockkit-tab-dirty'), mark.closest('[data-dockkit-float-grip]') !== null]))
     .toEqual([[tab, true]])
+  const title = document.querySelector<HTMLElement>('[data-dockkit-float-title]')!
+  expect(within(title).getByText(TEST_LABELS.unsavedTab).closest('[aria-hidden="true"]')).toBeNull()
   flag(undefined)
   expect(marked()).toEqual([])
+  expect(title.textContent).toBe('A')
 })
 
 it('mounts a requested retained body while its tab and the Sidebar are hidden', () => {

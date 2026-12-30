@@ -291,6 +291,7 @@ function TabChip({ state, pane, callbacks, tabId, chips, menu, setMenu }: TabChi
       }}
     >
       <TabTitle>{callbacks.renderTabTitle?.(tab) ?? tab.title}</TabTitle>
+      {dirty && <span className={css.visuallyHidden}>{callbacks.labels.unsavedTab}</span>}
       {closable
         ? (
           <Tooltip disabled={menu !== undefined || callbacks.tabMenuOpen === true} label={callbacks.labels.closeTab} shortcutKeys={callbacks.labels.closeTabKeys} side="bottom" delayMs={500}>
