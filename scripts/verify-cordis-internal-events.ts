@@ -37,14 +37,8 @@ const EVENT_METHODS = new Set(['on', 'once', 'emit', 'parallel', 'serial', 'bail
 
 /** Production source globs. Tests, generated output, and vendored Cordis are outside the corpus. */
 const CORPUS_GLOBS = [
-  'packages/*/*/src/**/*.ts',
-  'packages/*/*/src/**/*.tsx',
-  'packages/*/*/src/**/*.js',
-  'packages/*/*/src/**/*.jsx',
-  'apps/*/src/**/*.ts',
-  'apps/*/src/**/*.tsx',
-  'apps/*/src/**/*.js',
-  'apps/*/src/**/*.jsx',
+  'packages/*/*/src/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}',
+  'apps/*/src/**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}',
 ] as const
 
 /** One use of a Cordis internal event in first-party production source. */
@@ -88,7 +82,8 @@ function isExplicitThisArg(expression: ts.Expression | undefined): boolean {
   }
   return ts.isObjectLiteralExpression(expression) || ts.isArrayLiteralExpression(expression)
     || ts.isFunctionExpression(expression) || ts.isArrowFunction(expression)
-    || ts.isClassExpression(expression) || ts.isNewExpression(expression) || expression.kind === ts.SyntaxKind.ThisKeyword
+    || ts.isClassExpression(expression) || ts.isNewExpression(expression)
+    || expression.kind === ts.SyntaxKind.ThisKeyword || expression.kind === ts.SyntaxKind.NullKeyword
 }
 
 /**

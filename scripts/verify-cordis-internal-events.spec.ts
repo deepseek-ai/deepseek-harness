@@ -56,6 +56,11 @@ describe('findCordisInternalEventUses', () => {
     ])
   })
 
+  it('treats a null first argument as an explicit thisArg', () => {
+    expect(findCordisInternalEventUses(use, "ctx.emit(null, 'internal/plugin', ctx.fiber)").map(found => found.event))
+      .toEqual(['internal/plugin'])
+  })
+
   it('finds substitution-free template literals, element access, and a destructured method', () => {
     const source = [
       'ctx.on(`internal/status`, listener)',
@@ -96,10 +101,15 @@ describe('findCordisInternalEventUses', () => {
 })
 
 describe('scanCordisInternalEventUses', () => {
-  it('includes .js production entries', () => {
-    const root = fixture({ 'packages/group/example/src/index.js': "ctx.on('internal/status', listener)\n" })
-    expect(scanCordisInternalEventUses(root).map(found => `${found.file}:${String(found.line)} ${found.event}`))
-      .toEqual(['packages/group/example/src/index.js:1 internal/status'])
+  it('includes .js and .mjs production entries', () => {
+    const root = fixture({
+      'packages/group/example/src/index.js': "ctx.on('internal/status', listener)\n",
+      'packages/group/example/src/index.mjs': "ctx.on('internal/status', listener)\n",
+    })
+    expect(scanCordisInternalEventUses(root).map(found => `${found.file}:${String(found.line)} ${found.event}`)).toEqual([
+      'packages/group/example/src/index.js:1 internal/status',
+      'packages/group/example/src/index.mjs:1 internal/status',
+    ])
   })
 })
 
