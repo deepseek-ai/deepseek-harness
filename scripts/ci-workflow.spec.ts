@@ -377,7 +377,14 @@ describe('CI workflow', () => {
     const key = "${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}"
     const restoreKeys = '${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-\n'
     const path = '${{ steps.pnpm-store.outputs.path }}'
-    const lanes = [
+    const lanes: Array<{
+      file: string
+      jobs: string[]
+      saver: string
+      guard: string
+      unguardedRestore: string[]
+      configure: { shell: string | undefined; if: string | undefined }
+    }> = [
       {
         file: '.github/workflows/ci.yml',
         jobs: ['node-24', 'node-24-coverage', 'node-24-coverage-report', 'node-24-lint', 'node-24-bench', 'node-24-build', 'node-24-typecheck-cross-check', 'node-24-consumers', 'node-24-web-snapshot'],
