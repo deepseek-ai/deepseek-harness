@@ -146,15 +146,16 @@ export interface Impl {
 
 /**
  * Resolve an access to service `name` from the def site `ctx` by walking up its fibers.
+ * A fiber with an execution declares the names in its committed view; otherwise, the names in its `inject`.
  *
  * - `{ impl }`: a fiber provides the impl itself in the same isolation.
  * - `{ fiber, impl }`: the impl comes from the committed view of `fiber`.
- * - `{ fiber }`: `fiber` declares the service but is inactive.
+ * - `{ fiber }`: `fiber` declares the service but has no execution.
  * - `undefined`: no fiber declares the service, or the walk reaches a context that isolates `name` again.
  *
  * @param ctx — the def-site context of the access.
  * @param name — the service name being accessed.
- * @returns the fiber whose `inject` admits the access and the impl the access reaches, or `undefined`.
+ * @returns the declaring fiber and the impl the access reaches, or `undefined`.
  */
 export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl } | undefined {
   name = normalizeServiceName(name)
@@ -171,8 +172,9 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
       if (!table || Object.hasOwn(table, name)) return
       table = Object.getPrototypeOf(table)
     }
-    impl = fiber.committed?.[name]
-    if (impl || name in fiber.inject) return { fiber, impl }
+    // The next execution's `inject` may already differ while this one unloads.
+    const committed = fiber.committed
+    if (name in (committed ?? fiber.inject)) return { fiber, impl: committed?.[name] }
     if (!fiber.runtime) return
     fiber = fiber.parent.fiber
   }
