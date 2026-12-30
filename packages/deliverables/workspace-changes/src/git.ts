@@ -12,6 +12,8 @@ const TERMINATE_GRACE_MS = 2_000
 const STDERR_TAIL_BYTES = 16 * 1024
 /** Configuration that selects filter drivers or changes how an unchanged file is staged. */
 const STAGING_CONFIG = '^(filter[.].*|core[.](attributesfile|autocrlf|eol|excludesfile|filemode|ignorecase|precomposeunicode|protecthfs|protectntfs|safecrlf|sparsecheckout|splitindex|symlinks))$'
+/** Maximum changed paths staged through `--pathspec-from-file` before falling back to full `git add --all`. */
+const MAX_SCOPED_ADD_PATHS = 500
 
 /** Settled git command facts; a nonzero exit is a result, not an exception. */
 export interface GitRunResult {
@@ -278,17 +280,19 @@ async function seedIndexDir(workspace: GitWorkspace): Promise<string> {
 /** Decide whether a retained private index can reuse its tree, take an incremental `git add`, or must rebuild. */
 async function inspectPrivateIndex(
   git: GitRunner, workspace: GitWorkspace, index: string, pathspec: readonly string[], signal: AbortSignal,
-): Promise<'reuse' | 'update' | 'rebuild'> {
+): Promise<{ action: 'reuse' } | { action: 'rebuild' } | { action: 'update'; paths: string[] | undefined }> {
   const options: GitRunOptions = { cwd: workspace.root, env: { ...workspace.env, GIT_INDEX_FILE: index }, signal }
   const [diffFiles, untracked] = await Promise.all([
     readNullList(git, ['diff-files', '--name-only', '-z', '--ignore-submodules=dirty', ...pathspec], options),
     readNullList(git, ['ls-files', '-z', '--others', '--exclude-standard', ...pathspec], options),
   ])
   signal.throwIfAborted()
-  if (diffFiles === null || untracked === null) return 'rebuild'
-  if (diffFiles.some(isRulePath) || untracked.some(isRulePath)) return 'rebuild'
-  if (diffFiles.length === 0 && untracked.length === 0) return 'reuse'
-  return 'update'
+  if (diffFiles === null || untracked === null) return { action: 'rebuild' }
+  if (diffFiles.some(isRulePath) || untracked.some(isRulePath)) return { action: 'rebuild' }
+  if (diffFiles.length === 0 && untracked.length === 0) return { action: 'reuse' }
+  if (workspace.excludes.length > 0) return { action: 'update', paths: undefined }
+  const paths = [...new Set([...diffFiles, ...untracked])]
+  return { action: 'update', paths: paths.length <= MAX_SCOPED_ADD_PATHS ? paths : undefined }
 }
 
 /**
@@ -316,18 +320,21 @@ export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, sign
   // An interrupted or non-reusable snapshot leaves no retained index behind.
   workspace.privateIndex = undefined
   let directory = previous?.directory
+  let scopedPaths: string[] | undefined
   try {
     if (previous !== undefined) {
       const index = join(previous.directory, 'index')
       const intact = previous.sourceFingerprint === sourceFingerprint && previous.indexFingerprint === await fileFingerprint(index)
-      const decision = intact ? await inspectPrivateIndex(git, workspace, index, pathspec, signal) : 'rebuild'
-      if (decision === 'reuse') {
+      const decision = intact ? await inspectPrivateIndex(git, workspace, index, pathspec, signal) : { action: 'rebuild' as const }
+      if (decision.action === 'reuse') {
         workspace.privateIndex = previous
         return previous.tree
       }
-      if (decision === 'rebuild') {
+      if (decision.action === 'rebuild') {
         await rm(previous.directory, { recursive: true, force: true })
         directory = undefined
+      } else {
+        scopedPaths = decision.paths
       }
     }
     directory ??= await seedIndexDir(workspace)
@@ -338,7 +345,18 @@ export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, sign
     ])
     // Override `core.ignoreStat` and `core.splitIndex` so private index writes stay standalone and never mark entries assume-unchanged.
     // `--ignore-errors` skips unreadable files and reports them through exit code 1; the index is still usable.
-    const added = await git.run([...overrides, '-c', 'core.ignoreStat=false', '-c', 'core.splitIndex=false', 'add', '--all', '--ignore-errors', ...pathspec], options)
+    const baseArgs = [...overrides, '-c', 'core.ignoreStat=false', '-c', 'core.splitIndex=false']
+    const addArgs = ['add', '--all', '--ignore-errors']
+    let added: GitRunResult | null = null
+    if (scopedPaths !== undefined) {
+      added = await tryGit(
+        git,
+        [...baseArgs, '--literal-pathspecs', ...addArgs, '--pathspec-from-file=-', '--pathspec-file-nul'],
+        { ...options, stdin: `${scopedPaths.join('\0')}\0` },
+      )
+      signal.throwIfAborted()
+    }
+    if (added?.exitCode !== 0) added = await git.run([...baseArgs, ...addArgs, ...pathspec], options)
     /* v8 ignore next -- git reports a skipped unreadable file only on hosts whose permissions the tests can revoke. */
     if (added.exitCode !== 1) ok(added, `git add in ${workspace.root}`)
     // Stage deletions first so renormalization only visits paths that still exist.

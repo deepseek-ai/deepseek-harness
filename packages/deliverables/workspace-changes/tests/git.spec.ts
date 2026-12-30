@@ -1,5 +1,6 @@
 /** Git command bounds, snapshot recovery, private index reuse, and diff failure reporting. */
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { chmod, copyFile, mkdir, readdir, readFile, realpath, rm, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, assert, describe, expect, it, vi } from 'vitest'
@@ -629,6 +630,153 @@ describe('private index reuse', () => {
     workspace.privateIndex = undefined
     expect(await snapshotTree(command, workspace, signal)).toBe(emptyTree)
     expect(workspace.privateIndex).toBeUndefined()
+  })
+
+  it('stages warm updates with --pathspec-from-file=- across edits, deletions, special filenames, D/F replacements, and nested repos', async () => {
+    const { cwd, command, workspace } = await initRepo({
+      'tracked.txt': 'v1\n',
+      'delete-me.txt': 'gone\n',
+      'a1.txt': 'plain\n',
+      df: 'file\n',
+    })
+    await snapshotAsNative(command, workspace)
+    const dir = indexDir(workspace)
+
+    async function warmScoped(): Promise<string> {
+      const run = vi.spyOn(command, 'run')
+      const tree = await snapshotAsNative(command, workspace)
+      const addCalls = run.mock.calls.filter(([args]) => args.includes('add'))
+      expect(addCalls).toHaveLength(1)
+      expect(addCalls[0]![0]).toEqual(expect.arrayContaining(['--literal-pathspecs', '--pathspec-from-file=-', '--pathspec-file-nul']))
+      expect(indexDir(workspace)).toBe(dir)
+      run.mockRestore()
+      return tree
+    }
+
+    // Modified file, deleted file, glob filename, and leading-colon filename on POSIX.
+    await writeFile(join(cwd, 'tracked.txt'), 'v2\n')
+    await unlink(join(cwd, 'delete-me.txt'))
+    await writeFile(join(cwd, 'a[1].txt'), 'bracket\n')
+    if (process.platform !== 'win32') await writeFile(join(cwd, ':colon.txt'), 'colon\n')
+    const afterEdits = await warmScoped()
+    expect(await treeBlob(command, workspace, afterEdits, 'delete-me.txt', signal)).toBeNull()
+    expect(await treeBlob(command, workspace, afterEdits, 'a[1].txt', signal)).toMatchObject({ size: 8 })
+    expect(await treeBlob(command, workspace, afterEdits, 'a1.txt', signal)).toMatchObject({ size: 6 })
+    if (process.platform !== 'win32') {
+      expect(await treeBlob(command, workspace, afterEdits, ':colon.txt', signal)).toMatchObject({ size: 6 })
+    }
+
+    // File -> directory replacement and directory -> file replacement.
+    await unlink(join(cwd, 'df'))
+    await mkdir(join(cwd, 'df'))
+    await writeFile(join(cwd, 'df', 'inner.txt'), 'nested\n')
+    const afterFileToDir = await warmScoped()
+    expect(await treeBlob(command, workspace, afterFileToDir, 'df', signal)).toBeNull()
+    expect(await treeBlob(command, workspace, afterFileToDir, 'df/inner.txt', signal)).toMatchObject({ size: 7 })
+
+    await rm(join(cwd, 'df'), { recursive: true })
+    await writeFile(join(cwd, 'df'), 'back\n')
+    const afterDirToFile = await warmScoped()
+    expect(await treeBlob(command, workspace, afterDirToFile, 'df/inner.txt', signal)).toBeNull()
+    expect(await treeBlob(command, workspace, afterDirToFile, 'df', signal)).toMatchObject({ size: 5 })
+
+    // Nested repository creation, new commit, and removal.
+    const nested = join(cwd, 'nested')
+    await mkdir(nested)
+    git(nested, 'init', '-q', '-b', 'main')
+    await writeFile(join(nested, 'f.txt'), 'n1\n')
+    git(nested, 'add', '-A')
+    git(nested, 'commit', '-q', '-m', 'n1')
+    await warmScoped()
+
+    await writeFile(join(nested, 'f.txt'), 'n2\n')
+    git(nested, 'commit', '-q', '-am', 'n2')
+    await warmScoped()
+
+    await rm(nested, { recursive: true, force: true })
+    await warmScoped()
+  })
+
+  it('falls back to full git add --all when excludes are active, keeping excluded files out of a file-to-dir replacement', async () => {
+    const { cwd, command, workspace } = await initRepo({ holder: 'tracked-file\n' })
+    workspace.excludes = ['holder/scratch']
+    await snapshotTree(command, workspace, signal)
+    const dir = indexDir(workspace)
+
+    await unlink(join(cwd, 'holder'))
+    await mkdir(join(cwd, 'holder', 'scratch'), { recursive: true })
+    await writeFile(join(cwd, 'holder', 'keep.txt'), 'keep\n')
+    await writeFile(join(cwd, 'holder', 'scratch', 'secret.txt'), 'excluded\n')
+
+    const run = vi.spyOn(command, 'run')
+    const tree = await snapshotTree(command, workspace, signal)
+    assert.isNotNull(tree)
+    const addCalls = run.mock.calls.filter(([args]) => args.includes('add'))
+    expect(addCalls).toHaveLength(1)
+    expect(addCalls[0]![0]).not.toContain('--pathspec-from-file=-')
+    expect(addCalls[0]![0]).toContain(':(exclude,literal)holder/scratch')
+    expect(indexDir(workspace)).toBe(dir)
+    expect(await treeBlob(command, workspace, tree, 'holder/keep.txt', signal)).toMatchObject({ size: 5 })
+    expect(await treeBlob(command, workspace, tree, 'holder/scratch/secret.txt', signal)).toBeNull()
+  })
+
+  it('falls back to full git add --all and retains the private index when scoped add fails on a vanished path', async () => {
+    const { cwd, command, workspace } = await initRepo({ 'tracked.txt': 'v1\n' })
+    await snapshotAsNative(command, workspace)
+    const dir = indexDir(workspace)
+
+    await writeFile(join(cwd, 'tracked.txt'), 'v2\n')
+    await writeFile(join(cwd, 'vanish.txt'), 'temp\n')
+    const realRun = command.run.bind(command)
+    const run = vi.spyOn(command, 'run').mockImplementation(async (args, options) => {
+      if (args.includes('--pathspec-from-file=-')) await unlink(join(cwd, 'vanish.txt'))
+      return realRun(args, options)
+    })
+
+    const tree = await snapshotAsNative(command, workspace)
+    const addCalls = run.mock.calls.filter(([args]) => args.includes('add'))
+    expect(addCalls).toHaveLength(2)
+    expect(addCalls[0]![0]).toContain('--pathspec-from-file=-')
+    expect(addCalls[1]![0]).not.toContain('--pathspec-from-file=-')
+    expect(await treeBlob(command, workspace, tree, 'tracked.txt', signal)).toMatchObject({ size: 3 })
+    expect(await treeBlob(command, workspace, tree, 'vanish.txt', signal)).toBeNull()
+    expect(indexDir(workspace)).toBe(dir)
+  })
+
+  it('uses scoped add up to 500 unique paths and falls back to full git add --all above 500', async () => {
+    const command = new GitRunner(undefined as never, 'git', { timeoutMs: 1_000, outputMaxBytes: 1024 * 1024 })
+    const root = await scratchDir('dsh-git-threshold-', cleanups)
+    const missing = join(root, 'missing')
+    const okResult = { stdout: '', stderr: '', exitCode: 0, truncated: false }
+    const digest = createHash('sha256').update('').digest('hex')
+    const sourceFingerprint = ['', '', digest].join('\0')
+    const tree = 'a'.repeat(40)
+
+    for (const [count, expectScoped] of [[500, true], [501, false]] as const) {
+      const diffPaths = Array.from({ length: count }, (_, i) => `f-${i}.txt`)
+      const run = vi.spyOn(command, 'run').mockImplementation((args) => {
+        if (args[0] === 'config') return Promise.resolve({ ...okResult, exitCode: 1 })
+        if (args[0] === 'diff-files') return Promise.resolve({ ...okResult, stdout: `${diffPaths.join('\0')}\0` })
+        if (args[0] === 'ls-files') return Promise.resolve({ ...okResult, stdout: 'f-0.txt\0' })
+        if (args.includes('write-tree')) return Promise.resolve({ ...okResult, stdout: `${tree}\n` })
+        return Promise.resolve(okResult)
+      })
+      const workspace: GitWorkspace = {
+        root,
+        gitDir: missing,
+        excludePath: missing,
+        scratch: root,
+        env: {},
+        excludes: [],
+        privateIndex: { directory: missing, indexFingerprint: '', sourceFingerprint, tree: '0'.repeat(40) },
+      }
+      expect(await snapshotTree(command, workspace, signal)).toBe(tree)
+      const addCalls = run.mock.calls.filter(([args]) => args.includes('add'))
+      expect(addCalls).toHaveLength(1)
+      expect(addCalls[0]![0].includes('--pathspec-from-file=-')).toBe(expectScoped)
+      if (expectScoped) expect(addCalls[0]![1].stdin).toBe(`${diffPaths.join('\0')}\0`)
+      run.mockRestore()
+    }
   })
 })
 
