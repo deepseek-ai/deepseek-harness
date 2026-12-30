@@ -211,8 +211,7 @@ export function TextPreview({
   const conflict = phase === 'conflict'
   const saving = edit?.saving === true
   const missing = meta.failure?.code === 'workspace-file/not-found'
-  const disk = missing ? null : observedVersion
-  const diverged = current?.version !== undefined && disk !== undefined && diskChanged(current, disk)
+  const diverged = current?.version !== undefined && observedVersion !== undefined && diskChanged(current, observedVersion)
   const changed = diverged || state?.resourcesDirty === true
   // A version that could not be read is not read again until the user asks.
   const unreadable = state?.editFailure !== undefined && state.editFailure.observedVersion === observedVersion
@@ -290,7 +289,7 @@ export function TextPreview({
   // Clean text follows the disk. Unsaved text is compared with it, since a new version may hold the content it is based
   // on; any other outcome is a conflict. While a save is pending, the new version may be the one that it is writing.
   const follows = phase === 'clean' && current?.autoRefresh === true && changed && !unreadable && meta.status === 'live'
-  const compares = phase === 'unsaved' && !saving && diverged && (missing || meta.status === 'live')
+  const compares = phase === 'unsaved' && !saving && diverged && meta.status === 'live'
   useEffect(() => {
     if (current === undefined || current.loading) return
     if (follows) reloadNow()

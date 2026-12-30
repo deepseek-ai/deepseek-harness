@@ -317,13 +317,11 @@ export function textFace(
           const { edit } = reads
           // Text typed since the read started counts as well.
           const unsaved = !replaces && edit?.draft.dirty === true
-          const fail = (failure: EditFailure | undefined): void => {
+          const fail = (failure: EditFailure): void => {
             settleEdit(tabId, reads, unsaved ? { conflict: true } : {}, { failure })
           }
           if (!result.ok) {
-            // The question about a conflict already says that the file is gone.
-            const told = unsaved && result.error.code === 'workspace-file/not-found'
-            fail(told ? undefined : { kind: 'load', error: result.error, observedVersion })
+            fail({ kind: 'load', error: result.error, observedVersion })
             return
           }
           const { data, version } = result.value
@@ -382,7 +380,8 @@ export function textFace(
         if (lifetime.aborted) return false
         if (!result.ok) {
           if (result.error.code === 'workspace-file/conflict') settleEdit(tabId, reads, { conflict: true })
-          else settleEdit(tabId, reads, {}, { failure: { kind: 'save', error: result.error } })
+          // The Host may have stored the text before its answer was lost, so text that was undone meanwhile is unsaved, too.
+          else settleEdit(tabId, reads, { dirty: true }, { failure: { kind: 'save', error: result.error } })
           return false
         }
         const { version } = result.value

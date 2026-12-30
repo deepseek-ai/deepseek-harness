@@ -150,10 +150,10 @@ function bucket(state: TextState, tabId: TabId): TextTabState {
 /**
  * Whether metadata reports a disk state that this tab has neither read nor written.
  * @param state - tab holding loaded content.
- * @param disk - reported version, or `null` for a missing file.
+ * @param disk - reported version.
  * @returns false for the version last read or written; metadata that lags further behind counts as a change.
  */
-export function diskChanged(state: TextTabState, disk: string | null): boolean {
+export function diskChanged(state: TextTabState, disk: string): boolean {
   return disk !== state.version && disk !== state.observedVersion
 }
 

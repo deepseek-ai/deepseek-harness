@@ -198,6 +198,8 @@ it.skipIf(webSnapshotMode() === 'record')('asks before an outside change, a clos
     // The click leaves the cursor in the text.
     await page.keyboard.type('again ')
     await rm(join(cwd, 'draft.ts'))
+    await column.locator('[data-textpreview-meta-failed]').waitFor()
+    await save.click()
     await conflict.filter({ hasText: 'The file was deleted on disk while you were editing it.' }).waitFor()
     await conflict.getByRole('button', { name: 'Overwrite' }).click()
     await expect.poll(() => disk('draft.ts').catch(() => undefined)).toBe('/* mine */ again // theirs 1\n')

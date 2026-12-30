@@ -33,6 +33,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const changed = new RemoteError('workspace-file/conflict', 'changed', { path: FILE.path })
 const deleted = new RemoteError('workspace-file/not-found', 'deleted', { path: FILE.path })
 const offline = new RemoteError('gateway/internal', 'offline', {})
 const unreadable: RemoteResult<DocumentFileBytes> = { ok: true, value: {
@@ -274,6 +275,22 @@ describe('editing a code preview', () => {
     expect(h.text()).toBe('const a = 1\nconst b = 2\n')
   })
 
+  it('keeps text unsaved that was undone during a save whose outcome is unknown', async () => {
+    const h = openPreview()
+    await h.edit()
+    h.type('mine\n')
+    const answer = Promise.withResolvers<Awaited<ReturnType<typeof h.write>>>()
+    h.write.mockReturnValueOnce(answer.promise)
+    await h.click('code-viewer-save')
+    h.undo()
+    await act(async () => { answer.resolve(refused(offline)) })
+    // The Host stored the text all the same, so the disk no longer holds what the editor shows.
+    h.bytes.mockResolvedValue(complete('mine\n', 'v2'))
+    h.disk('v2')
+    await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
+    expect(h.text()).toBe('const a = 1\nconst b = 2\n')
+  })
+
   it('finishes a save over an outside change when the text is undone meanwhile', async () => {
     const h = openPreview()
     await h.edit()
@@ -429,13 +446,17 @@ describe('editing a code preview', () => {
     expect(h.text()).toBe('mine\n')
     expect(h.write.mock.lastCall?.[2]).toBeNull()
 
-    h.disk('v2')
+    // A deleted file has no content to compare with, so only the next save finds the conflict.
+    h.bytes.mockClear()
     h.type('mine again\n')
+    await act(async () => {})
+    expect(h.bytes).not.toHaveBeenCalled()
     expect(h.get('textpreview-conflict')).toBeNull()
+    expect(h.get('textpreview-meta-failed')).not.toBeNull()
+    h.write.mockResolvedValueOnce(refused(changed))
     h.bytes.mockResolvedValueOnce(refused(deleted))
-    h.disk(deleted)
+    await h.click('code-viewer-save')
     await waitFor(() => { expect(h.get('textpreview-conflict')?.textContent).toContain('conflictDeleted') })
-    expect(h.get('textpreview-edit-failed')).toBeNull()
     h.disk('v5')
     expect(h.get('textpreview-conflict')?.textContent).toContain('conflictNotice')
     h.bytes.mockResolvedValueOnce(complete('disk\n', 'v5'))
