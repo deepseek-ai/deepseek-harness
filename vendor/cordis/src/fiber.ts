@@ -1,7 +1,7 @@
 import { defineProperty, isNullable } from '@deepseek-ai/cosmokit'
 import type { Awaitable, Dict } from '@deepseek-ai/cosmokit'
 import { Context } from './context.ts'
-import type { Plugin } from './registry.ts'
+import type { Component } from './registry.ts'
 import { buildOuterStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, symbols } from './utils.ts'
 import type { Impl } from './reflect.ts'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
@@ -77,7 +77,7 @@ Object.defineProperty(ValidationError.prototype, kValidationError, {
  * @returns the validated config, or `config` unchanged if the runtime has no schema.
  * @throws {ValidationError} when validation reports issues.
  */
-export function resolveConfig(runtime: Plugin.Runtime, config: any) {
+export function resolveConfig(runtime: Component.Runtime, config: any) {
   if (!runtime.Config) return config
   // TODO: async validation
   const result = runtime.Config['~standard'].validate(config)
@@ -264,7 +264,7 @@ export class Fiber {
   private _release: (() => void) | undefined
 
   /**
-   * Create a fiber. Plugin authors normally obtain fibers from `ctx.use()`
+   * Create a fiber. Component authors normally obtain fibers from `ctx.use()`
    * rather than constructing them directly.
    *
    * @param parent — the context the plugin was loaded from.
@@ -277,7 +277,7 @@ export class Fiber {
     public parent: Context,
     config: any,
     public inject: Dict<any>,
-    public runtime: Plugin.Runtime | null,
+    public runtime: Component.Runtime | null,
     getOuterStack: () => string[],
   ) {
     this.config = config

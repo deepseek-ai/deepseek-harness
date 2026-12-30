@@ -1,6 +1,6 @@
-/** Plugin mounting through `ctx.use()` and the deprecated `ctx.plugin()` alias (vendor U9, cordiverse/cordis#307). */
-import { Context } from '@deepseek-ai/cordis'
-import { describe, expect, it, onTestFinished } from 'vitest'
+/** Component mounting through `ctx.use()` and the deprecated `ctx.plugin()` alias (vendor U9, cordiverse/cordis#307). */
+import { Context, type Component, type Fiber } from '@deepseek-ai/cordis'
+import { describe, expect, expectTypeOf, it, onTestFinished } from 'vitest'
 
 function root() {
   const ctx = new Context()
@@ -9,6 +9,13 @@ function root() {
 }
 
 describe('Cordis plugin mounting', () => {
+  it('exports the mountable entrypoint types as Component', () => {
+    expectTypeOf<Component.Object>().toExtend<Component>()
+    expectTypeOf<Component.Function>().toExtend<Component>()
+    expectTypeOf<Component.Constructor>().toExtend<Component>()
+    expectTypeOf<Component.Runtime['fibers']>().toEqualTypeOf<Set<Fiber>>()
+  })
+
   it('mounts a plugin through ctx.use and ctx[Context.components].use', async () => {
     const ctx = root()
     const calls: string[] = []

@@ -1,5 +1,5 @@
 /** Test fixtures using the same Loader updates as profile reconciliation. */
-import { Context, type Fiber, type FiberState, type Plugin } from '@deepseek-ai/cordis'
+import { Context, type Fiber, type FiberState, type Component } from '@deepseek-ai/cordis'
 import { expect, vi } from 'vitest'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 
@@ -15,7 +15,7 @@ function merge(base: Record<string, unknown>, patch: Record<string, unknown>): R
 }
 
 /** Mount a consumer behind Loader and edit its raw configuration. */
-export async function liveConfig(ctx: Context, plugin: Plugin, initial: object = {}) {
+export async function liveConfig(ctx: Context, plugin: Component, initial: object = {}) {
   if (ctx.get('loader') === undefined) {
     await ctx.use(Loader)
   }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { watchConfig as watchExactConfig } from './watch-config.ts'
-import { Context, Inject, Service, type Fiber, type Plugin } from '@deepseek-ai/cordis'
+import { Context, Inject, Service, type Fiber, type Component } from '@deepseek-ai/cordis'
 import type { Entry, ModuleLoader, ModuleJob, ResolveResult } from '@deepseek-ai/cordis-plugin-loader'
 import type { Include } from '@deepseek-ai/cordis-plugin-include'
 import { FSWatcher, watch, type ChokidarOptions } from 'chokidar'
@@ -37,7 +37,7 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      * @param reloads Replaced plugins and their module locations.
      */
-    'hmr/reload'(reloads: Map<Plugin, Reload>): void
+    'hmr/reload'(reloads: Map<Component, Reload>): void
   }
 }
 
@@ -86,7 +86,7 @@ export interface Reload {
   filename: string
   /** Original namespaces and URLs of all entry modules participating in this runtime replacement. */
   modules: ReloadModules
-  runtime?: Plugin.Runtime | undefined
+  runtime?: Component.Runtime | undefined
 }
 
 /** Entry names with distinct namespaces; iteration falls back to undefined only for names without a loaded namespace. */
@@ -145,13 +145,18 @@ type ReloadFiber = {
   moduleNamespace: unknown
 }
 
-type ReloadModule = { filename: string; moduleNamespace: unknown; plugin: Plugin }
+type ReloadModule = { filename: string; moduleNamespace: unknown; plugin: Component }
 
 /** Entry modules belonging to one runtime, keyed by their original namespaces across replacement. */
 class ReloadModules {
   private readonly modules = new Map<unknown, ReloadModule>()
 
-  static include(reloads: ReadonlyMap<Plugin, Reload>, plugin: Plugin, job: ModuleJob, runtime: Plugin.Runtime | undefined): boolean {
+  static include(
+    reloads: ReadonlyMap<Component, Reload>,
+    plugin: Component,
+    job: ModuleJob,
+    runtime: Component.Runtime | undefined,
+  ): boolean {
     let info = reloads.get(plugin)
     if (info === undefined && runtime) info = [...reloads.values()].find(info => info.runtime === runtime)
     if (info === undefined) return false
@@ -159,7 +164,7 @@ class ReloadModules {
     return true
   }
 
-  add(job: ModuleJob, plugin: Plugin): this {
+  add(job: ModuleJob, plugin: Component): this {
     assert(job.module, `HMR pending module is missing: ${job.url}`)
     const moduleNamespace: unknown = job.module.getNamespace()
     this.modules.set(moduleNamespace, { filename: job.url, moduleNamespace, plugin })
@@ -174,18 +179,18 @@ class ReloadModules {
         continue
       }
       const moduleNamespace: unknown = await loader.import(filename, getOuterStack)
-      const plugin = loader.unwrapExports(moduleNamespace) as Plugin
+      const plugin = loader.unwrapExports(moduleNamespace) as Component
       replacements.modules.set(originalNamespace, { filename, moduleNamespace, plugin })
     }
     return replacements
   }
 
-  *getActiveImplementations(ctx: Context, plugin: Plugin, fibers: readonly ReloadFiber[]): Generator<[ReloadFiber, Plugin]> {
+  *getActiveImplementations(ctx: Context, plugin: Component, fibers: readonly ReloadFiber[]): Generator<[ReloadFiber, Component]> {
     const callbacks = new Set([...this.modules.values()].map(value => ctx[Context.components].resolve(value.plugin)))
     const implementations = fibers.map((previousFiber) => {
       if (previousFiber.entry === undefined) return [previousFiber, plugin] as const
       const replacement = this.modules.get(previousFiber.moduleNamespace)
-      const implementation = replacement ? replacement.plugin : ctx.loader.unwrapExports(previousFiber.moduleNamespace) as Plugin
+      const implementation = replacement ? replacement.plugin : ctx.loader.unwrapExports(previousFiber.moduleNamespace) as Component
       callbacks.add(ctx[Context.components].resolve(implementation))
       return [previousFiber, implementation] as const
     })
@@ -631,12 +636,12 @@ class Hmr extends Service {
   private async partialReload() {
     await this.analyzeChanges()
 
-    const pending = new Map<ModuleJob, Plugin>()
-    const reloads = new Map<Plugin, Reload>()
+    const pending = new Map<ModuleJob, Component>()
+    const reloads = new Map<Component, Reload>()
     const moduleUrls = EntryNamespaces.getModuleUrls(this.internal)
 
     // Build a map of plugin names per config tree URL.
-    // Plugin entry files are treated as atomic reload units.
+    // Component entry files are treated as atomic reload units.
     const nameMap = new Map<string, EntryNamespaces>()
     for (const entry of this.ctx.loader.entries()) {
       const baseUrl = entry.parent.tree.ctx.baseUrl
@@ -653,7 +658,7 @@ class Hmr extends Service {
           const { url } = await names.resolve(name, baseUrl, moduleNamespace)
           if (this.declined.has(url)) continue
           const job = this.esmJob(url)
-          const plugin = this.ctx.loader.unwrapExports(job?.module?.getNamespace()) as Plugin | undefined
+          const plugin = this.ctx.loader.unwrapExports(job?.module?.getNamespace()) as Component | undefined
           if (!job || !plugin) continue
           pending.set(job, plugin)
           this.declined.add(url)
@@ -702,7 +707,7 @@ class Hmr extends Service {
       }),
     }))
     type ReloadAttempt = (typeof generations)[number] & {
-      replacement: Plugin
+      replacement: Component
       replacements: ReloadModules
       activated: Fiber[]
     }
@@ -710,7 +715,7 @@ class Hmr extends Service {
     try {
       for (const generation of generations) {
         const moduleNamespace: unknown = await this.ctx.loader.import(generation.filename, this.getOuterStack)
-        const replacement = this.ctx.loader.unwrapExports(moduleNamespace) as Plugin
+        const replacement = this.ctx.loader.unwrapExports(moduleNamespace) as Component
         const replacements = await generation.modules.importRemaining(this.ctx.loader, this.getOuterStack, {
           filename: generation.filename, moduleNamespace, plugin: replacement,
         })
@@ -723,7 +728,7 @@ class Hmr extends Service {
     }
 
     const reload = async (
-      plugin: Plugin,
+      plugin: Component,
       fibers: (typeof generations)[number]['fibers'],
       replacements = new ReloadModules(),
       activated: Fiber[] = [],
@@ -741,7 +746,7 @@ class Hmr extends Service {
       await Promise.all(activated.map(fiber => fiber.await()))
     }
 
-    const removed = new Set<Plugin>()
+    const removed = new Set<Component>()
     try {
       for (const { previous: plugin, replacement, filename, runtime, fibers, replacements, activated } of attempts) {
         if (!runtime) continue
@@ -907,11 +912,11 @@ class Hmr extends Service {
    * @param url Loaded module URL.
    * @returns The exported plugins.
    */
-  private pluginsOf(url: string): Plugin[] {
+  private pluginsOf(url: string): Component[] {
     const namespace = namespaceOf(this.esmJob(url))
     const required = url.startsWith('file:') ? commonJsCache()[fileURLToPath(url)] : undefined
     const exports: unknown = required?.loaded === true ? required.exports : undefined
-    return [namespace, exports].filter(value => value !== undefined).map(value => this.ctx.loader.unwrapExports(value) as Plugin)
+    return [namespace, exports].filter(value => value !== undefined).map(value => this.ctx.loader.unwrapExports(value) as Component)
   }
 
   /**
@@ -1059,7 +1064,7 @@ interface ReplacementPlan {
   pending: PendingModule[]
   evicted: Set<string>
   manifests: Set<string>
-  plugins: Set<Plugin>
+  plugins: Set<Component>
   fibers: Set<Fiber>
 }
 

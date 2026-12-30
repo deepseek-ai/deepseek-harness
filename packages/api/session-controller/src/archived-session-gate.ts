@@ -4,7 +4,7 @@
  * @see [Use this package](../README.md#use-this-package)
  */
 
-import type { Context, Plugin } from '@deepseek-ai/cordis'
+import type { Context, Component } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-workspace'
@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-workspace'
  * which the loop ends as `blocked` without a request; unarchiving lifts the
  * gate for the whole lineage.
  */
-export const ArchivedSessionGate: Plugin.Object<void> = {
+export const ArchivedSessionGate: Component.Object<void> = {
   name: 'archived-session-gate',
   inject: ['agents', 'sessions', 'workspaceRegistry'],
   apply(ctx: Context): void {

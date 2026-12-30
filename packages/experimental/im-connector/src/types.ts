@@ -2,7 +2,7 @@
  * Public types of `@deepseek-ai/dsh-im-connector`: bot records, platform registrations and bot states.
  * Runtime code lives in `index.ts`.
  */
-import type { Plugin } from '@deepseek-ai/cordis'
+import type { Component } from '@deepseek-ai/cordis'
 import type { Status } from '@deepseek-ai/cordis-plugin-im-core'
 import type { AuthorizationNotice, AuthorizationPrompt } from '@deepseek-ai/dsh-authorization/types'
 import type { ImSourceDispatchInput } from '@deepseek-ai/dsh-im'
@@ -100,7 +100,7 @@ export interface ImConnectorPlatform<O = unknown> {
   /** Resolves and validates a bot's stored options. */
   options: z<Record<string, unknown>, O>
   /** The Satori adapter plugin one bot runs. */
-  adapter: Plugin
+  adapter: Component
   /**
    * Satori bot id the adapter registers for one application.
    * @param appId - the platform application id.

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import type { Context, Plugin } from '@deepseek-ai/cordis'
+import type { Context, Component } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type { WebBootGraph } from '@deepseek-ai/dsh-client-modules/client'
 import type {} from '@deepseek-ai/dsh-client-modules'
@@ -56,7 +56,7 @@ export function runtimeRoster(ctx: Context): RuntimeRoster {
       if (typeof namespace !== 'object' || namespace === null) continue
       for (const value of Object.values(namespace)) {
         if (typeof value !== 'function' && (typeof value !== 'object' || value === null)) continue
-        const callback = ctx[Symbol.for('cordis.components') as typeof Context.components].resolve(value as Plugin)
+        const callback = ctx[Symbol.for('cordis.components') as typeof Context.components].resolve(value as Component)
         if (callback === undefined) continue
         const urls = callbacks.get(callback) ?? []
         if (!urls.includes(url)) urls.push(url)

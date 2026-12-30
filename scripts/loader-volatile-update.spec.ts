@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Awaitable } from '@deepseek-ai/cosmokit'
-import { Context, type Fiber, type Plugin } from '@deepseek-ai/cordis'
+import { Context, type Fiber, type Component } from '@deepseek-ai/cordis'
 import Loader, { Group } from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
@@ -26,7 +26,7 @@ async function runtimeContext() {
   return ctx
 }
 
-async function mountEntry(ctx: Context, plugin: Plugin, config: unknown = {}): Promise<Fiber> {
+async function mountEntry(ctx: Context, plugin: Component, config: unknown = {}): Promise<Fiber> {
   const name = `consumer-${Object.keys(ctx.loader.builtins).length}`
   ctx.loader.builtins[name] = plugin
   const id = await ctx.loader.create({ name: `cordis:${name}`, config })
