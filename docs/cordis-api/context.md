@@ -335,27 +335,28 @@ Works across realms and across multiple copies of cordis, because the brand is k
 
 ## Service store and mixins
 
-### ctx.get(name, strict?)
+### ctx.get(name)
 
 ```ts cordis-catalog
 /**
- * Read a service from the store without the inject requirement.
+ * Get a service value without requiring `inject`.
+ *
+ * Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not ready (`fiber.isReady` is false) is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
  *
  * @param name — the service name.
- * @param strict — when `true` (default), only return implementations
- * whose providing fiber is currently active.
- * @returns the service value, or `undefined` when not (yet) provided.
+ * @returns the service value, or `undefined` when not available.
  */
-get<K extends string & keyof this>(name: K, strict?: boolean): undefined | this[K]
-get(name: string, strict?: boolean): any
+get<K extends string & keyof this>(name: K): undefined | this[K]
+get(name: string): any
 ```
 
-Read a service from the store without the inject requirement.
+Get a service value without requiring `inject`.
+
+Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not ready (`fiber.isReady` is false) is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
 
 - `name` — the service name.
-- `strict` — when `true` (default), only return implementations whose providing fiber is currently active.
 
-**Returns** the service value, or `undefined` when not (yet) provided.
+**Returns** the service value, or `undefined` when not available.
 
 [Source](../../vendor/cordis/src/reflect.ts)
 
