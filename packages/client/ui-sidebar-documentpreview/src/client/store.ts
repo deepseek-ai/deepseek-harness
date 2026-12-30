@@ -21,58 +21,6 @@ export interface TextPage {
   readonly lines: number
 }
 
-/** Edit state of a tab in edit mode; the code viewer's editor holds the unsaved text itself. */
-export interface EditDraft {
-  /**
-   * The document that the last load for editing read; the editor holds its text. Only such a load makes another object,
-   * which tells the editor to take the loaded text and to drop its own text and undo history.
-   */
-  readonly document: TextFormat
-  /** Whether the editor's text differs from the last loaded or stored one. */
-  readonly dirty: boolean
-  /** Whether the answer of a save is outstanding. */
-  readonly saving: boolean
-  /** Whether the disk holds other content than the draft is based on, until the user overwrites it or drops the draft. */
-  readonly conflict: boolean
-}
-
-/** The state that decides what a draft allows; only a `clean` one can be left without a question or follow the disk. */
-export type EditPhase = 'clean' | 'unsaved' | 'saving' | 'conflict'
-
-/**
- * Tell a draft's state. A pending save outranks the other states so the version being written is not treated as an
- * outside change and text undone meanwhile stays protected until the save settles. A conflict otherwise outranks
- * `unsaved`, because only the user ends it.
- * @param edit - the draft, or `undefined` outside edit mode.
- * @returns the one state that every decision about the draft reads.
- */
-export function editPhase(edit: EditDraft | undefined): EditPhase {
-  if (edit === undefined) return 'clean'
-  if (edit.saving) return 'saving'
-  if (edit.conflict) return 'conflict'
-  return edit.dirty ? 'unsaved' : 'clean'
-}
-
-/** Why the complete file could not be loaded for editing, or not be saved. */
-export type EditFailure = {
-  /** Metadata version when the failed load started; an automatic reload waits for another one. */
-  readonly observedVersion?: string | undefined
-} & (
-  | { readonly kind: 'not-utf8' }
-  | { readonly kind: 'load' | 'save'; readonly error: RemoteFailure }
-)
-
-/** What an edit operation found out. */
-export interface EditResult {
-  readonly failure?: EditFailure | undefined
-  /** Version of the disk content that the preview shows and the draft was last loaded from or saved as. */
-  readonly version?: string
-  /** That content's text, unless the preview shows it already. */
-  readonly text?: string
-  /** Metadata version when the read of that content started; recorded with `version` only, so other content still counts as a change. */
-  readonly observedVersion?: string | undefined
-}
-
 /** One tab's pages and view. */
 export interface TextTabState {
   autoRefresh: boolean
@@ -121,6 +69,54 @@ export interface TextTabState {
 /** Every tab's state, keyed by tab id. */
 export interface TextState {
   byTab: Record<TabId, TextTabState>
+}
+
+/** Edit state of a tab in edit mode; the code viewer's editor holds the unsaved text itself. */
+export interface EditDraft {
+  /**
+   * The document that the last load for editing read; the editor holds its text. Only such a load makes another object,
+   * which tells the editor to take the loaded text and to drop its own text and undo history.
+   */
+  readonly document: TextFormat
+  /** Whether the editor's text differs from the last loaded or stored one. */
+  readonly dirty: boolean
+  /** Whether the answer of a save is outstanding. */
+  readonly saving: boolean
+  /** Whether the disk holds other content than the draft is based on, until the user overwrites it or drops the draft. */
+  readonly conflict: boolean
+}
+
+/** The state that decides what a draft allows; only a `clean` one can be left without a question or follow the disk. */
+export type EditPhase = 'clean' | 'unsaved' | 'saving' | 'conflict'
+
+/**
+ * Tell a draft's state. A pending save outranks the other states so the version being written is not treated as an
+ * outside change and text undone meanwhile stays protected until the save settles. A conflict otherwise outranks
+ * `unsaved`, because only the user ends it.
+ * @param edit - the draft, or `undefined` outside edit mode.
+ * @returns the one state that every decision about the draft reads.
+ */
+export function editPhase(edit: EditDraft | undefined): EditPhase {
+  if (edit === undefined) return 'clean'
+  if (edit.saving) return 'saving'
+  if (edit.conflict) return 'conflict'
+  return edit.dirty ? 'unsaved' : 'clean'
+}
+
+/** Why the complete file could not be loaded for editing, or not be saved. */
+export type EditFailure = {
+  /** Disk version when the failed load started; an automatic reload waits for another one. */
+  readonly failedDiskVersion?: string | undefined
+} & (
+  | { readonly kind: 'not-utf8' }
+  | { readonly kind: 'load' | 'save'; readonly error: RemoteFailure }
+)
+
+/** What an edit operation found out; version fields update the tab's existing `TextTabState` fields. */
+export type EditResult = Partial<Pick<TextTabState, 'version' | 'observedVersion'>> & {
+  readonly failure?: EditFailure | undefined
+  /** That content's text, unless the preview shows it already. */
+  readonly text?: string
 }
 
 /**

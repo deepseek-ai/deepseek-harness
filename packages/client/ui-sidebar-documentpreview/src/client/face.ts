@@ -329,7 +329,7 @@ export function textFace(
             settleEdit(tabId, reads, unsaved ? { conflict: true } : {}, { failure })
           }
           if (!result.ok) {
-            fail({ kind: 'load', error: result.error, observedVersion })
+            fail({ kind: 'load', error: result.error, failedDiskVersion: observedVersion })
             return
           }
           const { data, version } = result.value
@@ -343,7 +343,7 @@ export function textFace(
           }
           const decoded = decodeUtf8(data)
           if (decoded === undefined) {
-            fail({ kind: 'not-utf8', observedVersion })
+            fail({ kind: 'not-utf8', failedDiskVersion: observedVersion })
             return
           }
           const { text, ...document } = decoded

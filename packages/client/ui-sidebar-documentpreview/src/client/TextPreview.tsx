@@ -204,17 +204,17 @@ export function TextPreview({
   const rendererReload = useCallback((): void => {
     if (canRead && selected !== undefined) prepareRenderer(tab.id, signal, selected.id, meta.value?.version, true)
   }, [canRead, prepareRenderer, tab.id, signal, selected?.id, meta.value?.version])
-  const observedVersion = meta.value?.version
+  const diskVersion = meta.value?.version
   const edit = state?.edit
   const editing = edit !== undefined
   const phase = editPhase(edit)
   const conflict = edit?.conflict === true
   const saving = phase === 'saving'
   const missing = meta.failure?.code === 'workspace-file/not-found'
-  const diverged = current?.version !== undefined && observedVersion !== undefined && diskChanged(current, observedVersion)
+  const diverged = current?.version !== undefined && diskVersion !== undefined && diskChanged(current, diskVersion)
   const changed = diverged || state?.resourcesDirty === true
   // A version that could not be read is not read again until the user asks.
-  const unreadable = state?.editFailure !== undefined && state.editFailure.observedVersion === observedVersion
+  const unreadable = state?.editFailure !== undefined && state.editFailure.failedDiskVersion === diskVersion
   // An action that drops unsaved text waits until the user agrees or a pending save stores the text.
   const [waiting, setWaiting] = useState<(() => void) | undefined>(undefined)
   const guardUnsaved = useCallback((action: () => void): void => {
@@ -223,11 +223,11 @@ export function TextPreview({
   }, [phase])
   const reloadNow = useCallback((): void => {
     if (!canRead) return
-    if (editing) loadEdit(tab.id, file, signal, observedVersion, true)
-    else if (mode === 'text-pages') reloadPages(tab.id, file, signal, observedVersion)
-    else if (mode === 'bytes-complete') reloadAll(tab.id, file, signal, observedVersion)
+    if (editing) loadEdit(tab.id, file, signal, diskVersion, true)
+    else if (mode === 'text-pages') reloadPages(tab.id, file, signal, diskVersion)
+    else if (mode === 'bytes-complete') reloadAll(tab.id, file, signal, diskVersion)
     else rendererReload()
-  }, [canRead, editing, mode, loadEdit, reloadPages, reloadAll, rendererReload, tab.id, file, signal, observedVersion])
+  }, [canRead, editing, mode, loadEdit, reloadPages, reloadAll, rendererReload, tab.id, file, signal, diskVersion])
   const reload = useCallback((): void => { guardUnsaved(reloadNow) }, [guardUnsaved, reloadNow])
   const selectViewer = useCallback((id: string): void => {
     setMenuOpen(false)
@@ -293,8 +293,8 @@ export function TextPreview({
   useEffect(() => {
     if (current === undefined || current.loading) return
     if (follows) reloadNow()
-    if (compares) loadEdit(tab.id, file, signal, observedVersion)
-  }, [follows, compares, current?.loading, reloadNow, loadEdit, tab.id, file, signal, observedVersion])
+    if (compares) loadEdit(tab.id, file, signal, diskVersion)
+  }, [follows, compares, current?.loading, reloadNow, loadEdit, tab.id, file, signal, diskVersion])
   const replacing = state?.editLoading === 'replace'
   const editController = useMemo((): DocumentEditController | undefined => {
     // Metadata may go away while the file is edited, which must not drop the text.
@@ -304,7 +304,7 @@ export function TextPreview({
       onEnterEdit: () => {
         // The edited text belongs to this viewer, so one registered later must not take the tab over.
         actions.selected(tab.id, selected.id)
-        loadEdit(tab.id, file, signal, observedVersion)
+        loadEdit(tab.id, file, signal, diskVersion)
       },
       onExitEdit: () => { guardUnsaved(() => { exitEdit(tab.id) }) },
       onDirtyChange: (value) => { setDirty(tab.id, value) },
@@ -312,7 +312,7 @@ export function TextPreview({
     }
   }, [
     canRead, selected, editing, edit?.document, edit?.dirty, saving, replacing, conflict,
-    actions, loadEdit, exitEdit, setDirty, saveEdit, guardUnsaved, tab.id, file, signal, observedVersion,
+    actions, loadEdit, exitEdit, setDirty, saveEdit, guardUnsaved, tab.id, file, signal, diskVersion,
   ])
   const content = useMemo((): DocumentContent | undefined => {
     if (mode === 'renderer') {

@@ -65,32 +65,32 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
     releaseKeys.current = undefined
     editor.current?.destroy()
     editor.current = null
-    if (node === null) return
-    const { options, onLoadFailure } = latest.current
-    let mounted: PreviewEditor
-    try {
-      mounted = new PreviewEditor(node, options)
-    } catch {
-      // The caller's fallback replaces this viewer when the editor cannot start.
-      setFailed(true)
-      onLoadFailure()
-      return
+    if (node !== null) {
+      try {
+        editor.current = new PreviewEditor(node, latest.current.options)
+      } catch {
+        // The caller's fallback replaces this viewer when the editor cannot start.
+        setFailed(true)
+        latest.current.onLoadFailure()
+      }
     }
-    editor.current = mounted
-    releaseKeys.current = registerEditor(mounted.view.dom, (action) => {
-      if (action === 'save') {
-        save()
-        return
-      }
-      if (action !== 'copy') {
-        mounted.run(action)
-        return
-      }
-      // A successful copy also clears an earlier failure notice.
-      void writeClipboard(mounted.copiedText()).then((ok) => {
-        if (editor.current === mounted) setCopyStatus(ok ? 'copy' : 'copyFailed')
-      })
-    }, () => mounted.isEditing())
+    const instance = editor.current
+    if (instance !== null) {
+      releaseKeys.current = registerEditor(instance.view.dom, (action) => {
+        if (action === 'save') {
+          save()
+          return
+        }
+        if (action !== 'copy') {
+          instance.run(action)
+          return
+        }
+        // A successful copy also clears an earlier failure notice.
+        void writeClipboard(instance.copiedText()).then((ok) => {
+          if (editor.current === instance) setCopyStatus(ok ? 'copy' : 'copyFailed')
+        })
+      }, () => instance.isEditing())
+    }
   }, [registerEditor, save])
   useLayoutEffect(() => {
     const instance = editor.current
