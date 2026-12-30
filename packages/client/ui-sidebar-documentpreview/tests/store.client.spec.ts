@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
+import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { createTextStore, fresh } from '../src/client/store.ts'
 import { page } from './fixtures.client.ts'
 import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
@@ -88,6 +89,32 @@ describe('text store', () => {
     // fire for a tab that never wrote anything.
     instance.actions.forget(TAB_9)
     expect(Object.keys(instance.getSnapshot().byTab)).toEqual([TAB_2])
+  })
+
+  it('assigns monotonic toast ids to edit failures and marks only an active failure dismissed', () => {
+    const instance = createTextStore().create()
+    const offline = new RemoteError('gateway/internal', 'offline', {})
+    instance.actions.dismissedEditFailure(TAB_9)
+    expect(instance.getSnapshot().byTab[TAB_9]).toBeUndefined()
+    instance.actions.loading(TAB_1)
+    instance.actions.dismissedEditFailure(TAB_1)
+    expect(instance.getSnapshot().byTab[TAB_1]?.editFailure).toBeUndefined()
+
+    instance.actions.edited(TAB_1, undefined, { failure: { kind: 'load', error: offline, failedDiskVersion: 'v2' } })
+    expect(instance.getSnapshot().byTab[TAB_1]?.editFailure).toEqual({
+      kind: 'load', error: offline, failedDiskVersion: 'v2', toastId: 1,
+    })
+    instance.actions.dismissedEditFailure(TAB_1)
+    expect(instance.getSnapshot().byTab[TAB_1]?.editFailure).toEqual({
+      kind: 'load', error: offline, failedDiskVersion: 'v2', toastId: 1, dismissed: true,
+    })
+
+    instance.actions.edited(TAB_1, undefined, { failure: { kind: 'not-utf8', failedDiskVersion: 'v3' } })
+    expect(instance.getSnapshot().byTab[TAB_1]?.editFailure).toEqual({
+      kind: 'not-utf8', failedDiskVersion: 'v3', toastId: 2,
+    })
+    instance.actions.edited(TAB_1, undefined, {})
+    expect(instance.getSnapshot().byTab[TAB_1]?.editFailure).toBeUndefined()
   })
 })
 describe('read observation baseline', () => {

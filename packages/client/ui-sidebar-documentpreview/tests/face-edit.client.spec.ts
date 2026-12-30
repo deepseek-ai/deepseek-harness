@@ -68,6 +68,7 @@ function bench() {
   return {
     face, pages, reads, writes, stats, write, unsaved, retain, release, source, metadata, live, signal: live.signal,
     injectAgain: () => inject(SESSION, instance.actions),
+    dismissFailure: () => { instance.actions.dismissedEditFailure(TAB_ID) },
     tabs: () => instance.getSnapshot().byTab,
     tab: () => instance.getSnapshot().byTab[TAB_ID],
     announce: (version: string) => {
@@ -400,6 +401,8 @@ describe('following the file on disk', () => {
     h.announce('v6')
     h.reads.take().resolve(offline)
     await drain()
+    h.dismissFailure()
+    expect(h.tab()?.editFailure).toMatchObject({ kind: 'load', failedDiskVersion: 'v6', dismissed: true })
     h.announce('v6')
     expect(h.reads.count()).toBe(0)
     h.announce('v7')

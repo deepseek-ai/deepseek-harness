@@ -51,7 +51,7 @@ export interface TextTabState {
    */
   editLoading?: 'replace' | 'refresh'
   /** Why the last load or save for editing failed. An automatic reload passes over its `failedDiskVersion`. */
-  editFailure?: EditFailure
+  editFailure?: EditFailureRecord
   /** File version that a load for editing found not to be UTF-8; the file cannot be edited while the disk still holds it. */
   nonUtf8Version?: string
   /** A page read is in flight. */
@@ -116,6 +116,12 @@ export type EditFailure = {
   | { readonly kind: 'load' | 'save'; readonly error: RemoteFailure }
 )
 
+/** Recorded edit failure with its one-shot toast identity and dismissal state. */
+export type EditFailureRecord = EditFailure & {
+  readonly toastId: number
+  dismissed?: true
+}
+
 /** What an edit operation found out; version fields update the tab's existing `TextTabState` fields. */
 export type EditResult = Partial<Pick<TextTabState, 'version' | 'observedVersion' | 'nonUtf8Version'>> & {
   readonly failure?: EditFailure | undefined
@@ -165,6 +171,7 @@ type TextActions = {
   resourceChanged: (draft: TextState, tabId: TabId, version?: string) => void
   editLoading: (draft: TextState, tabId: TabId, loading: 'replace' | 'refresh') => void
   edited: (draft: TextState, tabId: TabId, edit: EditDraft | undefined, result: EditResult) => void
+  dismissedEditFailure: (draft: TextState, tabId: TabId) => void
   dirtied: (draft: TextState, tabId: TabId, edit: EditDraft) => void
   selected: (draft: TextState, tabId: TabId, rendererId: string | undefined) => void
   loading: (draft: TextState, tabId: TabId, mode?: DocumentLoadMode, observedVersion?: string, contentRendererId?: string) => void
@@ -188,6 +195,7 @@ type TextActions = {
  * @returns the store handle to declare on both registrations.
  */
 export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
+  let nextToast = 0
   return defineStore({
     init: (): TextState => ({ byTab: {} }),
     actions: {
@@ -228,7 +236,7 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
         if (edit === undefined) delete state.edit
         else state.edit = edit
         if (failure === undefined) delete state.editFailure
-        else state.editFailure = failure
+        else state.editFailure = { ...failure, toastId: ++nextToast }
         if (version !== undefined) {
           state.version = version
           if (observedVersion !== undefined) state.observedVersion = observedVersion
@@ -241,6 +249,11 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
           state.pages = { 1: { text, lines: text.split('\n').length } }
           state.eof = true
         }
+      },
+      /** @param d - draft. @param tabId - the edited tab. */
+      dismissedEditFailure: (d, tabId: TabId) => {
+        const failure = d.byTab[tabId]?.editFailure
+        if (failure !== undefined) failure.dismissed = true
       },
       /** @param d - draft. @param tabId - the edited tab. @param edit - edit state with the new `dirty`; no operation ends. */
       dirtied: (d, tabId: TabId, edit: EditDraft) => { bucket(d, tabId).edit = edit },

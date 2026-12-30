@@ -14,7 +14,7 @@ import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import {
   locationOf, type ReadDocumentBytes, type ReadWorkspaceFilePage, type SessionFile, type StatDocument, type WriteDocumentBytes,
 } from './rpc.ts'
-import { diskChanged, editPhase, type EditDraft, type EditFailure, type EditResult, type TextStore, type TextTabState } from './store.ts'
+import { diskChanged, editPhase, type EditDraft, type EditResult, type TextStore, type TextTabState } from './store.ts'
 import type { UnsavedTabs } from './unsaved.ts'
 import { decodeUtf8, encodeUtf8, sameBytes } from './utf8.ts'
 import type { DocumentLoadMode } from './document/registry.ts'
@@ -132,8 +132,6 @@ export interface DocumentEditing {
   readonly retain?: (sessionId: SessionId, tabId: TabId) => () => void
   /** Mark a tab as holding unsaved changes until the returned disposer runs. */
   readonly markDirty?: (sessionId: SessionId, tabId: TabId) => () => void
-  /** Tell the user why the file could not be loaded for editing, or not be saved; a refused save asks in the tab instead. */
-  readonly notifyFailure?: (failure: EditFailure) => void
 }
 
 /**
@@ -223,7 +221,6 @@ export function textFace(
       else reads.edit = edit
       if (result.version !== undefined) reads.version = result.version
       actions.edited(tabId, edit?.draft, result)
-      if (result.failure !== undefined) editing.notifyFailure?.(result.failure)
       trackUnsaved(tabId, reads, clean)
       syncDiskEdit(tabId, reads)
     }

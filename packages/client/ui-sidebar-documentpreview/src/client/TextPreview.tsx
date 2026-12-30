@@ -19,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-working-directory/types'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type { TextInjected } from './face.ts'
 import { revealableDirectory } from './directory-handoff.ts'
-import { EditNotice, SaveConflictDialog, UnsavedDialog } from './EditNotices.tsx'
+import { EditFailureToast, EditNotice, SaveConflictDialog, UnsavedDialog } from './EditNotices.tsx'
 import { emptyFailureRecourse, failureLine, namesDirectory } from './failure-line.ts'
 import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
@@ -251,6 +251,7 @@ export function TextPreview({
   }, [tab.id, tab.actions, phase, confirmLeave, exitEdit, isOpen])
   const forceSave = useCallback((): void => { navigationRef.current?.save?.() }, [])
   const cancelConflict = useCallback((): void => { cancelSaveConflict(tab.id) }, [cancelSaveConflict, tab.id])
+  const dismissEditFailure = useCallback((): void => { actions.dismissedEditFailure(tab.id) }, [actions, tab.id])
   const keepEditing = useCallback((): void => { answerUnsaved(tab.id, false) }, [answerUnsaved, tab.id])
   const discard = useCallback((): void => { answerUnsaved(tab.id, true) }, [answerUnsaved, tab.id])
   const closeViewerMenu = useCallback((): void => { setMenuOpen(false) }, [])
@@ -576,6 +577,7 @@ export function TextPreview({
         t={t} open={tab.visible && saveConflict !== undefined} deleted={saveConflict === 'deleted'}
         onCancel={cancelConflict} onForceSave={forceSave}
       />
+      <EditFailureToast t={t} failure={state.editFailure} onDone={dismissEditFailure} />
     </PreviewFrame>
   )
 }
