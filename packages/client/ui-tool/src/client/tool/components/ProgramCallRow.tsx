@@ -68,8 +68,8 @@ type ProgramCallRowProps = Pick<ToolRowProps, 't'> & Pick<ToolTreeProps, 'loadIm
  * description, or by the generic tool title when the description has not arrived. A failed or
  * interrupted call shows that state last; a call that Auto mode kept from running keeps its
  * description and shows the failed or stopped state Auto mode left it in. While the row is closed,
- * thumbnails of the images its nested calls read follow it, outside its toggle; a narrow container
- * leaves them out beside a failed or interrupted state. Preparation has no disclosure.
+ * thumbnails of the images its nested calls read follow it, outside its toggle; a row that shows a
+ * failed or stopped state has none. Preparation has no disclosure.
  * @param props - Program call stage, open state, and the nested rows.
  * @returns The header row with its nested rows while open.
  */
@@ -100,16 +100,12 @@ export function ProgramCallRow({
   const status = stateDetail === null ? stateStatus(state, t) : null
   const disclosed = state !== 'preparing'
   const open = expanded && disclosed
-  const besideState = stateDetail !== null
+  const previewsImages = !open && stateDetail === null
   const imagePreview = useMemo(() => {
-    const images = open ? [] : programImages(block)
-    if (images.length === 0) return undefined
-    return (
-      <span className={css.images} data-beside-state={besideState || undefined}>
-        {renderFactorySlot('conversation.images.content', { images, loadImage, align: 'start', inline: true })}
-      </span>
-    )
-  }, [open, block, besideState, renderFactorySlot, loadImage])
+    const images = previewsImages ? programImages(block) : []
+    return images.length === 0 ? undefined
+      : renderFactorySlot('conversation.images.content', { images, loadImage, align: 'start', inline: true })
+  }, [previewsImages, block, renderFactorySlot, loadImage])
   return (
     <div className={css.root} data-program-call={toolName} data-state={state}>
       {status !== null && <span className={rowCss.visuallyHidden}>{status}</span>}

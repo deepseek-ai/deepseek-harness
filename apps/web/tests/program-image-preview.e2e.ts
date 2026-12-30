@@ -100,7 +100,7 @@ describe('web e2e: images read inside a program', () => {
     await scaffold?.close()
   })
 
-  it('shows each distinct image once beside the closed group title and program row', async () => {
+  it('shows each distinct image once beside the closed program row, and none beside the closed group title', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-program-image-preview'))
     await page.locator('[role="treeitem"]').first().click()
     await page.locator(`[data-row-key="session:${SEED_ID}"]`).click()
@@ -113,7 +113,7 @@ describe('web e2e: images read inside a program', () => {
     const group = page.locator('[data-chat-group-key]').filter({ has: page.locator('[data-program-call]') })
     const title = group.locator('[data-process-activity]')
     await title.waitFor()
-    await expect.poll(() => names(group)).toEqual(distinct)
+    expect(await title.locator('xpath=..').locator('img, [role="img"]').count()).toBe(0)
 
     await title.click()
     const program = group.locator('[data-program-call]').first()
@@ -140,7 +140,7 @@ describe('web e2e: images read inside a program', () => {
     expect(tripwire.warnings).toEqual([])
   })
 
-  it('keeps one thumbnail in a narrow window, and none beside a failed state', async () => {
+  it('shows no images beside a failed state, and keeps one thumbnail of a finished program in a narrow window', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-program-image-preview-narrow'))
     const programs = page.locator('[data-program-call]')
     const row = programs.first().locator('[data-disclosure-row]').first()
@@ -150,9 +150,8 @@ describe('web e2e: images read inside a program', () => {
       counts: [...header.querySelectorAll('[data-layout]')].filter(count => count.checkVisibility()).map(count => count.textContent),
     }))
     const red = 'red.png, click to view original'
-    const both = { images: [red, 'blue.png, click to view original'], counts: [] }
-    await expect.poll(() => shown(0)).toEqual(both)
-    expect(await shown(1)).toEqual(both)
+    await expect.poll(() => shown(0)).toEqual({ images: [red, 'blue.png, click to view original'], counts: [] })
+    expect(await shown(1)).toEqual({ images: [], counts: [] })
 
     await page.setViewportSize({ width: 390, height: 844 })
     await expect.poll(() => shown(0)).toEqual({ images: [red], counts: ['+1'] })
