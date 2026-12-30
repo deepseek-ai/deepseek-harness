@@ -674,9 +674,8 @@ export class Fiber {
     this.context.emit('internal/status', this, oldState)
 
     if (wasReady === this.isReady) return
-    for (const key of Reflect.ownKeys(this.ctx[Context.services].store)) {
-      const impl = this.ctx[Context.services].store[key as symbol]
-      if (impl.ctx.fiber !== this) continue
+    for (const impl of this.provisions) {
+      if (this.ctx[Context.services].store[impl.isolate] !== impl) continue
       this.ctx.isolate(impl.name, impl.isolate)[symbols.services].notify([impl.name])
     }
   }
