@@ -17,6 +17,7 @@ import {
   requiredImageOffload,
   resolveImageAttachmentAccess,
   requestImageHandleText,
+  textOnlyImageText,
 } from '../src/index.ts'
 import type { ContentBlock, RequestMessage, RequestUserInput, ToolHistory, ToolSchema } from '../src/index.ts'
 
@@ -70,7 +71,7 @@ describe('projectOffloadedImages', () => {
       { role: 'user', content: [{ type: 'text', text: OMITTED }] },
     ])
     expect(projectImagesForTextModel([input])).toEqual([
-      { role: 'user', content: [{ type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaa]' }] },
+      { role: 'user', content: [{ type: 'text', text: `[image omitted because this model accepts text only; sha256:${'a'.repeat(64)}]` }] },
     ])
     expect(input.content).toEqual([image(3, true)])
   })
@@ -251,6 +252,19 @@ describe('model-facing image access', () => {
     )
   })
 
+  it('names a text-only omission by the whole attachment id, with the display name when there is one', () => {
+    const ref = {
+      attachmentId: brandString<AttachmentId>('store:image-1'),
+      mediaType: 'image/png' as const,
+      bytes: 10,
+      width: 10,
+      height: 5,
+    }
+    expect(textOnlyImageText(ref)).toBe('[image omitted because this model accepts text only; store:image-1]')
+    expect(textOnlyImageText({ ...ref, name: 'photo.png' }))
+      .toBe('[image omitted because this model accepts text only; "photo.png" (store:image-1)]')
+  })
+
   it.each([
     ['image/png', '.png'],
     ['image/jpeg', '.jpg'],
@@ -318,12 +332,12 @@ describe('projectImagesForTextModel', () => {
     expect(projected[0]).toBe(plain)
     expect(projected[1]?.content).toEqual([
       { type: 'text', text: 'lead' },
-      { type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaa]' },
+      { type: 'text', text: `[image omitted because this model accepts text only; sha256:${'a'.repeat(64)}]` },
     ])
     expect(projected[2]).toBe(unchangedTool)
     expect(projected[3]?.content).toEqual([
       { type: 'text', text: 'before' },
-      { type: 'text', text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaa]' },
+      { type: 'text', text: `[image omitted because this model accepts text only; sha256:${'a'.repeat(64)}]` },
       { type: 'text', text: 'after' },
     ])
   })
