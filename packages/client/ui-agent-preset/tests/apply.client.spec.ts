@@ -24,7 +24,6 @@ import { AgentPresetSeat } from '../src/client/AgentPresetSeat.tsx'
 import type { AgentPresetSeatInjected } from '../src/client/AgentPresetSeat.tsx'
 import { AgentPresetSeatController } from '../src/client/seat-store.ts'
 import { CreatePluginMenuItem, type CreatePluginMenuItemInjected } from '../src/client/CreatePluginMenuItem.tsx'
-import { apply as hostApply } from '../src/index.ts'
 import type { AgentPresetRow } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -98,14 +97,25 @@ async function bench(options: {
   const settingsRosterStarted = Promise.withResolvers<undefined>()
   // The row reads `describe` to learn whether this browser may write at all,
   // and its default write is the one op this spec records.
+  const chat = {
+    ns: 'ui-agent-preset', autoGenerate: false, applies: 'live', secrets: [], revision: 1,
+    schema: { type: 'object', dict: { chatEnabled: { type: 'boolean' } } },
+    value: { chatEnabled: true },
+  }
   const settings = {
+    mutate: (ns: string, [op]: [{ value: boolean }]) => {
+      calls.push(`${ns}:${String(op.value)}`)
+      chat.value = { chatEnabled: op.value }
+      chat.revision++
+      return Promise.resolve({ ok: true as const, value: { ...chat } })
+    },
     describe: () => Promise.resolve(options.describeGate).then(() => ({
       ok: true as const,
       value: {
         writable: true,
         hasDocument: true,
         // The accepted Developer tools preference shared by both preset surfaces.
-        namespaces: [{
+        namespaces: [{ ...chat, value: { ...chat.value } }, {
           ns: 'ui-settings',
           schema: { type: 'object', dict: { enabled: { type: 'boolean' } } },
           value: { enabled: developerToolsEnabled },
@@ -383,10 +393,6 @@ describe('ui-agent-preset apply', () => {
     },
   )
 
-  it('keeps the host Loader entry inert', () => {
-    expect(hostApply).not.toThrow()
-  })
-
   it('declares the services it uses', () => {
     expect(inject).toEqual([
       'slots', 'sessions', 'locale', 'remote', 'remote:agentPresets', 'remote:settings', 'configForms', 'uiResponsive',
@@ -483,6 +489,40 @@ describe('ui-agent-preset apply', () => {
       .toEqual({ id: 'standard', title: 'standard', content: '# standard\n[]\n' })
     section.closeView()
     expect(section.hooks.agentPresetSection.getSnapshot().view).toBeNull()
+  })
+
+  it.each([
+    { preset: 'ptc', blank: true, expected: [] },
+    { preset: 'chat', blank: true, expected: ['select:ptc'] },
+    { preset: 'chat', blank: false, expected: [] },
+  ])('only moves a blank Chat task when hiding Chat ($preset, blank: $blank)', async ({ preset, blank, expected }) => {
+    const b = await analyticsBench({ presets: [
+      { id: 'ptc', isDefault: true }, { id: 'chat', isDefault: false },
+    ] }, { preset, blank })
+    try {
+      const section = (b.slots.entries('settings.section')[0]!.inject as
+        () => AgentPresetSectionInjected & Record<string, unknown>)()
+      await section.load()
+      await section.setChat(false)
+      await vi.waitFor(() => { expect(b.seat.hooks.agentPresetSeat.getSnapshot().options).toEqual([{ id: 'ptc' }]) })
+      await section.setChat(true)
+      await vi.waitFor(() => { expect(b.seat.hooks.agentPresetSeat.getSnapshot().options).toEqual([{ id: 'ptc' }, { id: 'chat' }]) })
+      expect(b.calls.filter(call => call.startsWith('select:'))).toEqual(expected)
+      expect(b.track).not.toHaveBeenCalled()
+    } finally { await b.ctx.fiber.dispose() }
+  })
+
+  it('clears staged Chat when the switch is turned off', async () => {
+    const b = await analyticsBench()
+    try {
+      const section = (b.slots.entries('settings.section')[0]!.inject as
+        () => AgentPresetSectionInjected & Record<string, unknown>)()
+      await section.load()
+      await b.seat.select('chat')
+      expect(b.seat.hooks.agentPresetSeat.getSnapshot().current).toBe('chat')
+      await section.setChat(false)
+      await vi.waitFor(() => { expect(b.seat.hooks.agentPresetSeat.getSnapshot().current).toBe('standard') })
+    } finally { await b.ctx.fiber.dispose() }
   })
 
   it('refreshes a showing surface when its namespace changes, and ignores others', async () => {

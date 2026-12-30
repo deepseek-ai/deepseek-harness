@@ -72,7 +72,7 @@ function fixture() {
       return ok({ ...status(id), width: request.pixelWidth, height: request.pixelHeight })
     }),
     pagePreview: vi.fn(async (id: string, request: OfficePagePreviewRequest) => ok({ ...status(id), width: request.pixelWidth,
-      height: request.pixelHeight, rgba: new Uint8Array(request.pixelWidth * request.pixelHeight * 4) })),
+      height: request.pixelHeight, rgba: new Blob([new Uint8Array(request.pixelWidth * request.pixelHeight * 4)]) })),
     info: vi.fn(async (id: string) => ok({ ...status(id), info: info(id) })),
     viewport: vi.fn(async (id: string, _viewport: unknown) => {
       inFlight.set(id, (inFlight.get(id) ?? 0) + 1)
@@ -98,7 +98,7 @@ function fixture() {
   const fallbackStore = createOfficeStore().create()
   const fallbackRead = vi.fn(async (file: { path: string }) => ({ ok: true as const, value: {
     absolutePath: file.path, version: 'v1', offset: 0, eof: true,
-    data: new TextEncoder().encode(file.path.endsWith('.xlsx') ? 'Browser spreadsheet' : 'PDF preview'),
+    data: new File([file.path], file.path.endsWith('.xlsx') ? 'Browser spreadsheet' : 'PDF preview'),
   } }))
   const fallback = officeFace(fallbackRead, error => error.message)(brandString<SessionId>('fixture'), fallbackStore.actions)
   function useFallback<T>(selector: (state: OfficeState) => T): T {
@@ -145,7 +145,7 @@ function fixture() {
         if (name === 'sidebar.right.tab.document.office.native') return <Native occupant={occupant} owner={owner as OfficeNativeOwner} />
         const { content } = owner as DocumentBodyOwner
         return <p data-office-fallback={name.endsWith('.spreadsheet') ? 'spreadsheet' : 'pdf'}>
-          {content.kind === 'bytes' ? new TextDecoder().decode(content.data) : ''}</p>
+          {content.kind === 'bytes' && content.data instanceof File ? content.data.name : ''}</p>
       },
     }
     return <OfficeBody {...partial as OfficeBodyProps} />

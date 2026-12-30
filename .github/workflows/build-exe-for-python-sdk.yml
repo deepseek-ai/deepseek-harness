@@ -260,6 +260,13 @@ jobs:
             exit 1
           }
 
+      - name: Build the static Landlock launcher
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -yq musl-tools
+          pnpm --dir native/system run build:native
+
       - name: Build single-exe
         env:
           DSH_BUILD_CLIENT_PROFILE: official

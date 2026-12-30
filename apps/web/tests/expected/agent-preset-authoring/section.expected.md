@@ -8,7 +8,7 @@
   - button "打开配置文件"
   - button "关闭"
   - heading "会话模式" [level=2]
-  - paragraph: 选择新任务的默认模式。发送第一条消息前，你还可以切换模式。
+  - paragraph: 选择新任务的默认模式。有多个模式可选时，你可以在发送第一条消息前切换。
   - heading "内置" [level=3]
   - button "高级设置"
   - list:
@@ -20,13 +20,5 @@
       - 'button "模式说明: 智能体模式"': 模式说明
       - 'button "如何使用: 智能体模式"': 如何使用
       - 'button "查看配置: 智能体模式"': 查看配置
-    - listitem:
-      - 'button "设为新任务默认: 聊天模式"':
-        - text: 聊天模式 内置
-        - code: chat
-        - text: 接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。
-      - 'button "模式说明: 聊天模式"': 模式说明
-      - 'button "如何使用: 聊天模式"': 如何使用
-      - 'button "查看配置: 聊天模式"': 查看配置
   - heading "自定义" [level=3]
   - button "让 Agent 创建会话模式"

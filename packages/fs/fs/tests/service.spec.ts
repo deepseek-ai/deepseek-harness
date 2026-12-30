@@ -16,7 +16,7 @@ import type {
   FsInfo,
   FsPathInfo,
   FsTarget,
-  FsWriteIntent,
+  FsWriteOptions,
   FsWriteOutcome,
 } from '@deepseek-ai/dsh-fs'
 
@@ -77,7 +77,7 @@ class FakeFileSystem extends FileSystem {
       },
     ]
   }
-  override async writeText(target: FsTarget, content: string, _expected?: FsWriteIntent): Promise<FsWriteOutcome> {
+  override async writeText(target: FsTarget, content: string, _options: FsWriteOptions): Promise<FsWriteOutcome> {
     const before = this.files.get(target.targetKey) ?? null
     this.files.set(target.targetKey, content)
     return { operation: before !== null ? 'update' : 'create', version: brandString<FsVersion>('v2'), before, after: content }
@@ -161,7 +161,7 @@ describe('FileSystem provider seam', () => {
     const ctx = new Context()
     await ctx.use(FakeFileSystem)
     const fs = ctx.fs as FakeFileSystem
-    await expect(fs.writeBytes(await fs.resolve('a.bin'), new Uint8Array([1, 2])))
+    await expect(fs.writeBytes(await fs.resolve('a.bin'), new Uint8Array([1, 2]), { createMode: 0o600 }))
       .rejects.toThrow('This filesystem provider cannot write bytes.')
   })
 

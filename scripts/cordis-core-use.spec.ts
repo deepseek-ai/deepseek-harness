@@ -9,18 +9,18 @@ function root() {
 }
 
 describe('Cordis plugin mounting', () => {
-  it('mounts a plugin through ctx.use and ctx.registry.use', async () => {
+  it('mounts a plugin through ctx.use and ctx[Context.components].use', async () => {
     const ctx = root()
     const calls: string[] = []
 
     const fiber = ctx.use(() => { calls.push('use') })
     await fiber
-    await ctx.registry.use(() => { calls.push('registry.use') })
+    await ctx[Context.components].use(() => { calls.push('registry.use') })
 
     expect(calls).toEqual(['use', 'registry.use'])
   })
 
-  it('keeps ctx.plugin and ctx.registry.plugin as deprecated aliases', async () => {
+  it('keeps ctx.plugin and ctx[Context.components].plugin as deprecated aliases', async () => {
     const ctx = root()
     const calls: string[] = []
 
@@ -28,7 +28,7 @@ describe('Cordis plugin mounting', () => {
     const fiber = ctx.plugin(() => { calls.push('plugin') })
     await fiber
     // oxlint-disable-next-line typescript/no-deprecated -- pins the compatibility alias.
-    await ctx.registry.plugin(() => { calls.push('registry.plugin') })
+    await ctx[Context.components].plugin(() => { calls.push('registry.plugin') })
 
     expect(calls).toEqual(['plugin', 'registry.plugin'])
   })

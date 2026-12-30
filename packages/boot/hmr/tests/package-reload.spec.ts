@@ -344,8 +344,8 @@ it('reports a stopped entry that no recomposition started again by its fiber sta
   const f = await fixture()
   const url = pathToFileURL(join(f.dir, 'node_modules', 'addon', 'index.mjs')).href
   const plugin = f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Plugin
-  const fibers = [...f.ctx.registry.get(plugin)?.fibers ?? []]
-  f.ctx.registry.delete(plugin)
+  const fibers = [...f.ctx[Context.components].get(plugin)?.fibers ?? []]
+  f.ctx[Context.components].delete(plugin)
   await Promise.all(fibers.map(fiber => fiber.await()))
   // Applying the same patches leaves the unchanged Include's rows alone.
   const warnings = await f.ctx.hmr.runExclusive(() => reconcileProfilePatches(f.ctx[Context.root], readProfilePatches('test', f.profile), 'test'))

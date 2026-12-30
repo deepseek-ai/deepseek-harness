@@ -51,7 +51,9 @@ describe('cua-mcp bundle', () => {
       .toEqual(['@deepseek-ai/dsh-llm'])
     expect(row('agent-loop')?.config).toBeUndefined()
     expect(row('cua-mcp-presets')?.config).toEqual({ default: 'cua-mcp' })
-    expect(row('cua-mcp-preset')?.config).toEqual({ id: 'cua-mcp', plugins: [] })
+    expect(row('cua-mcp-preset')?.config).toEqual({
+      id: 'cua-mcp', plugins: [{ id: 'tool-cua', name: '@deepseek-ai/dsh-tool-cua', config: { exposedTool: 'cua_run_code' } }],
+    })
     for (const name of inserted.map(entry => entry.name)) {
       if (name === manifest.name) continue
       expect({ ...manifest.dependencies, ...manifest.optionalDependencies }).toHaveProperty(name)
@@ -80,12 +82,12 @@ describe('cua-mcp bundle', () => {
     }
   })
 
-  it('mounts one native provider per Host, each with a fixed screenshot target and the PTC raw-tool preset', () => {
+  it('mounts one native provider per Host with a fixed screenshot target', () => {
     const providers = { darwin: row('cua-mcp-provider'), win32: row('cua-mcp-provider-windows') }
     expect(providers.darwin?.name).toBe('@deepseek-ai/dsh-cua-macos')
     expect(providers.win32?.name).toBe('@deepseek-ai/dsh-cua-windows')
     for (const [host, provider] of Object.entries(providers)) {
-      expect(provider?.config).toEqual({ agentPreset: 'ptc', screenshotTarget: { longEdge: 2048, maxBytes: 2_097_152 } })
+      expect(provider?.config).toEqual({ screenshotTarget: { longEdge: 2048, maxBytes: 2_097_152 } })
       // Each row loads on its own Host only: elsewhere its optional provider package can be absent.
       for (const platform of ['darwin', 'linux', 'win32']) {
         expect(Boolean(interpolate({ process: { platform } }, provider?.disabled))).toBe(platform !== host)

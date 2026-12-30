@@ -203,7 +203,7 @@ it('refreshes accepted Host preferences and limits on invalidation and reconnect
   } finally { await b.ctx.fiber.dispose() }
 })
 
-it.each(['resolve', 'reject'] as const)('cancels setup, joins the pending read, and excludes a late %s after withdrawal', async (outcome) => {
+it.each(['resolve', 'reject'] as const)('joins the pending read, and excludes a late %s after withdrawal', async (outcome) => {
   const b = await fixture(), pending = Promise.withResolvers<RemoteResult<CotTranslationSnapshot>>()
   b.limits.mockImplementationOnce(() => pending.promise)
   try {
@@ -211,12 +211,12 @@ it.each(['resolve', 'reject'] as const)('cancels setup, joins the pending read, 
     await vi.waitFor(() => { expect(b.limits).toHaveBeenCalledOnce() })
     const querySignal = b.limits.mock.calls[0]![0]
     const disposing = fiber.dispose()
-    await vi.waitFor(() => { expect(querySignal.aborted).toBe(true) })
     expect(b.unmount).not.toHaveBeenCalled()
     if (outcome === 'resolve') pending.resolve({ ok: true,
       value: { maxTextChars: 12, availableProviders: ['bing', 'google'], preferences: { provider: 'google', targetLanguage: 'ja' } } })
     else pending.reject(new Error('late metadata failure'))
     await disposing
+    expect(querySignal.aborted).toBe(true)
     expect(b.ctx.slots.entries('conversation.chat.reasoning.body')).toHaveLength(0)
     expect(b.scope.listenerCount()).toBe(0)
     expect(b.listeners.size).toBe(0)

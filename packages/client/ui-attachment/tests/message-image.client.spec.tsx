@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { useState } from 'react'
 import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
-import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
+import type { AttachmentId, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { SlotTestRuntime } from '@deepseek-ai/dsh-client-test-runtime'
@@ -13,7 +15,7 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { en, zh } from '@deepseek-ai/dsh-client-ui-conversation/src/client/locales.ts'
 import { UiConversation } from '@deepseek-ai/dsh-client-ui-conversation/src/client/conversation/assembly.ts'
 import { ImageGallery, MessageImage } from '../src/MessageImage.tsx'
-import type { MessageImageLabels } from '../src/MessageImage.tsx'
+import type { ImageLoader, MessageImageLabels, MessageImageSpec } from '../src/MessageImage.tsx'
 import * as attachmentPlugin from '../src/client/index.ts'
 
 afterEach(cleanup)
@@ -379,6 +381,9 @@ describe('ImageGallery', () => {
       expect(container.querySelector('[data-align="end"]')).not.toBeNull()
     }
     expect(loadImage).toHaveBeenCalledOnce()
+    slot.update({ images: [{ attachment }, { preview: { url: 'blob:echo', name: 'echo.png' } }], loadImage, align: 'end', inline: true })
+    await waitFor(() => { expect(view.getByRole('button', { name: 'history.png，点击查看原图' })).toBeTruthy() })
+    expect(view.getByRole('button', { name: 'echo.png，点击查看原图' }).hasAttribute('data-variant')).toBe(false)
   })
 })
 
@@ -395,4 +400,155 @@ it('opens image menus from the thumbnail and lightbox using the original source'
   fireEvent.click(image)
   fireEvent.contextMenu(view.getByRole('dialog').querySelector('img')!, { clientX: 31, clientY: 42 })
   expect(openImageMenu).toHaveBeenLastCalledWith({ kind: 'image', value: { url: 'blob:original', name: 'history.png', mediaType: attachment.mediaType } }, { x: 31, y: 42 })
+})
+
+describe('inline thumbnails', () => {
+  const shot = (name: string, digit: string) => ({
+    attachment: { ...attachment, name, attachmentId: brandString<AttachmentId>(`sha256:${digit.repeat(64)}`) },
+  })
+  const inline = (images: readonly MessageImageSpec[], load: ImageLoader, openMenu = vi.fn()) => render(<ImageGallery inline
+    getTriggerProps={contextMenuHook(openMenu)().getTriggerProps} fileDrag={fileDrag} images={images} load={load} align="start" labels={labels} />)
+  /** Dwell on a thumbnail until its magnified card opens. */
+  const pointAt = (element: HTMLElement) => {
+    fireEvent.pointerEnter(element, { pointerType: 'pen' })
+    act(() => { vi.advanceTimersByTime(200) })
+  }
+
+  it('draws the first three images and counts the others', async () => {
+    const load = vi.fn(async (ref: ImageAttachmentRef) => `blob:${ref.name!}`)
+    const view = inline([shot('a.png', '1'), shot('b.png', '2'), shot('c.png', '3'), shot('d.png', '4'), shot('e.png', '5')], load)
+    await waitFor(() => { expect(view.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([
+      'a.png，点击查看原图', 'b.png，点击查看原图', 'c.png，点击查看原图',
+    ]) })
+    expect(view.getByText('+2')).toBeTruthy()
+    expect(load.mock.calls.map(([ref]) => ref.name)).toEqual(['a.png', 'b.png', 'c.png'])
+  })
+
+  it('draws a repeated image once and leaves repeats out of the count', () => {
+    const [a, b, c, d] = [shot('a.png', '1'), shot('b.png', '2'), shot('c.png', '3'), shot('d.png', '4')]
+    const load = Object.assign(async () => 'blob:x', { peek: () => 'blob:x' })
+    const view = inline([a, a, b, { attachment: { ...b.attachment } }, c, a, d], load)
+    expect(view.getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([
+      'a.png，点击查看原图', 'b.png，点击查看原图', 'c.png，点击查看原图',
+    ])
+    expect(view.getByText('+1')).toBeTruthy()
+  })
+
+  it('keeps the first thumbnail and counts the others in a container of at most 460px', () => {
+    const load = Object.assign(async () => 'blob:x', { peek: () => 'blob:x' })
+    const counts = (container: HTMLElement) => [...container.querySelectorAll('[data-layout]')]
+      .map(count => [count.getAttribute('data-layout'), count.textContent])
+    const view = inline([shot('a.png', '1'), shot('b.png', '2'), shot('c.png', '3'), shot('d.png', '4'), shot('e.png', '5')], load)
+    expect(counts(view.container)).toEqual([['wide', '+2'], ['narrow', '+4']])
+    const rest = [...view.container.querySelectorAll('[data-rest]')]
+    expect(rest.map(item => item.querySelector('img')?.getAttribute('alt'))).toEqual(['b.png', 'c.png'])
+    expect(view.getByAltText('a.png').closest('[data-rest]')).toBeNull()
+    expect(counts(inline([shot('x.png', '6'), shot('y.png', '7')], load).container)).toEqual([['narrow', '+1']])
+    expect(counts(inline([shot('z.png', '8')], load).container)).toEqual([])
+
+    const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/InlineImages.module.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')
+    expect(stylesheet).toContain('.more[data-layout=\'narrow\'] { display: none; }')
+    expect(stylesheet).toContain('@container (max-width: 460px) { .item[data-rest], .more[data-layout=\'wide\'] { display: none; } '
+      + '.more[data-layout=\'narrow\'] { display: inline; } }')
+  })
+
+  it('magnifies the image under the pointer with its name, then opens the original', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const view = inline([shot('a.png', '1'), { preview: { url: 'blob:echo', name: 'echo.png' } }],
+      Object.assign(async () => 'blob:a', { peek: () => 'blob:a' }))
+    const second = view.getByRole('button', { name: 'echo.png，点击查看原图' })
+    pointAt(second)
+    expect(view.getByText('echo.png').previousElementSibling?.getAttribute('src')).toBe('blob:echo')
+    fireEvent.pointerDown(second)
+    fireEvent.click(second)
+    expect(view.queryByText('echo.png')).toBeNull()
+    expect(view.getByRole('dialog', { name: '原图预览' })).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: '关闭原图预览' }))
+    expect(view.queryByRole('dialog', { name: '原图预览' })).toBeNull()
+  })
+
+  it('stays unmagnified when closing the original returns focus, until the thumbnail is pointed at or focused again', () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const view = inline([shot('a.png', '1')], Object.assign(async () => 'blob:a', { peek: () => 'blob:a' }))
+    const thumbnail = view.getByRole('button')
+    // jsdom does not model keyboard input modality for :focus-visible.
+    vi.spyOn(thumbnail, 'matches').mockReturnValue(true)
+    act(() => { thumbnail.focus() })
+    expect(view.getByText('a.png')).toBeTruthy()
+    fireEvent.click(thumbnail)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(view.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(thumbnail)
+    expect(view.queryByText('a.png')).toBeNull()
+    pointAt(thumbnail)
+    expect(view.getByText('a.png')).toBeTruthy()
+    fireEvent.click(thumbnail)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    act(() => { thumbnail.blur() })
+    act(() => { thumbnail.focus() })
+    expect(view.getByText('a.png')).toBeTruthy()
+  })
+
+  it.each([
+    ['an image over the height limit is scaled down to it', { width: 640, height: 320 }, '480px', '640 / 320'],
+    ['a small image keeps its own size', { width: 100, height: 50 }, '100px', '100 / 50'],
+    ['an image without recorded dimensions reserves nothing', {}, '', ''],
+  ])('reserves the magnified size before the image decodes: %s', (_name, dimensions, width, aspectRatio) => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const view = inline([{ preview: { url: 'blob:echo', name: 'echo.png', ...dimensions } }], async () => 'unused')
+    pointAt(view.getByRole('button'))
+    const { style } = view.getByText('echo.png').previousElementSibling as HTMLImageElement
+    expect([style.width, style.aspectRatio]).toEqual([width, aspectRatio])
+  })
+
+  it('names an unnamed magnified image by the fallback label', () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const { name: _name, ...unnamed } = attachment
+    const view = inline([{ attachment: unnamed }], Object.assign(async () => 'blob:a', { peek: () => 'blob:a' }))
+    pointAt(view.getByRole('button', { name: '图片，点击查看原图' }))
+    expect(view.getByText('图片')).toBeTruthy()
+  })
+
+  it('offers the image menu on a thumbnail', () => {
+    const openMenu = vi.fn()
+    const view = inline([shot('a.png', '1')], Object.assign(async () => 'blob:a', { peek: () => 'blob:a' }), openMenu)
+    fireEvent.contextMenu(view.getByRole('button'), { clientX: 3, clientY: 4 })
+    expect(openMenu).toHaveBeenLastCalledWith({ kind: 'image', value: { url: 'blob:a', name: 'a.png', mediaType: 'image/png' } }, { x: 3, y: 4 })
+  })
+
+  it('replaces a failed thumbnail with a retry control', async () => {
+    const load = vi.fn<(ref: ImageAttachmentRef) => Promise<string>>()
+      .mockRejectedValueOnce(new Error('missing')).mockResolvedValue('blob:a')
+    const view = inline([shot('a.png', '1')], load)
+    fireEvent.click(await view.findByRole('button', { name: '图片加载失败，点击重试' }))
+    expect(await view.findByRole('button', { name: 'a.png，点击查看原图' })).toBeTruthy()
+    expect(load).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads image bytes only after the thumbnail enters the viewport', async () => {
+    let report: (isIntersecting: boolean) => void = () => {}
+    const disconnect = vi.fn()
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+        report = (isIntersecting) => { callback([{ isIntersecting }]) }
+      }
+      observe = vi.fn()
+      disconnect = disconnect
+    })
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const load = vi.fn(async () => 'blob:a')
+    const view = inline([shot('a.png', '1')], load)
+    expect(view.getByRole('img', { name: '图片加载中…' }).getAttribute('aria-busy')).toBe('true')
+    act(() => { report(false) })
+    expect(load).not.toHaveBeenCalled()
+    act(() => { report(true) })
+    expect(await view.findByRole('button', { name: 'a.png，点击查看原图' })).toBeTruthy()
+    expect(load).toHaveBeenCalledOnce()
+    expect(disconnect).toHaveBeenCalled()
+  })
 })

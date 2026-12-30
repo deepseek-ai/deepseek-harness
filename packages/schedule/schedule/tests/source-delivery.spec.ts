@@ -1,6 +1,6 @@
 /** Source delivery shares task admission, durable acknowledgement, and disposal with Schedule management. */
 import { afterEach, assert, beforeEach, expect, it, vi } from 'vitest'
-import { FiberState, type Context, type Fiber } from '@deepseek-ai/cordis'
+import { FiberState, Context, type Fiber } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { AutomationCandidate } from '../src/source-types.ts'
@@ -863,7 +863,7 @@ it.each([false, true])('retires the native controller child after accepted work 
     expect(child.dispose).toBe(nativeDispose)
     expect(child.isDisposed).toBe(true)
     expect(child.state).toBe(FiberState.DISPOSED)
-    expect(test.ctx.registry.get(callback)?.fibers ?? []).not.toContain(child)
+    expect(test.ctx[Context.components].get(callback)?.fibers ?? []).not.toContain(child)
     if (fails) expect(reported).toHaveBeenCalledWith(failure)
     else expect(reported).not.toHaveBeenCalled()
     await provider.restart()

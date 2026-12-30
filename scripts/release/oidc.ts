@@ -58,6 +58,10 @@ const ATTEMPTS = 4
 /** Publish failures after which `activate` stops, since npm had already accepted those packages. */
 const MAX_PUBLISH_FAILURES = 3
 
+/** How often, and how many times, to look for new names on npm: up to 30 minutes. */
+const NAME_POLL_MS = 15_000
+const NAME_POLLS = 120
+
 /** What the public registry says about one package. */
 interface PackageState {
   readonly name: string
@@ -265,8 +269,9 @@ export async function check(members: readonly ReleaseMember[], forced: readonly 
 }
 
 /**
- * Create every missing package name. Fails when any name is left, so that re-running the failed jobs continues with it;
- * created names keep, because their 48 hours only start at `trust`.
+ * Create every missing package name, then wait once until npm shows all of them, because `trust` needs existing names.
+ * Fails when any name is left, so that re-running the failed jobs continues with it; created names keep, because their
+ * 48 hours only start at `trust`.
  * @param members - release members of the family.
  * @param forced - explicit package names.
  */
@@ -289,6 +294,15 @@ export async function stage(members: readonly ReleaseMember[], forced: readonly 
     created += 1
     console.log(`release oidc: [${String(created)}/${String(missing.length)}] created ${name}`)
   }
+
+  let hidden = missing.map(state => state.name)
+  for (let poll = 0; ; poll += 1) {
+    hidden = (await mapPackages(hidden, packageState)).filter(state => !state.exists).map(state => state.name)
+    if (hidden.length === 0) return
+    if (poll === NAME_POLLS) throw new Error(`npm still does not show these new packages; re-run the failed jobs later:\n${bulletList(hidden)}`)
+    console.log(`release oidc: waiting until npm shows ${String(hidden.length)} new package(s)`)
+    await sleep(NAME_POLL_MS)
+  }
 }
 
 /**
@@ -307,7 +321,8 @@ function waitingRun(repository: string): string {
     ]).split('\n').includes(ACTIVATE_JOB))
   const [selected, ...others] = waiting
   if (selected === undefined) {
-    throw new Error(`no publishing run waits for trust. Start one in oidc-init mode and let it reach the ${PUBLISH_ENVIRONMENT} approval`)
+    throw new Error(`no publishing run waits for trust. If one is running, approve npm-stage when it asks, then wait until its job "${ACTIVATE_JOB}"`
+      + ' asks for approval. Otherwise start one in oidc-init mode')
   }
   if (others.length > 0) throw new Error(`several runs wait for trust; choose one with --run <id>:\n${bulletList(waiting)}`)
   return idOf(selected)
@@ -380,7 +395,9 @@ export async function trust(selectedRun: string | undefined, dryRun: boolean): P
   }
   if (dryRun) return
   // A new name can take minutes to become readable, or npm's daily limit left it for the next run.
-  if (missing.length > 0) console.log(`release oidc: not on npm yet, so not trusted; run this again in a few minutes:\n${bulletList(missing)}`)
+  if (missing.length > 0) {
+    throw new Error(`not on npm yet, so not trusted. Run this again in a few minutes, before approving ${PUBLISH_ENVIRONMENT}:\n${bulletList(missing)}`)
+  }
   console.log(`release oidc: done. Approve ${PUBLISH_ENVIRONMENT} within 48 hours: https://github.com/${repository}/actions/runs/${run}`)
 }
 

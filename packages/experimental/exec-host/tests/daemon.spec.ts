@@ -110,12 +110,12 @@ describe('execution host daemon', () => {
 
   it('refuses a second auth, another protocol, a missing capability, unaccepted mechanisms and invalid limits', async () => {
     const { peer, limits } = connection()
-    const otherMajor = { major: protocol.major + 1, minor: 0 }
+    const otherMajor = { major: 1, minor: 0 }
     const refusedMajor = peer.request('auth', authRequest(limits, { protocol: otherMajor }))
     await expect(refusedMajor).rejects.toMatchObject({ code: 'EXEC_HOST_PROTOCOL_UNSUPPORTED' })
     await expect(refusedMajor).rejects.toThrow(/A connection never mixes protocol majors/)
     await expect(refusedMajor).rejects.toThrow(new RegExp(`speaking protocol ${otherMajor.major}\\.${otherMajor.minor}`))
-    // Protocol 1.0 defines no capability names; a host of a later minor may require one this daemon lacks.
+    // Protocol 2.0 defines no capability names; a host of a later minor may require one this daemon lacks.
     const refusedCapability = peer.request('auth', authRequest(limits, { protocol: { ...protocol, minor: protocol.minor + 1 }, requires: ['later'] }))
     await expect(refusedCapability).rejects.toMatchObject({ code: 'EXEC_HOST_PROTOCOL_UNSUPPORTED' })
     await expect(refusedCapability).rejects

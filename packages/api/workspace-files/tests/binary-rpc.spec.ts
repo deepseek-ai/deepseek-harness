@@ -50,7 +50,12 @@ it('returns complete binary contents through the ordinary Remote endpoint', asyn
   const data = new Uint8Array([0, 128, 255, 1])
   const filePath = join(harness.workspace, '字节.bin')
   await writeFile(filePath, data)
-  expect(await read(filePath, {})).toMatchObject({ ok: true, value: { offset: 0, eof: true, bytes: 4, data } })
+  const result = await read(filePath, {})
+  expect(result).toMatchObject({ ok: true, value: { offset: 0, eof: true, bytes: 4 } })
+  if (!result.ok) throw new Error('expected file')
+  const blob = (result.value as { data: Blob }).data
+  expect(blob).toBeInstanceOf(Blob)
+  expect(await blob.bytes()).toEqual(data)
   expect(harness.ctx.get('agents')).toBeUndefined()
 })
 
@@ -64,9 +69,12 @@ it.each([
   await writeFile(join(harness.workspace, 'large.bin'), new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]))
   const complete = vi.spyOn(harness.ctx.fs, 'readBytes')
   const window = vi.spyOn(harness.ctx.fs, 'readByteRange')
-  expect(await read('large.bin', { baseFile: basePath, range })).toMatchObject({
-    ok: true, value: { offset, eof, bytes: 10, data: new Uint8Array(data) },
-  })
+  const result = await read('large.bin', { baseFile: basePath, range })
+  expect(result).toMatchObject({ ok: true, value: { offset, eof, bytes: 10 } })
+  if (!result.ok) throw new Error('expected byte range')
+  const blob = (result.value as { data: Blob }).data
+  expect(blob).toBeInstanceOf(Blob)
+  expect(await blob.bytes()).toEqual(new Uint8Array(data))
   expect(window).toHaveBeenCalledExactlyOnceWith(expect.anything(), { offset, length: 8 }, expect.any(AbortSignal))
   expect(complete).not.toHaveBeenCalled()
 })

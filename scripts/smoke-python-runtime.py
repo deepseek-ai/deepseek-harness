@@ -1264,6 +1264,16 @@ def assert_installed_wheel_environment() -> Path:
     runtime_files = importlib.metadata.files("deepseek-harness-runtime-bin") or []
     if not any(Path(file).name == executable.name for file in runtime_files):
         raise AssertionError(f"runtime executable is absent from installed distribution records: {executable}")
+    if sys.platform == "linux":
+        # An installed launcher must run even on hosts without Landlock support.
+        probe = subprocess.run(
+            [f"{executable}-landlock-run", "--probe"], capture_output=True, text=True, timeout=5,
+        )
+        if probe.returncode == 0:
+            if probe.stdout.strip() not in {"landlock: fully enforced", "landlock: partially enforced (older ABI)"}:
+                raise AssertionError(f"unexpected Landlock report: {probe.stdout!r}")
+        elif probe.returncode != 125 or not probe.stderr.startswith("landlock-run: landlock "):
+            raise AssertionError(f"Landlock launcher failed: {probe.returncode} {probe.stderr!r}")
     return executable
 
 

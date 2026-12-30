@@ -866,6 +866,9 @@ describe('gate graph validation', () => {
   it.each([
     ['1/2', true],
     ['2/2', false],
+    ['1/3', true],
+    ['2/3', false],
+    ['3/3', false],
   ] as const)('runs coverage file shard %s with the exempt heavy suites only on the first shard', (shard, ownsExempt) => {
     const subject = withPlatform('linux', () => withEnv('DSH_COVERAGE_SHARD', shard, () => withEnv('DSH_COVERAGE_PARTITIONS', '4', () =>
       withPnpmEntrypoint(() => gatesForMode('ci-coverage-shard')))))

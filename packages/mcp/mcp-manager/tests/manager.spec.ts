@@ -322,7 +322,7 @@ describe('mcp-manager', () => {
       expect(transportConfigs.at(-1)).toMatchObject({ requestInit: { headers: { Authorization: 'Bearer first-token' } } })
     })
     await waitForState(manager, 'remote', 'connected')
-    const fiber = [...ctx.registry.get(applyMcpClient)!.fibers][0]!
+    const fiber = [...ctx[Context.components].get(applyMcpClient)!.fibers][0]!
     expect(fiber.config).toMatchObject({ headers: { Authorization: 'Bearer ${credential:MCP_SPEC_TOKEN}' } })
     const clientsBefore = instances.length
 
@@ -331,7 +331,7 @@ describe('mcp-manager', () => {
       expect(transportConfigs.at(-1)).toMatchObject({ requestInit: { headers: { Authorization: 'Bearer second-token' } } })
     })
     expect(instances.length).toBe(clientsBefore + 1)
-    expect([...ctx.registry.get(applyMcpClient)!.fibers][0]).toBe(fiber)
+    expect([...ctx[Context.components].get(applyMcpClient)!.fibers][0]).toBe(fiber)
     // An unrelated credential rotation rebuilds nothing, and the disabled
     // sibling referencing the same credential never mounted.
     await credentials!.set(credentialRef('MCP_SPEC_UNRELATED'), 'noise')
@@ -457,7 +457,7 @@ describe('mcp-manager', () => {
       await waitForState(manager, 'srv', 'waiting-credentials')
       await credentials!.set(credentialRef('MCP_SPEC_DISPOSE'), 'first')
       await waitForState(manager, 'srv', 'connected')
-      const fiber = [...ctx.registry.get(applyMcpClient)!.fibers][0]!
+      const fiber = [...ctx[Context.components].get(applyMcpClient)!.fibers][0]!
       const errors: string[] = []
       ctx.logger.error = ((message: unknown) => { errors.push(String(message)) }) as typeof ctx.logger.error
       vi.spyOn(credentials!, 'resolve').mockImplementationOnce(async () => {
@@ -597,7 +597,7 @@ describe('mcp-manager', () => {
     })
     await waitForState(manager, 'srv', 'connected')
     const live = instances[0]!
-    const fiber = [...ctx.registry.get(applyMcpClient)!.fibers][0]!
+    const fiber = [...ctx[Context.components].get(applyMcpClient)!.fibers][0]!
     mockClose.mockImplementationOnce(async function (this: InstanceType<typeof MockClient>) {
       await this.transport?.close()
       throw new Error('probe cleanup failure')
@@ -771,8 +771,11 @@ describe('mcp-manager', () => {
     let disposing: Promise<void> | undefined
     ctx.on('internal/status', (fiber) => {
       if (fiber.runtime?.callback !== applyMcpClient || fiber.state !== FiberState.FAILED) return
-      disposing = managerFiber.dispose()
-      failed.resolve()
+      // Disposal clears a stored failure, so dispose the manager only after the child's startup has rejected.
+      void fiber.await().catch(() => {
+        disposing = managerFiber.dispose()
+        failed.resolve()
+      })
     }, { global: true })
     await settings!.update('mcp', { servers: { missing: stdioEntry({ env: { TOKEN: '${credential:MCP_SPEC_ABSENT_PROVIDER}' } }) } })
     await failed.promise
@@ -944,7 +947,7 @@ describe('mcp-manager', () => {
     await expect(manager.restart('one')).rejects.toThrow(/disposed/)
   })
 
-  it('aborts a mount whose entry was removed while its templates resolved', async () => {
+  it('settles a mount whose entry was removed while its templates resolved', async () => {
     const { ctx, manager, settings, credentials, events } = await mountWorld({
       withCredentials: true,
       settingsDoc: {},
@@ -963,8 +966,9 @@ describe('mcp-manager', () => {
     await settings!.replace('mcp', {})
     gate.resolve()
     await vi.waitFor(() => { expect(manager.list()).toEqual([]) })
-    expect(mockConnect).not.toHaveBeenCalled()
-    expect(ctx.tools.get('mcp__fleeting__remote')).toBeUndefined()
+    // The mount is not aborted while its templates resolve; it completes, then unloads with its entry gone.
+    await vi.waitFor(() => { expect(mockConnect).toHaveBeenCalled() })
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__fleeting__remote')).toBeUndefined() })
   })
 
   it('skips stale activation callbacks and late connection events for a removed server', async () => {
@@ -1206,6 +1210,7 @@ describe('mcp-manager', () => {
     await vi.waitFor(() => { expect(mockConnect).toHaveBeenCalledOnce() })
     caller.abort()
     await expect(waiting).resolves.toEqual(['slow'])
+    connecting.resolve(undefined)
   })
 })
 

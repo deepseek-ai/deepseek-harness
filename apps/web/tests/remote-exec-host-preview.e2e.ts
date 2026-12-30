@@ -195,8 +195,8 @@ describe('web e2e: single-Session dual-host (local + remote exec-host) preview a
 
     await column.locator(`[data-files-entry="file"][data-files-path="${localPath}"] button`).first().click()
     await expect.poll(() => column.locator('[data-textpreview-path]').textContent(), { timeout: 15_000 }).toBe(localPath)
-    await expect.poll(() => column.locator('[data-textpreview-line="1"]').textContent(), { timeout: 15_000 })
-      .toBe('LOCAL ALPHA CONTENT\n')
+    await expect.poll(() => column.locator('[data-code-viewer] .cm-line').first().textContent(), { timeout: 15_000 })
+      .toBe('LOCAL ALPHA CONTENT')
     await column.locator('[data-open-path-open]').waitFor({ timeout: 15_000 })
 
     // Move the live session to execution host `build` and open remote a.txt in a second preview tab.
@@ -234,8 +234,8 @@ describe('web e2e: single-Session dual-host (local + remote exec-host) preview a
     // Open remote a.txt in a second preview tab while Tab 1 (local a.txt) remains open under the SAME sessionId.
     await column.locator(`[data-files-entry="file"][data-files-path="${remotePath}"] button`).first().click()
     await expect.poll(() => column.locator('[data-textpreview-path]').textContent(), { timeout: 15_000 }).toBe(remotePath)
-    await expect.poll(() => column.locator('[data-textpreview-line="1"]').textContent(), { timeout: 15_000 })
-      .toBe('REMOTE BUILD ALPHA CONTENT\n')
+    await expect.poll(() => column.locator('[data-code-viewer] .cm-line').first().textContent(), { timeout: 15_000 })
+      .toBe('REMOTE BUILD ALPHA CONTENT')
     expect(await column.locator('[data-open-path-open]').count()).toBe(0)
     expect(await column.locator('[data-open-target="file"]').count()).toBe(0)
 
@@ -244,14 +244,14 @@ describe('web e2e: single-Session dual-host (local + remote exec-host) preview a
     await expect.poll(() => alphaTabs.allTextContents(), { timeout: 15_000 }).toEqual(['a.txt', 'a.txt'])
     await alphaTabs.nth(0).click()
     await expect.poll(() => column.locator('[data-textpreview-path]').textContent(), { timeout: 15_000 }).toBe(localPath)
-    await expect.poll(() => column.locator('[data-textpreview-line="1"]').textContent(), { timeout: 15_000 })
-      .toBe('LOCAL ALPHA CONTENT\n')
+    await expect.poll(() => column.locator('[data-code-viewer] .cm-line').first().textContent(), { timeout: 15_000 })
+      .toBe('LOCAL ALPHA CONTENT')
     await column.locator('[data-open-path-open]').waitFor({ timeout: 15_000 })
 
     await alphaTabs.nth(1).click()
     await expect.poll(() => column.locator('[data-textpreview-path]').textContent(), { timeout: 15_000 }).toBe(remotePath)
-    await expect.poll(() => column.locator('[data-textpreview-line="1"]').textContent(), { timeout: 15_000 })
-      .toBe('REMOTE BUILD ALPHA CONTENT\n')
+    await expect.poll(() => column.locator('[data-code-viewer] .cm-line').first().textContent(), { timeout: 15_000 })
+      .toBe('REMOTE BUILD ALPHA CONTENT')
     expect(await column.locator('[data-open-path-open]').count()).toBe(0)
 
     // Guest granted only on guestGrantedSessionId succeeds there and is refused on dualSessionId before lookup runs.

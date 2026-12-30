@@ -3,7 +3,7 @@
  * own rows and sections.
  * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the remoteAccess service merge (ctx.remoteAccess).
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 // Type-only: pulls the ctx.remote merge and its fixed Host facts.
@@ -290,7 +290,7 @@ export function apply(ctx: ClientContext): void {
         },
       })
 
-      const disposeNavigation = ctx.reflect.provide('settingsNavigation', {
+      const disposeNavigation = ctx[ClientContext.services].provide('settingsNavigation', {
         open: (target: SettingsTarget) => { shellInstance.actions.openSection(target.section) },
       })
       const disposeSlot = ctx.slots.register({

@@ -27,7 +27,7 @@ import type {
   FsInfo,
   FsPathInfo,
   FsTarget,
-  FsWriteIntent,
+  FsWriteOptions,
   FsWriteOutcome,
 } from '@deepseek-ai/dsh-fs'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
@@ -263,7 +263,7 @@ class RecordingFileSystem extends FileSystem {
     return []
   }
 
-  override async writeText(_target: FsTarget, _content: string, _expected?: FsWriteIntent): Promise<FsWriteOutcome> {
+  override async writeText(_target: FsTarget, _content: string, _options: FsWriteOptions): Promise<FsWriteOutcome> {
     return { operation: 'update', version: brandString<FsVersion>('unused'), before: '', after: _content }
   }
 

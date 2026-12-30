@@ -40,6 +40,12 @@ const STACKED_GROUPS = [['Stacked page 1', 'Stacked page 2'], ['Stacked page 3',
 const LISTED_ALTS = ['Listed page 1', 'Listed page 2']
 const QUOTED_GROUPS = [['Quoted page 1', 'Quoted page 2'], ['Quoted page 3', 'Quoted page 4']]
 const QUOTE_FOLLOW_ALTS = ['Follow page 1', 'Follow page 2']
+const CAPTIONED_ALTS = ['Captioned page 1', 'Captioned page 2']
+const HARD_BREAK_ALT = 'Hard break page'
+const LINKED_ALT = 'Linked source page'
+const ITEM_CAPTION_ALT = 'Item caption page'
+const LEAD_ALT = 'Lead line page'
+const SENTENCE_ALT = 'Sentence icon'
 const ITEM_GROUPS = [['Item page 1', 'Item page 2'], ['Item page 3', 'Item page 4']]
 
 /** Encode one opaque gray RGB PNG wide enough that consecutive images stack. */
@@ -181,6 +187,24 @@ async function markdownImageFixture(remoteUrl: string, outsidePath: string): Pro
           '',
           ...QUOTE_FOLLOW_ALTS.map(alt => `![${alt}]({{cwd}}/page.png)`),
           '',
+          // The captions follow one line break, so each shares its image's paragraph.
+          ...CAPTIONED_ALTS.flatMap((alt, index) => [`![${alt}]({{cwd}}/photo.png)`, `Source ${index + 1}`]),
+          '',
+          `![${HARD_BREAK_ALT}]({{cwd}}/photo.png)  `,
+          'Source 3',
+          '',
+          `![${LINKED_ALT}]({{cwd}}/photo.png)`,
+          '[Source 4](https://example.com/)',
+          '',
+          '- Item title',
+          `  ![${ITEM_CAPTION_ALT}]({{cwd}}/photo.png)`,
+          '  Source 5',
+          '',
+          'Lead line',
+          `![${LEAD_ALT}]({{cwd}}/photo.png)`,
+          '',
+          `Press ![${SENTENCE_ALT}]({{cwd}}/icon.png) to continue.`,
+          '',
           'Item lead paragraph.',
           '',
           ...ITEM_GROUPS.flatMap(group => [`- ![${group[0]}]({{cwd}}/page.png)`, `  ![${group[1]}]({{cwd}}/page.png)`, '']),
@@ -234,6 +258,8 @@ describe('web e2e: Markdown image rendering', () => {
     await writeFile(join(scaffold.workspaceCwd, 'test workspace/测试#100%.png'), PNG)
     await writeFile(join(scaffold.workspaceCwd, 'corrupt.png'), 'invalid image')
     await writeFile(join(scaffold.workspaceCwd, 'page.png'), grayPng(640, 120))
+    await writeFile(join(scaffold.workspaceCwd, 'photo.png'), grayPng(200, 120))
+    await writeFile(join(scaffold.workspaceCwd, 'icon.png'), grayPng(16, 16))
     const oversized = await open(join(scaffold.workspaceCwd, 'oversized.png'), 'w')
     try {
       // One byte over attachment-local's default maxImageBytes (50 MiB), which also bounds /api/file.
@@ -335,11 +361,11 @@ describe('web e2e: Markdown image rendering', () => {
     }
     await page.getByText(`Image preview unavailable · ${join(scaffold.workspaceCwd, 'corrupt.png')}`, { exact: true }).waitFor()
     // Lazy images load once scrolled into view; every page.png must have loaded before boxes are read.
-    const loadedPages = async (names: readonly string[]) => {
+    const loadedPages = async (names: readonly string[], width = 640) => {
       const images = names.map(name => page.getByRole('img', { name, exact: true }))
       for (const image of images) {
         await image.scrollIntoViewIfNeeded()
-        await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(640)
+        await expect.poll(() => image.evaluate(element => (element as HTMLImageElement).naturalWidth)).toBe(width)
       }
       return images
     }
@@ -419,6 +445,50 @@ describe('web e2e: Markdown image rendering', () => {
     expect(itemBoxes[1]!.y - (itemBoxes[0]!.y + itemBoxes[0]!.height)).toBeCloseTo(16, 0)
     expect(itemBoxes[2]!.y - (itemBoxes[1]!.y + itemBoxes[1]!.height)).toBeCloseTo(12, 0)
     expect(itemBoxes[3]!.y - (itemBoxes[2]!.y + itemBoxes[2]!.height)).toBeCloseTo(16, 0)
+    // Text after an image's line sits under the image, whichever break separates them, and stays
+    // closer to its own image than to the next one.
+    const captioned = await loadedPages([...CAPTIONED_ALTS, HARD_BREAK_ALT, LINKED_ALT, ITEM_CAPTION_ALT], 200)
+    const captions = await Promise.all(captioned.map((image, index) => image.evaluate((element, text) => {
+      const walker = document.createTreeWalker(element.closest('p, li')!, NodeFilter.SHOW_TEXT)
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const start = node.textContent!.indexOf(text)
+        if (start < 0) continue
+        const range = document.createRange()
+        range.setStart(node, start)
+        range.setEnd(node, start + text.length)
+        const { left, top, bottom, height } = range.getBoundingClientRect()
+        const box = element.getBoundingClientRect()
+        const leading = (Number.parseFloat(getComputedStyle(element.closest('p, li')!).lineHeight) - height) / 2
+        return { indent: left - box.left, gap: top - leading - box.bottom, bottom: bottom + leading - box.top }
+      }
+      throw new Error(`${text} is not in the image's block`)
+    }, `Source ${index + 1}`)))
+    for (const [index, caption] of captions.entries()) {
+      // A linked caption starts with its link glyph.
+      if (index !== 3) expect(caption.indent).toBeCloseTo(0, 0)
+      // The caption's line starts half the gap of image rows below the image; a text box may round by 1px.
+      expect(Math.abs(caption.gap - 8)).toBeLessThanOrEqual(1)
+    }
+    const [captionedFirst, captionedSecond] = await Promise.all(captioned.slice(0, 2).map(image => image.boundingBox()))
+    expect(Math.abs(captionedSecond!.y - (captionedFirst!.y + captions[0]!.bottom) - 16)).toBeLessThanOrEqual(1)
+    // A lead line keeps the same distance above the image, which ends its paragraph without extra space.
+    const [lead] = await loadedPages([LEAD_ALT], 200)
+    const leadBox = await lead!.evaluate((element) => {
+      const paragraph = element.closest('p')!
+      const { top, bottom } = paragraph.getBoundingClientRect()
+      const image = element.getBoundingClientRect()
+      return {
+        above: image.top - top - Number.parseFloat(getComputedStyle(paragraph).lineHeight),
+        below: bottom - image.bottom,
+        next: paragraph.nextElementSibling!.getBoundingClientRect().top - image.bottom,
+      }
+    })
+    expect(leadBox.above).toBeCloseTo(8, 0)
+    expect(leadBox.below).toBeCloseTo(0, 0)
+    expect(leadBox.next).toBeCloseTo(12, 0)
+    // An image inside a sentence stays on the sentence's line.
+    const [icon] = await loadedPages([SENTENCE_ALT], 16)
+    expect((await icon!.evaluate(element => element.closest('p')!.getBoundingClientRect().height))).toBeLessThan(40)
     expect(mediaResponses).toEqual(new Map([
       [join(scaffold.workspaceCwd, 'valid.png'), 200],
       [join(scaffold.workspaceCwd, 'local-image.png'), 200],
@@ -429,6 +499,8 @@ describe('web e2e: Markdown image rendering', () => {
       [join(scaffold.workspaceCwd, 'missing.png'), 404],
       [join(scaffold.workspaceCwd, 'corrupt.png'), 200],
       [join(scaffold.workspaceCwd, 'page.png'), 200],
+      [join(scaffold.workspaceCwd, 'photo.png'), 200],
+      [join(scaffold.workspaceCwd, 'icon.png'), 200],
     ]))
 
     await page.getByRole('button', { name: `View full image: ${WORKSPACE_ALT}`, exact: true }).click()

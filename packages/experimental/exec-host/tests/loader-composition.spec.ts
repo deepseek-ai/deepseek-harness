@@ -1496,11 +1496,11 @@ describe('execution host capability negotiation and run policy', () => {
   })
 })
 
-describe('protocol 1.0 between this host and its daemon', () => {
+describe('protocol 2.0 between this host and its daemon', () => {
   /** Whether this machine can run bubblewrap, which decides whether its daemon can confine a command. */
   const bwrapUsable = probeRunner('bwrap')
 
-  it('handshakes with protocol 1.0 and no capability names on either end', async () => {
+  it('handshakes with protocol 2.0 and no capability names on either end', async () => {
     const ctx = await boot(serve)
     const handle = ExecHostHandle('tapped')
     const fromHostBytes: Buffer[] = []
@@ -1527,12 +1527,12 @@ describe('protocol 1.0 between this host and its daemon', () => {
     })
     await expect(ctx.execHosts.capabilities(handle, { signal: new AbortController().signal })).resolves
       .toMatchObject({ platform: process.platform })
-    expect(EXEC_HOST_PROTOCOL_VERSION).toEqual({ major: 1, minor: 0 })
+    expect(EXEC_HOST_PROTOCOL_VERSION).toEqual({ major: 2, minor: 0 })
     expect([EXEC_HOST_CAPABILITIES, EXEC_HOST_REQUIRED_CAPABILITIES]).toEqual([[], []])
     const auth = decodeFrames(Buffer.concat(fromHostBytes)).find(frame => frame.type === 'request' && frame.method === 'auth')
-    expect(auth?.params).toMatchObject({ protocol: { major: 1, minor: 0 }, requires: [] })
+    expect(auth?.params).toMatchObject({ protocol: { major: 2, minor: 0 }, requires: [] })
     const reply = decodeFrames(Buffer.concat(fromDaemonBytes)).find(frame => frame.type === 'result' && frame.id === auth?.id)
-    expect(reply?.value).toMatchObject({ protocol: { major: 1, minor: 0 }, capabilities: [] })
+    expect(reply?.value).toMatchObject({ protocol: { major: 2, minor: 0 }, capabilities: [] })
   })
 
   it('fences the file writes of a confined call on any host', async () => {
@@ -1558,13 +1558,13 @@ describe('protocol 1.0 between this host and its daemon', () => {
     const outside = join('/', `${basename(root!)}-env-files-outside.txt`)
     const runFiles = ctx.execHosts.define(async (paths: { inside: string; outside: string }, env) => {
       const target = await env.files.resolve(paths.inside)
-      const created = await env.files.writeText(target, 'line1\nline2\n', { kind: 'createIfAbsent' })
+      const created = await env.files.writeText(target, 'line1\nline2\n', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })
       const edited = await env.files.editText(target, { oldString: 'line2', newString: 'line2-edited', replaceAll: false }, { version: created.version })
       const text = await env.files.readText(target)
       const dir = await env.files.resolve(env.path.dirname(paths.inside))
       const names = (await env.files.listDir(dir)).map(entry => entry.name)
       const outsideTarget = await env.files.resolve(paths.outside)
-      const deniedCode = await env.files.writeText(outsideTarget, 'nope')
+      const deniedCode = await env.files.writeText(outsideTarget, 'nope', { createMode: 0o644 })
         .then(() => null, (error: unknown) => (error as { code?: unknown }).code)
       return { text, editedAfter: edited.after, hasFile: names.includes('env-files.txt'), deniedCode }
     }, { result: z.object({ text: z.string(), editedAfter: z.string(), hasFile: z.boolean(), deniedCode: z.string().nullable() }) })

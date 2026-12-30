@@ -2,6 +2,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, expectTypeOf, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { boot, StartupError, type StartupCompositionDiagnostic, type StartupPluginState, type StartupServiceState } from '../src/index.ts'
 import { captureStartupComposition } from '../src/startup-diagnostics.ts'
 
@@ -52,7 +53,7 @@ it('identifies a registered provider that is isolated from the waiting consumer'
   const error: unknown = await boot('diagnostic-test', await configuration(), undefined, async (ctx) => {
     await ctx.isolate('agents').use({
       name: 'isolated-agent-provider',
-      apply(provider) { provider.reflect.provide('agents', {}) },
+      apply(provider) { provider[Context.services].provide('agents', {}) },
     })
   }).catch((failure: unknown) => failure)
   expect(error).toBeInstanceOf(StartupError)

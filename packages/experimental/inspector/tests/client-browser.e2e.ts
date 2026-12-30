@@ -310,6 +310,7 @@ globalThis.__ModuleLoader__ = { load(registration) { globalThis.__INSPECTOR_REGI
 <script type="module">
 const registration = globalThis.__INSPECTOR_REGISTRATION__;
 const disposers = [];
+const componentsKey = Symbol.for('cordis.components');
 const root = {
   __inspectorContext: true,
   registry: new Map(),
@@ -319,9 +320,10 @@ const root = {
   inject() { return { dispose() {} }; },
   provide(name, value) { this[name] = value; return () => { delete this[name]; }; },
 };
+root[componentsKey] = root.registry;
 const rootKey = Symbol.for('cordis.root');
 root[rootKey] = root;
-const cordis = { Context: { root: rootKey, is(value) { return value?.__inspectorContext === true; } } };
+const cordis = { Context: { root: rootKey, components: componentsKey, is(value) { return value?.__inspectorContext === true; } } };
 const plugin = registration.factory(specifier => {
   if (specifier === '@deepseek-ai/cordis') return cordis;
   throw new Error('Unexpected Client bundle dependency ' + specifier);

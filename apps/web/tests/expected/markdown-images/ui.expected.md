@@ -87,6 +87,37 @@
     - img "Follow page 1"
   - 'button "View full image: Follow page 2"':
     - img "Follow page 2"
+- paragraph:
+  - 'button "View full image: Captioned page 1"':
+    - img "Captioned page 1"
+  - text: Source 1
+  - 'button "View full image: Captioned page 2"':
+    - img "Captioned page 2"
+  - text: Source 2
+- paragraph:
+  - 'button "View full image: Hard break page"':
+    - img "Hard break page"
+  - text: Source 3
+- paragraph:
+  - 'button "View full image: Linked source page"':
+    - img "Linked source page"
+  - link "Source 4":
+    - /url: https://example.com/
+- list:
+  - listitem:
+    - text: Item title
+    - 'button "View full image: Item caption page"':
+      - img "Item caption page"
+    - text: Source 5
+- paragraph:
+  - text: Lead line
+  - 'button "View full image: Lead line page"':
+    - img "Lead line page"
+- paragraph:
+  - text: Press
+  - 'button "View full image: Sentence icon"':
+    - img "Sentence icon"
+  - text: to continue.
 - paragraph: Item lead paragraph.
 - list:
   - listitem:

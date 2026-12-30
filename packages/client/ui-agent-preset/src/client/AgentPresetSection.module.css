@@ -31,7 +31,7 @@
   }
 }
 
-.legacyRow {
+.advancedPanel {
   --dsh-preset-window-top: max(12px, var(--dsh-frame-overlay-top, 12px));
   position: fixed;
   top: calc(anchor(bottom) + 4px);
@@ -47,17 +47,29 @@
   height: fit-content;
   max-height: calc(100dvh - 12px - var(--dsh-preset-window-top));
   overflow-y: auto;
+  padding: 0 16px;
   border: 0;
   box-shadow: var(--dsw-elevation-panel);
+}
+
+.switchRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 16px;
+  padding: 16px 0;
   color: var(--dsw-alias-label-primary);
   overflow-wrap: anywhere;
   font-size: 14px;
   line-height: 22px;
+}
+
+.switchRow + .switchRow {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.switchLabel {
+  font-weight: 500;
 }
 
 @position-try --dsh-preset-above {
@@ -75,7 +87,7 @@
   right: 12px;
 }
 
-.legacyHint {
+.switchHint {
   margin-top: 4px;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
@@ -116,14 +128,18 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.cards {
+.builtInCards,
+.customCards {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
-  /* Match neighboring cards within a row, without stretching shorter rows. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+}
+
+.customCards {
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
 }
 
 .card {

@@ -27,6 +27,8 @@ export interface AgentPresetSectionInjected {
   view: (id: string) => Promise<void>
   /** Close the read-only viewer. */
   closeView: () => void
+  /** Change Chat availability without changing the default mode. */
+  setChat: (enabled: boolean) => Promise<void>
   setLegacy: (enabled: boolean) => Promise<void>
   makeDefault: (id: string) => Promise<void>
 }
@@ -78,17 +80,36 @@ function PresetHelpButtons({ help, name, t, showGuide }: {
   )
 }
 
-/** Keep focus and dismissal local to the open settings panel, including while its switch is disabled. */
-function AdvancedSettings({ enabled, disabled, setLegacy, t, useDocumentPortal }: Pick<AgentPresetSectionProps,
-  'setLegacy' | 't' | 'useDocumentPortal'> & { enabled: boolean; disabled: boolean }) {
+function ModeSwitch({ label, hint, enabled, disabled, setEnabled }: {
+  label: string
+  hint: string
+  enabled: boolean
+  disabled: boolean
+  setEnabled: (enabled: boolean) => Promise<void>
+}) {
+  const hintId = useId()
+  const toggle = useCallback((next: boolean) => { void setEnabled(next) }, [setEnabled])
+  return <div className={css.switchRow}>
+    <div>
+      <div className={css.switchLabel}>{label}</div>
+      <div id={hintId} className={css.switchHint}>{hint}</div>
+    </div>
+    <Switch checked={enabled} label={label} describedBy={hintId} onChange={toggle} disabled={disabled} />
+  </div>
+}
+
+/** Keep focus and dismissal local to the open settings panel even when all switches are disabled. */
+function AdvancedSettings({
+  chatEnabled, chatDisabled, chatIsDefault, legacyEnabled, legacyDisabled, setChat, setLegacy, t, useDocumentPortal,
+}: Pick<AgentPresetSectionProps, 'setChat' | 'setLegacy' | 't' | 'useDocumentPortal'>
+  & Pick<AgentPresetSectionState, 'chatEnabled' | 'legacyEnabled'>
+  & { chatDisabled: boolean; chatIsDefault: boolean; legacyDisabled: boolean }) {
   const Portal = useDocumentPortal()
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const id = useId()
   const anchorName = `--dsh-preset-settings-${id.replace(/[^\w-]/g, '')}`
-  const legacyHint = useId()
-  const toggleLegacy = useCallback((next: boolean) => { void setLegacy(next) }, [setLegacy])
   const togglePanel = useCallback(() => { setOpen(value => !value) }, [])
   const closePanel = useCallback(() => { setOpen(false) }, [])
   useDismissOnOutsidePointer(trigger, open, setOpen, panel)
@@ -101,29 +122,31 @@ function AdvancedSettings({ enabled, disabled, setLegacy, t, useDocumentPortal }
     </Button>
     {open && <Portal>
       <MenuSurface ref={panel} id={id} role="dialog" aria-label={t('advancedSettings')} tabIndex={-1}
-        className={css.legacyRow} style={{ positionAnchor: anchorName }}>
-        <div>
-          <div>{t('legacyEnabled')}</div>
-          <div id={legacyHint} className={css.legacyHint}>{t('legacyHint')}</div>
-        </div>
-        <Switch checked={enabled} label={t('legacyEnabled')} describedBy={legacyHint} onChange={toggleLegacy}
-          disabled={disabled} />
+        className={css.advancedPanel} style={{ positionAnchor: anchorName }}>
+        {chatEnabled !== undefined && <ModeSwitch label={t('enableChat')} hint={t(chatIsDefault ? 'chatDefaultHint' : 'chatHint')}
+          enabled={chatEnabled} disabled={chatDisabled} setEnabled={setChat} />}
+        {legacyEnabled !== undefined && <ModeSwitch label={t('legacyEnabled')} hint={t('legacyHint')}
+          enabled={legacyEnabled} disabled={legacyDisabled} setEnabled={setLegacy} />}
       </MenuSurface>
     </Portal>}
   </>
 }
 
-/** Render the roster with its default, advanced settings, mode help, composition viewer, and the custom mode entry.
+/** Render the roster with its default, Chat and Legacy switches, mode help, composition viewer, and the custom mode entry.
  * @param props Settings actions, snapshot hooks and localized text.
  * @returns The preset settings section.
  */
 export function AgentPresetSection({
   useAgentPresetSection, load, view, closeView, makeDefault, startModeDraft,
-  close: closeSettings, usePresetSettings, setLegacy, t, useDocumentPortal,
+  close: closeSettings, usePresetSettings, setChat, setLegacy, t, useDocumentPortal,
 }: AgentPresetSectionProps) {
   const state = useAgentPresetSection(value => value)
-  const writable = usePresetSettings(settings => settings.status === 'ready' && settings.writable
+  const registryWritable = usePresetSettings(settings => settings.status === 'ready' && settings.writable
     && settings.revision !== undefined && settings.revision === state.settingsRevision)
+  const busy = state.saving || state.status !== 'ready'
+  const chatIsDefault = state.chatEnabled === true && state.rows.some(row => row.id === 'chat' && row.isDefault)
+  const registryDisabled = busy || !registryWritable
+  const defaultDisabled = registryDisabled || (chatIsDefault && state.chatWritable !== true)
   const [guide, setGuide] = useState<{
     content: NonNullable<ReturnType<typeof presetGuide>>
     page: PresetGuidePage
@@ -172,16 +195,19 @@ export function AgentPresetSection({
     </div>
     {([true, false] as const).map((builtIn) => {
       const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn)
+      const cards = builtIn ? css.builtInCards : css.customCards
+      const advanced = builtIn && (state.chatEnabled !== undefined || state.legacyEnabled !== undefined)
       const entry = builtIn ? null : creatorButton
-      const legacy = builtIn ? state.legacyEnabled : undefined
-      if (rows.length === 0 && entry === null && legacy === undefined) return null
+      if (rows.length === 0 && entry === null && !advanced) return null
       return <section key={String(builtIn)} className={css.group}>
         <div className={css.groupHeader}>
           <h3 className={css.groupHead}>{t(builtIn ? 'builtInGroup' : 'customGroup')}</h3>
-          {legacy !== undefined && <AdvancedSettings enabled={legacy} setLegacy={setLegacy} t={t}
-            useDocumentPortal={useDocumentPortal} disabled={!writable || state.saving || state.status !== 'ready'} />}
+          {advanced && <AdvancedSettings t={t} useDocumentPortal={useDocumentPortal}
+            chatEnabled={state.chatEnabled} chatIsDefault={chatIsDefault} setChat={setChat}
+            chatDisabled={busy || state.chatWritable !== true || chatIsDefault}
+            legacyEnabled={state.legacyEnabled} legacyDisabled={registryDisabled} setLegacy={setLegacy} />}
         </div>
-        {rows.length === 0 ? null : <ul className={css.cards}>
+        {rows.length === 0 ? null : <ul className={cards}>
           {rows.map((row) => {
             const display = presetDisplayText(row, t)
             const help = presetGuide(row.id, builtIn ? 'system' : 'user')
@@ -192,7 +218,7 @@ export function AgentPresetSection({
               row.isDefault ? css.cardActive : undefined,
             ].filter(Boolean).join(' ')}>
               <button type="button" className={css.cardMain} aria-pressed={row.isDefault}
-                disabled={row.isDefault || (row.broken === undefined && state.saving)}
+                disabled={row.isDefault || (row.broken === undefined && defaultDisabled)}
                 aria-disabled={row.broken !== undefined} aria-label={`${selectionAction}: ${display.name}`} title={selectionAction}
                 onClick={() => { if (row.broken === undefined) void makeDefault(row.id) }}>
                 <span className={css.cardHead}>

@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Browser, Locator, Page } from 'playwright'
 import { chromium } from 'playwright'
-import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished } from 'vitest'
 import {
   SESSION_FORMAT_VERSION, type SessionId as sessionId, type SessionEvent, type SessionHeader, type SessionId,
 } from '@deepseek-ai/dsh-session'
@@ -114,9 +114,13 @@ function seedLog(subagent = true): string {
       surfaceOp: 'append',
     }),
     at(4, { type: 'session/title', data: { title: 'Seeded turn', messageSeqs: [3], source: { kind: 'fallback' } } }),
-    at(5, { type: 'step/end', data: { turn: 1, step: 1 } }),
+    at(5, {
+      type: 'request/header',
+      data: { header: { config: { provider: 'deepseek-official', model: 'deepseek-v4-flash' } }, reason: 'initial' },
+    }),
+    at(6, { type: 'step/end', data: { turn: 1, step: 1 } }),
     ...subagent
-      ? [at(6, {
+      ? [at(7, {
         type: 'subagent/catalog',
         data: {
           version: 0,
@@ -127,7 +131,7 @@ function seedLog(subagent = true): string {
         },
       })]
       : [],
-    at(subagent ? 7 : 6, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }),
+    at(subagent ? 8 : 7, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }),
   ].join('\n')
 }
 
@@ -226,6 +230,19 @@ async function menuOptions(page: Page): Promise<string[]> {
   return await menu.getByRole('option').allTextContents()
 }
 
+/** The mode switches live in a portal outside the Settings dialog. */
+async function openAdvancedSettings(page: Page) {
+  await page.getByRole('button', { name: 'Advanced settings', exact: true }).click()
+  const panel = page.getByRole('dialog', { name: 'Advanced settings', exact: true })
+  const chat = panel.getByRole('switch', { name: 'Enable Chat mode', exact: true })
+  await chat.waitFor()
+  const close = async (): Promise<void> => {
+    await page.keyboard.press('Escape')
+    await panel.waitFor({ state: 'detached' })
+  }
+  return { panel, chat, close }
+}
+
 describe('web e2e: agent-preset selection', () => {
   let scaffold: WebScaffold
   let browser: Browser
@@ -240,6 +257,7 @@ describe('web e2e: agent-preset selection', () => {
     scaffold = await launchWebScaffold({
       agentPresets: { default: 'ptc', definitions: [{ id: REFUSING_ID, name: 'Refusing mode', description: 'Refuses to start.', plugins: [{ name: pathToFileURL(join(fixtureRoot, REFUSING_ID, 'refuses.mjs')).href }] }] },
     })
+    await scaffold.ctx.settings.update('ui-agent-preset', { chatEnabled: true })
     // A resumed session runs what it was created with; seeding one that
     // records `minimal` is what makes the header label a claim about the
     // session rather than an echo of the current default.
@@ -378,6 +396,11 @@ describe('web e2e: agent-preset selection', () => {
     await dialog.getByRole('button', { name: 'Set as new task default: Chat mode' }).click()
     await dialog.getByRole('button', { name: 'New task default: Chat mode' }).waitFor({ timeout: 10_000 })
     await expect.poll(() => livePreset(scaffold), { timeout: 15_000 }).toBe('chat')
+    const advanced = await openAdvancedSettings(page)
+    await advanced.panel.getByText('Choose another default mode before turning off Chat.', { exact: true }).waitFor()
+    expect(await advanced.chat.getAttribute('aria-checked')).toBe('true')
+    expect(await advanced.chat.isDisabled()).toBe(true)
+    await advanced.close()
     await dialog.getByRole('button', { name: 'General', exact: true }).click()
     const developerTools = dialog.getByRole('switch', { name: 'Show coding view' })
     await developerTools.click()
@@ -479,10 +502,47 @@ describe('web e2e: agent-preset selection', () => {
 
 const COMPOSER_NOTICE_TITLE = 'You can switch modes before starting the conversation'
 
+it('offers Chat after opening a stored Chat session and remembers when the user turns it off', async () => {
+  const scaffold = await launchWebScaffold({ agentPresets: { default: 'ptc' } })
+  onTestFinished(() => scaffold.close())
+  const first = await seedSession(scaffold, seedLog(false), 'historical-chat', 'chat')
+  const second = await seedSession(scaffold, seedLog(false).replaceAll('Seeded turn', 'Other seeded turn'), 'other-chat', 'chat')
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser)
+  onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-stored-chat'))
+  await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+  await page.getByRole('treeitem', { name: /^Ungrouped/ }).click({ timeout: 30_000 })
+  const preferences = () => scaffold.ctx.settings.describe().find(row => row.ns === 'ui-agent-preset')?.value
+  expect(preferences()).not.toHaveProperty('chatEnabled')
+  await page.locator(`[data-row-key="session:${first}"]`).click()
+  await page.getByText('Seeded turn.', { exact: true }).waitFor({ timeout: 15_000 })
+  const label = page.locator('[class*="titleRow"]').getByText('Chat mode', { exact: true })
+  await label.waitFor()
+  await expect.poll(preferences).toMatchObject({ chatEnabled: true })
+  await openSettings(page, 'en')
+  const dialog = page.getByRole('dialog', { name: 'Settings' })
+  await dialog.getByRole('button', { name: 'Session modes' }).click()
+  const card = dialog.getByRole('button', { name: 'Set as new task default: Chat mode' })
+  await card.waitFor({ timeout: 15_000 })
+  expect(scaffold.ctx.agentPresets.defaultId).toBe('ptc')
+  const advanced = await openAdvancedSettings(page)
+  await advanced.chat.click()
+  await expect.poll(() => advanced.chat.getAttribute('aria-checked')).toBe('false')
+  await advanced.close()
+  await card.waitFor({ state: 'detached' })
+  await dialog.getByRole('button', { name: 'Close', exact: true }).last().click()
+  await page.locator(`[data-row-key="session:${second}"]`).click()
+  await page.getByText('Other seeded turn.', { exact: true }).waitFor({ timeout: 15_000 })
+  await label.waitFor()
+  expect(preferences()).toMatchObject({ chatEnabled: false })
+}, 120_000)
+
 it('shows the composer preset notice in each Session that can still choose, until it is closed once', async () => {
   const scaffold = await launchWebScaffold({ agentPresets: { default: 'ptc' } })
   let browser: Browser | undefined
   try {
+    await scaffold.ctx.settings.update('ui-agent-preset', { chatEnabled: true })
     await seedSession(scaffold, seedLog(false), 'agent-preset-notice-first-web-e2e')
     await seedSession(scaffold, seedLog(false).replaceAll('Seeded turn', 'Other seeded turn'), 'agent-preset-notice-other-web-e2e')
     browser = await chromium.launch()
@@ -550,7 +610,7 @@ it('offers a started Session that records no preset its choice in the composer u
   const scaffold = await launchWebScaffold({ agentPresets: { default: 'ptc' } })
   let browser: Browser | undefined
   try {
-    // Turns written without a roster, as an importer or an SDK profile stores them.
+    // SDK and headless can record a model request without a preset.
     const sessionId = await seedSession(scaffold, seedLog(false), 'agent-preset-unrecorded-web-e2e')
     browser = await chromium.launch()
     const page = await newEnglishPage(browser, undefined, { composerPresetNotice: 'pending' })
@@ -563,6 +623,9 @@ it('offers a started Session that records no preset its choice in the composer u
 
     const chip = (name: string) => page.getByRole('button', { name: `Session mode: ${name}`, exact: true })
     const titleRow = page.locator('[class*="titleRow"]')
+    expect(scaffold.ctx.settings.describe().find(row => row.ns === 'ui-agent-preset')?.value).not.toHaveProperty('chatEnabled')
+    expect(await chip('Agent Mode').count()).toBe(0)
+    await scaffold.ctx.sessionController.create({ cwd: scaffold.workspaceCwd, agentPreset: 'chat' })
     await chip('Agent Mode').waitFor({ timeout: 15_000 })
     // Nothing else says the preset can still change, so a notice above the chip says it.
     const notice = page.getByRole('note', { name: COMPOSER_NOTICE_TITLE })
@@ -617,7 +680,7 @@ it('offers a started Session that records no preset its choice in the composer u
   }
 }, 120_000)
 
-it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a new Session sends its first prompt', async () => {
+it.skipIf(MODE === 'record')('shows the picker after enabling Chat and keeps it out of the composer during the first prompt', async () => {
   const replayDir = await mkdtemp(join(tmpdir(), 'dsh-web-e2e-preset-first-prompt-'))
   const replayOverride = join(replayDir, 'replay.override.json')
   const doc: ReplayOverrideDoc = [{
@@ -642,6 +705,21 @@ it.skipIf(MODE === 'record')('keeps the composer chip and its notice out while a
     onTestFailed(() => saveFailureShot(page, 'web-e2e-agent-preset-first-prompt'))
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await connectFreshWorkspace(page, scaffold.workspaceCwd, 'agent-preset-first-prompt')
+    const hero = page.locator('[data-slot="conversation.hero.agentPreset"]')
+    await openSettings(page, 'en')
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    await settings.getByRole('button', { name: 'Session modes' }).click()
+    const advanced = await openAdvancedSettings(page)
+    expect(await hero.locator('button').count()).toBe(0)
+    await advanced.chat.click()
+    await expect.poll(() => advanced.chat.getAttribute('aria-checked')).toBe('true')
+    await advanced.close()
+    await settings.getByRole('button', { name: 'Set as new task default: Chat mode' }).waitFor()
+    await settings.getByRole('button', { name: 'Close', exact: true }).last().click()
+    await hero.getByRole('button', { name: 'Agent Mode', exact: true }).click()
+    await page.getByRole('menuitem', { name: /^Chat mode/ }).waitFor()
+    await page.keyboard.press('Escape')
+    expect(scaffold.ctx.agentPresets.defaultId).toBe('ptc')
     const composer = page.locator('[data-composer-input][contenteditable="true"]').last()
 
     // A new Session records its preset and can change it until its first turn starts, and the page stops

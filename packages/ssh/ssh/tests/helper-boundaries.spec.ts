@@ -49,13 +49,13 @@ describe.skipIf(process.platform === 'win32')('SSH helper wire and lifecycle bou
     const test = await createHelperHarness(false)
     try {
       for (const params of [
-        { protocol: 2, workspace: test.root, leaseMs: 3000 },
-        { protocol: 3, workspace: 'relative', leaseMs: 3000 },
-        { protocol: 3, workspace: test.root, leaseMs: 2999 },
+        { protocol: 3, workspace: test.root, leaseMs: 3000 },
+        { protocol: 4, workspace: 'relative', leaseMs: 3000 },
+        { protocol: 4, workspace: test.root, leaseMs: 2999 },
       ]) await expect(test.client.request('hello', params, helloSchema)).rejects.toThrow()
       const bootstrapPath = `${test.root}/bootstrap.js`
       await writeFile(bootstrapPath, 'export const identity = "test"\n')
-      const facts = await test.client.request('hello', { protocol: 3, workspace: test.root, leaseMs: 3000, bootstrapPath }, helloSchema)
+      const facts = await test.client.request('hello', { protocol: 4, workspace: test.root, leaseMs: 3000, bootstrapPath }, helloSchema)
       expect(facts.bootstrapHash).toBe(createHash('sha256').update(await readFile(bootstrapPath)).digest('hex'))
     } finally { await test.close() }
   })
@@ -63,7 +63,7 @@ describe.skipIf(process.platform === 'win32')('SSH helper wire and lifecycle bou
   it('refuses an external bootstrap for an executable helper', async () => {
     const test = await createHelperHarness(false, 30_000, 'executable')
     try {
-      await expect(test.client.request('hello', { protocol: 3, workspace: test.root, leaseMs: 3000, bootstrapPath: '/external/process.js' }, helloSchema))
+      await expect(test.client.request('hello', { protocol: 4, workspace: test.root, leaseMs: 3000, bootstrapPath: '/external/process.js' }, helloSchema))
         .rejects.toThrow('embedded PTC bootstrap')
       expect((await test.hello()).kind).toBe('executable')
     } finally { await test.close() }
@@ -239,39 +239,39 @@ describe.skipIf(process.platform === 'win32')('SSH helper wire and lifecycle bou
     const policy = { mode: 'workspace-write' as const, workspaceRoot: workspace, additionalWritableRoots: [extra, extra], sessionId: 'ssh-extra-grant' }
     try {
       const written = await test.client.request('fs.write', {
-        target: target(join(extra, 'allowed.txt')), content: 'ok', policy,
+        target: target(join(extra, 'allowed.txt')), content: 'ok', options: { createMode: 0o644 }, policy,
       }, writeResultSchema)
       expect(written.operation).toBe('create')
       expect(await readFile(join(extra, 'allowed.txt'), 'utf8')).toBe('ok')
       await expect(test.client.request('fs.write', {
-        target: target(join(workspace, 'empty-roots.txt')), content: 'ok', policy: { ...policy, additionalWritableRoots: [] },
+        target: target(join(workspace, 'empty-roots.txt')), content: 'ok', options: { createMode: 0o644 }, policy: { ...policy, additionalWritableRoots: [] },
       }, writeResultSchema)).resolves.toMatchObject({ operation: 'create' })
 
       await expect(test.client.request('fs.write', {
-        target: target(join(extra, 'alias.txt')), content: 'no', policy: { ...policy, additionalWritableRoots: [alias] },
+        target: target(join(extra, 'alias.txt')), content: 'no', options: { createMode: 0o644 }, policy: { ...policy, additionalWritableRoots: [alias] },
       }, writeResultSchema)).rejects.toThrow('use the physical directory path')
 
       // A sibling directory is still denied under the same widened policy.
       await expect(test.client.request('fs.write', {
-        target: target(join(outside, 'denied.txt')), content: 'no', policy,
+        target: target(join(outside, 'denied.txt')), content: 'no', options: { createMode: 0o644 }, policy,
       }, writeResultSchema)).rejects.toThrow(/workspace-write/u)
 
       // Absence of the extra root denies the same target.
       await expect(test.client.request('fs.write', {
         target: target(join(extra, 'baseline.txt')), content: 'no',
-        policy: { mode: 'workspace-write', workspaceRoot: workspace },
+        options: { createMode: 0o644 }, policy: { mode: 'workspace-write', workspaceRoot: workspace },
       }, writeResultSchema)).rejects.toThrow(/workspace-write/u)
 
       // Read-only grants nothing even when the extra roots arrive on the wire.
       await expect(test.client.request('fs.write', {
         target: target(join(extra, 'readonly.txt')), content: 'no',
-        policy: { mode: 'read-only', workspaceRoot: workspace, additionalWritableRoots: [alias] },
+        options: { createMode: 0o644 }, policy: { mode: 'read-only', workspaceRoot: workspace, additionalWritableRoots: [alias] },
       }, writeResultSchema)).rejects.toThrow(/read-only/u)
 
       // The strict decoder rejects a relative execution-world root.
       await expect(test.client.request('fs.write', {
         target: target(join(extra, 'relative.txt')), content: 'no',
-        policy: { ...policy, additionalWritableRoots: ['relative'] },
+        options: { createMode: 0o644 }, policy: { ...policy, additionalWritableRoots: ['relative'] },
       }, writeResultSchema)).rejects.toThrow()
     } finally {
       await test.close()

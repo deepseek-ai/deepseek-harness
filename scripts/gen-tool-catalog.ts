@@ -56,6 +56,9 @@ import * as ToolPwsh from '@deepseek-ai/dsh-tool-pwsh'
 import * as ToolBashPersistent from '@deepseek-ai/dsh-tool-bash-persistent'
 import * as ToolPwshPersistent from '@deepseek-ai/dsh-tool-pwsh-persistent'
 import CordisHostRunner from '@deepseek-ai/dsh-cordis-host-runner'
+import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
+import { CuaConfig, installCua } from '@deepseek-ai/dsh-cua'
+import * as ToolCua from '@deepseek-ai/dsh-tool-cua'
 import * as ToolCordis from '@deepseek-ai/dsh-tool-cordis'
 import * as ToolPresent from '@deepseek-ai/dsh-tool-present'
 import * as ToolDocument from '@deepseek-ai/dsh-tool-document'
@@ -354,6 +357,39 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'The bash tool is the model-facing consumer of the bash executor seam. With a job registry composed every call registers with the generic `ctx.jobs` runtime as it starts, collected/stopped through the `job_*` tools from `@deepseek-ai/dsh-tool-jobs`; without one, or with `enableRunInBackground: false`, the tool registers a foreground-only schema without the `run_in_background` parameter.',
+  },
+  {
+    pkg: '@deepseek-ai/dsh-tool-cua',
+    dir: 'tool-cua',
+    source: 'packages/computer-use/cua/src/tool-registration.ts',
+    requires: ['ctx.tools', 'ctx.systemPrompt', 'ctx.cuaTools'],
+    writes: ['tool/call', 'tool/ptc-dispatch-start', 'tool/ptc-dispatch', 'tool/result'],
+    shippedNames: ['cua'],
+    async mount(ctx) {
+      await ctx.use(AgentRegistry)
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(LocalSandboxProvider)
+      await ctx.use(SandboxPolicy)
+      await ctx.use(ComputerUseRegistry)
+      // The standalone schema is independent of the platform. No native process runs during collection.
+      await ctx.use({
+        inject: ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'agents'],
+        apply(owner: Context) {
+          installCua(owner, CuaConfig({}), {
+            helperPath: process.execPath,
+            createChannel() { throw new Error('Native calls are unreachable during schema collection') },
+            permissionParameters: () => ({}),
+            getGuidance: () => '',
+            capabilities: {
+              platform: 'macos', methods: ['getCapabilities'], appLevelAccessibility: true,
+              keyboard: ['app'], browser: false, coordinateSpace: 'screenshot-pixels',
+            },
+          })
+        },
+      })
+      await ctx.use(ToolCua)
+    },
+    note: 'The exposedTool setting defaults to cua_run_code. Select cua for direct calls or tools.cua in PTC. Omit the plugin or set disabled: true on its row to turn off both forms.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-document',

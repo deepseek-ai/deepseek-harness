@@ -216,7 +216,7 @@ describe('Cua Driver native provider', () => {
     }
     const fiber = ctx.use(NativeProvider)
     await fiber
-    const dependency = [...ctx.registry.get(service)!.fibers][0]!
+    const dependency = [...ctx[Context.components].get(service)!.fibers][0]!
     const restart = dependency.restart()
     try {
       await shutdownStarted.promise
@@ -237,16 +237,20 @@ describe('Cua Driver native provider', () => {
     expect(fixture.destroys).toBe(2)
   })
 
-  it('interrupts discovery when unloaded during startup', async () => {
+  it('finishes discovery and then unloads when disposed during startup', async () => {
     const started: PromiseWithResolvers<void> = Promise.withResolvers()
-    fixture.list = signal => new Promise((_resolve, reject) => {
+    const discovered = Promise.withResolvers<string>()
+    fixture.list = () => {
       started.resolve()
-      signal?.addEventListener('abort', () => { reject(new Error('Native discovery aborted')) }, { once: true })
-    })
+      return discovered.promise
+    }
     const fiber = ctx.use(NativeProvider)
     const readiness = Promise.resolve(fiber).catch(() => undefined)
     await started.promise
-    await fiber.dispose()
+    const disposing = fiber.dispose()
+    // Disposal waits for the in-flight discovery; the fiber signal aborts when unloading starts.
+    discovered.resolve(JSON.stringify(catalog))
+    await disposing
     await readiness
     expect(ctx.computerUse.providerName).toBeUndefined()
     expect(ctx.tools.getAll()).toEqual([])

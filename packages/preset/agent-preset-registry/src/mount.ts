@@ -67,7 +67,7 @@ function withinFiber(fiber: Fiber, root: Fiber): boolean {
  * @returns the leaked service names in lexical order.
  */
 export function leakedServices(ctx: Context, mount: Fiber): string[] {
-  const store = ctx.reflect.store
+  const store = ctx[Context.services].store
   const rootIsolate = ctx[Context.root][Context.isolate]
   const leaked: string[] = []
   for (const key of Object.getOwnPropertySymbols(store)) {
@@ -100,7 +100,7 @@ export function serviceForMount<K extends string & keyof Context>(
   mount: PresetMount,
   name: K,
 ): Context[K] | undefined {
-  const store = ctx.reflect.store
+  const store = ctx[Context.services].store
   for (const key of Object.getOwnPropertySymbols(store)) {
     const impl = store[key]
     /* v8 ignore next -- cordis deletes a store slot on disposal rather than clearing it */

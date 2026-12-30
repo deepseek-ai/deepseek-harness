@@ -228,7 +228,7 @@ describe('bounded write under the observation policy', () => {
     expect(read.isError).toBe(false)
     // Another writer changes the file directly, as a concurrent owner write would.
     const target = await ctx.fs.resolve(join(root, 'file.txt'))
-    await ctx.fs.writeText(target, 'someone else\n')
+    await ctx.fs.writeText(target, 'someone else\n', { createMode: 0o644 })
 
     const result = await call('write', { file_path: join(root, 'file.txt'), content: 'viewer\n' })
 

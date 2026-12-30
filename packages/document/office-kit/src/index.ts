@@ -10,11 +10,11 @@ import { Context } from '@deepseek-ai/cordis'
 import type { Converter, ConverterOptions, RuntimeInfo } from '@deepseek-ai/libreoffice-kit'
 import type { EditorDocument, OpenDocumentOptions } from '@deepseek-ai/libreoffice-kit/editor'
 import z from '@deepseek-ai/schemastery'
-import type { WorkspaceFileScope, WorkspaceFileStat } from '@deepseek-ai/dsh-api-workspace-files'
-import type {} from '@deepseek-ai/dsh-fs'
+import type { WorkspaceFileScope, WorkspaceFileStat, WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files'
 import type {} from '@deepseek-ai/dsh-session'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { resolveKitModule } from './locate.ts'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { OfficeKitError } from './errors.ts'
@@ -74,7 +74,10 @@ export interface Config {
   outputRetentionMs: number
   /** Maximum bytes across retained converted and recalculated files; the oldest leave first. */
   maxOutputStoreBytes: number
-  /** Deadline in milliseconds of one conversion, or of all Poppler processes of one rendering; excludes the DSH queue. */
+  /**
+   * Milliseconds per remote authorization, admitted remote source read, and conversion, excluding queue waits.
+   * One Poppler rendering shares its conversion deadline across all processes.
+   */
   timeoutMs: number
   /** Maximum authorized source bytes. */
   maxInputBytes: number
@@ -395,19 +398,20 @@ export class OfficeKit extends TypertRemoteService {
   }
 
   /**
-   * Read and convert one Office file using the Session's ordinary filesystem authorization.
-   * @param workspaceFileScope - Session header lookup shared with workspaceFiles.
-   * @param path - absolute Office path.
+   * Read and convert one Office file using the Session's authorized execution-host roots.
+   * Remote authorization and the admitted source read each have a timeout independent of conversion.
+   * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+   * @param location - target host and absolute Office path.
    * @param priority - foreground preview or speculative background work.
    * @param signal - Remote cancellation; disposal also cancels outstanding reads and conversions.
    * @returns complete PDF bytes with original source identity and missing font families.
    */
   @Remote
   async render(
-    workspaceFileScope: WorkspaceFileScope, path: string, priority: OfficeKitPriority, signal: AbortSignal,
+    workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, priority: OfficeKitPriority, signal: AbortSignal,
   ): Promise<RenderedDocumentBytes> {
     const upstream = AbortSignal.any([signal, this.remoteLifetime.signal])
-    const operation = this.renderFile(workspaceFileScope, path, priority, upstream)
+    const operation = this.renderFile(workspaceFileScope, location, priority, upstream)
     this.remoteRequests.add(operation)
     try { return await operation } finally { this.remoteRequests.delete(operation) }
   }
@@ -420,12 +424,31 @@ export class OfficeKit extends TypertRemoteService {
   @Remote('generation')
   getGeneration(signal: AbortSignal): OfficeKitGeneration { signal.throwIfAborted(); return this.generation }
 
+  private async readWithinDeadline<T>(
+    location: WorkspaceLocation, signal: AbortSignal, read: (active: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    if (location.hostId === undefined) return read(signal)
+    const { timeoutMs } = this.config
+    const deadline = new AbortController()
+    const timer = setTimeout(() => {
+      deadline.abort(new OfficeKitError('timeout', `Remote Office read exceeded ${timeoutMs} ms.`))
+    }, timeoutMs)
+    const active = AbortSignal.any([signal, deadline.signal])
+    try {
+      return await read(active)
+    } finally {
+      clearTimeout(timer)
+      active.throwIfAborted()
+    }
+  }
+
   private async renderFile(
-    scope: WorkspaceFileScope, path: string, priority: OfficeKitPriority, signal: AbortSignal,
+    scope: WorkspaceFileScope, location: WorkspaceLocation, priority: OfficeKitPriority, signal: AbortSignal,
   ): Promise<RenderedDocumentBytes> {
     try {
       signal.throwIfAborted()
-      if (path.includes('\0') || !(path.startsWith('/') || path.startsWith('\\\\') || /^[A-Za-z]:[/\\]/u.test(path))) {
+      const { path } = location
+      if (path.includes('\0') || !isAbsoluteWorkspacePath(path)) {
         throw new RemoteError('gateway/bad-request', 'Office path must be absolute.', {})
       }
       const extension = extname(path).slice(1).toLowerCase()
@@ -434,13 +457,11 @@ export class OfficeKit extends TypertRemoteService {
         throw new OfficeKitError('unsupported-format', 'The path must end in doc, docx, xls, xlsx, ppt, or pptx.')
       }
       const files = this.ctx.get('workspaceFiles')
-      const fs = this.ctx.get('fs')
-      if (files === undefined || fs === undefined) throw new OfficeKitError('unavailable', 'Office file rendering requires workspaceFiles and fs.')
-      if (!scope.roots.some(root => root.host.kind === 'local')) {
-        throw new OfficeKitError('unavailable', 'Remote execution-host Office rendering is not supported yet.')
-      }
-      const authorized = await files.readBytes(scope, { path }, { range: { offset: 0, length: 1 } }, signal)
-      const source = await files.stat(scope, { path }, signal)
+      if (files === undefined) throw new OfficeKitError('unavailable', 'Office file rendering requires workspaceFiles.')
+      const [authorized, source] = await this.readWithinDeadline(location, signal, async active => [
+        await files.readBytes(scope, location, { range: { offset: 0, length: 1 } }, active),
+        await files.stat(scope, location, active),
+      ] as const)
       const assertUnchanged = (current: WorkspaceFileStat): void => {
         if (current.absolutePath !== source.absolutePath || current.version !== source.version) {
           throw new OfficeKitError('source-changed', 'The source changed.')
@@ -449,25 +470,24 @@ export class OfficeKit extends TypertRemoteService {
       assertUnchanged(authorized)
       signal.throwIfAborted()
       const result = await this.convert({ extension, priority, source: {
-        key: brandString<OfficeSourceKey>(JSON.stringify([scope.sessionId, source.absolutePath])),
+        key: brandString<OfficeSourceKey>(JSON.stringify([scope.sessionId, location.hostId ?? null, source.absolutePath])),
         version: source.version, ...(source.bytes === undefined ? {} : { bytes: source.bytes }),
-        read: async (upstream, maxBytes) => {
-          const target = await fs.resolve(source.absolutePath, { signal: upstream })
-          const info = await fs.stat(target, upstream)
-          if (info === undefined || info.type !== 'file') throw new OfficeKitError('source-changed', 'The source changed.')
-          assertUnchanged({ absolutePath: fs.processPath(target), version: info.version })
-          const bytes = await fs.readBytes(target, upstream, maxBytes).catch(async (cause: unknown) => {
-            if (typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === 'FS_TOO_LARGE') {
-              assertUnchanged(await files.stat(scope, { path }, upstream))
+        read: (reader, maxBytes) => this.readWithinDeadline(location, reader, async (upstream) => {
+          const read = await files.readFileBytes(scope, location, maxBytes, upstream).catch(async (cause: unknown) => {
+            if (cause instanceof RemoteError && cause.code === 'workspace-file/too-large') {
+              assertUnchanged(await files.stat(scope, location, upstream))
               throw new OfficeKitError('input-too-large', 'The source exceeds the reserved byte capacity.', { cause })
+            }
+            if (cause instanceof RemoteError && cause.code === 'workspace-file/changed') {
+              throw new OfficeKitError('source-changed', 'The source changed.', { cause })
             }
             throw cause
           })
           upstream.throwIfAborted()
-          const after = await files.stat(scope, { path }, upstream)
-          assertUnchanged(after)
-          return { bytes, version: source.version }
-        },
+          assertUnchanged(read)
+          assertUnchanged(await files.stat(scope, location, upstream))
+          return { bytes: read.data, version: source.version }
+        }),
       } }, signal)
       signal.throwIfAborted()
       return { absolutePath: source.absolutePath, version: source.version,

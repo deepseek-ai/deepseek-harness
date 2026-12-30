@@ -111,7 +111,7 @@ it('keeps a partial move as a value with its destination diff and exact stop tex
   vi.spyOn(t.fs, 'moveFile').mockImplementation(async (source, destination, options, signal) => {
     // Preserve the actual destination write while deterministically retaining the source.
     const read = await t.fs.readText(source)
-    const outcome = await t.fs.writeText(destination, 'new\n', options.expectedDestination, signal)
+    const outcome = await t.fs.writeText(destination, 'new\n', { createMode: 0o644, expected: options.expectedDestination }, signal)
     return { sourceBefore: read, destination: outcome, sourceDeleted: false,
       sourceFailure: { code: 'FS_PERMISSION_DENIED', message: 'source removal denied' } }
   })

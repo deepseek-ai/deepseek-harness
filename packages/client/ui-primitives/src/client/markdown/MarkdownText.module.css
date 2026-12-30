@@ -530,18 +530,34 @@
   margin: 4px 0;
 }
 
-.imageButton {
-  display: inline-block;
+.imageButton,
+button.imageLine {
   max-width: 100%;
   padding: 0;
   border: 0;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
-  vertical-align: middle;
   cursor: zoom-in;
 }
-.imageButton .image { max-width: min(100%, 640px); max-height: 360px; }
-.imageButton:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 3px; }
+.imageButton {
+  display: inline-block;
+  vertical-align: middle;
+}
+/* An image alone on its source line in a paragraph that also holds text or other content, as an
+   image over its caption; the renderer picks this class instead of .imageButton. It also applies to
+   the alt text shown in the image's place. */
+.imageLine { display: block; }
+/* Text above or below in the same paragraph sits half the gap of image rows from the image. A side
+   where the image starts or ends the paragraph takes no margin, which would leave the paragraph.
+   Tight list items clear the outer margins of their first and last element, and an image beside bare
+   text is both; !important keeps the margins that face the text. */
+.contentAbove { margin-top: var(--dsl-markdown-image-half-gap) !important; }
+.contentBelow { margin-bottom: var(--dsl-markdown-image-half-gap) !important; }
+/* From the second image on, the 16px between image rows (4px in compact Markdown) separate an image
+   from the caption above it, which stays closer to its own image. */
+.imageLine ~ .imageLine { margin-top: calc(2 * var(--dsl-markdown-image-half-gap)) !important; }
+:is(.imageButton, .imageLine) .image { max-width: min(100%, 640px); max-height: 360px; }
+:is(.imageButton, .imageLine):focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 3px; }
 /* An image paragraph holds two or more previewable images and no other element. Each image takes
    the half gap above and below, so wrapped rows sit 16px apart (4px in compact Markdown); the
    paragraph's negative margins remove that half again at its outer edges. The gap is split because

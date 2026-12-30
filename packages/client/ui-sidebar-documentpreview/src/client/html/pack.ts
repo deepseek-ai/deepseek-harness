@@ -24,19 +24,21 @@ function relative(reference: string): boolean {
  * Collect static dependencies without executing or mounting document elements in the parent page.
  * A base element leaves URL resolution to the browser. Only direct .js classic scripts and .css
  * links are packed; local CSS url/import, modules and dynamically constructed URLs are unsupported.
- * @param data - complete UTF-8 HTML bytes.
+ * @param source - complete UTF-8 HTML file.
  * @param readRelative - original-document-scoped read, never exposed to the iframe.
  * @param signal - stops reads and prevents publication after cancellation.
  * @returns complete HTML and its finite static asset set; decoding, limits and read failures reject.
  */
 export async function packHtml(
-  data: Uint8Array<ArrayBuffer>,
+  source: Blob,
   readRelative: ReadHtmlRelative,
   signal: AbortSignal,
 ): Promise<HtmlBundle> {
   signal.throwIfAborted()
-  let total = data.byteLength
+  let total = source.size
   if (total > MAX_TOTAL_BYTES) throw new Error('HTML package exceeds its total byte limit')
+  const data = new Uint8Array(await source.arrayBuffer())
+  signal.throwIfAborted()
   const template = document.createElement('template')
   template.innerHTML = decodeText(data)
   const assets: HtmlAsset[] = []
@@ -60,12 +62,14 @@ export async function packHtml(
     signal.throwIfAborted()
     const asset = await readRelative(reference, signal)
     signal.throwIfAborted()
-    const size = asset.data.byteLength
+    const size = asset.data.size
     if (size > MAX_ASSET_BYTES) throw new Error('HTML asset exceeds its byte limit')
     total += size
     if (total > MAX_TOTAL_BYTES) throw new Error('HTML package exceeds its total byte limit')
-    decodeText(asset.data)
-    assets.push({ kind, reference, data: asset.data })
+    const bytes = new Uint8Array(await asset.data.arrayBuffer())
+    signal.throwIfAborted()
+    decodeText(bytes)
+    assets.push({ kind, reference, data: bytes })
     seen.add(key)
   }
   return { data, assets }

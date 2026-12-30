@@ -22,7 +22,7 @@ import type {
   FsInfo,
   FsPathInfo,
   FsTarget,
-  FsWriteIntent,
+  FsWriteOptions,
   FsWriteBytesOutcome,
   FsWriteOutcome,
 } from '@deepseek-ai/dsh-fs'
@@ -183,12 +183,12 @@ export class LocalFileSystem extends FileSystem {
     return this.files.listDir(target, signal)
   }
 
-  override writeText(target: FsTarget, content: string, expected?: FsWriteIntent, signal?: AbortSignal): Promise<FsWriteOutcome> {
-    return this.withLock(target.targetKey, () => this.files.writeText(target, content, expected, signal))
+  override writeText(target: FsTarget, content: string, options: FsWriteOptions, signal?: AbortSignal): Promise<FsWriteOutcome> {
+    return this.withLock(target.targetKey, () => this.files.writeText(target, content, options, signal))
   }
 
-  override writeBytes(target: FsTarget, data: Uint8Array, expected?: FsWriteIntent, signal?: AbortSignal): Promise<FsWriteBytesOutcome> {
-    return this.withLock(target.targetKey, () => this.files.writeBytes(target, data, expected, signal))
+  override writeBytes(target: FsTarget, data: Uint8Array, options: FsWriteOptions, signal?: AbortSignal): Promise<FsWriteBytesOutcome> {
+    return this.withLock(target.targetKey, () => this.files.writeBytes(target, data, options, signal))
   }
 
   override editText(

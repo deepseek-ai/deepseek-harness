@@ -214,7 +214,7 @@ export function applyTools(ctx: Context, im: ImToolHost, config: ImConfig): void
         const relative = `${config.tools.fileDir}/${chatDirectory(mediaChat)}/${stageName(item.ref.seq, item.ref.index, attachment.name)}`
         const target = await scoped.fs.resolve(relative, { cwd, signal: exec.signal })
         const policy = policyService?.resolve({ session: agent.session })
-        await withCapacityFsError(() => scoped.fs.writeBytes(target, data, undefined, exec.signal, policy))
+        await withCapacityFsError(() => scoped.fs.writeBytes(target, data, { createMode: 0o600 }, exec.signal, policy))
         return {
           id: args.id,
           chat: mediaChat,

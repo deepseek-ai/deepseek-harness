@@ -138,7 +138,7 @@ export class Satori extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'satori')
-    ctx.mixin('satori', ['bots'])
+    ctx[Context.services].mixin('satori', ['bots'])
 
     defineProperty(this.bots, Service.tracker, {})
 

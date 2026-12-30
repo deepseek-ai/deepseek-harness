@@ -866,7 +866,9 @@ it('rejects malformed and unowned operations before acquiring a helper', async (
   const malformed = await f.execute('screenshot', { pid: 9, windowId: '7' })
   expect(malformed.isError).toBe(true)
   expect(malformed.error?.info).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })
-  const unowned = await executeToolFixture(f.ctx, {
+  const definition = f.ctx.tools.get('cua', f.handle.agent)!
+  expect(f.ctx.tools.get('cua')).toBe(definition)
+  const unowned = await executeDefinitionFixture(f.ctx, definition, {
     signal: new AbortController().signal, callId: brandString<ToolCallId>('unowned'), name: 'cua', arguments: { method: 'listApps', params: {} },
   })
   expect(unowned.isError).toBe(true)
@@ -878,9 +880,14 @@ it('rejects malformed and unowned operations before acquiring a helper', async (
 it.each([false, true])('rejects an ended Agent with prior helper acquisition %s', async (acquired) => {
   const f = await setup()
   if (acquired) await f.execute()
+  const definition = f.ctx.tools.get('cua', f.handle.agent)!
   await f.handle.dispose()
   const requests = native.request.mock.calls.length
-  const result = await f.execute()
+  expect(f.ctx.tools.get('cua', f.handle.agent)).toBeUndefined()
+  const result = await executeDefinitionFixture(f.ctx, definition, {
+    agent: f.handle.agent, signal: new AbortController().signal, callId: brandString<ToolCallId>('retired'),
+    name: 'cua', arguments: { method: 'listApps', params: {} },
+  })
   expect(result.isError).toBe(true)
   expect(result.error?.info).toEqual({ name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' })
   expect(JSON.stringify(result.content)).toContain('agent has been disposed')
@@ -1251,7 +1258,7 @@ it('boots without a provider, tool or companion when the local helper was explic
 
 it('adds an installation-owned bridge URL when persistent PTC is available', async () => {
   const f = await setup()
-  const text = async () => (await f.ctx.systemPrompt.assemble()).sections.find(section => section.name === 'computer-use:dsh-cua')?.text
+  const text = async () => (await f.ctx.systemPrompt.assemble({ scope: f.handle.agent })).sections.find(section => section.name === 'computer-use:dsh-cua')?.text
   expect(await text()).toContain('Accessibility tree defaults: maxElements=64, maxDepth=8.')
   expect(await text()).not.toContain('Persistent PTC initialization:')
   await f.ctx.use(FileSystem)

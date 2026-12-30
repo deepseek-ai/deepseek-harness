@@ -8,11 +8,11 @@ import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
 import type { DocumentPreviewDefinition } from '../src/client/document/registry.ts'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
-import { textBodyDefinition, PLAIN_BODY_ID } from '../src/client/text/index.ts'
+import { CODE_BODY_ID } from '../src/client/code/index.ts'
 import { pdfBodyDefinition } from '../src/client/pdf/index.ts'
 import { imageBodyDefinition } from '../src/client/image/index.ts'
 import { htmlBodyDefinition } from '../src/client/html/index.ts'
-import { codeViewerFactory, documentSlots, ABSOLUTE_PATH, FILE, harness, page, settle, TAB_ID } from './fixtures.client.ts'
+import { codeViewerFactory, documentSlots, rowDefinition, ABSOLUTE_PATH, FILE, harness, page, settle, TAB_ID } from './fixtures.client.ts'
 
 afterEach(cleanup)
 
@@ -29,13 +29,13 @@ function codeProps(h: ReturnType<typeof harness>): TextPreviewProps {
   onTestFinished(installCodeMirrorGeometry())
   const props = h.props()
   const definition: DocumentPreviewDefinition = {
-    id: 'code', extensions: ['md'], title: () => 'Code', loading: 'text-pages', wrap: true,
+    id: CODE_BODY_ID, extensions: ['md'], title: () => 'Code', loading: 'text-pages', wrap: true,
   }
   return {
     ...props,
     useDocumentPreviews: selector => selector([definition]),
     renderSlot: documentSlots((_key, owner) => (
-      <CodeBody {...props} {...owner as unknown as OwnerOf<'sidebar.right.tab.document'>} renderFactorySlot={codeViewerFactory} />
+      <CodeBody {...props} {...owner as unknown as OwnerOf<'sidebar.right.tab.document'>} t={key => key} renderFactorySlot={codeViewerFactory} />
     )),
   }
 }
@@ -45,19 +45,19 @@ describe('document toolbar', () => {
     ['report.doc', false], ['sheet.xls', false], ['slides.ppt', false],
     ['report.docx', false], ['sheet.xlsx', false], ['slides.pptx', false],
     ['report.pdf', false], ['image.png', false], ['image.SVG', true], ['page.html', true],
-  ])('offers plain text for %s only when supported', async (path, supportsText) => {
+  ])('offers Code for %s only when supported', async (path, supportsText) => {
     const h = harness()
     const props = h.props()
     const info = props.useTabInfo()
     const definitions = [
-      textBodyDefinition(() => 'Plain text'), pdfBodyDefinition(() => 'PDF'),
+      rowDefinition, pdfBodyDefinition(() => 'PDF'),
       imageBodyDefinition(() => 'Image'), htmlBodyDefinition(() => 'HTML'),
       { ...binary, extensions: ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'], binaryExtensions: ['doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx'] },
     ]
     h.bytes.mockResolvedValue({ ok: true, value: {
-      absolutePath: path, version: 'v1', offset: 0, data: new TextEncoder().encode('all'), bytes: 3, eof: true,
+      absolutePath: path, version: 'v1', offset: 0, data: new Blob(['all']), bytes: 3, eof: true,
     } })
-    if (!supportsText) h.instance.actions.selected(TAB_ID, PLAIN_BODY_ID)
+    if (!supportsText) h.instance.actions.selected(TAB_ID, CODE_BODY_ID)
     const view = render(<TextPreview
       {...props}
       useTabInfo={() => ({ ...info, tab: { ...info.tab, contentId: `dsh-resource://file/session/s-1/${path}` } })}
@@ -71,14 +71,14 @@ describe('document toolbar', () => {
     expect(h.bytes).toHaveBeenCalledTimes(1)
     if (picker !== null) {
       fireEvent.click(picker)
-      expect(screen.getByRole('menuitem', { name: 'Plain text' })).toBeDefined()
+      expect(screen.getByRole('menuitem', { name: 'Code' })).toBeDefined()
     } else {
-      expect(view.container.textContent).not.toContain('Plain text')
+      expect(view.container.textContent).not.toContain('Code')
       expect(view.queryByRole('button', { name: 'wrap.aria' })).toBeNull()
     }
   })
 
-  it('shows no implementation picker when plain text is the only viewer', async () => {
+  it('shows no implementation picker when Code is the only viewer', async () => {
     const h = harness({ 1: page(1, ['held'], true) })
     const view = render(<TextPreview {...h.props()} />)
     await settle()
@@ -151,7 +151,7 @@ describe('document toolbar', () => {
   it('shows the shared loading indicator until a complete read settles', async () => {
     const h = harness()
     const pending = Promise.withResolvers<Awaited<ReturnType<typeof h.bytes>>>()
-    const result = { ok: true as const, value: { absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0, data: new TextEncoder().encode('all'), bytes: 3, eof: true } }
+    const result = { ok: true as const, value: { absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0, data: new Blob(['all']), bytes: 3, eof: true } }
     onTestFinished(async () => {
       h.controller.abort()
       pending.resolve(result)
@@ -191,7 +191,7 @@ describe('document toolbar', () => {
 
   it('retries and refreshes complete content when metadata lookup fails', async () => {
     const h = harness()
-    const result = { ok: true as const, value: { absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0, data: new TextEncoder().encode('all'), bytes: 3, eof: true } }
+    const result = { ok: true as const, value: { absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0, data: new Blob(['all']), bytes: 3, eof: true } }
     const read = h.bytes.mockResolvedValueOnce({
       ok: false, error: new RemoteError('gateway/internal', 'socket closed', {}),
     }).mockResolvedValue(result)
@@ -229,14 +229,11 @@ describe('document toolbar', () => {
     h.controller.abort()
   })
 
-  it('drops the plain-text fallback for a declared binary suffix and hides the viewer control entirely', async () => {
+  it('drops the code viewer fallback for a declared binary suffix and hides the viewer control entirely', async () => {
     const h = harness()
-    h.bytes.mockResolvedValue({ ok: true, value: { absolutePath: '/host/project/work/photo.png', version: 'v1', offset: 0, data: new TextEncoder().encode('x'), bytes: 1, eof: true } })
+    h.bytes.mockResolvedValue({ ok: true, value: { absolutePath: '/host/project/work/photo.png', version: 'v1', offset: 0, data: new Blob(['x']), bytes: 1, eof: true } })
     const image: DocumentPreviewDefinition = {
       id: 'image', extensions: ['png', 'svg'], binaryExtensions: ['png'], title: () => 'Image', loading: 'bytes-complete',
-    }
-    const plain: DocumentPreviewDefinition = {
-      id: PLAIN_BODY_ID, extensions: [], title: () => 'viewer.text', loading: 'text-pages', wrap: true,
     }
     const base = h.props()
     const info = base.useTabInfo()
@@ -244,7 +241,7 @@ describe('document toolbar', () => {
     const props: TextPreviewProps = {
       ...base,
       useTabInfo: () => ({ ...info, tab: { ...info.tab, contentId: address, navigation: { ...info.tab.navigation, address } } }),
-      useDocumentPreviews: selector => selector([image, plain]),
+      useDocumentPreviews: selector => selector([image, rowDefinition]),
       renderSlot: vi.fn(() => null),
     } as TextPreviewProps
     const view = render(<TextPreview {...props} />)
@@ -254,14 +251,11 @@ describe('document toolbar', () => {
     h.controller.abort()
   })
 
-  it('keeps the plain-text fallback in the picker for a non-binary suffix of the same viewer', async () => {
+  it('keeps the code viewer fallback in the picker for a non-binary suffix of the same viewer', async () => {
     const h = harness()
-    h.bytes.mockResolvedValue({ ok: true, value: { absolutePath: '/host/project/work/logo.svg', version: 'v1', offset: 0, data: new TextEncoder().encode('<svg/>'), bytes: 6, eof: true } })
+    h.bytes.mockResolvedValue({ ok: true, value: { absolutePath: '/host/project/work/logo.svg', version: 'v1', offset: 0, data: new Blob(['<svg/>']), bytes: 6, eof: true } })
     const image: DocumentPreviewDefinition = {
       id: 'image', extensions: ['png', 'svg'], binaryExtensions: ['png'], title: () => 'Image', loading: 'bytes-complete',
-    }
-    const plain: DocumentPreviewDefinition = {
-      id: PLAIN_BODY_ID, extensions: [], title: () => 'viewer.text', loading: 'text-pages', wrap: true,
     }
     const base = h.props()
     const info = base.useTabInfo()
@@ -269,14 +263,14 @@ describe('document toolbar', () => {
     const props: TextPreviewProps = {
       ...base,
       useTabInfo: () => ({ ...info, tab: { ...info.tab, contentId: address, navigation: { ...info.tab.navigation, address } } }),
-      useDocumentPreviews: selector => selector([image, plain]),
+      useDocumentPreviews: selector => selector([image, rowDefinition]),
       renderSlot: vi.fn(() => null),
     } as TextPreviewProps
     const view = render(<TextPreview {...props} />)
     await settle()
     fireEvent.click(view.container.querySelector('[data-document-viewer-menu]')!)
     expect(screen.getByRole('menuitem', { name: 'Image' })).toBeDefined()
-    expect(screen.getByRole('menuitem', { name: 'viewer.text' })).toBeDefined()
+    expect(screen.getByRole('menuitem', { name: 'Code' })).toBeDefined()
     h.controller.abort()
   })
 
@@ -284,11 +278,11 @@ describe('document toolbar', () => {
     const h = harness({ 1: page(1, ['held'], true) })
     const props = codeProps(h)
     const view = render(<TextPreview {...props} useDocumentPreviews={selector => selector([
-      ...props.useDocumentPreviews(value => value), textBodyDefinition(() => 'viewer.text'),
+      ...props.useDocumentPreviews(value => value), binary,
     ])} />)
     await settle()
     fireEvent.click(view.container.querySelector('[data-document-viewer-menu]')!)
-    expect(screen.getByRole('menuitem', { name: 'viewer.text' })).toBeDefined()
+    expect(screen.getByRole('menuitem', { name: 'Code' })).toBeDefined()
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('menu')).toBeNull()
     expect(h.instance.getSnapshot().byTab[TAB_ID]?.rendererId).toBeUndefined()
@@ -321,7 +315,7 @@ describe('document toolbar', () => {
     h.controller.abort()
   })
 
-  it('keeps the plain-text fallback for an unlisted unknown suffix', async () => {
+  it('keeps the code viewer fallback for an unlisted unknown suffix', async () => {
     const h = harness({ 1: page(1, ['plain line'], true) })
     const base = h.props()
     const info = base.useTabInfo()

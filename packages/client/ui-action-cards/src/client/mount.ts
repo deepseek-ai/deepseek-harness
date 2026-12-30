@@ -1,5 +1,5 @@
 /** Register the card frame, the hidden answer block, the General settings switch, their copy and the body registry. */
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -37,7 +37,7 @@ export const inject = ['slots', 'locale', 'remote', 'remote:actionCards', 'confi
 export function apply(ctx: Context): void {
   // Built at the plugin's top level: kinds register into it from their own apply.
   const registry = new ActionCardRegistry(ctx)
-  ctx.reflect.provide('actionCards', registry)
+  ctx[Context.services].provide('actionCards', registry)
   ctx.effect(() => ctx.locale.register('actionCards', { en, zh, ja, es, fr, de, ru, pt }), 'action-cards: locale')
   ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register({
     name: 'conversation.chat.turnTail', id: '@deepseek-ai/dsh-client-ui-action-cards', locale: 'actionCards',

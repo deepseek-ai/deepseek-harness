@@ -5,7 +5,8 @@ import type {} from '../index.ts'
 import { CodeBody } from './CodeBody.tsx'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 
-const ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
+/** Built-in source viewer, also available for non-binary files without a matching extension. */
+export const CODE_BODY_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
 const NS = 'sidebarCodePreview'
 
 /**
@@ -16,7 +17,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }))
   const t = ctx.locale.bind(NS)
   ctx.effect(() => ctx.documentPreviews.register({
-    id: ID,
+    id: CODE_BODY_ID,
     extensions: CODE_HIGHLIGHT_EXTENSIONS,
     priority: 'builtin',
     title: () => t('title'),
@@ -25,6 +26,6 @@ export function apply(ctx: Context): void {
     sourceLines: true,
   }))
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.document', () => ctx.slots.register(
-    { name: 'sidebar.right.tab.document', key: ID }, CodeBody,
+    { name: 'sidebar.right.tab.document', key: CODE_BODY_ID, locale: 'sidebarCodePreview' }, CodeBody,
   )))
 }

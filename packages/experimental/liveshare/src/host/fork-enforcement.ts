@@ -247,7 +247,7 @@ export function installSourceSessionAccess(target: SourceSessionAccess): SourceS
       // The shares can narrow while the intent awaited: the final refresh above reads the new state, so
       // ask the gate again before anything is written instead of trusting the earlier verdict.
       if (!gate.mayWrite()) throw new LiveshareForkDeniedError('this share does not allow writing this Session', 'FORK_TOOL_NOT_PERMITTED')
-      const outcome = await fs.writeText(candidate, content, intent, exec.signal, policy)
+      const outcome = await fs.writeText(candidate, content, { createMode: 0o644, expected: intent }, exec.signal, policy)
       // The published version is this caller's own next basis, exactly as the shipped write records it:
       // without it a second write of the same file would meet a policy that saw nothing since the read.
       context.emit('fs/observed', candidate, { kind: 'present', version: outcome.version }, exec)
@@ -718,7 +718,7 @@ export function installForkEnforcement(
       await target.refreshAuthorized?.()
       const policy = target.resolvePolicy()
       requireAuthorized(FORK_WRITE_TOOL)
-      const outcome = await fs.writeText(candidate, content, intent, exec.signal, policy)
+      const outcome = await fs.writeText(candidate, content, { createMode: 0o644, expected: intent }, exec.signal, policy)
       childContext.emit('fs/observed', candidate, { kind: 'present', version: outcome.version }, exec)
       return {
         path: requested,
