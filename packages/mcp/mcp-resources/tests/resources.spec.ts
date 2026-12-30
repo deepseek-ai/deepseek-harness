@@ -46,8 +46,8 @@ async function setup(mode: ('native' | 'ptc') = 'native') {
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(SystemPrompt)
   await ctx.use(ToolRuntime)
-  await ctx.use(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
   if (mode !== 'native') await ctx.use(BindingProbe)
+  await ctx.use(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
   await ctx.use(McpResources)
   return ctx
 }
@@ -100,12 +100,14 @@ describe('MCP resource tools', () => {
   it('keeps shared tools until the last provider unloads and accepts a replacement', async () => {
     const ctx = await setup()
     const request = vi.fn<McpResourceProvider['request']>().mockResolvedValue({ resources: [] })
-    const first = await ctx.use({ inject: ['mcpResources'], apply(inner: Context) {
+    const first = ctx.use({ inject: ['mcpResources'], apply(inner: Context) {
       inner.mcpResources.register('first', { request })
     } })
-    const second = await ctx.use({ inject: ['mcpResources'], apply(inner: Context) {
+    await first
+    const second = ctx.use({ inject: ['mcpResources'], apply(inner: Context) {
       inner.mcpResources.register('second', { request })
     } })
+    await second
     expect(visibleResourceTools(ctx)).toEqual([...resourceToolNames].sort())
     expect(resourceToolNames.map(name => ctx.tools.get(name)?.isConcurrencySafe?.({ server: 'first', uri: 'docs://text' })))
       .toEqual(resourceToolNames.map(() => true))
@@ -132,12 +134,13 @@ describe('MCP resource tools', () => {
     const ctx = await setup()
     const owner = {} as Agent
     const request = vi.fn<McpResourceProvider['request']>().mockResolvedValue({ resources: [] })
-    const providers = await Promise.all(['first', 'second'].map(async server => ({
+    const providers = ['first', 'second'].map(server => ({
       server,
-      fiber: await ctx.use({ inject: ['mcpResources'], apply(inner: Context) {
+      fiber: ctx.use({ inject: ['mcpResources'], apply(inner: Context) {
         createScope(inner, owner).ctx.mcpResources.register(server, { request })
       } }),
-    })))
+    }))
+    await Promise.all(providers.map(({ fiber }) => fiber))
     if (reverse) providers.reverse()
     await providers[0]!.fiber.dispose()
     expect(visibleResourceTools(ctx, owner)).toEqual([...resourceToolNames].sort())
@@ -281,11 +284,12 @@ describe('MCP resource tools', () => {
     const other = {} as Agent
     const provider = { request: async () => ({ resources: [] }) }
     const disposeGlobal = ctx.mcpResources.register('docs', provider)
-    const fiber = await ctx.use({ inject: ['mcpResources'], apply(inner: Context) {
+    const fiber = ctx.use({ inject: ['mcpResources'], apply(inner: Context) {
       const scope = createScope(inner, owner)
       scope.ctx.mcpResources.register('docs', provider)
       scope.ctx.mcpResources.register('private', provider)
     } })
+    await fiber
 
     expect(renderPrompt(await ctx.systemPrompt.assemble({ scope: owner })))
       .toContain('server argument: ["docs","private"]')
@@ -306,7 +310,8 @@ describe('MCP resource tools', () => {
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
     await ctx.use(NativeToolRegistry)
-    const fiber = await ctx.use(McpResources)
+    const fiber = ctx.use(McpResources)
+    await fiber
     ctx.mcpResources.register('docs', { request: async () => ({ resources: [] }) })
     expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain('MCP resource servers')
 

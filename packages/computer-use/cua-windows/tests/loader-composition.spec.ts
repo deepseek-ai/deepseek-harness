@@ -82,7 +82,7 @@ async function setup(allow: boolean, history: number | 'off' = 30_000, simulateU
   await ctx.loader.await()
   const entry = [...ctx.loader.entries()].find(entry => entry.options.id === 'windows-provider')
   if (!entry?.fiber) throw new Error('Loader did not activate the Windows provider')
-  await entry.fiber.await()
+  await entry.fiber
   const handle = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-windows-loader') })
   const { agent } = handle
   let sequence = 0

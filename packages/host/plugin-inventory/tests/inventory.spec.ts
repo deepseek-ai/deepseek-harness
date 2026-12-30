@@ -159,7 +159,7 @@ describe('PluginInventoryGateway', () => {
       },
     }
     const entry = ctx.loader.resolve(await ctx.loader.create({ name: 'cordis:failing', config: { fail: true } }))
-    await expect(entry.fiber!.await()).rejects.toBe(failure)
+    await expect(entry.fiber!).rejects.toBe(failure)
     for (let index = 0; index < 2; index++) {
       expect((await inventory.list()).entries).toContainEqual({
         entryId: entry.id, moduleName: 'cordis:failing', enabled: true,
@@ -167,7 +167,7 @@ describe('PluginInventoryGateway', () => {
       })
     }
     await entry.update({ config: { fail: false } })
-    await entry.fiber!.await()
+    await entry.fiber!
     expect((await inventory.list()).entries).toContainEqual({
       entryId: entry.id, moduleName: 'cordis:failing', enabled: true, fiberPhase: 'active',
     })

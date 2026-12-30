@@ -92,14 +92,17 @@ it.each([false, true])('tracks the Web carrier lifetime when server-first is %s'
       },
     } as WebServer)
   })
-  let server = serverFirst ? await mountServer() : undefined
-  const modules = await ctx.use(ClientModuleRegistry)
+  let server = serverFirst ? mountServer() : undefined
+  await server
+  const modules = ctx.use(ClientModuleRegistry)
+  await modules
   const service = ctx.get('clientModules')!
   expect(service.graph().entries).toEqual([])
   expect((await service.fetchBundle(new Request('http://localhost/plugins/missing'))).status).toBe(404)
   if (!serverFirst) {
     expect(routes.size).toBe(0)
-    server = await mountServer()
+    server = mountServer()
+    await server
   }
   await expect.poll(() => routes.size).toBe(1)
   await server!.dispose()

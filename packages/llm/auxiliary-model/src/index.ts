@@ -149,7 +149,7 @@ export class AuxiliaryModel extends Service {
         const service = ctx.get('auxiliaryModel')
         if (!service) return capture(descriptor, typeof primary === 'function' ? await primary() : primary)
         // A service installed after its callers can reject an incompatible declaration during injection.
-        if (!service.tasks.get(task.id)?.includes(descriptor)) await binding.await()
+        if (!service.tasks.get(task.id)?.includes(descriptor)) await binding
         if (owner && !service.preferences.has(task.id)) {
           warn(`Missing or disabled ${descriptor.settingsNs} row for ${owner}. Using the declared model policy.`)
         }

@@ -102,7 +102,7 @@ it('preserves single-device change detection when the last directory subscriptio
 it('ends directory delivery on explicit disposal, plugin unload and Hub shutdown', async () => {
   const { ctx, hub, fiber, device } = await fixture()
   const plugin = ctx.use({ inject: ['deviceHub'], apply() {} })
-  await plugin.await()
+  await plugin
   const scoped = vi.fn<(event: DeviceDirectoryObservation) => void>()
   plugin.ctx.deviceHub.observeDirectory(scoped)
   const manual = vi.fn<(event: DeviceDirectoryObservation) => void>()

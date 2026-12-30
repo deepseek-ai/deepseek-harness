@@ -73,6 +73,9 @@ export function whenAllowed(
             case 'NOT_LIVE':
             case 'DISPOSED':
               return
+            /* v8 ignore next 2 -- only awaiting a fiber rejects with PENDING; a reconcile cannot throw it */
+            case 'PENDING':
+              break
           }
         }
         const failure = error instanceof Error ? error : new Error(String(error))

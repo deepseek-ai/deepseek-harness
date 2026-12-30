@@ -80,7 +80,7 @@ async function harness(plugins: Record<string, object>, configs: Record<string, 
   }
   await ctx.loader.await()
   const fiber = ctx.use(ClientModuleRegistry)
-  await fiber.await()
+  await fiber
   const service = ctx.get('clientModules')!
   const config = (id: string) => service.graph().entries.find(row => row.id === id)?.config
   const changes = vi.fn()

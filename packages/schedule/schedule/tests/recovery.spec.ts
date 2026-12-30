@@ -299,7 +299,8 @@ it('does not start dispatch when disposal is requested while storage is opening'
     await settled
     expect(ctx.get('storageDomain') === facility).toBe(true)
     expect(launches()).toBe(0)
-    expect(startupFailure).toBe('')
+    // The harness awaits the Schedule fiber, which reports the requested disposal rather than a startup failure.
+    expect(startupFailure).toBe('FiberError: fiber has been disposed')
     expect(facility.get(scheduleDomain.name)).toBeUndefined()
     expect(facility.get('schedule')).toBeUndefined()
     expect(vi.getTimerCount()).toBe(0)

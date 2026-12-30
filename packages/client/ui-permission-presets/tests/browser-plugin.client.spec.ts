@@ -96,7 +96,7 @@ async function bench(unary: RemoteTable['unary'] = {}) {
       'conversation.input.permission': { kind: 'single', scope: 'session' },
     },
   } as never, () => null)
-  await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply })
   let decoration: CommandDecoration | undefined
   const dismissed: string[] = []
   const consumed = vi.fn(() => true)
@@ -137,7 +137,7 @@ async function bench(unary: RemoteTable['unary'] = {}) {
     binding: (id: SessionId) => (values.has(id) ? { sessionId: id, session: session(id) } : undefined),
   })
   const fiber = ctx.use({ inject: [...inject], apply })
-  await fiber.await()
+  await fiber
   await vi.waitFor(() => { expect(catalogCalls).toBe(1) })
   return {
     ctx, fiber, locale, mock, values, commands, remote, dismissed, consumed,

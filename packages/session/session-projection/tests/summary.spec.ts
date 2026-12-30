@@ -124,9 +124,10 @@ describe('session projection summary keys', () => {
     try {
       const empty = registry.summaryKeys()
       expect([...empty]).toEqual([])
-      const fiber = await ctx.use(Object.assign(async (hostCtx: Context) => {
+      const fiber = ctx.use(Object.assign(async (hostCtx: Context) => {
         await hostCtx.sessionProjections.register(keptUnit())
       }, { inject: ['sessionProjections'] }))
+      await fiber
       const registered = registry.summaryKeys()
       expect(registered).not.toBe(empty)
       expect([...registered]).toEqual(['test/summary-kept'])

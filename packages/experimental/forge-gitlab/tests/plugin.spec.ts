@@ -156,7 +156,7 @@ describe('forge-gitlab plugin', () => {
   it('keeps its own instance off the generated Settings pages', async () => {
     await omitsGeneratedPage(async (context) => {
       await context.use(ForgeService)
-      return context.use(ForgeGitLab, NO_GLAB)
+      return { fiber: context.use(ForgeGitLab, NO_GLAB) }
     })
   })
 

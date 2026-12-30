@@ -17,7 +17,7 @@ describe('DirectoryPicker seam', () => {
   it('registers a subclass as ctx.directoryPicker and leaves with its fiber', async () => {
     const ctx = new Context()
     const fiber = ctx.use(StubPicker)
-    await fiber.await()
+    await fiber
     expect(ctx.get('directoryPicker')).toBeInstanceOf(StubPicker)
     expect(ctx.get('directoryPicker')!.capability().kind).toBe('native')
     await fiber.dispose()

@@ -190,7 +190,7 @@ describe('service lifetime', () => {
       await runtime.flush()
       expect(started).not.toHaveBeenCalled()
       const provider = await runtime.mount(UiResponsiveService)
-      await consumer.await()
+      await consumer
       expect(runtime.ctx.get('uiResponsive')).toBeInstanceOf(UiResponsiveService)
       expect(started).toHaveBeenCalledOnce()
       await provider.dispose()

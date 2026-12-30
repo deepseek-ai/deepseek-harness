@@ -27,7 +27,8 @@ async function setup() {
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true, systemPrompt: { includeRuntimeContext: false } })
   const harness = await mountAgentLoopTestHarness(ctx)
   await ctx.use(SubagentRuntime)
-  const fiber = await ctx.use(control)
+  const fiber = ctx.use(control)
+  await fiber
   const handle = await ctx.agents.create({ sessionId: brandString<SessionId>('waiting') })
   const other = await harness.create(brandString<SessionId>('other'))
   return { ctx, harness, fiber, handle, agent: handle.agent, other }

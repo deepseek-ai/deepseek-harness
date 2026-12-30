@@ -323,9 +323,10 @@ it.each(['new_once', 'new'] as const)('refuses a queued %s destination when its 
     },
   }) })
   active.push(test)
-  const provider = await test.ctx.use({
+  const provider = test.ctx.use({
     apply(ctx: typeof test.ctx) { ctx.provide('sessionController', { resolveAgent: test.resolve, create: test.createSession } as never) },
   })
+  await provider
   const request = { title: 'Queued', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily } } as const
   const blocking = test.service.create({ ...request, target: { kind: 'session', sessionId: brandString<SessionId>('existing') } })
   pending.push(Promise.allSettled([blocking]))

@@ -211,7 +211,7 @@ describe('ShellEnvRegistry', () => {
   it('removes an effect-scoped contributor when its plugin is disposed', async () => {
     const ctx = new Context()
     const registry = new ShellEnvRegistry(ctx, { dshHome: './test-dsh-home' })
-    const fiber = await ctx.use({
+    const fiber = ctx.use({
       inject: ['shellEnv'],
       apply(inner: Context) {
         inner.shellEnv.register({
@@ -221,6 +221,7 @@ describe('ShellEnvRegistry', () => {
         })
       },
     })
+    await fiber
 
     expect(registry.collect(execution()).DSH_TEMPORARY).toBe('present')
     await fiber.dispose()

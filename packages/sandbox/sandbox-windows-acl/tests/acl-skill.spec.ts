@@ -12,11 +12,12 @@ describe('bundled Windows ACL diagnosis skill', () => {
     const ctx = new Context()
     try {
       await ctx.use(SkillRegistry)
-      const fiber = await ctx.use({
+      const fiber = ctx.use({
         name: 'acl-skill-registration',
         inject: ['skills'],
         apply: (inner: Context) => { registerAclDiagnosisSkill(inner) },
       })
+      await fiber
 
       const catalog = await ctx.skills.list()
       expect(catalog.map(skill => skill.name)).toEqual([ACL_DIAGNOSIS_SKILL])

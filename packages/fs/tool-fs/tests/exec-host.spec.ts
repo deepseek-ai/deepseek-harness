@@ -116,7 +116,7 @@ describe('file tools on a non-local exec host', () => {
 
   it('fails as HOST_UNAVAILABLE after the exec-host service unloads', async () => {
     const ctx = await setup({ execHosts: false })
-    const fiber = await mountExecHost(ctx)
+    const { fiber } = await mountExecHost(ctx)
     expect((await callIn(ctx, 'write', { file_path: 'a.txt', content: 'a' }, { id: buildHost, cwd: dir }, agent)).isError).toBe(false)
     await fiber.dispose()
     const result = await callIn(ctx, 'read', { file_path: 'a.txt' }, { id: buildHost, cwd: dir }, agent)

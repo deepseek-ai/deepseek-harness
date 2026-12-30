@@ -185,7 +185,8 @@ it('supports all combinations of progressiveDisclosure and offerSkill', async ()
 it('supports uncomposed agentPreset: false registration and cleans up the runtime skill on unload', async () => {
   const { ctx } = await setup({ withPresets: false })
   ctx.provide('ptcRuntime', { programFormat: 'function-body', retainsState: true })
-  const mounted = await ctx.use(provider, { agentPreset: false })
+  const mounted = ctx.use(provider, { agentPreset: false })
+  await mounted
 
   const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('raw-uncomposed') })
   const prompt = await cuaPromptText(ctx, agent)

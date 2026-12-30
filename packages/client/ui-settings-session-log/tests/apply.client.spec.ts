@@ -13,21 +13,21 @@ it('adds the last General row only while served and removes all contributions on
   expect(hostApply).not.toThrow()
   const ctx = new Context()
   try {
-    await ctx.use(SlotRegistry).await()
+    await ctx.use(SlotRegistry)
     ctx.provide('locale', new LocaleRuntime(ctx))
     const describe = vi.fn(async () => ({ ok: true as const, value: {
       writable: true, hasDocument: true,
       namespaces: [] as { ns: string; schema: object; value: object; applies: 'live'; secrets: never[]; revision: number }[],
     } }))
     const remote = new TestRemote(ctx, { settings: { describe } })
-    await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
+    await ctx.use({ inject: [...settingsInject], apply: settingsApply })
     const slots = ctx.get('slots') as SlotRegistry
     slots.register({ name: 'root', children: {
       'settings.general.group.data.item': { kind: 'list', scope: 'root' },
       'shell.overlay': { kind: 'list', scope: 'root' },
     } } as never, () => null)
     const fiber = ctx.use({ inject, apply })
-    await fiber.await()
+    await fiber
     await ctx.configForms.describe().ensure()
     expect(slots.entries('settings.general.group.data.item')).toHaveLength(0)
     describe.mockResolvedValue({ ok: true, value: { writable: true, hasDocument: true, namespaces: [{

@@ -443,7 +443,7 @@ async function recompose(
           row.options.disabled = true
           row.parent.remove(row.options.id)
         }
-        await Promise.allSettled(fibers.map(fiber => fiber.await()))
+        await Promise.all(fibers.map(fiber => fiber.settle()))
         await settle(composing)
       }
       try {
@@ -467,7 +467,7 @@ async function recompose(
       // Only rows whose Group did not update still need an explicit retry after the awaited update.
       await resume(composing, retried.filter(row => row.parent.data === priorData.get(row)))
     }
-    await Promise.allSettled(previousFibers.map(fiber => fiber.await()))
+    await Promise.all(previousFibers.map(fiber => fiber.settle()))
     // Entries unloading for shutdown would be judged as failures, so the judgment runs only after a completed wait.
     await settle(composing)
     // Entries that start unloading while failures are read are not failures of this recomposition.
@@ -1289,12 +1289,11 @@ async function inactiveEntries(ctx: Context, importNow = true, signal?: AbortSig
     if (fiber.isReady) continue
     const state = fiber.state
     if (state === FIBER_FAILED) {
-      try {
-        // A failed fiber's wait rejects with its recorded reason without waiting.
-        await fiber.await()
-      } catch (error) {
-        rejectionReasons.push(error)
-        failures.push({ ...identify(entry), outcome: { kind: 'failed', error } })
+      const settled = await fiber.settle()
+      /* v8 ignore else -- a fiber read as FAILED has no phase in flight, so it settles FAILED */
+      if ('reason' in settled) {
+        rejectionReasons.push(settled.reason)
+        failures.push({ ...identify(entry), outcome: { kind: 'failed', error: settled.reason } })
       }
       continue
     }

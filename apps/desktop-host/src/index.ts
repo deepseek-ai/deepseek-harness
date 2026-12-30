@@ -168,7 +168,7 @@ async function main(): Promise<void> {
   installPlatformSessionPublisher(ctx, (session) => {
     if (process.connected) process.send?.({ type: 'platform-session', session })
   })
-  await ctx.use(DesktopAuthentication, { readSecret: () => secret }).await()
+  await ctx.use(DesktopAuthentication, { readSecret: () => secret })
   if (!canPublish()) return
   const admission = ctx.connection.authentication.authenticate({
     headers: { cookie: `dsh-desktop-session=${secret}` },

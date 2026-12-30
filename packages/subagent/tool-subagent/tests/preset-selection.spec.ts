@@ -56,15 +56,16 @@ async function setup(config: Omit<tool.Config, 'provider'>, providerConfig: Part
   await mountWorkingDirectoryFixture(ctx)
   await ctx.use(SubagentRuntime)
   const onStart = vi.fn()
-  const provider = await mountScriptedProvider(ctx, {
+  const provider = mountScriptedProvider(ctx, {
     name: 'custom-spawn', capabilities: { agentPreset: true }, onStart, ...providerConfig,
   })
+  await provider
   ctx.loader.builtins.subagentTool = tool
   await ctx.loader.root.update([{
     id: 'tool', name: 'cordis:subagentTool', inject: ['agentPresets'],
     config: { provider: 'custom-spawn', ...config },
   }])
-  for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  for (const entry of ctx.loader.entries()) await entry.fiber
   return { ctx, onStart, provider, presets }
 }
 

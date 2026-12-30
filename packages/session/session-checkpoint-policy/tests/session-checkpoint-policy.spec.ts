@@ -264,7 +264,8 @@ describe('session-checkpoint-policy lifecycle', () => {
     let flushes = 0
     ctx.on('session/flush', () => { flushes += 1 })
     ctx.llm.registerAdapter(['mock'], new RecordingAdapter([]))
-    const fiber = await ctx.use(checkpointPolicy)
+    const fiber = ctx.use(checkpointPolicy)
+    await fiber
     await drain(ctx.llm.stream({ provider: 'mock', model: 'mock', messages: [], sessionId: session.id }))
     expect(flushes).toBe(1)
     await fiber.dispose()

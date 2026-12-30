@@ -143,7 +143,8 @@ export async function setup(
   )
   // Scheduler tests deliberately use the minimum interval; production defaults are tested separately.
   const rollupFactors = config.intervalMs === 86400000 ? [] : [5, 12, 24]
-  const plugin = await ctx.use(Timeline, { intervalMs: 60000, rollupFactors, ...config })
+  const plugin = ctx.use(Timeline, { intervalMs: 60000, rollupFactors, ...config })
+  await plugin
   const harness = await mountAgentLoopTestHarness(ctx)
   let lifecycle
   try {

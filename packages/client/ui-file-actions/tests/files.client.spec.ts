@@ -189,7 +189,7 @@ describe('file actions', () => {
     const bridge = native()
     if (desktop) vi.stubGlobal('dshDesktop', { fileActions: bridge })
     const ctx = new Context(), fiber = ctx.use({ apply: clientApply })
-    await fiber.await()
+    await fiber
     expect(hostApply).not.toThrow()
     expect(ctx.fileActions.canSaveAs).toBe(desktop)
     await fiber.dispose()

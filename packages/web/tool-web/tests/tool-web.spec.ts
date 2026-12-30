@@ -109,7 +109,7 @@ async function mountTools(opts: {
   fetchProvider?: WebFetchProvider
   /** Provider route of the agent's latest model request. */
   route?: string
-} = {}): Promise<{ ctx: Context; agent: Agent; fiber: Awaited<ReturnType<Context['use']>>; call: (name: string, args: unknown) => Promise<ToolExecutionResult> }> {
+} = {}): Promise<{ ctx: Context; agent: Agent; fiber: ReturnType<Context['use']>; call: (name: string, args: unknown) => Promise<ToolExecutionResult> }> {
   const ctx = new Context()
   await ctx.use(PersistedSessionDataService)
   await ctx.use(SessionProjectionRegistry)
@@ -120,7 +120,8 @@ async function mountTools(opts: {
   await ctx.use(WebRuntime, opts.webConfig ?? {})
   if (opts.search) ctx.web.registerSearchProvider(opts.search)
   if (opts.fetchProvider) ctx.web.registerFetchProvider(opts.fetchProvider)
-  const fiber = await ctx.use(ToolWeb, opts.config ?? {})
+  const fiber = ctx.use(ToolWeb, opts.config ?? {})
+  await fiber
   const agent = agentOnRoute('tool-web', opts.route)
   await ctx.use(Object.assign((inner: Context) => { createScope(inner, agent) }, { inject: ['tools'] }))
   await announce(ctx, agent)
@@ -1297,7 +1298,8 @@ describe('web tools offered by route readiness', () => {
     })
     for (const provider of setup.providers) ctx.web.registerSearchProvider(provider)
     for (const provider of setup.fetchProviders ?? []) ctx.web.registerFetchProvider(provider)
-    const fiber = await ctx.use(ToolWeb, {})
+    const fiber = ctx.use(ToolWeb, {})
+    await fiber
     const loop = await mountAgentLoopTestHarness(ctx)
     const create = (id: string, options: AgentOptions) => loop.create(brandString<SessionId>(id), options)
     const agent = await create('web-search-admission', { provider: setup.route ?? 'deepseek-official', model: 'deepseek-v4-flash' })
@@ -1473,7 +1475,8 @@ describe('web tools offered by route readiness', () => {
     await mountAgentLoopTestDependencies(ctx)
     await ctx.use(WebRuntime, {})
     ctx.web.registerSearchProvider(provider)
-    const fiber = await ctx.use(ToolWeb, { fetch: false })
+    const fiber = ctx.use(ToolWeb, { fetch: false })
+    await fiber
     const warn = vi.spyOn(fiber.ctx.logger, 'warn').mockImplementation(() => {})
     const error = vi.spyOn(fiber.ctx.logger, 'error').mockImplementation(() => {})
     const loop = await mountAgentLoopTestHarness(ctx)

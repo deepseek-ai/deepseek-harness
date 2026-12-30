@@ -225,7 +225,8 @@ it('connects its route id and deployment, so other DeepSeek consumers send the a
   registerAccountSource(ctx, { token: (url) => { asked.push(url); return 'fixture-account-token' } })
   await ctx.use(DeepSeekAuth)
   const search = { consumer: 'web-test', accepts: ['account'], billing: 'account', destination: { path: '/v1/tools/search' } } as const
-  const route = await ctx.use(Account, { baseURL: 'https://account.deepseek.test/anthropic' })
+  const route = ctx.use(Account, { baseURL: 'https://account.deepseek.test/anthropic' })
+  await route
   expect(ctx.deepseekAuth.routeKind('deepseek-account')).toBe('account')
   expect(await ctx.deepseekAuth.authorize(search)).toMatchObject({
     kind: 'account', endpoint: 'https://account.deepseek.test/v1/tools/search', headers: { 'x-dsh-auth-token': 'fixture-account-token' },

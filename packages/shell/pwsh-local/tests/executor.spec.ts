@@ -806,9 +806,11 @@ describe.skipIf(!hasPwsh)('execute() projections under none policy', () => {
 describe.skipIf(!hasPwsh)('process lifecycle ownership (the subprocess service, not the executor)', () => {
   it('a background process survives executor-fiber disposal and dies with the subprocess service', async ({ task }) => {
     const ctx = createContext()
-    const managerFiber = await ctx.use(LocalSubprocessRuntime)
+    const managerFiber = ctx.use(LocalSubprocessRuntime)
+    await managerFiber
     ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
-    const executorFiber = await ctx.use(PwshLocalExecutor, { graceMs: 200 })
+    const executorFiber = ctx.use(PwshLocalExecutor, { graceMs: 200 })
+    await executorFiber
     const bash = ctx.shell as PwshLocalExecutor
 
     // The child prints its own pid so the test can probe liveness through the
@@ -838,7 +840,8 @@ describe.skipIf(!hasPwsh)('process lifecycle ownership (the subprocess service, 
 
   it('service disposal settles running handles and leaves settled ones untouched', async () => {
     const ctx = createContext()
-    const managerFiber = await ctx.use(LocalSubprocessRuntime)
+    const managerFiber = ctx.use(LocalSubprocessRuntime)
+    await managerFiber
     ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
     await ctx.use(PwshLocalExecutor, { graceMs: 200 })
     const bash = ctx.shell as PwshLocalExecutor

@@ -27,7 +27,7 @@ describe('RPC channel plugin attribution', () => {
         remove = scope.connection.rpc.handle('/timeline', async () => ({ ok: true, value: null }))
       },
     })
-    await owner.await()
+    await owner
     const lookup = channelPluginLookup(ctx)
     expect(lookup('/timeline')).toBe('timeline')
     expect(pluginNameOfChannel(ctx, '/missing')).toBeUndefined()
@@ -35,7 +35,7 @@ describe('RPC channel plugin attribution', () => {
       apply(scope: Context) {
         scope.effect(() => () => {}, 'client-connection: /root-channel rpc channel')
       },
-    }).await()
+    })
     expect(pluginNameOfChannel(ctx, '/root-channel')).toBeUndefined()
     await remove()
     expect(pluginNameOfChannel(ctx, '/timeline')).toBeUndefined()
@@ -49,7 +49,7 @@ describe('RPC channel plugin attribution', () => {
         scope.effect(() => scope.effect(() => () => {}, 'client-connection: /nested rpc channel'), 'outer effect')
       },
     })
-    await owner.await()
+    await owner
     expect(pluginNameOfChannel(ctx, '/nested')).toBe('nested-owner')
   })
 
@@ -61,7 +61,7 @@ describe('RPC channel plugin attribution', () => {
         apply(scope: Context) {
           scope.effect(() => () => {}, 'client-connection: /shared rpc channel')
         },
-      }).await()
+      })
     }
     expect(pluginNameOfChannel(ctx, '/shared')).toBeUndefined()
   })

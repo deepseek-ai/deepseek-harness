@@ -263,14 +263,16 @@ it('releases profile watches and readiness on provider removal without stopping 
   await ctx.use(Timer)
   const unsubscribe = vi.fn()
   ctx.provide('appReady', { onReady: () => unsubscribe })
-  const hmr = await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  const hmr = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  await hmr
   for (let i = 0; i < 2; i++) {
     const start = watchers.length
     const active = Promise.withResolvers<undefined>()
     const off = ctx.on('internal/status', (fiber) => {
       if (fiber.parent.fiber === hmr && fiber.state === FiberState.ACTIVE) active.resolve(undefined)
     }, { global: true })
-    const provider = await ctx.use((host) => { host.provide('profileContext', profile) })
+    const provider = ctx.use((host) => { host.provide('profileContext', profile) })
+    await provider
     await active.promise
     off()
     const watches = watchers.slice(start)
@@ -293,12 +295,14 @@ it('continues a recomposition whose profile scope ends while it runs', async () 
   await ctx.use(Timer)
   let commit: (() => void) | undefined
   ctx.provide('appReady', { onReady: (listener: () => void) => { commit = listener; return () => {} } })
-  const hmr = await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  const hmr = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  await hmr
   const active = Promise.withResolvers<undefined>()
   const off = ctx.on('internal/status', (fiber) => {
     if (fiber.parent.fiber === hmr && fiber.isReady) active.resolve(undefined)
   }, { global: true })
-  const provider = await ctx.use((host) => { host.provide('profileContext', profile) })
+  const provider = ctx.use((host) => { host.provide('profileContext', profile) })
+  await provider
   await active.promise
   off()
   commit?.()
@@ -324,12 +328,14 @@ it('runs a standalone configuration reload queued before the profile scope ends'
   await ctx.use(Timer)
   let commit: (() => void) | undefined
   ctx.provide('appReady', { onReady: (listener: () => void) => { commit = listener; return () => {} } })
-  const hmr = await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  const hmr = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  await hmr
   const active = Promise.withResolvers<undefined>()
   const off = ctx.on('internal/status', (fiber) => {
     if (fiber.parent.fiber === hmr && fiber.isReady) active.resolve(undefined)
   }, { global: true })
-  const provider = await ctx.use((host) => { host.provide('profileContext', profile) })
+  const provider = ctx.use((host) => { host.provide('profileContext', profile) })
+  await provider
   await active.promise
   off()
   commit?.()
@@ -355,12 +361,14 @@ it('runs a standalone configuration reload whose profile ends before application
   await ctx.use(Timer)
   let commit: (() => void) | undefined
   ctx.provide('appReady', { onReady: (listener: () => void) => { commit = listener; return () => {} } })
-  const hmr = await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  const hmr = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  await hmr
   const active = Promise.withResolvers<undefined>()
   const off = ctx.on('internal/status', (fiber) => {
     if (fiber.parent.fiber === hmr && fiber.isReady) active.resolve(undefined)
   }, { global: true })
-  const provider = await ctx.use((host) => { host.provide('profileContext', profile) })
+  const provider = ctx.use((host) => { host.provide('profileContext', profile) })
+  await provider
   await active.promise
   off()
   const refresh = vi.fn(async () => {})
@@ -383,13 +391,15 @@ it('removes the profile provider without waiting for a recomposition that profil
   await ctx.use(Timer)
   let commit: (() => void) | undefined
   ctx.provide('appReady', { onReady: (listener: () => void) => { commit = listener; return () => {} } })
-  const hmr = await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  const hmr = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  await hmr
   const active = Promise.withResolvers<undefined>()
   const off = ctx.on('internal/status', (fiber) => {
     if (fiber.parent.fiber === hmr && fiber.isReady) active.resolve(undefined)
   }, { global: true })
   const start = watchers.length
-  const provider = await ctx.use((host) => { host.provide('profileContext', profile) })
+  const provider = ctx.use((host) => { host.provide('profileContext', profile) })
+  await provider
   await active.promise
   off()
   commit?.()

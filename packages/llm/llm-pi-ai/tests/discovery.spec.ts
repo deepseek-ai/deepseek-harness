@@ -486,7 +486,8 @@ describe('draft-provider model discovery', () => {
   it('withdraws the offer when the plugin unloads', async () => {
     const ctx = new Context()
     await ctx.use(LlmRuntime)
-    const fiber = await ctx.use(LlmPiAi, {})
+    const fiber = ctx.use(LlmPiAi, {})
+    await fiber
     await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'openai' })).resolves.not.toHaveLength(0)
 
     await fiber.dispose()

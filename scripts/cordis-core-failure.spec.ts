@@ -23,12 +23,12 @@ describe('Cordis fiber failures', () => {
     await new Promise<void>(resolve => setTimeout(resolve))
     expect(fiber.state).toBe(FiberState.UNLOADING)
 
-    const settled = fiber.await()
+    const settled = fiber.settle()
     const disposed = fiber.dispose()
     release.resolve(undefined)
     await disposed
     expect(fiber.state).toBe(FiberState.DISPOSED)
-    await settled
+    expect(await settled).toEqual({ state: FiberState.DISPOSED })
   })
 
   // any value may be thrown, and the fiber fails on each of them
@@ -38,14 +38,14 @@ describe('Cordis fiber failures', () => {
     const ctx = root()
     const fiber = ctx.use(() => { throw value })
     let resolved = false
-    const error: unknown = await fiber.await().then(() => {
+    const error: unknown = await fiber.then(() => {
       resolved = true
       return undefined
     }, (reason: unknown) => reason)
 
     expect(resolved).toBe(false)
     expect(error).toBe(value)
-    expect(fiber.state).toBe(FiberState.FAILED)
+    expect((await fiber.settle()).state).toBe(FiberState.FAILED)
     expect(errorLogs(ctx)).toHaveLength(1)
     expect(errorLogs(ctx)[0]?.args[0]).toBeInstanceOf(Error)
   })
@@ -56,8 +56,7 @@ describe('Cordis fiber failures', () => {
     const fiber = ctx.use(() => {
       if (calls++ === 0) throw undefined
     })
-    await fiber.await().then(() => undefined, () => undefined)
-    expect(fiber.state).toBe(FiberState.FAILED)
+    expect(await fiber.settle()).toEqual({ state: FiberState.FAILED, reason: undefined })
 
     await fiber.update(undefined)
     expect(fiber.state).toBe(FiberState.ACTIVE)
@@ -65,9 +64,10 @@ describe('Cordis fiber failures', () => {
 
   it('logs a non-Error disposer failure as an Error', async () => {
     const ctx = root()
-    const fiber = await ctx.use((owner) => {
+    const fiber = ctx.use((owner) => {
       owner.effect(() => () => { throw 'plain dispose failure' })
     })
+    await fiber
     await fiber.dispose()
 
     expect(errorLogs(ctx)).toHaveLength(1)

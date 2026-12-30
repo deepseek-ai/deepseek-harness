@@ -22,7 +22,7 @@ it('cancels and drains a provider fetch before its fiber finishes unloading', as
     signal.addEventListener('abort', () => { aborted.resolve(undefined) }, { once: true })
     return result.promise
   }
-  const fiber = await provide(ctx, provider)
+  const { fiber } = await provide(ctx, provider)
   const updates: ChangeRequestUpdate[] = []
   ctx.forge.status.watch(ref(1), (update) => { updates.push(update) })
   let disposed = false
@@ -54,7 +54,7 @@ it.each(['provider', 'service'] as const)('cancels and drains head lookups when 
     signal.addEventListener('abort', () => { aborted.resolve(undefined) }, { once: true })
     return result.promise
   })
-  const fiber = await provide(ctx, provider)
+  const { fiber } = await provide(ctx, provider)
   const lookup = ctx.forge.findByHead(demo, 'topic', new AbortController().signal)
   const rejected = expect(lookup).rejects.toThrow(owner === 'provider' ? 'was unregistered' : /disposed|unregistered/)
   let disposed = false
@@ -285,7 +285,7 @@ it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submit', 'fetch
       commits: async (_ref, signal) => { await hold(signal); return { headSha: 'a'.repeat(40), commits: [], truncated: false } },
       compare: async (_ref, _base, _head, signal) => { await hold(signal); return 'diff' },
     }
-    const fiber = await provide(ctx, provider)
+    const { fiber } = await provide(ctx, provider)
     const service = ctx.forge
     const signal = new AbortController().signal
     const calls = {

@@ -66,7 +66,7 @@ async function harness(): Promise<Harness> {
   const warnings: string[] = []
   vi.spyOn(ctx.logger, 'warn').mockImplementation((message: string) => { warnings.push(message) })
   const sidechatFiber = ctx.use(SidechatController)
-  await sidechatFiber.await()
+  await sidechatFiber
   onTestFinished(() => ctx.fiber.dispose())
   return { ctx, sidechatFiber, resumable, resolved, warnings }
 }
@@ -356,7 +356,7 @@ describe('side conversation Host half', () => {
     ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
 
     const pluginFiber = ctx.use(SidechatController)
-    await pluginFiber.await()
+    await pluginFiber
     const controller = ctx.sidechat
     const successMain = await createLiveSession(ctx, { id: sid('drain-success'), meta: { cwd: '/proj' } })
     successMain.append('turn/start', { turn: 1 })

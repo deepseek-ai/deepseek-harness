@@ -133,12 +133,8 @@ function entryNoun(count: number): string {
   return count === 1 ? 'entry' : 'entries'
 }
 
-/** A failed fiber's recorded activation error; Cordis exposes it only through `await()`, which rethrows it. */
-async function activationFailure(fiber: Pick<Fiber, 'await'>): Promise<string> {
-  try {
-    await fiber.await()
-  } catch (error) {
-    return `failed: ${String(error)}`
-  }
-  return 'failed'
+/** A failed fiber's recorded activation error, read from its settled snapshot. */
+async function activationFailure(fiber: Pick<Fiber, 'settle'>): Promise<string> {
+  const settled = await fiber.settle()
+  return 'reason' in settled ? `failed: ${String(settled.reason)}` : 'failed'
 }

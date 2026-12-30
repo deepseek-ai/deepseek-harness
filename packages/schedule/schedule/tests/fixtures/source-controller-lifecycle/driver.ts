@@ -230,7 +230,7 @@ try {
     const replacementFiber = controller.fiber
     assert.ok(replacementFiber)
     assert.notEqual(replacementFiber, originalFiber)
-    await replacementFiber.await()
+    await replacementFiber
     await ctx.loader.await()
     assert.equal(replacementFiber.state, ctx.fiber.state)
     assert.equal(typeof replacementFiber.id, 'number')

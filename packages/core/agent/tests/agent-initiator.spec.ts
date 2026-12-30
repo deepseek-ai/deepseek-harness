@@ -20,7 +20,8 @@ async function harness(): Promise<{
   const ctx = new Context()
   await ctx.use(PersistedSessionDataService)
   await ctx.use(SessionProjectionRegistry)
-  const fiber = await ctx.use(AgentRegistry)
+  const fiber = ctx.use(AgentRegistry)
+  await fiber
   return {
     ctx,
     service: ctx.agents,

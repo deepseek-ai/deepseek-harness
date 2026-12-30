@@ -669,7 +669,8 @@ describe('with the JSONL backend', () => {
     const { ctx, data } = await service()
     const root = await jsonlRoot()
     const absent = await data.create(buildSessionHeader(id('before-backend')), { seed: turn(0) })
-    const first = await ctx.use(JsonlPersistence, { root, compression: 'none' })
+    const first = ctx.use(JsonlPersistence, { root, compression: 'none' })
+    await first
     // Data created without a backend owns no handle, so a backend mounted later stores nothing for it.
     await absent.flush()
     await absent.close()
@@ -689,12 +690,14 @@ describe('with the JSONL backend', () => {
     contexts.push(ctx)
     await ctx.use(SessionStore)
     await ctx.use(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
-    const firstService = await ctx.use(PersistedSessionDataService)
+    const firstService = ctx.use(PersistedSessionDataService)
+    await firstService
     const first = ctx.sessionData
     const created = await ctx.sessionData.create(buildSessionHeader(id('service-reload')), { seed: turn(0) })
     await created.flush()
     await firstService.dispose()
-    const reloaded = await ctx.use(PersistedSessionDataService)
+    const reloaded = ctx.use(PersistedSessionDataService)
+    await reloaded
     expect(reloaded.state).toBe(FiberState.ACTIVE)
     expect(ctx.sessionData).not.toBe(first)
     // The data keeps the State Map of the service that created it: a key registered on the
@@ -731,7 +734,8 @@ describe('with the JSONL backend', () => {
     contexts.push(ctx)
     await ctx.use(SessionStore)
     await ctx.use(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
-    const fiber = await ctx.use(PersistedSessionDataService)
+    const fiber = ctx.use(PersistedSessionDataService)
+    await fiber
     const first = ctx.sessionData
     const created = await ctx.sessionData.create(buildSessionHeader(id('service-restart')), { seed: turn(0) })
     await created.flush()
@@ -756,7 +760,8 @@ describe('with the JSONL backend', () => {
     contexts.push(ctx)
     await ctx.use(SessionStore)
     await ctx.use(JsonlPersistence, { root: await jsonlRoot(), compression: 'none' })
-    const service = await ctx.use(PersistedSessionDataService)
+    const service = ctx.use(PersistedSessionDataService)
+    await service
     const created = await ctx.sessionData.create(buildSessionHeader(id('service-gone')), { seed: turn(0) })
     await created.flush()
     await service.dispose()

@@ -81,7 +81,8 @@ async function rootLabel(ctx: Context, agent: Agent): Promise<unknown> {
 it('loads scoped root registries and retains them with the preset revision', async () => {
   const state = await labeledRoots()
   const ctx = state.ctx
-  const firstRow = await declare(ctx, labeledPreset)
+  const firstRow = declare(ctx, labeledPreset)
+  await firstRow
   const first = await agentOn(ctx, 'first-root', 'custom')
   const sameRevision = await agentOn(ctx, 'same-root', 'custom')
   const plain = await agentOn(ctx, 'plain-root', 'standard')

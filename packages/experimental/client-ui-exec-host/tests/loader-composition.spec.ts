@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import Include, { parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -107,7 +107,7 @@ async function boot(): Promise<{ ctx: Context; profile: string; local: string }>
     name: 'cordis:include', config: { path: pathToFileURL(file).href, patches: [...layer, operator, store] },
   })
   await ctx.loader.await()
-  for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  for (const entry of ctx.loader.entries()) await entry.fiber
   return { ctx, profile, local }
 }
 
@@ -154,7 +154,7 @@ describe('Execution Host bundle', () => {
 
     const fiber = ctx.loader.resolve(profile).fiber!
     ctx.loader.remove(profile)
-    await fiber.await()
+    expect(await fiber.settle()).toEqual({ state: FiberState.DISPOSED })
     for (const service of ['execHosts', 'execHostPolicy', 'execHostOption'] as const) expect(ctx.get(service)).toBeUndefined()
   }, 30_000)
 })

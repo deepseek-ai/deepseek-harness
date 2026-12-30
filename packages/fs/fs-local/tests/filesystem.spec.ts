@@ -21,12 +21,13 @@ import type { FsTarget } from '@deepseek-ai/dsh-fs'
 let dir: string
 let ctx: Context
 let fs: LocalFileSystem
-let fiber: Awaited<ReturnType<Context['use']>>
+let fiber: ReturnType<Context['use']>
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'dsh-fs-'))
   ctx = new Context()
-  fiber = await ctx.use(LocalFileSystem, { cwd: dir })
+  fiber = ctx.use(LocalFileSystem, { cwd: dir })
+  await fiber
   fs = ctx.fs as LocalFileSystem
 })
 afterEach(async () => {
@@ -47,14 +48,16 @@ async function versionOf(target: FsTarget): Promise<FsVersion> {
 
 async function remountWithDiffLimit(diffBasisMaxBytes: number): Promise<void> {
   await fiber.dispose()
-  fiber = await ctx.use(LocalFileSystem, { cwd: dir, diffBasisMaxBytes })
+  fiber = ctx.use(LocalFileSystem, { cwd: dir, diffBasisMaxBytes })
+  await fiber
   fs = ctx.fs as LocalFileSystem
 }
 
 describe('registration', () => {
   it('registers LocalFileSystem as ctx.fs with a default cwd', async () => {
     const bare = new Context()
-    const bareFiber = await bare.use(LocalFileSystem)
+    const bareFiber = bare.use(LocalFileSystem)
+    await bareFiber
     expect((bare.fs as LocalFileSystem).config.cwd).toBe(process.cwd())
     expect((bare.fs as LocalFileSystem).config.diffBasisMaxBytes).toBe(10 * 1024 * 1024)
     await bareFiber.dispose()
@@ -72,7 +75,8 @@ describe('registration', () => {
       bufferConstants.MAX_STRING_LENGTH,
     )
     const valid = new Context()
-    const validFiber = await valid.use(LocalFileSystem, { diffBasisMaxBytes: maxDiffBasisBytes })
+    const validFiber = valid.use(LocalFileSystem, { diffBasisMaxBytes: maxDiffBasisBytes })
+    await validFiber
     expect((valid.fs as LocalFileSystem).config.diffBasisMaxBytes).toBe(maxDiffBasisBytes)
     await validFiber.dispose()
 
@@ -1001,7 +1005,8 @@ describe('symlink targetKey identity', () => {
 describe('HMR / disposal', () => {
   it('disposing the fiber withdraws ctx.fs', async () => {
     const local = new Context()
-    const localFiber = await local.use(LocalFileSystem, { cwd: dir })
+    const localFiber = local.use(LocalFileSystem, { cwd: dir })
+    await localFiber
     expect(local.fs).toBeDefined()
     await localFiber.dispose()
     expect(local.fs).toBeUndefined()

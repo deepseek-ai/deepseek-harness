@@ -30,7 +30,8 @@ async function boot(config: Partial<WorkspaceChanges.Config> = {}) {
   await ctx.use(MemorySessionDataService)
   await ctx.use(LocalSubprocessRuntime)
   await ctx.use(LocalFileSystem)
-  const fiber = await ctx.use(WorkspaceChanges, config as WorkspaceChanges.Config)
+  const fiber = ctx.use(WorkspaceChanges, config as WorkspaceChanges.Config)
+  await fiber
   return { ctx, fiber }
 }
 

@@ -930,11 +930,11 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
           ? 'the Host half returned `undefined` — did you forget `return`?'
           : 'the Host half must return a Plugin function or an object with apply(ctx)')
       }
-      run.fiber = await startHostHalf(
+      run.fiber = (await startHostHalf(
         this.requireGroup(),
         evaluated,
         (error) => { this.steerGuardFailure(plugin, run, 'Host', errorDetails(error)) },
-      )
+      )).fiber
       return undefined
     } catch (error) {
       for (const dispose of run.handlerDisposers.splice(0)) dispose()

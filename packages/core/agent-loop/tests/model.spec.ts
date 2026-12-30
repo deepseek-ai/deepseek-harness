@@ -73,7 +73,8 @@ describe('Agent model ownership', () => {
 
   it.each(['loop', 'root'] as const)('retains model selection until Agent cleanup finishes on %s disposal', async (owner) => {
     const ctx = await dependencies()
-    const loop = await ctx.use(AgentLoop, {})
+    const loop = ctx.use(AgentLoop, {})
+    await loop
     const entered = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     onTestFinished(() => { release.resolve(undefined) })

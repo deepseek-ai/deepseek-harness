@@ -250,7 +250,8 @@ describe('turn outline projection unit', () => {
   it('has no key without the plugin and drops it when the plugin unloads (HMR safety)', async () => {
     const { ctx, session } = await harness(false)
     expect('turnOutline' in ctx.sessionProjections.getProjections(session).values).toBe(false)
-    const fiber = await ctx.use(SessionTurnOutlinePlugin)
+    const fiber = ctx.use(SessionTurnOutlinePlugin)
+    await fiber
     session.append('turn/start', { turn: 1 })
     expect('turnOutline' in ctx.sessionProjections.getProjections(session).values).toBe(true)
     await fiber.dispose()

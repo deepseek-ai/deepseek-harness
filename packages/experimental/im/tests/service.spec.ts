@@ -743,7 +743,8 @@ describe('ImService facade', () => {
     await ctx.use(Satori)
     await ctx.use(FakeAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
     ctx.provide('attachments', { saveImages: async () => [] } as never)
-    const imFiber = await ctx.use(ImService, Config({}))
+    const imFiber = ctx.use(ImService, Config({}))
+    await imFiber
     ctx.im.sources.provide(SOURCE)
     const service = ctx.im
     const bot = ctx.bots.find(candidate => candidate instanceof FakeAdapter) as FakeAdapter
@@ -824,7 +825,8 @@ describe('ImService facade', () => {
     await Promise.all([disposing, earlyRejected])
 
     // Every domain opened before cancellation (`im_messages`, `im_sessions`, `im_receipts`) was closed cleanly.
-    const remounted = await ctx.use(ImService, Config({}))
+    const remounted = ctx.use(ImService, Config({}))
+    await remounted
     expect(ctx.im).toBeDefined()
     await remounted.dispose()
     await ctx.fiber.dispose()

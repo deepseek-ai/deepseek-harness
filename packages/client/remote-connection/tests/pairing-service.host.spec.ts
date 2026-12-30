@@ -79,7 +79,7 @@ async function mounted(
   ctx.provide('webApp', { getAdvertisedUrl: () => advertisedUrl })
   await ctx.use(Connection, { trustedHosts: ['pair.test', 'other.test', '192.0.2.40'] })
   const token = withToken ? ctx.use(Token, { cookieMaxAgeDays: 30 }) : undefined
-  await token?.await()
+  await token
   const routes: (WebRoute | WebResourceRoute)[] = []
   const register = ctx.webServer.register.bind(ctx.webServer)
   vi.spyOn(ctx.webServer, 'register').mockImplementation((route) => {
@@ -88,7 +88,7 @@ async function mounted(
     return () => { routes.splice(routes.indexOf(route), 1); dispose() }
   })
   const fiber = ctx.use(RemoteConnection, config)
-  await fiber.await()
+  await fiber
   const service = ctx.remoteConnection
   const url = ctx.webServer.getOrigin()
   const headers = { host: 'pair.test', origin: `${protocol}//pair.test`, 'content-type': 'application/json' }
@@ -279,7 +279,7 @@ it('restores an uncollected applicant across Hub reload and binds its original p
   const ticket = await applied.json() as PairingTicket
   const owner = caller()
   const hub = ctx.use(DeviceHub, DeviceHub.Config({}))
-  await hub.await()
+  await hub
   const [applicant] = owner.devices()
   expect(applicant).toMatchObject({
     kind: 'phone', platform: 'ios', secure: false, states: [{ source: 'dsh/admission', status: 'pending' }],
@@ -711,7 +711,7 @@ it.each(['plugin reload', 'new Host activation'] as const)('forgets approved tic
   let current = original
   if (mode === 'plugin reload') {
     await original.fiber.dispose()
-    await original.ctx.use(RemoteConnection, config).await()
+    await original.ctx.use(RemoteConnection, config)
   } else {
     await original.ctx.fiber.dispose()
     current = await mounted('http:', storage)

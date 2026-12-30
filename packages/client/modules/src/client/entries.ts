@@ -273,7 +273,9 @@ export class ClientEntries {
     await this.modules.import(id, '', {})
     if (!this.current(generation)) return
     await entry.refresh()
-    await entry.fiber?.await()
+    // An entry waiting for services stays installed; only a failed activation rejects the replacement.
+    const settled = await entry.fiber?.settle()
+    if (settled?.state === FAILED) throw settled.reason
     if (entry.fiber === undefined) throw new Error(`client-modules: ${id} import failed (see console)`)
     this.revisions.set(id, rev)
   }
@@ -324,13 +326,12 @@ export class ClientEntries {
     for (const [id, entry] of this.managed) {
       if (failures.some(failure => failure.id === id)) continue
       if (entry.fiber?.isReady) continue
-      try {
-        if (entry.fiber === undefined) throw new Error(`client-modules: ${id} import failed (see console)`)
-        await entry.fiber.await()
-        failures.push({ id, message: `client-modules: ${id} is waiting for activation` })
-      } catch (error) {
-        failures.push({ id, message: failureText(error) })
+      if (entry.fiber === undefined) {
+        failures.push({ id, message: `client-modules: ${id} import failed (see console)` })
+        continue
       }
+      const settled = await entry.fiber.settle()
+      failures.push({ id, message: 'reason' in settled ? failureText(settled.reason) : `client-modules: ${id} is waiting for activation` })
     }
     this.index.prune([...loader.entries()].map(entry => entry.options.name))
     if (this.current(generation)) this.publish({ syncing: false, failures })

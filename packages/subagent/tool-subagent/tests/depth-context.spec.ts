@@ -101,7 +101,8 @@ describe('delegation depth context', () => {
   it('disposes its depth contribution with the tool plugin', async () => {
     const ctx = await setup({ provider: 'mock', maxDepth: 0 })
     const agent = modelSelectionSetupAgent(ctx)
-    const fiber = await ctx.use(tool, { provider: 'mock', toolName: 'extra', maxDepth: 0 })
+    const fiber = ctx.use(tool, { provider: 'mock', toolName: 'extra', maxDepth: 0 })
+    await fiber
     expect(await depthContext(ctx, agent)).toHaveLength(2)
     await fiber.dispose()
     expect(await depthContext(ctx, agent)).toHaveLength(1)

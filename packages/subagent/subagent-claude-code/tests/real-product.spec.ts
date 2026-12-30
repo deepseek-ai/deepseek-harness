@@ -392,20 +392,22 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
       text: 'NAMED_BYPASS_RESULT',
     })
     const { ctx, handles, spawnSpecs } = await realRuntime()
-    const safeFiber = await ctx.use(claudeCode, {
+    const safeFiber = ctx.use(claudeCode, {
       providerName: 'claude-safe',
       model: 'claude-safe-model',
       env: safeInstance.env,
       permissionMode: 'dontAsk',
       disposeGraceMs: 3_000,
     })
-    const bypassFiber = await ctx.use(claudeCode, {
+    await safeFiber
+    const bypassFiber = ctx.use(claudeCode, {
       providerName: 'claude-bypass',
       model: 'claude-bypass-model',
       env: bypassInstance.env,
       permissionMode: 'bypassPermissions',
       disposeGraceMs: 3_000,
     })
+    await bypassFiber
     const safeParent = {
       id: 'safe-parent',
       session: { header: { cwd: safeInstance.workspace } },

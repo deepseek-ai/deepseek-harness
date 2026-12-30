@@ -72,7 +72,7 @@ describe('accepted translation write settlement', () => {
     const b = await storageFixture(cleanups), original = await b.createSession()
     let storage: TranslationStorage | undefined
     const owner = b.ctx.use({ apply(ctx: Context) { storage = new TranslationStorage(ctx) } })
-    await owner.await()
+    await owner
     if (storage === undefined) throw new Error('Storage owner did not activate')
     const entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
     const deadline = Promise.withResolvers<never>()

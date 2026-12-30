@@ -97,7 +97,7 @@ const pairingExtensionPlugin = {
 async function bench(call: ConnectionHandle['rpc']['call'], beforeMount?: (ctx: Context) => Promise<void>, allowed: boolean | ((action: string) => boolean) = true) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.use(TypertRegistry).await()
+  await ctx.use(TypertRegistry)
   const generation = createSnapshotStore<ConnectionGeneration | undefined>({ id: 1, host: { home: '/home/test' } })
   ctx.provide('connection', {
     interactions: 'answer', isLoopback: true,
@@ -108,9 +108,9 @@ async function bench(call: ConnectionHandle['rpc']['call'], beforeMount?: (ctx: 
     registerGenerationSource: () => () => {},
     start: () => ({ stop: () => {} }),
   } satisfies ConnectionHandle)
-  await ctx.use({ inject: [...gatewayInject], apply: gatewayApply }).await()
-  await ctx.use(SlotRegistry).await()
-  await ctx.use({ inject: [...resourcesInject], apply: resourcesApply }).await()
+  await ctx.use({ inject: [...gatewayInject], apply: gatewayApply })
+  await ctx.use(SlotRegistry)
+  await ctx.use({ inject: [...resourcesInject], apply: resourcesApply })
   new StaticRemoteAccess(ctx, typeof allowed === 'function' ? allowed : () => allowed)
   const slots = ctx.get('slots') as SlotRegistry
   slots.install(createSlotRenderer())
@@ -129,7 +129,7 @@ async function bench(call: ConnectionHandle['rpc']['call'], beforeMount?: (ctx: 
   slots.installLocale(locale)
   await beforeMount?.(ctx)
   const fiber = ctx.use({ inject: [...inject], apply })
-  await fiber.await()
+  await fiber
   let generationId = 1
   const reconnect = () => {
     generation.set({ id: ++generationId, host: { home: '/home/test' } })
@@ -164,7 +164,7 @@ describe('remote connection settings registration', () => {
     expect(region()).toBeNull()
     expect(screen.getByRole('button', { name: '生成二维码' })).toBeTruthy()
     const hub = ctx.use(deviceHub)
-    await act(async () => { await hub.await() })
+    await act(async () => { await hub })
     if (allowed) {
       await screen.findByText('当前设备')
       expect(region()).toBeTruthy()
@@ -193,7 +193,7 @@ describe('remote connection settings registration', () => {
     expect(screen.getByRole('region', { name: zh.addressTitle })).toBeTruthy()
     expect(slots.entries('settings.section')).toHaveLength(1)
     const replacement = ctx.use(replacementPlugin)
-    await act(async () => { await replacement.await() })
+    await act(async () => { await replacement })
     expect(screen.queryByRole('region', { name: '配对申请' })).toBeNull()
     expect(screen.queryByRole('region', { name: zh.addressTitle })).toBeNull()
     expect(screen.queryByRole('button', { name: '生成二维码' })).toBeNull()
@@ -317,11 +317,11 @@ describe('remote connection settings registration', () => {
     fireEvent.click(await screen.findByRole('button', { name: zh.generate }))
     const qr = await screen.findByRole('img', { name: zh.qr })
     const later = ctx.use(extensionPlugin('Later options', 20))
-    await act(async () => { await later.await() })
+    await act(async () => { await later })
     const laterRegion = screen.getByRole('region', { name: 'Later options' })
     fireEvent.change(within(laterRegion).getByRole('textbox'), { target: { value: 'Keep this draft' } })
     const earlier = ctx.use(extensionPlugin('Earlier options', 10))
-    await act(async () => { await earlier.await() })
+    await act(async () => { await earlier })
     const earlierRegion = screen.getByRole('region', { name: 'Earlier options' })
     expect(screen.getAllByRole('region')).toEqual(
       [zh.title, zh.addressTitle, zh.qrTitle, zh['pairing.title'], 'Earlier options', 'Later options']
@@ -369,12 +369,12 @@ describe('remote connection settings registration', () => {
     fireEvent.click(await screen.findByRole('button', { name: '生成二维码' }))
     await screen.findByRole('img', { name: '一次性登录二维码' })
     const extension = ctx.use(extensionPlugin('Connection options', 0))
-    await act(async () => { await extension.await() })
+    await act(async () => { await extension })
     const options = screen.getByRole('region', { name: 'Connection options' })
     fireEvent.change(within(options).getByRole('textbox'), { target: { value: 'Keep this draft' } })
 
     const replacement = ctx.use(replacementPlugin)
-    await act(async () => { await replacement.await() })
+    await act(async () => { await replacement })
     const custom = screen.getByRole('region', { name: 'Custom connection' })
     expect(screen.queryByRole('region', { name: '远程连接' })).toBeNull()
     expect(slots.entries('settings.section')).toHaveLength(1)
@@ -408,8 +408,8 @@ describe('remote connection settings registration', () => {
       return { ok: true, value: { url: 'https://host.example/', availability: 'available', loginUrlAllowed: true, ticket: 'none', pollIntervalMs: 60_000 } }
     })
     const { ctx, slots, fiber } = await bench(call, async (ctx) => {
-      await ctx.use(replacementPlugin).await()
-      await ctx.use(extensionPlugin('Connection options', 0)).await()
+      await ctx.use(replacementPlugin)
+      await ctx.use(extensionPlugin('Connection options', 0))
       expect(ctx.slots.entries('settings.remoteConnection.content')).toEqual([])
       expect(ctx.slots.entries('settings.remoteConnection.extensions')).toEqual([])
     })
@@ -429,7 +429,7 @@ describe('remote connection settings registration', () => {
     expect(slots.entries('settings.remoteConnection.content')).toEqual([])
     expect(slots.entries('settings.remoteConnection.extensions')).toEqual([])
     expect(slots.spec('settings.remoteConnection.extensions')).toBeUndefined()
-    await act(async () => { await ctx.use({ inject: [...inject], apply }).await() })
+    await act(async () => { await ctx.use({ inject: [...inject], apply }) })
     const restored = screen.getByRole('region', { name: 'Custom connection' })
     await vi.waitFor(() => { expect(restored.dataset.phase).toBe('ready') })
     expect(restored.dataset.ticket).toBeUndefined()
@@ -856,7 +856,7 @@ it('shares owner approval with appended options across panel replacement', async
   })
   const { ctx, slots, fiber } = await bench(call)
   const extension = ctx.use(pairingExtensionPlugin)
-  await extension.await()
+  await extension
   render(createElement(Fragment, null, slots.renderSlot('root', {})))
   const approval = await screen.findByRole('button', { name: zh['pairing.approve'] })
   const options = within(screen.getByRole('region', { name: 'Pairing extension' }))
@@ -870,7 +870,7 @@ it('shares owner approval with appended options across panel replacement', async
   expect(screen.queryByText('ABCD 2345')).toBeNull()
   expect(call).toHaveBeenCalledWith('/api', 'remoteConnection/decidePairing', { args: { id: 'request-one', decision: 'allow' } }, expect.any(AbortSignal))
   const replacement = ctx.use(replacementPlugin)
-  await act(async () => { await replacement.await() })
+  await act(async () => { await replacement })
   expect(screen.queryByRole('region', { name: '配对申请' })).toBeNull()
   expect(options.getByRole('status', { name: 'Approval status' }).textContent).toBe('approved')
   fireEvent.click(options.getByRole('button', { name: 'Dismiss approval' }))
@@ -888,7 +888,7 @@ it('preserves QR navigation while refusing pairing controls and reads without ow
       : { url: 'https://host.example/', availability: 'available', loginUrlAllowed: true, ticket: 'none', pollIntervalMs: 1000 },
   }))
   const { ctx, slots, fiber } = await bench(call, undefined, false)
-  await ctx.use(pairingExtensionPlugin).await()
+  await ctx.use(pairingExtensionPlugin)
   render(createElement(Fragment, null, slots.renderSlot('root', {})))
   await screen.findByRole('button', { name: '生成二维码' })
   expect(slots.entries('settings.section')).toHaveLength(1)

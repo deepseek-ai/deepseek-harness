@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import BrowserUse from '@deepseek-ai/dsh-browser-use'
@@ -206,11 +206,13 @@ it('waits for SystemPrompt and ToolRuntime before reserving the provider', async
       mountSessionMcp(provider, { name: 'browser-fixture', exclusive: true, command: process.execPath, args: [fixture] })
     },
   })
-  await Promise.all([tools, browser])
+  expect(await tools.settle()).toEqual({ state: FiberState.PENDING, inject: ['systemPrompt'] })
+  expect(await browser.settle()).toEqual({ state: FiberState.PENDING, inject: ['tools', 'systemPrompt'] })
   expect(ctx.get('tools')).toBeUndefined()
   expect(ctx.browserUse.providerName).toBeUndefined()
   await ctx.use(SystemPrompt)
-  await Promise.all([tools, browser])
+  await tools
+  await browser
   expect(ctx.browserUse.providerName).toBe('browser-fixture')
 })
 

@@ -179,7 +179,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   onTestFinished(() => { clip.mockRestore() })
 
   const fiber = ctx.use({ inject: [...inject], apply: (child: Context) => mountSidechat(child, contribution) })
-  await fiber.await()
+  await fiber
   expect(remote.mounted).toHaveBeenCalledExactlyOnceWith(contribution)
   expect(refreshProjections.mock.calls.map(([id]) => id)).toEqual(['held', 'failing'])
   await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith(expect.stringContaining('reading the projections of "failing" failed: Error: offline')) })
@@ -391,7 +391,7 @@ it('loads the browser entry through its generated Remote contribution', async ()
   ctx.provide('uiConversation', {} as never)
   ctx.provide('conversation', {} as never)
   const fiber = ctx.use({ inject: [...browser.inject], apply: browser.apply })
-  await fiber.await()
+  await fiber
   expect(remote.mounted).toHaveBeenCalledExactlyOnceWith(contribution)
   await fiber.dispose()
   expect(remote.unmounted).toHaveBeenCalledOnce()
@@ -409,6 +409,6 @@ it('withdraws the Remote when the UI fails to register', async () => {
     ctx.provide(name, {} as never)
   }
   const fiber = ctx.use({ inject: [...inject], apply: (child: Context) => mountSidechat(child, contribution) })
-  await expect(fiber.await()).rejects.toThrow('no dictionaries')
+  await expect(fiber).rejects.toThrow('no dictionaries')
   expect(remote.unmounted).toHaveBeenCalledOnce()
 })

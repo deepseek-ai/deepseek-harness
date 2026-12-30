@@ -89,7 +89,7 @@ interface Harness {
   readonly ctx: Context
   readonly compact: StubCompactionEngine
   readonly agent: Agent
-  readonly plugin: Awaited<ReturnType<Context['use']>>
+  readonly plugin: ReturnType<Context['use']>
 }
 
 async function harness(): Promise<Harness> {
@@ -97,7 +97,8 @@ async function harness(): Promise<Harness> {
   await ctx.use(MemorySessionDataService)
   await ctx.use(CommandRuntime)
   const compact = new StubCompactionEngine(ctx)
-  const plugin = await ctx.use(commandCompact)
+  const plugin = ctx.use(commandCompact)
+  await plugin
   const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('command-compact') })
   const agent = {
     session,

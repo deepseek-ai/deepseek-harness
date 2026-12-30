@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-The exported `CordisError` class is now `FiberError`. It keeps a stable `code` and optional message override, adds a cross-copy `FiberError.is(error)` brand check, and uses `FiberError.messages` for default messages. The `INACTIVE_EFFECT` code is split into `NOT_LIVE` for operations that require a live fiber (registering effects, listeners or tasks, and `assertLive()`) and `DISPOSED` for operations that require a fiber that has not been permanently disposed (`restart()`, `update()` and `ctx.schedule.submit()`). Upstream also defines `PENDING` for `fiber.settle()`; this Core has no `settle()` API and does not emit it.
+The exported `CordisError` class is now `FiberError`. It keeps a stable `code` and optional message override, adds a cross-copy `FiberError.is(error)` brand check, and uses `FiberError.messages` for default messages. The `INACTIVE_EFFECT` code is split into `NOT_LIVE` for operations that require a live fiber (registering effects, listeners or tasks, and `assertLive()`) and `DISPOSED` for operations that require a fiber that has not been permanently disposed (`restart()`, `update()` and `ctx.schedule.submit()`). `PENDING` is the rejection of `await fiber` for a fiber waiting for services; see [Cordis thenable fibers](../cordis-fiber-settle/guide.md).
 
 ## Migration
 

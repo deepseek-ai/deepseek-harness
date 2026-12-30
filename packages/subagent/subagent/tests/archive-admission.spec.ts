@@ -272,7 +272,8 @@ describe('Subagent archive admission: lifetime', () => {
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(AgentRegistry)
     await mountWorkingDirectoryFixture(ctx)
-    const fiber = await ctx.use(SubagentRuntime)
+    const fiber = ctx.use(SubagentRuntime)
+    await fiber
     const parent = await createLiveSession(ctx, { id: brandString<SessionId>('watched') })
     await liveAgent(ctx, parent, 'idle')
     const child = await liveAgent(ctx, await childOf(ctx, 'watched-child', parent.id, 'reviewer'), 'running')

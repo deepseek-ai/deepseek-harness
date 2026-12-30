@@ -71,7 +71,7 @@ async function setup(...scoped: string[]) {
   })
   await ctx.use(Loader)
   ctx.loader.internal = modules as never
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const binding: StandardSourceBinding = { key: undefined, hooks: {}, keyedHooks: {}, props: {} }
   const current = { getSnapshot: () => binding, subscribe: () => () => {} }
   ctx.slots.installScope('session', { current, bindingSource: () => current })

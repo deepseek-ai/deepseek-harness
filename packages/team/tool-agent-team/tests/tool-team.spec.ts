@@ -87,7 +87,8 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0], enabl
   await ctx.use(SubagentSpawn, { providerName: 'spawn' })
   await ctx.use(SubagentFork, { providerName: 'fork' })
   await ctx.use(TeamService)
-  const fiber = await ctx.use(toolTeam)
+  const fiber = ctx.use(toolTeam)
+  await fiber
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
   const lead = await createTestAgent(ctx, brandString<SessionId>('tool-team-lead'), { provider: 'mock', model: 'mock' })
@@ -719,7 +720,8 @@ describe('dsh-tool-team', () => {
     }
     expect(ctx.agents.get(childId)).toBe(child)
 
-    const replacement = await ctx.use(toolTeam)
+    const replacement = ctx.use(toolTeam)
+    await replacement
     for (const agent of [lead, child]) {
       const assembled = await assembly(ctx, agent)
       expect(teamTools(assembled)).toEqual(TEAM_TOOLS)

@@ -92,7 +92,8 @@ async function setup(
     await ctx.use(SandboxedFileSystem, { cwd: root })
   }
   if (options.fsPolicy === true) await ctx.use(FsPolicy)
-  const fiber = await ctx.use(ToolStrReplaceEditor, config)
+  const fiber = ctx.use(ToolStrReplaceEditor, config)
+  await fiber
   return { ctx, root, fiber, owner: await agent(ctx, root) }
 }
 

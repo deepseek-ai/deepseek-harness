@@ -296,7 +296,7 @@ it('serves token exchanges through WebServer and keeps token-owned Peers outside
   await token.fiber.dispose()
   expect(admission.peer.signal.aborted).toBe(true)
   expect(ctx.connection.admit({ headers })).toEqual({ rejection: 401 })
-  await ctx.use(Token, { cookieMaxAgeDays: 30 }).await()
+  await ctx.use(Token, { cookieMaxAgeDays: 30 })
   const reloaded = await BrowserAuth.create(ctx[Context.root], ctx.credentials, 30)
   const restarted = new URL(reloaded.authenticatedUrl(origin))
   expect(restarted.searchParams.get('token')).toBe(originalToken)
@@ -309,7 +309,7 @@ it('accepts browser sign-in and connections when the device directory is full of
   const { ctx, auth, origin } = await composed()
   const config = { maxDevices: 1, pollIntervalMs: 2000 }
   const hub = ctx.use(DeviceHub, config)
-  await hub.await()
+  await hub
   const login = auth.authenticatedUrl(origin)
   const prepare = await fetch(login, {
     redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (iPhone)', 'x-forwarded-proto': 'https' },
@@ -350,7 +350,7 @@ it('accepts browser sign-in and connections when the device directory is full of
 it('uses the active browser Peer for HTTP while the directory is absent and registers it again on return', async () => {
   const { ctx, auth, origin } = await composed()
   const hub = ctx.use(DeviceHub)
-  await hub.await()
+  await hub
   const exchange = await fetch(auth.authenticatedUrl(origin), { redirect: 'manual' })
   const cookie = exchange.headers.getSetCookie()[0]!.split(';', 1)[0]!
   const browser = browserTransport(ctx, origin)
@@ -366,7 +366,7 @@ it('uses the active browser Peer for HTTP while the directory is absent and regi
   expect(first.peer.signal.aborted).toBe(false)
   const duringReload = await fetch(new URL('/browser-peer', origin), { headers: { cookie, connection: 'close' } })
   expect(await duringReload.text()).toBe(first.peer.id)
-  await ctx.use(DeviceHub).await()
+  await ctx.use(DeviceHub)
   expect(ctx.deviceHub.lookup(first.peer)).toEqual(device)
   await browser.close(first)
 })
@@ -381,7 +381,7 @@ it('keeps an admitted browser upgrade connected when its Cookie expires', async 
   const credential = auth.authenticateBrowser({ headers }, false)
   if (credential === undefined) throw new Error('Token exchange issued an invalid browser Cookie')
 
-  await ctx.use(DeviceHub).await()
+  await ctx.use(DeviceHub)
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact', path: '/page.html', auth: 'required',
     resource: async () => new Response('signed in'),
@@ -411,7 +411,7 @@ it('keeps an admitted browser upgrade connected when its Cookie expires', async 
 
 it('issues only the login Cookie and accepts it again after the last socket closes or Token reloads', async () => {
   const { ctx, auth, origin } = await composed()
-  await ctx.use(DeviceHub).await()
+  await ctx.use(DeviceHub)
   const browser = browserTransport(ctx, origin)
   const login = await fetch(auth.authenticatedUrl(origin), {
     redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (iPhone)' },
@@ -436,7 +436,7 @@ it('issues only the login Cookie and accepts it again after the last socket clos
   if (token?.fiber === undefined) throw new Error('token provider did not activate')
   await token.fiber.dispose()
   expect(reopened.peer.signal.aborted).toBe(true)
-  await ctx.use(Token, { cookieMaxAgeDays: 30 }).await()
+  await ctx.use(Token, { cookieMaxAgeDays: 30 })
   const resumed = await browser.open(cookie, { 'sec-ch-ua-platform': '"Android"', 'user-agent': 'Mozilla/5.0 (Linux)' })
   expect(resumed.peer).not.toBe(reopened.peer)
   expect(ctx.deviceHub.lookup(resumed.peer)).toMatchObject({ id: device?.id, kind: 'phone', platform: 'android' })

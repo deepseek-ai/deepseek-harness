@@ -2,7 +2,7 @@ import { createUserMessage, createMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed, MessageSource } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { Context, type Fiber } from '@deepseek-ai/cordis'
+import { Context, type Fiber, FiberState } from '@deepseek-ai/cordis'
 import { SessionLogOffset, SessionSeq, SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -192,6 +192,12 @@ async function liveContext(config: ConstructorParameters<typeof TestSessionQuery
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(TestSessionQueryEngine, config)
   return ctx
+}
+
+/** Mounts the title service without its `agents` dependency: title reads fold the log and need no active service. */
+async function mountPendingTitleService(ctx: Context): Promise<void> {
+  const settled = await ctx.use(SessionTitleService, TITLE_SERVICE_CONFIG).settle()
+  expect(settled).toMatchObject({ state: FiberState.PENDING })
 }
 
 function expectCode(code: SessionQueryErrorCode): Error {
@@ -557,7 +563,7 @@ describe('session-query exact reads', () => {
       },
     ])
     const ctx = await liveContext()
-    await ctx.use(SessionTitleService, TITLE_SERVICE_CONFIG)
+    await mountPendingTitleService(ctx)
     const shared = await createLiveSession(ctx, { id: sharedHeader.id, meta: { createdAt: 3 } })
     shared.append('session/title', {
       title: 'Live title',
@@ -596,7 +602,7 @@ describe('session-query exact reads', () => {
       { meta: second, events: [titleEvent('Second title', 20)] },
     ])
     const ctx = await liveContext()
-    await ctx.use(SessionTitleService, TITLE_SERVICE_CONFIG)
+    await mountPendingTitleService(ctx)
     await ctx.use(TestPersistence)
     const signal = new AbortController().signal
     const missing = brandString<SessionId>('batch-title-missing')
@@ -820,7 +826,7 @@ describe('session-query exact reads', () => {
       { meta: malformed, events: [malformedTitle] },
     ])
     const ctx = await liveContext()
-    await ctx.use(SessionTitleService, TITLE_SERVICE_CONFIG)
+    await mountPendingTitleService(ctx)
     await ctx.use(TestPersistence)
     TestPersistence.readOverride = async (id) => {
       if (id === failed.id) return Promise.reject(inspectFailure)
@@ -999,7 +1005,8 @@ describe('session-query exact reads', () => {
       }),
       { surfaceOp: 'append' },
     )
-    const persistence = await ctx.use(TestPersistence)
+    const persistence = ctx.use(TestPersistence)
+    await persistence
 
     const ids = [durable.id, brandString<SessionId>('missing-filter')]
     const filtered = ctx.sessionQuery.filterSessions([{ kind: 'id', values: ids }])
@@ -1185,7 +1192,8 @@ describe('session-query exact reads', () => {
       }),
       { surfaceOp: 'append' },
     )
-    const persistence = await ctx.use(TestPersistence)
+    const persistence = ctx.use(TestPersistence)
+    await persistence
 
     expect((await ctx.sessionQuery.listSessions()).map(record => [record.header.id, record.live, record.persisted]))
       .toEqual([[shared.id, true, true], [durable.id, false, true]])
@@ -1297,7 +1305,8 @@ describe('session-query exact reads', () => {
         }),
       }] as unknown as SessionEvent[],
     }])
-    const persistence = await ctx.use(TestPersistence)
+    const persistence = ctx.use(TestPersistence)
+    await persistence
     await expect(ctx.sessionQuery.listEvents(persisted.id))
       .rejects.toThrow(expectCode('SESSION_QUERY_INVALID_SURFACE'))
     await persistence.dispose()
@@ -1334,7 +1343,8 @@ describe('session-query exact reads', () => {
     await ctx.use(SessionStore)
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
-    const fiber = await ctx.use(TestSessionQueryEngine)
+    const fiber = ctx.use(TestSessionQueryEngine)
+    await fiber
     expect(ctx.sessionQuery).toBeInstanceOf(TestSessionQueryEngine)
     await fiber.dispose()
     expect(ctx.sessionQuery).toBeUndefined()
@@ -1346,8 +1356,10 @@ describe('session-query exact reads', () => {
     await ctx.use(SessionStore)
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
-    const query = await ctx.use(TestSessionQueryEngine)
-    const persistence = await ctx.use(TestPersistence)
+    const query = ctx.use(TestSessionQueryEngine)
+    await query
+    const persistence = ctx.use(TestPersistence)
+    await persistence
     const optional = (ctx.sessionQuery as unknown as {
       _corpus: { _optionalPersistenceFiber: Fiber }
     })._corpus._optionalPersistenceFiber

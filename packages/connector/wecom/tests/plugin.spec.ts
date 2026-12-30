@@ -72,7 +72,8 @@ describe('WeCom plugin', () => {
 
   it('gives the executable path and the script PATH prefix in runtime context, and withdraws them and the skills on disposal', async () => {
     await start()
-    const fiber = await ctx.use(Wecom, { binDir, skillsDir })
+    const fiber = ctx.use(Wecom, { binDir, skillsDir })
+    await fiber
     expect(await runtimeContext()).toEqual([{
       name: 'wecom:cli',
       text: cliPathContextText({
@@ -89,7 +90,8 @@ describe('WeCom plugin', () => {
 
   it('shows the authorization on the Plugins page while the registry runs, and withdraws it with the plugin', async () => {
     await start()
-    const fiber = await ctx.use(Wecom, { binDir, skillsDir })
+    const fiber = ctx.use(Wecom, { binDir, skillsDir })
+    await fiber
     expect(host.pages).toHaveLength(1)
     expect(host.pages[0]).toMatchObject({ key: WECOM_PACKAGE, packageName: WECOM_PACKAGE })
     expect(host.pages[0]!.source.snapshot().account).toEqual({ state: 'unchecked' })

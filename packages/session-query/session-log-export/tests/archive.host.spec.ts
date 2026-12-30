@@ -178,7 +178,7 @@ async function buildApi(
       ? {}
       : { compressionLevel: services.compressionLevel },
   })
-  await fiber.await()
+  await fiber
   const handler = connection.createSharedFetchHandler('/api')
   return {
     fetch: { fetch: (request: Request) => handler.fetch(request, connection.browserPeer) },

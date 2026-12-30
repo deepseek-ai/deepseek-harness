@@ -176,10 +176,12 @@ describe('bootClient', () => {
 })
 
 describe('assertEntriesActive', () => {
-  interface FakeEntry { name: string; fiber?: { state: number; inject: Record<string, null>; await?: () => Promise<unknown> } }
+  interface FakeEntry { name: string; fiber?: { state: number; inject: Record<string, null>; settle?: () => Promise<unknown> } }
 
-  /** A settled failed fiber whose `await()` rethrows its recorded activation error, as Cordis does. */
-  const failedFiber = (error: Error) => ({ state: FIBER_STATE.FAILED, inject: {}, await: () => Promise.reject(error) })
+  /** A settled failed fiber whose `settle()` snapshot carries its recorded activation error, as Cordis does. */
+  const failedFiber = (error: Error) => ({
+    state: FIBER_STATE.FAILED, inject: {}, settle: () => Promise.resolve({ state: FIBER_STATE.FAILED, reason: error }),
+  })
 
   /** Loader-shaped double: entries with scripted fiber states, services by name. */
   function auditCtx(entries: readonly FakeEntry[], services: Record<string, unknown> = {}): Context {

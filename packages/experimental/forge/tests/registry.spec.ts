@@ -316,7 +316,7 @@ describe('forge registry', () => {
 
   it('removes a provider when its contributing fiber is disposed', async () => {
     ctx = await forgeContext()
-    const fiber = await provide(ctx, new FakeProvider())
+    const { fiber } = await provide(ctx, new FakeProvider())
     expect(ctx.forge.changeRequestFromUrl('https://fake.test/Octo/Demo/change/1')).toBeDefined()
 
     await fiber.dispose()

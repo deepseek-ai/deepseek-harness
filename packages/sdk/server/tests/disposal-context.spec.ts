@@ -35,7 +35,8 @@ async function setup(lastProcessEvent: () => RuntimeProcessEvent | undefined = (
   await ctx.use(SessionStore)
   await ctx.use(PersistedSessionDataService)
   await ctx.use(SessionProjectionRegistry)
-  const systemPrompt = await ctx.use(SystemPrompt, {})
+  const systemPrompt = ctx.use(SystemPrompt, {})
+  await systemPrompt
   await ctx.use(ToolRuntime)
   await ctx.use(NativeToolRegistry)
   await ctx.use(AgentRegistry)

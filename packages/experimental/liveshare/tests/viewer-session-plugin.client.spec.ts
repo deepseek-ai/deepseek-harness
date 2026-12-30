@@ -77,7 +77,7 @@ async function bench(
       basePath: '',
     }
   }
-  await fiber.await()
+  await fiber
   return { ctx, fiber, rows, blocks, scopesAsked, openSession, access, connection }
 }
 
@@ -210,7 +210,7 @@ describe('viewer page state lifetime', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('the share is not read here'))))
     const page = await bench()
     const successor = page.ctx.use({ inject: [...inject], apply })
-    await successor.await()
+    await successor
     // The replaced page's delayed teardown must not wipe what its successor already read.
     viewerCapabilities.set({ mode: 'write' })
     await page.fiber.dispose()

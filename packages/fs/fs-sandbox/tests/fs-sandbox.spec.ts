@@ -32,14 +32,15 @@ let workspace: string
 let outside: string
 let ctx: Context
 let fs: SandboxedFileSystem
-let fiber: Awaited<ReturnType<Context['use']>>
+let fiber: ReturnType<Context['use']>
 
 async function boot(mode: SandboxMode): Promise<void> {
   ctx = new Context()
   await ctx.use(MemorySessionDataService)
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(SandboxPolicyService, { mode, workspaceRoot: workspace })
-  fiber = await ctx.use(SandboxedFileSystem, { cwd: workspace })
+  fiber = ctx.use(SandboxedFileSystem, { cwd: workspace })
+  await fiber
   fs = ctx.fs as SandboxedFileSystem
 }
 
@@ -116,10 +117,11 @@ describe('workspace-write containment', () => {
       undefined, undefined, ctx.sandboxPolicy.resolve({ session }),
     )
     await expect(write(first, 'denied')).rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
-    const plugin = await ctx.use({
+    const plugin = ctx.use({
       inject: ['sandboxPolicy'],
       apply(scope: Context) { scope.sandboxPolicy.registerWritableRoot(first, outside) },
     })
+    await plugin
     await write(first, 'memory')
     expect(await readFile(path, 'utf8')).toBe('memory')
     await expect(write(second, 'other session')).rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
@@ -261,7 +263,8 @@ describe('workspace-write with the filesystem root as the workspace (a root endi
     await rootCtx.use(PersistedSessionDataService)
     await rootCtx.use(SessionProjectionRegistry)
     await rootCtx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: parse(base).root })
-    const rootFiber = await rootCtx.use(SandboxedFileSystem, { cwd: workspace })
+    const rootFiber = rootCtx.use(SandboxedFileSystem, { cwd: workspace })
+    await rootFiber
     const rootFs = rootCtx.fs as SandboxedFileSystem
     try {
       const path = join(base, 'anywhere.txt') // outside temp — allowed only via the filesystem root
@@ -310,7 +313,8 @@ describe('registration and HMR safety', () => {
     await fiber.dispose()
     expect(ctx.get('fs')).toBeUndefined()
     // Re-mount below the disposed one to prove no lingering registration.
-    fiber = await ctx.use(SandboxedFileSystem, { cwd: workspace })
+    fiber = ctx.use(SandboxedFileSystem, { cwd: workspace })
+    await fiber
     expect(ctx.fs).toBeInstanceOf(SandboxedFileSystem)
   })
 })

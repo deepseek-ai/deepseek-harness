@@ -262,7 +262,8 @@ describe('goal projection unit', () => {
   it('drops the key when the goal fiber unloads (HMR safety)', async () => {
     const bench = await harness(false)
     seedMessage(bench.session)
-    const fiber = await bench.ctx.use(GoalService)
+    const fiber = bench.ctx.use(GoalService)
+    await fiber
     expect(bench.tailValues().goal).toBeNull()
     await fiber.dispose()
     expect('goal' in (bench.tailValues() ?? {})).toBe(false)

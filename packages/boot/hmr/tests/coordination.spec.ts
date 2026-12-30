@@ -30,7 +30,8 @@ async function fixture(config: Partial<Hmr.Config> = {}) {
   onTestFinished(async () => { await ctx.fiber.dispose(); rmSync(dir, { recursive: true, force: true }) })
   await ctx.use(Loader)
   await ctx.use(Timer)
-  const provider = await ctx.use(Hmr, { root: [], ignored: [], debounce: 0, ...config })
+  const provider = ctx.use(Hmr, { root: [], ignored: [], debounce: 0, ...config })
+  await provider
   return { ctx, dir, hmr: ctx.hmr, provider }
 }
 
@@ -241,11 +242,11 @@ it('rebinds configuration handlers when its provider is reconfigured within a re
   const binding = ctx.inject(['hmr'], async (owner) => {
     await owner.effect(() => owner.hmr.watchConfig(file, refresh))
   })
-  await binding.await()
+  await binding
   await hmr.runExclusive(async () => {
     await provider.update({ root: [], ignored: [], debounce: 1 })
-    await provider.await()
-    await binding.await()
+    await provider
+    await binding
   })
   expect(ctx.hmr).not.toBe(hmr)
   const current = watchers.at(-1)

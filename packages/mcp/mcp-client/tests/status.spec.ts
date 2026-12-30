@@ -292,9 +292,9 @@ describe('connection status surface', () => {
 
   it('keeps the final status readable when the plugin instance is disposed', async () => {
     const fiber = ctx.use(McpClient, { transport: 'stdio', serverName: 'scoped', command: 'echo' })
-    const actualFiber = await fiber
+    await fiber
     const handle = connectionStatusOf(fiber)!
-    expect(connectionStatusOf(actualFiber)).toBe(handle)
+    expect(connectionStatusOf(fiber.ctx.fiber)).toBe(handle)
     expect(handle.current().state).toBe('connected')
     await fiber.dispose()
     expect(connectionStatusOf(fiber)).toBe(handle)
@@ -303,13 +303,13 @@ describe('connection status surface', () => {
 
   it('preserves the status handle and observers across a reload, then detaches observers on disposal', async () => {
     const config = stdioConfig()
-    const wrapper = ctx.use(McpClient, config)
-    const fiber = await wrapper
-    const handle = connectionStatusOf(wrapper)!
+    const fiber = ctx.use(McpClient, config)
+    await fiber
+    const handle = connectionStatusOf(fiber)!
     const observed = vi.fn()
     handle.onChange(observed)
     await fiber.update({ ...config, args: ['updated'] })
-    await fiber.await()
+    await fiber
     expect(mockConnect).toHaveBeenCalledTimes(2)
     expect(connectionStatusOf(fiber)).toBe(handle)
     expect(handle.current().state).toBe('connected')
@@ -326,7 +326,8 @@ describe('connection status surface', () => {
     try {
       captureWarns(ctx)
       const config = stdioConfig({ closeTimeoutMs: 100 })
-      const fiber = await ctx.use(McpClient, config)
+      const fiber = ctx.use(McpClient, config)
+      await fiber
       const handle = connectionStatusOf(fiber)!
       mockClose.mockImplementation(function (this: { transport?: Transport }) {
         if (mode === 'unconfirmed') return Promise.resolve()
@@ -350,7 +351,8 @@ describe('connection status surface', () => {
 
   it('closes a reload when its retained status observer disposes the Fiber', async () => {
     captureWarns(ctx)
-    const fiber = await ctx.use(McpClient, stdioConfig({ reconnect: { enabled: false } }))
+    const fiber = ctx.use(McpClient, stdioConfig({ reconnect: { enabled: false } }))
+    await fiber
     const handle = connectionStatusOf(fiber)!
     const connect: PromiseWithResolvers<void> = Promise.withResolvers()
     mockConnect.mockImplementation(() => connect.promise)

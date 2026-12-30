@@ -248,7 +248,8 @@ async function mount(
   if (enforceTimeout) await ctx.use(TimeoutPolicy)
   await ctx.use(FakeQuery)
   await ctx.use(FakeSearch)
-  const fiber = await ctx.use(ToolSessionQuery, config)
+  const fiber = ctx.use(ToolSessionQuery, config)
+  await fiber
   const caller = await createSession(ctx, 'caller', callerCwd ?? undefined, 10)
   openStep(caller)
   let calls = 0

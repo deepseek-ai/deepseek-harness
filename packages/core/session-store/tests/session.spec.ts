@@ -1595,9 +1595,10 @@ describe('SessionStore', () => {
     await ctx.use(MemorySessionDataService)
 
     let session!: SessionInterface
-    const fiber = await ctx.use(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       session = (await fixtureLive(inner, brandString<SessionId>('scoped')))
     }, { inject: ['sessions'] }))
+    await fiber
     expect(ctx.sessions.get(brandString<SessionId>('scoped'))).toBe(session)
 
     let observed = 0

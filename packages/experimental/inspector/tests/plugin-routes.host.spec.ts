@@ -75,7 +75,7 @@ describe('experimental Inspector Host DevTools routes', () => {
       registerUpgrade: (route) => { upgrades.push(route); return () => {} },
     }
     context.provide('webServer', webServer as WebServer)
-    await context.use(Connection).await()
+    await context.use(Connection)
     const connection = context.connection
     const peer = options.principal === undefined ? connection.browserPeer : connection.createPeer({ principal: options.principal })
     context.connection.authentication.register({
@@ -92,7 +92,7 @@ describe('experimental Inspector Host DevTools routes', () => {
   it('answers frontend requests by authorization, method, redirect, and asset outcome', async () => {
     let authenticated = true
     const { fiber, routes, messages } = await mount({ authenticated: () => authenticated })
-    await fiber.await()
+    await fiber
     const route = routes.find(row => row.path === '/inspector/devtools')
     if (route === undefined) throw new Error('DevTools route was not registered')
     const handler = vi.spyOn(route, 'handler')
@@ -155,7 +155,7 @@ describe('experimental Inspector Host DevTools routes', () => {
 
   it('refuses an authenticated non-owner before serving assets or connecting CDP upstream', async () => {
     const { fiber, routes, upgrades } = await mount({ principal: { kind: 'inspector-authorization-test' } })
-    await fiber.await()
+    await fiber
     const route = routes.find(row => row.path === '/inspector/devtools')
     const upgrade = upgrades.find(row => row.path === '/inspector/devtools/cdp')
     if (route === undefined || upgrade === undefined) throw new Error('DevTools routes were not registered')
@@ -198,7 +198,7 @@ describe('experimental Inspector Host DevTools routes', () => {
 
   it('proxies authenticated CDP upgrades with their WebSocket headers and early bytes to the Worker', async () => {
     const { fiber, upgrades } = await mount()
-    await fiber.await()
+    await fiber
     const upgrade = upgrades.find(row => row.path === '/inspector/devtools/cdp')
     if (upgrade === undefined) throw new Error('CDP upgrade route was not registered')
 
@@ -240,7 +240,7 @@ describe('experimental Inspector Host DevTools routes', () => {
       return redirectedHandle(handle, `ws://127.0.0.1:${String(refused)}/devtools/page/refused`)
     })
     const { fiber, upgrades } = await mount()
-    await fiber.await()
+    await fiber
     const upgrade = upgrades.find(row => row.path === '/inspector/devtools/cdp')
     if (upgrade === undefined) throw new Error('CDP upgrade route was not registered')
     const pair = await socketPair()
@@ -276,7 +276,7 @@ describe('experimental Inspector Host DevTools routes', () => {
       return { ...handle, endpoint: { ...handle.endpoint, httpUrl: workerOrigin } }
     })
     const { fiber, routes, messages } = await mount()
-    await fiber.await()
+    await fiber
     const route = routes.find(row => row.path === '/inspector/stall-profiles')
     if (route === undefined) throw new Error('capture route was not registered')
     const front = createHttpServer((req, res) => { void dispatchHttp(context!, route, req, res) })
@@ -385,7 +385,7 @@ describe('experimental Inspector Host DevTools routes', () => {
         })
       },
     })
-    await expect(fiber.await()).rejects.toThrow('service "inspector" has been registered')
+    await expect(fiber).rejects.toThrow('service "inspector" has been registered')
     const rollback = messages.find(message => message.args[0] === 'experimental-inspector: initialization rollback failed')
     expect(rollback?.type).toBe('error')
     expect(rollback?.args[1]).toMatchObject({ errors: [closeFailure] })

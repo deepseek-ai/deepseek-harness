@@ -284,7 +284,8 @@ describe('section admission', () => {
     const plugin = Object.assign((inner: Context) => {
       inner.systemPrompt.section({ name: 'plugin', order: 1, text, retirement: 'Plugin instructions no longer apply.' })
     }, { inject: ['systemPrompt'] })
-    const producer = await h.ctx.use(plugin)
+    const producer = h.ctx.use(plugin)
+    await producer
     expect(await h.commit()).toEqual(['Plugin instructions.'])
     const history = [...h.session.snapshotEvents()]
     const messages = h.session.deriveMessages()
@@ -694,10 +695,12 @@ describe('section admission', () => {
   it('waits for projection composition before exposing the service', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.use(SystemPrompt)
+    const activation = ctx.use(SystemPrompt)
+    expect(await activation.settle()).toMatchObject({ state: FiberState.PENDING })
     expect(ctx.systemPrompt).toBeUndefined()
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
+    await activation
     const assembly = await ctx.systemPrompt.assemble()
     expect(admittedMessages(assembly)).toEqual([])
   })

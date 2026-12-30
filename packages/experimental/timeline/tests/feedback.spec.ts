@@ -120,7 +120,8 @@ describe('user-owned Timeline feedback', () => {
       expect(JSON.stringify(result.content)).toContain('Two restart checks remain.')
       const savedView = f.view()
       await f.plugin.dispose()
-      const loaded = await f.ctx.use(Timeline, { intervalMs: 86400000, rollupFactors: [] })
+      const loaded = f.ctx.use(Timeline, { intervalMs: 86400000, rollupFactors: [] })
+      await loaded
       try {
         expect(f.view()).toEqual(savedView)
       } finally {

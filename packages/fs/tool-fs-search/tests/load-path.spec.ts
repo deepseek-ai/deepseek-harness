@@ -52,7 +52,8 @@ describe('dsh-tool-fs-search real-load-path guard', () => {
     const loader = Object.create(Loader.prototype) as Loader
     const unwrapped = loader.unwrapExports(toolFsSearch) as Parameters<Context['use']>[0]
     // A collapsed export shape (dropped inject) would throw "without inject" here.
-    const fiber = await ctx.use(unwrapped, { sampleOverCapGlobResults: true })
+    const fiber = ctx.use(unwrapped, { sampleOverCapGlobResults: true })
+    await fiber
     expect(ctx.tools.getAll().map(s => s.name)).toEqual(expect.arrayContaining(['glob', 'grep']))
     await fiber.dispose()
   })

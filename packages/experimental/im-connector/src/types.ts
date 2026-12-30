@@ -77,7 +77,7 @@ export interface ImBotPatch {
  * - `stopped` — the bot is disabled.
  * - `unavailable` — no registration of its platform is active.
  * - `conflict` — another plugin already mounts a bot with the same Satori id, so this one does not start.
- * - `starting` — its adapter is loading.
+ * - `starting` — its adapter is loading or waiting for the services it injects.
  * - `running` — its adapter is active; `status` is the Satori connection status of the bot and `avatar` the avatar URL
  *   its platform reported for the bot's own user, if any.
  * - `failed` — its options, secret or adapter failed; `error` says why.

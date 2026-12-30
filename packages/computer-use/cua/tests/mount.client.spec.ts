@@ -227,7 +227,8 @@ it.each(['plugin', 'root'])('keeps the Remote mounted until an accepted revoke c
   f.unmount.mockImplementation(async () => { response.resolve({ ok: false, error: new RemoteError('gateway/internal', 'unmounted', {}) }) })
   let closing: Promise<void> | undefined
   try {
-    const fiber = await f.ctx.use({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
+    const fiber = f.ctx.use({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
+    await fiber
     const actions = f.ctx.slots.entries('plugins.item')[0]!.inject!()
     actionsOf(actions)
     actions.revoke('a'.repeat(64) as import('../src/access-types.ts').CuaApplicationId)

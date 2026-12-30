@@ -63,7 +63,7 @@ async function boot() {
     registerContextMenus(plugin, paths, key => key, directories, report)
     registerFileMenus(plugin, ctx.fileActions, key => key)
   } })
-  await fiber.await()
+  await fiber
   onTestFinished(async () => { registry.dispose(); await ctx.fiber.dispose() })
   const resolve = async (target: ContextMenuTarget) => {
     const menu = registry.resolve(target)

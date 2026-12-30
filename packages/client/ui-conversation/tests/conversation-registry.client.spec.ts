@@ -961,7 +961,7 @@ describe('Conversation registries', () => {
       featureCtx.uiConversation.events.registerFallback(eventDefinition('unknown'))
       featureCtx.uiConversation.views.register(viewDefinition('chat'))
     })
-    await feature.await()
+    await feature
 
     expect(events.entries()).toHaveLength(1)
     expect(events.fallbackEntry()).toBeDefined()

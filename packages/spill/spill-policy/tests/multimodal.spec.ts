@@ -81,8 +81,11 @@ async function setup(content: JsonValue[], maxInlineTokens: number, mode: 'nativ
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(SystemPrompt)
   await ctx.use(ToolRuntime)
-  await ctx.use(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
-  const fsFiber = await ctx.use(FileSystem, { cwd: root })
+  const registry = ctx.use(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
+  // The PTC registry activates once the test mounts its runtime; the test awaits it then.
+  if (mode === 'native') await registry
+  const fsFiber = ctx.use(FileSystem, { cwd: root })
+  await fsFiber
   await ctx.use(TestAttachments, root)
   await ctx.use(LocalSpillStore, { root: join(root, 'spill'), cleanupPeriodDays: 0 })
   await ctx.use(LlmRuntime)
@@ -98,7 +101,7 @@ async function setup(content: JsonValue[], maxInlineTokens: number, mode: 'nativ
     signal: new AbortController().signal, callId: brandString<ToolCallId>('mixed-call'), name,
     arguments: name === 'run_code' ? { code: 'return await tools.inspect({})', description: 'Inspect a window' } : {}, agent,
   })
-  return { ctx, execute, session, fsFiber }
+  return { ctx, execute, session, fsFiber, registry }
 }
 
 const image = (): JsonValue => ({ type: 'image', data: PNG.toString('base64'), mimeType: 'image/png' })
@@ -195,7 +198,7 @@ describe('multimodal spill', () => {
 
   it.each([false, true])('forwards omitted-image recovery only for successful PTC results (failure: %s)', async (failure) => {
     const original = [text('A'.repeat(4000)), image(), text('C'.repeat(4000))]
-    const { ctx, execute, session } = await setup(original, 200, 'ptc')
+    const { ctx, execute, session, registry } = await setup(original, 200, 'ptc')
     if (failure) {
       const attachment = await ctx.attachments.saveImage({ data: PNG, mediaType: 'image/png' })
       ctx.on('tools/execute', async (exec, next) => {
@@ -227,6 +230,7 @@ describe('multimodal spill', () => {
       }
     }
     await ctx.use(BindingRuntime)
+    await registry
     const result = await execute('run_code')
     expect(result.isError).toBe(false)
     if (failure) {

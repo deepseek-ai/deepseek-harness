@@ -81,7 +81,7 @@ async function bench(options: BenchOptions = {}) {
   if (refused.length > 0) {
     // The runtime's allow-all access row gives way to one that refuses the named actions on every resource.
     await Promise.all([...runtime.ctx[Context.components].get(allowAllAccessPlugin)?.fibers ?? []].map(fiber => fiber.dispose()))
-    await runtime.ctx.use(staticAccessPlugin(action => !refused.includes(action))).await()
+    await runtime.ctx.use(staticAccessPlugin(action => !refused.includes(action)))
   }
   const locale = new LocaleRuntime(runtime.ctx)
   locale.setLocale('zh')

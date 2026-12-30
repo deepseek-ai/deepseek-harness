@@ -43,7 +43,8 @@ describe('declarative preset revisions', () => {
 
   it('retains a replaced revision for existing scopes and their children, then releases it', async () => {
     const ctx = await setup()
-    const old = await declare(ctx, contribution('standard'))
+    const old = declare(ctx, contribution('standard'))
+    await old
     const agent = createScope(ctx, {})
     await ctx.agentPresets.mount(agent.ctx)
     const oldKey = await currentKey(ctx)
@@ -63,7 +64,8 @@ describe('declarative preset revisions', () => {
 
   it('removes definitions without revoking live bindings', async () => {
     const ctx = await setup()
-    const definition = await declare(ctx, contribution('standard'))
+    const definition = declare(ctx, contribution('standard'))
+    await definition
     const agent = createScope(ctx, {})
     await ctx.agentPresets.mount(agent.ctx)
     await definition.dispose()
@@ -76,7 +78,8 @@ describe('declarative preset revisions', () => {
 
   it('reads display metadata for only the preset a Session records', async () => {
     const ctx = await setup()
-    const standard = await declare(ctx, contribution('standard'))
+    const standard = declare(ctx, contribution('standard'))
+    await standard
     await declare(ctx, { ...contribution('ptc'), name: 'My workflow', description: 'My description' })
     const plain = await agentOn(ctx, 'plain')
     expect(ctx.agentPresets.remoteLabel(plain)).toBeNull()
@@ -180,7 +183,8 @@ describe('declarative preset revisions', () => {
 
 it('retains a retired revision for an in-flight cold read', async () => {
   const ctx = await setup()
-  const definition = await declare(ctx, contribution('standard'))
+  const definition = declare(ctx, contribution('standard'))
+  await definition
   const lease = await ctx.agentPresets.acquireScope()
   await definition.dispose()
   expect(ctx.agentPresets.inspectCompositions()).toHaveLength(1)
@@ -300,12 +304,13 @@ it('keeps its own instance off the generated Settings pages', () => omitsGenerat
   await ctx.use(PersistedSessionDataService)
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(AgentRegistry)
-  return ctx.use(AgentPresets, { default: 'standard' })
+  return { fiber: ctx.use(AgentPresets, { default: 'standard' }) }
 }))
 
 it('refuses an unscoped binding and a second child join without leaking references', async () => {
   const ctx = await setup()
-  const definition = await declare(ctx, contribution('standard'))
+  const definition = declare(ctx, contribution('standard'))
+  await definition
   await expect(ctx.agentPresets.mount(ctx)).rejects.toThrow('scoped context')
   await expect(ctx.agentPresets.register({ id: ' ', plugins: [] })).rejects.toThrow('empty')
   const parent = createScope(ctx, {})
@@ -444,7 +449,8 @@ it('records nothing for an Agent that no preset composes', async () => {
 it('recomposes and logs a repeated selection once the preset definition was replaced', async () => {
   const ctx = await setup()
   await declare(ctx, contribution('standard'))
-  const replaced = await declare(ctx, contribution('minimal'))
+  const replaced = declare(ctx, contribution('minimal'))
+  await replaced
   const agent = await agentOn(ctx, 'redefined')
   await ctx.agentPresets.select(agent, 'minimal')
   await replaced.dispose()

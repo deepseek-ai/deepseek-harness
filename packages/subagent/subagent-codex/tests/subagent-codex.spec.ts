@@ -435,7 +435,8 @@ describe('task admission and package contracts', () => {
     await mountWorkingDirectoryFixture(ctx)
     await ctx.use(SubagentRuntime)
     await ctx.use(LocalSubprocessRuntime)
-    const fiber = await ctx.use(codex, {})
+    const fiber = ctx.use(codex, {})
+    await fiber
     const provider = ctx.subagents.getProvider('codex')!
     expect(provider).toMatchObject({
       name: 'codex',
@@ -482,20 +483,22 @@ describe('task admission and package contracts', () => {
     ctx.on('subagent/start', info => void started.push(info.provider))
     ctx.on('subagent/end', info => void ended.push(info.provider))
     ctx.on('subagent/provider-removed', providerName => void removed.push(providerName))
-    const safeFiber = await ctx.use(codex, {
+    const safeFiber = ctx.use(codex, {
       providerName: 'codex-safe',
       model: 'codex-safe-model',
       env: { DSH_CODEX_INSTANCE: 'safe' },
       permissionMode: 'never',
       disposeGraceMs: 11,
     })
-    const bypassFiber = await ctx.use(codex, {
+    await safeFiber
+    const bypassFiber = ctx.use(codex, {
       providerName: 'codex-bypass',
       model: 'codex-bypass-model',
       env: { DSH_CODEX_INSTANCE: 'bypass' },
       permissionMode: 'dangerously-bypass-approvals-and-sandbox',
       disposeGraceMs: 29,
     })
+    await bypassFiber
     expect(ctx.subagents.getProvider('codex-safe')).toBeDefined()
     expect(ctx.subagents.getProvider('codex-bypass')).toBeDefined()
     expect(added).toEqual(['codex-safe', 'codex-bypass'])
@@ -572,9 +575,10 @@ describe('task admission and package contracts', () => {
     await mountWorkingDirectoryFixture(ctx)
     await ctx.use(SubagentRuntime)
     await ctx.use(LocalSubprocessRuntime)
-    const firstFiber = await ctx.use(codex, {
+    const firstFiber = ctx.use(codex, {
       providerName: 'codex-duplicate',
     })
+    await firstFiber
     const first = ctx.subagents.getProvider('codex-duplicate')
     await expect(ctx.use(codex, {
       providerName: 'codex-duplicate',

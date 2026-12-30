@@ -116,12 +116,12 @@ async function harness(
   if (ctx.get('fs') === undefined) await ctx.use(LocalFileSystem, { cwd: workspace })
   await ctx.use(WorkingDirectory, { defaultDirectory: workspace })
   await ctx.use(WorkingDirectoryContext)
-  const mods = await ctx.use(ClaudeCodeMods, { ...options.config })
-  await mods.await()
+  const mods = ctx.use(ClaudeCodeMods, { ...options.config })
+  await mods
   for (const entry of modsToLoad) {
     const plugin = typeof entry === 'string' ? await fixtureMod(entry) : await entry
-    const fiber = await ctx.use(plugin, options.modConfig?.[plugin.definition.name] ?? {})
-    await fiber.await()
+    const fiber = ctx.use(plugin, options.modConfig?.[plugin.definition.name] ?? {})
+    await fiber
   }
   ctx.llm.registerAdapter(['mock'], adapter)
   return {
@@ -971,8 +971,8 @@ describe('loading diagnostics and configuration', () => {
     const plugin = await writeMod('late-mod', "export function register(on, options) { on('turn.start', ($, e, next) => next(e)); globalThis.lateOptions = options }", { greeting: 'hi' })
     expect(plugin.name).toBe('claude-code-mod-late-mod')
     expect(plugin.inject).toEqual(['claudeCodeMods'])
-    const fiber = await h.ctx.use(plugin, { greeting: 'hello', extra: 2 })
-    await fiber.await()
+    const fiber = h.ctx.use(plugin, { greeting: 'hello', extra: 2 })
+    await fiber
     expect((globalThis as { lateOptions?: unknown }).lateOptions).toEqual({ greeting: 'hello', extra: 2 })
     expect(h.ctx.claudeCodeMods.mods.map(mod => mod.name)).toEqual(['late-mod'])
     await fiber.dispose()

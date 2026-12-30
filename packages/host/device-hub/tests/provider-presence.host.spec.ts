@@ -173,7 +173,7 @@ it.each(['provider', 'peer', 'hub'] as const)('aborts a provider stream on %s di
       })
     },
   })
-  await provider.await()
+  await provider
   await ready.observed
   if (owner === 'provider') await provider.dispose()
   if (owner === 'peer') await peer.dispose()

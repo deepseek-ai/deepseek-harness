@@ -31,13 +31,14 @@ const ZERO: TokenUsageProjection = {
 async function harness(): Promise<{
   ctx: Context
   session: Session
-  meterFiber: Awaited<ReturnType<Context['use']>>
+  meterFiber: ReturnType<Context['use']>
 }> {
   const ctx = new Context()
   await ctx.use(SessionStore)
   await ctx.use(PersistedSessionDataService)
   await ctx.use(SessionProjectionRegistry)
-  const meterFiber = await ctx.use(TokenMeter)
+  const meterFiber = ctx.use(TokenMeter)
+  await meterFiber
   return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('token-usage-harness') }), meterFiber }
 }
 

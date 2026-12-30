@@ -33,7 +33,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 async function bench(mock = RemoteMock.create().load(remoteDefaultResponses), services: object = {}) {
   onTestFinished(() => { mock.assertNoUnmatched() })
   const ctx = new Context()
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
@@ -52,7 +52,7 @@ async function bench(mock = RemoteMock.create().load(remoteDefaultResponses), se
     settings: mock.remote.settings,
     models: { initializeDefaultModel: vi.fn(async () => ({ ok: true, value: undefined })) },
   })
-  await ctx.use({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply })
   return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, remote }
 }
 
@@ -88,7 +88,7 @@ describe('ui-settings-models apply', () => {
     declare(slots)
     try {
       const plugin = ctx.use({ inject: [...inject], apply }, syncedConfig({ credentialOnboarding: false }))
-      await plugin.await()
+      await plugin
       expect(slots.entries('settings.onboarding').map(entry => entry.options.id)).toEqual(['welcome-notice', 'deepseek-official'])
       expect(automaticSource(slots).getSnapshot()).toBe(false)
       expect(slots.entries('settings.section').map(entry => entry.options.id)).toEqual(['models'])
@@ -106,7 +106,7 @@ describe('ui-settings-models apply', () => {
       const value = createSnapshotStore<boolean | undefined>(undefined)
       const read = (): boolean | undefined => value.getSnapshot()
       const ref = { get: read, getSnapshot: read, subscribe: (fn: () => void) => value.subscribe(fn) }
-      await ctx.use({ inject: [...inject], apply }, { credentialOnboarding: ref }).await()
+      await ctx.use({ inject: [...inject], apply }, { credentialOnboarding: ref })
       const source = automaticSource(slots)
       expect(source.getSnapshot()).toBe(true)
       const listener = vi.fn()
@@ -125,7 +125,7 @@ describe('ui-settings-models apply', () => {
     const { ctx, slots } = await bench()
     declare(slots)
     try {
-      await ctx.use({ inject: [...inject], apply }, syncedConfig({ credentialOnboarding: true })).await()
+      await ctx.use({ inject: [...inject], apply }, syncedConfig({ credentialOnboarding: true }))
       expect(slots.entries('settings.onboarding').map(entry => entry.options.id)).toEqual(['deepseek-official'])
       expect(automaticSource(slots).getSnapshot()).toBe(false)
     } finally {
@@ -143,7 +143,7 @@ describe('ui-settings-models apply', () => {
   it('registers the models nav entry for declarations before or after apply', async () => {
     const before = await bench()
     declare(before.slots)
-    await before.ctx.use({ inject: [...inject], apply }, syncedConfig({})).await()
+    await before.ctx.use({ inject: [...inject], apply }, syncedConfig({}))
     const entry = before.slots.entries('settings.section')[0]!
     expect(entry.component).toBe(ModelsSection)
     expect(entry.options).toMatchObject({ id: 'models', order: 10 })
@@ -180,7 +180,7 @@ describe('ui-settings-models apply', () => {
     expect(typeof deepSeekInjected.operations.storeCredential).toBe('function')
 
     const after = await bench()
-    await after.ctx.use({ inject: [...inject], apply }, syncedConfig({})).await()
+    await after.ctx.use({ inject: [...inject], apply }, syncedConfig({}))
     expect(after.slots.entries('settings.section')).toHaveLength(0)
     expect(after.slots.entries('settings.onboarding')).toHaveLength(0)
     declare(after.slots)
@@ -194,7 +194,7 @@ describe('ui-settings-models apply', () => {
   it('the label thunk follows the active locale without re-registration', async () => {
     const b = await bench()
     declare(b.slots)
-    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({})).await()
+    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({}))
     b.locale.setLocale('en')
     expect(resolveSlotLabel(b.slots.entries('settings.section')[0]!.options.label)).toBe('Models')
     const injected = b.slots.entries('settings.section')[0]!.inject as unknown as () => import('../src/client/ModelsSection.tsx').ModelsSectionInjected
@@ -206,7 +206,7 @@ describe('ui-settings-models apply', () => {
 
   it('locale change while the slot is undeclared stays a no-op', async () => {
     const b = await bench()
-    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({})).await()
+    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({}))
     b.locale.setLocale('en')
     expect(b.slots.entries('settings.section')).toHaveLength(0)
     b.locale.setLocale('zh')
@@ -215,7 +215,7 @@ describe('ui-settings-models apply', () => {
   it('re-registers after an HMR collapse re-declares the slot (stale disposer must not block)', async () => {
     const b = await bench()
     const redeclare = declare(b.slots)
-    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({})).await()
+    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({}))
     expect(b.slots.entries('settings.section')).toHaveLength(1)
     // Declarer unload: the cascade removes our entry while our local
     // disposer variable goes stale.
@@ -236,7 +236,7 @@ describe('ui-settings-models apply', () => {
     const b = await bench()
     declare(b.slots)
     const fiber = b.ctx.use({ inject: [...inject], apply }, syncedConfig({}))
-    await fiber.await()
+    await fiber
     // A keyed card extension and a footer entry register through the ordinary
     // ledger once the section's registration declared the seats.
     const disposeCard = b.slots.register(
@@ -287,8 +287,8 @@ describe('ui-settings-models apply', () => {
       source.set({ status: 'ready', error: null, value: ready.value })
     }
     const fiber = ctx.use({ inject: [...inject], apply }, syncedConfig({}))
-    await fiber.await()
-    await ctx.fiber.await()
+    await fiber
+    await ctx.fiber
     const bundle = slots.entries('plugins.bundle.settings')[0]!
     const injected = (bundle.inject as () => {
       reload(): Promise<string | null>
@@ -419,7 +419,7 @@ describe('ui-settings-models apply', () => {
     const b = await bench()
     declare(b.slots)
     const fiber = b.ctx.use({ inject: [...inject], apply }, syncedConfig({}))
-    await fiber.await()
+    await fiber
     expect(b.locale.bind('settings.models')('nav')).toBe('模型')
     await fiber.dispose()
     expect(b.slots.entries('settings.section')).toHaveLength(0)
@@ -434,7 +434,7 @@ describe('pushed invalidations', () => {
   it('ignores invalidations before the page ever loaded', async () => {
     const b = await bench()
     declare(b.slots)
-    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({})).await()
+    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({}))
     // The fake wire face has no methods: a fetch attempt would throw.
     b.remote.emit('settings/document-updated', ['llm-pi-ai', 1])
     b.remote.emit('credentials/reference-updated', ['OPENAI_API_KEY'])
@@ -461,7 +461,7 @@ describe('pushed invalidations', () => {
   it('routes pushed credential invalidation into the shared onboarding join', async () => {
     const b = await bench()
     declare(b.slots)
-    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({})).await()
+    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({}))
     const entry = b.slots.entries('settings.onboarding')
       .find(candidate => candidate.options.id === 'deepseek-official')!
     const injected = (
@@ -492,7 +492,7 @@ describe('pushed invalidations', () => {
     mock.remote.settings.describe.mockResolvedValue(ok(document))
     const b = await bench(mock)
     declare(b.slots)
-    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({})).await()
+    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({}))
     const entry = b.slots.entries('settings.onboarding')
       .find(candidate => candidate.options.id === 'welcome-notice')!
     const injected = (
@@ -522,7 +522,7 @@ describe('pushed invalidations', () => {
     const listProviders = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }))
     const b = await bench(mock, { listProviders })
     declare(b.slots)
-    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({})).await()
+    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({}))
     const entry = b.slots.entries('settings.section')
       .find(candidate => candidate.options.id === 'models')!
     const injected = (

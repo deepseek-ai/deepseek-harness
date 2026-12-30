@@ -5,7 +5,7 @@ import { createLiveSession, MemorySessionDataService, provideWorkingDirectoryFix
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { ShellExecutor } from '@deepseek-ai/dsh-shell'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellProcess, ShellRunResult } from '@deepseek-ai/dsh-shell'
@@ -501,7 +501,8 @@ describe('bash tool', () => {
     await ctx.use(LocalSubprocessRuntime)
     await ctx.use(LocalBashExecutor, {})
     await ctx.use(BashEnvPlugin)
-    const fiber = await ctx.use(ToolBash)
+    const fiber = ctx.use(ToolBash)
+    await fiber
     expect(ctx.tools.getAll()).toHaveLength(1)
     expect((await ctx.systemPrompt.assemble()).sections.filter(s => !s.retire).map(s => s.name)).toEqual(['harness:identity', 'deployment:persona-prefix', 'tool:bash', 'deployment:persona-suffix'])
     await fiber.dispose()
@@ -520,11 +521,12 @@ describe('bash tool', () => {
     await ctx.use(NativeToolRegistry)
     // inject: ['tools', 'bash'] keeps the plugin pending until bash exists.
     await ctx.use(BashEnvPlugin)
-    await ctx.use(ToolBash)
+    const tool = ctx.use(ToolBash)
+    expect(await tool.settle()).toMatchObject({ state: FiberState.PENDING })
     expect(ctx.tools.getAll()).toHaveLength(0)
     await ctx.use(LocalSubprocessRuntime)
     await ctx.use(LocalBashExecutor, {})
-    await new Promise(resolve => setTimeout(resolve, 0))
+    await tool
     expect(ctx.tools.getAll()).toHaveLength(1)
   })
 
@@ -575,7 +577,8 @@ describe('the background surface follows the job registry', () => {
     await ctx.use(ToolBash)
     expect(backgroundAdvertised(ctx)).toBe(false)
 
-    const registry = await ctx.use(LocalJobRegistry)
+    const registry = ctx.use(LocalJobRegistry)
+    await registry
     await ctx.use(ToolJobs)
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(backgroundAdvertised(ctx)).toBe(true)
@@ -598,7 +601,8 @@ describe('the background surface follows the job registry', () => {
     await ctx.use(LocalJobRegistry)
     await ctx.use(ToolJobs)
     const errors = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
-    const fiber = await ctx.use(ToolBash)
+    const fiber = ctx.use(ToolBash)
+    await fiber
     expect(backgroundAdvertised(ctx)).toBe(true)
     await fiber.dispose()
     await new Promise(resolve => setTimeout(resolve, 0))

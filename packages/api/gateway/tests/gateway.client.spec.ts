@@ -2459,7 +2459,7 @@ describe('Client Typert API', () => {
       package: '@fixture/atomic-namespace',
       descriptors: [streamDescriptor(), archive],
     })
-    await consumer.await()
+    await consumer
 
     expect(visible).toEqual(['function', 'function'])
     await dispose()

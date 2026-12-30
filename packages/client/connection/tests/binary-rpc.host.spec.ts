@@ -106,7 +106,7 @@ describe('Connection binary RPC', () => {
   it('roundtrips raw bytes and metadata on the existing channel while JSON results and errors stay JSON', async () => {
     const ctx = new Context()
     const fiber = ctx.use((owner) => { new ConnectionAuthentication(owner); new HostConnectionService(owner, []) })
-    await fiber.await()
+    await fiber
     try {
       const connection = ctx.get('connection') as HostConnectionService
       const byteValues = [
@@ -162,7 +162,7 @@ describe('Connection binary RPC', () => {
   it('frames attachments already projected by the result owner', async () => {
     const ctx = new Context()
     const fiber = ctx.use((owner) => { new ConnectionAuthentication(owner); new HostConnectionService(owner, []) })
-    await fiber.await()
+    await fiber
     try {
       const connection = ctx.get('connection') as HostConnectionService
       const content = Buffer.from([9, 0, 128, 255, 9]).subarray(1, 4)
@@ -216,7 +216,7 @@ describe('Connection binary RPC', () => {
   it('roundtrips nested, optional and root attachment paths without reserving field names', async () => {
     const ctx = new Context()
     const fiber = ctx.use((owner) => { new ConnectionAuthentication(owner); new HostConnectionService(owner, []) })
-    await fiber.await()
+    await fiber
     try {
       const data = new Uint8Array([0, 128, 255])
       const second = Buffer.from([9, 2, 3, 9]).subarray(1, 3)

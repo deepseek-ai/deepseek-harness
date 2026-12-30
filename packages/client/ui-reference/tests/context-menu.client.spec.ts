@@ -46,7 +46,7 @@ async function bench() {
     inject: ['slots', 'sessions', 'conversation', 'contextMenus', 'locale'],
     apply: (ctx) => { registerReferenceMenu(ctx, locale.bind('reference')) },
   })
-  await fiber.await()
+  await fiber
   const menu = async (value: Partial<ContextMenuTargetMap['file']> = {}) => {
     const result = menus.resolve({ kind: 'file', value: { sessionId: id, path: 'docs/a b.md', ...value } })
     onTestFinished(() => { result.dispose() })

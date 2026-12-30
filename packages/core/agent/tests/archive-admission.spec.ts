@@ -86,7 +86,8 @@ describe('Turn archive admission', () => {
     const ctx = new Context()
     await ctx.use(MemorySessionDataService)
     await ctx.use(SessionProjectionRegistry)
-    const fiber = await ctx.use(AgentRegistry)
+    const fiber = ctx.use(AgentRegistry)
+    await fiber
     const agent = await liveAgent(ctx, 'watched', 'running')
     expect(await ask(ctx, agent.id)).toEqual([{ kind: 'turn' }])
     await fiber.dispose()

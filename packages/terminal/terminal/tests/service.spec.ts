@@ -129,7 +129,8 @@ async function harness() {
   await ctx.use(MemorySessionDataService)
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(AgentRegistry)
-  const fiber = await ctx.use(TerminalSessionService)
+  const fiber = ctx.use(TerminalSessionService)
+  await fiber
   ptyServiceDisposers.set(ctx, async () => { await fiber.dispose() })
   return ctx
 }

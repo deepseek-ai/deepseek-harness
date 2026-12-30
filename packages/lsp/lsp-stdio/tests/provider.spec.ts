@@ -46,12 +46,13 @@ describe('lsp-stdio provider resolution', () => {
     await ctx.use(Lsp)
     await ctx.use(LocalSubprocessRuntime)
     await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    // The function plugin has no instance: its fiber resolves to undefined once it is active.
     await expect(ctx.use(LspLocal, config('onpath', {
       command: 'fake-lsp',
       args: [],
       env: { PATH: bin, ...process.platform === 'win32' ? { PATHEXT: '.CMD' } : {} },
       extensionToLanguage: { '.ts': 'typescript' },
-    }))).resolves.toBeDefined()
+    }))).resolves.toBeUndefined()
     await ctx.fiber.dispose()
   })
 
@@ -77,11 +78,12 @@ describe('lsp-stdio provider resolution', () => {
     await ctx.use(LocalFileSystem, { cwd: process.cwd() })
     // Grab the provider instance by registering, then dispose the whole plugin fiber.
     const lsp = ctx.lsp
-    const fiber = await ctx.use(LspLocal, config('disp', {
+    const fiber = ctx.use(LspLocal, config('disp', {
       command: process.execPath,
       args: ['-e', 'setInterval(()=>{},1000)'],
       extensionToLanguage: { '.ts': 'typescript' },
     }))
+    await fiber
     await fiber.dispose()
     // After disposal the provider unregistered from the seam, so selection fails as unavailable.
     await expect(lsp.query(query())).rejects.toThrow(expect.objectContaining({ code: 'LSP_UNAVAILABLE' }))
@@ -258,7 +260,8 @@ describe('lsp-stdio provider resolution', () => {
       extensionToLanguage: { '.ts': 'typescript' },
     }))
     const signal = await lookupStarted.promise
-    const unrelated = await ctx.use(() => {})
+    const unrelated = ctx.use(() => {})
+    await unrelated
     await unrelated.dispose()
     expect(signal.aborted).toBe(false)
     const disposing = loading.dispose()
@@ -266,7 +269,7 @@ describe('lsp-stdio provider resolution', () => {
     expect(signal.aborted).toBe(false)
     lookupResult.resolve(process.execPath)
 
-    expect((await loading).state).toBe(FiberState.DISPOSED)
+    expect((await loading.settle()).state).toBe(FiberState.DISPOSED)
     await expect(disposing).resolves.toBeUndefined()
     expect(signal.aborted).toBe(true)
     await ctx.fiber.dispose()

@@ -128,10 +128,13 @@ export async function registerScopedAgent(ctx: Context, session: Session, option
  * so tests retain control of load order and the topology under test. The
  * context owns every mounted service and remains responsible for disposal. A
  * plugin-load failure rejects the promise; services activated earlier in the
- * sequence remain context-owned and unwind with that context.
+ * sequence remain context-owned and unwind with that context. The PTC tool
+ * registry (`tools.mode: 'ptc'`) is awaited only when a `ptcRuntime` is
+ * already mounted; otherwise it activates once the caller mounts one after
+ * this function.
  * @param ctx - test context that owns the mounted services.
  * @param options - optional service configuration forwarded without mutation.
- * @returns after every prerequisite service has activated.
+ * @returns after every prerequisite service has activated, except a PTC registry still waiting for `ptcRuntime`.
  */
 export async function mountAgentLoopTestDependencies(
   ctx: Context,
@@ -148,8 +151,11 @@ export async function mountAgentLoopTestDependencies(
     await ctx.use(WorkingDirectoryContext)
   }
   await ctx.use(ToolRuntime)
-  if (options.tools?.mode === 'ptc') await ctx.use(PtcToolRegistry, { ...options.tools.maxParallelSubCalls !== undefined ? { maxParallelSubCalls: options.tools.maxParallelSubCalls } : {} })
-  else await ctx.use(NativeToolRegistry)
+  if (options.tools?.mode === 'ptc') {
+    const { maxParallelSubCalls } = options.tools
+    const registry = ctx.use(PtcToolRegistry, maxParallelSubCalls !== undefined ? { maxParallelSubCalls } : {})
+    if (ctx.get('ptcRuntime') !== undefined) await registry
+  } else await ctx.use(NativeToolRegistry)
   await ctx.use(AgentRegistry)
 }
 

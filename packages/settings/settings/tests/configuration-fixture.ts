@@ -54,7 +54,7 @@ export async function configurationFixture(
     if (options.hmr !== false) {
       await ctx.use(Timer)
       const hmr = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
-      await hmr.await()
+      await hmr
       await ctx.hmr.runExclusive(async () => {})
     }
     return ctx

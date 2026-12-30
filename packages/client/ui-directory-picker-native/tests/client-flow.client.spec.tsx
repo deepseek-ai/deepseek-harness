@@ -32,7 +32,7 @@ const FACTORY = 'factory:directory.browser.native'
 /** Raw registry bench: observes contributed definitions without needing a render pass. */
 async function bench(allows: (action: string) => boolean = () => true) {
   const ctx = new Context()
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   new StaticRemoteAccess(ctx, allows)
   const pickDirectory = vi.fn(async (): Promise<string | null> => '/tmp/picked')
   ctx.provide('uiWorkspace', { pickDirectory } as never)
@@ -64,7 +64,7 @@ describe('directory-picker-native client half', () => {
   it('registers its Factory definition with no hole declared and no backend mounted, and leaves with its fiber', async () => {
     const b = await bench()
     const fiber = b.ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     expect(b.slots.snapshot(FACTORY)).toMatchObject([{ type: 'factory', name: 'directory.browser.native', scope: 'root', children: [] }])
     // Registry-contribution disposal proof: the fiber going down withdraws the definition.
     await fiber.dispose()
@@ -75,7 +75,7 @@ describe('directory-picker-native client half', () => {
     const allows = vi.fn(() => false)
     const b = await bench(allows)
     const fiber = b.ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     expect(allows).toHaveBeenCalledWith('directoryPicker/pick')
     expect(b.slots.snapshot(FACTORY)).toEqual([])
     await fiber.dispose()
@@ -84,9 +84,9 @@ describe('directory-picker-native client half', () => {
   it('fails loudly instead of deduplicating a duplicate package row', async () => {
     const b = await bench()
     const first = b.ctx.use({ inject: [...inject], apply })
-    await first.await()
+    await first
     const duplicate = b.ctx.use({ inject: [...inject], apply })
-    await expect(duplicate.await()).rejects.toThrow(/already has a definition/)
+    await expect(duplicate).rejects.toThrow(/already has a definition/)
     expect(b.slots.snapshot(FACTORY)).toHaveLength(1)
     await first.dispose()
   })

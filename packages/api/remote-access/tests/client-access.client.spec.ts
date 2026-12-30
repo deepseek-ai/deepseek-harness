@@ -314,7 +314,7 @@ describe('remote-access whenAccess', () => {
         })
       },
     })
-    await guarded.await()
+    await guarded
     expect(log).toEqual([])
 
     access.stream().push(followOn({ kind: 'global' }))
@@ -431,7 +431,7 @@ describe('remote-access whenAccess', () => {
         ctx.effect(() => pauseUnload, 'pause caller unload')
       },
     })
-    await caller.await()
+    await caller
     const disposing = caller.dispose()
     await vi.waitFor(() => { expect(pauseUnload).toHaveBeenCalledOnce() })
     access.stream().push(followOn({ kind: 'global' }))
@@ -474,7 +474,7 @@ describe('whenAllowed', () => {
         ctx.effect(() => () => { driven.set(true) }, 'grant during unload')
       },
     })
-    await caller.await()
+    await caller
     await caller.dispose()
     expect(callback).not.toHaveBeenCalled()
     await root.fiber.dispose()

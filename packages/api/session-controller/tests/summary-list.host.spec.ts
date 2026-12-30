@@ -65,9 +65,10 @@ async function harness(): Promise<{ ctx: Context; sessionContext: Context }> {
   const ctx = new Context()
   ownedContexts.add(ctx)
   await ctx.use(SessionStore)
-  await ctx.use(AgentRegistry)
+  const agents = ctx.use(AgentRegistry)
   await ctx.use(PersistedSessionDataService)
   await ctx.use(SessionProjectionRegistry)
+  await agents
   ctx.provide('tools', { register: () => () => {} } as never)
   await ctx.sessionProjections.register(agentPresetProjectionDefinition)
   await ctx.use({ name: turnOutlineName, inject: turnOutlineInject, apply: turnOutlineApply })

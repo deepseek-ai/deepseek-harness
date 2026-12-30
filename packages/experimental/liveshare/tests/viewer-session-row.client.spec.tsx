@@ -22,7 +22,7 @@ afterEach(async () => {
 async function bench() {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const slots = ctx.get('slots') as SlotRegistry
   slots.register({ name: 'root', children: {
     'sidebar.workspaces.session.menu.item': { kind: 'list', scope: 'root' },
@@ -32,7 +32,7 @@ async function bench() {
   locale.setLocale('zh')
   ctx.provide('locale', locale)
   locale.register(NS, { zh, en })
-  await ctx.use({ inject: [...inject], apply }).await()
+  await ctx.use({ inject: [...inject], apply })
   const entry = slots.entriesOfSlot('sidebar.session.row.leading')[0]!
   const View = entry.component as (props: Record<string, unknown>) => ReactNode
   const marker = (projectionValues?: unknown, sourceTitle?: string) => render(<View

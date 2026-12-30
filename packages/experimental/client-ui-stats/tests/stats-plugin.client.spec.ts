@@ -147,7 +147,7 @@ interface PluginBench {
 /** Mount the browser plugin on a real Cordis context with stub services. */
 async function mountPlugin(): Promise<PluginBench> {
   const ctx = new Context()
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const events: ConversationNodeDefinition[] = []
   const views: ConversationViewDefinition[] = []
   let snapshot: StatsSnapshot | undefined
@@ -224,7 +224,7 @@ async function mountPlugin(): Promise<PluginBench> {
     children: { 'conversation.view': { kind: 'list', scope: 'session' } },
   } as never, () => null)
   const fiber = ctx.use({ inject: [...clientInject], apply: clientApply })
-  await fiber.await()
+  await fiber
   return {
     ctx,
     fiber,

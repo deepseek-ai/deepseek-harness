@@ -42,13 +42,13 @@ async function bench() {
   // the Remote face needs `$on` even where this spec dispatches none.
   ctx.provide('remote', { commands: commandsRemote, $on: () => () => {} })
   ctx.provide('remote:commands', commandsRemote)
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   ctx.slots.register({
     name: 'root', children: { 'conversation.input.overlay': { kind: 'list', scope: 'session' } },
   } as never, (() => null) as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const fiber = ctx.use({ inject: [...inject], apply })
-  await fiber.await()
+  await fiber
   const mint = (key: string) => {
     const id = sid(key)
     const binding = sessions.binding(id) ?? sessions.retainFor(ctx, id).binding

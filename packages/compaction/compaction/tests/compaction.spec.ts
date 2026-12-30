@@ -119,7 +119,8 @@ describe('CompactionEngine seam', () => {
 
   it('disposing the fiber unregisters ctx.compaction (HMR safety)', async () => {
     const ctx = new Context()
-    const fiber = await ctx.use(StubCompactionEngine)
+    const fiber = ctx.use(StubCompactionEngine)
+    await fiber
     expect(ctx.compaction).toBeInstanceOf(StubCompactionEngine)
     await fiber.dispose()
     expect(ctx.compaction).toBeUndefined()

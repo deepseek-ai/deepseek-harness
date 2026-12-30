@@ -254,7 +254,7 @@ export class Entry {
     } finally {
       this._initTask = undefined
     }
-    this.fiber?.await().catch(() => {}).finally(() => {
+    void this.fiber?.settle().then(() => {
       if (this.loader.getTasks().length) return
       this.ctx[Context.services].notify(['loader'])
     })

@@ -167,7 +167,7 @@ describe('ResourceRegistry providers', () => {
     const fiber = b.ctx.use({
       apply: (child: Context) => { child.effect(() => b.registry.register(b.provider), 'spec: feed provider') },
     })
-    await fiber.await()
+    await fiber
     expect(b.snapshot().status).toBe('loading')
     await fiber.dispose()
     expect(b.snapshot().status).toBe('none')
@@ -178,7 +178,7 @@ describe('ResourceRegistry providers', () => {
     const root = new Context()
     let registry: ResourceRegistry | undefined
     const fiber = root.use({ apply: (child: Context) => { registry = new ResourceRegistry(child) } })
-    await fiber.await()
+    await fiber
     const { provider } = scriptedProvider()
     registry!.register(provider)
     registry!.source(A).subscribe(() => {})

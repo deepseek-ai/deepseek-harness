@@ -5,7 +5,7 @@ import { basename, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { HarnessError, ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -138,7 +138,7 @@ async function boot(command: readonly string[], config: Partial<Config> & { exec
   for (const [specifier, plugin] of modules) context.loader.builtins[specifier] = plugin
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await context.loader.await()
-  for (const entry of context.loader.entries()) await entry.fiber?.await()
+  for (const entry of context.loader.entries()) await entry.fiber
   return context
 }
 
@@ -369,7 +369,7 @@ describe('execution host through real Loader composition', () => {
     expect(seen.slice(1)).toEqual([['local'], ['local', 'build']])
     const fiber = ctx.loader.resolve(id).fiber!
     ctx.loader.remove(id)
-    await fiber.await()
+    expect(await fiber.settle()).toEqual({ state: FiberState.DISPOSED })
     expect(seen.slice(3)).toEqual([['local']])
     expect(() => ctx.execHosts.get(ExecHostHandle('build'))).toThrow('not registered')
     const info = { handle: ExecHostHandle('direct'), displayName: 'Direct' }

@@ -26,7 +26,8 @@ it.each([0, 1, 2])('retains Agent resources until all work exits with %i failed 
     await ctx.fiber.dispose()
   })
   await mountAgentLoopTestDependencies(ctx)
-  const loop = await ctx.use(AgentLoop, {})
+  const loop = ctx.use(AgentLoop, {})
+  await loop
   const failed = []
   for (let index = 0; index < failures; index++) {
     const handle = await ctx.agents.create({ sessionId: brandString<SessionId>(`failed-cleanup-${index}`) })
@@ -35,7 +36,8 @@ it.each([0, 1, 2])('retains Agent resources until all work exits with %i failed 
     failed.push({ handle, error })
   }
   let ownerCtx!: Context
-  const owner = await ctx.use(Object.assign((inner: Context) => { ownerCtx = inner }, { inject: ['agents'] }))
+  const owner = ctx.use(Object.assign((inner: Context) => { ownerCtx = inner }, { inject: ['agents'] }))
+  await owner
   const { agent } = await ownerCtx.agents.create({ sessionId: brandString<SessionId>('pending-cleanup') })
   const aborted = Promise.withResolvers<undefined>()
   let workExited = false
@@ -90,7 +92,8 @@ it.each(['loop', 'root'] as const)('unloads %s while a background child is stopp
   })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await ctx.use(JsonlSessionPersistence, { root })
-  const loop = await ctx.use(AgentLoop, {})
+  const loop = ctx.use(AgentLoop, {})
+  await loop
   await ctx.use(SubagentRuntime)
   await ctx.use(LocalJobRegistry)
   await ctx.use(SubagentSpawn)
@@ -155,7 +158,8 @@ it.each([false, true])('releases the Agent scope after cancel failure with scope
   await mountAgentLoopTestDependencies(ctx)
   await ctx.use(AgentLoop, {})
   let ownerCtx!: Context
-  const owner = await ctx.use(Object.assign((inner: Context) => { ownerCtx = inner }, { inject: ['agents'] }))
+  const owner = ctx.use(Object.assign((inner: Context) => { ownerCtx = inner }, { inject: ['agents'] }))
+  await owner
   const handle = await ownerCtx.agents.create({ sessionId: brandString<SessionId>('failed-owner-cleanup') })
   let scopeDisposed = false
   handle.agent.ctx.effect(() => () => { scopeDisposed = true })

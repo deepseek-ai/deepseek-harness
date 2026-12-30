@@ -38,7 +38,8 @@ async function harness(config: Config, script: ConstructorParameters<typeof Mock
   await ctx.use(AgentLoop, {})
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
-  const fiber = await ctx.use(latestReminder, config)
+  const fiber = ctx.use(latestReminder, config)
+  await fiber
   const agent = await createTestAgent(ctx, brandString<SessionId>('reminder'), { provider: 'mock', model: 'mock' })
   return { ctx, adapter, agent, fiber }
 }

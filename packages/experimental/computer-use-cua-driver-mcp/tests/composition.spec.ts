@@ -198,7 +198,7 @@ describe('installed Cua Driver Loader composition', () => {
     const { ctx, root } = await load('fail')
     const entry = [...ctx.loader.entries()].find(item => item.options.id === 'computer-use-driver')
     expect(entry?.fiber?.state).toBe(FiberState.FAILED)
-    await expect(entry?.fiber?.await()).rejects.toThrow('initial connection or tool synchronization failed')
+    await expect(entry?.fiber).rejects.toThrow('initial connection or tool synchronization failed')
     expect(ctx.computerUse.providerName).toBeUndefined()
     expect(ctx.tools.get(TOOL)).toBeUndefined()
     const events = await driverEvents(root)

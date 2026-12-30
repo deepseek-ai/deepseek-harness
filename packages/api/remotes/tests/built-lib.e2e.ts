@@ -93,7 +93,7 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
           return next ?? current
         },
       })
-      await host.use({ inject: connectionHost.inject, apply: connectionHost.apply }).await()
+      await host.use({ inject: connectionHost.inject, apply: connectionHost.apply })
       await host.use(TypertRegistry)
       await host.use(SessionProjectionRegistry)
       await host.use(AgentRegistry)
@@ -152,7 +152,7 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
       const previousFetch = globalThis.fetch
       try {
         globalThis.document = { baseURI: origin + '/' }
-        await host.use(await import(urls.tokenProvider), { cookieMaxAgeDays: 30 }).await()
+        await host.use(await import(urls.tokenProvider), { cookieMaxAgeDays: 30 })
         const entries = []
         host.emit(host.webServer, 'webserver/entry-url', origin + '/', entries)
         if (entries.length !== 1) throw new Error('Token did not contribute exactly one login URL')

@@ -115,9 +115,10 @@ describe('CommandRuntime', () => {
   it('removes a registration when its contributing plugin fiber is disposed', async () => {
     const ctx = await mount()
     const { agent } = await mintAgentScope(ctx, 'a')
-    const fiber = await ctx.use(Object.assign((inner: Context) => {
+    const fiber = ctx.use(Object.assign((inner: Context) => {
       inner.commands.register(command('temporary'))
     }, { inject: ['commands'] }))
+    await fiber
     expect(ctx.commands.find(agent, 'temporary')).toBeDefined()
 
     await fiber.dispose()

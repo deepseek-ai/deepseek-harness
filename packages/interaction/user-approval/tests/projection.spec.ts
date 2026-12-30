@@ -16,7 +16,8 @@ async function harness() {
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.use(SessionStore)
   await ctx.use(PersistedSessionDataService)
-  const registry = await ctx.use(SessionProjectionRegistry)
+  const registry = ctx.use(SessionProjectionRegistry)
+  await registry
   return { ctx, registry }
 }
 
@@ -77,7 +78,8 @@ describe('approval state', () => {
 
   it('rebuilds policy and turn state before a replacement service becomes ready without replaying decisions', async () => {
     const { ctx } = await harness()
-    const owner = await ctx.use(ApprovalService)
+    const owner = ctx.use(ApprovalService)
+    await owner
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('approval-replacement-rebuild') })
     expect(ctx.approval.overrideOf(session)).toBeUndefined()
     await expect(ctx.approval.request({ agent: agentFor(session), toolName: 'echo' })).rejects.toThrow('outside an open turn')
@@ -118,7 +120,8 @@ describe('approval state', () => {
 
   it('uses the retained reader for current reads and releases the unit with the service', async () => {
     const { ctx } = await harness()
-    const service = await ctx.use(ApprovalService)
+    const service = ctx.use(ApprovalService)
+    await service
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('approval-retained-reader') })
     setApprovalPolicy(session, 'never')
     expect(ctx.approval.overrideOf(session)).toBe('never')
@@ -174,11 +177,18 @@ describe('approval state', () => {
     const errorLog = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
     onTestFinished(() => { errorLog.mockRestore() })
     const fiber = ctx.use(ApprovalService)
-    await expect(fiber.await().then(() => undefined, (error: unknown) =>
+    await expect(fiber.then().then(() => undefined, (error: unknown) =>
       error instanceof Error ? error.message : String(error),
     )).resolves.toContain('stateVersion')
     expect(fiber.state).toBe(FiberState.FAILED)
     expect(errorLog).toHaveBeenCalled()
+  })
+
+  it('fails activation when its policy prompt registration fails', async () => {
+    const { ctx } = await harness()
+    await ctx.use(SystemPrompt)
+    vi.spyOn(ctx.systemPrompt, 'context').mockImplementation(() => { throw new Error('prompt registration failed') })
+    await expect(ctx.use(ApprovalService)).rejects.toThrow('prompt registration failed')
   })
 
   it('provides the same policy when the optional prompt service loads or restarts later', async () => {
@@ -186,7 +196,8 @@ describe('approval state', () => {
     await ctx.use(ApprovalService)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('approval-late-prompt') })
     setApprovalPolicy(session, 'never')
-    const promptOwner = await ctx.use(SystemPrompt)
+    const promptOwner = ctx.use(SystemPrompt)
+    await promptOwner
     const context = { agent: agentFor(session) }
     const first = (await ctx.systemPrompt.assemble(context)).contexts.filter(entry => entry.name === 'approval:policy')
     expect(first).toHaveLength(1)
@@ -207,7 +218,7 @@ describe('approval state', () => {
     expect(ctx.get('approval')).toBeUndefined()
 
     await ctx.use(SessionProjectionRegistry)
-    await ctx.fiber.await()
+    await ctx.fiber
     const next = await createLiveSession(ctx, { id: brandString<SessionId>('approval-registry-restored') })
     setApprovalPolicy(next, 'ask')
     expect(ctx.approval.overrideOf(next)).toBe('ask')

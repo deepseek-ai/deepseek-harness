@@ -161,7 +161,8 @@ runPersistenceContract('jsonl-zstd', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-jsonl-zstd-contract-'))
   const instance = async (): Promise<{ context: Context; persistence: SessionPersistence; dispose: () => Promise<void> }> => {
     const ctx = new Context()
-    const fiber = await ctx.use(JsonlSessionPersistence, { root })
+    const fiber = ctx.use(JsonlSessionPersistence, { root })
+    await fiber
     return {
       context: ctx,
       persistence: ctx.sessionPersistence,

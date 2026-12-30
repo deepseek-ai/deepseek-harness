@@ -16,9 +16,9 @@ Plugin loading and dependency injection.
  *
  * @param deps — required services, as an array or a name → config map.
  * @param callback — plugin body called with `(ctx, config)`.
- * @returns the fiber; awaiting it settles once loading finished.
+ * @returns the fiber; awaiting it waits until the fiber settles (see {@link Fiber.then}).
  */
-inject(deps: Inject, callback: Component.Function<void>): Fiber & PromiseLike<Fiber>
+inject(deps: Inject, callback: Component.Function<void>): Fiber<void>
 ```
 
 Run a callback once the requested services are available.
@@ -28,7 +28,7 @@ Shorthand for `ctx.use({ inject, apply: callback })`: the callback is unloaded a
 - `deps` — required services, as an array or a name → config map.
 - `callback` — plugin body called with `(ctx, config)`.
 
-**Returns** the fiber; awaiting it settles once loading finished.
+**Returns** the fiber; awaiting it waits until the fiber settles (see `Fiber.then`).
 
 [Source](../../vendor/cordis/src/registry.ts)
 
@@ -40,10 +40,10 @@ Shorthand for `ctx.use({ inject, apply: callback })`: the callback is unloaded a
  *
  * @param plugin — a function, class, or `{ apply }` object plugin.
  * @param args — the plugin config, validated against its `Config` schema.
- * @returns the fiber; awaiting it settles once loading finished
- * (rejecting on config or startup errors).
+ * @returns the fiber; awaiting it resolves to the class instance once the fiber is active
+ * and rejects if it settles in another state (see {@link Fiber.then}).
  */
-use<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
+use<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
 ```
 
 Load a plugin in the current context.
@@ -51,7 +51,7 @@ Load a plugin in the current context.
 - `plugin` — a function, class, or `{ apply }` object plugin.
 - `args` — the plugin config, validated against its `Config` schema.
 
-**Returns** the fiber; awaiting it settles once loading finished (rejecting on config or startup errors).
+**Returns** the fiber; awaiting it resolves to the class instance once the fiber is active and rejects if it settles in another state (see `Fiber.then`).
 
 [Source](../../vendor/cordis/src/registry.ts)
 
@@ -63,11 +63,11 @@ Load a plugin in the current context.
  *
  * @param plugin — a function, class, or `{ apply }` object plugin.
  * @param args — the plugin config, validated against its `Config` schema.
- * @returns the fiber; awaiting it settles once loading finished
- * (rejecting on config or startup errors).
+ * @returns the fiber; awaiting it resolves to the class instance once the fiber is active
+ * and rejects if it settles in another state (see {@link Fiber.then}).
  * @deprecated Use {@linkcode Context.use} instead.
  */
-plugin<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
+plugin<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
 ```
 
 Load a plugin in the current context.
@@ -75,7 +75,7 @@ Load a plugin in the current context.
 - `plugin` — a function, class, or `{ apply }` object plugin.
 - `args` — the plugin config, validated against its `Config` schema.
 
-**Returns** the fiber; awaiting it settles once loading finished (rejecting on config or startup errors).
+**Returns** the fiber; awaiting it resolves to the class instance once the fiber is active and rejects if it settles in another state (see `Fiber.then`).
 
 [Source](../../vendor/cordis/src/registry.ts)
 

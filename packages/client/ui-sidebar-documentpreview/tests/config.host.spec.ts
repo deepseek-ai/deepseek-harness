@@ -27,6 +27,6 @@ it('activates without Host behavior', async () => {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   const fiber = ctx.use(host, {})
-  await fiber.await()
+  await fiber
   await fiber.dispose()
 })

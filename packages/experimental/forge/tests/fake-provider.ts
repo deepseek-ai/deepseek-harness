@@ -189,8 +189,8 @@ export async function forgeContext(config: Config = {}): Promise<Context> {
   return ctx
 }
 
-/** Register `provider` from its own plugin fiber, returning that fiber. */
-export async function provide(ctx: Context, provider: ForgeProvider): Promise<Fiber> {
+/** Register `provider` from its own plugin fiber, returning that fiber once active. */
+export async function provide(ctx: Context, provider: ForgeProvider): Promise<{ fiber: Fiber }> {
   const fiber = ctx.use({
     inject: ['forge'],
     apply(child: Context) {
@@ -198,7 +198,7 @@ export async function provide(ctx: Context, provider: ForgeProvider): Promise<Fi
     },
   })
   await fiber
-  return fiber
+  return { fiber }
 }
 
 /**

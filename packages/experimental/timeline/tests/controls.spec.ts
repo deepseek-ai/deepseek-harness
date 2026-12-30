@@ -112,7 +112,8 @@ describe('durable asynchronous work requests', () => {
       expect(JSON.stringify(read.content)).toContain('Recovery checks')
       await expect(f.edit({ ...request, intent: 'resume' })).rejects.toThrow('identity')
       await f.plugin.dispose()
-      const loaded = await f.ctx.use(Timeline, { intervalMs: 86400000, rollupFactors: [] })
+      const loaded = f.ctx.use(Timeline, { intervalMs: 86400000, rollupFactors: [] })
+      await loaded
       try {
         expect(f.view().annotations).toEqual([saved])
         expect(await f.edit(request)).toMatchObject({ dispatch: false })

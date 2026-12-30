@@ -161,6 +161,14 @@ type GetComponentConfig<P> =
   ? S
   : GetComponentParameters<P>[0]
 
+/** The value an awaited fiber of the plugin resolves to when it is active. */
+type GetComponentInstance<P> =
+  | P extends new (...args: any) => infer I
+  ? I
+  : P extends { apply: new (...args: any) => infer I }
+  ? I
+  : void
+
 declare module './context.ts' {
   export interface Context {
     /**
@@ -171,28 +179,28 @@ declare module './context.ts' {
      *
      * @param deps — required services, as an array or a name → config map.
      * @param callback — plugin body called with `(ctx, config)`.
-     * @returns the fiber; awaiting it settles once loading finished.
+     * @returns the fiber; awaiting it waits until the fiber settles (see {@link Fiber.then}).
      */
-    inject(deps: Inject, callback: Component.Function<void>): Fiber & PromiseLike<Fiber>
+    inject(deps: Inject, callback: Component.Function<void>): Fiber<void>
     /**
      * Load a plugin in the current context.
      *
      * @param plugin — a function, class, or `{ apply }` object plugin.
      * @param args — the plugin config, validated against its `Config` schema.
-     * @returns the fiber; awaiting it settles once loading finished
-     * (rejecting on config or startup errors).
+     * @returns the fiber; awaiting it resolves to the class instance once the fiber is active
+     * and rejects if it settles in another state (see {@link Fiber.then}).
      */
-    use<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
+    use<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
     /**
      * Load a plugin in the current context.
      *
      * @param plugin — a function, class, or `{ apply }` object plugin.
      * @param args — the plugin config, validated against its `Config` schema.
-     * @returns the fiber; awaiting it settles once loading finished
-     * (rejecting on config or startup errors).
+     * @returns the fiber; awaiting it resolves to the class instance once the fiber is active
+     * and rejects if it settles in another state (see {@link Fiber.then}).
      * @deprecated Use {@linkcode Context.use} instead.
      */
-    plugin<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
+    plugin<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
   }
 }
 
@@ -305,9 +313,9 @@ export class ComponentRegistry {
    *
    * @param inject — required services, as an array or a name → config map.
    * @param callback — plugin body called with `(ctx, config)`.
-   * @returns the fiber; awaiting it settles once loading finished.
+   * @returns the fiber; awaiting it waits until the fiber settles (see {@link Fiber.then}).
    */
-  inject(inject: Inject, callback: Component.Function<void>) {
+  inject(inject: Inject, callback: Component.Function<void>): Fiber<void> {
     return this.use({ inject, apply: callback, name: callback.name })
   }
 
@@ -321,9 +329,9 @@ export class ComponentRegistry {
    * @param plugin — a function, class, or `{ apply }` object plugin.
    * @param config — the plugin config, validated against its `Config` schema.
    * @param getOuterStack — captures the caller stack for effect diagnostics.
-   * @returns the fiber; awaiting it settles once loading finished.
+   * @returns the fiber; awaiting it waits until the fiber settles (see {@link Fiber.then}).
    */
-  use(plugin: Component, config?: any, getOuterStack = buildOuterStack()) {
+  use<P extends Component>(plugin: P, config?: any, getOuterStack = buildOuterStack()): Fiber<GetComponentInstance<P>> {
     // check if it's a valid plugin
     const callback = this.resolve(plugin)
     if (!callback) throw new Error('invalid plugin, expect function or object with an "apply" method, received ' + typeof plugin)
@@ -337,12 +345,7 @@ export class ComponentRegistry {
       this._internal.set(callback, runtime)
     }
 
-    const fiber = new Fiber(this.ctx, config, Inject.resolve(plugin.inject), runtime, getOuterStack)
-    const wrapped = Object.create(fiber) as Fiber & PromiseLike<Fiber>
-    wrapped.then = (onFulfilled, onRejected) => {
-      return fiber.await().then(onFulfilled, onRejected)
-    }
-    return wrapped
+    return new Fiber(this.ctx, config, Inject.resolve(plugin.inject), runtime, getOuterStack)
   }
 
   /**
@@ -351,10 +354,10 @@ export class ComponentRegistry {
    * @param plugin — a function, class, or `{ apply }` object plugin.
    * @param config — the plugin config, validated against its `Config` schema.
    * @param getOuterStack — captures the caller stack for effect diagnostics.
-   * @returns the fiber; awaiting it settles once loading finished.
+   * @returns the fiber; awaiting it waits until the fiber settles (see {@link Fiber.then}).
    * @deprecated Use {@linkcode ComponentRegistry.use} instead.
    */
-  plugin(plugin: Component, config?: any, getOuterStack = buildOuterStack()) {
+  plugin<P extends Component>(plugin: P, config?: any, getOuterStack = buildOuterStack()): Fiber<GetComponentInstance<P>> {
     return this.use(plugin, config, getOuterStack)
   }
 }

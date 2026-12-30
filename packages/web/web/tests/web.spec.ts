@@ -66,9 +66,10 @@ describe('WebRuntime registration', () => {
 
   it('disposes provider registrations when the contributing fiber is disposed (HMR safety)', async () => {
     const { ctx, web } = await mountWeb()
-    const fiber = await ctx.use(Object.assign((inner: Context) => {
+    const fiber = ctx.use(Object.assign((inner: Context) => {
       inner.web.registerSearchProvider(makeSearchProvider('exa', available, () => Promise.resolve(searchResult('exa'))))
     }, { inject: ['web'] }))
+    await fiber
     await expect(web.search({ query: 'q' })).resolves.toMatchObject({ content: 'exa' })
     await fiber.dispose()
     await expect(web.search({ query: 'q' })).rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_UNAVAILABLE' }))
@@ -130,9 +131,10 @@ describe('WebRuntime provider listing', () => {
     const { ctx, web } = await mountWeb()
     let changes = 0
     ctx.on('web/providers-changed', () => { changes += 1 })
-    const fiber = await ctx.use(Object.assign((inner: Context) => {
+    const fiber = ctx.use(Object.assign((inner: Context) => {
       inner.web.registerSearchProvider({ ...makeSearchProvider('custom', available, () => Promise.resolve(searchResult('custom'))), title: 'Custom' })
     }, { inject: ['web'] }))
+    await fiber
     expect(web.listProviders().search).toEqual([{ id: 'custom', title: 'Custom' }])
     expect(changes).toBe(1)
     await fiber.dispose()

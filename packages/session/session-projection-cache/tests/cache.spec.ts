@@ -180,7 +180,8 @@ async function harness(options: HarnessOptions = {}) {
   await ctx.use(PersistedSessionDataService)
   await ctx.use(SessionProjectionRegistry)
   await ctx.sessionProjections.register(marksUnit(options.stateVersion))
-  const fiber = await ctx.use(SessionProjectionCache, options.config ?? { writeEveryEvents: 100, writeIntervalMs: 60_000 })
+  const fiber = ctx.use(SessionProjectionCache, options.config ?? { writeEveryEvents: 100, writeIntervalMs: 60_000 })
+  await fiber
   return { ctx, root, fiber, cache: ctx.sessionProjectionCache }
 }
 
@@ -212,9 +213,10 @@ function releasableSecondaryUnit(ctx: Context) {
 /** Create a Session owned by its own fiber; disposing `owner` detaches it. */
 async function ownedSession(ctx: Context, id: SessionId) {
   let session: SessionInterface | undefined
-  const owner = await ctx.use(Object.assign(async (inner: Context) => {
+  const owner = ctx.use(Object.assign(async (inner: Context) => {
     session = await createLiveSession(inner, { id })
   }, { inject: ['sessions'] }))
+  await owner
   if (session === undefined) throw new Error('session was not created')
   return { session, owner }
 }
@@ -299,9 +301,10 @@ describe('SessionProjectionCache write policy', () => {
     const created = whenWritten(ctx, id)
     // Sessions dispose with their owning fiber: create in a child plugin.
     let session: SessionInterface | undefined
-    const owner = await ctx.use(Object.assign(async (inner: Context) => {
+    const owner = ctx.use(Object.assign(async (inner: Context) => {
       session = await createLiveSession(inner, { id })
     }, { inject: ['sessions'] }))
+    await owner
     if (session === undefined) throw new Error('session was not created')
     await created
     mark(session, ['live'])
@@ -313,7 +316,8 @@ describe('SessionProjectionCache write policy', () => {
 
   it('writes the last state of a unit released before the detach write', async () => {
     const { ctx, root } = await harness()
-    const unitOwner = await releasableSecondaryUnit(ctx)
+    const unitOwner = releasableSecondaryUnit(ctx)
+    await unitOwner
     const id = brandString<SessionId>('released-exact')
     const created = whenWritten(ctx, id)
     const { session, owner } = await ownedSession(ctx, id)
@@ -335,7 +339,8 @@ describe('SessionProjectionCache write policy', () => {
 
   it('keeps a released unit at the event it reached while later events advance the live units', async () => {
     const { ctx, root } = await harness()
-    const unitOwner = await releasableSecondaryUnit(ctx)
+    const unitOwner = releasableSecondaryUnit(ctx)
+    await unitOwner
     const id = brandString<SessionId>('released-behind')
     const created = whenWritten(ctx, id)
     const { session, owner } = await ownedSession(ctx, id)

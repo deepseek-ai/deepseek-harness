@@ -194,12 +194,12 @@ async function setup(options: SetupOptions = {}) {
   Object.assign(ctx.loader.builtins, modules, { include: Include, 'tool-cua': ToolCua })
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
-  for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  for (const entry of ctx.loader.entries()) await entry.fiber
 
   const lifetime = new AbortController()
   // The server is created from a fiber of its own, as the profile frontend creates it, so a test can unload that owner.
   const created = Promise.withResolvers<CuaMcpServer>()
-  const frontend = await ctx.use({
+  const frontend = ctx.use({
     name: 'cua-mcp-composition-frontend',
     inject: ['agents', 'agentPresets', 'tools', 'systemPrompt', 'attachments'],
     apply(owner: Context) {
@@ -207,6 +207,7 @@ async function setup(options: SetupOptions = {}) {
         .then(created.resolve, created.reject)
     },
   })
+  await frontend
   const adapter = await created.promise
   const elicitation = options.elicit === 'url-only' ? { url: {} } : {}
   const client = new Client({ name: 'composition', version: '1' }, options.elicit === undefined ? {} : { capabilities: { elicitation } })

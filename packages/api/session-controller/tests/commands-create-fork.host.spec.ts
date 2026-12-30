@@ -313,9 +313,10 @@ describe('Session fork failures', () => {
     }) as never)
     const create = vi.spyOn(ctx.agents, 'createFromData')
     let ownerCtx = ctx
-    const owner = await ctx.use(Object.assign((inner: Context) => { ownerCtx = inner }, {
+    const owner = ctx.use(Object.assign((inner: Context) => { ownerCtx = inner }, {
       inject: ['agents', 'sessionQuery', 'workspaceRegistry'],
     }))
+    await owner
     const controller = new SessionCommandController(ownerCtx, controllerAgents(ctx), '/default')
     const starting = controller.fork({ sessionId: source.id })
     try {

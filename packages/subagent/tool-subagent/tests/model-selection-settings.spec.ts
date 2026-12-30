@@ -234,7 +234,7 @@ describe('SubagentModelSelectionConfig', () => {
             modelDiscovery: true,
           })
         })
-        await fiber.await()
+        await fiber
       },
     })
 

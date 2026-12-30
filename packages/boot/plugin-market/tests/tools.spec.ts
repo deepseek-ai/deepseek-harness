@@ -40,7 +40,8 @@ async function fixture(indexes: readonly string[] = [URL_A]) {
   await ctx.use(SystemPrompt)
   await ctx.use(ToolRuntime)
   await ctx.use(NativeToolRegistry)
-  const fiber = await ctx.use(tool)
+  const fiber = ctx.use(tool)
+  await fiber
   const call = async (args: unknown, signal = new AbortController().signal) => {
     const result = await executeToolFixture(ctx, { name: 'plugin_market', arguments: args, callId: brandString<ToolCallId>('market-call'), signal })
     return { ...result, json: typeof result.value === 'string' ? JSON.parse(result.value) as Record<string, unknown> : undefined }
@@ -232,7 +233,8 @@ it('registers the tool only while the pluginMarket service is mounted', async ()
   await ctx.use(NativeToolRegistry)
   await ctx.use(tool)
   expect(ctx.tools.get('plugin_market')).toBeUndefined()
-  const market = await ctx.use(PluginMarket, { indexes: [], detailCacheDir: UNUSED_CACHE })
+  const market = ctx.use(PluginMarket, { indexes: [], detailCacheDir: UNUSED_CACHE })
+  await market
   await vi.waitFor(() => { expect(ctx.tools.get('plugin_market')).toBeDefined() })
   await market.dispose()
   await vi.waitFor(() => { expect(ctx.tools.get('plugin_market')).toBeUndefined() })

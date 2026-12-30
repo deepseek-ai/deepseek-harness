@@ -372,12 +372,13 @@ describe('SystemPrompt', () => {
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(SystemPrompt)
 
-    const fiber = await ctx.use(Object.assign((inner: Context) => {
+    const fiber = ctx.use(Object.assign((inner: Context) => {
       inner.systemPrompt.section({ name: 'scoped', order: 0, text: 'scoped section' })
       inner.systemPrompt.context({ name: 'scoped-context', order: 0, text: 'scoped context' })
       inner.systemPrompt.tools(() => ({ schemas: [{ name: 'scoped-tool', description: '', parameters: {} }] }))
       inner.systemPrompt.variable('scoped_var', () => 'v')
     }, { inject: ['systemPrompt'] }))
+    await fiber
 
     const before = await ctx.systemPrompt.assemble()
     expect(contributed(before)).toHaveLength(1)
@@ -692,9 +693,10 @@ describe('SystemPrompt', () => {
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(SystemPrompt)
 
-    const fiber = await ctx.use(Object.assign((inner: Context) => {
+    const fiber = ctx.use(Object.assign((inner: Context) => {
       inner.systemPrompt.tools(() => ({ schemas: [{ name: 'fiber-tool', description: '', parameters: {} }] }))
     }, { inject: ['systemPrompt'] }))
+    await fiber
 
     expect((await ctx.systemPrompt.assemble()).tools).toHaveLength(1)
     await fiber.dispose()

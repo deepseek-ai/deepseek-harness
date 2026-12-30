@@ -49,7 +49,8 @@ const { registerAclDiagnosisSkill, ACL_DIAGNOSIS_SKILL } = await import(pathToFi
 const ctx = new Context();
 try {
   await ctx.use(SkillRegistry);
-  const fiber = await ctx.use({ name: 'acl-skill-archive-probe', inject: ['skills'], apply: registerAclDiagnosisSkill });
+  const fiber = ctx.use({ name: 'acl-skill-archive-probe', inject: ['skills'], apply: registerAclDiagnosisSkill });
+  await fiber;
   const skill = await ctx.skills.get(ACL_DIAGNOSIS_SKILL);
   assert.equal(skill.resourceBase.kind, 'directory');
   const directory = skill.resourceBase.path;

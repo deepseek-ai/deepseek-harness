@@ -41,15 +41,17 @@ describe('dsh-session-query-sqlite real Loader path', () => {
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(SessionStore)
-    const persistence = await ctx.use(JsonlSessionPersistence, {
+    const persistence = ctx.use(JsonlSessionPersistence, {
       root: persistenceRoot,
       compression: 'none',
     })
+    await persistence
 
     const loader = Object.create(Loader.prototype) as Loader
     const unwrapped = loader.unwrapExports(queryModule) as Parameters<Context['use']>[0]
     expect(unwrapped).toBe(SqliteSessionQueryEngine)
-    const query = await ctx.use(unwrapped, { path: searchPath })
+    const query = ctx.use(unwrapped, { path: searchPath })
+    await query
 
     const id = brandString<SessionId>('loader-path')
     const writer = await ctx.sessionPersistence.create({ version: SESSION_FORMAT_VERSION, id, createdAt: 10, isSeeded: false })

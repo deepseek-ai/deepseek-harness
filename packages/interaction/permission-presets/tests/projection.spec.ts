@@ -52,7 +52,7 @@ async function agentFor(ctx: Context, session: Session) {
   return { agent, inject }
 }
 
-async function mountAuto(ctx: Context) {
+function mountAuto(ctx: Context) {
   return ctx.use(Object.assign((pluginCtx: Context) => {
     pluginCtx.permissionPresets.registerAuto(() => {})
   }, { inject: ['permissionPresets'] }))
@@ -96,7 +96,8 @@ describe('permissions projection unit', () => {
 
     expect(ctx.permissionPresets.catalog().options.map(option => option.value))
       .toEqual(['workspace-write', 'danger-full-access'])
-    const fiber = await mountAuto(ctx)
+    const fiber = mountAuto(ctx)
+    await fiber
     expect(ctx.permissionPresets.catalog().options.map(option => option.value))
       .toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
     expect(session.seq).toBe(beforeSeq)
@@ -108,7 +109,8 @@ describe('permissions projection unit', () => {
     expect(session.seq).toBe(beforeSeq)
     expect(ctx.sessionProjections.getProjections(session)).toEqual(beforeProjection)
 
-    const reinstalled = await mountAuto(ctx)
+    const reinstalled = mountAuto(ctx)
+    await reinstalled
     expect(ctx.permissionPresets.catalog().options.map(option => option.value))
       .toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
     expect(notifications).toEqual([1, 2, 3])
@@ -126,7 +128,8 @@ describe('permissions projection unit', () => {
     // oxlint-disable-next-line typescript/no-misused-promises -- the runtime intentionally contains thenable listeners.
     ctx.on('permission-presets/catalog-changed', async () => { throw 'async non-error failed' })
 
-    const fiber = await mountAuto(ctx)
+    const fiber = mountAuto(ctx)
+    await fiber
     await vi.waitFor(() => { expect(warned).toHaveBeenCalledTimes(4) })
     expect(warned).toHaveBeenCalledWith('permission: catalog-changed listener failed: sync non-error failed')
     expect(warned).toHaveBeenCalledWith('permission: catalog-changed listener failed: async non-error failed')
@@ -137,7 +140,8 @@ describe('permissions projection unit', () => {
   it('has no permissions key without the service, and drops it on unload (HMR safety)', async () => {
     const { ctx, session } = await harness({ withPermission: false })
     expect('permissions' in ctx.sessionProjections.getProjections(session).values).toBe(false)
-    const fiber = await ctx.use(PermissionPresetService, {})
+    const fiber = ctx.use(PermissionPresetService, {})
+    await fiber
     expect(ctx.sessionProjections.getProjections(session).values.permissions)
       .toMatchObject({ currentValue: 'workspace-write' })
     await fiber.dispose()
@@ -218,5 +222,5 @@ describe('/permission command', () => {
 
 it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(async (ctx) => {
   await harness({ ctx, withPermission: false })
-  return ctx.use(PermissionPresetService, {})
+  return { fiber: ctx.use(PermissionPresetService, {}) }
 }))
