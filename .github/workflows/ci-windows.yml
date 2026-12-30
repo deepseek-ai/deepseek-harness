@@ -101,6 +101,28 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      # The persistent self-hosted Windows pool keeps its own runner-level
+      # store; the ephemeral runner and Dependabot fallback restore the
+      # master-published cache in runner temp, on the workspace volume.
+      - name: Configure pnpm store path
+        id: pnpm-store
+        if: vars.DSH_CI_FAILOVER_WINDOWS != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        shell: pwsh
+        run: |
+          $storeRoot = Join-Path $env:RUNNER_TEMP 'pnpm-store'
+          "PNPM_CONFIG_STORE_DIR=$storeRoot" >> $env:GITHUB_ENV
+          $env:PNPM_CONFIG_STORE_DIR = $storeRoot
+          $storePath = (pnpm store path --silent).Trim()
+          "path=$storePath" >> $env:GITHUB_OUTPUT
+      - name: Restore pnpm store
+        id: pnpm-store-cache
+        if: vars.DSH_CI_FAILOVER_WINDOWS != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
       - name: Install (immutable)
         shell: pwsh
         # See 2026-08-30-windows-refs-store-block-clone-install for the
@@ -114,6 +136,20 @@ jobs:
           } else {
             pnpm install --frozen-lockfile
           }
+      # One master job writes the store once per lockfile; every other Windows
+      # job and pull request restores it. A restore-key hit still writes the
+      # new key because `cache-hit` is true only for the exact lockfile hash.
+      - name: Save pnpm store
+        if: >-
+          (vars.DSH_CI_FAILOVER_WINDOWS != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]')
+          && github.event_name == 'push' && github.ref == 'refs/heads/master'
+          && steps.pnpm-store-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        continue-on-error: true
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+
       - name: Run blocking Windows builds
         shell: pwsh
         run: pnpm run check:ci:windows-blocking
@@ -238,6 +274,28 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      # The persistent self-hosted Windows pool keeps its own runner-level
+      # store; the ephemeral runner and Dependabot fallback restore the
+      # master-published cache in runner temp, on the workspace volume.
+      - name: Configure pnpm store path
+        id: pnpm-store
+        if: vars.DSH_CI_FAILOVER_WINDOWS != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        shell: pwsh
+        run: |
+          $storeRoot = Join-Path $env:RUNNER_TEMP 'pnpm-store'
+          "PNPM_CONFIG_STORE_DIR=$storeRoot" >> $env:GITHUB_ENV
+          $env:PNPM_CONFIG_STORE_DIR = $storeRoot
+          $storePath = (pnpm store path --silent).Trim()
+          "path=$storePath" >> $env:GITHUB_OUTPUT
+      - name: Restore pnpm store
+        id: pnpm-store-cache
+        if: vars.DSH_CI_FAILOVER_WINDOWS != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
       - name: Install (immutable)
         shell: pwsh
         # See 2026-08-30-windows-refs-store-block-clone-install for the
@@ -303,6 +361,28 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      # The persistent self-hosted Windows pool keeps its own runner-level
+      # store; the ephemeral runner and Dependabot fallback restore the
+      # master-published cache in runner temp, on the workspace volume.
+      - name: Configure pnpm store path
+        id: pnpm-store
+        if: vars.DSH_CI_FAILOVER_WINDOWS != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        shell: pwsh
+        run: |
+          $storeRoot = Join-Path $env:RUNNER_TEMP 'pnpm-store'
+          "PNPM_CONFIG_STORE_DIR=$storeRoot" >> $env:GITHUB_ENV
+          $env:PNPM_CONFIG_STORE_DIR = $storeRoot
+          $storePath = (pnpm store path --silent).Trim()
+          "path=$storePath" >> $env:GITHUB_OUTPUT
+      - name: Restore pnpm store
+        id: pnpm-store-cache
+        if: vars.DSH_CI_FAILOVER_WINDOWS != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
       - name: Install (immutable)
         shell: pwsh
         # See 2026-08-30-windows-refs-store-block-clone-install for the
@@ -362,6 +442,28 @@ jobs:
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: ${{ env.PRIMARY_NODE_VERSION }}
+      # The persistent self-hosted Windows pool keeps its own runner-level
+      # store; the ephemeral runner and Dependabot fallback restore the
+      # master-published cache in runner temp, on the workspace volume.
+      - name: Configure pnpm store path
+        id: pnpm-store
+        if: vars.DSH_CI_FAILOVER_WINDOWS != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        shell: pwsh
+        run: |
+          $storeRoot = Join-Path $env:RUNNER_TEMP 'pnpm-store'
+          "PNPM_CONFIG_STORE_DIR=$storeRoot" >> $env:GITHUB_ENV
+          $env:PNPM_CONFIG_STORE_DIR = $storeRoot
+          $storePath = (pnpm store path --silent).Trim()
+          "path=$storePath" >> $env:GITHUB_OUTPUT
+      - name: Restore pnpm store
+        id: pnpm-store-cache
+        if: vars.DSH_CI_FAILOVER_WINDOWS != 'selfhosted' || github.event.pull_request.user.login == 'dependabot[bot]'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-node-${{ env.PRIMARY_NODE_VERSION }}-pnpm-
       - name: Install (immutable)
         shell: pwsh
         # See 2026-08-30-windows-refs-store-block-clone-install for the

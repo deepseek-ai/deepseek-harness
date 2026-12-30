@@ -196,6 +196,8 @@ The separate [native add-on workflow](../native/system/README.md#development) de
 
 Hosted Linux web snapshot jobs reuse Chromium and WebKit binaries for the Playwright version installed in `apps/web`. Only the first shard on a master push fills a missing cache. Playwright still installs system dependencies and any missing browsers.
 
+On hosted runners, Linux and Windows jobs that install the workspace dependencies restore the pnpm store from a lockfile-keyed cache. A master push fills a missing shared entry once, from `node-24` on Linux and `windows-build` on Windows; pull requests only read it. Hosted Windows jobs keep the store under runner temp on the workspace volume, while the persistent self-hosted pools keep their own store.
+
 On each master push, [CI master](../.github/workflows/ci-master.yml) runs Wine and calls the same Linux, Windows, and Python workflows as pull requests. [Python runtime CI](../.github/workflows/build-exe-for-python-sdk.yml) checks only Linux x64 and Windows x64 on pull requests, using `build:artifacts`. Master pushes use the same build for those two targets and full builds for the other three: Linux ARM64 and both macOS architectures.
 
 [Sandbox](../.github/workflows/sandbox.yml) runs the full unit suite and Seatbelt tests in separate jobs on Apple silicon and Intel Macs. On Linux it checks bubblewrap and Landlock confinement. Both Landlock jobs also test installation from packed tarballs.
