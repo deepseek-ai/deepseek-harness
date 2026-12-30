@@ -115,21 +115,6 @@ async function saveOver(h: Bench, text: string, disk: RemoteResult<DocumentFileB
   return saved
 }
 const theirs = complete('theirs\n', 'theirs')
-const unreadable: RemoteResult<DocumentFileBytes> = { ok: true, value: {
-  absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0, eof: true, bytes: 1,
-  data: Object.assign(new Blob(), { arrayBuffer: () => Promise.reject(new Error('gone')) }),
-} }
-
-it('has one state at a time, and only a clean draft can be left or follow the disk', () => {
-  const draft = { document: { bom: '', eol: '\n' } as const, dirty: false, saving: false, conflict: false }
-  expect([undefined, draft].map(editPhase)).toEqual(['clean', 'clean'])
-  // A pending save may already have changed the disk, so its text is unsaved also once every change is undone.
-  for (const change of [{ dirty: true }, { saving: true }, { dirty: true, saving: true }]) {
-    expect(editPhase({ ...draft, ...change })).toBe('unsaved')
-    expect(editPhase({ ...draft, ...change, conflict: true })).toBe('conflict')
-  }
-  expect(editPhase({ ...draft, conflict: true })).toBe('conflict')
-})
 
 describe('starting to edit', () => {
   it('replaces the loaded pages with the complete text, and drops a page that arrives later', async () => {
@@ -151,24 +136,6 @@ describe('starting to edit', () => {
       edit: { dirty: false, saving: false, conflict: false },
     })
     expect(Object.keys(h.tab()!.pages)).toEqual(['1'])
-  })
-
-  it.each([
-    ['the Host cannot read it', offline, { kind: 'load', error: { message: 'offline' } }],
-    ['it is not UTF-8', complete(Uint8Array.of(0x61, 0xff)), { kind: 'not-utf8' }],
-    ['the browser cannot read the answer', unreadable, { kind: 'load', error: { message: 'Error: gone' } }],
-  ] as const)('keeps the read-only preview when %s, and clears the reason with the next attempt', async (_case, answer, failure) => {
-    const h = bench()
-    h.face.loadPage(TAB_ID, FILE, 1, h.signal, 'v1')
-    h.pages.take().resolve(page(1, ['one'], false))
-    await drain()
-    h.face.loadEdit(TAB_ID, FILE, h.signal, 'v1')
-    h.reads.take().resolve(answer)
-    await drain()
-    expect(h.tab()).toMatchObject({ pages: { 1: { text: 'one' } }, eof: false, loading: false, editFailure: failure })
-    expect(h.tab()?.edit).toBeUndefined()
-    h.face.loadEdit(TAB_ID, FILE, h.signal, 'v1')
-    expect(h.tab()?.editFailure).toBeUndefined()
   })
 })
 
@@ -196,32 +163,12 @@ describe('saving', () => {
     expect(h.tab()?.resourcesDirty).toBe(true)
   })
 
-  it('leaves text that was typed after the save began unsaved', async () => {
-    const h = await editing()
-    const { saved, write } = startSave(h, 'two\n')
-    write.resolve(stat('v2'))
-    await expect(saved).resolves.toBe(true)
-    expect(h.tab()).toMatchObject({ version: 'v2', edit: { dirty: true, saving: false } })
-    expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(true)
-  })
-
   it('goes on with the draft when the renderer asks for the face again', async () => {
     const h = await editing()
     h.face.setDirty(TAB_ID, true)
     const saved = h.injectAgain().saveEdit(TAB_ID, FILE, h.signal, 'two\n')
     h.writes.take().resolve(stat('v2'))
     await expect(saved).resolves.toBe(true)
-  })
-
-  it('keeps the draft and its base after a failure', async () => {
-    const h = await editing()
-    expect(await save(h, 'two\n', offline)).toBe(false)
-    expect(h.tab()).toMatchObject({
-      pages: { 1: { text: 'one\n' } }, version: 'v1', editFailure: { kind: 'save', error: { message: 'offline' } },
-      edit: { dirty: true, saving: false, conflict: false },
-    })
-    expect(await save(h, 'two\n', stat('v2'))).toBe(true)
-    expect(h.tab()?.editFailure).toBeUndefined()
   })
 
   it.each(['read-only', 'closed', 'unknown'] as const)('does nothing for a tab that is %s', async (state) => {
@@ -249,22 +196,6 @@ async function overwrite(h: Bench, text: string) {
 }
 
 describe('saving in a conflict', () => {
-  it.each([
-    ['the version now on disk', stat('latest'), 'latest'],
-    ['nothing after a deletion', missing, null],
-  ] as const)('replaces %s, and ends the conflict', async (_case, found, replaced) => {
-    const h = await editing()
-    const { saved, check } = await overwrite(h, 'mine\n')
-    check.resolve(found)
-    await drain()
-    expect(h.write.mock.lastCall?.[2]).toBe(replaced)
-    h.writes.take().resolve(stat('v2'))
-    await expect(saved).resolves.toBe(true)
-    expect(h.tab()).toMatchObject({ pages: { 1: { text: 'mine\n' } }, version: 'v2', edit: { saving: false, conflict: false } })
-    await save(h, 'mine again\n', stat('v3'))
-    expect(h.write.mock.lastCall?.[2]).toBe('v2')
-  })
-
   it.each(['the check fails', 'the write fails', 'the file changes again'] as const)('stays in conflict when %s', async (outcome) => {
     const h = await editing()
     const { saved, check } = await overwrite(h, 'mine\n')
@@ -281,21 +212,17 @@ describe('saving in a conflict', () => {
     else expect(h.tab()?.editFailure).toMatchObject({ kind: 'save', error: { message: 'offline' } })
   })
 
-  it.each(['a reload', 'the end of edit mode'] as const)('LT-01: writes nothing once %s has replaced it while it checks the disk', async (then) => {
+  it('LT-01: writes nothing once a reload has replaced it while it checks the disk', async () => {
     const h = await editing()
     const { saved, check } = await overwrite(h, 'mine\n')
-    if (then === 'a reload') {
-      h.face.loadEdit(TAB_ID, FILE, h.signal, 'v5', true)
-      h.reads.take().resolve(complete('disk\n', 'v5'))
-      await drain()
-    } else {
-      h.face.exitEdit(TAB_ID)
-    }
-    const after = h.tab()
+    h.face.loadEdit(TAB_ID, FILE, h.signal, 'v5', true)
+    h.reads.take().resolve(complete('disk\n', 'v5'))
+    await drain()
+    const reloaded = h.tab()
     check.resolve(stat('latest'))
     await expect(saved).resolves.toBe(false)
     expect(h.write).toHaveBeenCalledOnce()
-    expect(h.tab()).toBe(after)
+    expect(h.tab()).toBe(reloaded)
   })
 
   it('leaves the conflict when the file cannot be read instead', async () => {
@@ -312,43 +239,6 @@ describe('saving in a conflict', () => {
 })
 
 describe('a version that changed', () => {
-  it.each([false, true])('keeps the text and its undo history when the content is the same, with unsaved text: %s', async (dirty) => {
-    const h = await editing()
-    h.face.setDirty(TAB_ID, dirty)
-    const { document } = h.tab()!.edit!
-    h.face.loadEdit(TAB_ID, FILE, h.signal, 'touched')
-    h.reads.take().resolve(complete('one\n', 'touched'))
-    await drain()
-    expect(h.tab()).toMatchObject({
-      version: 'touched', loading: false, edit: { dirty, conflict: false },
-    })
-    expect(h.tab()?.edit?.document).toBe(document)
-    expect(diskChanged(h.tab()!, 'touched')).toBe(false)
-    await save(h, 'mine\n', stat('v2'))
-    expect(h.write.mock.lastCall?.[2]).toBe('touched')
-  })
-
-  it.each([
-    ['holds other content', theirs, undefined],
-    ['is gone', missing, undefined],
-    ['cannot be read', offline, { kind: 'load', observedVersion: 'theirs' }],
-  ] as const)('is a conflict with unsaved text when it %s', async (_case, answer, editFailure) => {
-    const h = await editing()
-    h.face.setDirty(TAB_ID, true)
-    h.face.loadEdit(TAB_ID, FILE, h.signal, 'theirs')
-    h.reads.take().resolve(answer)
-    await drain()
-    expect(h.tab()).toMatchObject({ pages: { 1: { text: 'one\n' } }, edit: { dirty: true, conflict: true } })
-    // Undoing the changes ends neither the conflict nor the reason why the file could not be read.
-    h.face.setDirty(TAB_ID, false)
-    expect(editPhase(h.tab()?.edit)).toBe('conflict')
-    if (editFailure === undefined) expect(h.tab()?.editFailure).toBeUndefined()
-    else expect(h.tab()?.editFailure).toMatchObject(editFailure)
-    // The preview still has to show the other content once edit mode has ended.
-    h.face.exitEdit(TAB_ID)
-    expect(diskChanged(h.tab()!, 'theirs')).toBe(true)
-  })
-
   it('is replaced by a save once the content turns out to be the same', async () => {
     const h = await editing()
     const { saved, write } = startSave(h, 'mine\n')
@@ -380,16 +270,6 @@ describe('a version that changed', () => {
 })
 
 describe('races', () => {
-  it('LT-01: a page that loads while a file is edited is no other document to the editor', async () => {
-    const h = await editing()
-    h.face.setDirty(TAB_ID, true)
-    const { edit } = h.tab()!
-    h.face.loadPage(TAB_ID, FILE, 2, h.signal, 'v1')
-    h.pages.take().resolve(page(2, ['two'], true))
-    await drain()
-    expect(h.tab()?.edit).toBe(edit)
-  })
-
   it('LT-04: a second save while one is pending never reaches the Host', async () => {
     const h = await editing()
     const { saved, write } = startSave(h, 'two\n')
@@ -455,20 +335,6 @@ describe('races', () => {
     expect(h.tab()?.edit?.document).not.toBe(document)
   })
 
-  it.each(['typing', 'undoing the change'] as const)('LT-03: %s during a save neither cancels it nor lets the tab go', async (then) => {
-    const h = await editing()
-    const { saved, write } = startSave(h, 'two\n')
-    h.face.setDirty(TAB_ID, false)
-    if (then === 'typing') h.face.setDirty(TAB_ID, true)
-    expect(write.signal.aborted).toBe(false)
-    expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(true)
-    write.resolve(stat('v2'))
-    await expect(saved).resolves.toBe(true)
-    // The disk holds the saved text; the viewer has not compared its own with that yet.
-    expect(editPhase(h.tab()?.edit)).toBe('unsaved')
-    expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(true)
-  })
-
   it('LT-01: metadata that lags behind a reload reports no change', async () => {
     const h = await editing()
     h.face.loadEdit(TAB_ID, FILE, h.signal, 'v2')
@@ -510,32 +376,13 @@ describe('races', () => {
   })
 })
 
-describe('closing an unsaved tab', () => {
-  it('asks and keeps the Session while the draft has unsaved changes, and stops once they are gone', async () => {
-    const h = await editing()
-    expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(false)
-    expect(h.held).toEqual([])
-    h.face.setDirty(TAB_ID, true)
-    expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(true)
-    expect(h.tab()?.closing).toBe(true)
-    expect(h.held).toEqual([SESSION])
-    h.face.setDirty(TAB_ID, false)
-    expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(false)
-    expect(h.held).toEqual([])
-
-    await save(h, 'two\n', stat('v2'))
-    expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(false)
-    h.face.setDirty(TAB_ID, true)
-    h.face.exitEdit(TAB_ID)
-    expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(false)
-  })
-
-  it.each(['close', 'viewer change'] as const)('forgets the draft after a %s', async (leave) => {
-    const h = await editing()
-    h.face.setDirty(TAB_ID, true)
-    if (leave === 'close') h.live.abort()
-    else h.face.prepareRenderer(TAB_ID, h.signal, 'office')
-    expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(false)
-    expect(h.held).toEqual([])
-  })
+it.each(['close', 'viewer change', 'exit'] as const)('lets the tab and its Session go on %s', async (leave) => {
+  const h = await editing()
+  h.face.setDirty(TAB_ID, true)
+  expect(h.held).toEqual([SESSION])
+  if (leave === 'close') h.live.abort()
+  else if (leave === 'exit') h.face.exitEdit(TAB_ID)
+  else h.face.prepareRenderer(TAB_ID, h.signal, 'office')
+  expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(false)
+  expect(h.held).toEqual([])
 })

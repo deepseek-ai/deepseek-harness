@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
-import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
+import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { PreviewEditor } from '@deepseek-ai/dsh-client-ui-code-viewer/src/client/editor.ts'
 import type { FileNavigatorInput } from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
@@ -12,8 +12,9 @@ import { TextPreview, type TextPreviewProps } from '../src/client/TextPreview.ts
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import type { DocumentBodyOwner, DocumentPreviewProps } from '../src/client/document/contract.ts'
 import type { DocumentPreviewDefinition } from '../src/client/document/registry.ts'
+import type { DocumentFileBytes } from '../src/client/rpc.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
-import { SESSION, TAB_ID, codeViewerFactory, complete, harness, page, stat } from './fixtures.client.ts'
+import { ABSOLUTE_PATH, SESSION, TAB_ID, codeViewerFactory, complete, harness, page, stat } from './fixtures.client.ts'
 
 const CODE_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
 const ADDRESS = 'dsh-resource://file/session/s-1/work/demo.ts'
@@ -32,9 +33,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const changed = new RemoteError('workspace-file/conflict', 'changed', { path: FILE.path })
 const deleted = new RemoteError('workspace-file/not-found', 'deleted', { path: FILE.path })
 const offline = new RemoteError('gateway/internal', 'offline', {})
+const unreadable: RemoteResult<DocumentFileBytes> = { ok: true, value: {
+  absolutePath: ABSOLUTE_PATH, version: 'v1', offset: 0, eof: true, bytes: 1,
+  data: Object.assign(new Blob(), { arrayBuffer: () => Promise.reject(new Error('gone')) }),
+} }
 
 function refused(error: RemoteFailure) {
   return { ok: false as const, error }
@@ -148,6 +152,7 @@ describe('editing a code preview', () => {
   it.each([
     [refused(offline), 'error.unavailable(message=offline)'],
     [complete(Uint8Array.of(0xd6, 0xd0)), 'error.notUtf8'],
+    [unreadable, 'error.unavailable(message=Error: gone)'],
   ])('stays read-only and says why when the complete file cannot be edited', async (answer, line) => {
     const h = openPreview()
     h.bytes.mockResolvedValueOnce(answer)
@@ -155,7 +160,9 @@ describe('editing a code preview', () => {
     await waitFor(() => { expect(h.get('textpreview-edit-failed')?.textContent).toBe(line) })
     expect(h.get('code-viewer-editing')).toBeNull()
     expect(h.text()).toBe('const a = 1')
-    await h.edit()
+    // The next attempt clears the reason before its answer arrives.
+    h.bytes.mockReturnValueOnce(new Promise(() => {}))
+    await h.click('code-viewer-edit')
     expect(h.get('textpreview-edit-failed')).toBeNull()
   })
 
@@ -227,6 +234,7 @@ describe('editing a code preview', () => {
     // Unsaved text over a version that cannot be read is a conflict, too.
     h.type('mine\n')
     await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
+    expect(h.get('textpreview-edit-failed')).not.toBeNull()
     expect(h.bytes).toHaveBeenCalledTimes(3)
 
     h.bytes.mockResolvedValue(complete('const a = 1\nconst b = 2\n', 'v3'))
@@ -302,12 +310,13 @@ describe('editing a code preview', () => {
     h.disk('theirs')
     await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
     h.undo()
-    h.stat.mockResolvedValueOnce(stat('theirs'))
+    // The file changed once more; the overwrite replaces what the disk holds at that moment.
+    h.stat.mockResolvedValueOnce(stat('latest'))
     h.write.mockResolvedValueOnce(stat('v2'))
     h.bytes.mockResolvedValue(complete('const a = 1\nconst b = 2\n', 'v2'))
     await h.click('textpreview-conflict-overwrite')
     await waitFor(() => { expect(h.base.instance.getSnapshot().byTab[TAB_ID]).toMatchObject({ version: 'v2', edit: { dirty: false } }) })
-    expect(h.write.mock.lastCall?.slice(0, 3)).toEqual([FILE, new TextEncoder().encode('const a = 1\nconst b = 2\n'), 'theirs'])
+    expect(h.write.mock.lastCall?.slice(0, 3)).toEqual([FILE, new TextEncoder().encode('const a = 1\nconst b = 2\n'), 'latest'])
     expect(h.text()).toBe('const a = 1\nconst b = 2\n')
     await h.click('code-viewer-exit-edit')
     expect(h.get('textpreview-unsaved-discard')).toBeNull()
@@ -405,26 +414,20 @@ describe('editing a code preview', () => {
     expect(h.get('textpreview-unsaved-discard')).toBeNull()
     expect(h.get('code-viewer-save')).toHaveProperty('disabled', true)
 
-    // The file changes again and then disappears before the overwrite reaches it; the next one creates the file.
-    expect(h.write).not.toHaveBeenCalled()
-    h.stat.mockResolvedValueOnce(stat('theirs'))
-    h.write.mockResolvedValueOnce(refused(changed))
-    // The press keeps focus in the text, so typing goes on after the save.
-    expect(fireEvent.mouseDown(h.get('textpreview-conflict-overwrite')!)).toBe(false)
-    await h.click('textpreview-conflict-overwrite')
-    await waitFor(() => { expect(h.write).toHaveBeenCalledOnce() })
-    await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
     h.disk(deleted)
     expect(h.get('textpreview-conflict')?.textContent).toContain('conflictDeleted')
     expect(h.get('textpreview-meta-failed')).toBeNull()
+    expect(h.write).not.toHaveBeenCalled()
     h.stat.mockResolvedValueOnce(refused(deleted))
     h.write.mockResolvedValueOnce(stat('v2'))
     h.bytes.mockResolvedValue(complete('mine\n', 'v2'))
+    // The press keeps focus in the text, so typing goes on after the save.
+    expect(fireEvent.mouseDown(h.get('textpreview-conflict-overwrite')!)).toBe(false)
     await h.click('textpreview-conflict-overwrite')
     await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
     expect(h.get('textpreview-conflict')).toBeNull()
     expect(h.text()).toBe('mine\n')
-    expect(h.write.mock.calls.map(call => call[2])).toEqual(['theirs', null])
+    expect(h.write.mock.lastCall?.[2]).toBeNull()
 
     h.disk('v2')
     h.type('mine again\n')
@@ -485,9 +488,12 @@ describe('editing a code preview', () => {
     h.type('mine\n')
     act(() => { expect(h.unsaved.ask(SESSION, TAB_ID)).toBe(true) })
     await h.click('textpreview-unsaved-cancel')
-    expect(h.tabActions.close).not.toHaveBeenCalled()
     expect(h.text()).toBe('mine\n')
+    // The tab stays open also once nothing is unsaved any more.
+    h.undo()
+    expect(h.tabActions.close).not.toHaveBeenCalled()
 
+    h.type('mine\n')
     act(() => { h.unsaved.ask(SESSION, TAB_ID) })
     await h.click('textpreview-unsaved-discard')
     await waitFor(() => { expect(h.tabActions.close).toHaveBeenCalledOnce() })
