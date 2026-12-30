@@ -756,7 +756,7 @@ export class WorkspaceFiles extends TypertRemoteService {
 
 /* v8 ignore start -- exhaustive WorkspaceByteWriteOptions discriminant */
 function assertNever(value: never): never {
-  throw new Error(`Unexpected workspace byte write option: ${JSON.stringify(value)}`)
+  throw new RemoteError('gateway/bad-request', `Unexpected workspace byte write option: ${JSON.stringify(value)}`, {})
 }
 /* v8 ignore stop */
 
