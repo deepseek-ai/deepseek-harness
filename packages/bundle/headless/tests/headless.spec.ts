@@ -1372,8 +1372,10 @@ describe('headless runner', () => {
     ctx.provide('loader', { await: () => settlement.promise } as never)
     ctx.provide('sessions', {} as never)
     ctx.provide('agents', { create } as never)
-    const model = await ctx.use((child: Context) => { child.provide('agentDefaultModel', { currentSelection } as never) })
-    const runner = await ctx.use({ apply, inject, Config }, { task: 't' })
+    const model = ctx.use((child: Context) => { child.provide('agentDefaultModel', { currentSelection } as never) })
+    await model
+    const runner = ctx.use({ apply, inject, Config }, { task: 't' })
+    await runner
     settlement.resolve(undefined)
     const disposing = model.dispose()
     await disposing

@@ -409,7 +409,8 @@ class Hmr extends Service {
       this.manifests.dispose()
     }
 
-    await this.ownerContext.inject(['profileContext'], async (ctx) => {
+    // Standalone HMR runs without a profile; only a failed profile watch registration rejects activation.
+    const profileInject = this.ownerContext.inject(['profileContext'], async (ctx) => {
       const profile = ctx.profileContext
       const ready = ctx.get('appReady')
       if (ready === undefined) throw new Error('Profile HMR requires application readiness')
@@ -463,6 +464,8 @@ class Hmr extends Service {
       for (const filename of patchFiles) await this.watchInScope(ctx, filename, () => refresh(false), scope)
       await this.watchInScope(ctx, manifestPath, () => refresh(true), scope)
     })
+    const profileSettled = await profileInject.settle()
+    if (profileSettled.state === FIBER_FAILED) throw profileSettled.reason
 
     const { loader } = this.ctx
     const { root, ignored } = this.config

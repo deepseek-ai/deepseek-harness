@@ -18,9 +18,9 @@
  *
  * @param deps — required services, as an array or a name → config map.
  * @param callback — plugin body called with `(ctx, config)`.
- * @returns the fiber; awaiting it settles once loading finished.
+ * @returns the fiber; awaiting it waits until the fiber settles (see {@link Fiber.then}).
  */
-inject(deps: Inject, callback: Component.Function<void>): Fiber & PromiseLike<Fiber>
+inject(deps: Inject, callback: Component.Function<void>): Fiber<void>
 ```
 
 请求的服务可用后，运行回调。
@@ -42,10 +42,10 @@ inject(deps: Inject, callback: Component.Function<void>): Fiber & PromiseLike<Fi
  *
  * @param plugin — a function, class, or `{ apply }` object plugin.
  * @param args — the plugin config, validated against its `Config` schema.
- * @returns the fiber; awaiting it settles once loading finished
- * (rejecting on config or startup errors).
+ * @returns the fiber; awaiting it resolves to the class instance once the fiber is active
+ * and rejects if it settles in another state (see {@link Fiber.then}).
  */
-use<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
+use<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
 ```
 
 在当前上下文中加载插件。
@@ -65,11 +65,11 @@ use<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fib
  *
  * @param plugin — a function, class, or `{ apply }` object plugin.
  * @param args — the plugin config, validated against its `Config` schema.
- * @returns the fiber; awaiting it settles once loading finished
- * (rejecting on config or startup errors).
+ * @returns the fiber; awaiting it resolves to the class instance once the fiber is active
+ * and rejects if it settles in another state (see {@link Fiber.then}).
  * @deprecated Use {@linkcode Context.use} instead.
  */
-plugin<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber & PromiseLike<Fiber>
+plugin<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
 ```
 
 在当前上下文中加载插件。

@@ -1,4 +1,4 @@
-/** Thenable fibers, `fiber.settle()` and `fiber.snapshot` (vendor U14, cordiverse/cordis#410, #443, #463, #475 and part of #503). */
+/** Thenable fibers, `fiber.settle()` and `fiber.snapshot` (vendor U16, cordiverse/cordis#410, #443, #463, #475 and part of #503). */
 import { Context, Fiber, FiberError, FiberState } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished } from 'vitest'
 
