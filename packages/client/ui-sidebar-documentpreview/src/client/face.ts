@@ -126,6 +126,8 @@ export interface DocumentEditing {
   readonly stat: StatDocument
   readonly unsaved: UnsavedTabs
   readonly tabState: (sessionId: SessionId, tabId: TabId) => TextTabState | undefined
+  /** Plugin lifetime; aborting it cancels in-flight work, stops file watches, and releases tab holds. */
+  readonly signal?: AbortSignal
   /** Keep a tab's initialized body and Session view mounted while edit mode lasts. */
   readonly retain?: (sessionId: SessionId, tabId: TabId) => () => void
 }
@@ -179,6 +181,7 @@ export function textFace(
 ): (sessionId: SessionId, actions: BoundActions<TextStore>) => TextInjected {
   const create = (sessionId: SessionId, actions: BoundActions<TextStore>): TextInjected => {
     const tabs = new Map<TabId, TabReads>()
+    const ended = (signal: AbortSignal): boolean => signal.aborted || editing.signal?.aborted === true
     const setAsking = (tabId: TabId, reads: TabReads, asking: boolean): void => {
       if (reads.edit === undefined || Boolean(reads.edit.draft.asking) === asking) return
       const draft = { ...reads.edit.draft, asking }
@@ -249,13 +252,18 @@ export function textFace(
         group: new ResourceGroup(resources, (version) => { actions.resourceChanged(tabId, version) }),
       }
       tabs.set(tabId, created)
-      signal.addEventListener('abort', () => {
+      const cleanup = (): void => {
+        signal.removeEventListener('abort', cleanup)
+        editing.signal?.removeEventListener('abort', cleanup)
+        created.generation += 1
         created.controller?.abort()
         endEdit(tabId, created)
         created.group.close()
         tabs.delete(tabId)
         actions.forget(tabId)
-      }, { once: true })
+      }
+      signal.addEventListener('abort', cleanup, { once: true })
+      editing.signal?.addEventListener('abort', cleanup, { once: true })
       return created
     }
     const modeOf = (tabId: TabId, signal: AbortSignal, mode: DocumentLoadMode, rendererId?: string): TabReads => {
@@ -273,7 +281,7 @@ export function textFace(
       return reads
     }
     const loadPage = (tabId: TabId, file: SessionFile, offset: number, signal: AbortSignal, observedVersion?: string): void => {
-      if (signal.aborted) return
+      if (ended(signal)) return
       const reads = modeOf(tabId, signal, 'text-pages')
       const { generation } = reads
       actions.loading(tabId, 'text-pages', observedVersion)
@@ -296,7 +304,7 @@ export function textFace(
     const loadAll = (
       tabId: TabId, file: SessionFile, signal: AbortSignal, observedVersion?: string,
     ): void => {
-      if (signal.aborted) return
+      if (ended(signal)) return
       const reads = modeOf(tabId, signal, 'bytes-complete')
       reads.controller?.abort()
       const controller = new AbortController()
@@ -323,7 +331,7 @@ export function textFace(
     const restart = (
       tabId: TabId, file: SessionFile, signal: AbortSignal, observedVersion?: string, mode: DocumentLoadMode = 'text-pages',
     ): void => {
-      if (signal.aborted) return
+      if (ended(signal)) return
       const reads = readsOf(tabId, signal)
       reads.controller?.abort()
       endEdit(tabId, reads)
@@ -336,7 +344,7 @@ export function textFace(
     const loadEdit = (
       tabId: TabId, file: SessionFile, signal: AbortSignal, observedVersion?: string, discard = false,
     ): void => {
-      if (signal.aborted) return
+      if (ended(signal)) return
       const reads = modeOf(tabId, signal, 'text-pages')
       const alreadyCompared = observedVersion !== undefined && reads.comparedVersion === observedVersion
       if (!discard && reads.edit?.draft.dirty === true && alreadyCompared) return
@@ -396,14 +404,14 @@ export function textFace(
     }
     return {
       addResource: (tabId, address, signal) => {
-        if (!signal.aborted) readsOf(tabId, signal).group.add(address)
+        if (!ended(signal)) readsOf(tabId, signal).group.add(address)
       },
       setResources: (tabId, addresses, signal) => {
-        if (!signal.aborted) readsOf(tabId, signal).group.set(addresses)
+        if (!ended(signal)) readsOf(tabId, signal).group.set(addresses)
       },
       loadPage, reloadPages: restart, loadAll,
       prepareRenderer: (tabId, signal, rendererId, observedVersion, reload = false) => {
-        if (signal.aborted) return
+        if (ended(signal)) return
         modeOf(tabId, signal, 'renderer', rendererId)
         if (reload) actions.reset(tabId)
         actions.loading(tabId, 'renderer', observedVersion, rendererId)
@@ -442,7 +450,7 @@ export function textFace(
       },
       saveEdit: async (tabId, file, signal, text) => {
         const reads = tabs.get(tabId)
-        if (signal.aborted || reads?.edit === undefined || reads.version === undefined || reads.edit.draft.saving) return false
+        if (ended(signal) || reads?.edit === undefined || reads.version === undefined || reads.edit.draft.saving) return false
         const { draft: { document, saveConflict }, data: base } = reads.edit
         const force = saveConflict !== undefined
         let target: WorkspaceByteWriteOptions = { kind: 'replace', baseVersion: reads.version }

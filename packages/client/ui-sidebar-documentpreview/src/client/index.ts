@@ -114,10 +114,8 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
     },
   }
   const unsaved = new UnsavedTabs()
-  const retained = new Set<() => void>()
-  ctx.effect(() => () => {
-    for (const release of [...retained]) release()
-  }, 'ui-sidebar-documentpreview: retained tabs')
+  const lifetime = new AbortController()
+  ctx.effect(() => () => { lifetime.abort() }, 'ui-sidebar-documentpreview: lifetime')
   ctx.effect(() => ctx.sidebarRightTabs.register(textDefinition()), 'ui-sidebar-documentpreview: text type')
   ctx.effect(() => unsaved.guardPage(), 'ui-sidebar-documentpreview: leaving the page')
   ctx.effect(() => ctx.sidebarRight.registerCloseHandler(TEXTPREVIEW_KIND, (sessionId, tab) => {
@@ -143,16 +141,9 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
       stat: (file, signal) => ctx.remote.workspaceFiles.stat(file.sessionId, locationOf(file), signal),
       unsaved,
       tabState: (sessionId, tabId) => instances.get(sessionId)?.getSnapshot().byTab[tabId],
+      signal: lifetime.signal,
       // The mounted editor holds edited text, its undo history, and its find panel.
-      retain: (sessionId, tabId) => {
-        const releaseOccurrence = ctx.sidebarRight.tabDomain.occurrence(sessionId, { id: tabId }).retain()
-        const release = (): void => {
-          if (!retained.delete(release)) return
-          releaseOccurrence()
-        }
-        retained.add(release)
-        return release
-      },
+      retain: (sessionId, tabId) => ctx.sidebarRight.tabDomain.occurrence(sessionId, { id: tabId }).retain(),
     },
   )
   const source = { getSnapshot: previews.getSnapshot, subscribe: previews.subscribe }

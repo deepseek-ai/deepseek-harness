@@ -38,12 +38,15 @@ import { en, ja, zh, es, fr, de, ru, pt } from '../src/client/locales.ts'
 import type { textFace } from '../src/client/face.ts'
 import type { TextPreviewInjected } from '../src/client/TextPreview.tsx'
 import type { TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { WorkspaceFileStat } from '@deepseek-ai/dsh-api-workspace-files/types'
+import type { ResourceSnapshot, Resources } from '@deepseek-ai/dsh-client-resources/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TextStore } from '../src/client/store.ts'
 import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../src/defaults.ts'
 import type { DocumentPreviewConfig } from '../src/types.ts'
 import {
-  ADDRESS, FILE, SESSION, TAB_ID, byteResult, complete, createResources, page, stat as answered, unservedConfigForms,
+  ABSOLUTE_PATH, ADDRESS, FILE, SESSION, TAB_ID, byteResult, complete, page, stat as answered, unservedConfigForms,
 } from './fixtures.client.ts'
 
 interface Recorded {
@@ -60,7 +63,11 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   const ctx = new Context()
   ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   ctx.provide('contextMenus', { open: vi.fn() } as never)
-  ctx.provide('resources', createResources())
+  const metadata = createSnapshotStore<ResourceSnapshot<WorkspaceFileStat>>({
+    status: 'live', value: { absolutePath: ABSOLUTE_PATH, version: 'v1', bytes: 1 }, failure: undefined,
+  })
+  const resources: Resources = { source: () => metadata, register: () => () => {}, pin: () => {} }
+  ctx.provide('resources', resources)
   ctx.provide('configForms', unservedConfigForms())
   const tabs = new SidebarRightTabRegistry(ctx)
   const registered: Recorded[] = []
@@ -110,7 +117,12 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   const fiber = ctx.use({ inject: [...inject], apply }, syncedConfig<DocumentPreviewConfig>(values))
   onTestFinished(async () => { await fiber.dispose() })
   await fiber
-  return { ctx, tabs, registered, dictionaries, fiber, read, readBytes, writeBytes, stat, closeHandlers, focus, closeIn, closed, tabDomain }
+  return {
+    ctx, tabs, registered, dictionaries, fiber, read, readBytes, writeBytes, stat, closeHandlers, focus, closeIn, closed, tabDomain,
+    announce: (version: string) => {
+      metadata.set({ status: 'live', value: { absolutePath: ABSOLUTE_PATH, version, bytes: 1 }, failure: undefined })
+    },
+  }
 }
 
 describe('ui-sidebar-documentpreview apply', () => {
@@ -304,7 +316,7 @@ describe('ui-sidebar-documentpreview apply', () => {
   })
 
   it('guards unsaved tabs and page unload across foreground, saved, and background Sessions until disposal', async () => {
-    const { edit, closeIn, closed, closeHandlers, focus, fiber, leavesPage } = await bootEditing()
+    const { edit, closeIn, closed, closeHandlers, focus, fiber, leavesPage, readBytes, announce, tabDomain } = await bootEditing()
     const { face, signal, draft, mounted } = await edit(SESSION)
     expect(leavesPage()).toBe(true)
     face.setDirty(TAB_ID, true)
@@ -336,7 +348,27 @@ describe('ui-sidebar-documentpreview apply', () => {
     closeIn('s-background' as SessionId, TAB_ID)
     expect(bg.draft()?.asking).toBe(true)
     expect(focus).not.toHaveBeenCalled()
+
+    // An in-flight edit load also stops on disposal, so a late answer cannot retain or watch the file.
+    const pending = Promise.withResolvers<ReturnType<typeof complete>>()
+    let pendingSignal: AbortSignal | undefined
+    readBytes.mockImplementationOnce((_s, _l, _o, readSignal) => {
+      pendingSignal = readSignal
+      return pending.promise
+    })
+    const pendingTab = 'tab-pending' as typeof TAB_ID
+    tabDomain.navigate(SESSION, pendingTab, { address: ADDRESS, params: undefined })
+    face.loadEdit(pendingTab, FILE, signal)
+    readBytes.mockClear()
+
     await fiber.dispose()
+    expect(pendingSignal?.aborted).toBe(true)
+    pending.resolve(complete('late\n'))
+    await Promise.resolve()
+    expect(tabDomain.occurrence(SESSION, { id: pendingTab }).keepMounted.getSnapshot()).toBe(false)
+    announce('v9')
+    face.loadEdit(pendingTab, FILE, signal)
+    expect(readBytes).not.toHaveBeenCalled()
     bg.controller.abort()
     expect(bg.mounted()).toBe(false)
     expect(closed).toHaveBeenCalledTimes(2)
