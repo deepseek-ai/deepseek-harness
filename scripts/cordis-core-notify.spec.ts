@@ -21,15 +21,15 @@ async function setup() {
   const owner = ctx.use((ctx) => {
     ctx.provide('fiberNotifyFirst', {})
   }).ctx.fiber
-  await owner.await()
+  await owner
   let revoke!: () => void
   const other = ctx.inject(['fiberNotifyFirst'], (ctx) => {
     revoke = ctx.provide('fiberNotifyOther', {})
   }).ctx.fiber
-  await other.await()
+  await other
   owner.ctx.provide('fiberNotifySecond', {})
   const consumer = ctx.inject(['fiberNotifySecond'], () => {}).ctx.fiber
-  await consumer.await()
+  await consumer
 
   ctx.on('internal/status', (fiber) => {
     if (fiber === other && fiber.state === FiberState.UNLOADING) revoke()
@@ -49,7 +49,7 @@ describe('Cordis service notification', () => {
   it('restarts a fiber when another service is revoked during its notification', async () => {
     const { owner, other, consumer } = await setup()
     await owner.restart()
-    await other.await()
+    await other
     expect(owner.state).toBe(FiberState.ACTIVE)
     expect(other.state).toBe(FiberState.ACTIVE)
     // Only the first service is provided again.
