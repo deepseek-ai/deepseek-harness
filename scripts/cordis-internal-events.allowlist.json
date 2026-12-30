@@ -65,11 +65,6 @@
     "reason": "the SDK server tracks unloading fibers to attribute the disposal origin."
   },
   {
-    "file": "packages/terminal/terminal-bash/src/index.ts",
-    "event": "internal/dispatch",
-    "reason": "known C exception from #11517: vetoes session/event sandbox mode changes for persistent terminals until a public session pre-commit validation entry exists."
-  },
-  {
     "file": "packages/typert/loader/src/index.ts",
     "event": "internal/plugin",
     "reason": "the typert loader reconciles its contributions after every Loader entry fiber change."

@@ -619,13 +619,23 @@ describe('PermissionPresetService.setPreset', () => {
   it('surfaces a listener veto during the switch with its own message', async () => {
     const ctx = await mountedStore()
     const session = (await ctx.agents.create({ sessionId: brandString<SessionId>('set-preset-veto') })).agent.session
-    ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      if ((args[1] as { type?: string }).type === 'sandbox/mode') throw new Error('close the terminal first')
+    ctx.on('session/before-append', (_session, event) => {
+      if (event.type === 'sandbox/mode') return new Error('close the terminal first')
     })
 
     expect(() => ctx.permissionPresets.setPreset({ sessionId: session.id, preset: 'danger-full-access' }))
       .toThrow(expect.objectContaining({ code: 'gateway/bad-request', message: 'close the terminal first' }))
+  })
+
+  it('surfaces a non-Error before-append throw as text', async () => {
+    const ctx = await mountedStore()
+    const session = (await ctx.agents.create({ sessionId: brandString<SessionId>('set-preset-string-throw') })).agent.session
+    ctx.on('session/before-append', (_session, event) => {
+      if (event.type === 'sandbox/mode') throw 'terminal lock busy'
+    })
+
+    expect(() => ctx.permissionPresets.setPreset({ sessionId: session.id, preset: 'danger-full-access' }))
+      .toThrow(expect.objectContaining({ code: 'gateway/bad-request', message: 'terminal lock busy' }))
   })
 
   it('a wire call names only the Session, so no Agent notice is queued', async () => {
