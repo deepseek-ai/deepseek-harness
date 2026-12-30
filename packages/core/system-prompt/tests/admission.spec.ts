@@ -1,5 +1,3 @@
-/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
-
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
@@ -730,24 +728,17 @@ describe('section admission', () => {
     }
   })
 
-  it.each([false, true])('preserves captured definitions when a new registration fails, previous=%s', async (previous) => {
+  it.each([false, true])('preserves captured definitions when prompt installation fails, previous=%s', async (previous) => {
     const h = await harness()
     if (previous) {
       const release = h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: 'Instructions.', retirement: 'Retired.' })
       await h.commit()
       release()
     }
-    let rejected = false
-    const off = h.ctx.on('system-prompt/change', () => {
-      if (!rejected) {
-        rejected = true
-        throw new Error('notification failed')
-      }
-    })
-    expect(() => h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: 'Rejected instructions.' })).toThrow(expect.objectContaining({
-      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('notification failed') })]),
-    }))
-    off()
+    expect(() => h.ctx.effect(function* () {
+      yield h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: 'Rejected instructions.' })
+      throw new Error('prompt installation failed')
+    })).toThrow('prompt installation failed')
     expect(await h.commit()).toEqual(previous ? ['Retired.'] : [''])
   })
 
