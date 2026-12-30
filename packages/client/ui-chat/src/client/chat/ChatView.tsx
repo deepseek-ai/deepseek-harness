@@ -6,7 +6,7 @@ import type {
   NodeKey, RenderEntry,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import {
-  Button, FenceCodeBlock, IconChevronDownOutlineRegular, MarkdownDelegateProvider, Modal,
+  Button, FenceCodeBlock, IconChevronDownOutlineRegular, MarkdownDelegateProvider, Modal, UserMessageBubble,
   type MarkdownDelegateFenceInfo, type MarkdownMenuTarget,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { isAtOrOutside } from '../contract/group-tree.ts'
@@ -260,10 +260,12 @@ export function ChatView({
               fileImages={fileImages}
               renderCode={renderCode}
             >
-              {renderSlot('conversation.chat.flow', {
-                entries, admittingInputs, pendingInputs, lastInputTurn, deferCollapse,
-                cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt, loadImage,
-              }, { hookContext: flowContext })}
+              <UserMessageBubble.Group>
+                {renderSlot('conversation.chat.flow', {
+                  entries, admittingInputs, pendingInputs, lastInputTurn, deferCollapse,
+                  cwd, openFile: requestOpenFile, inspectCall, inspectRequest, forkAt, loadImage,
+                }, { hookContext: flowContext })}
+              </UserMessageBubble.Group>
             </MarkdownDelegateProvider>
             <div ref={interactionSurfaceRef} className={css.textInteraction} data-text-interaction-surface=""
               aria-hidden={textInteraction.active === null}>

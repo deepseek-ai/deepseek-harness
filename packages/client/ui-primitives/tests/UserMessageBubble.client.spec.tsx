@@ -24,38 +24,41 @@ describe('UserMessageBubble', () => {
   })
 
   describe('fit', () => {
-    /** Client rects per text, standing in for browser line layout. */
-    let textRects: Map<string, { right: number; width: number }[]>
+    const edges = new Map<string, number>()
+    let targets: Set<Element>
+    const observe = vi.fn<(target: Element) => void>()
     let deliver: (width: number, inset?: number) => void
-    const calls: string[] = []
 
     beforeEach(() => {
-      textRects = new Map()
-      calls.length = 0
+      edges.clear()
+      observe.mockClear()
       vi.stubGlobal('ResizeObserver', class {
+        private readonly observed = new Set<Element>()
         constructor(callback: ResizeObserverCallback) {
+          targets = this.observed
           deliver = (width, inset = 0) => {
-            const contentRect = { x: inset, width } as DOMRectReadOnly
-            callback([{ contentRect } as ResizeObserverEntry], this)
+            const contentRect = new DOMRectReadOnly(inset, 0, width, 20)
+            callback(Array.from(this.observed, target => ({ target, contentRect } as ResizeObserverEntry)), this)
           }
         }
-        observe() { calls.push('observe') }
-        unobserve() { calls.push('unobserve') }
-        disconnect() { calls.push('disconnect') }
+        observe(target: Element) { this.observed.add(target); observe(target) }
+        unobserve(target: Element) { this.observed.delete(target) }
+        disconnect() { this.observed.clear() }
       })
-      let selected: Node | null = null
-      vi.spyOn(Range.prototype, 'selectNodeContents').mockImplementation((node) => { selected = node })
-      // jsdom implements no Range geometry; each text's rects stand in for its laid-out line fragments.
-      Object.defineProperty(Range.prototype, 'getClientRects', {
+      // jsdom has no text layout.
+      Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
         configurable: true,
-        value: (): Iterable<{ right: number; width: number }> => textRects.get(selected?.textContent ?? '') ?? [],
+        value(this: Range) {
+          const right = edges.get(this.toString()) ?? 0
+          return new DOMRect(0, 0, right, 20)
+        },
       })
     })
 
     afterEach(() => {
       vi.unstubAllGlobals()
       vi.restoreAllMocks()
-      Reflect.deleteProperty(Range.prototype, 'getClientRects')
+      Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect')
     })
 
     function renderFitted(content: ReactNode) {
@@ -69,24 +72,24 @@ describe('UserMessageBubble', () => {
       vi.spyOn(element, 'getBoundingClientRect').mockReturnValue({ right } as DOMRect)
     }
 
-    it('translates the line block by the unused width of its widest text line', () => {
-      textRects.set('Wrapped text', [{ right: 250, width: 150 }, { right: 180, width: 80 }, { right: 400, width: 0 }])
-      const { block } = renderFitted('Wrapped text')
-      expect(calls).toEqual(['observe'])
+    it('fits the furthest text edge across nested blocks and skips empty ranges', () => {
+      edges.set('longer', 250)
+      edges.set('short', 180)
+      const { block } = renderFitted(<dl><dt>longer</dt><dd>short</dd><dd>{'\n'}</dd></dl>)
       deliver(200)
       expect(block.style.transform).toBe('translateX(50px)')
     })
 
     it('measures from the content box inside the line block padding', () => {
-      textRects.set('Padded', [{ right: 266, width: 150 }])
+      edges.set('Padded', 266)
       const { block } = renderFitted('Padded')
       deliver(200, 16)
       expect(block.style.transform).toBe('translateX(50px)')
     })
 
     it('counts atomic inline boxes and images by their own box, and skips block boxes', () => {
-      textRects.set('before', [{ right: 160, width: 60 }])
-      textRects.set('inside block', [{ right: 290, width: 190 }])
+      edges.set('before', 160)
+      edges.set('chip label', 290)
       const { block } = renderFitted(<>
         before<span data-testid="chip" style={{ display: 'inline-flex' }}>chip label</span>
         <img alt="" data-testid="image" />
@@ -102,20 +105,27 @@ describe('UserMessageBubble', () => {
     })
 
     it('keeps the full width for content without line boxes, and clears an earlier fit', () => {
-      textRects.set('text', [{ right: 200, width: 100 }])
+      edges.set('text', 200)
       const { block } = renderFitted('text')
       deliver(200)
       expect(block.style.transform).toBe('translateX(100px)')
-      textRects.set('text', [])
+      edges.clear()
       deliver(200)
       expect(block.style.transform).toBe('')
     })
 
-    it('ignores a hidden bubble and leaves an unchanged fit unwritten', () => {
-      textRects.set('text', [{ right: 250, width: 150 }])
+    it('clears an earlier translation when the content shrinks to zero width', () => {
+      edges.set('text', 250)
       const { block } = renderFitted('text')
+      deliver(200)
+      expect(block.style.transform).toBe('translateX(50px)')
       deliver(0)
       expect(block.style.transform).toBe('')
+    })
+
+    it('leaves an unchanged fit unwritten', () => {
+      edges.set('text', 250)
+      const { block } = renderFitted('text')
       deliver(200)
       block.style.transform = 'translateX(1px)'
       deliver(200)
@@ -123,7 +133,7 @@ describe('UserMessageBubble', () => {
     })
 
     it('ignores comment nodes when measuring', () => {
-      textRects.set('text', [{ right: 250, width: 150 }])
+      edges.set('text', 250)
       const { block } = renderFitted('text')
       block.append(document.createComment('marker'))
       deliver(200)
@@ -132,18 +142,62 @@ describe('UserMessageBubble', () => {
 
     it('re-observes after a content change so the next layout refits it', async () => {
       const { block } = renderFitted('text')
-      calls.length = 0
+      observe.mockClear()
       block.append('more')
-      await new Promise(resolve => setTimeout(resolve, 0))
-      expect(calls).toEqual(['unobserve', 'observe'])
+      await Promise.resolve()
+      expect(observe).toHaveBeenCalledExactlyOnceWith(block)
+    })
+
+    it('measures the whole group before writing any translation', () => {
+      edges.set('first', 250)
+      edges.set('second', 220)
+      render(<UserMessageBubble.Group>
+        <UserMessageBubble fit>first</UserMessageBubble>
+        <UserMessageBubble fit>second</UserMessageBubble>
+      </UserMessageBubble.Group>)
+      const first = screen.getByText('first')
+      const second = screen.getByText('second')
+      vi.spyOn(first, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 0))
+      vi.spyOn(second, 'getBoundingClientRect').mockImplementation(() => {
+        expect(first.style.transform).toBe('')
+        return new DOMRect(100, 0)
+      })
+      deliver(200)
+      expect(first.style.transform).toBe('translateX(50px)')
+      expect(second.style.transform).toBe('translateX(80px)')
+    })
+
+    it('refits mounted lines on font changes and ignores unrelated body styles', async () => {
+      const fonts = new EventTarget()
+      Object.defineProperty(document, 'fonts', { configurable: true, value: fonts })
+      const style = document.body.style
+      try {
+        const { view, block } = renderFitted('text')
+        observe.mockClear()
+        style.setProperty('--test-color', 'blue')
+        await Promise.resolve()
+        expect(observe).not.toHaveBeenCalled()
+        style.setProperty('--dsh-font-family-code', 'monospace')
+        await Promise.resolve()
+        expect(observe).toHaveBeenCalledExactlyOnceWith(block)
+        fonts.dispatchEvent(new Event('loadingdone'))
+        expect(observe).toHaveBeenCalledTimes(2)
+        view.unmount()
+        fonts.dispatchEvent(new Event('loadingdone'))
+        expect(targets.size).toBe(0)
+      } finally {
+        style.removeProperty('--test-color')
+        style.removeProperty('--dsh-font-family-code')
+        Reflect.deleteProperty(document, 'fonts')
+      }
     })
 
     it('disconnects and removes the fit on unmount', () => {
-      textRects.set('text', [{ right: 250, width: 150 }])
+      edges.set('text', 250)
       const { view, block } = renderFitted('text')
       deliver(200)
       view.unmount()
-      expect(calls.at(-1)).toBe('disconnect')
+      expect(targets.size).toBe(0)
       expect(block.style.transform).toBe('')
     })
   })

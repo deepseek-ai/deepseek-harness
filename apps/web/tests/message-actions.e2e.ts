@@ -249,64 +249,61 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     ).toBe(0)
 
     const bubble = page.locator('[data-message-bubble]').filter({ hasText: PROMPT })
-    for (const width of [320, 220, null]) {
-      await bubble.evaluate((element, limit) => {
-        element.parentElement!.style.maxWidth = limit === null ? '' : `${limit}px`
-      }, width)
-      await expect.poll(() => bubble.evaluate((element) => {
-        const range = document.createRange()
-        range.selectNodeContents(document.createTreeWalker(element, NodeFilter.SHOW_TEXT).nextNode()!)
-        const lines = range.getClientRects()
-        // The fitted surface is the translated line block; the outer bubble clips it at its right edge.
-        const surface = element.firstElementChild!
-        const style = getComputedStyle(surface)
-        const bounds = element.getBoundingClientRect()
-        const text = range.getBoundingClientRect()
-        return {
-          wrapped: lines[0]!.top !== lines[lines.length - 1]!.top,
-          fitted: Math.abs(surface.getBoundingClientRect().left + parseFloat(style.paddingLeft) - text.left) < 1
-            && Math.abs(bounds.right - parseFloat(style.paddingRight) - text.right) < 1,
-          aligned: Math.abs(bounds.right - element.parentElement!.getBoundingClientRect().right) < 1,
-        }
-      })).toEqual({ wrapped: true, fitted: true, aligned: true })
-    }
-
-    // A chip with a percentage cap, like a quote preview, sizes the bubble at its full length and then
-    // truncates; the fit removes the width it no longer uses.
-    // The replacement text no longer matches the prompt filter, so later steps locate the bubble by a marker.
-    await bubble.evaluate((element) => { element.setAttribute('data-test-chip-bubble', '') })
-    const chipBubble = page.locator('[data-test-chip-bubble]')
-    await chipBubble.evaluate((element) => {
-      const chip = document.createElement('span')
-      chip.dataset.testTruncatedChip = ''
-      chip.textContent = 'Quoted request: '.repeat(20)
-      chip.style.cssText = 'display:inline-flex;max-width:min(80%,300px);overflow:hidden;white-space:nowrap'
-      const lines = element.firstElementChild!
-      const original = document.createElement('template')
-      original.dataset.testOriginalLines = ''
-      original.content.append(...lines.childNodes)
-      lines.replaceChildren(chip, document.createTextNode(' Review it?'))
-      element.append(original)
-    })
-    await expect.poll(() => chipBubble.evaluate((element) => {
-      const chip = element.querySelector('[data-test-truncated-chip]')!.getBoundingClientRect()
-      const range = document.createRange()
-      range.selectNodeContents(element.firstElementChild!.lastChild!)
-      const text = range.getBoundingClientRect()
+    const { plain, tagged } = await bubble.evaluate(async (element) => {
+      const parent = element.parentElement!
       const surface = element.firstElementChild!
       const style = getComputedStyle(surface)
-      return {
-        truncated: chip.width <= 300,
-        fitted: Math.abs(surface.getBoundingClientRect().left + parseFloat(style.paddingLeft) - chip.left) < 1
-          && Math.abs(element.getBoundingClientRect().right - parseFloat(style.paddingRight) - text.right) < 1,
+      const range = document.createRange()
+      const frame = () => new Promise<number>(resolve => requestAnimationFrame(resolve))
+      const measure = (first: Element | Range) => {
+        const bounds = element.getBoundingClientRect()
+        const text = range.getBoundingClientRect()
+        const left = first.getBoundingClientRect().left
+        return {
+          width: bounds.width, height: bounds.height, textWidth: text.width,
+          aligned: Math.abs(bounds.right - parent.getBoundingClientRect().right) < 1,
+          fitted: Math.abs(surface.getBoundingClientRect().left + parseFloat(style.paddingLeft) - left) < 1
+            && Math.abs(bounds.right - parseFloat(style.paddingRight) - text.right) < 1,
+        }
       }
-    })).toEqual({ truncated: true, fitted: true })
-    // Hand the React-owned text nodes back to the line block.
-    await chipBubble.evaluate((element) => {
-      const original = element.querySelector<HTMLTemplateElement>('[data-test-original-lines]')!
-      element.firstElementChild!.replaceChildren(...original.content.childNodes)
-      original.remove()
-      element.removeAttribute('data-test-chip-bubble')
+      const plain = []
+      const tagged = []
+      const original = [...surface.childNodes]
+      const body = document.body.style
+      const family = body.getPropertyValue('--dsh-font-family-text')
+      const maxWidth = parent.style.maxWidth
+      try {
+        range.selectNodeContents(document.createTreeWalker(surface, NodeFilter.SHOW_TEXT).nextNode()!)
+        await frame()
+        for (const width of ['320px', '220px', maxWidth]) {
+          parent.style.maxWidth = width
+          await frame()
+          const lines = range.getClientRects()
+          plain.push({ ...measure(range), wrapped: lines[0]!.top !== lines[lines.length - 1]!.top })
+        }
+
+        // A capped chip keeps the same wrapping width while the adjacent text changes width with the font.
+        const chip = document.createElement('span')
+        chip.textContent = 'Quoted request: '.repeat(20)
+        chip.style.cssText = 'display:inline-flex;max-width:min(80%,300px);overflow:hidden;white-space:nowrap'
+        surface.replaceChildren(chip, ' Review it?')
+        range.selectNodeContents(surface.lastChild!)
+        for (const font of ['monospace', 'serif']) {
+          body.setProperty('--dsh-font-family-text', font)
+          await frame()
+          tagged.push({ ...measure(chip), truncated: chip.scrollWidth > chip.clientWidth })
+        }
+        return { plain, tagged }
+      } finally {
+        parent.style.maxWidth = maxWidth
+        body.setProperty('--dsh-font-family-text', family)
+        surface.replaceChildren(...original)
+      }
+    })
+    for (const sample of plain) expect(sample).toMatchObject({ wrapped: true, fitted: true, aligned: true })
+    expect(tagged[0]!.textWidth).not.toBe(tagged[1]!.textWidth)
+    for (const sample of tagged) expect(sample).toMatchObject({
+      width: tagged[0]!.width, height: tagged[0]!.height, truncated: true, fitted: true, aligned: true,
     })
 
     // Focus-reveal the footers (hover:hover keeps them opacity-hidden until
