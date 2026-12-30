@@ -1,8 +1,8 @@
 /**
  * Authenticated GET/HEAD /api/file reads bounded file responses through
- * the composed local filesystem or, when `host` is specified, through an
- * authorized execution host via `ctx.workspaceFiles`. The connection service
- * authenticates requests before this handler. A request without the current
+ * the composed local filesystem or, when `sessionId` or `host` is specified,
+ * through the Session's authorized host via `ctx.workspaceFiles`. The connection
+ * service authenticates requests before this handler. A request without the current
  * `v` version is redirected, uncached, to the versioned URL, whose response
  * is cacheable indefinitely.
  * @module @deepseek-ai/dsh-api-session-controller/media-references
@@ -91,23 +91,24 @@ async function serveLocalFile(
   }
 }
 
-async function serveRemoteFile(
+async function serveSessionFile(
   ctx: Context,
   request: Request,
   path: string,
   sessionId: string | null,
-  host: string,
+  host: string | null,
   version: string | null,
   maxBytes: number,
 ): Promise<Response> {
-  if (host.length === 0 || host.includes('\0')) return failResponse(request, 400, 'invalid host')
+  if (host !== null && (host.length === 0 || host.includes('\0'))) return failResponse(request, 400, 'invalid host')
   if (sessionId === null || sessionId.length === 0) return failResponse(request, 400, 'sessionId required')
+  if (sessionId.includes('\0')) return failResponse(request, 400, 'invalid sessionId')
   if (!isAbsoluteWorkspacePath(path)) return failResponse(request, 400, 'absolute path required')
   const workspaceFiles = ctx.get('workspaceFiles')
   if (workspaceFiles === undefined) return failResponse(request, 503, 'workspace files unavailable')
   const redirect = (current: string): Response =>
-    redirectResponse(new URLSearchParams({ path, sessionId, host }), current)
-  const location: WorkspaceLocation = { path, hostId: host }
+    redirectResponse(new URLSearchParams({ path, sessionId, ...(host === null ? {} : { host }) }), current)
+  const location: WorkspaceLocation = host === null ? { path } : { path, hostId: host }
   try {
     const scope = await workspaceFiles.scopeOf(sessionId as SessionId, request.signal)
     if (scope === undefined) return failResponse(request, 404, 'session not found')
@@ -136,16 +137,17 @@ async function serveFile(ctx: Context, request: Request, maxBytes: number): Prom
   const path = params.get('path')
   if (path === null || path.length === 0) return failResponse(request, 400, 'missing path')
   if (path.includes('\0')) return failResponse(request, 400, 'absolute path required')
+  const sessionId = params.get('sessionId')
   const host = params.get('host')
   const version = params.get('v')
-  if (host === null) return serveLocalFile(request, ctx.fs, path, version, maxBytes)
-  return serveRemoteFile(ctx, request, path, params.get('sessionId'), host, version, maxBytes)
+  if (host === null && sessionId === null) return serveLocalFile(request, ctx.fs, path, version, maxBytes)
+  return serveSessionFile(ctx, request, path, sessionId, host, version, maxBytes)
 }
 
 /**
  * File-display contribution. The connection service supplies authentication;
- * `ctx.fs` serves local paths and `ctx.workspaceFiles` authorizes and serves
- * remote execution-host paths.
+ * `ctx.fs` serves requests without a Session, and `ctx.workspaceFiles`
+ * authorizes and serves requests that name a Session or an execution host.
  */
 export const SessionMediaReferences = {
   inject: ['connection', 'fs', 'attachments'],

@@ -462,7 +462,8 @@ function makeHarness(
   const loadThrough = vi.fn<(seq: number) => Promise<void>>().mockResolvedValue(undefined)
   // Mutable outline holder: tests swap the value and drive a re-render via set().
   let outlineValue: unknown
-  let executionHost: { id: string; cwd: string } | undefined
+  // Null is a local Session; undefined is a projection the Host has not delivered.
+  let executionHost: { id: string; cwd: string } | null | undefined = null
   const openView = vi.fn<(view: string, focus: ConversationFocus) => void>()
   // In-memory scroll memory matching the apply.ts per-session map contract.
   let savedScroll: ReturnType<ChatViewSlotProps['chatScroll']['read']> = null
@@ -643,7 +644,7 @@ function makeHarness(
     set, setSession: session.set, setChat: chatSource.set, ChatView, props,
     setConnection: (state: ConnectionState) => { connection.set(state) },
     openFile, openUserFile, loadOlder, consumeOlder, prepareOlder, loadThrough, openView,
-    setExecutionHost: (id: string, cwd: string) => { executionHost = { id, cwd } },
+    setExecutionHost: (host: typeof executionHost) => { executionHost = host },
     setOutline: (value: unknown) => { outlineValue = value },
     chatScroll, forkAt, openCompaction, toolOwners, fenceCalls, asideRenders, userActionOwners,
     setCompactionPreview: (available: boolean) => { compactionPreview.set(available) },
@@ -819,7 +820,7 @@ describe('Chat node rendering', () => {
 
   it('uses the projected host and its directory for both image requests and file addresses', () => {
     const h = makeHarness()
-    h.setExecutionHost('build', '/srv')
+    h.setExecutionHost({ id: 'build', cwd: '/srv' })
     function ImageTarget() {
       const { fileImages } = useMarkdownDelegate()
       return <img alt="chart" src={fileImages?.resolve('./chart.png')} data-address={fileImages?.resourceAddress?.('./chart.png')} />
@@ -831,6 +832,54 @@ describe('Chat node rendering', () => {
     expect(url.searchParams.get('host')).toBe('build')
     expect(url.searchParams.get('sessionId')).toBe(SID)
     expect(image.getAttribute('data-address')).toBe(`dsh-resource://file/session/${SID}//srv/chart.png?host=build`)
+    h.setExecutionHost(undefined)
+    view.rerender(<ChatView {...h.props} renderSlot={(key: string) => key === 'conversation.chat.aside' ? null : <ImageTarget />} />)
+    expect(view.getByAltText('chart').hasAttribute('src')).toBe(false)
+    expect(view.getByAltText('chart').hasAttribute('data-address')).toBe(false)
+  })
+
+  it('withholds Markdown file images and link previews until the execution host is known, including after a reconnect', () => {
+    const h = makeHarness({ nodes: [
+      userInTurn(1, 'draw', 1),
+      assistant(2, '![chart](/srv/chart.png) and [other](/srv/other.png)', 1, 1),
+    ] })
+    h.setExecutionHost(undefined)
+    const view = render(<h.ChatView {...h.props} />)
+    const show = (host: Parameters<typeof h.setExecutionHost>[0]): void => {
+      h.setExecutionHost(host)
+      view.rerender(<h.ChatView {...h.props} />)
+    }
+    const expectWithheld = (): void => {
+      expect(view.container.querySelector('img')).toBeNull()
+      expect(view.container.innerHTML).not.toContain('/api/file')
+      expect(view.container.textContent).toContain('chart')
+      // A link without a thumbnail names its path in the native tooltip.
+      expect(view.getByRole('button', { name: 'other' }).title).toBe('/srv/other.png')
+    }
+    const shownUrl = (): URL => {
+      expect(view.getByRole('button', { name: 'other' }).title).toBe('')
+      return new URL(view.getByAltText('chart').getAttribute('src')!)
+    }
+
+    expectWithheld()
+
+    show(null)
+    const local = shownUrl()
+    expect(local.pathname).toBe('/api/file')
+    expect(local.searchParams.get('path')).toBe('/srv/chart.png')
+    expect(local.searchParams.has('sessionId')).toBe(false)
+    expect(local.searchParams.has('host')).toBe(false)
+
+    show({ id: 'build', cwd: '/srv' })
+    const remote = shownUrl()
+    expect(remote.pathname).toBe('/api/file')
+    expect(remote.searchParams.get('path')).toBe('/srv/chart.png')
+    expect(remote.searchParams.get('sessionId')).toBe(SID)
+    expect(remote.searchParams.get('host')).toBe('build')
+
+    // Reconnecting clears the projection store before the Host sends its values again.
+    show(undefined)
+    expectWithheld()
   })
 
   it('adapts Markdown targets with the original Session and resolves file paths when each gesture begins', () => {

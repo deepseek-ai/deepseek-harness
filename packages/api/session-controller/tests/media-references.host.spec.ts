@@ -284,16 +284,18 @@ describe('SessionMediaReferences /api/file', () => {
     expect(route.unregister).toHaveBeenCalledTimes(1)
   })
 
-  it('rejects invalid remote coordinates before lookup and refuses to fall back when Workspace Files is absent', async () => {
+  it('rejects invalid Session and host parameters before lookup and refuses to fall back when Workspace Files is absent', async () => {
     const { url, raw, fs } = await mount()
     const resolve = vi.spyOn(fs, 'resolve')
-    for (const query of ['host=', 'host=dev%00', 'host=dev&sessionId=']) {
+    for (const query of ['host=', 'host=dev%00', 'host=dev&sessionId=', 'sessionId=', 'sessionId=s1%00', 'host=&sessionId=s1']) {
       expect((await raw(`${url('/pic.png')}&${query}`)).status).toBe(400)
     }
     for (const path of ['pic.png', '/pic\0.png']) {
       expect((await raw(`${url(path)}&host=dev&sessionId=s1`)).status).toBe(400)
+      expect((await raw(`${url(path)}&sessionId=s1`)).status).toBe(400)
     }
     expect((await raw(`${url('/pic.png')}&host=dev&sessionId=s1`)).status).toBe(503)
+    expect((await raw(`${url('/pic.png')}&sessionId=s1`)).status).toBe(503)
     expect(resolve).not.toHaveBeenCalled()
   })
 
@@ -439,13 +441,15 @@ describe('SessionMediaReferences /api/file', () => {
     expect((await fetchRoute(location.href)).status).toBe(413)
   })
 
-  async function mountRemote(localDir: string, maxBytes = DEFAULT_LIMIT) {
+  async function mountSession(
+    localDir: string, maxBytes = DEFAULT_LIMIT, host: { id: string; cwd: string } | null = { id: 'dev-01', cwd: root },
+  ) {
     const { ctx, raw, url } = await mount(maxBytes, localDir)
     const sessionId = brandString<SessionId>('dual-media-session')
     const liveSession = { id: sessionId, seq: 1 }
     ctx.provide('sandboxPolicy', { workspaceRoot: localDir, resolve: () => ({ mode: 'read-only', workspaceRoot: localDir }) } as never)
     ctx.provide('sessions', { get: (id: SessionId) => (id === sessionId ? liveSession : undefined) } as never)
-    ctx.provide('workingDirectory', { host: () => ({ id: 'dev-01', cwd: root }) } as never)
+    ctx.provide('workingDirectory', { host: () => host } as never)
     await ctx.use(TypertRegistry)
     await ctx.use(ExecHostRegistry, {
       maxFrameBytes: 64 * 1024,
@@ -477,7 +481,7 @@ describe('SessionMediaReferences /api/file', () => {
 
   it('serves remote files above maxMessageBytes via chunked readFileBytes and enforces maxImageBytes', async () => {
     const maxImageBytes = 160 * 1024
-    const { ctx, raw, url, sessionId } = await mountRemote(root, maxImageBytes)
+    const { ctx, raw, url, sessionId } = await mountSession(root, maxImageBytes)
     const path = join(root, 'chunked.png')
     const scope = { sessionId, roots: [{ host: { kind: 'exec-host', id: 'dev-01' }, rootDir: root }] } as const
     const remote = `${url(path)}&sessionId=${sessionId}&host=dev-01`
@@ -524,7 +528,41 @@ describe('SessionMediaReferences /api/file', () => {
     expect(readSpy).toHaveBeenCalledTimes(1)
   })
 
-  it('serves distinct backing images on local and dev-01 under one sessionId through a real exec-host daemon', async () => {
+  it('serves a local Session without host through its local authorization and keeps sessionId in the redirect', async () => {
+    const { raw, url, sessionId } = await mountSession(root, DEFAULT_LIMIT, null)
+    const path = join(root, 'local.png')
+    await writeFile(path, PNG_BYTES)
+    const request = `${url(path)}&sessionId=${sessionId}`
+
+    const redirect = await raw(request)
+    expect(redirect.status).toBe(302)
+    const versioned = new URL(redirect.headers.get('location')!, request)
+    expect([...versioned.searchParams.keys()]).toEqual(['path', 'sessionId', 'v'])
+    expect(versioned.searchParams.get('path')).toBe(path)
+    expect(versioned.searchParams.get('sessionId')).toBe(sessionId)
+
+    const head = await raw(versioned.href, { method: 'HEAD' })
+    expect(head.status).toBe(200)
+    expect(head.headers.get('content-length')).toBe(String(PNG_BYTES.length))
+    expect(head.body).toBeNull()
+    const body = await raw(versioned.href)
+    expect(body.status).toBe(200)
+    expect(await responseBytes(body)).toEqual(PNG_BYTES)
+  })
+
+  it('refuses a remote Session without host instead of reading the same path from the local filesystem', async () => {
+    const { ctx, raw, url, sessionId } = await mountSession(root)
+    const path = join(root, 'same-path.png')
+    await writeFile(path, PNG_BYTES)
+    const resolve = vi.spyOn(ctx.fs, 'resolve')
+    const response = await raw(`${url(path)}&sessionId=${sessionId}`)
+    expect(response.status).toBe(403)
+    expect(await response.text()).toBe('workspace-file/host-not-authorized')
+    expect((await raw(`${url(path)}&sessionId=${sessionId}`, { method: 'HEAD' })).status).toBe(403)
+    expect(resolve).not.toHaveBeenCalled()
+  })
+
+  it('serves distinct backing images on local and dev-01 through a real exec-host daemon', async () => {
     const localPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 1, 1, 1])
     const remotePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 2, 2, 2, 2, 2])
     const localDir = join(root, 'local')
@@ -534,7 +572,7 @@ describe('SessionMediaReferences /api/file', () => {
     const remoteImage = join(remoteDir, 'logo.png')
     await Promise.all([writeFile(localImage, localPng), writeFile(remoteImage, remotePng)])
 
-    const { raw, sessionId, unregisterDev01 } = await mountRemote(localDir)
+    const { raw, sessionId, unregisterDev01 } = await mountSession(localDir)
     const fetchWithRedirect = async (url: string) => {
       const first = await raw(url)
       const loc = first.headers.get('location')
@@ -544,7 +582,7 @@ describe('SessionMediaReferences /api/file', () => {
     }
 
     const [localOutcome, remoteOutcome, badHostRes, missingSessionRes] = await Promise.all([
-      fetchWithRedirect(`http://127.0.0.1/api/file?path=${encodeURIComponent(localImage)}&sessionId=${sessionId}`),
+      fetchWithRedirect(`http://127.0.0.1/api/file?path=${encodeURIComponent(localImage)}`),
       fetchWithRedirect(`http://127.0.0.1/api/file?path=${encodeURIComponent(remoteImage)}&sessionId=${sessionId}&host=dev-01`),
       raw(`http://127.0.0.1/api/file?path=${encodeURIComponent(remoteImage)}&sessionId=${sessionId}&host=dev-99`),
       raw(`http://127.0.0.1/api/file?path=${encodeURIComponent(remoteImage)}&host=dev-01`),
@@ -567,7 +605,7 @@ describe('SessionMediaReferences /api/file', () => {
       `http://127.0.0.1/api/file?path=${encodeURIComponent(remoteImage)}&sessionId=${sessionId}&host=dev-01`,
     )
     expect(disconnectedRes.status).toBe(503)
-    const stillLocal = await fetchWithRedirect(`http://127.0.0.1/api/file?path=${encodeURIComponent(localImage)}&sessionId=${sessionId}`)
+    const stillLocal = await fetchWithRedirect(`http://127.0.0.1/api/file?path=${encodeURIComponent(localImage)}`)
     expect(stillLocal.response.status).toBe(200)
     expect(await responseBytes(stillLocal.response)).toEqual(localPng)
   })
