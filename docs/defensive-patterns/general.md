@@ -178,7 +178,7 @@ The wrong form encodes one Cordis version's state list into a lifecycle decision
 
 Cordis `internal/*` events other than `internal/config` expose framework internals for global services to observe global state. A business plugin does not listen to them to wait for an optional service, to notice its own fiber unloading, or to veto its own event: use `ctx.inject()`, `fiber.signal`, or the owning capability's public extension point. `internal/config` is exempt because its listener is installed on the plugin's own fiber.
 
-[verify-cordis-internal-events.ts](../../scripts/verify-cordis-internal-events.ts), run as `pnpm run verify-cordis-internal-events` and by `scripts/run-gates.ts` as the `cordis-internal-events` gate, rejects first-party production source outside the configured allowlist. `scripts/cordis-internal-events.allowlist.json` lists each remaining use's file, event, and the global state it observes; an entry that no longer matches a use must be removed.
+[verify-cordis-internal-events.ts](../../scripts/verify-cordis-internal-events.ts), run as `pnpm run verify-cordis-internal-events` and by `scripts/run-gates.ts` as the `cordis-internal-events` gate, rejects first-party production source outside the configured allowlist. `scripts/cordis-internal-events.allowlist.json` lists each remaining use's file, event, and why it is allowed to remain; an entry that no longer matches a use must be removed.
 
 <a id="a-business-capability-owns-itself"></a>
 

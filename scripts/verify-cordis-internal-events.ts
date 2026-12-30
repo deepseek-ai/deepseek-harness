@@ -9,7 +9,8 @@
  * Discovery is syntax-aware: an `on`, `once`, `emit`, `parallel`, `serial`, `bail`, or `waterfall`
  * call whose event-name argument is a string literal (or a substitution-free template literal)
  * starting with `internal/` is a use wherever the method is reached. The event-name argument is the
- * first argument, or the second for an emit-family call whose `thisArg` occupies the first.
+ * first argument, or the second for an emit-family call whose explicit object-like `thisArg`
+ * occupies the first; an ambiguous non-literal first argument is not guessed as either role.
  * `internal/config` is exempt. Aliased, computed, or assembled event names are outside the check.
  * Only first-party production source is scanned.
  * `scripts/cordis-internal-events.allowlist.json` records the remaining uses with their reasons;
@@ -38,8 +39,12 @@ const EVENT_METHODS = new Set(['on', 'once', 'emit', 'parallel', 'serial', 'bail
 const CORPUS_GLOBS = [
   'packages/*/*/src/**/*.ts',
   'packages/*/*/src/**/*.tsx',
+  'packages/*/*/src/**/*.js',
+  'packages/*/*/src/**/*.jsx',
   'apps/*/src/**/*.ts',
   'apps/*/src/**/*.tsx',
+  'apps/*/src/**/*.js',
+  'apps/*/src/**/*.jsx',
 ] as const
 
 /** One use of a Cordis internal event in first-party production source. */
@@ -60,13 +65,30 @@ export interface CordisInternalEventAllowlistEntry {
   readonly file: string
   /** Event name the file may use. */
   readonly event: string
-  /** Why this use observes global state through a legitimate global service. */
+  /** Why this use is allowed to remain. */
   readonly reason: string
 }
 
 /** Whether the value is a JSON object with string keys. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Whether the expression is a syntactically definite `thisArg` for an emit-family call: an object or
+ * function value such as an object literal or arrow function. A bare identifier may be either a
+ * non-literal event name or a `thisArg`, so the gate does not guess and one is not reported here.
+ * @param expression - the first call argument.
+ * @returns true when the value can only be the optional thisArg, never an event name.
+ */
+function isExplicitThisArg(expression: ts.Expression | undefined): boolean {
+  if (expression === undefined) return false
+  if (ts.isParenthesizedExpression(expression) || ts.isAsExpression(expression) || ts.isNonNullExpression(expression)) {
+    return isExplicitThisArg(expression.expression)
+  }
+  return ts.isObjectLiteralExpression(expression) || ts.isArrayLiteralExpression(expression)
+    || ts.isFunctionExpression(expression) || ts.isArrowFunction(expression)
+    || ts.isClassExpression(expression) || ts.isNewExpression(expression) || expression.kind === ts.SyntaxKind.ThisKeyword
 }
 
 /**
@@ -104,7 +126,8 @@ export function findCordisInternalEventUses(file: string, sourceText: string): C
         let candidates: readonly (ts.Expression | undefined)[]
         if (method === 'on' || method === 'once') candidates = [first]
         else if (first !== undefined && ts.isStringLiteralLike(first)) candidates = [first]
-        else candidates = [node.arguments[1]]
+        else if (isExplicitThisArg(first)) candidates = [node.arguments[1]]
+        else candidates = []
         for (const argument of candidates) {
           if (argument === undefined || !ts.isStringLiteralLike(argument)) continue
           if (!argument.text.startsWith(INTERNAL_EVENT_PREFIX) || argument.text === CONFIG_EVENT) continue

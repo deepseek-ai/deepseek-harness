@@ -7,6 +7,7 @@ import {
   CORDIS_INTERNAL_EVENTS_ALLOWLIST,
   findCordisInternalEventUses,
   readCordisInternalEventAllowlist,
+  scanCordisInternalEventUses,
   verifyCordisInternalEvents,
 } from './verify-cordis-internal-events.ts'
 
@@ -39,7 +40,7 @@ describe('findCordisInternalEventUses', () => {
       "ctx.on('internal/status', listener)",
       "ctx.once('internal/plugin', listener)",
       "ctx.emit('internal/commit', fiber, config)",
-      "ctx.parallel(thisArg, 'internal/service', name, value)",
+      "ctx.parallel({}, 'internal/service', name, value)",
       "ctx.serial('internal/update', resolved, next)",
       "ctx.bail('internal/listener', name, listener, prepend)",
       "ctx.waterfall('internal/get', ctx, name, error, next)",
@@ -75,6 +76,7 @@ describe('findCordisInternalEventUses', () => {
       "ctx.on('session/event', listener)",
       "ctx.emit('session/event', 'internal/status')",
       "ctx.waterfall('session/event', ctx, name, 'internal/status')",
+      "ctx.emit(name, 'internal/status')",
       "requireBuiltin('internal/modules/esm/loader')",
       "const data = { name: 'internal/status' }",
       "const event = 'internal/status'",
@@ -90,6 +92,14 @@ describe('findCordisInternalEventUses', () => {
       'ctx.on(`internal/${kind}`, listener)',
     ].join('\n')
     expect(findCordisInternalEventUses(use, source)).toEqual([])
+  })
+})
+
+describe('scanCordisInternalEventUses', () => {
+  it('includes .js production entries', () => {
+    const root = fixture({ 'packages/group/example/src/index.js': "ctx.on('internal/status', listener)\n" })
+    expect(scanCordisInternalEventUses(root).map(found => `${found.file}:${String(found.line)} ${found.event}`))
+      .toEqual(['packages/group/example/src/index.js:1 internal/status'])
   })
 })
 
@@ -139,6 +149,6 @@ describe('verifyCordisInternalEvents', () => {
   })
 
   it('passes on the current tree', () => {
-    expect(verifyCordisInternalEvents()).toBeGreaterThan(0)
+    expect(() => verifyCordisInternalEvents()).not.toThrow()
   })
 })

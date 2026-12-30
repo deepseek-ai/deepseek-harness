@@ -196,7 +196,7 @@ if (fiber.state === FiberState.ACTIVE) start()  // refuses work while loading an
 
 除 `internal/config` 外，Cordis 的 `internal/*` 事件把框架内部暴露给全局服务，用来观察全局状态。业务插件不要用它们等待可选服务就绪、感知自己的 fiber 卸载，或否决自己的事件：应使用 `ctx.inject()`、`fiber.signal`，或所属能力公开的扩展点。`internal/config` 例外，因为它的监听器安装在插件自己的 fiber 上。
 
-[verify-cordis-internal-events.ts](../../scripts/verify-cordis-internal-events.ts) 通过 `pnpm run verify-cordis-internal-events` 运行，并由 `scripts/run-gates.ts` 作为 `cordis-internal-events` 门禁运行，拒绝白名单之外的第一方生产代码用法。`scripts/cordis-internal-events.allowlist.json` 为每处保留用法列出文件、事件及其观察的全局状态；不再匹配任何用法的条目必须删除。
+[verify-cordis-internal-events.ts](../../scripts/verify-cordis-internal-events.ts) 通过 `pnpm run verify-cordis-internal-events` 运行，并由 `scripts/run-gates.ts` 作为 `cordis-internal-events` 门禁运行，拒绝白名单之外的第一方生产代码用法。`scripts/cordis-internal-events.allowlist.json` 为每处保留用法列出文件、事件及其保留原因；不再匹配任何用法的条目必须删除。
 
 <a id="a-business-capability-owns-itself"></a>
 
