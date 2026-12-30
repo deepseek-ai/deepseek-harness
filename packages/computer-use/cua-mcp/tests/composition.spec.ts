@@ -13,6 +13,7 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import AgentPreset from '@deepseek-ai/dsh-agent-preset'
+import * as ToolCua from '@deepseek-ai/dsh-tool-cua'
 import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
@@ -173,11 +174,11 @@ async function setup(options: SetupOptions = {}) {
       },
     },
   }
-  // The Host plane owns the native executor, as dsh-base does; the empty preset adds no model-facing rows.
+  // The Host plane owns the native executor, as dsh-base does; the connection preset supplies its program tool.
   const entries = Object.keys(modules).filter(name => options.provider !== false || name !== 'cua').map(name => ({
     id: name, name: `cordis:${name}`,
     ...name === 'agentPresets' ? { config: { default: 'cua-mcp' } } : {},
-    ...name === 'preset' ? { config: { id: 'cua-mcp', plugins: [] } } : {},
+    ...name === 'preset' ? { config: { id: 'cua-mcp', plugins: [{ name: 'cordis:tool-cua' }] } } : {},
     ...name === 'sandboxPolicy' ? { config: { mode: 'danger-full-access', workspaceRoot: directory } } : {},
     ...name === 'attachments' ? { config: { dshHome: directory } } : {},
     ...name === 'cua' ? { config: {
@@ -190,7 +191,7 @@ async function setup(options: SetupOptions = {}) {
   await writeFile(configPath, JSON.stringify(entries, null, 2) + '\n')
   ctx.baseUrl = pathToFileURL(directory).href + '/'
   await ctx.use(Loader)
-  Object.assign(ctx.loader.builtins, modules, { include: Include })
+  Object.assign(ctx.loader.builtins, modules, { include: Include, 'tool-cua': ToolCua })
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) await entry.fiber?.await()

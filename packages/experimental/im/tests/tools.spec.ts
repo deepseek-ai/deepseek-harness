@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createRenderReport, createThreadChat, h, type Fragment, type MembersPage } from '@deepseek-ai/cordis-plugin-im-core'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { FsError } from '@deepseek-ai/dsh-fs'
+import { FsError, type FsWriteOptions } from '@deepseek-ai/dsh-fs'
 import { SandboxedFileSystem } from '@deepseek-ai/dsh-fs-sandbox'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SandboxPolicyService, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
@@ -280,7 +280,7 @@ function fakeFs(
     remote?: boolean
   } = {},
 ) {
-  const writes: { key: string; data: Uint8Array }[] = []
+  const writes: { key: string; data: Uint8Array; options: FsWriteOptions }[] = []
   return {
     writes,
     resolve: async (path: string, opts?: { cwd?: string }) => ({
@@ -298,8 +298,8 @@ function fakeFs(
         : { type: options.kind ?? 'file', ...options.omitSize === true ? {} : { size: 4 }, version: 'v1' }
       : (() => { throw options.failure })()),
     readBytes: async () => new Uint8Array(options.bytes ?? 4).fill(0x41),
-    writeBytes: async (target: { targetKey: string }, data: Uint8Array) => {
-      writes.push({ key: target.targetKey, data })
+    writeBytes: async (target: { targetKey: string }, data: Uint8Array, writeOptions: FsWriteOptions) => {
+      writes.push({ key: target.targetKey, data, options: writeOptions })
       return { operation: 'create' as const, version: 'v1' }
     },
   }
@@ -859,7 +859,7 @@ describe('im_read_file', () => {
     expect(result).toMatchObject({ id: '1.2', chat: CHAT, file: attachment })
     const path = result.path as string
     expect(path).toMatch(/^\/work\/\.dsh\/im\/[0-9a-f]{8}\/1\.2-report\.pdf$/)
-    expect(mounted.fs.writes).toEqual([{ key: path, data }])
+    expect(mounted.fs.writes).toEqual([{ key: path, data, options: { createMode: 0o600 } }])
   })
 
   it('stages the same media label of two chats into separate files', async () => {
@@ -914,8 +914,8 @@ describe('im_read_file', () => {
     expect(childRes.chat).toBe(threadChat.key)
     expect(parentRes.path).not.toBe(childRes.path)
     expect(mounted.fs.writes).toEqual([
-      { key: parentRes.path, data: parentData },
-      { key: childRes.path, data: childData },
+      { key: parentRes.path, data: parentData, options: { createMode: 0o600 } },
+      { key: childRes.path, data: childData, options: { createMode: 0o600 } },
     ])
   })
 

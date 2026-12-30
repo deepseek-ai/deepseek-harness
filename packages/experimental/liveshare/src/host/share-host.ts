@@ -2,7 +2,7 @@
 
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-client-connection'
@@ -141,7 +141,7 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
   // Configuration failures reject rather than throw, so every caller awaits one failure mode.
   await Promise.resolve()
   /** The launcher fills this slot before the share host mounts; compositions may omit it. */
-  const relayEnvironment = ctx.reflect.get('launchEnvironment') as {
+  const relayEnvironment = ctx[Context.services].get('launchEnvironment') as {
     get(name: string): { readonly value: string } | undefined
   } | undefined
   /* v8 ignore start -- the slot is optional in composition fixtures; the adapter itself is unit-tested. */

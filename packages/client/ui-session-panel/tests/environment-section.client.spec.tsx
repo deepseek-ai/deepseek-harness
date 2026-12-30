@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent } from '@testing-library/react'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
@@ -53,7 +53,7 @@ async function bench(options: BenchOptions = {}) {
   const refused = options.refused ?? []
   if (refused.length > 0) {
     // The runtime's allow-all access row gives way to one that refuses the named actions on every resource.
-    await Promise.all([...runtime.ctx.registry.get(allowAllAccessPlugin)?.fibers ?? []].map(fiber => fiber.dispose()))
+    await Promise.all([...runtime.ctx[Context.components].get(allowAllAccessPlugin)?.fibers ?? []].map(fiber => fiber.dispose()))
     await runtime.ctx.use(staticAccessPlugin(action => !refused.includes(action))).await()
   }
   // The Workspace access Hook, which the Workspace UI publishes over the access service in production.

@@ -23,6 +23,8 @@ kind: "package-reference"
 <a id="setup"></a>
 ## 运行条件与配置
 
+通过预设的 [`tool-cua` 条目](../tool-cua/README.zh.md#use-this-package)选择 `cua` 或 `cua_run_code`。在 Web 和 Desktop 中，插件页的电脑操作总开关控制所有预设。
+
 Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 helper。在原生 Windows 上，[源码构建](../../../docs/development.zh.md#cua-helper-build)通过 PATH 中的 .NET 10 SDK 为当前主机架构生成自带运行时的 helper。在仓库根目录运行 `pnpm run build:native-cua` 可单独重建 helper。激活时读取 `native/.build/prepared/<arch>/selection.json`，不运行 `dotnet`。
 
 `helperPath` 可指定现有 exe 的绝对路径来覆盖构建选择，例如在已安装的 Windows ARM64 Host 上指向 ARM64 构建产物。包内命令 `pnpm run build:native:x64` 和 `pnpm run build:native:arm64` 将产物写入 `native/bin`，不改变本地构建选择。使用独立 win-x64 ZIP 时，需要完整解压，并将 `helperPath` 指向其中的 exe。使用 `build:native` 生成的 `native/bin/local` 产物时，需要匹配的 Windows .NET 运行时，并显式配置 `helperPath`。

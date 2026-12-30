@@ -741,6 +741,23 @@ export interface AccountNotificationsConfig {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-account-notifications -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-agent-preset -->
+<a id="deepseek-aidsh-client-ui-agent-preset"></a>
+
+## `@deepseek-ai/dsh-client-ui-agent-preset`
+
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/client/ui-agent-preset/src/index.ts`](../packages/client/ui-agent-preset/src/index.ts)
+
+```ts config-catalog
+/** Live preferences for the active profile. */
+export interface Config {
+  /** When unset, opening an imported conversation or using Chat enables the mode. */
+  chatEnabled: Volatile<boolean | undefined>
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-client-ui-agent-preset -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-client-ui-context-menu -->
 <a id="deepseek-aidsh-client-ui-context-menu"></a>
 
@@ -785,7 +802,6 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-client-ui-office-frame-forwarding`
 
-- `inject`: `fs` · `sandboxPolicy`
 - `source`: [`packages/experimental/client-ui-office-frame-forwarding/src/config.ts`](../packages/experimental/client-ui-office-frame-forwarding/src/config.ts)
 
 ```ts config-catalog
@@ -953,12 +969,14 @@ export interface DocumentPreviewConfig {
 export interface OfficeLimits {
   /** Maximum retained completed PDFs. */
   maxCachedEntries: number
-  /** Maximum retained PDF bytes, counted by each binary buffer's byteLength. */
+  /** Maximum retained PDF bytes, counted by each Blob's size. */
   maxCachedBytes: number
   /** Maximum unsettled Host conversion RPCs, including cancellation teardown. */
   maxPending: number
   /** Maximum readers including source and renderer metadata lookups. */
   maxReaders: number
+  /** Milliseconds for the authorization and version checks of one remote execution-host file, before conversion. */
+  remoteReadTimeoutMs: number
 }
 
 /** Browser spreadsheet parser and dense cell allocation limits. */
@@ -3860,7 +3878,10 @@ export interface Config {
   outputRetentionMs: number
   /** Maximum bytes across retained converted and recalculated files; the oldest leave first. */
   maxOutputStoreBytes: number
-  /** Deadline in milliseconds of one conversion, or of all Poppler processes of one rendering; excludes the DSH queue. */
+  /**
+   * Milliseconds per remote authorization, admitted remote source read, and conversion, excluding queue waits.
+   * One Poppler rendering shares its conversion deadline across all processes.
+   */
   timeoutMs: number
   /** Maximum authorized source bytes. */
   maxInputBytes: number
@@ -5920,6 +5941,23 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-bash-persistent -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-cua -->
+<a id="deepseek-aidsh-tool-cua"></a>
+
+## `@deepseek-ai/dsh-tool-cua`
+
+- `inject`: `tools` · `systemPrompt`
+- `source`: [`packages/computer-use/tool-cua/src/index.ts`](../packages/computer-use/tool-cua/src/index.ts)
+
+```ts config-catalog
+/** Tool exposed by this preset when native Computer use is available. */
+export interface Config {
+  /** Defaults to `cua_run_code`. Select `cua` for direct calls or `tools.cua` inside PTC. */
+  exposedTool: 'cua' | 'cua_run_code'
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-cua -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-document -->
 <a id="deepseek-aidsh-tool-document"></a>
 
@@ -6836,7 +6874,6 @@ export interface Config {
 | `@deepseek-ai/dsh-client-script-realm` | — | [`packages/client/script-realm/src/index.ts`](../packages/client/script-realm/src/index.ts) |
 | `@deepseek-ai/dsh-client-script-realm-iframe` | — | [`packages/client/script-realm-iframe/src/index.ts`](../packages/client/script-realm-iframe/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-action-cards` | — | [`packages/client/ui-action-cards/src/index.ts`](../packages/client/ui-action-cards/src/index.ts) |
-| `@deepseek-ai/dsh-client-ui-agent-preset` | — | [`packages/client/ui-agent-preset/src/index.ts`](../packages/client/ui-agent-preset/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-agent-team` | — | [`packages/client/ui-agent-team/src/index.ts`](../packages/client/ui-agent-team/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-approval` | — | [`packages/client/ui-approval/src/index.ts`](../packages/client/ui-approval/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-attachment` | — | [`packages/client/ui-attachment/src/index.ts`](../packages/client/ui-attachment/src/index.ts) |
@@ -7022,6 +7059,7 @@ export interface Config {
 | `@deepseek-ai/dsh-experimental-voice-input-bundle` | — | [`packages/experimental/voice-input-bundle/src/index.ts`](../packages/experimental/voice-input-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-experimental-webworker-packer` | — | [`packages/experimental/webworker-packer/src/index.ts`](../packages/experimental/webworker-packer/src/index.ts) |
 | `@deepseek-ai/dsh-experimental-webworker-runtime` | — | [`packages/experimental/webworker-runtime/src/index.ts`](../packages/experimental/webworker-runtime/src/index.ts) |
+| `@deepseek-ai/dsh-file-lock` | — | [`packages/util/file-lock/src/index.ts`](../packages/util/file-lock/src/index.ts) |
 | `@deepseek-ai/dsh-fs-exec-host` | — | [`packages/fs/fs-exec-host/src/index.ts`](../packages/fs/fs-exec-host/src/index.ts) |
 | `@deepseek-ai/dsh-fs-patch` | — | [`packages/fs/fs-patch/src/index.ts`](../packages/fs/fs-patch/src/index.ts) |
 | `@deepseek-ai/dsh-home-paths` | — | [`packages/util/home-paths/src/index.ts`](../packages/util/home-paths/src/index.ts) |

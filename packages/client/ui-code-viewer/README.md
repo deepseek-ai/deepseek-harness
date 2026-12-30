@@ -73,7 +73,7 @@ The find panel offers toggles for match case, whole word, and regular expression
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [ui-sidebar-documentpreview](../ui-sidebar-documentpreview/README.md) — consumes `code.viewer` for Sidebar code file previews and falls back to plain text on absence or load failure.
+- [ui-sidebar-documentpreview](../ui-sidebar-documentpreview/README.md) — uses `code.viewer` for source files and ordinary text in the Sidebar. It shows an error if the viewer is unavailable.
 - [code-language](../../util/code-language/README.md) — filename-suffix table used to resolve language identifiers and select bundled grammars.
 - [shortcuts](../shortcuts/README.md) — application keyboard service that forwards focus-scoped keys and publishes the shortcut reference.
 - [ui-slots](../ui-slots/README.md) — reusable Component Factory registration and rendering primitives.

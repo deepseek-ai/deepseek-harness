@@ -51,7 +51,7 @@ afterEach(async () => {
   }
 })
 
-function setup(controller = new AbortController(), failed = vi.fn()) {
+function setup(controller = new AbortController(), failed = vi.fn(), data = new Blob(['%PDF-test'])) {
   const loading = Promise.withResolvers<Pick<PDFDocumentProxy, 'numPages' | 'getPage'>>()
   const entered = Promise.withResolvers<unknown>()
   const destroy = vi.fn(async () => {})
@@ -59,14 +59,53 @@ function setup(controller = new AbortController(), failed = vi.fn()) {
     entered.resolve(options)
     return { promise: loading.promise, destroy }
   })
-  const data = new TextEncoder().encode('%PDF-test')
   const session = openPdf(data, controller.signal, failed)
   sessions.push(session)
   void session.document.catch(() => {})
   return { loading, entered, destroy, controller, failed, session, data }
 }
 
+/** Resolves after every pending promise callback: a timer runs only once the microtask queue is empty. */
+const promisesSettled = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve) })
+
 describe('PDF Worker lifecycle', () => {
+  it('disposes the Worker when reading the PDF Blob fails before startup', async () => {
+    const data = new Blob(['pdf'])
+    vi.spyOn(data, 'arrayBuffer').mockRejectedValue(new Error('read failed'))
+    const h = setup(new AbortController(), vi.fn(), data)
+    await expect(h.session.document).rejects.toThrow('read failed')
+    expect(workers[0]!.terminate).toHaveBeenCalledOnce()
+    expect(api.getDocument).not.toHaveBeenCalled()
+  })
+
+  it('retires a ready Worker when the PDF closes before the Blob read finishes', async () => {
+    const pending = Promise.withResolvers<ArrayBuffer>()
+    const data = new Blob(['pdf'])
+    vi.spyOn(data, 'arrayBuffer').mockReturnValue(pending.promise)
+    const h = setup(new AbortController(), vi.fn(), data)
+    workers[0]!.ready()
+    h.controller.abort()
+    await expect(h.session.document).rejects.toMatchObject({ name: 'AbortError' })
+    expect(workers[0]!.terminate).toHaveBeenCalledOnce()
+    pending.resolve(new ArrayBuffer(3))
+    await promisesSettled()
+    expect(api.getDocument).not.toHaveBeenCalled()
+  })
+
+  it('waits for the Worker handshake when the Blob read finishes first', async () => {
+    const pending = Promise.withResolvers<ArrayBuffer>()
+    const data = new Blob(['pdf'])
+    vi.spyOn(data, 'arrayBuffer').mockReturnValue(pending.promise)
+    const h = setup(new AbortController(), vi.fn(), data)
+    pending.resolve(new ArrayBuffer(3))
+    await promisesSettled()
+    expect(api.createWorker).not.toHaveBeenCalled()
+    expect(api.getDocument).not.toHaveBeenCalled()
+    workers[0]!.ready()
+    await h.entered.promise
+    expect(api.getDocument).toHaveBeenCalledOnce()
+  })
+
   it('starts a real module-worker port before calling getDocument with complete bytes and local assets', async () => {
     const h = setup()
     expect(workers[0]!.options).toEqual({ type: 'module', name: 'dsh-pdf' })
@@ -79,12 +118,10 @@ describe('PDF Worker lifecycle', () => {
     })
     expect(typeof options.BinaryDataFactory).toBe('function')
     expect(Array.from(options.data)).toEqual([37, 80, 68, 70, 45, 116, 101, 115, 116])
-    expect(options.data).not.toBe(h.data)
-    expect(options.data.buffer).not.toBe(h.data.buffer)
     const transferred = structuredClone(options.data, { transfer: [options.data.buffer] })
     expect(options.data.byteLength).toBe(0)
-    expect(Array.from(h.data)).toEqual(Array.from(transferred))
-    expect(new TextDecoder().decode(h.data)).toBe('%PDF-test')
+    expect(Array.from(new Uint8Array(await h.data.arrayBuffer()))).toEqual(Array.from(transferred))
+    expect(await h.data.text()).toBe('%PDF-test')
     const document = { numPages: 2, getPage: vi.fn() }
     h.loading.resolve(document)
     await expect(h.session.document).resolves.toBe(document)

@@ -63,9 +63,9 @@ describe('snapshot workspace parent', () => {
       fibers.push(await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace }))
       fibers.push(await ctx.use(SandboxedFileSystem, { cwd: workspace }))
       const inside = join(workspace, 'inside.txt')
-      await ctx.fs.writeText(await ctx.fs.resolve(inside), 'inside')
+      await ctx.fs.writeText(await ctx.fs.resolve(inside), 'inside', { createMode: 0o644 })
       expect(await readFile(inside, 'utf8')).toBe('inside')
-      await expect(ctx.fs.writeText(await ctx.fs.resolve(outside), 'outside'))
+      await expect(ctx.fs.writeText(await ctx.fs.resolve(outside), 'outside', { createMode: 0o644 }))
         .rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
       expect(existsSync(outside)).toBe(false)
     } finally {

@@ -59,6 +59,7 @@ const BUNDLED_HOST_IMPORTS = {
 /** Workspace packages whose complete runtime surface is safe across duplicate installations. */
 const DUPLICATE_SAFE_PACKAGES: readonly string[] = [
   '@deepseek-ai/dsh-brand',
+  '@deepseek-ai/dsh-file-lock',
   '@deepseek-ai/dsh-lazy-require',
   '@deepseek-ai/dsh-typert-protocol',
   '@deepseek-ai/dsh-util-code-language',
@@ -67,6 +68,7 @@ const DUPLICATE_SAFE_PACKAGES: readonly string[] = [
   '@deepseek-ai/dsh-util-text-search',
   '@deepseek-ai/dsh-util-text-secrets',
   '@deepseek-ai/dsh-util-values',
+  '@deepseek-ai/dsh-util-workspace-path',
 ]
 
 /**
@@ -162,7 +164,7 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/cordis-plugin-im-core': ['Status'],
   // The forge panel matches ctx.fs failures with `instanceof FsError`.
   '@deepseek-ai/dsh-fs': ['FsError'],
-  '@deepseek-ai/dsh-scope': ['carrierKeyOf', 'createScope', 'scopeChainOf', 'scopeOf', 'scopeTarget'],
+  '@deepseek-ai/dsh-scope': ['carrierKeyOf', 'createScope', 'scopeChainOf', 'scopeOf', 'scopeParentOf', 'scopeTarget'],
   // The DeepSeek chat importer writes its seed header with the installed Session format version.
   // The side conversation's log offsets follow the installed Session log's event validation.
   // The Session Store declares the definition package as a peer: it checks, folds, and forks logs with the installed copy.
@@ -181,6 +183,8 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-session-title': ['normalizeSessionTitle'],
   // Error classes have instance identity; CUA and Liveshare throw the registry's own copy so `instanceof` against it matches.
   '@deepseek-ai/dsh-tools': ['defineTool', 'ToolArgsError', 'ToolContextUnavailableError', 'RUN_CODE_NAME'],
+  // CUA uses the Host's registry so composition failures share the same ToolCompositionError class.
+  '@deepseek-ai/dsh-tools/pipeline': ['AgentToolRegistry'],
   // Readers recognize a deadline's TimeoutReason only by `instanceof` against their own copy.
   '@deepseek-ai/dsh-timeout': ['deadline', 'timeoutOf'],
   // Imported web tool results must render exactly like the installed web tools' results and cards.

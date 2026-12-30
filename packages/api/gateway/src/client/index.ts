@@ -7,7 +7,7 @@
 import { Service } from '@deepseek-ai/cordis'
 import { RemoteError, isRemoteUplinkItem, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 export type { TypertGatewayFaultDetails } from '../remote-error-codes.ts'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type {
   ConnectionHandle,
 } from '@deepseek-ai/dsh-client-connection/client'
@@ -319,7 +319,7 @@ class ClientRemoteService extends Service implements ClientRemote {
           throw new Error(`client api: namespace ${JSON.stringify(namespace)} conflicts with the Remote service`)
         }
         const serviceKey = remoteServiceKey(namespace)
-        const property = this.ownerCtx.reflect.props[serviceKey]
+        const property = this.ownerCtx[Context.services].props[serviceKey]
         if (property?.type === 'accessor' || this.ownerCtx.get(serviceKey) !== undefined) {
           throw new Error(`client api: namespace ${JSON.stringify(namespace)} conflicts with an existing Remote namespace`)
         }

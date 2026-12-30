@@ -1137,13 +1137,16 @@ export class StartupError extends Error {
   }
 }
 
-/** The error importing an entry's module raises now, which Node returns from its cache for a module that failed before. */
-async function importFailure(entry: Entry): Promise<unknown> {
+/**
+ * The value importing an entry's module throws now, which Node returns from its cache for a module that failed before.
+ * The value is wrapped because a module may throw `undefined`; `undefined` itself means the import succeeded.
+ */
+async function importFailure(entry: Entry): Promise<{ error: unknown } | undefined> {
   try {
     await entry.parent.tree.import(entry.options.name)
     return undefined
   } catch (error) {
-    return error
+    return { error }
   }
 }
 
@@ -1204,10 +1207,13 @@ async function inactiveEntries(ctx: Context, importNow = true): Promise<Inactive
     const fiber = entry.fiber
     // An entry whose import failed has no fiber, or keeps the disposed fiber of its previous activation.
     if (fiber === undefined || fiber.isDisposed) {
-      const error = importNow ? await importFailure(entry) : undefined
-      failures.push({ ...identify(entry), outcome: error === undefined
-        ? { kind: 'failed', error: fiber === undefined ? 'failed to import' : `fiber state ${String(fiber.state)}` }
-        : { kind: 'failed', error, phase: 'failed to import' } })
+      const failure = importNow ? await importFailure(entry) : undefined
+      if (failure !== undefined) {
+        failures.push({ ...identify(entry), outcome: { kind: 'failed', error: failure.error, phase: 'failed to import' } })
+      } else {
+        const error = fiber === undefined ? 'failed to import' : `fiber state ${String(fiber.state)}`
+        failures.push({ ...identify(entry), outcome: { kind: 'failed', error } })
+      }
       continue
     }
     if (fiber.isReady) continue

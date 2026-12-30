@@ -80,14 +80,14 @@ it('does not reactivate a runtime removed during dependency traversal', async ()
   const operation = reload.partialReload()
   try {
     await reached.promise
-    ctx.registry.delete(original)
+    ctx[Context.components].delete(original)
     await fiber.await()
-    expect(ctx.registry.get(original)).toBeUndefined()
+    expect(ctx[Context.components].get(original)).toBeUndefined()
     linked.resolve([dependency])
     await operation
     expect(imported).toHaveBeenCalledWith(job.url, expect.any(Function))
     expect(replacement.apply).not.toHaveBeenCalled()
-    expect(ctx.registry.get(replacement)).toBeUndefined()
+    expect(ctx[Context.components].get(replacement)).toBeUndefined()
   } finally {
     linked.resolve([dependency])
     await operation
@@ -346,7 +346,7 @@ it('cleans up a shared replacement runtime once when a later plugin activation f
   await ctx.loader.await()
   imports.set(first.url, replacement)
   imports.set(second.url, { apply() { throw new Error('later activation failed') } })
-  const remove = vi.spyOn(ctx.registry, 'delete')
+  const remove = vi.spyOn(ctx[Context.components], 'delete')
   const event = vi.fn()
   ctx.on('hmr/reload', event)
   reload.stashed.add(first.url)
@@ -357,8 +357,8 @@ it('cleans up a shared replacement runtime once when a later plugin activation f
   expect(disposed.sort()).toEqual(['one', 'two'])
   expect(mounted).toEqual(['one', 'two', 'one', 'two'])
   expect(remove.mock.calls.filter(([plugin]) => plugin === replacement.apply)).toHaveLength(1)
-  expect(ctx.registry.get(replacement)).toBeUndefined()
-  const restored = ctx.registry.get(original)
+  expect(ctx[Context.components].get(replacement)).toBeUndefined()
+  const restored = ctx[Context.components].get(original)
   expect([...restored!.fibers]).toHaveLength(2)
   expect(ctx.loader.resolve('one').fiber?.runtime).toBe(restored)
   expect(ctx.loader.resolve('two').fiber?.runtime).toBe(restored)

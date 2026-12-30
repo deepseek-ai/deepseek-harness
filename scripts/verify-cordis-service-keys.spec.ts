@@ -48,12 +48,13 @@ class Demo extends Service {
     ctx.provide('remote.demo', {})
     ctx.provide(\`remote.\${name}\`, {})
     ctx.provide(\`depth-\${name}\`, {})
-    ctx.accessor('foo/acc', { get: () => 1 })
-    ctx.mixin('bar', { answer: 'session.answer' })
+    ctx[Context.services].accessor('foo/acc', { get: () => 1 })
+    ctx[Context.services].mixin('bar', { answer: 'session.answer' })
     ctx.isolate('foo-iso')
     ctx.intercept('foo:1bad', {})
     ctx.inject(['remote.dynamic'], () => {})
     ctx.get('remote.read')
+    ctx[ClientContext.services].get('remote.alias')
     ctx.set('remote:write:', 1)
     const x = ctx['connection.authentication']
   }
@@ -81,6 +82,7 @@ const plugin = { inject: ['remote.obj', 'bad-obj'], apply() {} }
       ['ctx.intercept', 'foo:1bad'],
       ['ctx.inject', 'remote.dynamic'],
       ['ctx.get', 'remote.read'],
+      ['ctx.get', 'remote.alias'],
       ['ctx.set', 'remote:write:'],
       ['ctx[key]', 'connection.authentication'],
       ['plugin inject', 'remote.obj'],
@@ -228,5 +230,24 @@ describe('listConfigYamls', () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('findInvalidCordisServiceKeys — Symbol.for host receivers', () => {
+  it('detects invalid keys through inline Symbol.for services and components receivers', () => {
+    const source = `
+const bad = () => {
+  ctx[Symbol.for('cordis.services')].get('remote.symbol')
+  ctx[Symbol.for('cordis.components')].get('remote.component')
+  ctx[Symbol.for('cordis.services') as typeof Context.services].set('remote.cast', 1)
+  ctx[Symbol.for('cordis.services')].mixin('bar', { answer: 'session.mixin' })
+}
+`
+    expect(findInvalidCordisServiceKeys('packages/demo/src/index.ts', source).map(f => [f.kind, f.key])).toEqual([
+      ['ctx.get', 'remote.symbol'],
+      ['ctx.get', 'remote.component'],
+      ['ctx.set', 'remote.cast'],
+      ['ctx.mixin target', 'session.mixin'],
+    ])
   })
 })

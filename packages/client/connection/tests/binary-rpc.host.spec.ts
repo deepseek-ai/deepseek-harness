@@ -20,7 +20,32 @@ function binaryResponse(rpcId: string, mutate: (parts: FormData) => void = () =>
   return new Response(parts)
 }
 
+async function readBlobs(value: unknown): Promise<unknown> {
+  if (value instanceof Blob) return value.bytes()
+  if (Array.isArray(value)) return Promise.all(value.map(readBlobs))
+  if (value === null || typeof value !== 'object') return value
+  const entries = await Promise.all(Object.entries(value).map(async ([key, item]) => [key, await readBlobs(item)] as const))
+  return Object.fromEntries(entries)
+}
+
 describe('Connection binary RPC', () => {
+  it('returns the multipart Blob itself without reading its bytes', async () => {
+    let part: FormDataEntryValue | null = null
+    const rpc = createWebConnectionRpc(async (_url, init) => {
+      const { rpcId } = JSON.parse(init.body as string) as { rpcId: string }
+      const response = binaryResponse(rpcId)
+      const fields = await response.formData()
+      part = fields.get('bytes-0')
+      if (!(part instanceof Blob)) throw new Error('expected a binary part')
+      part.arrayBuffer = async () => { throw new Error('unexpected byte read') }
+      response.formData = async () => fields
+      return response
+    })
+    const result = await rpc.call('/api', 'fixture/read', {})
+    if (!result.ok) throw new Error('expected file')
+    expect((result.value as { data: Blob }).data).toBe(part)
+  })
+
   it.each(['gzip', 'none'] as const)('preserves %s configuration through the HTTP bridge', async (compression) => {
     const ctx = new Context()
     try {
@@ -61,11 +86,11 @@ describe('Connection binary RPC', () => {
       const result = await rpc.call('/api', 'fixture/read', {})
       expect(result.ok).toBe(true)
       if (!result.ok) throw new Error('binary RPC failed')
-      const value = result.value as { data: Uint8Array; bytes: number }
+      const value = result.value as { data: Blob; bytes: number }
       expect(Object.keys(value).sort()).toEqual(['bytes', 'data'])
       expect(value.bytes).toBe(data.length)
-      expect(value.data).toBeInstanceOf(Uint8Array)
-      expect(Buffer.from(value.data).equals(Buffer.from(data))).toBe(true)
+      expect(value.data).toBeInstanceOf(Blob)
+      expect(Buffer.from(await value.data.arrayBuffer()).equals(Buffer.from(data))).toBe(true)
       if (compression === 'gzip') {
         expect(encoding).toBe('gzip')
         expect(transferred).toBeLessThan(data.length / 10)
@@ -125,11 +150,7 @@ describe('Connection binary RPC', () => {
       for (const { sent, expected } of cases) {
         next = sent
         const received = await rpc.call('/api', 'fixture/read', { args: {} })
-        expect(received).toEqual(expected)
-        if (received.ok && typeof received.value === 'object' && received.value !== null
-          && 'data' in received.value && received.value.data instanceof Uint8Array) {
-          expect(received.value.data.buffer).toBeInstanceOf(ArrayBuffer)
-        }
+        expect(await readBlobs(received)).toEqual(expected)
       }
       expect(mediaTypes.slice(0, 3).every(type => type?.startsWith('multipart/form-data;'))).toBe(true)
       expect(mediaTypes.slice(3)).toEqual(Array(5).fill('application/json'))
@@ -152,9 +173,10 @@ describe('Connection binary RPC', () => {
       }))
       const handler = connection.createSharedFetchHandler('/api')
       const rpc = createWebConnectionRpc((url, init) => handler.fetch(new Request(new URL(url, 'http://host'), init), connection.browserPeer))
-      expect(await rpc.call('/api', 'fixture/read', {})).toEqual({
-        ok: true, value: { content: new Uint8Array([0, 128, 255]), metadata: { count: 1 } },
-      })
+      const received = await rpc.call('/api', 'fixture/read', {})
+      expect(received).toMatchObject({ ok: true, value: { metadata: { count: 1 } } })
+      if (!received.ok) throw new Error('expected content')
+      expect(await (received.value as { content: Blob }).content.bytes()).toEqual(new Uint8Array([0, 128, 255]))
     } finally {
       await fiber.dispose()
     }
@@ -226,13 +248,12 @@ describe('Connection binary RPC', () => {
         ...JSON.parse('{"__proto__":null,"constructor":null}') as object,
       }
       Object.defineProperty(expected, '__proto__', { value: data, enumerable: true })
-      expect(await rpc.call('/api', 'fixture/read', {})).toEqual({ ok: true, value: expected })
+      expect(await readBlobs(await rpc.call('/api', 'fixture/read', {}))).toEqual({ ok: true, value: expected })
       for (const bytes of [data, Buffer.from([0, 128, 255]), new Uint8Array(new SharedArrayBuffer(3))]) {
         next = { ok: true, value: null, attachments: [{ path: [], bytes }] }
         const response = await rpc.call('/api', 'fixture/read', {})
-        expect(response).toEqual({ ok: true, value: new Uint8Array(bytes) })
-        if (!response.ok || !(response.value instanceof Uint8Array)) throw new Error('expected root bytes')
-        expect(response.value.buffer).toBeInstanceOf(ArrayBuffer)
+        if (!response.ok || !(response.value instanceof Blob)) throw new Error('expected root Blob')
+        expect(await response.value.bytes()).toEqual(new Uint8Array(bytes))
         expect(Object.isFrozen(response.value)).toBe(false)
       }
       next = {
@@ -240,7 +261,7 @@ describe('Connection binary RPC', () => {
         value: [null, [null]],
         attachments: [{ path: [0], bytes: data }, { path: [1, 0], bytes: data }],
       }
-      expect(await rpc.call('/api', 'fixture/read', {})).toEqual({ ok: true, value: [data, [data]] })
+      expect(await readBlobs(await rpc.call('/api', 'fixture/read', {}))).toEqual({ ok: true, value: [data, [data]] })
     } finally {
       await fiber.dispose()
     }

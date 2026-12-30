@@ -65,7 +65,7 @@ function harness() {
     return selector(useSyncExternalStore(subscribe, snapshot))
   }
   function View({ data = 'one', text = false, t = english }: { data?: string; text?: boolean; t?: typeof english }) {
-    const bytes = useMemo(() => new TextEncoder().encode(data), [data])
+    const bytes = useMemo(() => new Blob([data]), [data])
     const props = {
       resourceAddress: 'dsh-resource://file/session/s/report.pdf', wrap: false,
       content: text ? { kind: 'text', text: '', pages: [], eof: true } : { kind: 'bytes', data: bytes },

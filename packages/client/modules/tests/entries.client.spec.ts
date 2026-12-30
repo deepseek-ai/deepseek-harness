@@ -40,7 +40,7 @@ async function bench(initial: WebBootGraph, factories: Record<string, FixtureMod
   const fetched: string[] = []
   const target: ClientModuleLoaderTarget = {
     mode: 'queue', pendingQueue: [], load: () => {},
-    create: options => createClientModuleSystem(target, { id: 'bootstrap', exports: { inject: ['loader'], apply(ctx: Context) { ctx.reflect.provide('modules', ctx.loader.internal) } } }, options),
+    create: options => createClientModuleSystem(target, { id: 'bootstrap', exports: { inject: ['loader'], apply(ctx: Context) { ctx[Context.services].provide('modules', ctx.loader.internal) } } }, options),
   }
   let arrival: (url: string) => Promise<void> = async () => {}
   const modules = target.create({

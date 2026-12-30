@@ -12,7 +12,7 @@
       "path": "../../util/brand"
     },
     {
-      "path": "../../../native/system/packages/entry"
+      "path": "../../util/file-lock"
     },
     {
       "path": "../../../vendor/cosmokit"

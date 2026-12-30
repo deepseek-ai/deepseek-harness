@@ -2,7 +2,7 @@
  * Browser half: `ctx.resources` (protocol-registered providers, pinning, live
  * sources) and the `useResource` global standard hook.
  */
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only service merge for ctx.slots.
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { RootStandardSourceContribution } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -31,7 +31,7 @@ export function apply(ctx: ClientContext): void {
   // Built at apply's top level, never inside an effect: other plugins call
   // `register()` from their own apply, and it adds an effect to this fiber.
   const resources = new ResourceRegistry(ctx)
-  const disposeService = ctx.reflect.provide('resources', resources)
+  const disposeService = ctx[ClientContext.services].provide('resources', resources)
   // Registered first, so it tears down last: the face outlives every provider
   // that registered into it.
   ctx.effect(() => () => { void disposeService() }, 'client-resources: service face')

@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在本地安装 `ssh` 和 `ssh-keygen`，将本提供方与注册表一起挂载。目标机器需要 SSH 服务端，无需预装 Node：提供方使用目标机器 `PATH` 上已有的兼容 Node 和 `rg`，只安装缺失的部分。Linux 和 macOS 使用 POSIX shell；原生 Windows 通过 OpenSSH 使用 Windows PowerShell。提供方在首次使用时准备守护进程，默认路径为 SSH 用户主目录下的 `~/.cache/dsh/daemon/daemon-1.js`。可将 `daemonPath` 设为目标系统原生格式的绝对路径来覆盖默认值。
+在本地安装 `ssh` 和 `ssh-keygen`，将本提供方与注册表一起挂载。目标机器需要 SSH 服务端，无需预装 Node：提供方使用目标机器 `PATH` 上已有的兼容 Node 和 `rg`，只安装缺失的部分。Linux 和 macOS 使用 POSIX shell；原生 Windows 通过 OpenSSH 使用 Windows PowerShell。提供方在首次使用时准备守护进程，默认路径为 SSH 用户主目录下的 `~/.cache/dsh/daemon/daemon-2.js`。可将 `daemonPath` 设为目标系统原生格式的绝对路径来覆盖默认值。
 
 ```yaml
 - name: '@deepseek-ai/dsh-exec-host'

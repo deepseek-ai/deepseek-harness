@@ -479,13 +479,13 @@ describe('createLiveSession', () => {
     const ctx = track(new Context())
     await ctx.use(SessionStore)
     await ctx.use(MemorySessionDataService)
-    const mountedFibers = ctx.registry.get(MemorySessionDataService)?.fibers.size
+    const mountedFibers = ctx[Context.components].get(MemorySessionDataService)?.fibers.size
     expect(mountedFibers).toBe(1)
 
     const session = await createLiveSession(ctx, { id: id('live-existing-provider') })
 
     expect(Object.getPrototypeOf(ctx.get('sessionData'))).toBe(MemorySessionDataService.prototype)
-    expect(ctx.registry.get(MemorySessionDataService)?.fibers.size).toBe(mountedFibers)
+    expect(ctx[Context.components].get(MemorySessionDataService)?.fibers.size).toBe(mountedFibers)
     expect(ctx.sessions.get(session.id)).toBe(session)
   })
 
@@ -520,7 +520,7 @@ describe('createLiveSession', () => {
       .rejects.toThrow('createLiveSession requires ctx.sessionData; mount MemorySessionDataService in the calling test setup')
 
     expect(ctx.get('sessionData')).toBeUndefined()
-    expect(ctx.registry.get(MemorySessionDataService)?.fibers.size ?? 0).toBe(0)
+    expect(ctx[Context.components].get(MemorySessionDataService)?.fibers.size ?? 0).toBe(0)
     expect(ctx.sessions.list()).toEqual([])
   })
 

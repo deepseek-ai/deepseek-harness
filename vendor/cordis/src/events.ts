@@ -1,7 +1,7 @@
 import { defineProperty, isNullable } from '@deepseek-ai/cosmokit'
 import type { Awaitable, Promisify } from '@deepseek-ai/cosmokit'
 import { Context } from './context.ts'
-import { Fiber, FiberState, resolveConfig } from './fiber.ts'
+import { type Disposable, Fiber, FiberState, resolveConfig } from './fiber.ts'
 import { DisposableList, isObject, symbols } from './utils.ts'
 
 function aggregate(name: string | symbol, errors: any[]) {
@@ -93,18 +93,18 @@ declare module './context.ts' {
      * @param name — the event name to listen for.
      * @param listener — called with the dispatch arguments.
      * @param options — listener options.
-     * @returns a disposer removing the listener; `true` if it was still registered.
+     * @returns a disposer removing the listener.
      */
-    on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): () => boolean
+    on<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): Disposable<void>
     /**
      * Same as `on()`, but the listener disposes itself after its first call.
      *
      * @param name — the event name to listen for.
      * @param listener — called at most once with the dispatch arguments.
      * @param options — listener options.
-     * @returns a disposer removing the listener; `true` if it was still registered.
+     * @returns a disposer removing the listener.
      */
-    once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): () => boolean
+    once<K extends keyof Events>(name: K, listener: Events[K], options?: EventOptions): Disposable<void>
     /* eslint-enable max-len */
   }
 }
@@ -306,7 +306,7 @@ export class EventsService {
     return dispatch()
   }
 
-  private register(label: string, name: string | symbol, callback: any, options: EventOptions): () => void {
+  private register(label: string, name: string | symbol, callback: any, options: EventOptions): Disposable<void> {
     const method = options.prepend ? 'unshift' : 'push'
     return this.ctx.fiber.effect(() => {
       const hooks = this._hooks[name] ??= []
@@ -337,12 +337,12 @@ export class EventsService {
    * @param name — the event name to listen for.
    * @param listener — called with the dispatch arguments.
    * @param options — listener options.
-   * @returns a disposer removing the listener; `true` if it was still registered.
+   * @returns a disposer removing the listener.
    */
   on(name: string | symbol, listener: (...args: any) => any, options: EventOptions = {}) {
     // handle special events
     this.ctx.fiber.assertLive()
-    listener = this.ctx.reflect.bind(listener)
+    listener = this.ctx[Context.services].bind(listener)
     const result = this.bail(this.ctx, 'internal/listener', name, listener, options)
     if (result) return result
 
@@ -356,7 +356,7 @@ export class EventsService {
    * @param name — the event name to listen for.
    * @param listener — called at most once with the dispatch arguments.
    * @param options — listener options.
-   * @returns a disposer removing the listener; `true` if it was still registered.
+   * @returns a disposer removing the listener.
    */
   once(name: string | symbol, listener: (...args: any) => any, options?: EventOptions) {
     const dispose = this.on(name, function (...args: any[]) {
@@ -409,7 +409,7 @@ export interface Events {
   /** Waterfall: a service is being written through the context proxy. */
   'internal/set'(ctx: Context, name: string, value: any, error: Error, next: () => boolean): boolean
   /** Bail: a listener is being registered; a non-null result replaces registration. */
-  'internal/listener'(this: Context, name: string, listener: any, prepend: boolean): void
+  'internal/listener'(this: Context, name: string, listener: any, prepend: boolean): void | Disposable<void>
   /** An event is being dispatched to listeners (fired for non-internal events only). */
   'internal/dispatch'(mode: DispatchMode, name: string | symbol, args: any[], thisArg: any): void
 }

@@ -44,29 +44,6 @@ declare module './context.ts' {
     provide<K extends string & keyof this>(name: K, value: undefined | this[K]): () => void
     /** Same as above for service names outside the typed `Context` surface. */
     provide(name: string, value?: any): () => void
-    /**
-     * Define a computed context property backed by get/set hooks.
-     *
-     * The accessor is removed when the current fiber unloads. Throws if the
-     * name is already declared.
-     *
-     * @param name — the context property name.
-     * @param options — the `get` hook and optional `set` hook.
-     */
-    accessor(name: string, options: Omit<Property.Accessor, 'type'>): void
-    /**
-     * Expose selected members of a service directly on `ctx`.
-     *
-     * Each mixed-in key becomes an accessor that forwards to the service
-     * (binding methods to it), so e.g. `ctx.on` forwards to `ctx.events.on`.
-     * Mixins are removed when the current fiber unloads.
-     *
-     * @param name — the context property holding the source service.
-     * @param mixins — keys to forward, or a source-key → ctx-key map.
-     */
-    mixin<K extends string & keyof this>(name: K, mixins: (keyof this & keyof this[K])[] | Dict<string>): void
-    /** Same as above with a source object instead of a context property name. */
-    mixin<T extends {}>(source: T, mixins: (keyof this & keyof T)[] | Dict<string>): void
   }
 }
 
@@ -89,6 +66,9 @@ function createAccessError(message: string): Error {
 }
 
 const RESERVED_WORDS = ['prototype', 'then']
+
+// symbol-keyed properties whose values are traced like string-keyed ones
+const INTERNAL_SERVICES: (string | symbol)[] = [symbols.services, symbols.components]
 
 // - is a symbol
 // - is a reserved word (prototype, then)
@@ -122,10 +102,10 @@ class NamespaceHandler implements ProxyHandler<object> {
   }
 }
 
-/** Context property definition known by the reflection service. */
+/** Context property definition known by the service registry. */
 export type Property = Property.Service | Property.Accessor
 
-/** Property definition variants understood by `ReflectService`. */
+/** Property definition variants understood by `ServiceRegistry`. */
 export namespace Property {
   /** Service property backed by a provided implementation. */
   export interface Service {
@@ -144,7 +124,7 @@ export namespace Property {
   }
 }
 
-/** Concrete service implementation record stored in the root reflect service. */
+/** Concrete service implementation record stored in the service registry. */
 export interface Impl {
   /** Unique identity of this provision. */
   uid: number
@@ -199,15 +179,18 @@ export function locate(ctx: Context, name: string): { fiber?: Fiber; impl?: Impl
 }
 
 /**
- * Reflection and service-resolution layer installed as `ctx.reflect`.
+ * Service registry installed as `ctx[Context.services]`.
  *
  * This service powers the context proxy, service registration, accessors, and
  * the mixins that expose core service methods directly on `ctx`.
  */
-export class ReflectService {
+export class ServiceRegistry {
   /** Proxy traps implementing service resolution for every context object. */
   static handler: ProxyHandler<Context> = {
     get: (target, prop, ctx: Context) => {
+      if (INTERNAL_SERVICES.includes(prop)) {
+        return getTraceable(ctx, Reflect.get(target, prop, ctx))
+      }
       if (isSpecialProperty(prop)) {
         return Reflect.get(target, prop, ctx)
       }
@@ -219,14 +202,14 @@ export class ReflectService {
       const error = createAccessError(`cannot get property "${name}" without inject`)
 
       try {
-        const def = target.reflect.props[name]
+        const def = target[symbols.services].props[name]
         if (def?.type === 'accessor') {
           return def.get.call(ctx, ctx[symbols.receiver], error)
         }
 
         // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
         const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
-        if (!defSite.fiber.runtime) return ctx.reflect.get(name, false)
+        if (!defSite.fiber.runtime) return ctx[symbols.services].get(name, false)
         return ctx.events.waterfall('internal/get', ctx, name, error, () => {
           const result = locate(defSite, name)
           if (!result) throw error
@@ -246,7 +229,7 @@ export class ReflectService {
 
       const name = normalizeServiceName(prop)
       const error = createAccessError(`cannot set property "${name}" without provide`)
-      const def = target.reflect.props[name]
+      const def = target[symbols.services].props[name]
       if (!def) {
         if (!ctx.fiber.runtime) return Reflect.set(target, prop, value, ctx)
         throw enhanceAccessError(error)
@@ -259,7 +242,7 @@ export class ReflectService {
         }
 
         return ctx.events.waterfall('internal/set', ctx, name, value, error, () => {
-          return ctx.reflect.set(name, value, error)
+          return ctx[symbols.services].set(name, value, error)
         })
       } catch (e: any) {
         throw e === error ? enhanceAccessError(e) : e
@@ -271,7 +254,7 @@ export class ReflectService {
         return Reflect.has(target, prop)
       }
       if (Reflect.has(target, prop)) return true
-      return !!target.reflect.props[normalizeServiceName(prop)]
+      return !!target[symbols.services].props[normalizeServiceName(prop)]
     },
   }
 
@@ -287,9 +270,9 @@ export class ReflectService {
       noShadow: true,
     })
 
-    this.mixin('reflect', ['get', 'set', 'provide', 'accessor', 'mixin'])
+    this.mixin(symbols.services, ['get', 'set', 'provide'])
     this.mixin('fiber', ['runtime', 'effect'])
-    this.mixin('registry', ['inject', 'use', 'plugin'])
+    this.mixin(symbols.components, ['inject', 'use', 'plugin'])
     this.mixin('events', ['on', 'once', 'parallel', 'emit', 'serial', 'bail', 'waterfall'])
   }
 
@@ -370,7 +353,7 @@ export class ReflectService {
       }
       return async () => {
         if (this.store[impl.isolate] === impl) delete this.store[impl.isolate]
-        this.ctx.isolate(name, impl.isolate).reflect.notify([name])
+        this.ctx.isolate(name, impl.isolate)[symbols.services].notify([name])
         // Retired bindings cannot gain new dependents. Wait only for their
         // cleanup, even if a fiber has left the registry or starts a new load.
         // Yield even without direct dependents so child cleanup can still
@@ -394,7 +377,7 @@ export class ReflectService {
    */
   notify(names: string[], filter = (ctx: Context, name: string) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
     names = names.map(normalizeServiceName)
-    for (const runtime of this.ctx.registry.values()) {
+    for (const runtime of this.ctx[symbols.components].values()) {
       for (const fiber of runtime.fibers) {
         let hasUpdate = false
         for (const name of names) {
@@ -449,7 +432,9 @@ export class ReflectService {
   /**
    * Expose selected members of a service directly on `ctx`.
    *
-   * See the `ctx.mixin()` overload above for the full contract.
+   * Each mixed-in key becomes an accessor that forwards to the service
+   * (binding methods to it), so e.g. `ctx.on` forwards to `ctx.events.on`.
+   * Mixins are removed when the current fiber unloads.
    *
    * @param source — a context property name or a source object.
    * @param mixins — keys to forward, or a source-key → ctx-key map.
@@ -480,7 +465,7 @@ export class ReflectService {
           },
         })
       }
-    }, `ctx.mixin(${JSON.stringify(source)})`)
+    }, `ctx.mixin(${typeof source === 'symbol' ? source.toString() : JSON.stringify(source)})`)
   }
 
   /**

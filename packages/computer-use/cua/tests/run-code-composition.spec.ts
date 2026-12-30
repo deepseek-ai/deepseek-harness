@@ -8,6 +8,7 @@ import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import * as ToolCua from '@deepseek-ai/dsh-tool-cua'
 import AgentPresets from '@deepseek-ai/dsh-agent-preset-registry'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
@@ -91,7 +92,7 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
     standard: {
       inject: ['agentPresets'],
       async * apply(owner: Context) {
-        yield await owner.agentPresets.register({ id: 'standard', plugins: [{ name: 'cordis:native' }] })
+        yield await owner.agentPresets.register({ id: 'standard', plugins: [{ name: 'cordis:native' }, { name: 'cordis:tool-cua' }] })
       },
     },
     outside: {
@@ -136,7 +137,7 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
   await writeFile(configPath, JSON.stringify(entries, null, 2) + '\n')
   ctx.baseUrl = pathToFileURL(directory).href + '/'
   await ctx.use(Loader)
-  Object.assign(ctx.loader.builtins, modules, { include: Include })
+  Object.assign(ctx.loader.builtins, modules, { include: Include, 'tool-cua': ToolCua })
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) await entry.fiber?.await()
@@ -230,6 +231,25 @@ it('presents the object API, retains raw bindings and CUA objects, and preserves
   expect((await ctx.systemPrompt.assemble({ scope: agent })).sections.some(section => section.name === 'computer-use:dsh-cua')).toBe(false)
   expect(native.state).toEqual({ count: 2, openedChannels: 1, closedChannels: 1 })
   expect(ctx.ptcRuntime.retainsState).toBe(true)
+})
+
+it('keeps late tool bindings but neither CUA form when a PTC preset omits tool-cua', async () => {
+  const { ctx, agent, model, run, native } = await setup([
+    'inspect([typeof tools.cua, typeof tools.cua_run_code, await tools.late_tool({})].join(","))',
+  ])
+  ctx.loader.builtins.ptc = PtcToolRegistry
+  await ctx.use({ inject: ['agentPresets'], async* apply(owner: Context) {
+    yield await owner.agentPresets.register({ id: 'ptc', plugins: [{ name: 'cordis:ptc' }] })
+  } })
+  await ctx.agentPresets.select(agent, 'ptc')
+  ctx.tools.register(defineTool({
+    name: 'late_tool', description: 'Available after preset selection.', parameters: {},
+    output: { schema: { type: 'string' }, render: () => [] }, execute: async () => 'available',
+  }))
+  model.toolName = 'run_code'
+  await run()
+  expect(JSON.stringify(model.requests[1]?.messages.at(-1)?.content)).toContain('undefined,undefined,available')
+  expect(native.state.openedChannels).toBe(0)
 })
 
 it.each(['direct', 'binding'] as const)('reacquires CUA handles in a fork through a %s entry while the parent retains its handles', async (entry) => {

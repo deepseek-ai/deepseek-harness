@@ -141,8 +141,6 @@ export class ProgressivePages {
       const pixels = await this.load(page, size.width, size.height)
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- dispose() can run while the page request is pending.
       if (this.disposed) return
-      if (pixels.width !== size.width || pixels.height !== size.height || !(pixels.rgba instanceof Uint8Array)
-        || pixels.rgba.byteLength !== pixels.width * pixels.height * 4) throw new Error('Invalid Office page response.')
       const canvas = this.layer.ownerDocument.createElement('canvas')
       canvas.width = pixels.width; canvas.height = pixels.height
       const context = canvas.getContext('2d')

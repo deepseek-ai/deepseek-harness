@@ -3,35 +3,35 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-sidebar-documentpreview/README.md
 /:
-  en: ef50065f5ff17aa1
-  zh: ee5d2b7986739fca
+  en: 491a83892d928b10
+  zh: 0f2e7591aa07380a
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview:
   en: 5168e03d461318f5
   zh: 7ad97d70ee331bfd
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/summary:
-  en: a74c16667d0baada
-  zh: 4fd709ff9f98b84f
+  en: c98b0a0e4d6be9d1
+  zh: 5520067b2ac36f86
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/table-of-contents:
   en: 0dd8c3a22e28aacf
   zh: c27c11bf4b5cceba
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/what-it-registers:
-  en: b308f646816c04f8
-  zh: 57a2d44147bd3e3c
+  en: 40c18c4b0048ebe7
+  zh: 937338a08f8f6423
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/addresses:
   en: 9a03f4b2d4167271
   zh: 14dc80bcf80926ee
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/how-it-reads:
-  en: 3cdef371782a0330
-  zh: db9ad461255da39f
+  en: d714c79506d56c06
+  zh: 6d7bc49d60a411e4
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/excel-preview:
-  en: 661dc0041cb3d8ea
-  zh: 3823e324be9fef8f
+  en: 0f26d6757bbf0f58
+  zh: e4635129d5558872
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/office-preview:
-  en: a617dd099b103eb6
-  zh: 9df4d6a4c7d5ab68
+  en: 04a93f7fa7b52c92
+  zh: 4e73cb98645594c5
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/navigation:
-  en: 1002a1850c7e9646
-  zh: 30ddb80ccad274de
+  en: 7f368133664c1aab
+  zh: 9a9a946f846a05df
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/model-experience:
   en: ca1deb99d0e44755
   zh: f285fc56cee669ec
@@ -39,8 +39,8 @@
   en: 7edb4c0bb5f13847
   zh: ae5d0bbebe4aa563
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/known-limitations-and-deferred-work:
-  en: d627e8c16703d128
-  zh: 8128fa927f594f06
+  en: 9c2650fba0725297
+  zh: fb98846981878d97
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

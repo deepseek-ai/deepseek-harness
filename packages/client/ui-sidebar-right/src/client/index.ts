@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
 import { observeSidebarFocus } from './focus.ts'
 import { registerSidebarShortcuts } from './shortcuts.ts'
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
@@ -184,8 +184,8 @@ export function apply(ctx: ClientContext): void {
       present(undefined)
     }
   }, 'ui-sidebar-right: on-screen Session')
-  const disposeRegistry = ctx.reflect.provide('sidebarRightTabs', tabs)
-  const disposeService = ctx.reflect.provide('sidebarRight', controller)
+  const disposeRegistry = ctx[ClientContext.services].provide('sidebarRightTabs', tabs)
+  const disposeService = ctx[ClientContext.services].provide('sidebarRight', controller)
   // Registered first, so it tears down last: the faces outlive every seat and
   // type that reaches for them. provide()'s disposer settles asynchronously;
   // teardown is synchronous fire-and-forget, matching ui-layout's root entry.

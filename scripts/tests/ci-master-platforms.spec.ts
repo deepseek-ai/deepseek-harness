@@ -1,4 +1,5 @@
-/** Scheduling policy for post-merge native runtime carriers and Wine. */
+/** Pull request and master scheduling for platform checks and their verdicts. */
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -12,11 +13,12 @@ const runtimeBuilder = './.github/workflows/build-exe-for-python-sdk.yml'
 
 interface Job {
   if?: string | boolean
+  name?: string
   uses?: string
   needs?: string[]
   with?: Record<string, unknown>
   secrets?: Record<string, string>
-  steps?: Array<{ name?: string; run?: string; if?: string; uses?: string; with?: Record<string, unknown> }>
+  steps?: Array<{ name?: string; run?: string; if?: string; uses?: string; with?: Record<string, unknown>; env?: Record<string, string> }>
   'runs-on'?: string | string[]
   'continue-on-error'?: boolean
 }
@@ -36,7 +38,7 @@ function commands(job: Job): string[] {
 
 // These boolean/string cases share Actions and JavaScript semantics. GitHub
 // supplies status functions; this probe is not a general Actions interpreter.
-function evaluateCondition(expression: string, cancelled: boolean, results: string[], event = 'pull_request', ref = 'refs/pull/42/merge'): boolean {
+function evaluate(expression: string, github: Record<string, unknown>, cancelled = false, results: string[] = []): unknown {
   const source = expression.trim().replace(/^[$][{][{]|[}][}]$/g, '')
     .replaceAll('needs.*.result', 'results')
   return runInNewContext(source, {
@@ -44,11 +46,97 @@ function evaluateCondition(expression: string, cancelled: boolean, results: stri
     always: () => true,
     contains: (values: string[], value: string) => values.includes(value),
     results,
-    github: { event_name: event, ref },
-  }, { timeout: 1000 }) as boolean
+    github,
+  }, { timeout: 1000 })
+}
+
+function evaluateCondition(expression: string, cancelled: boolean, results: string[], event = 'pull_request', ref = 'refs/pull/42/merge'): unknown {
+  const payload = event === 'pull_request' ? { pull_request: { draft: false } } : {}
+  return evaluate(expression, { event_name: event, ref, event: payload }, cancelled, results)
 }
 
 const verdicts = [['ci.yml', 'all-checks-passed'], ['ci-windows.yml', 'windows-checks-passed'], ['ci-python.yml', 'python-checks-passed']] as const
+
+describe('draft pull requests', () => {
+  it('defers native macOS only on the first attempt of a draft run', () => {
+    const { on, jobs } = workflow('node-addon-system.yml')
+    expect(on.pull_request).toHaveProperty('types', ['opened', 'synchronize', 'reopened', 'ready_for_review'])
+    expect(on.pull_request).toHaveProperty('paths', expect.arrayContaining(['native/system/**', 'pnpm-lock.yaml']))
+    const step = jobs.matrix!.steps!.find(step => step.env?.MATRIX_TARGET)!
+    expect(step.run).toContain('node ./scripts/github-matrix.mjs "$MATRIX_TARGET"')
+    const target = step.env!.MATRIX_TARGET!
+    for (const action of ['opened', 'synchronize', 'reopened', 'ready_for_review']) {
+      const select = (draft: boolean, attempt: string) => evaluate(target, {
+        event_name: 'pull_request', event: { action, pull_request: { draft } }, run_attempt: attempt,
+      })
+      if (action !== 'ready_for_review') expect(select(true, '1')).toBe('ci-draft')
+      expect(select(false, '1')).toBe('ci')
+      expect(select(true, '2')).toBe('ci')
+    }
+    for (const event_name of ['push', 'workflow_dispatch']) {
+      expect(evaluate(target, { event_name, event: {}, run_attempt: '1' })).toBe('ci')
+    }
+  })
+
+  it('keeps both native Linux builders on drafts and restores both Macs for full CI', () => {
+    function matrix(target: string): unknown {
+      return JSON.parse(execFileSync(process.execPath, ['./scripts/github-matrix.mjs', target], {
+        cwd: resolve(root, 'native/system'), encoding: 'utf8',
+      }))
+    }
+    const linux = [
+      { platform: 'linux-arm64', runner: 'ubuntu-24.04-arm' },
+      { platform: 'linux-x64', runner: 'ubuntu-24.04' },
+    ]
+    expect(matrix('ci-draft')).toEqual({ include: linux })
+    expect(matrix('ci')).toEqual({ include: [
+      { platform: 'darwin-arm64', runner: 'macos-latest' },
+      { platform: 'darwin-x64', runner: 'macos-15-intel' },
+      ...linux,
+    ] })
+  })
+
+  it.each([
+    ['ci.yml', 'all-checks-passed', 'all checks passed', ['node-24-coverage', 'node-24-coverage-report', 'node-24-web-snapshot']],
+    ['ci-windows.yml', 'windows-checks-passed', 'windows checks passed', ['windows-coverage', 'windows-coverage-report']],
+  ] as const)('%s defers expensive jobs without satisfying a protected check on drafts', (file, verdict, required, deferred) => {
+    const { jobs } = workflow(file)
+    const name = jobs[verdict]!.name!
+    expect(name).toMatch(/^[$][{][{].*[}][}]$/)
+    expect(evaluate(name, { event_name: 'push', event: {} })).toBe(required)
+    for (const [action, draft, attempt, full] of [
+      ['opened', true, '1', false],
+      ['synchronize', true, '1', false],
+      ['reopened', true, '1', false],
+      ['synchronize', true, '2', true],
+      ['ready_for_review', false, '1', true],
+      ['synchronize', false, '1', true],
+    ] as const) {
+      const github = { event_name: 'pull_request', event: { action, pull_request: { draft } }, run_attempt: attempt }
+      for (const [id, job] of Object.entries(jobs)) {
+        if (typeof job.if !== 'string') throw new Error(`Missing event guard for ${id}`)
+        const expensive = deferred.some(key => key === id)
+        expect(evaluate(job.if, github), `${action} attempt ${attempt}: ${id}`).toBe(full || !expensive)
+      }
+      expect(evaluate(name, github) === required).toBe(!draft)
+      if (file === 'ci-windows.yml') {
+        expect(evaluate(jobs['windows-build']!.name!, github)).toBe(
+          full ? 'windows node 24 / build & observational' : 'windows node 24 / build',
+        )
+      }
+    }
+    const aggregate = jobs[verdict]!
+    const check = aggregate.steps!.find(step => step.name === 'Fail if any needed job did not succeed')!.if!
+    // A failed-jobs-only rerun keeps the independent draft skips from attempt 1.
+    const retry = { event_name: 'pull_request', event: { pull_request: { draft: true } }, run_attempt: '2' }
+    const results: string[] = aggregate.needs!.map(id => deferred.some(key => key === id) ? 'skipped' : 'success')
+    expect(evaluate(check, retry, false, results)).toBe(false)
+    for (const result of ['failure', 'cancelled']) {
+      results[0] = result
+      expect(evaluate(check, retry, false, results)).toBe(true)
+    }
+  })
+})
 
 describe('master-only platform scheduling', () => {
   it.each(verdicts.flatMap(([file, job]) => ['success', 'failure', 'skipped', 'cancelled'].map(result => [file, job, result] as const)))(

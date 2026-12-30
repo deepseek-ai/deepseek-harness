@@ -145,8 +145,8 @@ export function apply(ctx: ClientContext): void {
   const tSettings = ctx.locale.bind('settings.permission')
 
   const registry = new PermissionModeRegistry()
-  const disposeService = ctx.reflect.provide('permissionModes', registry)
-  ctx.effect(() => () => { void disposeService() }, 'ui-permission: mode registry')
+  const disposeService = ctx.provide('permissionModes', registry)
+  ctx.effect(() => disposeService, 'ui-permission: mode registry')
 
   ctx.effect(() => registry.register('read-only', option => ({
     label: displayPermissionPreset('read-only', option.name, tAccess),

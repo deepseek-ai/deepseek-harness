@@ -8,6 +8,7 @@
  * belongs to apply.client.spec.
  */
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type { EnvironmentId, EnvironmentView, WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -79,7 +80,7 @@ async function bench(options: BenchOptions = {}) {
   const refused = options.refused ?? []
   if (refused.length > 0) {
     // The runtime's allow-all access row gives way to one that refuses the named actions on every resource.
-    await Promise.all([...runtime.ctx.registry.get(allowAllAccessPlugin)?.fibers ?? []].map(fiber => fiber.dispose()))
+    await Promise.all([...runtime.ctx[Context.components].get(allowAllAccessPlugin)?.fibers ?? []].map(fiber => fiber.dispose()))
     await runtime.ctx.use(staticAccessPlugin(action => !refused.includes(action))).await()
   }
   const locale = new LocaleRuntime(runtime.ctx)

@@ -7,7 +7,7 @@ import { expect, it, onTestFinished } from 'vitest'
 import { launchWebScaffold, watchConsole } from './scaffold.ts'
 import { connectFreshWorkspace, openSettings, newEnglishPage } from './support.ts'
 
-it('keeps Agent Mode, Chat mode and custom modes available with Coding Tools off and persists Legacy separately', async () => {
+it('enables Chat mode with Coding Tools off and persists Legacy separately', async () => {
   const scaffold = await launchWebScaffold({
     agentPresets: { default: 'standard', definitions: [{ id: 'custom', name: 'Custom mode', plugins: [] }] },
   })
@@ -35,17 +35,36 @@ it('keeps Agent Mode, Chat mode and custom modes available with Coding Tools off
   await modes.click()
   const advanced = settings.getByRole('button', { name: 'Advanced settings', exact: true })
   const panel = page.getByRole('dialog', { name: 'Advanced settings', exact: true })
+  const chat = panel.getByRole('switch', { name: 'Enable Chat mode', exact: true })
   const legacy = panel.getByRole('switch', { name: 'Enable legacy mode (formerly Standard mode)', exact: true })
   const visiblePresets = () => settings.locator('[data-agent-preset-id]').evaluateAll(cards => cards.map(card => card.getAttribute('data-agent-preset-id')))
   const current = () => scaffold.ctx.agentPresets.defaultId
-  await expect.poll(visiblePresets).toEqual(['ptc', 'chat', 'custom'])
+  await expect.poll(visiblePresets).toEqual(['ptc', 'custom'])
+  const builtIns = settings.getByRole('list').filter({ has: page.locator('[data-agent-preset-id="ptc"]') })
+  const fullWidth = await builtIns.evaluate(list => list.clientWidth)
+  const widths = () => builtIns.evaluate(list => Array.from(list.querySelectorAll('li'), card => card.offsetWidth))
+  expect(fullWidth).toBeGreaterThan(0)
+  expect(await widths()).toEqual([fullWidth])
   expect(await panel.count()).toBe(0)
   await advanced.click()
+  expect(await chat.getAttribute('aria-checked')).toBe('false')
+  await chat.click()
+  await expect.poll(visiblePresets).toEqual(['ptc', 'chat', 'custom'])
+  expect(await widths()).toEqual([fullWidth, fullWidth])
+  expect(await chat.getAttribute('aria-checked')).toBe('true')
+  expect(await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')).toContain('chatEnabled: true')
   expect(await legacy.getAttribute('aria-checked')).toBe('false')
   expect(current()).toBe('ptc')
   await legacy.click()
   await expect.poll(visiblePresets).toEqual(['ptc', 'chat', 'standard', 'custom'])
+  expect(await widths()).toEqual([fullWidth, fullWidth, fullWidth])
   expect(current()).toBe('ptc')
+  await chat.click()
+  await expect.poll(visiblePresets).toEqual(['ptc', 'standard', 'custom'])
+  expect(await widths()).toEqual([fullWidth, fullWidth])
+  expect(current()).toBe('ptc')
+  await chat.click()
+  await expect.poll(visiblePresets).toEqual(['ptc', 'chat', 'standard', 'custom'])
   await legacy.click()
   await expect.poll(visiblePresets).toEqual(['ptc', 'chat', 'custom'])
   await page.keyboard.press('Escape')

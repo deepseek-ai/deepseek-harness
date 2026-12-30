@@ -40,7 +40,7 @@ async function boot() {
     },
     workspaceFiles: {
       stat: vi.fn(async (_sessionId: SessionId, location: { path: string }) => ({ ok: true as const, value: { absolutePath: location.path.startsWith('/') ? location.path : `/workspace/${location.path}` } })),
-      readBytes: vi.fn(async () => ({ ok: true as const, value: { data: [...new TextEncoder().encode('<svg/>')] } })),
+      readBytes: vi.fn(async () => ({ ok: true as const, value: { data: new Blob(['<svg/>']) } })),
     },
   }
   const save = vi.fn<(source: FileActionSource, mode: 'download' | 'saveAs') => Promise<FileSaveResult>>()

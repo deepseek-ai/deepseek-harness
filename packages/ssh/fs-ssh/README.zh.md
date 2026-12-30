@@ -31,6 +31,8 @@ kind: "package-reference"
 
 读取保留共享文件系统错误码。六个变更操作都会向辅助进程发送已解析的逐次调用策略；`patchText`、`deleteFile` 和 `moveFile` 使用 `fs.patch`、`fs.delete` 和 `fs.move`，防护和结果与本地提供方一致。`writeBytes` 把原始字节以 base64 发到 `fs.writeBytes`；单次写入最多 8 MiB，更大的写入在发送前即以 `FS_TOO_LARGE` 失败。传输丢失报告为 I/O 失败；变更可能已经提交，且不会自动重试。
 
+两种写入方法都将 `FsWriteOptions` 转发给辅助进程。远端宿主在创建文件时对请求的权限应用其 umask。如果仅写入选项无效，提供方会报 `FS_INVALID_ARGUMENT`。如果 SSH 请求中的其他字段格式有误（例如策略无效），则会报 `FS_IO_ERROR`。
+
 -----
 
 <a id="understand-the-implementation"></a>

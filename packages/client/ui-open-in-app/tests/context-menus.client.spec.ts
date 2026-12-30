@@ -31,7 +31,7 @@ it('offers image actions on file targets, copies absolute paths, and keeps save 
     open: async () => ({ ok: true as const, value: { opened: true as const } }),
   }, workspaceFiles: {
     stat: async () => ({ ok: true as const, value: { absolutePath: '/workspace/original.svg' } }),
-    readBytes: async () => ({ ok: true as const, value: { data: [...new TextEncoder().encode('<svg/>')] } }),
+    readBytes: async () => ({ ok: true as const, value: { data: new Blob(['<svg/>']) } }),
   } }
   ctx.provide('remote', remote as never)
   ctx.provide('contextMenus', { register: registry.register.bind(registry), notify } as never)

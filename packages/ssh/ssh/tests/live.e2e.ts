@@ -49,7 +49,7 @@ async function setup() {
     const hello = await ctx.ssh.ready
     const root = `${hello.workspace}/ssh-test-${randomUUID()}`
     const initial = await ctx.fs.resolve(`${root}/initial`)
-    await ctx.fs.writeText(initial, 'initial')
+    await ctx.fs.writeText(initial, 'initial', { createMode: 0o644 })
     return { ctx, hello, root, dispose }
   } catch (error) { await dispose(); throw error }
 }
@@ -112,8 +112,8 @@ describe.skipIf(!enabled)('POSIX SSH runtime acceptance', () => {
     const { ctx, root, hello } = test
     try {
       const target = await ctx.fs.resolve(`${root}/text.txt`)
-      const first = await ctx.fs.writeText(target, 'alpha\n', { kind: 'createIfAbsent' })
-      await expect(ctx.fs.writeText(target, 'stale', { kind: 'replaceIfVersion', version: 'stale' as never }))
+      const first = await ctx.fs.writeText(target, 'alpha\n', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })
+      await expect(ctx.fs.writeText(target, 'stale', { createMode: 0o644, expected: { kind: 'replaceIfVersion', version: 'stale' as never } }))
         .rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
       const edited = await ctx.fs.editText(target, { oldString: 'alpha', newString: 'beta', replaceAll: false }, { version: first.version })
       expect(edited).toMatchObject({ before: 'alpha\n', after: 'beta\n' })
@@ -128,7 +128,7 @@ describe.skipIf(!enabled)('POSIX SSH runtime acceptance', () => {
       }))
       expect(result).toMatchObject({ exitCode: 0, stdout: 'beta\n', stderr: '' })
       expect(await ctx.fs.readText(target)).toBe('shell\n')
-      await expect(ctx.fs.writeText(target, 'denied', undefined, undefined, { ...policy, mode: 'read-only' }))
+      await expect(ctx.fs.writeText(target, 'denied', { createMode: 0o644 }, undefined, { ...policy, mode: 'read-only' }))
         .rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
       const createLink = 'const fs=require(\'node:fs\');const root=process.argv[1];fs.mkdirSync(root+\'/physical/child\',{recursive:true});fs.mkdirSync(root+\'/lexical\');fs.symlinkSync(root+\'/physical/child\',root+\'/lexical/link\');'
       await processResult(ctx.subprocess.spawn({
@@ -138,7 +138,7 @@ describe.skipIf(!enabled)('POSIX SSH runtime acceptance', () => {
       const resolved = await ctx.fs.resolve('file.txt', { cwd: `${root}/lexical/link/..` })
       expect(ctx.fs.processPath(resolved)).toBe(`${root}/physical/file.txt`)
       expect(ctx.fs.fileUrl(resolved)).toBe(`file://${root}/physical/file.txt`)
-      await ctx.fs.writeText(resolved, 'physical')
+      await ctx.fs.writeText(resolved, 'physical', { createMode: 0o644 })
       expect(await ctx.fs.readText(await ctx.fs.resolve(`${root}/physical/file.txt`))).toBe('physical')
     } finally { await removeOwned(test) }
   }, 60_000)
@@ -285,8 +285,8 @@ describe.skipIf(!enabled)('POSIX SSH runtime acceptance', () => {
     let stdio: ReturnType<Context['use']> | undefined
     try {
       await lsp
-      await test.ctx.fs.writeText(await test.ctx.fs.resolve(`${test.root}/tsconfig.json`), '{"compilerOptions":{"strict":true}}')
-      await test.ctx.fs.writeText(await test.ctx.fs.resolve(`${test.root}/source.ts`), 'export const answer: number = 42\nexport const doubled = answer * 2\n')
+      await test.ctx.fs.writeText(await test.ctx.fs.resolve(`${test.root}/tsconfig.json`), '{"compilerOptions":{"strict":true}}', { createMode: 0o644 })
+      await test.ctx.fs.writeText(await test.ctx.fs.resolve(`${test.root}/source.ts`), 'export const answer: number = 42\nexport const doubled = answer * 2\n', { createMode: 0o644 })
       stdio = test.ctx.use(LspStdio, { servers: { remoteTypescript: {
         command: test.hello.executable, args: [languageServer as string, '--stdio'], extensionToLanguage: { '.ts': 'typescript' },
       } } })

@@ -5,6 +5,7 @@
  * package extends CI and Release without editing a workflow.
  *
  *   node scripts/github-matrix.mjs ci                → one leg per distinct platform
+ *   node scripts/github-matrix.mjs ci-draft          → CI without macOS
  *   node scripts/github-matrix.mjs release-prebuild  → one leg per platform package
  */
 
@@ -57,6 +58,7 @@ function releasePrebuildMatrix() {
 const target = process.argv[2];
 const matrices = {
   ci: ciMatrix,
+  'ci-draft': () => ({ include: ciMatrix().include.filter(({ platform }) => !platform.startsWith('darwin-')) }),
   'release-prebuild': releasePrebuildMatrix,
   compatibility: () => ciMatrix().include.flatMap((row) => [20, 22, 24, 26].map((node) => ({ ...row, node }))),
 };

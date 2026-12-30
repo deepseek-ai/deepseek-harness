@@ -108,7 +108,7 @@ it.skipIf(process.platform !== 'darwin').each([
     expect((await reachable(scaffold, ptcAgent)).includes('cua_run_code')).toBe(false)
     expect((await reachable(scaffold, ptcAgent)).includes('cua')).toBe(true)
     expect((await scaffold.ctx.systemPrompt.assemble({ scope: ptcAgent })).tools.map(tool => tool.name)).toEqual(['run_code'])
-    for (const preset of ['ptc', 'standard', 'ptc', initialDefault]) {
+    for (const preset of ['ptc', 'standard', 'minimal', 'ptc', initialDefault]) {
       await scaffold.ctx.agentPresets.select(originalAgent, preset)
       expect((await reachable(scaffold, originalAgent)).includes('cua')).toBe(preset === 'ptc')
       expect((await reachable(scaffold, originalAgent)).includes('cua_run_code')).toBe(preset === 'standard')

@@ -25,6 +25,7 @@ import type {
   FsPathInfo,
   FsTarget,
   FsWriteIntent,
+  FsWriteOptions,
   FsWriteOutcome,
 } from '@deepseek-ai/dsh-fs'
 import * as FsPolicy from '@deepseek-ai/dsh-fs-observation-policy'
@@ -99,9 +100,9 @@ class FakeFs extends FileSystem {
   override async listDir(_target: FsTarget): Promise<FsDirEntry[]> {
     return []
   }
-  override async writeText(target: FsTarget, content: string, expected?: FsWriteIntent): Promise<FsWriteOutcome> {
+  override async writeText(target: FsTarget, content: string, options: FsWriteOptions): Promise<FsWriteOutcome> {
     this.throwIfArmed()
-    this.writeIntents.push(expected)
+    this.writeIntents.push(options.expected)
     const before = this.files.get(target.targetKey) ?? null
     this.files.set(target.targetKey, content)
     return { operation: before !== null ? 'update' : 'create', version: brandString<FsVersion>('v2'), before, after: content }
@@ -948,12 +949,12 @@ describe('sandbox escalation API (write/edit)', () => {
     override async writeText(
       target: FsTarget,
       content: string,
-      expected?: FsWriteIntent,
+      options: FsWriteOptions,
       _signal?: AbortSignal,
       sandboxPolicy?: SandboxExecutionPolicy,
     ): Promise<FsWriteOutcome> {
       this.stamped.push(sandboxPolicy)
-      return super.writeText(target, content, expected)
+      return super.writeText(target, content, options)
     }
     override async editText(
       target: FsTarget,

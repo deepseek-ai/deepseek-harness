@@ -38,7 +38,7 @@ kind: "package-reference"
     host: build-box
 ```
 
-无依赖的 `lib/daemon.js` 打包文件通过 `./daemon.js` 导出，需要 Node `^24.22.3 || >=26.13.1`。[单目标 SSH 提供方](../exec-host-ssh/README.zh.md)默认在远程 `~/.cache/dsh/daemon/daemon-<协议 major>.js` 安装缺失的守护进程，协议 major 为 1 时对应 `daemon-1.js`；可选的 `daemonPath` 可指定其他绝对路径。校验、复用和替换规则，以及它如何使用目标机器 `PATH` 上的 `rg` 或在守护进程旁安装固定版本的 ripgrep，见该提供方文档。[SSH 配置提供方](../exec-host-ssh-config/README.zh.md)和[本地提供方](../exec-host-local/README.zh.md)各自独立提供执行主机。在目标机器上安装二进制文件的提供方共用 `@deepseek-ai/dsh-exec-host/bootstrap-releases` 导出的 `BOOTSTRAP_RELEASES`，其中包含固定版本的 Node 和 ripgrep 发布，以及每个目标构建的产物和校验和。镜像和注册表的基础 URL 由各提供方的配置指定。
+无依赖的 `lib/daemon.js` 打包文件通过 `./daemon.js` 导出，需要 Node `^24.22.3 || >=26.13.1`。[单目标 SSH 提供方](../exec-host-ssh/README.zh.md)默认在远程 `~/.cache/dsh/daemon/daemon-<协议 major>.js` 安装缺失的守护进程，协议 major 为 2 时对应 `daemon-2.js`；可选的 `daemonPath` 可指定其他绝对路径。校验、复用和替换规则，以及它如何使用目标机器 `PATH` 上的 `rg` 或在守护进程旁安装固定版本的 ripgrep，见该提供方文档。[SSH 配置提供方](../exec-host-ssh-config/README.zh.md)和[本地提供方](../exec-host-local/README.zh.md)各自独立提供执行主机。在目标机器上安装二进制文件的提供方共用 `@deepseek-ai/dsh-exec-host/bootstrap-releases` 导出的 `BOOTSTRAP_RELEASES`，其中包含固定版本的 Node 和 ripgrep 发布，以及每个目标构建的产物和校验和。镜像和注册表的基础 URL 由各提供方的配置指定。
 
 | 注册表字段 | 默认值 | 含义 |
 |---|---|---|
@@ -134,7 +134,7 @@ export function apply(ctx: Context): void {
 
 ### 执行守护进程
 
-独立构建产物以 `// dsh-exec-host-daemon ` 开头，后接包含 `version`、`protocol`、`capabilities` 和 `node` 字段的 JSON，分别取自执行主机包版本、协议版本（`{ major, minor }`）、守护进程实现的能力以及仓库的 Node 引擎版本范围。协议 `major` 变化会改变已有消息的含义，两端必须一致；`minor` 变化只追加能力名称，因此对端会忽略自己不认识的名称。本版本使用协议 1.0，不列出任何能力。提供方无需执行守护进程即可检查首行；SSH 提供方还会校验整个打包文件的 SHA-256 摘要。
+独立构建产物以 `// dsh-exec-host-daemon ` 开头，后接包含 `version`、`protocol`、`capabilities` 和 `node` 字段的 JSON，分别取自执行主机包版本、协议版本（`{ major, minor }`）、守护进程实现的能力以及仓库的 Node 引擎版本范围。协议 `major` 变化会改变已有消息的含义，两端必须一致；`minor` 变化只追加能力名称，因此对端会忽略自己不认识的名称。本版本使用协议 2.0，不列出任何能力。提供方无需执行守护进程即可检查首行；SSH 提供方还会校验整个打包文件的 SHA-256 摘要。
 
 `node daemon.js serve --stdio` 通过标准输入输出服务一个连接。入口仅接受 `serve --stdio`，可选参数为 `--auth-timeout-ms` 和 `--ripgrep <绝对路径>`，后者指定运行通过 `host.ripgrep` 读取的可执行文件。SSH 和本地提供方均为每个新连接启动全新的守护进程；复用活跃通道时保留同一进程。守护进程没有常驻监听器，也不在连接之间共享状态。
 

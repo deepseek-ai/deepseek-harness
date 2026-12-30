@@ -181,12 +181,12 @@ class ReloadModules {
   }
 
   *getActiveImplementations(ctx: Context, plugin: Plugin, fibers: readonly ReloadFiber[]): Generator<[ReloadFiber, Plugin]> {
-    const callbacks = new Set([...this.modules.values()].map(value => ctx.registry.resolve(value.plugin)))
+    const callbacks = new Set([...this.modules.values()].map(value => ctx[Context.components].resolve(value.plugin)))
     const implementations = fibers.map((previousFiber) => {
       if (previousFiber.entry === undefined) return [previousFiber, plugin] as const
       const replacement = this.modules.get(previousFiber.moduleNamespace)
       const implementation = replacement ? replacement.plugin : ctx.loader.unwrapExports(previousFiber.moduleNamespace) as Plugin
-      callbacks.add(ctx.registry.resolve(implementation))
+      callbacks.add(ctx[Context.components].resolve(implementation))
       return [previousFiber, implementation] as const
     })
     for (const [previousFiber, implementation] of implementations) {
@@ -635,7 +635,7 @@ class Hmr extends Service {
       if (!dependencies.some(dep => this.accepted.has(dep))) continue
       dependencies.forEach(dep => this.accepted.add(dep))
 
-      const runtime = this.ctx.registry.get(plugin)
+      const runtime = this.ctx[Context.components].get(plugin)
       if (ReloadModules.include(reloads, plugin, job, runtime)) continue
       reloads.set(plugin, {
         filename: job.url,
@@ -646,7 +646,7 @@ class Hmr extends Service {
 
     // Re-export roots of a replaced runtime must not retain bindings to its old modules.
     for (const [job, plugin] of pending) {
-      if (ReloadModules.include(reloads, plugin, job, this.ctx.registry.get(plugin))) this.accepted.add(job.url)
+      if (ReloadModules.include(reloads, plugin, job, this.ctx[Context.components].get(plugin))) this.accepted.add(job.url)
     }
 
     const rollback = this.evict(this.accepted)
@@ -688,7 +688,7 @@ class Hmr extends Service {
       activated: Fiber[] = [],
     ) => {
       for (const [previousFiber, implementation] of replacements.getActiveImplementations(this.ctx, plugin, fibers)) {
-        const wrapper = previousFiber.fiber.parent.registry.use(implementation, previousFiber.config, this.getOuterStack)
+        const wrapper = previousFiber.fiber.parent[Context.components].use(implementation, previousFiber.config, this.getOuterStack)
         const fiber = wrapper.ctx.fiber
         if (previousFiber.entry !== undefined) {
           fiber.entry = previousFiber.entry
@@ -707,13 +707,9 @@ class Hmr extends Service {
         const path = relative(this.baseDir, fileURLToPath(filename))
 
         removed.add(plugin)
-        try {
-          this.ctx.registry.delete(plugin)
-          await Promise.all(fibers.map(({ fiber }) => fiber.await()))
-        } catch (err) {
-          this.ctx.logger.warn('failed to dispose plugin at %C', path)
-          this.ctx.logger.warn(err)
-        }
+        // Disposal clears a fiber's stored failure, so awaiting a deleted fiber only waits for its teardown.
+        this.ctx[Context.components].delete(plugin)
+        await Promise.all(fibers.map(({ fiber }) => fiber.await()))
 
         try {
           await reload(replacement, fibers, replacements, activated)
@@ -731,11 +727,10 @@ class Hmr extends Service {
         if (!removed.has(plugin)) continue
         try {
           for (const { runtime } of activated) {
-            if (runtime && this.ctx.registry.get(runtime.callback) === runtime) {
+            if (runtime && this.ctx[Context.components].get(runtime.callback) === runtime) {
               const replacementFibers = [...runtime.fibers]
-              this.ctx.registry.delete(runtime.callback)
-              // Failed startup errors remain on fibers after their teardown finishes.
-              await Promise.allSettled(replacementFibers.map(fiber => fiber.await()))
+              this.ctx[Context.components].delete(runtime.callback)
+              await Promise.all(replacementFibers.map(fiber => fiber.await()))
             }
           }
           await reload(plugin, fibers)
@@ -837,7 +832,7 @@ class Hmr extends Service {
       const affected = new Set([url])
       for (const module of affected) for (const importer of importers.get(module) ?? []) affected.add(importer)
       const running = [...new Set([...affected].flatMap(module => this.pluginsOf(module)))]
-        .flatMap(plugin => [...this.ctx.registry.get(plugin)?.fibers ?? []].map(fiber => ({ plugin, fiber })))
+        .flatMap(plugin => [...this.ctx[Context.components].get(plugin)?.fibers ?? []].map(fiber => ({ plugin, fiber })))
       const affectedFibers = new Set(running.map(({ fiber }) => fiber))
       /** The Loader entry whose own fiber runs an affected plugin and starts this fiber directly or through its ancestors. */
       const owner = (fiber: Fiber): Entry | undefined => {
@@ -887,7 +882,7 @@ class Hmr extends Service {
     for (const manifest of plan.manifests) this.manifests.invalidate(manifest)
     this.evict(plan.evicted)
     // Deleting the runtime stops its fibers without the Loader recording the entries as disabled.
-    for (const plugin of plan.plugins) this.ctx.registry.delete(plugin)
+    for (const plugin of plan.plugins) this.ctx[Context.components].delete(plugin)
     // Cordis contains disposal failures in the fiber, which logs them.
     await Promise.allSettled([...plan.fibers].map(fiber => fiber.await()))
   }

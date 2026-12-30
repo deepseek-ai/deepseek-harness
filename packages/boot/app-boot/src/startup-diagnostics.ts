@@ -78,7 +78,7 @@ export function captureStartupComposition(ctx: Context): StartupCompositionDiagn
   rows.sort((a, b) => Number(a.state.state === 'active') - Number(b.state.state === 'active'))
   const services: StartupServiceState[] = []
   let omittedServices = 0
-  const store = ctx.reflect.store
+  const store = ctx[Context.services].store
   for (const { entry, state } of rows) {
     const fiber = entry.fiber
     if (fiber === undefined) continue

@@ -38,12 +38,12 @@ export type ImageBodyProps = DocumentPreviewProps & PropsLocale<'sidebarImage'> 
 type ImageSource =
   | {
     readonly kind: 'ready'
-    readonly data: Uint8Array<ArrayBuffer>
+    readonly data: Blob
     readonly mediaType: ImageMediaType
     readonly url: string
     readonly file: File
   }
-  | { readonly kind: 'failed'; readonly data: Uint8Array<ArrayBuffer>; readonly mediaType: ImageMediaType }
+  | { readonly kind: 'failed'; readonly data: Blob; readonly mediaType: ImageMediaType }
 
 /**
  * Resolve a supported filename to the media type assigned to its Blob.
