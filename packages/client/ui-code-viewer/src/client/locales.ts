@@ -25,7 +25,6 @@ export const zh = {
   save: '保存',
   saving: '保存中...',
   exitEdit: '退出编辑',
-  unsaved: '未保存',
 }
 
 /** Dictionary keys of the `codeViewer` locale namespace. */
@@ -56,7 +55,6 @@ export const en = {
   save: 'Save',
   saving: 'Saving...',
   exitEdit: 'Exit edit mode',
-  unsaved: 'Unsaved changes',
 } satisfies Record<CodeViewerLocaleKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -84,7 +82,6 @@ export const ja = {
   save: '保存',
   saving: '保存中...',
   exitEdit: '編集を終了',
-  unsaved: '未保存の変更',
 } satisfies Record<CodeViewerLocaleKey, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -112,7 +109,6 @@ export const es = {
   save: 'Guardar',
   saving: 'Guardando...',
   exitEdit: 'Salir de edición',
-  unsaved: 'Cambios sin guardar',
 } satisfies Record<CodeViewerLocaleKey, string>
 
 /** French dictionary, checked against the English keys. */
@@ -140,7 +136,6 @@ export const fr = {
   save: 'Enregistrer',
   saving: 'Enregistrement...',
   exitEdit: 'Quitter la modification',
-  unsaved: 'Modifications non enregistrées',
 } satisfies Record<CodeViewerLocaleKey, string>
 
 /** German dictionary, checked against the English keys. */
@@ -168,7 +163,6 @@ export const de = {
   save: 'Speichern',
   saving: 'Speichern...',
   exitEdit: 'Bearbeitung beenden',
-  unsaved: 'Ungespeicherte Änderungen',
 } satisfies Record<CodeViewerLocaleKey, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -196,7 +190,6 @@ export const ru = {
   save: 'Сохранить',
   saving: 'Сохранение…',
   exitEdit: 'Выйти из редактирования',
-  unsaved: 'Несохранённые изменения',
 } satisfies Record<CodeViewerLocaleKey, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -224,5 +217,4 @@ export const pt = {
   save: 'Salvar',
   saving: 'Salvando...',
   exitEdit: 'Sair da edição',
-  unsaved: 'Alterações não salvas',
 } satisfies Record<CodeViewerLocaleKey, string>

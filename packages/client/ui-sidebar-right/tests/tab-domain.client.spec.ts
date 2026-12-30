@@ -150,26 +150,30 @@ describe('TabDomain — navigation', () => {
   })
 })
 
-describe('TabDomain — body retention', () => {
-  it('keeps one tab mounted until its last hold is released, notifying only when the answer changes', () => {
+describe.each([
+  { fact: 'keepMounted', hold: 'retain', other: 'dirty' },
+  { fact: 'dirty', hold: 'markDirty', other: 'keepMounted' },
+] as const)('TabDomain — $fact holds', ({ fact, hold, other }) => {
+  it('answers true for one tab until its last hold is released, notifying only when the answer changes', () => {
     const { domain, controller, current } = harness()
     const tabId = controller.openContent({ kind: 'text', contentId: 'dsh-resource://file/session/s-one/a.txt', title: 'a' })
     const sibling = controller.openContent({ kind: 'text', contentId: 'dsh-resource://file/session/s-one/b.txt', title: 'b' })
     domain.sync(SESSION, current())
     const occurrence = domain.occurrence(SESSION, { id: tabId })
-    const { keepMounted } = occurrence
+    const answer = occurrence[fact]
     const seen = vi.fn()
-    keepMounted.subscribe(seen)
-    expect(keepMounted.getSnapshot()).toBe(false)
-    const first = occurrence.retain()
-    const second = occurrence.retain()
-    expect(keepMounted.getSnapshot()).toBe(true)
-    expect(domain.occurrence(SESSION, { id: sibling }).keepMounted.getSnapshot()).toBe(false)
+    answer.subscribe(seen)
+    expect(answer.getSnapshot()).toBe(false)
+    const first = occurrence[hold]()
+    const second = occurrence[hold]()
+    expect(answer.getSnapshot()).toBe(true)
+    expect(occurrence[other].getSnapshot()).toBe(false)
+    expect(domain.occurrence(SESSION, { id: sibling })[fact].getSnapshot()).toBe(false)
     first()
     first()
-    expect(keepMounted.getSnapshot()).toBe(true)
+    expect(answer.getSnapshot()).toBe(true)
     second()
-    expect(keepMounted.getSnapshot()).toBe(false)
+    expect(answer.getSnapshot()).toBe(false)
     expect(seen).toHaveBeenCalledTimes(2)
   })
 
@@ -178,20 +182,20 @@ describe('TabDomain — body retention', () => {
     const tabId = controller.openContent({ kind: 'text', contentId: 'dsh-resource://file/session/s-one/a.txt', title: 'a' })
     domain.sync(SESSION, current())
     const closed = domain.occurrence(SESSION, { id: tabId })
-    const release = closed.retain()
+    const release = closed[hold]()
     controller.closeTab(tabId)
     domain.sync(SESSION, current())
-    expect(closed.keepMounted.getSnapshot()).toBe(false)
+    expect(closed[fact].getSnapshot()).toBe(false)
     release()
-    closed.retain()()
-    expect(closed.keepMounted.getSnapshot()).toBe(false)
+    closed[hold]()()
+    expect(closed[fact].getSnapshot()).toBe(false)
 
     controller.undo()
     domain.sync(SESSION, current())
     const restored = domain.occurrence(SESSION, { id: tabId })
-    restored.retain()
+    restored[hold]()
     release()
-    expect(restored.keepMounted.getSnapshot()).toBe(true)
+    expect(restored[fact].getSnapshot()).toBe(true)
   })
 })
 

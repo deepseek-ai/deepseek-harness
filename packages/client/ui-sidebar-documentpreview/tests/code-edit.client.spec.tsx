@@ -12,9 +12,10 @@ import { TextPreview, type TextPreviewProps } from '../src/client/TextPreview.ts
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import type { DocumentBodyOwner, DocumentPreviewProps } from '../src/client/document/contract.ts'
 import type { DocumentPreviewDefinition } from '../src/client/document/registry.ts'
+import { editFailureLine } from '../src/client/failure-line.ts'
 import type { DocumentFileBytes } from '../src/client/rpc.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
-import { ABSOLUTE_PATH, SESSION, TAB_ID, codeViewerFactory, complete, harness, page, stat } from './fixtures.client.ts'
+import { ABSOLUTE_PATH, SESSION, TAB_ID, codeViewerFactory, complete, failure, harness, page, stat, t } from './fixtures.client.ts'
 
 const CODE_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
 const ADDRESS = 'dsh-resource://file/session/s-1/work/demo.ts'
@@ -95,6 +96,10 @@ function openPreview() {
       await waitFor(() => { expect(get('code-viewer-editing')).not.toBeNull() })
     },
     text: () => editor?.view.state.doc.toString(),
+    /** Whether the tab is marked as holding unsaved changes. */
+    dirty: () => base.access.marks() > 0,
+    /** The lines of every failure announced so far. */
+    failures: () => base.access.notifyFailure.mock.calls.map(([failure]) => editFailureLine(t, failure)),
     type: (value: string) => {
       act(() => { editor!.view.dispatch({ changes: { from: 0, to: editor!.view.state.doc.length, insert: value } }) })
     },
@@ -131,15 +136,22 @@ describe('editing a code preview', () => {
     h.type('mine\n')
     h.write.mockResolvedValueOnce(refused(offline))
     await h.click('code-viewer-save')
-    await waitFor(() => { expect(h.get('textpreview-edit-failed')?.textContent).toBe('error.saveFailed(message=offline)') })
+    await waitFor(() => { expect(h.failures()).toEqual(['error.saveFailed(message=offline)']) })
     h.write.mockResolvedValueOnce(refused(new RemoteError('workspace-file/too-large', 'big', { path: FILE.path, limit: 1024 })))
     await h.click('code-viewer-save')
-    await waitFor(() => { expect(h.get('textpreview-edit-failed')?.textContent).toBe('error.editTooLarge(limit=1 KB)') })
+    await waitFor(() => { expect(h.failures().slice(1)).toEqual(['error.editTooLarge(limit=1 KB)']) })
+    h.write.mockResolvedValueOnce(refused(changed))
+    h.bytes.mockResolvedValueOnce(complete('theirs\n', 'theirs'))
+    await h.click('code-viewer-save')
+    h.stat.mockResolvedValueOnce(refused(offline))
+    await h.click('textpreview-force-save-confirm')
+    await waitFor(() => { expect(h.failures().slice(2)).toEqual(['error.saveFailed(message=offline)']) })
+    expect(h.dirty()).toBe(true)
 
     h.write.mockResolvedValueOnce(stat('v2'))
     await h.click('code-viewer-save')
-    await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
-    expect(h.get('textpreview-edit-failed')).toBeNull()
+    await waitFor(() => { expect(h.dirty()).toBe(false) })
+    expect(h.failures()).toHaveLength(3)
     expect(h.write.mock.lastCall?.slice(0, 3)).toEqual(
       [FILE, new TextEncoder().encode('mine\n'), { kind: 'replace', baseVersion: 'v1' }],
     )
@@ -149,18 +161,49 @@ describe('editing a code preview', () => {
 
   it.each([
     [refused(offline), 'error.unavailable(message=offline)'],
-    [complete(Uint8Array.of(0xd6, 0xd0)), 'error.notUtf8'],
     [unreadable, 'error.unavailable(message=Error: gone)'],
-  ])('stays read-only and says why when the complete file cannot be edited', async (answer, line) => {
+  ])('stays read-only and says why when the complete file cannot be read, and tries again on request', async (answer, line) => {
     const h = openPreview()
     h.bytes.mockResolvedValueOnce(answer)
     await h.click('code-viewer-edit')
-    await waitFor(() => { expect(h.get('textpreview-edit-failed')?.textContent).toBe(line) })
+    await waitFor(() => { expect(h.failures()).toEqual([line]) })
     expect(h.get('code-viewer-editing')).toBeNull()
     expect(h.text()).toBe('const a = 1')
-    h.bytes.mockReturnValueOnce(new Promise(() => {}))
+    await h.edit()
+    expect(h.failures()).toEqual([line])
+  })
+
+  it('withdraws the Edit button from a file that is not UTF-8 until the disk holds another version or the reader reloads', async () => {
+    const h = openPreview()
+    const offered = () => h.get('code-viewer-edit') !== null
+    await h.click('textpreview-tool="auto-refresh"')
+    h.bytes.mockResolvedValueOnce(complete(Uint8Array.of(0xd6, 0xd0)))
     await h.click('code-viewer-edit')
-    expect(h.get('textpreview-edit-failed')).toBeNull()
+    await waitFor(() => { expect(h.failures()).toEqual(['error.notUtf8']) })
+    expect([offered(), h.get('code-viewer-editing'), h.text()]).toEqual([false, null, 'const a = 1'])
+
+    h.disk('v2')
+    expect(offered()).toBe(true)
+    h.disk('v1')
+    expect(offered()).toBe(false)
+    // Without metadata, the version of the pages shown stands for the disk.
+    act(() => { h.base.setVersion(undefined) })
+    h.rerender()
+    expect(offered()).toBe(false)
+    await h.click('textpreview-tool="reload"')
+    await waitFor(() => { expect(offered()).toBe(true) })
+    await h.edit()
+    await h.click('code-viewer-exit-edit')
+    expect(offered()).toBe(true)
+  })
+
+  it('withdraws the Edit button once a later page turns out not to be text', async () => {
+    const h = openPreview()
+    await waitFor(() => { expect(h.get('code-viewer-edit')).not.toBeNull() })
+    h.base.script(2, failure('workspace-file/not-text'))
+    await h.click('textpreview-more')
+    await waitFor(() => { expect(h.get('textpreview-failed="workspace-file/not-text"')).not.toBeNull() })
+    expect([h.get('code-viewer-edit'), h.text()]).toEqual([null, 'const a = 1'])
   })
 
   it('follows the disk when auto-refresh is on, announces changes when off, and retries only newer versions', async () => {
@@ -177,7 +220,7 @@ describe('editing a code preview', () => {
 
     h.bytes.mockResolvedValue(refused(offline))
     h.disk('v3')
-    await waitFor(() => { expect(h.get('textpreview-edit-failed')).not.toBeNull() })
+    await waitFor(() => { expect(h.failures()).toHaveLength(1) })
     expect(h.get('textpreview-changed')).not.toBeNull()
     h.rerender()
     expect(h.bytes).toHaveBeenCalledTimes(3)
@@ -185,21 +228,20 @@ describe('editing a code preview', () => {
     h.bytes.mockResolvedValue(complete('theirs 2\n', 'v4'))
     h.disk('v4')
     await waitFor(() => { expect(h.text()).toBe('theirs 2\n') })
-    expect(h.get('textpreview-edit-failed')).toBeNull()
     expect(h.get('textpreview-changed')).toBeNull()
 
     h.type('mine\n')
     h.bytes.mockResolvedValueOnce(refused(offline))
     await h.click('textpreview-tool="reload"')
     await h.click('textpreview-unsaved-discard')
-    await waitFor(() => { expect(h.get('textpreview-edit-failed')?.textContent).toBe('error.unavailable(message=offline)') })
+    await waitFor(() => { expect(h.failures().slice(1)).toEqual(['error.unavailable(message=offline)']) })
     expect(h.text()).toBe('mine\n')
     expect(h.get('code-viewer-save')).toHaveProperty('disabled', false)
 
     h.undo()
     h.bytes.mockResolvedValue(refused(offline))
     h.disk('v5')
-    await waitFor(() => { expect(h.get('textpreview-edit-failed')).not.toBeNull() })
+    await waitFor(() => { expect(h.failures()).toHaveLength(3) })
     h.base.script(1, page(1, ['theirs again'], true, 'v5'))
     await h.click('code-viewer-exit-edit')
     await waitFor(() => { expect(h.text()).toBe('theirs again') })
@@ -216,20 +258,19 @@ describe('editing a code preview', () => {
     expect(h.get('code-viewer-save')).toHaveProperty('disabled', true)
     await act(async () => { answer.resolve(stat('v2')) })
     await waitFor(() => { expect(h.get('code-viewer-save')).toHaveProperty('disabled', false) })
-    expect([h.text(), h.get('code-viewer-dirty') !== null, h.confirm() instanceof Promise, h.get('textpreview-unsaved-discard') !== null])
+    expect([h.text(), h.dirty(), h.confirm() instanceof Promise, h.get('textpreview-unsaved-discard') !== null])
       .toEqual(['mine!\n', true, true, true])
   })
 
-  it('shows a load failure without false conflict, and follows the disk again once edits are undone', async () => {
+  it('announces a load failure once without false conflict, and follows the disk again once edits are undone', async () => {
     const h = openPreview()
     await h.edit()
     h.bytes.mockResolvedValue(refused(offline))
     h.disk('v2')
-    await waitFor(() => { expect(h.get('textpreview-edit-failed')).not.toBeNull() })
+    await waitFor(() => { expect(h.failures()).toHaveLength(1) })
     h.type('mine\n')
     await act(async () => {})
     expect(h.bytes).toHaveBeenCalledTimes(2)
-    expect(h.get('textpreview-edit-failed')).not.toBeNull()
     expect(h.get('textpreview-conflict')).toBeNull()
 
     h.bytes.mockResolvedValue(complete('theirs\n', 'v3'))
@@ -238,7 +279,7 @@ describe('editing a code preview', () => {
     h.undo()
     await waitFor(() => { expect(h.text()).toBe('theirs\n') })
     expect(h.get('textpreview-conflict')).toBeNull()
-    expect(h.get('textpreview-edit-failed')).toBeNull()
+    expect(h.failures()).toHaveLength(1)
     await h.click('code-viewer-exit-edit')
     expect(h.get('textpreview-unsaved-discard')).toBeNull()
   })
@@ -257,7 +298,6 @@ describe('editing a code preview', () => {
       await act(async () => { answer.resolve(stat('v2')) })
       await waitFor(() => { expect(h.get('code-viewer-save')).toHaveProperty('disabled', false) })
       expect(h.get('textpreview-unsaved-discard')).not.toBeNull()
-      expect(h.get('code-viewer-dirty')).not.toBeNull()
     } else {
       await h.click('textpreview-unsaved-cancel')
       await act(async () => { answer.resolve(refused(offline)) })
@@ -265,7 +305,7 @@ describe('editing a code preview', () => {
       h.disk('v2')
       await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
     }
-    expect(h.text()).toBe('const a = 1\nconst b = 2\n')
+    expect([h.text(), h.dirty()]).toEqual(['const a = 1\nconst b = 2\n', true])
   })
 
   it('finishes a force save over an outside change when the text is undone meanwhile', async () => {
@@ -343,7 +383,7 @@ describe('editing a code preview', () => {
     expect(h.text()).toBe('mine\n')
     h.base.useResource.mockReturnValueOnce({ status: 'none', value: undefined, failure: undefined })
     h.rerender()
-    expect([h.text(), h.get('code-viewer-editing') !== null, h.get('code-viewer-dirty') !== null]).toEqual(['mine\n', true, true])
+    expect([h.text(), h.get('code-viewer-editing') !== null, h.dirty()]).toEqual(['mine\n', true, true])
     h.disk(new RemoteError('workspace-file/not-regular-file', 'a directory', { path: FILE.path, kind: 'directory' }))
     expect([h.text(), h.tabActions.close.mock.calls.length]).toEqual(['mine\n', 0])
     await h.click('code-viewer-exit-edit')
@@ -357,14 +397,14 @@ describe('editing a code preview', () => {
     h.type('mine\n')
     h.write.mockResolvedValueOnce(stat('v2'))
     await h.click('code-viewer-save')
-    await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
+    await waitFor(() => { expect(h.dirty()).toBe(false) })
 
     h.bytes.mockResolvedValue(complete('mine\n', 'v2+attribute'))
     h.disk('v2+attribute')
     await waitFor(() => { expect(h.base.instance.getSnapshot().byTab[TAB_ID]?.version).toBe('v2+attribute') })
     h.undo()
     expect(h.text()).toBe('const a = 1\nconst b = 2\n')
-    expect(h.get('code-viewer-dirty')).not.toBeNull()
+    expect(h.dirty()).toBe(true)
 
     h.bytes.mockResolvedValue(complete('mine\n', 'v2+attributes'))
     h.disk('v2+attributes')
@@ -373,7 +413,7 @@ describe('editing a code preview', () => {
     expect(h.get('textpreview-changed')).toBeNull()
     h.write.mockResolvedValueOnce(stat('v3'))
     await h.click('code-viewer-save')
-    await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
+    await waitFor(() => { expect(h.dirty()).toBe(false) })
     expect(h.write.mock.lastCall?.[2]).toEqual({ kind: 'replace', baseVersion: 'v2+attributes' })
   })
 
@@ -388,13 +428,13 @@ describe('editing a code preview', () => {
     expect(h.get('textpreview-conflict')).toBeNull()
     expect(h.get('textpreview-changed')).toBeNull()
     await act(async () => { answer.resolve(stat('v2')) })
-    await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
+    await waitFor(() => { expect(h.dirty()).toBe(false) })
 
     h.type('mine 2\n')
     h.write.mockResolvedValueOnce(stat('v3'))
     h.bytes.mockResolvedValue(complete('mine 2\n', 'v3'))
     await h.click('code-viewer-save')
-    await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
+    await waitFor(() => { expect(h.dirty()).toBe(false) })
     h.type('mine 3\n')
     await waitFor(() => { expect(h.bytes).toHaveBeenCalledTimes(2) })
     await waitFor(() => { expect(h.base.instance.getSnapshot().byTab[TAB_ID]?.loading).toBe(false) })
@@ -416,7 +456,7 @@ describe('editing a code preview', () => {
     await h.click('textpreview-tool="reload"')
     await h.click('textpreview-unsaved-discard')
     await waitFor(() => { expect(h.text()).toBe('theirs\n') })
-    expect([h.get('code-viewer-dirty'), h.get('textpreview-conflict')]).toEqual([null, null])
+    expect([h.dirty(), h.get('textpreview-conflict')]).toEqual([false, null])
     h.bytes.mockClear()
     h.disk(deleted)
     h.type('mine again\n')
@@ -429,7 +469,7 @@ describe('editing a code preview', () => {
     h.stat.mockResolvedValueOnce(refused(deleted))
     h.write.mockResolvedValueOnce(stat('v2'))
     await h.click('textpreview-force-save-confirm')
-    await waitFor(() => { expect(h.get('code-viewer-dirty')).toBeNull() })
+    await waitFor(() => { expect(h.dirty()).toBe(false) })
     expect(h.write.mock.lastCall?.[2]).toEqual({ kind: 'create' })
   })
 

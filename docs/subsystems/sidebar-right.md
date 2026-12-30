@@ -115,7 +115,7 @@ A body, title and guide replacement receive the framework-injected `useTabInfo()
 
 `tab.actions.bindCommands(commands)` contributes `SidebarRightTabCommands`, currently an optional `refresh` callback, for the mounted body. Omitted operations are unavailable; the returned disposer releases that registration without removing a newer body's commands. The tab lifetime also releases them. `tab.refreshShortcut` supplies the effective refresh catalog entry for page controls; it is optional when no entry is available. These fields are declared in the [slot owner types](../../packages/client/ui-sidebar-right/src/client/contract/slots.ts).
 
-`TabOccurrence.retain()` keeps a single tab's initialized body and Session View mounted while the tab is hidden or another Session shows, whatever its type declares, and `TabOccurrence.keepMounted` publishes an observable boolean that is `true` while any hold remains. The returned disposer is idempotent, and the end of the tab record releases every hold ([Tab domain](../../packages/client/ui-sidebar-right/README.md#the-tab-domain)).
+`TabOccurrence.retain()` keeps a single tab's initialized body and Session View mounted while the tab is hidden or another Session shows, whatever its type declares, and `TabOccurrence.keepMounted` publishes an observable boolean that is `true` while any hold remains. `TabOccurrence.markDirty()` and `TabOccurrence.dirty` do the same for unsaved changes, which the tab's chip or floating header marks with a dot. The returned disposers are idempotent, and the end of the tab record releases every hold ([Tab domain](../../packages/client/ui-sidebar-right/README.md#the-tab-domain)).
 
 ## Document renderers
 

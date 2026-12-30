@@ -122,22 +122,10 @@
   line-height: 18px;
   white-space: normal;
   border-radius: var(--dsw-radius-md);
-}
-
-.editNotice + .editNotice {
-  margin-top: 6px;
-}
-
-.editNoticeConflict {
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-state-warn-tertiary);
   box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px)
     color-mix(in srgb, var(--dsw-alias-state-warn-primary) 22%, transparent);
-}
-
-.editNoticeError {
-  color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-bg-module-platform);
 }
 
 .editNoticeText {

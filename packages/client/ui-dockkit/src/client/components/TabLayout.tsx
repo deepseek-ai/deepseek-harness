@@ -12,12 +12,14 @@ import { TabBody } from './TabBody.tsx'
 import { PaneDropHints, TabPanel, TabStrip } from './TabPanel.tsx'
 import css from './dockkit.module.css'
 
-/** Host policy for retaining a tab body without reparenting it. */
+/** Host policy for retaining a tab body without reparenting it, and the state each tab subscribes to on its own. */
 export interface TabRetention {
   /** Whether an initialized body survives hiding; omitted means visibility-mounted. */
   readonly keepMounted?: (tab: TabRecord) => boolean
   /** Subscribe to whether one tab's initialized body survives hiding. Keep the same hook throughout the layout's lifetime. */
   readonly useTabKeepMounted?: (tabId: TabId) => boolean | undefined
+  /** Subscribe to whether one tab holds unsaved changes, marked with a dot. Keep the same hook throughout the layout's lifetime. */
+  readonly useTabDirty?: (tabId: TabId) => boolean | undefined
   /** Subscribe to each tab's open mode and revision. Keep the same hook throughout the layout's lifetime. */
   readonly useTabNavigation?: (tabId: TabId) => TabNavigation | undefined
   /** Whether this layout's Session is on screen; defaults to true. */
@@ -114,7 +116,8 @@ function TabHost({ state, callbacks, intents, tab, pane, column, floats, focusRe
         <div className={css.tabHostHeader}>
           {selected && (floating
             ? <FloatHeader paneId={pane.id} tab={tab} labels={callbacks.labels} intents={intents}
-              renderTabTitle={callbacks.renderTabTitle} canCloseTab={callbacks.canCloseTab} drag={floats.drag} />
+              renderTabTitle={callbacks.renderTabTitle} canCloseTab={callbacks.canCloseTab}
+              useTabDirty={callbacks.useTabDirty} drag={floats.drag} />
             : <TabStrip state={state} pane={pane} callbacks={callbacks} offsets={offsets} />)}
         </div>
         <div ref={body} className={clsx(css.tabHostBody, floating ? css.floatBody : css.paneBody)}
@@ -142,6 +145,7 @@ export function TabLayout(props: LayoutProps): ReactNode {
   const [offsets] = useState(() => new Map<PaneId, number>())
   const tabCallbacks: PaneCallbacks = {
     ...callbacks,
+    useTabDirty: props.useTabDirty,
     onFocusTab: (tabId) => {
       // Only changing the selected body replaces its strip; pane-only focus does not.
       focusRequest.current = findTabPane(state, tabId).activeTabId === tabId

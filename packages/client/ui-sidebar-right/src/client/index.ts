@@ -269,6 +269,7 @@ export function apply(ctx: ClientContext): void {
           keyedHooks: {
             tabNavigation: key => controller.tabDomain.occurrence(sessionId, { id: key as TabId }).navigation,
             tabKeepMounted: key => controller.tabDomain.occurrence(sessionId, { id: key as TabId }).keepMounted,
+            tabDirty: key => controller.tabDomain.occurrence(sessionId, { id: key as TabId }).dirty,
           },
           occurrence: tab => controller.tabDomain.occurrence(sessionId, tab),
         }),

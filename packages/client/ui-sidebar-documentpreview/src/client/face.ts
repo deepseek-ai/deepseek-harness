@@ -14,7 +14,7 @@ import { sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import {
   locationOf, type ReadDocumentBytes, type ReadWorkspaceFilePage, type SessionFile, type StatDocument, type WriteDocumentBytes,
 } from './rpc.ts'
-import { diskChanged, editPhase, type EditDraft, type EditResult, type TextStore, type TextTabState } from './store.ts'
+import { diskChanged, editPhase, type EditDraft, type EditFailure, type EditResult, type TextStore, type TextTabState } from './store.ts'
 import type { UnsavedTabs } from './unsaved.ts'
 import { decodeUtf8, encodeUtf8, sameBytes } from './utf8.ts'
 import type { DocumentLoadMode } from './document/registry.ts'
@@ -130,6 +130,10 @@ export interface DocumentEditing {
   readonly signal?: AbortSignal
   /** Keep a tab's initialized body and Session view mounted while edit mode lasts. */
   readonly retain?: (sessionId: SessionId, tabId: TabId) => () => void
+  /** Mark a tab as holding unsaved changes until the returned disposer runs. */
+  readonly markDirty?: (sessionId: SessionId, tabId: TabId) => () => void
+  /** Tell the user why the file could not be loaded for editing, or not be saved; a refused save asks in the tab instead. */
+  readonly notifyFailure?: (failure: EditFailure) => void
 }
 
 /**
@@ -161,6 +165,8 @@ interface TabReads {
   retained?: () => void
   /** Ends the unsaved-tab record; present only while the draft has unsaved changes. */
   unsaved?: (clean?: boolean) => void
+  /** Releases the tab occurrence's `dirty` hold; present as long as `unsaved` is. */
+  dirtyMark?: () => void
 }
 
 /**
@@ -203,9 +209,13 @@ export function textFace(
           setAsking: (asking) => { setAsking(tabId, reads, asking) },
           discard: () => { endEdit(tabId, reads) },
         })
+        const markDirty = editing.markDirty
+        if (markDirty !== undefined) reads.dirtyMark ??= markDirty(sessionId, tabId)
       } else {
         reads.unsaved?.(clean)
         delete reads.unsaved
+        reads.dirtyMark?.()
+        delete reads.dirtyMark
       }
     }
     const publishEdit = (tabId: TabId, reads: TabReads, edit: TabReads['edit'], result: EditResult = {}, clean = false): void => {
@@ -213,6 +223,7 @@ export function textFace(
       else reads.edit = edit
       if (result.version !== undefined) reads.version = result.version
       actions.edited(tabId, edit?.draft, result)
+      if (result.failure !== undefined) editing.notifyFailure?.(result.failure)
       trackUnsaved(tabId, reads, clean)
       syncDiskEdit(tabId, reads)
     }
@@ -375,7 +386,7 @@ export function textFace(
         }
         const decoded = decodeUtf8(data)
         if (decoded === undefined) {
-          settleEdit(tabId, reads, {}, { failure: { kind: 'not-utf8', failedDiskVersion: observedVersion } })
+          settleEdit(tabId, reads, {}, { nonUtf8Version: version, failure: { kind: 'not-utf8', failedDiskVersion: observedVersion } })
           return
         }
         const { text, ...document } = decoded

@@ -101,7 +101,6 @@ describe('edit mode', () => {
 
     v.type(0, 3, '1')
     v.set({ dirty: true })
-    expect(v.container.querySelector('[data-code-viewer-dirty]')).not.toBeNull()
     v.onSave.mockResolvedValueOnce(false)
     // The press keeps focus in the text, so typing goes on after a save.
     expect(fireEvent.mouseDown(v.button('Save'))).toBe(false)

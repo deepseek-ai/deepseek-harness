@@ -115,14 +115,7 @@ export function CodeViewer(props: CodeViewerProps): ReactNode {
   return (
     <div className={css.renderer} data-code-viewer data-code-viewer-editing={editing ? '' : undefined}>
       <div className={css.toolbar}>
-        <span className={css.language}>
-          {path === undefined ? undefined : languageForPath(path)}
-          {editing && edit.dirty && (
-            <Tooltip label={t('unsaved')} side="bottom" portal>
-              <span className={css.dirtyDot} role="status" aria-label={t('unsaved')} data-code-viewer-dirty />
-            </Tooltip>
-          )}
-        </span>
+        <span className={css.language}>{path === undefined ? undefined : languageForPath(path)}</span>
         <div className={css.actions}>
           {edit !== undefined && (
             <Tooltip label={editLabel} side="bottom" portal>

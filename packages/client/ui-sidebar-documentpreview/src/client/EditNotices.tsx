@@ -1,10 +1,7 @@
 /** What the preview tells and asks while a file is being edited. */
 import type { ReactNode } from 'react'
-import clsx from 'clsx'
 import { Button, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
-import { editFailureLine } from './failure-line.ts'
-import type { EditFailure } from './store.ts'
 import css from './TextPreview.module.css'
 
 /** The preview's bound copy. */
@@ -12,39 +9,25 @@ interface Localized {
   readonly t: TranslateNS<'sidebarDocumentPreview'>
 }
 
-/** Non-blocking notices above the editor: an outside-change notice and load/save failures. */
+/** The non-blocking notice above the editor. */
 export interface EditNoticeProps extends Localized {
   /** Whether the disk changed while text is unsaved. */
   readonly outsideChange: boolean
-  /** Why the last load or save failed. */
-  readonly failure: EditFailure | undefined
 }
 
 /**
- * Notices above the editor: an outside-change card without action buttons and why the last load or save failed.
- * @param props - what to show.
- * @returns the notices, or nothing.
+ * The outside-change card above the editor, without action buttons. It stays for as long as the change is unresolved.
+ * @param props - whether to show it.
+ * @returns the card, or nothing.
  */
-export function EditNotice({ t, outsideChange, failure }: EditNoticeProps): ReactNode {
-  return (
-    <>
-      {outsideChange && (
-        <div className={clsx(css.editNotice, css.editNoticeConflict)} role="alert" data-textpreview-conflict>
-          <span className={css.editNoticeText}>
-            <StateDot state="warning" size={10} />
-            <span>{t('conflictNotice')}</span>
-          </span>
-        </div>
-      )}
-      {failure !== undefined && (
-        <div className={clsx(css.editNotice, css.editNoticeError)} role="alert" data-textpreview-edit-failed>
-          <span className={css.editNoticeText}>
-            <StateDot state="error" size={10} />
-            <span>{editFailureLine(t, failure)}</span>
-          </span>
-        </div>
-      )}
-    </>
+export function EditNotice({ t, outsideChange }: EditNoticeProps): ReactNode {
+  return outsideChange && (
+    <div className={css.editNotice} role="alert" data-textpreview-conflict>
+      <span className={css.editNoticeText}>
+        <StateDot state="warning" size={10} />
+        <span>{t('conflictNotice')}</span>
+      </span>
+    </div>
   )
 }
 

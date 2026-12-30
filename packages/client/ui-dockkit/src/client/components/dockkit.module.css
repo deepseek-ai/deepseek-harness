@@ -448,9 +448,11 @@
 /* While the close shows, the title is gone under the close's circle and fades
    out over the 16px before it: the circle spans the chip's last 24px and the
    title ends 10px inside the chip, so the title's last 14px are under it.
-   Quiet and floating titles have no overlaid close. */
+   Quiet and floating titles have no overlaid close. An unsaved chip draws its
+   dot in that place at all times, closable or not. */
 .tab:not(.floatTitle, .tabQuiet):focus-within .tabTitle,
-.tabActive:not(.tabQuiet) .tabTitle {
+.tabActive:not(.tabQuiet) .tabTitle,
+.tabDirty .tabTitle {
   mask-image: linear-gradient(to right, black calc(100% - 30px), transparent calc(100% - 14px));
 }
 
@@ -496,6 +498,53 @@
   .tab:hover .tabClose {
     opacity: 1;
     pointer-events: auto;
+  }
+}
+
+/* An unsaved tab's 6px dot stands where the close glyph draws, so swapping the
+   two never moves the title. The close box shows at all times to carry the dot,
+   but stays untouchable until the chip is active, hovered, or holds focus: a
+   touch on a background chip's dot activates the tab rather than closing it. */
+.tabDirtyDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--dsw-alias-state-business-primary);
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.tabDirty .tabClose {
+  opacity: 1;
+}
+
+.tabDirty .tabCloseIcon {
+  display: none;
+}
+
+/* A chip without a close control draws the dot itself, centred where the close
+   box would be: 14px from the chip's end. */
+.tabDirty > .tabDirtyDot {
+  position: absolute;
+  top: 11px;
+  right: 11px;
+}
+
+.tabDirty .tabClose:focus-visible .tabCloseIcon {
+  display: block;
+}
+
+.tabDirty .tabClose:focus-visible .tabDirtyDot {
+  display: none;
+}
+
+@media (hover: hover) {
+  .tabDirty:hover .tabCloseIcon {
+    display: block;
+  }
+
+  .tabDirty:hover .tabClose .tabDirtyDot {
+    display: none;
   }
 }
 
@@ -856,6 +905,12 @@
   .tab.floatTitle:hover {
     background: transparent;
   }
+}
+
+/* The unsaved dot follows the title box. It moves back over that box's 10px end
+   padding, leaving 8px to a title that fills it. */
+.floatDirtyDot {
+  margin-left: -6px;
 }
 
 /* Mirrored so the filled pane sits at the right, where the docked surface is. */

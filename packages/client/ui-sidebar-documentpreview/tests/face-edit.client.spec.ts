@@ -339,6 +339,22 @@ describe('races', () => {
 })
 
 describe('following the file on disk', () => {
+  it('keeps the edited text over a version that is not UTF-8, and records it only until text is loaded or saved again', async () => {
+    const h = await editing()
+    h.announce('binary')
+    h.reads.take().resolve(complete(Uint8Array.of(0xd6, 0xd0), 'binary'))
+    await drain()
+    expect(h.tab()).toMatchObject({
+      pages: { 1: { text: 'one\n' } }, version: 'v1', nonUtf8Version: 'binary', edit: { dirty: false },
+      editFailure: { kind: 'not-utf8', failedDiskVersion: 'binary' },
+    })
+    h.announce('v2')
+    h.reads.take().resolve(complete('two\n', 'v2'))
+    await drain()
+    expect(h.tab()).toMatchObject({ pages: { 1: { text: 'two\n' } }, version: 'v2' })
+    expect([h.tab()?.nonUtf8Version, h.tab()?.editFailure]).toEqual([undefined, undefined])
+  })
+
   it('LT-09: catches up with versions reported while a complete read was in flight', async () => {
     const h = bench()
     h.face.loadEdit(TAB_ID, FILE, h.signal, 'v1')

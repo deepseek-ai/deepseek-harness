@@ -74,7 +74,7 @@ async function withWorkspace(
       await scenario({
         page, cwd, column, code, source, tab, open, showFiles,
         save: code.locator('[data-code-viewer-save]'),
-        dirty: code.locator('[data-code-viewer-dirty]'),
+        dirty: column.locator('[data-dockkit-tab-dirty]'),
         dialog: page.getByRole('dialog', { name: 'Unsaved changes' }),
         edit: async (file) => {
           await open(file)
@@ -115,6 +115,7 @@ it.skipIf(webSnapshotMode() === 'record')('edits a complete file after previewin
     await page.keyboard.type('// edited')
     await source.press('Enter')
     await dirty.waitFor()
+    expect(await code.locator('[data-code-viewer-dirty]').count()).toBe(0)
     await mkdir(SHOT_DIR, { recursive: true })
     await column.screenshot({ path: join(SHOT_DIR, `editing-${process.pid}.png`) })
     await source.press('ControlOrMeta+s')
@@ -151,6 +152,7 @@ it.skipIf(webSnapshotMode() === 'record')('edits a complete file after previewin
     await find.fill('twice')
     await tab('Files').click()
     await expect.poll(() => code.count()).toBe(0)
+    expect(await tab('long.ts').getAttribute('data-dockkit-tab-dirty')).not.toBeNull()
     await tab('long.ts').click()
     await dirty.waitFor()
     expect(await firstLine()).toBe('// pasted')
@@ -164,8 +166,11 @@ it.skipIf(webSnapshotMode() === 'record')('edits a complete file after previewin
 
     await open('legacy.ts')
     await code.locator('[data-code-viewer-edit]').click()
-    await column.getByRole('alert').filter({ hasText: 'Not a UTF-8 text file, so it cannot be edited.' }).waitFor()
+    await page.getByRole('alert').filter({ hasText: 'Not a UTF-8 text file, so it cannot be edited.' }).waitFor()
+    await expect.poll(() => code.locator('[data-code-viewer-edit]').count()).toBe(0)
     expect(await source.getAttribute('aria-readonly')).toBe('true')
+    await writeFile(join(preview.cwd, 'legacy.ts'), 'export const fixed = 1\n')
+    await code.locator('[data-code-viewer-edit]').waitFor()
   })
 })
 

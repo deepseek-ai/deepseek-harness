@@ -50,8 +50,10 @@ export interface TextTabState {
    * a change of the file and never drops unsaved text.
    */
   editLoading?: 'replace' | 'refresh'
-  /** Why the last load or save for editing failed. */
+  /** Why the last load or save for editing failed. An automatic reload passes over its `failedDiskVersion`. */
   editFailure?: EditFailure
+  /** File version that a load for editing found not to be UTF-8; the file cannot be edited while the disk still holds it. */
+  nonUtf8Version?: string
   /** A page read is in flight. */
   loading: boolean
   /** Why the last page read failed; cleared by the next page. */
@@ -115,7 +117,7 @@ export type EditFailure = {
 )
 
 /** What an edit operation found out; version fields update the tab's existing `TextTabState` fields. */
-export type EditResult = Partial<Pick<TextTabState, 'version' | 'observedVersion'>> & {
+export type EditResult = Partial<Pick<TextTabState, 'version' | 'observedVersion' | 'nonUtf8Version'>> & {
   readonly failure?: EditFailure | undefined
   /** That content's text, unless the preview shows it already. */
   readonly text?: string
@@ -219,7 +221,7 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
        * @param edit - new edit state, or `undefined` once edit mode has ended.
        * @param result - what the operation found out; an absent `failure` clears the last one.
        */
-      edited: (d, tabId: TabId, edit: EditDraft | undefined, { failure, version, text, observedVersion }: EditResult) => {
+      edited: (d, tabId: TabId, edit: EditDraft | undefined, { failure, version, text, observedVersion, nonUtf8Version }: EditResult) => {
         const state = bucket(d, tabId)
         if (state.editLoading !== undefined) state.loading = false
         delete state.editLoading
@@ -232,7 +234,9 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
           if (observedVersion !== undefined) state.observedVersion = observedVersion
           state.resourcesDirty = false
           state.failure = undefined
+          delete state.nonUtf8Version
         }
+        if (nonUtf8Version !== undefined) state.nonUtf8Version = nonUtf8Version
         if (text !== undefined) {
           state.pages = { 1: { text, lines: text.split('\n').length } }
           state.eof = true
@@ -325,6 +329,7 @@ export function createTextStore(): EngineStoreHandle<TextState, TextActions> {
         delete state.edit
         delete state.editLoading
         delete state.editFailure
+        delete state.nonUtf8Version
         state.loadRevision++
         state.pages = {}
         delete state.complete

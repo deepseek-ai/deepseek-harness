@@ -39,7 +39,7 @@ export function failureLine(t: TranslateNS<'sidebarDocumentPreview'>, failure: R
  * Say why a file could not be loaded for editing, or not be saved.
  * @param t - namespace-bound translate.
  * @param failure - the failed load or save.
- * @returns the line to show above the file.
+ * @returns the line to announce.
  */
 export function editFailureLine(t: TranslateNS<'sidebarDocumentPreview'>, failure: EditFailure): string {
   if (failure.kind === 'not-utf8') return t('error.notUtf8')

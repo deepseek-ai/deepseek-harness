@@ -276,9 +276,12 @@ export function TextPreview({
     if (!editing && state?.autoRefresh && changed && current !== undefined && !current.loading && meta.status === 'live') reloadNow()
   }, [editing, state?.autoRefresh, changed, current?.loading, meta.status, reloadNow])
   const replacing = state?.editLoading === 'replace'
+  // A file that is not UTF-8 text offers no edit mode until the disk holds another version or the reader reloads it.
+  const uneditable = !editing && (current?.failure?.code === 'workspace-file/not-text'
+    || (state?.nonUtf8Version !== undefined && state.nonUtf8Version === (diskVersion ?? current?.version)))
   const editController = useMemo((): DocumentEditController | undefined => {
     // Metadata may go away while the file is edited, which must not drop the text.
-    if (selected?.loading !== 'text-pages' || (!canRead && !editing)) return undefined
+    if (uneditable || selected?.loading !== 'text-pages' || (!canRead && !editing)) return undefined
     return {
       editing, document: edit?.document, dirty: edit?.dirty, saving, loading: replacing,
       onEnterEdit: () => {
@@ -296,7 +299,7 @@ export function TextPreview({
       onSave: text => saveEdit(tab.id, file, signal, text),
     }
   }, [
-    canRead, selected, editing, edit?.document, edit?.dirty, saving, replacing,
+    canRead, selected, editing, uneditable, edit?.document, edit?.dirty, saving, replacing,
     phase, confirmLeave, actions, loadEdit, exitEdit, setDirty, saveEdit, tab.id, file, signal, diskVersion,
   ])
   const content = useMemo((): DocumentContent | undefined => {
@@ -507,7 +510,7 @@ export function TextPreview({
             && body.scrollTop + body.clientHeight >= body.scrollHeight - 1) loadNext()
         }}
       >
-        <EditNotice t={t} outsideChange={outsideChange} failure={state.editFailure} />
+        <EditNotice t={t} outsideChange={outsideChange} />
         {mode !== 'renderer' && !hasContent && current?.failure === undefined && (
           <LoadingIndicator label={t('loading')} />
         )}

@@ -24,7 +24,7 @@ import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/cl
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-store/client'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
 import { textFace } from '../src/client/face.ts'
-import type { TextInjected } from '../src/client/face.ts'
+import type { DocumentEditing, TextInjected } from '../src/client/face.ts'
 import type {
   DocumentFileBytes, ReadDocumentBytes, ReadWorkspaceFilePage, SessionFile, StatDocument, WriteDocumentBytes,
 } from '../src/client/rpc.ts'
@@ -102,9 +102,18 @@ export function stat(version: string): RemoteResult<WorkspaceFileStat> {
 
 /** Host access for edit mode, scripted by the spec. */
 export function editAccess(instance?: ReturnType<TextStore['create']>) {
+  const marks = new Set<object>()
   return {
     write: vi.fn<WriteDocumentBytes>(), stat: vi.fn<StatDocument>(), unsaved: new UnsavedTabs(),
     tabState: (_sessionId: SessionId, id: TabId) => instance?.getSnapshot().byTab[id],
+    markDirty: () => {
+      const mark = {}
+      marks.add(mark)
+      return () => { marks.delete(mark) }
+    },
+    notifyFailure: vi.fn<NonNullable<DocumentEditing['notifyFailure']>>(),
+    /** How many marks of unsaved changes the tab holds now. */
+    marks: () => marks.size,
   }
 }
 

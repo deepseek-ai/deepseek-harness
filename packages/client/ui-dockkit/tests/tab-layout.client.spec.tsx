@@ -38,6 +38,25 @@ function mounted(controller = seededController(), options: Partial<ComponentProp
   return { controller, view, redraw, callbacks, node, body: (id: TabId) => node(`[data-body="${id}"]`) }
 }
 
+/** A yes-or-no answer about tabs behind a subscription of its own, as an embedder's hook supplies it; at most one tab answers yes. */
+function tabFlag() {
+  let flagged: TabId | undefined
+  const listeners = new Set<() => void>()
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }
+  return {
+    useFlag: (tabId: TabId) => useSyncExternalStore(subscribe, () => flagged === tabId),
+    flag: (tabId: TabId | undefined) => {
+      act(() => {
+        flagged = tabId
+        for (const listener of listeners) listener()
+      })
+    },
+  }
+}
+
 it.each([
   { active: false, targetControl: false },
   { active: true, targetControl: false },
@@ -128,19 +147,7 @@ it('retains visited bodies and hands keyboard focus to the newly selected strip'
 })
 
 it('keeps a hidden body only while its own subscription retains the tab', () => {
-  let retained: TabId | undefined
-  const listeners = new Set<() => void>()
-  const subscribe = (listener: () => void) => {
-    listeners.add(listener)
-    return () => { listeners.delete(listener) }
-  }
-  const useTabKeepMounted = (tabId: TabId) => useSyncExternalStore(subscribe, () => retained) === tabId
-  const retain = (tabId: TabId | undefined) => {
-    act(() => {
-      retained = tabId
-      for (const listener of listeners) listener()
-    })
-  }
+  const { useFlag: useTabKeepMounted, flag: retain } = tabFlag()
   const controller = seededController()
   controller.setExpanded(true)
   const first = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
@@ -156,6 +163,49 @@ it('keeps a hidden body only while its own subscription retains the tab', () => 
   // The layout itself does not change, so only the subscription can unmount the body.
   retain(undefined)
   expect(body.isConnected).toBe(false)
+})
+
+it('marks a tab with unsaved changes on its chip, closable or not, without rendering the other chips again', () => {
+  const { useFlag: useTabDirty, flag } = tabFlag()
+  const controller = seededController()
+  const background = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
+  controller.openContent({ kind: 'file', contentId: 'file:b', title: 'B' })
+  const h = mounted(controller, { useTabDirty })
+  const renderTabTitle = vi.fn<NonNullable<PaneCallbacks['renderTabTitle']>>(tab => tab.title)
+  h.redraw({ callbacks: { ...h.callbacks, renderTabTitle } })
+  const marked = () => [...h.view.container.querySelectorAll('[data-dockkit-tab-dirty]')]
+  expect(marked()).toEqual([])
+  renderTabTitle.mockClear()
+  flag(background)
+  expect(renderTabTitle.mock.calls.map(([tab]) => tab.id)).toEqual([background])
+  const chip = h.node(`[data-dockkit-tab="${background}"]`)
+  expect(marked()).toEqual([chip])
+  expect(chip.getAttribute('data-dockkit-tab-dirty')).toBe(background)
+  expect(chip.querySelectorAll('[data-dockkit-tab-close] > [aria-hidden="true"]')).toHaveLength(2)
+  fireEvent.click(h.node(`[data-dockkit-tab-close="${background}"]`))
+  expect(h.callbacks.onCloseTab).toHaveBeenCalledExactlyOnceWith(background)
+
+  h.redraw({ callbacks: { ...h.callbacks, canCloseTab: () => false } })
+  expect(marked()).toEqual([chip])
+  expect(chip.querySelector('[data-dockkit-tab-close]')).toBeNull()
+  expect(chip.querySelectorAll('[aria-hidden="true"]')).toHaveLength(1)
+  flag(undefined)
+  expect(marked()).toEqual([])
+  expect(chip.querySelector('[aria-hidden="true"]')).toBeNull()
+})
+
+it('marks a floating tab with unsaved changes in its header', () => {
+  const { useFlag: useTabDirty, flag } = tabFlag()
+  const controller = seededController()
+  const tab = controller.openContent({ kind: 'file', contentId: 'file:a', title: 'A' })
+  controller.floatTab(tab)
+  const h = mounted(controller, { useTabDirty })
+  const mark = () => h.view.container.querySelector(`[data-dockkit-float-grip] [data-dockkit-tab-dirty="${tab}"]`)
+  expect(mark()).toBeNull()
+  flag(tab)
+  expect(mark()).not.toBeNull()
+  flag(undefined)
+  expect(mark()).toBeNull()
 })
 
 it('mounts a requested retained body while its tab and the Sidebar are hidden', () => {

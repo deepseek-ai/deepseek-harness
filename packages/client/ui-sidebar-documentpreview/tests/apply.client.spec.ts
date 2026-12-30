@@ -23,6 +23,7 @@ import { OfficeBody } from '../src/client/office/OfficeBody.tsx'
 import { SummaryPreview, SummaryTitle } from '../src/client/SummaryPreview.tsx'
 import { TextPreview } from '../src/client/TextPreview.tsx'
 import { TextTitle } from '../src/client/TextTitle.tsx'
+import { EditToast, type EditToastSource } from '../src/client/EditToast.tsx'
 import { MarkdownBody } from '../src/client/markdown/MarkdownBody.tsx'
 import { MARKDOWN_BODY_ID } from '../src/client/markdown/index.ts'
 import { HtmlBody } from '../src/client/html/HtmlBody.tsx'
@@ -137,6 +138,7 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(registered.map(entry => [entry.name, entry.key, entry.locale, entry.component])).toEqual([
       ['sidebar.right.pane.tab', TEXTPREVIEW_ID, 'sidebarDocumentPreview', TextPreview],
       ['sidebar.right.pane.tab.title', TEXTPREVIEW_ID, undefined, TextTitle],
+      ['shell.overlay', undefined, 'sidebarDocumentPreview', EditToast],
       ['sidebar.right.tab.document', MARKDOWN_BODY_ID, 'documentMarkdown', MarkdownBody],
       ['sidebar.right.tab.document', HTML_BODY_ID, 'documentHtml', HtmlBody],
       ['sidebar.right.tab.document', IMAGE_BODY_ID, 'sidebarImage', ImageBody],
@@ -280,13 +282,14 @@ describe('ui-sidebar-documentpreview apply', () => {
       const controller = new AbortController()
       onTestFinished(() => { controller.abort() })
       h.tabDomain.navigate(sessionId, TAB_ID, { address: ADDRESS, params: undefined })
-      const { keepMounted } = h.tabDomain.occurrence(sessionId, { id: TAB_ID })
+      const { keepMounted, dirty } = h.tabDomain.occurrence(sessionId, { id: TAB_ID })
       expect(keepMounted.getSnapshot()).toBe(false)
       face.loadEdit(TAB_ID, FILE, controller.signal)
       await vi.waitFor(() => { expect(instance.getSnapshot().byTab[TAB_ID]?.edit).toBeDefined() })
       return {
         instance, face, controller, signal: controller.signal,
-        draft: () => instance.getSnapshot().byTab[TAB_ID]?.edit, mounted: () => keepMounted.getSnapshot(),
+        draft: () => instance.getSnapshot().byTab[TAB_ID]?.edit,
+        mounted: () => keepMounted.getSnapshot(), marked: () => dirty.getSnapshot(),
       }
     }
     const leavesPage = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
@@ -315,12 +318,35 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(mounted()).toBe(false)
   })
 
+  it('announces every failed load and save app-wide, and withdraws the notice with the plugin', async () => {
+    const { registered, edit, readBytes, writeBytes, fiber } = await bootEditing()
+    const overlay = registered.find(entry => entry.component === EditToast)?.inject as () => Omit<EditToastSource, 'report'>
+    const { hooks: { toast }, dismiss } = overlay()
+    const { face, signal } = await edit(SESSION)
+    expect(toast.getSnapshot()).toBeNull()
+    const offline = { ok: false as const, error: new RemoteError('gateway/internal', 'offline', {}) }
+    for (const seq of [1, 2]) {
+      writeBytes.mockResolvedValueOnce(offline)
+      face.setDirty(TAB_ID, true)
+      await expect(face.saveEdit(TAB_ID, FILE, signal, 'two\n')).resolves.toBe(false)
+      expect(toast.getSnapshot()).toEqual({ failure: { kind: 'save', error: offline.error }, seq })
+    }
+    dismiss()
+    expect(toast.getSnapshot()).toBeNull()
+
+    readBytes.mockResolvedValueOnce(complete(Uint8Array.of(0xd6, 0xd0), 'v2'))
+    face.loadEdit(TAB_ID, FILE, signal, 'v2', true)
+    await vi.waitFor(() => { expect(toast.getSnapshot()?.failure.kind).toBe('not-utf8') })
+    await fiber.dispose()
+    expect(toast.getSnapshot()).toBeNull()
+  })
+
   it('guards unsaved tabs and page unload across foreground, saved, and background Sessions until disposal', async () => {
     const { edit, closeIn, closed, closeHandlers, focus, fiber, leavesPage, readBytes, announce, tabDomain } = await bootEditing()
-    const { face, signal, draft, mounted } = await edit(SESSION)
-    expect(leavesPage()).toBe(true)
+    const { face, signal, draft, mounted, marked } = await edit(SESSION)
+    expect([leavesPage(), marked()]).toEqual([true, false])
     face.setDirty(TAB_ID, true)
-    expect(leavesPage()).toBe(false)
+    expect([leavesPage(), marked()]).toEqual([false, true])
     closeIn(SESSION, TAB_ID)
     expect(draft()?.asking).toBe(true)
     expect(focus).toHaveBeenCalledExactlyOnceWith(TAB_ID, { reveal: true })
@@ -331,7 +357,9 @@ describe('ui-sidebar-documentpreview apply', () => {
     const saved = face.saveEdit(TAB_ID, FILE, signal, 'two\n')
     closeIn(SESSION, TAB_ID)
     await expect(saved).resolves.toBe(true)
+    expect(marked()).toBe(true)
     face.setDirty(TAB_ID, false)
+    expect(marked()).toBe(false)
     await vi.waitFor(() => { expect(closed).toHaveBeenCalledExactlyOnceWith(SESSION, TAB_ID) })
 
     face.setDirty(TAB_ID, true)
@@ -339,7 +367,7 @@ describe('ui-sidebar-documentpreview apply', () => {
     face.answerUnsaved(TAB_ID, true)
     await vi.waitFor(() => { expect(closed).toHaveBeenCalledTimes(2) })
     expect(draft()).toBeUndefined()
-    expect(mounted()).toBe(false)
+    expect([mounted(), marked()]).toEqual([false, false])
     expect(leavesPage()).toBe(true)
 
     focus.mockClear()
@@ -370,7 +398,7 @@ describe('ui-sidebar-documentpreview apply', () => {
     face.loadEdit(pendingTab, FILE, signal)
     expect(readBytes).not.toHaveBeenCalled()
     bg.controller.abort()
-    expect(bg.mounted()).toBe(false)
+    expect([bg.mounted(), bg.marked()]).toEqual([false, false])
     expect(closed).toHaveBeenCalledTimes(2)
     expect(closeHandlers.size).toBe(0)
     expect(leavesPage()).toBe(true)

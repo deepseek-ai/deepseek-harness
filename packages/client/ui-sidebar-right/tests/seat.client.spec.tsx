@@ -1417,3 +1417,26 @@ it('unmounts a hidden body as soon as its tab is no longer retained', async () =
   act(() => { release() })
   expect(body.isConnected).toBe(false)
 })
+
+it('marks a tab with unsaved changes on its chip and on its floating header, until they are gone or the tab closes', async () => {
+  const h = await mountSeat()
+  const a = h.open('a.txt')
+  const b = h.open('b.txt')
+  const marked = () => [...h.view.container.querySelectorAll('[data-dockkit-tab-dirty]')]
+    .map(node => node.getAttribute('data-dockkit-tab-dirty'))
+  expect(marked()).toEqual([])
+  let clean!: () => void
+  act(() => { clean = h.controller.tabDomain.occurrence(SESSION, a).markDirty() })
+  expect(marked()).toEqual([a.id])
+  expect(element(h.view.container, '[data-dockkit-tab-dirty]').getAttribute('data-dockkit-tab')).toBe(a.id)
+  act(() => { h.controller.float(a.id) })
+  expect(marked()).toEqual([a.id])
+  expect(element(h.view.container, '[data-dockkit-tab-dirty]').closest('[data-dockkit-float-grip]')).not.toBeNull()
+  act(() => { clean() })
+  expect(marked()).toEqual([])
+
+  act(() => { h.controller.tabDomain.occurrence(SESSION, b).markDirty() })
+  expect(marked()).toEqual([b.id])
+  act(() => { h.controller.close(b.id) })
+  expect(marked()).toEqual([])
+})

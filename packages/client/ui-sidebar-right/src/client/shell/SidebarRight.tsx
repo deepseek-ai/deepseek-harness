@@ -102,6 +102,7 @@ export interface SidebarRightInjected {
   readonly keyedHooks: {
     readonly tabNavigation: (key: string) => HostObservable<SidebarRightTabNavigation>
     readonly tabKeepMounted: (key: string) => HostObservable<boolean>
+    readonly tabDirty: (key: string) => HostObservable<boolean>
   }
   /** Read a committed record's lifetime; never creates an occurrence. */
   readonly occurrence: (tab: Pick<TabRecord, 'id'>) => TabOccurrence
@@ -133,6 +134,7 @@ interface PanelProps {
   readonly useTabTypes: RightbarSeatProps['useTabTypes']
   readonly useTabNavigation: RightbarSeatProps['useTabNavigation']
   readonly useTabKeepMounted: RightbarSeatProps['useTabKeepMounted']
+  readonly useTabDirty: RightbarSeatProps['useTabDirty']
   readonly useStore: Store['useStore']
   readonly useFlash: RightbarSeatProps['useFlash']
   readonly occurrence: SidebarRightInjected['occurrence']
@@ -304,7 +306,9 @@ function PanelChrome({ sessionId, fullscreen, actions, t, shortcuts, toggleFulls
  * anchored to the frame's right edge and slid off it while collapsed.
  */
 function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<HTMLDivElement | null> }): ReactNode {
-  const { sessionId, surface, actions, t, openTab, width, reportRoom, fullscreen, panelRef, useTabNavigation, useTabKeepMounted } = panel
+  const {
+    sessionId, surface, actions, t, openTab, width, reportRoom, fullscreen, panelRef, useTabNavigation, useTabKeepMounted, useTabDirty,
+  } = panel
   const { expanded } = surface.layout
   const types = panel.useTabTypes(value => value)
   const flash = panel.useFlash(value => value)
@@ -367,6 +371,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
           active={panel.active}
           keepMounted={keepTabMounted}
           useTabKeepMounted={useTabKeepMounted}
+          useTabDirty={useTabDirty}
           useTabNavigation={useTabNavigation}
           getTabTriggerProps={panel.getTabTriggerProps} tabMenuOpen={panel.tabMenuOpen}
           chrome={<PanelChrome
@@ -392,7 +397,7 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
 export function RightbarSeat({
   sessionId, width, viewportWidth, canShow, useStore, actions, t, renderSlot, syncPresentation, measureRoom,
   openTab, closeTab, dropOutside, useContextMenu, useContextMenuTarget, useTabTypes, useTabNavigation, useTabKeepMounted,
-  occurrence, retainTab, active, useShortcuts, splitPane, toggleFullscreen, useFlash,
+  useTabDirty, occurrence, retainTab, active, useShortcuts, splitPane, toggleFullscreen, useFlash,
 }: RightbarSeatProps): ReactNode {
   const { getTriggerProps } = useContextMenu()
   const getTabTriggerProps: PanelProps['getTabTriggerProps'] = (tab, paneId, handlers) =>
@@ -461,7 +466,7 @@ export function RightbarSeat({
   if (surface === undefined) return null
   const panel: PanelProps = {
     sessionId, actions, t, renderSlot, surface, openTab, closeTab, dropOutside, getTabTriggerProps, tabMenuOpen,
-    useTabTypes, useTabNavigation, useTabKeepMounted,
+    useTabTypes, useTabNavigation, useTabKeepMounted, useTabDirty,
     useStore, useFlash, occurrence,
     fullscreen, autoFullscreen, reportRoom, active, retainTab, shortcuts, splitPane, toggleFullscreen,
   }

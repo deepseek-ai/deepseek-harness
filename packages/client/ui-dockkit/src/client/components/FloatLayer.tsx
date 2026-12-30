@@ -19,6 +19,7 @@ import {
 } from '../engine/spring.ts'
 import { floatRect, getPane, getTab, onlyTabId } from '../engine/tree.ts'
 import { useGesture } from './pointer.ts'
+import { useNoTabDirty, type PaneCallbacks } from './render.ts'
 import { TabBody } from './TabBody.tsx'
 import { TabTitle } from './TabTitle.tsx'
 import css from './dockkit.module.css'
@@ -298,10 +299,10 @@ export function useFloatGestures(state: LayoutState, intents: DockIntents) {
 
 /**
  * Header-only controls, usable above either retained or visibility-mounted bodies.
- * @param props - owning pane/tab, localized labels and gesture callbacks.
+ * @param props - owning pane/tab, localized labels, gesture callbacks and the unsaved-state hook.
  * @returns the float header without a content container.
  */
-export function FloatHeader({ paneId, tab, labels, intents, renderTabTitle, canCloseTab, drag }: {
+export function FloatHeader({ paneId, tab, labels, intents, renderTabTitle, canCloseTab, drag, useTabDirty = useNoTabDirty }: {
   readonly paneId: PaneId
   readonly tab: TabRecord
   readonly labels: DockLabels
@@ -309,13 +310,16 @@ export function FloatHeader({ paneId, tab, labels, intents, renderTabTitle, canC
   readonly renderTabTitle: TabRenderer | undefined
   readonly canCloseTab: ((id: TabId) => boolean) | undefined
   readonly drag: ReturnType<typeof useFloatGestures>['drag']
+  readonly useTabDirty?: PaneCallbacks['useTabDirty']
 }): ReactNode {
+  const dirty = useTabDirty(tab.id) === true
   return (
     <header className={clsx(css.tabStrip, css.floatHeader)} data-dockkit-float-grip={paneId}
       onPointerDown={(event) => { drag('move', paneId, event) }}>
       <div className={clsx(css.tab, css.floatTitle)} data-dockkit-float-title>
         <TabTitle>{renderTabTitle?.(tab) ?? tab.title}</TabTitle>
       </div>
+      {dirty && <span className={clsx(css.tabDirtyDot, css.floatDirtyDot)} data-dockkit-tab-dirty={tab.id} aria-hidden="true" />}
       <div className={css.stripFill} />
       <Tooltip label={labels.dockFloat} side="bottom" delayMs={500}>
         <button type="button" className={css.iconButton} aria-label={labels.dockFloat}

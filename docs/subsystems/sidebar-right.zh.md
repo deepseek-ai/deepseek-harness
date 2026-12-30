@@ -115,7 +115,7 @@ Sidebar 声明四个扩展 slot；其文档 tab 另行声明下表中的 keyed �
 
 `tab.actions.bindCommands(commands)` 为已挂载正文提供 `SidebarRightTabCommands`，目前包含可选的 `refresh` 回调。省略的操作不可用；返回的 disposer 释放本次注册，不会移除较新正文的命令。标签生命周期结束时也会释放这些命令。`tab.refreshShortcut` 为页面控件提供生效的刷新目录项；没有可用条目时该字段可省略。这些字段声明在 [slot owner 类型](../../packages/client/ui-sidebar-right/src/client/contract/slots.ts)中。
 
-无论标签类型如何声明，`TabOccurrence.retain()` 都会在标签页隐藏或切换到其他 Session 时，让单个标签页已初始化的正文及其 Session View 保持挂载，并由 `TabOccurrence.keepMounted` 发布可观察的布尔值（仍有持有时为 `true`）。返回的 disposer 可重复调用；标签记录结束时释放全部持有（[Tab 域](../../packages/client/ui-sidebar-right/README.zh.md#the-tab-domain)）。
+无论标签类型如何声明，`TabOccurrence.retain()` 都会在标签页隐藏或切换到其他 Session 时，让单个标签页已初始化的正文及其 Session View 保持挂载，并由 `TabOccurrence.keepMounted` 发布可观察的布尔值（仍有持有时为 `true`）。`TabOccurrence.markDirty()` 与 `TabOccurrence.dirty` 以同样方式标记未保存的改动，标签页的 chip 或浮窗头部随之显示圆点。返回的 disposer 可重复调用；标签记录结束时释放全部持有（[Tab 域](../../packages/client/ui-sidebar-right/README.zh.md#the-tab-domain)）。
 
 ## 文档渲染器
 
