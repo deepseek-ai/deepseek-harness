@@ -79,7 +79,7 @@ describe('composer statistics row styles', () => {
 })
 
 describe('composer resize control styles', () => {
-  it('anchors the resize button to the draft below accessory and attachment rows', () => {
+  it('anchors the resize button above the text and beside the attachment rail', () => {
     expect(rule(inputBarCss, '.draft')).toMatch(/position:\s*relative;/)
     expect(rule(inputBarCss, '.resizeButton')).toMatch(/inset:\s*2px 10px auto auto;/)
     expect(rule(inputBarCss, ".scroll:not([data-draft-over-two-lines]) + .resizeButton[aria-expanded='false']"))
@@ -89,11 +89,12 @@ describe('composer resize control styles', () => {
   })
 
   it('bounds both draft heights by the Conversation viewport and composer chrome', () => {
-    const scroll = rule(inputBarCss, '.scroll')
-    expect(scroll)
+    const area = rule(inputBarCss, '.draft')
+    expect(area)
       .toContain('--composer-rest-height: max(36px, min(230px, 50dvh, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));')
-    expect(scroll)
+    expect(area)
       .toContain('--composer-expanded-height: max(var(--composer-rest-height), min(62dvh, 720px));')
+    expect(area).toContain('max-height: var(--composer-expanded-height);')
     expect(inputBarCss)
       .toContain('--composer-expanded-height: max(var(--composer-rest-height), min(55dvh, 720px));')
     expect(rule(inputBarCss, '.root'))
@@ -101,6 +102,6 @@ describe('composer resize control styles', () => {
     expect(rule(conversationCss, '.composerStack'))
       .toMatch(/max-height:\s*var\(--dsh-conversation-viewport-height, 100dvh\);/)
     expect(rule(inputBarCss, '.draft')).toMatch(/display:\s*flex;/)
-    expect(scroll).toMatch(/min-height:\s*36px;/)
+    expect(rule(inputBarCss, '.scroll')).toMatch(/min-height:\s*36px;/)
   })
 })

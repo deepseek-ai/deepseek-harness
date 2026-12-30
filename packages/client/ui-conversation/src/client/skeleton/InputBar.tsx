@@ -499,7 +499,7 @@ export const InputBar = memo(function InputBar({
           <div className={css.overlayAnchor} data-composer-overlay>{renderSlot('conversation.input.overlay', {})}</div>
         )}
         {accessory !== undefined && <div className={css.accessory}>{accessory}</div>}
-        <div className={css.attachments}>
+        <div className={css.draft}>
           {renderSlot('conversation.input.attachments', {
             attachments,
             canAcceptDrop,
@@ -513,8 +513,6 @@ export const InputBar = memo(function InputBar({
               size: imageSizeText(imageLimits.maxImageBytes),
             },
           })}
-        </div>
-        <div className={css.draft}>
           <div ref={scrollRef} id={scrollId} className={css.scroll} data-input-scroll>
             <DraftEditor
               classNames={css}

@@ -86,7 +86,7 @@ The shared image slot props keep display choices separate from durable reference
 
 The composer uses a minimum 16px draft font on coarse-pointer devices to avoid focus-triggered browser zoom; larger font preferences still apply.
 
-The expand button appears in the top-right corner when the draft reaches a third line, including lines that wrap automatically. Once expanded, the composer keeps the collapse button visible even if you shorten the draft. Activating either button focuses the editor.
+The expand button appears in the top-right corner when the draft reaches a third line, including lines that wrap automatically. Once expanded, the composer keeps the collapse button visible even if you shorten the draft. Activating either button focuses the editor. The resize button stays in the top-right corner beside the attachment row, clear of its paging and removal controls. The attachment row shares the expanded height with the text area. Adding or removing the row resizes the text area and keeps the composer height fixed.
 
 Expanding or collapsing the composer closes suggestions and preserves the draft, selection and undo history. The active end of the selection stays in view. The resize button is disabled during submission. When the composer is expanded, Enter inserts a line break unless the input method or a suggestion handles it. Mobile keyboards receive a newline hint. The composer returns to its normal height when you switch Sessions or when an accepted send clears the draft. When sending also folds the previous work details, the composer resets its height immediately so the messages move up once. Below the height cap, lines wrapping or unwrapping animate the draft's height. Height changes respect the system’s reduced-motion preference.
 

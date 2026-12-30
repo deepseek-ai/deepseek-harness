@@ -93,9 +93,7 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
-/* The composer owns these inheritance points even when a different plugin
-   supplies the content. Neither wrapper adds a flex item or a gap. */
-.attachments,
+/* The model slot inherits the label settings without adding a flex item. */
 .model {
   display: contents;
 }
@@ -106,7 +104,6 @@
 .card > .row,
 .card > .accessory,
 .card > .overlayAnchor,
-.card > .attachments,
 .dock {
   --dsh-chat-content-width: initial;
   --dsh-composer-card-max-width: initial;
@@ -159,14 +156,30 @@
   padding: 10px 12px 0;
 }
 
-/* The resize control positions against the draft rather than the card so the
-   accessory and attachment rows keep the top-right corner to themselves. */
+/* The attachment rail and its gap come out of the expanded height. Keep
+   the same ceiling during collapse so the first frame cannot grow. */
 .draft {
   position: relative;
+  --composer-resize-size: 28px;
+  --composer-rest-height: max(36px, min(230px, 50dvh, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
+  --composer-expanded-height: max(var(--composer-rest-height), min(62dvh, 720px));
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  gap: inherit;
   min-height: 0;
+  max-height: var(--composer-expanded-height);
+}
+
+@media (pointer: coarse) {
+  .draft {
+    --composer-expanded-height: max(var(--composer-rest-height), min(55dvh, 720px));
+  }
+}
+
+/* Keep the last thumbnail, its remove button and the paging arrow clear of the resize button. */
+.card[data-composer-expandable] > .draft {
+  --dsh-composer-attachment-clearance: calc(var(--composer-resize-size) + 8px);
 }
 
 /* Floating overlay anchor (menu / popupSelect shell): entries position
@@ -187,10 +200,6 @@
    contenteditable grows with its content inside. Short windows lower the
    resting cap so manual expansion still gives the draft more room. */
 .scroll {
-  /* Reserve the toolbar, card gaps and dock inside the Conversation viewport;
-     an embedded float is shorter than the window. */
-  --composer-rest-height: max(36px, min(230px, 50dvh, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
-  --composer-expanded-height: max(var(--composer-rest-height), min(62dvh, 720px));
   /* Keep flex shrink active through collapse. The transition starts at the
      requested height, which can exceed the space left by the other rows. */
   flex: 1 1 auto;
@@ -211,12 +220,6 @@
   max-height: var(--composer-expanded-height);
 }
 
-@media (pointer: coarse) {
-  .scroll {
-    --composer-expanded-height: max(var(--composer-rest-height), min(55dvh, 720px));
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .scroll {
     transition: none;
@@ -231,8 +234,8 @@
   color: var(--dsw-alias-label-secondary);
   background: transparent;
   inset: 2px 10px auto auto;
-  width: 28px;
-  height: 28px;
+  width: var(--composer-resize-size);
+  height: var(--composer-resize-size);
   border-radius: 999px;
   corner-shape: round;
   cursor: pointer;
