@@ -495,7 +495,7 @@ export class JsonlBackendTracker {
    * Store everything an open writer of one Session has accepted: join its
    * close when one has started, otherwise drain its routed live buffer and
    * flush. Does nothing when this process holds no writer for the Session.
-   * @param id - Session whose stored log a fork is about to read.
+   * @param id - Session a `session/flush` caller or a fork needs stored.
    * @returns settlement of the writer's drain; rejects when the drain or flush fails.
    */
   async settleWriter(id: SessionId): Promise<void> {
@@ -595,6 +595,7 @@ export class JsonlBackendTracker {
    */
   install(ctx: Context): () => Promise<void> {
     const { writers, openHandles, reservations, name } = this
+    const settleWriter = (id: SessionId): Promise<void> => this.settleWriter(id)
     return ctx.effect(function* () {
       yield async () => {
         const errors: unknown[] = []
@@ -620,14 +621,7 @@ export class JsonlBackendTracker {
           ctx.logger.warn(`session-persistence: background write for session "${session.id}" failed (buffered events retained): ${String(error)}`)
         })
       })
-      yield ctx.on('session/flush', (session: Session) => {
-        const writer = writers.get(session.id)
-        if (writer === null || writer === undefined) return undefined
-        return (async () => {
-          await writer.drainLive()
-          await writer.flush()
-        })()
-      })
+      yield ctx.on('session/flush', (session: Session) => settleWriter(session.id))
       yield ctx.on('session/disposed', (session: Session) => {
         const writer = writers.get(session.id)
         if (writer === null || writer === undefined) return
