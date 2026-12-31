@@ -125,6 +125,17 @@ async function settled(f: Fixture, session: Session = f.session): Promise<Worktr
   return scheduled === null ? null : await f.ctx.worktrees.cleanupOf(session.id, scheduled.revision)
 }
 
+/** Resolves with the final state of the next attempt of `session` to settle; call it before the operation that registers one. */
+function nextSettlement(f: Fixture, session: Session): Promise<WorktreeCleanup> {
+  return new Promise((resolve) => {
+    const off = f.ctx.on('worktree/cleanup', ({ sessionId, cleanup }) => {
+      if (sessionId !== session.id || cleanup.status === 'scheduled') return
+      off()
+      resolve(cleanup)
+    })
+  })
+}
+
 /**
  * A live Session created on the mounted provider, which stores it as it goes; `detach` flushes the
  * log (an empty one materializes only then), removes the store entry, and releases the writer,
@@ -594,8 +605,10 @@ describe('deletion-triggered worktree cleanup', () => {
     const cold = await coldCreator(f, 'cold-deleted')
     const statuses: WorktreeCleanup['status'][] = []
     f.ctx.on('worktree/cleanup', ({ cleanup }) => { statuses.push(cleanup.status) })
+    const settlement = nextSettlement(f, cold.session)
     await expect(f.ctx.workspaceRegistry.deleteSession(cold.session.id)).resolves.toEqual([cold.session.id])
-    await vi.waitFor(() => { expect(statuses).toEqual(['scheduled', 'removed']) })
+    await settlement
+    expect(statuses).toEqual(['scheduled', 'removed'])
     expect(await settled(f, cold.session)).toMatchObject({ status: 'removed' })
     await expect(access(cold.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
     await git(f.root, 'rev-parse', cold.worktree.branch)
@@ -613,8 +626,9 @@ describe('deletion-triggered worktree cleanup', () => {
     const f = await fixture()
     const cold = await coldCreator(f, 'cold-deleted')
     await createLiveSession(f.ctx, { id: brandString<SessionId>('outside'), meta: { cwd: cold.worktree.path } })
+    const settlement = nextSettlement(f, cold.session)
     await f.ctx.workspaceRegistry.deleteSession(cold.session.id)
-    await vi.waitFor(async () => { expect(await settled(f, cold.session)).toMatchObject({ status: 'retained' }) })
+    expect(await settlement).toMatchObject({ status: 'retained' })
     await access(cold.worktree.path)
   })
 
@@ -656,8 +670,9 @@ describe('deletion-triggered worktree cleanup', () => {
     expect(await f.ctx.worktrees.cleanupOf(plain.id, null)).toBeNull()
     const cold = await coldCreator(f, 'cold-deleted')
     removeCheckout.mockRejectedValueOnce(new Error('checkout removal denied'))
+    const settlement = nextSettlement(f, cold.session)
     await f.ctx.workspaceRegistry.deleteSession(cold.session.id)
-    await vi.waitFor(async () => { expect(await settled(f, cold.session)).toMatchObject({ status: 'failed' }) })
+    expect(await settlement).toMatchObject({ status: 'failed' })
     expect(warning).toHaveBeenCalledOnce()
     expect(warning.mock.calls[0]?.[2]).toBe(cold.worktree.path)
     await access(cold.worktree.path)
