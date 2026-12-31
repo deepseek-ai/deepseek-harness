@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-client-ui-agent-preset",
   "description": "Choose a mode for new tasks and inspect each mode’s tools and configuration.",
-  "version": "0.4.1-alpha.1",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
