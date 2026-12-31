@@ -219,6 +219,7 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
         environments: structuredClone(fixture.workspace.value.environments),
         archivedSessionIds: structuredClone(fixture.workspace.value.archivedSessionIds),
         pinnedSessionIds: structuredClone(fixture.workspace.value.pinnedSessionIds),
+        capabilities: { sessionDelete: true },
       },
     })
   })
