@@ -122,7 +122,7 @@ export class Entry {
       if (this.fiber && !this.fiber.isDisposed && (diff.includes('config') || this.options.group)) {
         // A simultaneous context/config edit must restart against the new dependencies.
         const fiber = this.fiber.ctx.fiber
-        for (const name of Object.keys(fiber.inject)) fiber._checkImpl(name)
+        for (const name of Object.keys(fiber.inject)) fiber._stage(name)
         await fiber.update(this.options.config, true)
       }
     })

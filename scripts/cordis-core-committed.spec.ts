@@ -22,8 +22,7 @@ it('keeps the parent service visible during unload when the next inject adds it'
   })
   await fiber
 
-  // This Core has no replace(); stage its declaration change before teardown.
-  fiber.inject.committedValue = null
+  fiber.setInject(['committedValue'])
   await fiber.dispose()
   expect(values).toEqual([42, 42])
 })
