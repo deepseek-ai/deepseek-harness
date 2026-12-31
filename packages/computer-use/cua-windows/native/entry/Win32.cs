@@ -16,8 +16,11 @@ internal static class Win32
     internal const int SM_CYVIRTUALSCREEN = 79;
 
     internal const uint GA_ROOT = 2;
+    internal const int SW_SHOWNA = 8;
+    internal const int SW_RESTORE = 9;
     internal const int GCL_STYLE = -26;
     internal const uint CS_DBLCLKS = 0x0008;
+    internal const uint MONITOR_DEFAULTTONULL = 0;
     internal const uint MONITOR_DEFAULTTONEAREST = 2;
     internal const int MDT_EFFECTIVE_DPI = 0;
 
@@ -102,6 +105,7 @@ internal static class Win32
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool IsWindow(nint window);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool IsWindowVisible(nint window);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool IsIconic(nint window);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] internal static extern bool IsWindowEnabled(nint window);
     [DllImport("user32.dll")] internal static extern nint GetForegroundWindow();
     [DllImport("user32.dll")] internal static extern nint GetAncestor(nint window, uint flags);
     [DllImport("user32.dll", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode, SetLastError = true)] internal static extern int GetClassName(nint window, StringBuilder name, int maximum);

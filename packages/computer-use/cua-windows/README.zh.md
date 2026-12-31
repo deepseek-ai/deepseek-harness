@@ -65,7 +65,8 @@ Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 help
 - 通过 `getActionSchema(action)` 查询动作的参数 JSON Schema。
 - `window.getScreenshot()` 截取明确指定的窗口，不读取或替换辅助功能树。辅助功能读取失败时，截图仍可能可用。截图会裁掉不可见的窗口缩放边框所占的填充区域，返回的宽高与裁剪后的 PNG 一致。
 - `app.launch()` 请求启动应用的新实例，等待所选应用的 HWND 集合变化或启动等待时限到达。单例程序可能仅激活已有实例，启动的实例也可能归属于另一个应用 ID。
-- `app.activate()` 显式请求前台激活。`app.show()` 恢复默认窗口而不请求激活；`window.show()` 恢复指定窗口。没有默认窗口时返回 `WINDOW_NOT_FOUND`，无法唯一确定默认窗口时返回 `AMBIGUOUS_WINDOW`。
+- `app.activate()` 会还原最小化窗口或显示已识别的隐藏窗口，并请求一次前台焦点。激活可能切换虚拟桌面。通过输入空隙检查后，辅助程序最多等待 100 毫秒，确认目标窗口可见且位于前台后就提前返回。等待到期也会正常返回。后续系统输入会重新检查前台窗口，可能返回 `FOREGROUND_REQUIRED`。窗口被禁用或显示请求被拒绝时返回 `FOREGROUND_DENIED`。
+- `app.show()` 恢复默认窗口而不请求激活。`window.show()` 恢复指定窗口。没有默认窗口时返回 `WINDOW_NOT_FOUND`，无法唯一确定默认窗口时返回 `AMBIGUOUS_WINDOW`。
 
 <a id="permission-attributes"></a>
 ### 权限属性

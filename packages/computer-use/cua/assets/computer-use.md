@@ -35,7 +35,7 @@ Call `app.activate()` only when:
 - the least disruptive route has already failed for a reason other than refreshing state, taking a screenshot, or confirming the app is in front;
 - this is not a scheduled or event-triggered run or a subagent (those use only Levels 3–4 unless the task text says the user is away or allows more).
 
-Before the call, say in one line that you are changing focus. Opening a link from the shell usually brings an app to the front, a Level 2 change: keep it in the background when the command allows, or apply these conditions first. Never use Level 2 on a window in use. If Level 4 and Level 3 cannot complete the task, stop and report — do not use Level 1 or scripted input as a fallback.
+Before the call, say in one line that you are changing focus. On Windows, activation can switch virtual desktops and return before the target is in front. If the next action reports `FOREGROUND_REQUIRED`, check the window state before retrying. Opening a link from the shell usually brings an app to the front, a Level 2 change: keep it in the background when the command allows, or apply these conditions first. Never use Level 2 on a window in use. If Level 4 and Level 3 cannot complete the task, stop and report — do not use Level 1 or scripted input as a fallback.
 
 **Level 1 — System input:** use `useSystemInput: true` on `click`, `drag`, `pressKey`, `sendKeyEvent`, `mouseMove` or `toggleMouse` only when `cua.getCapabilities()` reports `systemInput: true`, no less disruptive level can complete the task, and the handover and approval rules below are met. Pass it on every call that needs it. If system input is disabled, do not ask for a handover: tell the user which step needs the mouse and keyboard.
 
