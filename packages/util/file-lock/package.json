@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-file-lock",
   "description": "Cross-process exclusion by lock path that the kernel releases when its holder closes it or exits: POSIX flock, Windows named semaphore (FileLock)",
-  "version": "0.4.1-alpha.1",
+  "version": "0.4.1-alpha.2",
   "publishConfig": {
     "access": "public"
   },
