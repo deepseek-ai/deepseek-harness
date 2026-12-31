@@ -595,7 +595,7 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
   update(config: any, noSave = false): Awaitable<void> {
     const fiber = this.ctx.fiber
     if (fiber.isDisposed) throw new FiberError('DISPOSED')
-    const loaded = !!fiber.committed && !fiber._failure && fiber._hasAllServices()
+    const loaded = !!fiber.committed && !fiber._failure && fiber._committable()
     const resolved = loaded ? fiber.resolveConfig(config) : undefined
     if (!noSave) fiber.context.emit('internal/commit', fiber, config)
     fiber.config = config
@@ -732,7 +732,8 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     const oldEpoch = ++this._runner.epoch
     try {
       await Promise.resolve()
-      if (this._runner.epoch === oldEpoch) {
+      // A provider may already be waiting for this execution to release it.
+      if (this._runner.epoch === oldEpoch && this._committable()) {
         await this._execute(this._runner)
       }
     } catch (reason) {
@@ -825,19 +826,12 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
     return impl
   }
 
-  private _hasAllServices() {
-    for (const name in this._inject) {
-      if (!this._staged[name]) return false
-    }
-    return true
-  }
-
   // An existing execution can only commit a subset of its current bindings.
   private _committable() {
     if (this._staged === this.committed) return true
-    if (!this.committed) return this._hasAllServices()
     for (const name in this._inject) {
-      if (!this._staged[name] || this.committed[name] !== this._staged[name]) return false
+      const impl = this._staged[name]
+      if (!impl || (this.committed && this.committed[name] !== impl)) return false
     }
     return true
   }

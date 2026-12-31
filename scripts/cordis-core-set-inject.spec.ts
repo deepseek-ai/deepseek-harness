@@ -1,5 +1,6 @@
 /** Indexed service declarations and execution-scoped bindings (cordiverse/cordis#467). */
 import { Context, FiberState } from '@deepseek-ai/cordis'
+import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { expect, it, onTestFinished, vi } from 'vitest'
 
 declare module '@deepseek-ai/cordis' {
@@ -35,6 +36,45 @@ it('indexes the declaration after publication and removes replaced and disposed 
   ctx[Context.services].notify(['indexedB'])
   expect(notify).toHaveBeenCalledOnce()
   expect(() => { fiber.setInject([]) }).toThrow(expect.objectContaining({ code: 'DISPOSED' }))
+})
+
+it('skips startup if the provider withdraws before the callback runs', async () => {
+  const ctx = root()
+  const withdraw = ctx[Context.services].provide('indexedA', 1)
+  const start = vi.fn()
+  const fiber = ctx.inject(['indexedA'], () => { start() })
+  await withdraw()
+  expect(fiber.state).toBe(FiberState.PENDING)
+  expect(start).not.toHaveBeenCalled()
+})
+
+it('restarts on a combined isolation and config change even with an in-place update listener', async () => {
+  const ctx = root()
+  await ctx.use(Loader)
+  ctx.loader.builtins.provider = {
+    apply(owner: Context, config: { value: number }) {
+      owner.provide('indexedA', config.value)
+    },
+  }
+  const seen: number[][] = []
+  ctx.loader.builtins.consumer = {
+    apply(owner: Context, config: { value: number }) {
+      seen.push([owner.indexedA, config.value])
+      owner.on('internal/update', () => {})
+    },
+  }
+  for (const value of [1, 2]) {
+    await ctx.loader.create({ name: 'cordis:provider', isolate: { indexedA: `realm${value}` }, config: { value } })
+  }
+  const id = await ctx.loader.create({
+    name: 'cordis:consumer', inject: ['indexedA'], isolate: { indexedA: 'realm1' }, config: { value: 3 },
+  })
+  const entry = ctx.loader.resolve(id)
+  await entry.fiber
+  await entry.update({ isolate: { indexedA: 'realm2' }, config: { value: 4 } })
+  await entry.fiber
+  expect(seen).toEqual([[1, 3], [2, 4]])
+  expect(entry.fiber!.ctx.indexedA).toBe(2)
 })
 
 it('retains an execution for a subset, but reloads to acquire a binding', async () => {
