@@ -23,6 +23,7 @@ import { OfficeBody } from '../src/client/office/OfficeBody.tsx'
 import { SummaryPreview, SummaryTitle } from '../src/client/SummaryPreview.tsx'
 import { TextPreview } from '../src/client/TextPreview.tsx'
 import { TextTitle } from '../src/client/TextTitle.tsx'
+import { EditToast, type EditToastSource } from '../src/client/EditToast.tsx'
 import { MarkdownBody } from '../src/client/markdown/MarkdownBody.tsx'
 import { MARKDOWN_BODY_ID } from '../src/client/markdown/index.ts'
 import { HtmlBody } from '../src/client/html/HtmlBody.tsx'
@@ -137,6 +138,7 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(registered.map(entry => [entry.name, entry.key, entry.locale, entry.component])).toEqual([
       ['sidebar.right.pane.tab', TEXTPREVIEW_ID, 'sidebarDocumentPreview', TextPreview],
       ['sidebar.right.pane.tab.title', TEXTPREVIEW_ID, undefined, TextTitle],
+      ['shell.overlay', undefined, 'sidebarDocumentPreview', EditToast],
       ['sidebar.right.tab.document', MARKDOWN_BODY_ID, 'documentMarkdown', MarkdownBody],
       ['sidebar.right.tab.document', HTML_BODY_ID, 'documentHtml', HtmlBody],
       ['sidebar.right.tab.document', IMAGE_BODY_ID, 'sidebarImage', ImageBody],
@@ -314,6 +316,27 @@ describe('ui-sidebar-documentpreview apply', () => {
     face.toggleAutoRefresh(TAB_ID)
     face.exitEdit(TAB_ID)
     expect(mounted()).toBe(false)
+  })
+
+  it('announces the failed loads and saves of every tab in one app-wide notice, the latest in place of the one before', async () => {
+    const { registered, edit, readBytes, writeBytes } = await bootEditing()
+    const overlay = registered.find(entry => entry.component === EditToast)?.inject as () => Omit<EditToastSource, 'report'>
+    const { hooks: { toast }, dismiss } = overlay()
+    const shown = await edit(SESSION)
+    const background = await edit('s-background' as SessionId)
+    expect(toast.getSnapshot()).toBeNull()
+
+    const error = new RemoteError('gateway/internal', 'offline', {})
+    writeBytes.mockResolvedValueOnce({ ok: false, error })
+    shown.face.setDirty(TAB_ID, true)
+    await expect(shown.face.saveEdit(TAB_ID, FILE, shown.signal, 'two\n')).resolves.toBe(false)
+    expect(toast.getSnapshot()).toEqual({ failure: { kind: 'save', error }, seq: 1 })
+
+    readBytes.mockResolvedValueOnce(complete(Uint8Array.of(0xd6, 0xd0), 'v2'))
+    background.face.loadEdit(TAB_ID, FILE, background.signal, 'v2')
+    await vi.waitFor(() => { expect(toast.getSnapshot()).toEqual({ failure: { kind: 'not-utf8', failedDiskVersion: 'v2' }, seq: 2 }) })
+    dismiss()
+    expect(toast.getSnapshot()).toBeNull()
   })
 
   it('guards unsaved tabs and page unload across foreground, saved, and background Sessions until disposal', async () => {

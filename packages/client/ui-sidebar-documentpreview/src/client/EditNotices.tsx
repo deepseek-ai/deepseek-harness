@@ -1,9 +1,7 @@
 /** What the preview tells and asks while a file is being edited. */
 import type { ReactNode } from 'react'
-import { Button, IconWarningOutlineRegular, Modal, StateDot, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { Button, Modal, StateDot } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
-import { editFailureLine } from './failure-line.ts'
-import type { EditFailure } from './store.ts'
 import css from './TextPreview.module.css'
 
 /** The preview's bound copy. */
@@ -30,27 +28,6 @@ export function EditNotice({ t, outsideChange }: EditNoticeProps): ReactNode {
         <span>{t('conflictNotice')}</span>
       </span>
     </div>
-  )
-}
-
-/**
- * Announce why a file could not be loaded for editing, or not be saved.
- * @param props - the failure to announce, bound copy, and dismissal callback.
- * @returns the portal toast, or nothing without a failure.
- */
-export function EditFailureToast({ t, failure, onDone }: Localized & {
-  readonly failure: EditFailure | undefined
-  readonly onDone: () => void
-}): ReactNode {
-  return failure !== undefined && (
-    // Each load or save clears the last failure when it starts, so the next failure mounts a new banner.
-    <Toast
-      text={editFailureLine(t, failure)}
-      icon={<IconWarningOutlineRegular />}
-      // The other failures name a cause, which takes longer to read.
-      holdMs={failure.kind === 'not-utf8' ? 3000 : 5000}
-      onDone={onDone}
-    />
   )
 }
 

@@ -19,12 +19,12 @@ import type {} from '@deepseek-ai/dsh-working-directory/types'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type { TextInjected } from './face.ts'
 import { revealableDirectory } from './directory-handoff.ts'
-import { EditFailureToast, EditNotice, SaveConflictDialog, UnsavedDialog } from './EditNotices.tsx'
+import { EditNotice, SaveConflictDialog, UnsavedDialog } from './EditNotices.tsx'
 import { emptyFailureRecourse, failureLine, namesDirectory } from './failure-line.ts'
 import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
 import { hostFileOf } from './rpc.ts'
-import { diskChanged, editPhase, type EditFailure, type TextStore } from './store.ts'
+import { diskChanged, editPhase, type TextStore } from './store.ts'
 import type { DocumentContent, DocumentEditController, DocumentScrollNavigation } from './document/contract.ts'
 import { binaryDocumentPath, matchingDocumentPreviews } from './document/registry.ts'
 import type { DocumentPreviewDefinition } from './document/registry.ts'
@@ -107,8 +107,6 @@ export function TextPreview({
   const navigationRef = useRef<DocumentScrollNavigation | undefined>(undefined)
   const storedScrollTopRef = useRef(0)
   const [menuOpen, setMenuOpen] = useState(false)
-  // A failure recorded before this body mounted stays silent, so returning to a read-only tab repeats no toast.
-  const [dismissedFailure, setDismissedFailure] = useState<EditFailure | undefined>(() => state?.editFailure)
   const absolutePath = meta.value?.absolutePath ?? current?.complete?.absolutePath
   const displayPath = absolutePath ?? file.path
   // Contributions that hand the file to the Host wait for its Host path and carry its explicit hostId.
@@ -253,7 +251,6 @@ export function TextPreview({
   }, [tab.id, tab.actions, phase, confirmLeave, exitEdit, isOpen])
   const forceSave = useCallback((): void => { navigationRef.current?.save?.() }, [])
   const cancelConflict = useCallback((): void => { cancelSaveConflict(tab.id) }, [cancelSaveConflict, tab.id])
-  const dismissEditFailure = useCallback((): void => { setDismissedFailure(state?.editFailure) }, [state?.editFailure])
   const keepEditing = useCallback((): void => { answerUnsaved(tab.id, false) }, [answerUnsaved, tab.id])
   const discard = useCallback((): void => { answerUnsaved(tab.id, true) }, [answerUnsaved, tab.id])
   const closeViewerMenu = useCallback((): void => { setMenuOpen(false) }, [])
@@ -579,9 +576,6 @@ export function TextPreview({
       <SaveConflictDialog
         t={t} open={tab.visible && saveConflict !== undefined} deleted={saveConflict === 'deleted'}
         onCancel={cancelConflict} onForceSave={forceSave}
-      />
-      <EditFailureToast
-        t={t} failure={state.editFailure !== dismissedFailure ? state.editFailure : undefined} onDone={dismissEditFailure}
       />
     </PreviewFrame>
   )

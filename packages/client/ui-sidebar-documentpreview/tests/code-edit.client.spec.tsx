@@ -12,9 +12,10 @@ import { TextPreview, type TextPreviewProps } from '../src/client/TextPreview.ts
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import type { DocumentBodyOwner, DocumentPreviewProps } from '../src/client/document/contract.ts'
 import type { DocumentPreviewDefinition } from '../src/client/document/registry.ts'
+import { editFailureLine } from '../src/client/failure-line.ts'
 import type { DocumentFileBytes } from '../src/client/rpc.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
-import { ABSOLUTE_PATH, SESSION, TAB_ID, codeViewerFactory, complete, failure, harness, page, settle, stat } from './fixtures.client.ts'
+import { ABSOLUTE_PATH, SESSION, TAB_ID, codeViewerFactory, complete, failure, harness, page, stat, t } from './fixtures.client.ts'
 
 const CODE_ID = '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/code'
 const ADDRESS = 'dsh-resource://file/session/s-1/work/demo.ts'
@@ -97,8 +98,8 @@ function openPreview() {
     text: () => editor?.view.state.doc.toString(),
     /** Whether the tab is marked as holding unsaved changes. */
     dirty: () => base.access.marks() > 0,
-    /** The portal toast (`role="alert"`) rendered in `document.body`, if any. */
-    toast: () => screen.queryAllByRole('alert').find(node => node.parentElement === document.body),
+    /** The lines of every failure announced so far. */
+    failures: () => base.access.notifyFailure.mock.calls.map(([failure]) => editFailureLine(t, failure)),
     type: (value: string) => {
       act(() => { editor!.view.dispatch({ changes: { from: 0, to: editor!.view.state.doc.length, insert: value } }) })
     },
@@ -121,11 +122,10 @@ function openPreview() {
       view.rerender(element())
     },
     rerender: () => { view.rerender(element()) },
-    /** Switch away from the tab and back, which unmounts a read-only body. */
-    remount: () => {
-      view.unmount()
-      view = render(element())
-    },
+    /** Switch away from the tab, which unmounts a read-only body. */
+    leave: () => { view.unmount() },
+    /** Switch back to the tab. */
+    comeBack: () => { view = render(element()) },
   }
 }
 
@@ -140,24 +140,22 @@ describe('editing a code preview', () => {
     h.type('mine\n')
     h.write.mockResolvedValueOnce(refused(offline))
     await h.click('code-viewer-save')
-    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.saveFailed(message=offline)') })
+    await waitFor(() => { expect(h.failures()).toEqual(['error.saveFailed(message=offline)']) })
     h.write.mockResolvedValueOnce(refused(new RemoteError('workspace-file/too-large', 'big', { path: FILE.path, limit: 1024 })))
     await h.click('code-viewer-save')
-    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.editTooLarge(limit=1 KB)') })
+    await waitFor(() => { expect(h.failures().slice(1)).toEqual(['error.editTooLarge(limit=1 KB)']) })
     h.write.mockResolvedValueOnce(refused(changed))
     h.bytes.mockResolvedValueOnce(complete('theirs\n', 'theirs'))
     await h.click('code-viewer-save')
-    await waitFor(() => { expect(h.get('textpreview-force-save-confirm')).not.toBeNull() })
-    expect(h.toast()).toBeUndefined()
     h.stat.mockResolvedValueOnce(refused(offline))
     await h.click('textpreview-force-save-confirm')
-    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.saveFailed(message=offline)') })
+    await waitFor(() => { expect(h.failures().slice(2)).toEqual(['error.saveFailed(message=offline)']) })
     expect(h.dirty()).toBe(true)
 
     h.write.mockResolvedValueOnce(stat('v2'))
     await h.click('code-viewer-save')
     await waitFor(() => { expect(h.dirty()).toBe(false) })
-    expect(h.toast()).toBeUndefined()
+    expect(h.failures()).toHaveLength(3)
     expect(h.write.mock.lastCall?.slice(0, 3)).toEqual(
       [FILE, new TextEncoder().encode('mine\n'), { kind: 'replace', baseVersion: 'v1' }],
     )
@@ -172,11 +170,11 @@ describe('editing a code preview', () => {
     const h = openPreview()
     h.bytes.mockResolvedValueOnce(answer)
     await h.click('code-viewer-edit')
-    await waitFor(() => { expect(h.toast()?.textContent).toBe(line) })
+    await waitFor(() => { expect(h.failures()).toEqual([line]) })
     expect(h.get('code-viewer-editing')).toBeNull()
     expect(h.text()).toBe('const a = 1')
     await h.edit()
-    expect(h.toast()).toBeUndefined()
+    expect(h.failures()).toEqual([line])
   })
 
   it('withdraws the Edit button from a file that is not UTF-8 until the disk holds another version or the reader reloads', async () => {
@@ -185,7 +183,7 @@ describe('editing a code preview', () => {
     await h.click('textpreview-tool="auto-refresh"')
     h.bytes.mockResolvedValueOnce(complete(Uint8Array.of(0xd6, 0xd0)))
     await h.click('code-viewer-edit')
-    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.notUtf8') })
+    await waitFor(() => { expect(h.failures()).toEqual(['error.notUtf8']) })
     expect([offered(), h.get('code-viewer-editing'), h.text()]).toEqual([false, null, 'const a = 1'])
 
     h.disk('v2')
@@ -203,7 +201,7 @@ describe('editing a code preview', () => {
     const h = openPreview()
     h.bytes.mockResolvedValueOnce(complete(Uint8Array.of(0xd6, 0xd0), 'v2'))
     await h.click('code-viewer-edit')
-    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.notUtf8') })
+    await waitFor(() => { expect(h.failures()).toEqual(['error.notUtf8']) })
     expect(h.get('code-viewer-edit')).toBeNull()
 
     h.base.script(1, page(1, ['const a = 3'], true, 'v3'))
@@ -218,11 +216,10 @@ describe('editing a code preview', () => {
     h.rerender()
     h.bytes.mockResolvedValueOnce(complete(Uint8Array.of(0xd6, 0xd0)))
     await h.click('code-viewer-edit')
-    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.notUtf8') })
+    await waitFor(() => { expect(h.failures()).toEqual(['error.notUtf8']) })
     expect(h.get('code-viewer-edit')).toBeNull()
     await h.click('textpreview-tool="reload"')
     await waitFor(() => { expect(h.get('code-viewer-edit')).not.toBeNull() })
-    expect(h.toast()).toBeUndefined()
   })
 
   it('withdraws the Edit button once a later page turns out not to be text', async () => {
@@ -248,7 +245,7 @@ describe('editing a code preview', () => {
 
     h.bytes.mockResolvedValue(refused(offline))
     h.disk('v3')
-    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.unavailable(message=offline)') })
+    await waitFor(() => { expect(h.failures()).toHaveLength(1) })
     expect(h.get('textpreview-changed')).not.toBeNull()
     h.rerender()
     expect(h.bytes).toHaveBeenCalledTimes(3)
@@ -257,98 +254,40 @@ describe('editing a code preview', () => {
     h.disk('v4')
     await waitFor(() => { expect(h.text()).toBe('theirs 2\n') })
     expect(h.get('textpreview-changed')).toBeNull()
-    expect(h.toast()).toBeUndefined()
 
     h.type('mine\n')
     h.bytes.mockResolvedValueOnce(refused(offline))
     await h.click('textpreview-tool="reload"')
     await h.click('textpreview-unsaved-discard')
-    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.unavailable(message=offline)') })
+    await waitFor(() => { expect(h.failures().slice(1)).toEqual(['error.unavailable(message=offline)']) })
     expect(h.text()).toBe('mine\n')
     expect(h.get('code-viewer-save')).toHaveProperty('disabled', false)
 
-    const previousToast = h.toast()
     h.undo()
     h.bytes.mockResolvedValue(refused(offline))
     h.disk('v5')
-    await waitFor(() => {
-      expect(h.toast()?.textContent).toBe('error.unavailable(message=offline)')
-      expect(h.toast()).not.toBe(previousToast)
-    })
+    await waitFor(() => { expect(h.failures()).toHaveLength(3) })
     h.base.script(1, page(1, ['theirs again'], true, 'v5'))
     await h.click('code-viewer-exit-edit')
     await waitFor(() => { expect(h.text()).toBe('theirs again') })
   })
 
-  it('fades the global failure toast, replays consecutive identical failures, and skips retrying a dismissed version', async () => {
+  it.each([
+    [refused(offline), 'error.unavailable(message=offline)', true],
+    [complete(Uint8Array.of(0xd6, 0xd0)), 'error.notUtf8', false],
+  ])('announces a load that fails while the tab is switched away, and not again when the tab comes back', async (answer, line, editable) => {
     const h = openPreview()
-    await waitFor(() => { expect(h.get('code-viewer-edit')).not.toBeNull() })
-    vi.useFakeTimers()
-    onTestFinished(() => { vi.useRealTimers() })
-    const flush = async (): Promise<void> => {
-      await settle()
-      await settle()
-    }
-
-    h.bytes.mockResolvedValueOnce(complete(Uint8Array.of(0xd6, 0xd0)))
-    await act(async () => { fireEvent.click(h.get('code-viewer-edit')!) })
-    await flush()
-    expect(h.toast()?.textContent).toBe('error.notUtf8')
-    act(() => { vi.advanceTimersByTime(3999) })
-    expect(h.toast()?.textContent).toBe('error.notUtf8')
-    act(() => { vi.advanceTimersByTime(1) })
-    expect(h.toast()).toBeUndefined()
-    h.rerender()
-    expect(h.toast()).toBeUndefined()
-
-    h.disk('v2')
-    await flush()
-    h.bytes.mockResolvedValueOnce(complete('const a = 1\n', 'v2'))
-    await act(async () => { fireEvent.click(h.get('code-viewer-edit')!) })
-    await flush()
-    expect(h.get('code-viewer-editing')).not.toBeNull()
-
-    h.bytes.mockResolvedValue(refused(offline))
-    h.disk('v3')
-    await flush()
-    const firstToast = h.toast()
-    expect(firstToast?.textContent).toBe('error.unavailable(message=offline)')
-    act(() => { vi.advanceTimersByTime(3000) })
-
-    // A second failure before the first finishes fading remounts the toast and restarts its 6s window.
-    h.disk('v4')
-    await flush()
-    const secondToast = h.toast()
-    expect(secondToast?.textContent).toBe('error.unavailable(message=offline)')
-    expect(secondToast).not.toBe(firstToast)
-    act(() => { vi.advanceTimersByTime(5999) })
-    expect(h.toast()).toBe(secondToast)
-    act(() => { vi.advanceTimersByTime(1) })
-    expect(h.toast()).toBeUndefined()
-
-    const callsBefore = h.bytes.mock.calls.length
-    h.rerender()
-    h.disk('v4')
-    await flush()
-    expect(h.toast()).toBeUndefined()
-    expect(h.bytes).toHaveBeenCalledTimes(callsBefore)
-  })
-
-  it('stays silent about an announced failure when a read-only tab comes back, and announces the next one', async () => {
-    const h = openPreview()
-    h.bytes.mockResolvedValueOnce(refused(offline))
+    const read = Promise.withResolvers<typeof answer>()
+    h.bytes.mockReturnValueOnce(read.promise)
     await h.click('code-viewer-edit')
-    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.unavailable(message=offline)') })
-    h.remount()
-    await act(async () => {})
-    expect(h.toast()).toBeUndefined()
+    h.leave()
+    expect(h.failures()).toEqual([])
+    read.resolve(answer)
+    await waitFor(() => { expect(h.failures()).toEqual([line]) })
 
-    h.bytes.mockResolvedValueOnce(complete(Uint8Array.of(0xd6, 0xd0)))
-    await h.click('code-viewer-edit')
-    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.notUtf8') })
-    h.remount()
-    await waitFor(() => { expect(h.text()).toBe('const a = 1') })
-    expect([h.toast(), h.get('code-viewer-edit')]).toEqual([undefined, null])
+    h.comeBack()
+    await waitFor(() => { expect([h.text(), h.get('code-viewer-edit') !== null]).toEqual(['const a = 1', editable]) })
+    expect(h.failures()).toEqual([line])
   })
 
   it('keeps text unsaved that was typed while a save was pending', async () => {
@@ -371,7 +310,7 @@ describe('editing a code preview', () => {
     await h.edit()
     h.bytes.mockResolvedValue(refused(offline))
     h.disk('v2')
-    await waitFor(() => { expect(h.toast()?.textContent).toBe('error.unavailable(message=offline)') })
+    await waitFor(() => { expect(h.failures()).toHaveLength(1) })
     h.type('mine\n')
     await act(async () => {})
     expect(h.bytes).toHaveBeenCalledTimes(2)
@@ -380,11 +319,10 @@ describe('editing a code preview', () => {
     h.bytes.mockResolvedValue(complete('theirs\n', 'v3'))
     h.disk('v3')
     await waitFor(() => { expect(h.get('textpreview-conflict')).not.toBeNull() })
-    expect(h.toast()).toBeUndefined()
     h.undo()
     await waitFor(() => { expect(h.text()).toBe('theirs\n') })
     expect(h.get('textpreview-conflict')).toBeNull()
-    expect(h.toast()).toBeUndefined()
+    expect(h.failures()).toHaveLength(1)
     await h.click('code-viewer-exit-edit')
     expect(h.get('textpreview-unsaved-discard')).toBeNull()
   })

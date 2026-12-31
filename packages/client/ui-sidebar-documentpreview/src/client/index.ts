@@ -25,6 +25,7 @@ import { textFace } from './face.ts'
 import { createReadPage, locationOf } from './rpc.ts'
 import { createTextStore, type TextStore } from './store.ts'
 import { UnsavedTabs } from './unsaved.ts'
+import { createEditToastSource, EditToast } from './EditToast.tsx'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { DocumentPreviewRegistry } from './document/registry.ts'
 import { documentTabInfoFactory } from './document/contract.ts'
@@ -130,6 +131,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
     })
     return false
   }), 'ui-sidebar-documentpreview: closing an unsaved tab')
+  const toast = createEditToastSource()
   const face = textFace(
     createReadPage(ctx.remote),
     (file, signal) => ctx.remote.workspaceFiles.readBytes(file.sessionId, locationOf(file), {}, signal),
@@ -145,6 +147,7 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
       // The mounted editor holds edited text, its undo history, and its find panel.
       retain: (sessionId, tabId) => ctx.sidebarRight.tabDomain.occurrence(sessionId, { id: tabId }).retain(),
       markDirty: (sessionId, tabId) => ctx.sidebarRight.tabDomain.occurrence(sessionId, { id: tabId }).markDirty(),
+      notifyFailure: toast.report,
     },
   )
   const source = { getSnapshot: previews.getSnapshot, subscribe: previews.subscribe }
@@ -177,6 +180,10 @@ export function apply(ctx: ClientContext, config: SyncedConfig<DocumentPreviewCo
     { name: 'sidebar.right.pane.tab.title', key: TEXTPREVIEW_ID },
     TextTitle,
   )), 'ui-sidebar-documentpreview: text title')
+  ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay', id: 'document-preview.edit-toast', locale: NS,
+    inject: () => ({ hooks: toast.hooks, dismiss: toast.dismiss }),
+  }, EditToast)), 'ui-sidebar-documentpreview: edit failures')
   registerMarkdown(ctx)
   registerHtml(ctx)
   registerImage(ctx)

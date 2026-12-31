@@ -52,6 +52,7 @@ function bench() {
   const unsaved = new UnsavedTabs()
   const release = vi.fn()
   const retain = vi.fn<NonNullable<DocumentEditing['retain']>>(() => release)
+  const notifyFailure = vi.fn<NonNullable<DocumentEditing['notifyFailure']>>()
   const live = new AbortController()
   onTestFinished(() => { live.abort() })
   const inject = textFace(
@@ -59,14 +60,14 @@ function bench() {
     vi.fn<ReadDocumentBytes>((_file, signal) => reads.push(signal)),
     { source, register: () => () => {}, pin: () => {} },
     {
-      write, stat: vi.fn<StatDocument>((_file, signal) => stats.push(signal)), unsaved, retain,
+      write, stat: vi.fn<StatDocument>((_file, signal) => stats.push(signal)), unsaved, retain, notifyFailure,
       tabState: (_sessionId, id) => instance.getSnapshot().byTab[id],
     },
   )
   const face = inject(SESSION, instance.actions)
   face.setResources(TAB_ID, [ADDRESS], live.signal)
   return {
-    face, pages, reads, writes, stats, write, unsaved, retain, release, source, metadata, live, signal: live.signal,
+    face, pages, reads, writes, stats, write, unsaved, retain, release, notifyFailure, source, metadata, live, signal: live.signal,
     injectAgain: () => inject(SESSION, instance.actions),
     tabs: () => instance.getSnapshot().byTab,
     tab: () => instance.getSnapshot().byTab[TAB_ID],
@@ -216,6 +217,32 @@ describe('saving and conflicts', () => {
       { kind: 'replace', baseVersion: 'v1' }, { kind: 'replace', baseVersion: 'touched' },
     ])
     expect(h.tab()).toMatchObject({ pages: { 1: { text: 'mine\n' } }, version: 'v2', edit: { outsideChange: false, saveConflict: undefined } })
+  })
+
+  it('announces each failed load and save once without a mounted preview, and none that succeeds, conflicts, or is abandoned', async () => {
+    const h = await editing()
+    for (const answer of [offline, offline, stat('v2')]) {
+      const { saved, write } = startSave(h, 'mine\n')
+      write.resolve(answer)
+      await expect(saved).resolves.toBe(answer.ok)
+    }
+    await saveOver(h, 'mine again\n', theirs)
+    const load = async (answer: RemoteResult<DocumentFileBytes>, leave?: () => void): Promise<void> => {
+      h.face.loadEdit(TAB_ID, FILE, h.signal, 'v3', true)
+      const read = h.reads.take()
+      leave?.()
+      read.resolve(answer)
+      await drain()
+    }
+    await load(complete(Uint8Array.of(0xd6, 0xd0), 'v3'))
+    await load(offline, () => { h.face.exitEdit(TAB_ID) })
+    await load(offline)
+    expect(h.notifyFailure.mock.calls).toEqual([
+      [{ kind: 'save', error: offline.error }],
+      [{ kind: 'save', error: offline.error }],
+      [{ kind: 'not-utf8', failedDiskVersion: 'v3' }],
+      [{ kind: 'load', error: offline.error, failedDiskVersion: 'v3' }],
+    ])
   })
 })
 
