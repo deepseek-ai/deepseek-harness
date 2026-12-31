@@ -85,6 +85,8 @@ const workspaceState = (
   items,
   archivedSessionIds,
   pinnedSessionIds,
+  deletingSessionIds: [],
+  capabilities: { sessionDelete: true },
   state: 'idle',
   phase: 'ready',
   error: null,

@@ -314,7 +314,7 @@ interface SessionActivity {
 5. **注册表更新。** 在注册表写队列中，无论移除成功还是失败都执行：不再存在的成员离开 header 索引、所有 Workspace 记账以及归档和置顶集合；仍然存在的成员保留注册表状态。有成员存活时，调用以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出存活的成员。
 6. **通告。** 注册表更新之后，以已经删除的成员派发一次 `workspace/session-deleted`（parallel），且不等待它。所有者删除这些成员的数据；监听器失败由注册表记日志。没有删除任何成员的删除（包括在第 2 或第 3 步被拒绝的）不派发通告；之后删除存活成员的重试会在那时通告它们。
 
-第 2 步的监听器失败只记日志，不会使删除失败；没有释放的持有方会让第 3 步失败。删除不派发 `workspace/session-archived`，也不询问 `workspace/session-activity` 提供方：停止事件停止工作。被进程退出打断的删除不会恢复，也不派发通告，因此它的所有者清理不会执行；已删除会话的 Workspace 记账随后在读取时被过滤。删除失败时，已释放的 Agent 和已取消的工作不会撤销。[永久删除会话 Agent Note](../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.zh.md) 记录了被否决的方案。
+第 2 步的监听器失败只记日志，不会使删除失败；没有释放的持有方会让第 3 步失败。删除不派发 `workspace/session-archived`，也不询问 `workspace/session-activity` 提供方：停止事件停止工作。被进程退出打断的删除不会恢复，也不派发通告，因此它的所有者清理不会执行；已删除会话的 Workspace 记账随后在读取时被过滤。删除失败时，已释放的 Agent 和已取消的工作不会撤销。[永久删除会话 Agent Note](../../.agents/notes/implemented/feature/2026-12-03-permanent-session-deletion.zh.md) 记录了被否决的方案。
 
 ## 消费方
 
@@ -657,6 +657,17 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * @returns the complete resulting archive set and the Sessions this call archived.
  */
 @Remote('archiveAllSessions') archiveAllSessions( request: WorkspaceArchiveAllSessionsRequest, ): Promise<WorkspaceArchiveAllSessionsValue>
+
+/**
+ * Permanently delete one Session together with its subagents and side
+ * conversations; ordinary forks stay. Refusals and failures use
+ * `session/not-found`, `gateway/bad-request` (a subagent),
+ * `session/delete-unsupported`, `workspace/session-delete-busy` (a member
+ * is still held), and `workspace/session-delete-failed`.
+ * @param request - Session identity to delete.
+ * @returns the deleted Session ids, the requested Session first.
+ */
+@Remote('deleteSession') deleteSession(request: WorkspaceDeleteSessionRequest): Promise<WorkspaceDeleteSessionValue>
 
 /**
  * Surface one known unarchived Session ahead of unpinned Sessions.

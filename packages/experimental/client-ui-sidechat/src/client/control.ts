@@ -242,23 +242,24 @@ export class SidechatControl {
   }
 
   /**
-   * Close open Sidebar tabs whose side conversation is in `workspaces.list`'s archive set, whether archived in this
-   * window, in another window, or before reload. Closing is deferred to a microtask so an outer Sidebar layout commit
-   * finishes reconciling its occurrences before `closeIn` re-enters it.
+   * Close open Sidebar tabs whose side conversation is in `workspaces.list`'s archive set or deletion set, whether
+   * archived or deleted from this window, from another window, or before reload. Closing is deferred to a microtask
+   * so an outer Sidebar layout commit finishes reconciling its occurrences before `closeIn` re-enters it.
    * @returns the subscription disposer.
    */
-  watchArchivedTabs(): () => void {
+  watchHiddenTabs(): () => void {
     let scheduled = false
     let active = true
     const flush = (): void => {
       scheduled = false
       if (!active || this.closed) return
-      const archived = new Set(this.ctx.workspaces.list.getSnapshot().archivedSessionIds)
-      if (archived.size === 0) return
+      const { archivedSessionIds, deletingSessionIds } = this.ctx.workspaces.list.getSnapshot()
+      const hidden = new Set([...archivedSessionIds, ...deletingSessionIds])
+      if (hidden.size === 0) return
       const targets = new Set<SessionId>()
       for (const entry of this.ctx.sidebarRight.openTabs.getSnapshot()) {
         const childId = parseSidechatAddress(entry.contentId)
-        if (childId !== undefined && archived.has(childId)) targets.add(childId)
+        if (childId !== undefined && hidden.has(childId)) targets.add(childId)
       }
       for (const childId of targets) this.closeOpenTabs(childId)
     }

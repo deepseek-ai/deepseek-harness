@@ -25,8 +25,9 @@ import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import type {
   RowToast, RowToastState, SessionArchiveConfirmInjected, SessionArchiveConfirmRequest,
-  SessionRenameDialogInjected, SessionRenameTarget,
+  SessionDeleteConfirmRequest, SessionRenameDialogInjected, SessionRenameTarget,
 } from '../src/client/contract/slots.ts'
+import { SessionDeleteConfirmDialog } from '../src/client/session-actions/DeleteSession.tsx'
 import {
   ArchiveSessionRowButton, SessionArchiveConfirmDialog,
 } from '../src/client/session-actions/ArchiveSession.tsx'
@@ -66,7 +67,8 @@ const workspaces: WorkspaceSnapshot = {
     workspaceId: 'alpha' as WorkspaceId, defaultEnvironmentId: 'env-alpha' as EnvironmentId, path: '/projects/alpha', title: 'alpha', sessionIds: [one.id],
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   }],
-  archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+  archivedSessionIds: [], pinnedSessionIds: [],
+  deletingSessionIds: [], capabilities: { sessionDelete: false }, state: 'idle', phase: 'ready', error: null,
 }
 const noStatus: SessionStatusSnapshot = new Map()
 // Every fixture carries the resource hook the resources plugin merges into GlobalStandardProps.
@@ -426,6 +428,69 @@ function ToastFrame({ renderSlot }: PropsRenderSlots<'shell.overlay'>) {
   return renderSlot('shell.overlay', {})
 }
 
+describe('SessionDeleteConfirmDialog', () => {
+  /** The dialog over a test-owned request source; settling clears the request the way apply does. */
+  function deleteDialog(translate = t) {
+    const request = createSnapshotStore<SessionDeleteConfirmRequest | null>(null)
+    const settleSessionDelete = vi.fn(() => { request.set(null) })
+    const deleteSession = vi.fn<(sessionId: SessionId) => void>()
+    render(
+      <SessionDeleteConfirmDialog
+        {...overlay}
+        t={translate}
+        useDeleteRequest={bindSnapshotSelector(request)}
+        settleSessionDelete={settleSessionDelete}
+        deleteSession={deleteSession}
+      />,
+    )
+    const ask = (pending: Omit<SessionDeleteConfirmRequest, 'sessionId'> = { title: 'Report', blank: false }): void => {
+      act(() => { request.set({ sessionId: sid('one'), ...pending }) })
+    }
+    return { settleSessionDelete, deleteSession, ask }
+  }
+
+  it('renders nothing until a deletion is requested', () => {
+    deleteDialog()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each([
+    [t, '是否删除此会话？', '“Report”将被永久删除，无法恢复。如果包含子智能体会话、侧边对话或绑定到本会话的定时任务，也会一并删除。', '取消', '删除'],
+    [tEn, 'Delete this session?', '“Report” will be permanently deleted and can’t be recovered. Any subagent sessions, side conversations, or scheduled tasks bound to this session are deleted too.', 'Cancel', 'Delete'],
+  ] as const)('names the Session and the cascade, then closes before the deletion settles', (translate, title, description, cancel, action) => {
+    const { settleSessionDelete, deleteSession, ask } = deleteDialog(translate)
+    ask()
+    const dialog = screen.getByRole('dialog', { name: title })
+    expect(dialog.textContent).toContain(description)
+    expect(screen.getByRole('button', { name: cancel })).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: action }))
+    expect(settleSessionDelete).toHaveBeenCalledOnce()
+    expect(deleteSession).toHaveBeenCalledExactlyOnceWith(sid('one'))
+    expect(callOrder(settleSessionDelete)).toBeLessThan(callOrder(deleteSession))
+    expect(dialog.isConnected).toBe(false)
+  })
+
+  it.each([
+    [{ title: '', blank: false }, '“Untitled” will be permanently deleted'],
+    [{ title: '', blank: true }, '“New Session” will be permanently deleted'],
+  ] as const)('names a Session without a title as its row does', (pending, description) => {
+    const { ask } = deleteDialog(tEn)
+    ask(pending)
+    expect(screen.getByRole('dialog', { name: 'Delete this session?' }).textContent).toContain(description)
+  })
+
+  it('cancels with Cancel or Escape without deleting', () => {
+    const { settleSessionDelete, deleteSession, ask } = deleteDialog()
+    ask()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    ask()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(settleSessionDelete).toHaveBeenCalledTimes(2)
+    expect(deleteSession).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
 describe('RowActionToast', () => {
   it('adds the archive filter action when the display mapping supplies no actions', () => {
     const instance = createWorkspaceViewStore().create()
@@ -540,6 +605,17 @@ describe('RowActionToast', () => {
     const { notify } = await toastSurface(undefined, translate)
     notify({ kind: 'readingFailed' })
     expect(screen.getByRole('alert').textContent).toBe(translate('toast.readingFailed'))
+  })
+
+  it.each([t, tEn])('reports each Session deletion outcome', async (translate) => {
+    const { notify } = await toastSurface(undefined, translate)
+    notify({ kind: 'sessionDeleted' })
+    expect(screen.getByRole('alert').textContent).toBe(translate('toast.sessionDeleted'))
+    expect(screen.queryByRole('button')).toBeNull()
+    notify({ kind: 'sessionDeleteBusy' })
+    expect(screen.getByRole('alert').textContent).toBe(translate('toast.sessionDeleteBusy'))
+    notify({ kind: 'sessionDeleteFailed' })
+    expect(screen.getByRole('alert').textContent).toBe(translate('toast.sessionDeleteFailed'))
   })
 
   it.each([t, tEn])('reports clipboard success and failure through the global toast', async (translate) => {

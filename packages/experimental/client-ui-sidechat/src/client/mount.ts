@@ -160,7 +160,7 @@ function registerUi(ctx: Context): void {
       forkWithQuote: (sessionId, quoteText) => control.fork(sessionId, undefined, quoteText),
     }),
   }, SidechatSelectionAction)), 'sidechat: text selection action')
-  ctx.effect(() => control.watchArchivedTabs(), 'sidechat: close archived tabs')
+  ctx.effect(() => control.watchHiddenTabs(), 'sidechat: close archived and deleting tabs')
   ctx.effect(() => ctx.slots.inject('conversation.session.panel.activity.icon', () => ctx.slots.register({
     name: 'conversation.session.panel.activity.icon',
     key: 'sidechat',
@@ -197,7 +197,8 @@ function registerUi(ctx: Context): void {
               cachedStatus = status
               cachedWorkspaces = workspaces
               cached = sidechatActivities(
-                list.projectionsBySession, list.byId, status, sessionId, openHandler, workspaces.archivedSessionIds,
+                list.projectionsBySession, list.byId, status, sessionId, openHandler,
+                [...workspaces.archivedSessionIds, ...workspaces.deletingSessionIds],
               )
             }
             return cached
@@ -268,4 +269,20 @@ function registerSidechatMenu(ctx: Context, control: SidechatControl, t: PropsLo
       }]
       : [],
   }), 'sidechat: archive menu')
+  // Same group as archive, after it; the Workspace delete confirmation asks first and reports the outcome.
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'sidechat.delete',
+    target: 'sidechat',
+    order: 400,
+    observe: ({ sessionId }) => [
+      ctx.workspaces.list, ctx.locale, ctx.remoteAccess.source('session', sessionId, 'workspace/deleteSession'),
+    ],
+    resolve: ({ sessionId }) => ctx.workspaces.list.getSnapshot().capabilities.sessionDelete
+      && ctx.remoteAccess.source('session', sessionId, 'workspace/deleteSession').getSnapshot()
+      ? [{
+        id: 'delete', label: t('menu.delete'), icon: { key: 'workspace.delete' }, danger: true,
+        run: () => { ctx.uiWorkspace.requestSessionDelete(sessionId) },
+      }]
+      : [],
+  }), 'sidechat: delete menu')
 }

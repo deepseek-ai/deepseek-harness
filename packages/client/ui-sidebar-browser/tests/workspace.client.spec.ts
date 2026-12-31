@@ -10,6 +10,7 @@ const workspace = (id: string, path: string, sessionIds: readonly SessionId[]): 
 })
 const snapshot = (phase: WorkspaceSnapshot['phase'], items: readonly WorkspaceView[] = []): WorkspaceSnapshot => ({
   phase, items, state: 'idle', error: null, archivedSessionIds: [], pinnedSessionIds: [],
+  deletingSessionIds: [], capabilities: { sessionDelete: false },
 })
 
 afterEach(() => { vi.restoreAllMocks() })

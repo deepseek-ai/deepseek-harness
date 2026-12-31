@@ -175,7 +175,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 - [领域 KV 存储 Agent Note](../../../.agents/notes/implemented/architecture/2026-07-24-domain-kv-storage-and-workspace.zh.md)——为什么项目记录使用领域数据形式。
 - [会话环境决策](../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.zh.md)——为什么项目按 id 分组并各自拥有一个已保存环境。
 - [Workspace UI 产品流 Agent Note](../../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md)——首次启动如何从会话历史构建项目，以及 GUI 如何排序。
-- [永久删除会话 Agent Note](../../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.zh.md)——删除为何按释放、预留、所有者清理、删除、注册表更新的顺序执行，以及哪些方案被否决。
+- [永久删除会话 Agent Note](../../../.agents/notes/implemented/feature/2026-12-03-permanent-session-deletion.zh.md)——删除为何按一次准备事件、预留、删除、注册表更新、结算的顺序执行，以及哪些方案被否决。
 - [历史删除 Workspace 注册记录决策](../../../.agents/notes/archived/feature/2026-07-27-workspace-registration-deletion.md)——为什么移除项目绝不会删除其文件夹或会话。
 
 -----

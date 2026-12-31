@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-03-permanent-session-deletion.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-03-permanent-session-deletion.md
+/agent-note-permanent-session-deletion:
+  en: fd7770ebdc966f7c
+  zh: e31321fd38e00652
+/agent-note-permanent-session-deletion/problem:
+  en: cf2a4c4fb2ca7f7c
+  zh: 70c68f12ce891da5
+/agent-note-permanent-session-deletion/decision:
+  en: a92d35b1d650a985
+  zh: 96891ba31330a20b
+/agent-note-permanent-session-deletion/alternatives-considered:
+  en: 0f93b2b633d58893
+  zh: 982a4bca09fd77aa
+/agent-note-permanent-session-deletion/consequences:
+  en: d931a9404e2354d0
+  zh: 2b7668671c707ba0
+/agent-note-permanent-session-deletion/testing:
+  en: e41bbe98233291fe
+  zh: f65b7ded4e5f02bd

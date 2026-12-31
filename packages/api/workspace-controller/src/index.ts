@@ -24,6 +24,8 @@ import type {
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
+  WorkspaceDeleteSessionRequest,
+  WorkspaceDeleteSessionValue,
   WorkspaceDeleteValue,
   WorkspaceFollowFrame,
   WorkspaceId,
@@ -242,6 +244,20 @@ export class WorkspaceController extends TypertRemoteService {
   }
 
   /**
+   * Permanently delete one Session together with its subagents and side
+   * conversations; ordinary forks stay. Refusals and failures use
+   * `session/not-found`, `gateway/bad-request` (a subagent),
+   * `session/delete-unsupported`, `workspace/session-delete-busy` (a member
+   * is still held), and `workspace/session-delete-failed`.
+   * @param request - Session identity to delete.
+   * @returns the deleted Session ids, the requested Session first.
+   */
+  @Remote('deleteSession')
+  deleteSession(request: WorkspaceDeleteSessionRequest): Promise<WorkspaceDeleteSessionValue> {
+    return this.commands.deleteSession(request)
+  }
+
+  /**
    * Surface one known unarchived Session ahead of unpinned Sessions.
    * @param request - Session identity to pin.
    * @returns the complete resulting pin set, most recently pinned first.
@@ -303,6 +319,7 @@ export class WorkspaceController extends TypertRemoteService {
         environments: value.environments.filter(environment => environmentDelivered(environment.environmentId)),
         archivedSessionIds: sessions(value.archivedSessionIds),
         pinnedSessionIds: sessions(value.pinnedSessionIds),
+        capabilities: value.capabilities,
       }
     }
     for await (const frame of this.feed.follow(signal)) {

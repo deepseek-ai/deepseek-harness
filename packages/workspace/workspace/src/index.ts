@@ -570,6 +570,14 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
+   * Whether the session persistence backend supports permanent deletion.
+   * @returns `capabilities().delete` of the composed backend.
+   */
+  get canDeleteSessions(): boolean {
+    return this.ctx.sessionPersistence.capabilities().delete
+  }
+
+  /**
    * Archive one session durably. The session must exist (live or in session
    * persistence); its workspace accounting — or lack of one — is irrelevant.
    * Without `stopActivity` the session must also be inactive: the

@@ -123,16 +123,18 @@ export class WorkspaceFeed {
 
   /**
    * Read the complete current projection synchronously.
-   * @returns all active Workspaces, the default environment of each, and the archived and pinned Session identities.
+   * @returns all active Workspaces, the default environment of each, the archived and pinned Session identities, and the capabilities.
    */
   baseline(): WorkspaceBaseline {
-    const { environments } = this.ctx.workspaceRegistry
-    const workspaces = this.ctx.workspaceRegistry.list()
+    const registry = this.ctx.workspaceRegistry
+    const { environments } = registry
+    const workspaces = registry.list()
     return {
       items: workspaces.map(workspace => workspaceView(workspace, environments)),
       environments: workspaces.map(workspace => environmentView(environments.require(workspace.defaultEnvironmentId))),
-      archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
-      pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds],
+      archivedSessionIds: [...registry.archivedSessionIds],
+      pinnedSessionIds: [...registry.pinnedSessionIds],
+      capabilities: { sessionDelete: registry.canDeleteSessions },
     }
   }
 

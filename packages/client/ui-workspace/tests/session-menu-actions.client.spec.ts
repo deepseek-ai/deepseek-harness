@@ -20,7 +20,8 @@ function bench() {
   ctx.provide('locale', locale)
   locale.register('workspace', { en, zh }); locale.setLocale('en')
   const list = createSnapshotStore<WorkspaceSnapshot>({
-    items: [], pinnedSessionIds: [], archivedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+    items: [], pinnedSessionIds: [], archivedSessionIds: [],
+    deletingSessionIds: [], capabilities: { sessionDelete: true }, state: 'idle', phase: 'ready', error: null,
   })
   ctx.provide('workspaces', { list } as never)
   const status = provideSessionStatus(ctx)
@@ -32,7 +33,8 @@ function bench() {
   }
   ctx.provide('remoteAccess', { source: (_kind: string, _id: string, action: string) => access(action) } as never)
   const actions = { pinSession: vi.fn(), unpinSession: vi.fn(), archiveSession: vi.fn(), unarchiveSession: vi.fn(),
-    forkSession: vi.fn(), requestSessionRename: vi.fn(), copySessionId: vi.fn(async () => {}), markSession: vi.fn() }
+    forkSession: vi.fn(), requestSessionRename: vi.fn(), copySessionId: vi.fn(async () => {}), markSession: vi.fn(),
+    requestSessionDelete: vi.fn() }
   const fiber = ctx.use({ apply: (plugin: Context) => { registerSessionMenus(plugin, actions) } })
   const target = { kind: 'session' as const, value: { sessionId: brandString<SessionId>('background'), displayTitle: 'Background' } }
   const open = () => registry.resolve(target)
@@ -52,6 +54,7 @@ it('preserves built-in order, groups, icons, command identities, and captured ac
     ['session.fork/fork', 'Fork session', true, 'session.fork', undefined, undefined],
     ['session.id/copy', 'Copy Session ID', true, undefined, true, undefined],
     ['session.archive/archive', 'Archive session', true, 'session.archive', true, true],
+    ['session.delete/delete', 'Delete', true, undefined, undefined, true],
   ])
   menu.dispose()
   for (const id of views.map(item => item.id)) b.open().select(id)
@@ -61,6 +64,7 @@ it('preserves built-in order, groups, icons, command identities, and captured ac
   expect(b.actions.forkSession).toHaveBeenCalledWith('background')
   expect(b.actions.copySessionId).toHaveBeenCalledWith('background')
   expect(b.actions.archiveSession).toHaveBeenCalledWith('background')
+  expect(b.actions.requestSessionDelete).toHaveBeenCalledWith('background')
   const unpin = b.open()
   b.list.set({ ...b.list.getSnapshot(), pinnedSessionIds: [b.target.value.sessionId] })
   expect(unpin.source.getSnapshot()[0]).toMatchObject({ label: 'Unpin session' })
@@ -69,7 +73,7 @@ it('preserves built-in order, groups, icons, command identities, and captured ac
   const restore = b.open()
   b.list.set({ ...b.list.getSnapshot(), archivedSessionIds: [b.target.value.sessionId] })
   expect(restore.source.getSnapshot().some(item => item.id === 'session.pin/pin')).toBe(false)
-  const archive = restore.source.getSnapshot().at(-1)!
+  const archive = restore.source.getSnapshot().at(-2)!
   expect(archive).toMatchObject({ label: 'Unarchive session' })
   expect(archive.commandId).toBeUndefined()
   restore.select(archive.id)
@@ -85,6 +89,7 @@ it('reacts to permission and locale updates, prevents withdrawn actions, and dis
   b.access('workspace/archiveSession').set(false)
   b.access('workspace/pinSession').set(false)
   b.access('sessionStatus/mark').set(false)
+  b.access('workspace/deleteSession').set(false)
   expect(menu.source.getSnapshot().map(item => item.id)).toEqual(['session.id/copy'])
   menu.select('session.rename/rename')
   expect(b.actions.requestSessionRename).not.toHaveBeenCalled()
@@ -99,6 +104,28 @@ it('reacts to permission and locale updates, prevents withdrawn actions, and dis
   menu.select('session.id/copy')
   expect(b.actions.copySessionId).not.toHaveBeenCalled()
   expect(menu.source.getSnapshot()).toEqual([])
+  menu.dispose()
+})
+
+it('offers deletion as a danger action after archive only while the Host supports it', async () => {
+  const b = bench()
+  await b.fiber
+  const menu = b.open()
+  const action = () => menu.source.getSnapshot().find(item => item.id === 'session.delete/delete')
+  expect(action()).toMatchObject({ label: 'Delete', danger: true, icon: { key: 'workspace.delete' } })
+  expect(menu.source.getSnapshot().at(-1)?.id).toBe('session.delete/delete')
+  b.list.set({ ...b.list.getSnapshot(), capabilities: { sessionDelete: false } })
+  expect(action()).toBeUndefined()
+  menu.select('session.delete/delete')
+  expect(b.actions.requestSessionDelete).not.toHaveBeenCalled()
+  b.list.set({ ...b.list.getSnapshot(), capabilities: { sessionDelete: true } })
+  b.access('workspace/deleteSession').set(false)
+  expect(action()).toBeUndefined()
+  b.access('workspace/deleteSession').set(true)
+  b.list.set({ ...b.list.getSnapshot(), archivedSessionIds: [b.target.value.sessionId] })
+  expect(action()).toMatchObject({ label: 'Delete' })
+  menu.select('session.delete/delete')
+  expect(b.actions.requestSessionDelete).toHaveBeenCalledExactlyOnceWith(b.target.value.sessionId)
   menu.dispose()
 })
 

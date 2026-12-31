@@ -94,7 +94,8 @@ async function dropInheritedState(ctx: Context, agent: Agent): Promise<void> {
  * todos and goals, and leaves plan mode before publication. A subagent cannot
  * be the source, as the child would inherit the delegated approval policy and
  * preset without the delegation; neither can a side conversation, as side
- * conversations do not nest.
+ * conversations do not nest. The Session Controller holds the child's Agent so
+ * a deletion releases it.
  * @param ctx - Host context carrying the Session Controller, Session projection, and Workspace services.
  * @param sessionId - source Session.
  * @param titlePrefix - non-empty base label for the initial title.

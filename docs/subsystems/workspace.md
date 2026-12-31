@@ -314,7 +314,7 @@ interface SessionActivity {
 5. **Registry update.** Inside the registry queue, after success or a removal failure: members that no longer exist leave the header index, every Workspace account, and the archive and pin sets; members that still exist keep their registry state. When some member survives, the call rejects with `WorkspaceSessionDeleteFailedError`, whose `remainingSessionIds` lists the survivors.
 6. **Announcement.** After the registry update, `workspace/session-deleted` (parallel) is dispatched once with the members that are gone, and is not awaited. Owners remove their data for those members; the registry logs listener failures. A deletion that removes no member, including one refused in step 2 or 3, dispatches no announcement; a retry that removes the survivors announces them then.
 
-Listener failures in step 2 are logged and do not fail the deletion; a holder that did not release makes step 3 fail instead. Deletion dispatches no `workspace/session-archived` and asks no `workspace/session-activity` provider: the stop event stops the work. A deletion interrupted by a process exit is not recovered and dispatches no announcement, so owner clean-up for it does not run; Workspace accounts of removed Sessions are then filtered on read. Released Agents and cancelled work are not undone when a deletion fails. The [permanent Session deletion Agent Note](../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.md) records the rejected alternatives.
+Listener failures in step 2 are logged and do not fail the deletion; a holder that did not release makes step 3 fail instead. Deletion dispatches no `workspace/session-archived` and asks no `workspace/session-activity` provider: the stop event stops the work. A deletion interrupted by a process exit is not recovered and dispatches no announcement, so owner clean-up for it does not run; Workspace accounts of removed Sessions are then filtered on read. Released Agents and cancelled work are not undone when a deletion fails. The [permanent Session deletion Agent Note](../../.agents/notes/implemented/feature/2026-12-03-permanent-session-deletion.md) records the rejected alternatives.
 
 ## Consumers
 
@@ -657,6 +657,17 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * @returns the complete resulting archive set and the Sessions this call archived.
  */
 @Remote('archiveAllSessions') archiveAllSessions( request: WorkspaceArchiveAllSessionsRequest, ): Promise<WorkspaceArchiveAllSessionsValue>
+
+/**
+ * Permanently delete one Session together with its subagents and side
+ * conversations; ordinary forks stay. Refusals and failures use
+ * `session/not-found`, `gateway/bad-request` (a subagent),
+ * `session/delete-unsupported`, `workspace/session-delete-busy` (a member
+ * is still held), and `workspace/session-delete-failed`.
+ * @param request - Session identity to delete.
+ * @returns the deleted Session ids, the requested Session first.
+ */
+@Remote('deleteSession') deleteSession(request: WorkspaceDeleteSessionRequest): Promise<WorkspaceDeleteSessionValue>
 
 /**
  * Surface one known unarchived Session ahead of unpinned Sessions.

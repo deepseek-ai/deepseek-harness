@@ -174,7 +174,7 @@ Read these pages when this package's view is not enough: the subsystem reference
 - [domain KV storage Agent Note](../../../.agents/notes/implemented/architecture/2026-07-24-domain-kv-storage-and-workspace.md) — why project records use the domain data form.
 - [Session environment decision](../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md) — why projects group by id and each owns one saved environment.
 - [Workspace UI product-flow Agent Note](../../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md) — how the first start builds projects from session history and how the GUI orders them.
-- [permanent Session deletion Agent Note](../../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.md) — why deletion runs as release, reservation, owner clean-up, removal, and registry update, and which alternatives were rejected.
+- [permanent Session deletion Agent Note](../../../.agents/notes/implemented/feature/2026-12-03-permanent-session-deletion.md) — why deletion runs as one preparation event, reservation, removal, registry update, and settlement, and which alternatives were rejected.
 - [historical Workspace registration deletion decision](../../../.agents/notes/archived/feature/2026-07-27-workspace-registration-deletion.md) — why removing a project never deletes its folder or sessions.
 
 -----

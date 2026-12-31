@@ -233,18 +233,21 @@ export type ArchivedFilter = 'default' | 'show' | 'only'
 /**
  * Ordinary sessions are visible; among blank sessions, only the current one
  * is visible. Subagent children use their parent header catalog, and side
- * conversations open from their source Session's right Sidebar; archived
- * sessions follow the archived filter, while their accounting slots remain
- * either way so unarchiving restores position.
+ * conversations open from their source Session's right Sidebar; sessions
+ * being permanently deleted are hidden under every filter, and reappear if
+ * the deletion fails; archived sessions follow the archived filter, while
+ * their accounting slots remain either way so unarchiving restores position.
  */
 function sessionVisible(
   session: SessionSummary,
   current: SessionId | undefined,
   archived: ReadonlySet<SessionId>,
   archivedFilter: ArchivedFilter,
+  deleting: ReadonlySet<SessionId>,
 ): boolean {
   if (session.origin === 'subagent' || session.origin === 'side') return false
   if (session.blank && session.id !== current) return false
+  if (deleting.has(session.id)) return false
   switch (archivedFilter) {
     case 'default':
       return !archived.has(session.id)
@@ -264,6 +267,8 @@ export interface SessionRowState {
   pinnedSessionIds: readonly SessionId[]
   /** Archive set; members keep their slots and show grayed while visible. */
   archivedSessionIds: readonly SessionId[]
+  /** Sessions being permanently deleted; hidden under every archived filter. */
+  deletingSessionIds: readonly SessionId[]
   /** Archived-row visibility choice applied to lists and search alike. */
   archivedFilter: ArchivedFilter
 }
@@ -338,6 +343,7 @@ function groupByWorkspace(
   workspaces: readonly WorkspaceView[],
   archived: ReadonlySet<SessionId>,
   archivedFilter: ArchivedFilter,
+  deleting: ReadonlySet<SessionId>,
   ungroupedOrder: readonly string[] | undefined,
 ): Group[] {
   const current = currentRowSessionId(list)
@@ -349,7 +355,7 @@ function groupByWorkspace(
       const summary = list.byId[id]
       if (summary === undefined) continue // account may lead the list pull; the row appears when the summary lands
       accounted.add(id)
-      if (!sessionVisible(summary, current, archived, archivedFilter)) continue
+      if (!sessionVisible(summary, current, archived, archivedFilter, deleting)) continue
       members.push(summary)
     }
     // The archived-only view lists archives, not the Workspace inventory, so
@@ -363,7 +369,7 @@ function groupByWorkspace(
   const stray = list.ids
     .map(id => list.byId[id])
     .filter((s): s is SessionSummary =>
-      s !== undefined && !accounted.has(s.id) && sessionVisible(s, current, archived, archivedFilter))
+      s !== undefined && !accounted.has(s.id) && sessionVisible(s, current, archived, archivedFilter, deleting))
   if (stray.length > 0) {
     groups.push(buildGroup(
       UNGROUPED_KEY,
@@ -434,7 +440,7 @@ function sessionNode(
  * search lives outside this derivation (see {@link deriveSearchResults}).
  * @param list - sessions list snapshot (`mainView` retention feeds containsCurrent).
  * @param workspaces - real Workspaces in Host group order with caller-projected Session order.
- * @param rowState - registry-global pin and archive sets plus the archived filter.
+ * @param rowState - registry-global pin, archive, and deletion sets plus the archived filter.
  * @param statuses - unified UI status by Session.
  * @param view - local expansion arrays.
  * @returns group sections in render order.
@@ -454,7 +460,8 @@ export function deriveGroups(
     ? undefined
     : owningGroupKey(workspaces, current)
   const groups: GroupNode[] = []
-  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, view.ungroupedOrder)) {
+  const deleting = new Set(rowState.deletingSessionIds)
+  for (const g of groupByWorkspace(list, workspaces, archived, rowState.archivedFilter, deleting, view.ungroupedOrder)) {
     const expanded = expandedGroups.has(g.key)
     groups.push({
       key: g.key,
@@ -480,7 +487,7 @@ export function deriveGroups(
  * @returns known ordinary Session ids, including archives and only the current blank.
  */
 export function sessionMemberIds(list: SessionListState): SessionId[] {
-  return visibleSessionIds(list, [], 'show')
+  return visibleSessionIds(list, [], 'show', [])
 }
 
 /**
@@ -488,18 +495,21 @@ export function sessionMemberIds(list: SessionListState): SessionId[] {
  * @param list - sessions list snapshot.
  * @param archivedSessionIds - registry-global archive set.
  * @param archivedFilter - archived-row visibility choice.
+ * @param deletingSessionIds - Sessions being permanently deleted; never visible.
  * @returns known visible Session ids in list order, including ordinary forks and only the current blank.
  */
 export function visibleSessionIds(
   list: SessionListState,
   archivedSessionIds: readonly SessionId[],
   archivedFilter: ArchivedFilter,
+  deletingSessionIds: readonly SessionId[],
 ): SessionId[] {
   const archived = new Set(archivedSessionIds)
+  const deleting = new Set(deletingSessionIds)
   const current = currentRowSessionId(list)
   return list.ids.filter((id) => {
     const s = list.byId[id]
-    return s !== undefined && sessionVisible(s, current, archived, archivedFilter)
+    return s !== undefined && sessionVisible(s, current, archived, archivedFilter, deleting)
   })
 }
 
@@ -508,7 +518,7 @@ export function visibleSessionIds(
  * pinned rows fronted ahead of the supplied order.
  * @param list - sessions list snapshot used to select the ids.
  * @param sessionIds - complete account members in the selected order, including hidden archives.
- * @param rowState - registry-global pin and archive sets plus the archived filter.
+ * @param rowState - registry-global pin, archive, and deletion sets plus the archived filter.
  * @param statuses - unified UI status by Session.
  * @returns flat rows in sectioned order with current status indicators.
  */
@@ -519,11 +529,12 @@ export function deriveFlat(
   statuses: SessionStatuses,
 ): SessionNode[] {
   const archived = new Set(rowState.archivedSessionIds)
+  const deleting = new Set(rowState.deletingSessionIds)
   const pinned = new Set(rowState.pinnedSessionIds)
   const current = currentRowSessionId(list)
   const members = sessionIds.flatMap((id) => {
     const session = list.byId[id]
-    return session !== undefined && sessionVisible(session, current, archived, rowState.archivedFilter)
+    return session !== undefined && sessionVisible(session, current, archived, rowState.archivedFilter, deleting)
       ? [session]
       : []
   })
@@ -558,6 +569,7 @@ interface SidebarIndex {
  * @param workspaces - Workspace membership and display labels.
  * @param archivedSessionIds - registry-global archive set (members match per the archived filter).
  * @param archivedFilter - archived-row visibility choice; search follows it.
+ * @param deletingSessionIds - Sessions being permanently deleted; never indexed.
  * @param previous - the index of an earlier list; its prepared titles, labels, and ids are reused.
  * @returns the index and Workspace labels {@link deriveSearchResults} searches.
  */
@@ -566,14 +578,16 @@ export function sessionSearchIndex(
   workspaces: readonly WorkspaceView[],
   archivedSessionIds: readonly SessionId[],
   archivedFilter: ArchivedFilter,
+  deletingSessionIds: readonly SessionId[],
   previous?: SidebarIndex,
 ): SidebarIndex {
   const archived = new Set(archivedSessionIds)
+  const deleting = new Set(deletingSessionIds)
   const current = currentRowSessionId(list)
   const labelOf = workspaceLabels(workspaces)
   const visible = list.ids.filter((id) => {
     const summary = list.byId[id]
-    return summary !== undefined && !summary.blank && sessionVisible(summary, current, archived, archivedFilter)
+    return summary !== undefined && !summary.blank && sessionVisible(summary, current, archived, archivedFilter, deleting)
   })
   const sessions = orderByRecency(visible, list.byId).map(id => list.byId[id] as SessionSummary)
   const keys = (summary: SessionSummary): SearchKeys => ({ fuzzy: [sessionTitle(summary), labelOf(summary)], substring: [summary.id] })

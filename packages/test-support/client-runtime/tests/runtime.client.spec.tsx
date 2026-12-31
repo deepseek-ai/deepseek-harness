@@ -951,6 +951,19 @@ describe('workspaces action face', () => {
     await runtime.dispose()
   })
 
+  it('deletes a Session by default without changing the list and honors a stub', async () => {
+    const runtime = await SlotTestRuntime.create()
+    const ws = runtime.workspaces
+    const before = ws.list.getSnapshot()
+    expect(before.capabilities).toEqual({ sessionDelete: true })
+    await expect(ws.deleteSession('s1' as SessionId)).resolves.toEqual(['s1'])
+    expect(ws.list.getSnapshot()).toBe(before)
+    ws.stub('deleteSession', () => Promise.reject(new Error('delete refused')))
+    await expect(ws.deleteSession('s1' as SessionId)).rejects.toThrow('delete refused')
+    expect(ws.calls).toEqual([{ method: 'deleteSession', args: ['s1'] }, { method: 'deleteSession', args: ['s1'] }])
+    await runtime.dispose()
+  })
+
   const EPOCH = new Date(0).toISOString()
   const environmentRow = (id: string, paths: readonly string[]): EnvironmentView => ({
     environmentId: id as EnvironmentId, resources: dirs(...paths), createdAt: EPOCH, updatedAt: EPOCH,

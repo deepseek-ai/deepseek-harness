@@ -77,6 +77,23 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         readonly activity: readonly SessionActivity[]
       }[]
     }
+    /** The Host's session persistence backend cannot delete Sessions; nothing changed. */
+    'session/delete-unsupported': { readonly sessionId: SessionId }
+    /**
+     * Work in this Host did not release a member in time, or another process
+     * holds one; nothing was removed, and the request can be retried once the
+     * holder lets go.
+     */
+    'workspace/session-delete-busy': { readonly sessionId: SessionId }
+    /**
+     * The deletion failed after removing stored history started: Sessions in
+     * `remainingSessionIds` still exist and keep their archive and pin state.
+     * Work the deletion stopped stays stopped.
+     */
+    'workspace/session-delete-failed': {
+      readonly sessionId: SessionId
+      readonly remainingSessionIds: readonly SessionId[]
+    }
     /** The Session or its anchor is not in the Workspace's manual order. */
     'workspace/move-invalid': {
       readonly workspaceId: WorkspaceId
@@ -223,6 +240,17 @@ export interface WorkspaceArchiveAllSessionsValue extends WorkspaceArchiveValue 
   readonly newlyArchivedSessionIds: readonly SessionId[]
 }
 
+/** Session requested for permanent deletion together with its subagents and side conversations. */
+export interface WorkspaceDeleteSessionRequest {
+  readonly sessionId: SessionId
+}
+
+/** Sessions a completed permanent deletion removed. */
+export interface WorkspaceDeleteSessionValue {
+  /** The requested Session first, then its subagent and side-conversation descendants. */
+  readonly deletedSessionIds: readonly SessionId[]
+}
+
 /** Session requested for pinning ahead of unpinned Sessions on grouping surfaces. */
 export interface WorkspacePinSessionRequest {
   readonly sessionId: SessionId
@@ -246,6 +274,14 @@ export interface WorkspaceBaseline {
   readonly archivedSessionIds: readonly SessionId[]
   /** Registry-global pin set, most recently pinned first. */
   readonly pinnedSessionIds: readonly SessionId[]
+  /** Workspace operations the Host supports. */
+  readonly capabilities: WorkspaceCapabilities
+}
+
+/** Workspace operations whose support depends on the Host composition. */
+export interface WorkspaceCapabilities {
+  /** Whether `deleteSession` can delete Sessions with the composed session persistence backend. */
+  readonly sessionDelete: boolean
 }
 
 /**

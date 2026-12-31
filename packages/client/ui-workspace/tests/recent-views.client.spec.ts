@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {
-  ISessions, SessionListState, SessionReference, SessionSummary,
+  ISessions, SessionListState, SessionSummary,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { IWorkspaces, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionStatus, SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
@@ -21,7 +21,8 @@ function bench(ids: readonly SessionId[], limit = 10) {
     ids: [...ids], byId: Object.fromEntries(ids.map(id => [id, row(id)])), phase: 'ready', projectionsBySession: {},
   })
   const workspaces = createSnapshotStore<WorkspaceSnapshot>({
-    items: [], archivedSessionIds: [], pinnedSessionIds: [], phase: 'ready', state: 'idle', error: null,
+    items: [], archivedSessionIds: [], pinnedSessionIds: [],
+    deletingSessionIds: [], capabilities: { sessionDelete: false }, phase: 'ready', state: 'idle', error: null,
   })
   const held = new Map<SessionId, number>()
   // The Session Controller publishes the list synchronously inside retain; navigation reconciles from it.
@@ -36,7 +37,7 @@ function bench(ids: readonly SessionId[], limit = 10) {
       released = true
       held.set(sessionId, (held.get(sessionId) ?? 1) - 1)
     }
-    const binding = { sessionId } as SessionReference['binding']
+    const binding = { sessionId, session: { subscribe: () => () => {}, getSnapshot: () => ({ openState: 'open', openError: null, removed: false }) } } as never
     return { sessionId, binding, ready: Promise.resolve(binding), release, [Symbol.dispose]: release }
   })
   const subagentAddress = vi.fn<ISessions['subagentAddress']>(() => undefined)
@@ -80,13 +81,15 @@ describe('recently viewed Sessions', () => {
     expect(b.retain).toHaveBeenCalledTimes(2)
   })
 
-  it('skips blank, archived, and unlisted Sessions and retains a subagent through its address', () => {
-    const b = bench([sid('blank'), sid('archived'), sid('child')])
+  it('skips blank, archived, deleting, and unlisted Sessions and retains a subagent through its address', () => {
+    const b = bench([sid('blank'), sid('archived'), sid('deleting'), sid('child')])
     b.update(sid('blank'), { blank: true })
-    b.workspaces.set({ ...b.workspaces.getSnapshot(), archivedSessionIds: [sid('archived')] })
+    b.workspaces.set({
+      ...b.workspaces.getSnapshot(), archivedSessionIds: [sid('archived')], deletingSessionIds: [sid('deleting')],
+    })
     const address = { parentSessionId: sid('parent'), childSessionId: sid('child'), mode: 'continuable' as const }
     b.subagentAddress.mockImplementation(id => id === sid('child') ? address : undefined)
-    b.visit([sid('blank'), sid('archived'), sid('missing')])
+    b.visit([sid('blank'), sid('archived'), sid('deleting'), sid('missing')])
     expect(b.retain).not.toHaveBeenCalled()
     b.visit([sid('child')])
     expect(b.retain).toHaveBeenCalledExactlyOnceWith(address, { source: 'recentViews' })

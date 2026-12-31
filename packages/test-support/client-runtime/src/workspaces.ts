@@ -258,6 +258,20 @@ export class TestWorkspaces implements IWorkspaces {
   }
 
   /**
+   * Permanently delete a session (recorded). The default resolves with the
+   * session alone and changes no list state: in production the Session list,
+   * not this snapshot, drops deleted sessions.
+   * @param sessionId - session to delete.
+   * @returns the deleted session ids.
+   */
+  async deleteSession(sessionId: SessionId): Promise<readonly SessionId[]> {
+    this.calls.push({ method: 'deleteSession', args: [sessionId] })
+    const stub = this.stubs.get('deleteSession')
+    if (stub !== undefined) return await (stub(sessionId) as Promise<readonly SessionId[]>)
+    return [sessionId]
+  }
+
+  /**
    * Pin a session (recorded). The default mirrors the production face's
    * observable effect: the id leads the list state's pin set.
    * @param sessionId - session to pin.

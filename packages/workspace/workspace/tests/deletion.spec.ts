@@ -279,7 +279,9 @@ describe('WorkspaceRegistry.deleteSession', () => {
 
     await expect(result.registry.deleteSession(id('ghost'))).rejects.toThrow(/cannot delete session 'ghost'/)
     await expect(result.registry.deleteSession(id('agent'))).rejects.toBeInstanceOf(WorkspaceSessionDeleteOriginError)
+    expect(result.registry.canDeleteSessions).toBe(true)
     persistence.deleteSupported = false
+    expect(result.registry.canDeleteSessions).toBe(false)
     await expect(result.registry.deleteSession(id('root'))).rejects.toBeInstanceOf(WorkspaceSessionDeleteUnsupportedError)
     expect(storedState(result.pool)).toBe(before)
     expect(result.events).toEqual([])

@@ -19,12 +19,13 @@ import { apply, inject } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { WorkspaceBrowserInjected, WorkspacePickerInjected } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import {
   type ArchiveSessionInjected, type EditProjectDialogInjected, menuOpenStateFactory, type PinSessionInjected,
-  type RowToastInjected, type SessionArchiveConfirmInjected, type SessionRenameDialogInjected,
+  type RowToastInjected, type SessionArchiveConfirmInjected, type SessionDeleteConfirmInjected, type SessionRenameDialogInjected,
   type WorkspaceViewStoreHandle,
 } from '../src/client/contract/slots.ts'
 import { EditProjectDialog } from '../src/client/EditProjectDialog.tsx'
 import { WorkspaceBrowser } from '../src/client/rows/WorkspaceBrowser.tsx'
 import { ArchiveSessionRowButton, SessionArchiveConfirmDialog } from '../src/client/session-actions/ArchiveSession.tsx'
+import { SessionDeleteConfirmDialog } from '../src/client/session-actions/DeleteSession.tsx'
 import { PinSessionRowButton } from '../src/client/session-actions/PinSession.tsx'
 import { SessionRenameDialog } from '../src/client/session-actions/RenameSession.tsx'
 import { RowActionToast } from '../src/client/session-actions/RowActionToast.tsx'
@@ -65,7 +66,8 @@ const workspaceState = (
   archivedSessionIds: readonly SessionId[] = [],
   pinnedSessionIds: readonly SessionId[] = [],
 ): WorkspaceSnapshot => ({
-  items, archivedSessionIds, pinnedSessionIds, state: 'idle', phase: 'ready', error: null,
+  items, archivedSessionIds, pinnedSessionIds, deletingSessionIds: [], capabilities: { sessionDelete: true },
+  state: 'idle', phase: 'ready', error: null,
 })
 
 const ALLOWED: HostObservable<boolean> = createSnapshotStore(true)
@@ -105,7 +107,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   const searchStream = vi.fn(() => searchFrames)
   const renameSession = vi.fn(async (title: string) => ({ ok: true, value: { title, seq: 1 } }))
   const history = createSnapshotStore<Pick<SessionSnapshot, 'openState' | 'subagent'>>({ openState: 'open', subagent: null })
-  const session = { rename: renameSession, getSnapshot: () => history.getSnapshot() }
+  const session = { rename: renameSession, getSnapshot: () => history.getSnapshot(), subscribe: () => () => {} }
   const binding = vi.fn((_id: string) => ({ session }))
   const retainedIds = new Map<string, number>()
   const scope = vi.fn((id: string) => retainedIds.has(id) ? ctx : undefined)
@@ -335,7 +337,7 @@ describe('ui-workspace apply', () => {
     // The row actions follow the browser's own declaration, whenever it lands.
     expect(after.slots.entries(MENU_ITEM)).toHaveLength(0)
     expect(after.slots.entries(ROW_ACTION)).toHaveLength(2)
-    expect(after.slots.entries('shell.overlay')).toHaveLength(4)
+    expect(after.slots.entries('shell.overlay')).toHaveLength(5)
   })
 
   it('declares the two Session row lists and registers the shipped actions and overlay surfaces into them', async () => {
@@ -361,6 +363,7 @@ describe('ui-workspace apply', () => {
     expect(rows('shell.overlay')).toEqual([
       ['workspace.session-rename', undefined, SessionRenameDialog, 'workspace'],
       ['workspace.session-archive', undefined, SessionArchiveConfirmDialog, 'workspace'],
+      ['workspace.session-delete', undefined, SessionDeleteConfirmDialog, 'workspace'],
       ['workspace.row-toast', undefined, RowActionToast, undefined],
       ['workspace.edit-project', undefined, EditProjectDialog, 'workspace'],
     ])
@@ -375,7 +378,8 @@ describe('ui-workspace apply', () => {
     expect(b.slots.entries('workspace.toast').map(row => row.options.key)).toEqual([
       'readingFailed',
       'sessionIdCopied', 'sessionIdCopyFailed', 'pinFailed', 'unpinFailed', 'archivedNotOpenable',
-      'defaultWorkspaceFailed', 'shortcutForkFailed', 'createFailed', 'forkRequiresOpen', 'archived', 'stoppedAndArchived',
+      'defaultWorkspaceFailed', 'shortcutForkFailed', 'sessionDeleted', 'sessionDeleteBusy',
+      'sessionDeleteFailed', 'createFailed', 'forkRequiresOpen', 'archived', 'stoppedAndArchived',
       'workspaceSessionsArchived', 'workspaceSessionsActive', 'workspaceSessionsArchiveFailed',
     ])
     for (const registration of b.slots.entries('workspace.toast')) {
@@ -656,6 +660,63 @@ describe('ui-workspace apply', () => {
       expect(toast.hooks.toast.getSnapshot()).toEqual({ kind: 'stoppedAndArchived', sessionId: 'busy', seq: 1 })
     } finally {
       warn.mockRestore()
+    }
+  })
+
+  it('asks before deleting from the Session menu and reports every outcome as a notice', async () => {
+    const b = await bench()
+    // An untitled Session's display title falls back to its directory; the confirmation names it as its row does.
+    b.setSessions(sessionState([
+      { ...summary('doomed', 3), displayTitle: 'project-dir' },
+      { ...summary('side', 2), title: ' Side chat ', displayTitle: 'Side chat' },
+      { ...summary('fresh', 1), blank: true, displayTitle: 'project-dir' },
+    ]))
+    declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
+    await b.ctx.use({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
+    const refusal = (code: 'session/not-found' | 'workspace/session-delete-busy' | 'workspace/session-delete-failed') =>
+      Object.assign(new Error(`workspace session delete failed: ${code}: refused`), {
+        name: 'WorkspaceSessionDeleteError', rpcError: { code, message: 'refused', details: {} },
+      })
+    const deleteSession = vi.spyOn(b.ctx.uiWorkspace, 'deleteSession')
+      .mockResolvedValueOnce([sid('doomed')])
+      .mockRejectedValueOnce(refusal('session/not-found'))
+      .mockRejectedValueOnce(refusal('workspace/session-delete-busy'))
+      .mockRejectedValueOnce(refusal('workspace/session-delete-failed'))
+      .mockRejectedValueOnce(new Error('wire down'))
+    const confirm = faceOf(entry(b.slots, 'shell.overlay', 'workspace.session-delete')) as SessionDeleteConfirmInjected
+    const toast = faceOf(entry(b.slots, 'shell.overlay', 'workspace.row-toast')) as RowToastInjected
+    const menu = b.ctx.contextMenus.resolve({ kind: 'session', value: { sessionId: sid('doomed'), displayTitle: 'Doomed' } })
+    menu.select('session.delete/delete')
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed', title: '', blank: false })
+    expect(deleteSession).not.toHaveBeenCalled()
+    confirm.settleSessionDelete()
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toBeNull()
+    // Another plugin's menu asks through the service and raises the same confirmation; a later request replaces it.
+    b.ctx.uiWorkspace.requestSessionDelete(sid('side'))
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'side', title: 'Side chat', blank: false })
+    b.ctx.uiWorkspace.requestSessionDelete(sid('fresh'))
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'fresh', title: '', blank: true })
+    b.ctx.uiWorkspace.requestSessionDelete(sid('unlisted'))
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'unlisted', title: '', blank: false })
+    b.ctx.uiWorkspace.requestSessionDelete(sid('doomed'))
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed', title: '', blank: false })
+    confirm.settleSessionDelete()
+    expect(deleteSession).not.toHaveBeenCalled()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const outcomes = ['sessionDeleted', 'sessionDeleted', 'sessionDeleteBusy', 'sessionDeleteFailed', 'sessionDeleteFailed']
+      for (const [index, kind] of outcomes.entries()) {
+        confirm.deleteSession(sid('doomed'))
+        await settled()
+        expect(toast.hooks.toast.getSnapshot()).toEqual({ kind, seq: index + 1 })
+      }
+      expect(deleteSession).toHaveBeenCalledTimes(outcomes.length)
+      expect(deleteSession).toHaveBeenCalledWith('doomed')
+      // Only the unexpected failures are diagnostics.
+      expect(warn).toHaveBeenCalledTimes(2)
+    } finally {
+      warn.mockRestore()
+      menu.dispose()
     }
   })
 
@@ -1027,7 +1088,7 @@ describe('ui-workspace apply', () => {
     await fiber
     expect(b.slots.entries(MENU_ITEM)).toHaveLength(0)
     expect(b.slots.entries(ROW_ACTION)).toHaveLength(2)
-    expect(b.slots.entries('shell.overlay')).toHaveLength(4)
+    expect(b.slots.entries('shell.overlay')).toHaveLength(5)
     await fiber.dispose()
     expect(b.slots.entries('sidebar.workspaces')).toHaveLength(0)
     expect(b.slots.entries('conversation.hero.workspace')).toHaveLength(0)

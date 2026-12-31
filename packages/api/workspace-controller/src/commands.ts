@@ -13,8 +13,13 @@ import {
   WorkspaceArchivedSessionPinError,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
+  WorkspaceSessionDeleteFailedError,
+  WorkspaceSessionDeleteOriginError,
+  WorkspaceSessionDeleteUnsupportedError,
+  WorkspaceSessionReleaseTimeoutError,
   WorkspaceUnknownSessionError,
 } from '@deepseek-ai/dsh-workspace'
+import { SessionAlreadyOwnedError } from '@deepseek-ai/dsh-session-persistence'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { environmentView, workspaceView } from './feed.ts'
@@ -31,6 +36,8 @@ import type {
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
+  WorkspaceDeleteSessionRequest,
+  WorkspaceDeleteSessionValue,
   WorkspaceDeleteValue,
   WorkspaceInsertBeforeRequest,
   WorkspaceInsertSessionBeforeRequest,
@@ -299,6 +306,46 @@ export class WorkspaceCommands {
   async unarchiveSession(request: WorkspaceUnarchiveSessionRequest): Promise<WorkspaceArchiveValue> {
     await this.ctx.workspaceRegistry.unarchiveSession(request.sessionId)
     return { archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds] }
+  }
+
+  /**
+   * Permanently delete one Session with its subagents and side conversations.
+   * Registry refusals and failures map to stable Remote codes: an unknown
+   * Session to `session/not-found`, a subagent to `gateway/bad-request`, an
+   * unsupported backend to `session/delete-unsupported`, a release that did
+   * not finish in time or a member another process holds to
+   * `workspace/session-delete-busy`, and a failure after the stored history
+   * removal started to `workspace/session-delete-failed`.
+   * @param request - Session identity to delete.
+   * @returns the deleted Session ids, the requested Session first.
+   */
+  async deleteSession(request: WorkspaceDeleteSessionRequest): Promise<WorkspaceDeleteSessionValue> {
+    const { sessionId } = request
+    try {
+      return { deletedSessionIds: [...await this.ctx.workspaceRegistry.deleteSession(sessionId)] }
+    } catch (error) {
+      if (error instanceof WorkspaceUnknownSessionError) {
+        throw new RemoteError('session/not-found', error.message, { sessionId }, { cause: error })
+      }
+      if (error instanceof WorkspaceSessionDeleteOriginError) {
+        throw new RemoteError('gateway/bad-request', error.message, {}, { cause: error })
+      }
+      if (error instanceof WorkspaceSessionDeleteUnsupportedError) {
+        throw new RemoteError('session/delete-unsupported', error.message, { sessionId }, { cause: error })
+      }
+      if (error instanceof WorkspaceSessionReleaseTimeoutError || error instanceof SessionAlreadyOwnedError) {
+        throw new RemoteError('workspace/session-delete-busy', error.message, { sessionId }, { cause: error })
+      }
+      if (error instanceof WorkspaceSessionDeleteFailedError) {
+        throw new RemoteError(
+          'workspace/session-delete-failed',
+          error.message,
+          { sessionId, remainingSessionIds: error.remainingSessionIds },
+          { cause: error },
+        )
+      }
+      throw error
+    }
   }
 
   /**

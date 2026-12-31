@@ -111,6 +111,8 @@ function workspaceState(
     items,
     archivedSessionIds,
     pinnedSessionIds: [],
+    deletingSessionIds: [],
+    capabilities: { sessionDelete: true },
     phase,
     state: phase === 'ready' ? 'idle' : 'loading',
     error: null,
@@ -148,6 +150,7 @@ class MutableSource<T> {
 interface RetainedSession {
   readonly reference: SessionReference
   readonly release: ReturnType<typeof vi.fn<() => void>>
+  readonly snapshot: MutableSource<{ readonly openState: string; readonly openError: { readonly code: string } | null }>
 }
 
 class FakeSessions implements ISessions {
@@ -159,7 +162,13 @@ class FakeSessions implements ISessions {
   readonly retain = vi.fn<ISessions['retain']>((target) => {
     const release = vi.fn<() => void>()
     const sessionId = typeof target === 'string' ? target : target.childSessionId
-    const binding = { sessionId } as SessionReference['binding']
+    const snapshot = new MutableSource<{ readonly openState: string; readonly openError: { readonly code: string } | null }>({ openState: 'open', openError: null })
+    // The fake keeps its listeners after unsubscribe so the spec can report from a replaced reference.
+    const session = {
+      subscribe: (listener: () => void) => { snapshot.subscribe(listener); return () => {} },
+      getSnapshot: () => snapshot.getSnapshot(),
+    }
+    const binding = { sessionId, session } as never
     const reference: SessionReference = {
       sessionId,
       binding,
@@ -167,7 +176,7 @@ class FakeSessions implements ISessions {
       release,
       [Symbol.dispose]: release,
     }
-    this.retained.push({ reference, release })
+    this.retained.push({ reference, release, snapshot })
     return reference
   })
   readonly subagentAddress = vi.fn<ISessions['subagentAddress']>()
@@ -250,6 +259,8 @@ class FakeWorkspaces implements IWorkspaces {
     return this.onPin(sessionId)
   }
 
+  readonly deleteSession = vi.fn<IWorkspaces['deleteSession']>(async sessionId => [sessionId])
+
   async unpinSession(sessionId: SessionId): Promise<void> {
     this.unpinCalls.push(sessionId)
     this.list.update(state => ({
@@ -301,6 +312,11 @@ interface BenchOptions {
   readonly environments?: readonly EnvironmentView[]
   readonly sessions?: SessionListState
   readonly configureSessions?: (sessions: FakeSessions) => void
+}
+
+/** The targets the main view retained, oldest first; recent-view retentions are left out. */
+function mainViews(b: ReturnType<typeof bench>): unknown[] {
+  return b.sessions.retain.mock.calls.filter(([, options]) => options?.source === 'mainView').map(([target]) => target)
 }
 
 function bench(options: BenchOptions = {}) {
@@ -1742,12 +1758,14 @@ describe('UiWorkspaceService', () => {
     expect(b.sessions.create).not.toHaveBeenCalled()
   })
 
-  it('clears a selected blank archived by a catalog update without reconnecting', () => {
+  it('opens a fresh blank of the Workspace when a catalog update archives the selected blank', async () => {
     const b = bench()
     b.uiWorkspace.openSession(sid('blank'))
     b.workspaces.list.set(workspaceState([workspace('a', [sid('blank')])], [sid('blank')]))
     expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
-    expect(b.sessions.create).not.toHaveBeenCalled()
+    // The archived blank is not reused, so the Workspace gets another one.
+    await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenLastCalledWith(sid('created-a'), expect.anything()) })
+    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('a') })
   })
 
   it('does not let a pending startup Workspace replace a manual Session selection', async () => {
@@ -1862,6 +1880,59 @@ describe('UiWorkspaceService', () => {
     expect(b.selectPanel).toHaveBeenCalledTimes(2)
   })
 
+  it('clears a selected Session, or a subagent view inside it, while it is being deleted', () => {
+    const b = bench()
+    b.uiWorkspace.openSession(sid('current'))
+    b.workspaces.list.set({ ...workspaceState(), deletingSessionIds: [sid('other')] })
+    expect(b.sessions.retained[0]!.release).not.toHaveBeenCalled()
+
+    b.workspaces.list.set({ ...workspaceState(), deletingSessionIds: [sid('current')] })
+    expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
+    expect(b.selectPanel).toHaveBeenCalledTimes(2)
+
+    b.uiWorkspace.openSession({ parentSessionId: sid('root'), childSessionId: sid('child'), mode: 'continuable' })
+    b.workspaces.list.set({ ...workspaceState(), deletingSessionIds: [sid('root'), sid('child')] })
+    expect(b.sessions.retained[1]!.release).toHaveBeenCalledOnce()
+  })
+
+  it('clears the main view when the open Session reports that the Host no longer stores it', () => {
+    const b = bench()
+    b.uiWorkspace.openSession(sid('current'))
+    b.sessions.retained[0]!.snapshot.set({ openState: 'error', openError: { code: 'session/not-found' } })
+    expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
+    expect(b.selectPanel).toHaveBeenCalledTimes(2)
+
+    b.uiWorkspace.openSession(sid('other'))
+    b.sessions.retained[1]!.snapshot.set({ openState: 'error', openError: { code: 'session/not-found' } })
+    expect(b.sessions.retained[1]!.release).toHaveBeenCalledOnce()
+    // A failure other than a missing Session keeps the view and its open error.
+    b.uiWorkspace.openSession(sid('broken'))
+    b.sessions.retained[2]!.snapshot.set({ openState: 'error', openError: { code: 'gateway/internal' } })
+    expect(b.sessions.retained[2]!.release).not.toHaveBeenCalled()
+    // A stale report from a reference already replaced does not clear the current view.
+    b.sessions.retained[1]!.snapshot.set({ openState: 'error', openError: { code: 'session/not-found' } })
+    expect(b.sessions.retained[2]!.release).not.toHaveBeenCalled()
+  })
+
+  it('forwards deletion and clears the selection only when the deletion removed the selected Session', async () => {
+    const b = bench()
+    b.uiWorkspace.openSession(sid('current'))
+    b.workspaces.deleteSession.mockResolvedValueOnce([sid('other')])
+    await expect(b.uiWorkspace.deleteSession(sid('other'))).resolves.toEqual([sid('other')])
+    expect(b.sessions.retained[0]!.release).not.toHaveBeenCalled()
+
+    b.workspaces.deleteSession.mockResolvedValueOnce([sid('root'), sid('current')])
+    await expect(b.uiWorkspace.deleteSession(sid('root'))).resolves.toEqual([sid('root'), sid('current')])
+    expect(b.workspaces.deleteSession).toHaveBeenLastCalledWith(sid('root'))
+    expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
+    // Nothing is selected any more, so a later deletion clears nothing.
+    await expect(b.uiWorkspace.deleteSession(sid('current'))).resolves.toEqual([sid('current')])
+    expect(b.selectPanel).toHaveBeenCalledTimes(2)
+
+    b.workspaces.deleteSession.mockRejectedValueOnce(new Error('delete refused'))
+    await expect(b.uiWorkspace.deleteSession(sid('current'))).rejects.toThrow('delete refused')
+  })
+
   it('clears a selected Session after archiving it without an intervening snapshot', async () => {
     const b = bench()
     b.workspaces.onArchive = async () => {}
@@ -1871,6 +1942,56 @@ describe('UiWorkspaceService', () => {
 
     expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
     expect(b.selectPanel).toHaveBeenCalledTimes(2)
+  })
+
+  it('opens the Workspace blank after archiving or deleting the selected Session, and stays empty without a Workspace', async () => {
+    const sessions = sessionState([
+      summary('current'), summary('next'),
+      summary('blank', { blank: true, cwd: '/w/a' }),
+    ])
+    const workspaces = workspaceState([workspace('a', [sid('current'), sid('next'), sid('blank')])])
+    const b = bench({ sessions: { ...sessions, phase: 'pending' } })
+    b.workspaces.onArchive = async () => {}
+    // Selecting before the lists are ready leaves startup restoration nothing to open.
+    b.uiWorkspace.openSession(sid('current'))
+    b.sessions.list.set(sessions)
+    b.workspaces.list.set(workspaces)
+    await b.uiWorkspace.archiveSession(sid('current'))
+    await vi.waitFor(() => { expect(mainViews(b).at(-1)).toBe(sid('blank')) })
+    expect(b.sessions.create).toHaveBeenCalledExactlyOnceWith({ workspaceId: wid('a'), sessionId: sid('blank') })
+
+    b.uiWorkspace.openSession(sid('next'))
+    b.workspaces.deleteSession.mockResolvedValueOnce([sid('next')])
+    await b.uiWorkspace.deleteSession(sid('next'))
+    await vi.waitFor(() => { expect(b.sessions.create).toHaveBeenCalledTimes(2) })
+    await vi.waitFor(() => { expect(mainViews(b).at(-1)).toBe(sid('blank')) })
+
+    // A Session no Workspace lists leaves the main view empty.
+    b.uiWorkspace.openSession(sid('loose'))
+    b.workspaces.deleteSession.mockResolvedValueOnce([sid('loose')])
+    await b.uiWorkspace.deleteSession(sid('loose'))
+    expect(b.sessions.retained.at(-1)!.release).toHaveBeenCalledOnce()
+    expect(b.sessions.create).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports a refused opening after leaving the selected Session', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const sessions = sessionState([summary('current')])
+    const items = [workspace('a', [sid('current')])]
+    const b = bench({ sessions: { ...sessions, phase: 'pending' } })
+    b.uiWorkspace.openSession(sid('current'))
+    b.sessions.list.set(sessions)
+
+    const refused = new Error('creation refused')
+    b.sessions.create.mockRejectedValueOnce(refused)
+    b.workspaces.list.set(workspaceState(items))
+    b.uiWorkspace.openSession(sid('current'))
+    b.workspaces.deleteSession.mockResolvedValueOnce([sid('current')])
+    await b.uiWorkspace.deleteSession(sid('current'))
+    await vi.waitFor(() => {
+      expect(warning).toHaveBeenCalledWith('opening the Workspace after leaving a Session failed:', refused)
+    })
+    expect(b.notify).toHaveBeenLastCalledWith({ kind: 'createFailed', message: 'creation refused' })
   })
 
   it('forwards archive commands and preserves failures', async () => {

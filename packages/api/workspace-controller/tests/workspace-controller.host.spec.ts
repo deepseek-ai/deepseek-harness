@@ -12,7 +12,11 @@ import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { RemoteError, type PeerId, type Principal, type RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
 import WorkspaceRegistry, {
   EnvironmentResourcesInvalidError, EnvironmentUnknownError, type Environment,
+  WorkspaceSessionDeleteFailedError, WorkspaceSessionDeleteOriginError, WorkspaceSessionDeleteUnsupportedError,
+  WorkspaceSessionReleaseTimeoutError,
+  WorkspaceUnknownSessionError,
 } from '@deepseek-ai/dsh-workspace'
+import { SessionAlreadyOwnedError } from '@deepseek-ai/dsh-session-persistence'
 import type { EnvironmentId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import RemoteAccessService, { type RemoteAccessCondition, type RemoteAccessRole } from '@deepseek-ai/dsh-api-remote-access'
 import WorkspaceController from '../src/index.ts'
@@ -62,7 +66,7 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve }
 }
 
-async function harness(options: { systemDocuments?: boolean; installationDirectory?: string } = {}) {
+async function harness(options: { systemDocuments?: boolean; sessionDelete?: boolean; installationDirectory?: string } = {}) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-workspace-controller-')))
   tempDirs.push(root)
   const ctx = new Context()
@@ -74,7 +78,10 @@ async function harness(options: { systemDocuments?: boolean; installationDirecto
   const storageDomain = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', storageDomain)
   ctx.provide('storageDomain', storageDomain)
-  ctx.provide('sessionPersistence', { list: () => Promise.resolve([]) } as never)
+  ctx.provide('sessionPersistence', {
+    list: () => Promise.resolve([]),
+    capabilities: () => ({ delete: options.sessionDelete ?? false }),
+  } as never)
   await ctx.use(WorkspaceRegistry)
   const dispose = (): void => {}
   ctx.provide('typert', {
@@ -436,6 +443,39 @@ describe('WorkspaceController commands', () => {
     await expect(controller.archiveAllSessions({ workspaceId: created.workspace.workspaceId })).rejects.toBe(failure)
   })
 
+  it('deletes a Session and maps each registry refusal to its Remote code', async () => {
+    const { controller, ctx } = await harness({ sessionDelete: true })
+    const root = brandString<SessionId>('root')
+    const child = brandString<SessionId>('child')
+    const deleteSession = vi.spyOn(ctx.workspaceRegistry, 'deleteSession')
+    deleteSession.mockResolvedValueOnce([root, child])
+    await expect(controller.deleteSession({ sessionId: root })).resolves.toEqual({ deletedSessionIds: [root, child] })
+    expect(deleteSession).toHaveBeenCalledWith(root)
+
+    const cause = new Error('release timed out')
+    const refusals = [
+      [new WorkspaceUnknownSessionError(root, 'delete'), { code: 'session/not-found', details: { sessionId: root } }],
+      [new WorkspaceSessionDeleteOriginError(root), { code: 'gateway/bad-request' }],
+      [new WorkspaceSessionDeleteUnsupportedError(root), { code: 'session/delete-unsupported', details: { sessionId: root } }],
+      [new WorkspaceSessionReleaseTimeoutError(root, [root, child], 3000), {
+        code: 'workspace/session-delete-busy', details: { sessionId: root },
+      }],
+      [new SessionAlreadyOwnedError(child), { code: 'workspace/session-delete-busy', details: { sessionId: root } }],
+      [new WorkspaceSessionDeleteFailedError(root, [child], cause), {
+        code: 'workspace/session-delete-failed', details: { sessionId: root, remainingSessionIds: [child] },
+      }],
+    ] as const
+    for (const [error, expected] of refusals) {
+      deleteSession.mockRejectedValueOnce(error)
+      const failure = controller.deleteSession({ sessionId: root })
+      await expect(failure).rejects.toBeInstanceOf(RemoteError)
+      await expect(failure).rejects.toMatchObject({ ...expected, cause: error })
+    }
+    const unexpected = new Error('registry down')
+    deleteSession.mockRejectedValueOnce(unexpected)
+    await expect(controller.deleteSession({ sessionId: root })).rejects.toBe(unexpected)
+  })
+
   it('pins only known unarchived Sessions and unpins idempotently', async () => {
     const { controller, ctx, root } = await harness()
     const created = await controller.create({ path: stageDir(root, 'pins') })
@@ -568,6 +608,21 @@ describe('WorkspaceController follow', () => {
     }))
   })
 
+  it('reports Session deletion support in the baseline', async () => {
+    const { ctx } = await harness({ sessionDelete: true })
+    const abort = new AbortController()
+    const iterator = new WorkspaceFeed(ctx).follow(abort.signal)[Symbol.asyncIterator]()
+    try {
+      await expect(nextFrame(iterator)).resolves.toEqual({
+        type: 'baseline',
+        value: { items: [], environments: [], archivedSessionIds: [], pinnedSessionIds: [], capabilities: { sessionDelete: true } },
+      })
+    } finally {
+      abort.abort()
+      await iterator.return?.()
+    }
+  })
+
   it('rejects a committed Workspace record that names a missing environment', async () => {
     const { ctx, root } = await harness()
     const existing = await ctx.workspaceRegistry.create(stageDir(root, 'existing'))
@@ -658,7 +713,7 @@ describe('WorkspaceController follow', () => {
     const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
     await expect(nextFrame(iterator)).resolves.toEqual({
       type: 'baseline',
-      value: { items: [], environments: [], archivedSessionIds: [], pinnedSessionIds: [] },
+      value: { items: [], environments: [], archivedSessionIds: [], pinnedSessionIds: [], capabilities: { sessionDelete: false } },
     })
 
     // The environment of a new Workspace precedes the Workspace that names it.
@@ -767,6 +822,7 @@ describe('WorkspaceController follow', () => {
         environments: [expect.objectContaining({ environmentId: shown.workspace.defaultEnvironmentId })],
         archivedSessionIds: [],
         pinnedSessionIds: [shared.id],
+        capabilities: { sessionDelete: false },
       },
     })
 
@@ -883,6 +939,7 @@ describe('WorkspaceController follow', () => {
         environments: [viewOf(environments.require(kept.defaultEnvironmentId))],
         archivedSessionIds: [],
         pinnedSessionIds: [],
+        capabilities: { sessionDelete: false },
       },
     })
     // The lost Workspace's own change that follows sends nothing; the next frames are the kept Workspace's.
@@ -913,6 +970,7 @@ describe('WorkspaceController follow', () => {
         environments: [newer, older].map(workspace => viewOf(environments.require(workspace.defaultEnvironmentId))),
         archivedSessionIds: [],
         pinnedSessionIds: [],
+        capabilities: { sessionDelete: false },
       },
     })
 
@@ -943,6 +1001,7 @@ describe('WorkspaceController follow', () => {
         environments: [viewOf(environments.require(shown.defaultEnvironmentId))],
         archivedSessionIds: [],
         pinnedSessionIds: [],
+        capabilities: { sessionDelete: false },
       },
     })
 
