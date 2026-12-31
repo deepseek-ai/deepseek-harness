@@ -29,4 +29,14 @@ describe('fileMediaUrl', () => {
       expect(fileMediaUrl(base, '/work/image.png')).toBeUndefined()
     },
   )
+  it('names the Session and host only for an execution-host target', () => {
+    const url = new URL(fileMediaUrl('https://host/tools/dsh/', '/srv/img.png', { sessionId: 's-1', hostId: 'dev-01' })!)
+    expect(url.pathname).toBe('/tools/dsh/api/file')
+    expect(url.searchParams.get('path')).toBe('/srv/img.png')
+    expect(url.searchParams.get('sessionId')).toBe('s-1')
+    expect(url.searchParams.get('host')).toBe('dev-01')
+
+    const local = new URL(fileMediaUrl('https://host/', '/work/img.png', { sessionId: 's-1' })!)
+    expect([...local.searchParams.keys()]).toEqual(['path'])
+  })
 })

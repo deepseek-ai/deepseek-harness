@@ -1,7 +1,7 @@
-/** Single-Session dual-host (local + remote exec-host) file tree, search, concurrent preview tabs, and menus E2E. */
+/** Single-Session dual-host (local + remote exec-host) file tree, search, concurrent preview tabs, and `/api/file` E2E verification. */
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
@@ -33,6 +33,15 @@ const INSTALL_ANCHORS = [
 const SEED_DUAL_ID = 'remote-exec-host-preview-dual-e2e'
 const SEED_GUEST_GRANTED_ID = 'remote-exec-host-preview-guest-granted-e2e'
 const ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16"/></svg>'
+/** Distinct valid 1x1 PNG payloads for local vs remote `/api/file` verification. */
+const REMOTE_PIXEL_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+)
+const LOCAL_PIXEL_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
 
 async function syntheticSeed(name: string, prompt: string, reply: string): Promise<string> {
   await using fixture = await openSyntheticSession(name)
@@ -95,6 +104,8 @@ describe('web e2e: single-Session dual-host (local + remote exec-host) preview a
     await mkdir(remoteCwd, { recursive: true })
     await writeFile(join(remoteCwd, 'a.txt'), 'REMOTE BUILD ALPHA CONTENT\n')
     await writeFile(join(remoteCwd, 'remote-only.txt'), 'REMOTE ONLY FILE\n')
+    await writeFile(join(remoteCwd, 'pixel.png'), REMOTE_PIXEL_PNG)
+    await writeFile(join(remoteCwd, 'doc.md'), '# Remote Doc\n\n![remote pixel](./pixel.png)\n')
 
     scaffold = await launchWebScaffold({
       extraOverlayPath: join(root, 'exec-host.overlay.yml'),
@@ -107,8 +118,9 @@ describe('web e2e: single-Session dual-host (local + remote exec-host) preview a
     ])
     await writeFile(join(scaffold.workspaceCwd, 'a.txt'), 'LOCAL ALPHA CONTENT\n')
     await writeFile(join(scaffold.workspaceCwd, 'local-only.txt'), 'LOCAL ONLY FILE\n')
+    await writeFile(join(scaffold.workspaceCwd, 'pixel.png'), LOCAL_PIXEL_PNG)
 
-    const dualSeed = await syntheticSeed('dual-host-seed', 'Dual host session', 'DUAL_HOST_READY')
+    const dualSeed = await syntheticSeed('dual-host-seed', 'Dual host session', 'DUAL_HOST_READY\n\n![chat pixel](./pixel.png?v=1)')
     dualSessionId = await seedSession(scaffold, dualSeed, SEED_DUAL_ID, undefined, { createdAt: Date.now() - 60_000 })
     const guestSeed = await syntheticSeed('guest-granted-seed', 'Guest granted session', 'GUEST_GRANTED')
     guestGrantedSessionId = await seedSession(scaffold, guestSeed, SEED_GUEST_GRANTED_ID, undefined, { createdAt: Date.now() - 120_000 })
@@ -154,7 +166,7 @@ describe('web e2e: single-Session dual-host (local + remote exec-host) preview a
     if (failures.length > 0) throw new AggregateError(failures, 'Remote execution-host preview teardown failed')
   })
 
-  it('keeps concurrent local and remote preview tabs, search, downloads, and menus isolated under one sessionId and refuses guests', async () => {
+  it('keeps concurrent local and remote preview tabs, search, images, and /api/file isolated under one sessionId and refuses guests', async () => {
     onTestFailed(async () => {
       console.error('E2E pageErrors:', tripwire.pageErrors)
       console.error('E2E warnings:', tripwire.warnings)
@@ -167,12 +179,30 @@ describe('web e2e: single-Session dual-host (local + remote exec-host) preview a
 
     const localPath = join(scaffold.workspaceCwd, 'a.txt')
     const localOnlyPath = join(scaffold.workspaceCwd, 'local-only.txt')
+    const localPixelPath = join(scaffold.workspaceCwd, 'pixel.png')
     const remotePath = join(remoteCwd, 'a.txt')
     const remoteOnlyPath = join(remoteCwd, 'remote-only.txt')
+    const remoteDocPath = join(remoteCwd, 'doc.md')
+    const remotePixelPath = join(remoteCwd, 'pixel.png')
+
+    // The daemon shares the test machine's disk. Give the local provider a different PNG at the same absolute path.
+    const localFs = scaffold.ctx.fs
+    const resolveLocal = localFs.resolve.bind(localFs)
+    let localPixelLookups = 0
+    vi.spyOn(localFs, 'resolve').mockImplementation((path, options) => {
+      if (normalize(path) !== remotePixelPath) return resolveLocal(path, options)
+      localPixelLookups += 1
+      return resolveLocal(localPixelPath, options)
+    })
 
     // Open the session while local and open local a.txt in the first preview tab.
     await page.getByRole('treeitem').nth(1).click()
     await page.getByText('DUAL_HOST_READY', { exact: true }).waitFor({ timeout: 15_000 })
+    const chatImage = page.locator('img[alt="chat pixel"]')
+    await chatImage.waitFor({ timeout: 15_000 })
+    const localChatUrl = new URL(await chatImage.evaluate((el: HTMLImageElement) => el.src))
+    expect(localChatUrl.searchParams.get('path')).toBe(localPixelPath)
+    expect(localChatUrl.searchParams.has('host')).toBe(false)
     await page.locator('[data-sidebar-right-expand]').click()
     const column = page.locator('[data-rightbar-col]')
     await column.locator('[data-sidebar-right-guide-entry="files"]').click()
@@ -253,6 +283,40 @@ describe('web e2e: single-Session dual-host (local + remote exec-host) preview a
     await expect.poll(() => column.locator('[data-code-viewer] .cm-line').first().textContent(), { timeout: 15_000 })
       .toBe('REMOTE BUILD ALPHA CONTENT')
     expect(await column.locator('[data-open-path-open]').count()).toBe(0)
+
+    // Open doc.md on `build` so the Markdown image loads through `/api/file?...&host=build`.
+    await column.locator('[data-files-navigator-toggle]').click()
+    await column.locator(`[data-files-entry="file"][data-files-path="${remoteDocPath}"] button`).first().click()
+    await expect.poll(() => column.locator('[data-textpreview-path]').textContent(), { timeout: 15_000 }).toBe(remoteDocPath)
+    for (const img of [chatImage, column.locator('img[alt="remote pixel"]')]) {
+      await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0), { timeout: 15_000 })
+        .toBe(true)
+      const src = new URL(await img.evaluate((el: HTMLImageElement) => el.src))
+      expect(src.pathname).toMatch(/\/api\/file$/u)
+      expect(normalize(src.searchParams.get('path')!)).toBe(remotePixelPath)
+      expect(src.searchParams.get('host')).toBe('build')
+      expect(src.searchParams.get('sessionId')).toBe(dualSessionId)
+      const response = await page.request.get(src.href)
+      expect(response.status()).toBe(200)
+      expect(await response.body()).toEqual(REMOTE_PIXEL_PNG)
+    }
+    expect(localPixelLookups).toBe(0)
+
+    const control = new URL(await chatImage.evaluate((el: HTMLImageElement) => el.src))
+    control.searchParams.delete('host')
+    expect((await page.request.get(control.href)).status()).toBe(403)
+    expect(localPixelLookups).toBe(0)
+    control.searchParams.delete('sessionId')
+    const local = await page.request.get(control.href)
+    expect(local.status()).toBe(200)
+    expect(await local.body()).toEqual(LOCAL_PIXEL_PNG)
+    expect(localPixelLookups).toBeGreaterThan(0)
+    control.searchParams.set('sessionId', dualSessionId)
+    control.searchParams.set('host', 'denied')
+    expect((await page.request.get(control.href)).status()).toBe(403)
+    control.searchParams.set('host', 'build')
+    control.searchParams.delete('sessionId')
+    expect((await page.request.get(control.href)).status()).toBe(400)
 
     // Guest granted only on guestGrantedSessionId succeeds there and is refused on dualSessionId before lookup runs.
     const guestPeer = new Peer(scaffold.ctx, { principal: GUEST })

@@ -56,7 +56,10 @@ export function ChatView({
   usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag,
 }: ChatViewSlotProps) {
   const { getTriggerProps } = useContextMenu()
-  const execHost = useProjection('workingDirectoryHost') ?? undefined
+  const projectedHost = useProjection('workingDirectoryHost')
+  // Undefined until the projection arrives and again while a reconnect reloads it; null selects the local host.
+  const hostKnown = projectedHost !== undefined
+  const execHost = projectedHost ?? undefined
   const hostId = execHost?.id
   const getMarkdownTriggerProps = useCallback((target: MarkdownMenuTarget) => getTriggerProps(() => {
     const hostField = hostId === undefined ? {} : { hostId }
@@ -99,13 +102,18 @@ export function ChatView({
   const directory = execHost?.cwd ?? resolveWorkingDirectory(projectedCwd, cwd)
   const fileImages = useMemo(() => ({
     fileDrag,
-    resolve: (path: string) => fileMediaUrl(document.baseURI, resolveWorkspacePath(directory, path)),
-    resourceAddress: (path: string) => sessionFileAddress(sessionId, resolveWorkspacePath(directory, path), hostId),
+    // An unknown host withholds images: a URL without a host reads the same path on the local host.
+    resolve: (path: string) => hostKnown
+      ? fileMediaUrl(document.baseURI, resolveWorkspacePath(directory, path), { sessionId, hostId })
+      : undefined,
+    resourceAddress: hostKnown
+      ? (path: string) => sessionFileAddress(sessionId, resolveWorkspacePath(directory, path), hostId)
+      : undefined,
     labels: {
       open: t('image.open'), loading: t('image.loading'), failed: t('image.failed'),
       dialog: t('image.dialog'), close: t('image.close'),
     },
-  }), [directory, hostId, t, fileDrag, sessionId])
+  }), [directory, hostId, hostKnown, t, fileDrag, sessionId])
   const codeLabels = useMemo(() => markdownLabels(t).code, [t])
   // Every fence in the flow dispatches by language; the content is the plain
   // code block, so a language without a layer renders as code without diff rows.

@@ -28,7 +28,7 @@ kind: "package-library"
 
 `sessionFileAddress(sessionId, path, hostId?)` 将 `\` 归一为 `/`，去掉前导 `./`，但保留前导 `/` 字符；传入 `hostId` 时附加 `?host=<encodedHostId>`。id 和每个路径段都做组件编码，`:` 保持字面。`fileAddressFor(sessionId, cwd, path, hostId?)` 始终构造 Session 地址，并在能得到绝对路径时把它写进地址，因此 Session 的目录移动后该地址仍指向同一个文件：绝对路径原样保留，相对路径与 `cwd` 拼接。只有 `cwd` 未知时相对路径才保持相对。`absoluteFileAddress(absolutePath)` 只构造不带 Session 的形式。`parseFileAddress(address)` 检查精确的文件地址前缀、在存在 `host` 查询参数时解码它（忽略其他查询参数与片段）、逐段解码，并为 Session 地址返回 `{ scope, sessionId, path, hostId? }`，为不带 Session 的形式返回 `{ scope, path }`。其他 type 或 scheme、未知作用域、缺 id 或路径，或错误转义都返回 `undefined`。
 
-`fileMediaUrl(base, path)` 从已解码的绝对路径生成带认证文件路由的 URL，支持 HTTP(S) 应用基址与桌面端 `dsh-app://app/` 来源，保留字面量百分号与部署前缀，并拒绝其他应用基址、相对路径、网络路径前缀和控制字符。Markdown 调用方先解码所写 URL；原生文件卡片路径原样传入。
+`fileMediaUrl(base, path, target?)` 从已解码的绝对路径与可选 `{ sessionId, hostId? }` 目标生成带认证文件路由的 URL，目标带 `hostId` 时附加 `sessionId=...&host=...`，支持 HTTP(S) 应用基址与桌面端 `dsh-app://app/` 来源，保留字面量百分号与部署前缀，并拒绝其他应用基址、相对路径、网络路径前缀和控制字符。Markdown 调用方先解码所写 URL；原生文件卡片路径原样传入。
 
 -----
 

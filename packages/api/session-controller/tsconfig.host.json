@@ -131,6 +131,12 @@
     },
     {
       "path": "../../util/brand"
+    },
+    {
+      "path": "../workspace-files/tsconfig.host.json"
+    },
+    {
+      "path": "../../util/workspace-path"
     }
   ]
 }

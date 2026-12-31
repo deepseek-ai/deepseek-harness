@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MarkdownDelegateProvider } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { fileMediaUrl } from '@deepseek-ai/dsh-util-workspace-path'
 import { AssistantMarkdown, localPathMediaUrl } from '../src/client/chat/AssistantMarkdown.tsx'
 import { useDetailedPresentation } from './presentation-fixture.client.ts'
 import { unusedImageLoader } from './reasoning-component-fixture.tsx'
@@ -87,6 +89,58 @@ describe('AssistantMarkdown local-path images', () => {
     )
     expect(container.querySelector('img')).toBeNull()
     expect(container.textContent).toContain('diagram')
+  })
+
+  it('routes settled query-suffixed images through fileImages on local and remote hosts and suppresses streaming images', () => {
+    vi.spyOn(document, 'baseURI', 'get').mockReturnValue(BASE)
+    const remoteFileImages = {
+      fileDrag: { prepare: vi.fn(async () => ({ start: () => true, release: () => {} })), reportFailure: vi.fn() },
+      resolve: (path: string) => fileMediaUrl(BASE, path, { sessionId: 's-remote', hostId: 'dev-01' }),
+      labels: {
+        dragFailed: 'drag failed', open: 'open', dialog: 'dialog', close: 'close', loading: 'loading', failed: 'failed',
+      },
+    }
+    const content = (streaming: boolean) => (
+      <MarkdownDelegateProvider fileImages={remoteFileImages}>
+        <AssistantMarkdown renderSlot={() => null} useDisclosure={useDisclosure} useGroupAction={useSearchableHidden}
+          usePresentation={useDetailedPresentation}
+          blocks={[textBlock('![a](/srv/app/a.png) ![b](/srv/app/b.png?v=1)')]}
+          streaming={streaming}
+          loadImage={unusedImageLoader}
+          t={t}
+        />
+      </MarkdownDelegateProvider>
+    )
+    const view = render(content(true))
+    expect(view.container.querySelectorAll('img')).toHaveLength(0)
+    view.rerender(content(false))
+    const imgs = [...view.container.querySelectorAll('img')]
+    expect(imgs).toHaveLength(2)
+    for (const [index, expectedPath] of [['0', '/srv/app/a.png'], ['1', '/srv/app/b.png']] as const) {
+      const url = new URL(imgs[Number(index)]!.getAttribute('src') ?? '')
+      expect(url.searchParams.get('path')).toBe(expectedPath)
+      expect(url.searchParams.get('sessionId')).toBe('s-remote')
+      expect(url.searchParams.get('host')).toBe('dev-01')
+    }
+
+    const localFileImages = {
+      ...remoteFileImages,
+      resolve: (path: string) => fileMediaUrl(BASE, path),
+    }
+    view.rerender(
+      <MarkdownDelegateProvider fileImages={localFileImages}>
+        <AssistantMarkdown renderSlot={() => null} useDisclosure={useDisclosure} useGroupAction={useSearchableHidden}
+          usePresentation={useDetailedPresentation}
+          blocks={[textBlock('![c](/tmp/chart.png?v=2)')]}
+          streaming={false}
+          loadImage={unusedImageLoader}
+          t={t}
+        />
+      </MarkdownDelegateProvider>,
+    )
+    const localUrl = new URL(view.container.querySelector('img[alt="c"]')?.getAttribute('src') ?? '')
+    expect(localUrl.searchParams.get('path')).toBe('/tmp/chart.png')
+    expect(localUrl.searchParams.get('host')).toBeNull()
   })
 })
 
