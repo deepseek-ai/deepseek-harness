@@ -612,6 +612,8 @@ describe('RowActionToast', () => {
     notify({ kind: 'sessionDeleted' })
     expect(screen.getByRole('alert').textContent).toBe(translate('toast.sessionDeleted'))
     expect(screen.queryByRole('button')).toBeNull()
+    notify({ kind: 'sessionDeleteBusy' })
+    expect(screen.getByRole('alert').textContent).toBe(translate('toast.sessionDeleteBusy'))
     notify({ kind: 'sessionDeleteFailed' })
     expect(screen.getByRole('alert').textContent).toBe(translate('toast.sessionDeleteFailed'))
   })

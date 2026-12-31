@@ -89,8 +89,8 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   private archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds'] = []
   private pinnedSessionIds: WorkspacePinValue['pinnedSessionIds'] = []
   private deletingSessionIds: WorkspaceSnapshot['deletingSessionIds'] = []
-  /** Requested deletion roots still awaiting their reply, with the number of pending requests for each. */
-  private readonly pendingDeletions = new Map<WorkspaceDeleteSessionRequest['sessionId'], number>()
+  /** Deletion requests still awaiting their reply; concurrent requests for one Session are separate members. */
+  private readonly pendingDeletions = new Set<WorkspaceDeleteSessionRequest>()
   /** Session ids are never reused, so a deleted Session stays hidden until the Session list drops it. */
   private readonly deletedSessionIds = new Set<WorkspaceDeleteSessionRequest['sessionId']>()
   private capabilities: WorkspaceCapabilities = { sessionDelete: false }
@@ -327,27 +327,26 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   async deleteSession(
     sessionId: WorkspaceDeleteSessionRequest['sessionId'],
   ): Promise<RemoteResult<WorkspaceDeleteSessionValue>> {
-    this.pendingDeletions.set(sessionId, (this.pendingDeletions.get(sessionId) ?? 0) + 1)
+    const request: WorkspaceDeleteSessionRequest = { sessionId }
+    this.pendingDeletions.add(request)
     this.installDeleting()
     let result: RemoteResult<WorkspaceDeleteSessionValue>
     try {
-      result = await this.remote.deleteSession({ sessionId })
+      result = await this.remote.deleteSession(request)
     } catch (error: unknown) {
-      this.settleDeletion(sessionId, [])
+      this.settleDeletion(request, [])
       throw error
     }
-    if (result.ok) this.settleDeletion(sessionId, result.value.deletedSessionIds)
-    else this.settleDeletion(sessionId, result.error.code === 'session/not-found' ? [sessionId] : [])
+    if (result.ok) this.settleDeletion(request, result.value.deletedSessionIds)
+    else this.settleDeletion(request, result.error.code === 'session/not-found' ? [sessionId] : [])
     return result
   }
 
   private settleDeletion(
-    sessionId: WorkspaceDeleteSessionRequest['sessionId'],
+    request: WorkspaceDeleteSessionRequest,
     deletedSessionIds: WorkspaceDeleteSessionValue['deletedSessionIds'],
   ): void {
-    const pending = (this.pendingDeletions.get(sessionId) ?? 1) - 1
-    if (pending === 0) this.pendingDeletions.delete(sessionId)
-    else this.pendingDeletions.set(sessionId, pending)
+    this.pendingDeletions.delete(request)
     for (const id of deletedSessionIds) this.deletedSessionIds.add(id)
     this.installDeleting()
   }
@@ -562,7 +561,8 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   }
 
   private installDeleting(): void {
-    const deletingSessionIds = [...new Set([...this.deletedSessionIds, ...this.pendingDeletions.keys()])]
+    const pendingSessionIds = [...this.pendingDeletions].map(request => request.sessionId)
+    const deletingSessionIds = [...new Set([...this.deletedSessionIds, ...pendingSessionIds])]
     if (deletingSessionIds.length === this.deletingSessionIds.length
       && deletingSessionIds.every((id, index) => id === this.deletingSessionIds[index])) return
     this.deletingSessionIds = deletingSessionIds
