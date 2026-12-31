@@ -83,6 +83,8 @@ export async function harness(options: {
   backend?: StorageBackend
   direct?: true
   sessionController?: false
+  /** Session persistence the composition sees; defaults to a `stat`-only fake. */
+  persistence?: object
   config?: Config
 } = {}) {
   const ctx = new Context()
@@ -116,7 +118,7 @@ export async function harness(options: {
   }
   const flush = vi.fn(async () => {})
   ctx.on('session/flush', flush)
-  ctx.provide('sessionPersistence', { stat } as never)
+  ctx.provide('sessionPersistence', (options.persistence ?? { stat }) as never)
   await options.beforeService?.(ctx, facility)
   let fiber: Context['fiber']
   if (options.direct) {

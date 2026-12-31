@@ -18,6 +18,7 @@ import type {
 } from '@deepseek-ai/dsh-session'
 import type { ReadonlySessionData, SessionStoredStateRows } from '@deepseek-ai/dsh-session-data'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
+import type {} from '@deepseek-ai/dsh-workspace'
 import { projectionCacheDomainSpec } from './spec.ts'
 import type { CheckpointIdentity, CheckpointRecord } from './spec.ts'
 
@@ -103,7 +104,8 @@ interface DirtyState {
  * (count/interval triggers from {@link Config}) plus three mandatory points —
  * session creation, `turn/end`, and session disposal (the live-to-cold
  * moment) — and serves the stored rows of a session id to the `sessionData`
- * provider. Every durable write is fail-soft:
+ * provider. `workspace/session-deleted` removes the records of
+ * permanently deleted Sessions. Every durable write is fail-soft:
  * failures log a warning and the cache self-heals on the next write.
  */
 export class SessionProjectionCache extends Service {
@@ -261,6 +263,13 @@ export class SessionProjectionCache extends Service {
       void this.flushSoft(session, 'detach')
       this.markClean(session)
       this.dirty.delete(session)
+    })
+
+    // A settled permanent deletion drops the records of its deleted members.
+    // The detach write that releasing a live Session queued is earlier on the
+    // same write chain, so no checkpoint of a deleted Session survives this batch.
+    this.ctx.on('workspace/session-deleted', async ({ sessionIds }) => {
+      await this.requireTable().deleteMany(sessionIds)
     })
 
     // With the plugin (their sessions outlive the cache): clear pending

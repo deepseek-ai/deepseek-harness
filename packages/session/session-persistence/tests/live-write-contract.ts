@@ -191,6 +191,19 @@ export function runLiveWritePathContract(
       await ctx.fiber.dispose()
     })
 
+    it('session/flush settles with the close when the writer closes during the drain', async () => {
+      const { ctx } = await make()
+      const session = await createLiveSession(ctx, { id: brandString<SessionId>('flush-joins-close') })
+      const handle = await ctx.sessionPersistence.create(session.header)
+      session.append('turn/start', { turn: 1 })
+      const flushed = ctx.sessions.flush(session)
+      const closed = handle.close()
+      await expect(flushed).resolves.toBe(true)
+      await closed
+      expect((await readAll(ctx.sessionPersistence, session.id)).map(event => event.seq)).toEqual([0])
+      await ctx.fiber.dispose()
+    })
+
     it('service-level flush drains every active handle and aggregates the failures', async () => {
       const { ctx } = await make()
       const healthy = await createLiveSession(ctx, { id: brandString<SessionId>('flush-all-healthy') })

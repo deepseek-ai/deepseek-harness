@@ -5,8 +5,8 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { errorChain, type MessageSource } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-client-file-upload'
-import type { SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionObservation, SessionRecord } from '@deepseek-ai/dsh-session-query'
 import { Remote, RemoteError, TypertRemoteService, principalOf } from '@deepseek-ai/dsh-typert-protocol'
 import { canonicalClientTimeZone } from '@deepseek-ai/dsh-util-time'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -120,6 +120,9 @@ export class SessionController extends TypertRemoteService {
   private readonly listWorkSliceMs: number
   private readonly searchExpandedLimit: number
   private readonly promotions = new Set<Promise<void>>()
+  private readonly releases = new Set<Promise<void>>()
+  /** The latest release of each Session whose stored record is being read; a deletion removes the entry. */
+  private readonly pendingReleases = new Map<SessionId, symbol>()
 
   /**
    * @param ctx - Host context containing the Session capability assembly.
@@ -149,6 +152,9 @@ export class SessionController extends TypertRemoteService {
     ctx.effect(() => async () => {
       await Promise.allSettled([...this.promotions])
     }, 'session-controller.promotions')
+    ctx.effect(() => async () => {
+      await Promise.allSettled([...this.releases])
+    }, 'session-controller.releases')
     // Assistant-stream observation must be live before the list read yields: an Agent's
     // opening frame arriving during that await would otherwise have no listener.
     this.historyController = new HistoryController(ctx)
@@ -169,8 +175,22 @@ export class SessionController extends TypertRemoteService {
     ctx.on('session/created', (session) => {
       ctx.emit('api-session/added', this.listState.summaryFor(session))
     })
+    // A Session leaving the Host registry stays listed, as a cold row, while
+    // storage holds a listable record of it; otherwise clients drop it.
     ctx.on('session/disposed', (session) => {
-      ctx.emit('api-session/removed', session.id)
+      const task = this.publishRelease(session)
+      this.releases.add(task)
+      void task.finally(() => { this.releases.delete(task) })
+    })
+    // A stop, for archive or deletion, releases the Agents this controller
+    // holds; a later open resumes them. Deleted members, including Sessions
+    // that were never live, leave client lists.
+    ctx.on('workspace/session-stop', ({ sessionIds }) => this.agents.release(sessionIds))
+    ctx.on('workspace/session-deleted', ({ sessionIds }) => {
+      for (const sessionId of sessionIds) {
+        this.pendingReleases.delete(sessionId)
+        ctx.emit('api-session/removed', sessionId)
+      }
     })
     const publishAgentAvailability = ({ agent }: { agent: Agent }): undefined => {
       if (ctx.sessions.get(agent.id) === agent.session) {
@@ -189,6 +209,36 @@ export class SessionController extends TypertRemoteService {
       if (event.type !== 'user/message' || event.data.source.kind !== 'user') return
       ctx.emit('api-session/activity', session.id, event.time)
     })
+  }
+
+  /**
+   * Publish the list change for a Session that left the Host registry.
+   * A stored record with a working directory is re-listed cold; a Session
+   * storage does not hold is deleted for clients. A failed storage read
+   * publishes nothing, so the unavailable row that `agent/disposed` published
+   * stays. Nothing is published either when, during the read, a deletion
+   * announced the Session, which already published `api-session/removed`, or
+   * the Session was released again, which publishes from its own read.
+   * @param session - Session that left the registry.
+   */
+  private async publishRelease(session: Session): Promise<void> {
+    const release = Symbol(session.id)
+    this.pendingReleases.set(session.id, release)
+    let current = false
+    let record: Pick<SessionRecord, 'header' | 'formatStatus'> | undefined
+    try {
+      record = await this.ctx.get('sessionPersistence')?.stat(session.id)
+    } catch (error) {
+      this.ctx.logger.warn(`session-controller: reading stored Session "${session.id}" after release failed: ${errorChain(error)}`)
+      return
+    } finally {
+      current = this.pendingReleases.get(session.id) === release
+      if (current) this.pendingReleases.delete(session.id)
+    }
+    // Teardown disposes every Session; no client listens once this scope stops.
+    if (!current || !this.ctx.fiber.isReady || this.ctx.sessions.get(session.id) !== undefined) return
+    if (record?.header.cwd === undefined) this.ctx.emit('api-session/removed', session.id)
+    else this.ctx.emit('api-session/added', this.listState.summarizeCold(record))
   }
 
   /**

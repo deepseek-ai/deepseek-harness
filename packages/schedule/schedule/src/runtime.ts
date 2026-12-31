@@ -28,7 +28,7 @@ import { formatScheduleLocalTime } from './domain.ts'
 import { appendDelivery } from './delivery-history.ts'
 import { createSpecOf, destinationOf, legacyDirectoryOf } from './storage.ts'
 import type { ScheduleStoredCreate, ScheduleTask } from './storage.ts'
-import type { DeliveryRetentionBounds, ScheduleDeliveryReceipt, ScheduleId } from './types.ts'
+import type { DeliveryRetentionBounds, ScheduleDeliveryReceipt, ScheduleId, ScheduleRecord } from './types.ts'
 
 /** Fixed per-task delivery floor interval, timed or manual, of a target other than `new`; it matches the shortest recurrence spacing. */
 export const MIN_DELIVERY_INTERVAL_MS = MIN_EVERY_INTERVAL_SECONDS * 1_000
@@ -89,6 +89,12 @@ function batchSessionOf(task: ScheduleTask): SessionIdType | undefined {
     : undefined
 }
 
+/** Whether a delivery failure reports a target Session that no longer exists. */
+function targetMissing(error: unknown): boolean {
+  return error instanceof SessionPersistenceNotFoundError
+    || (error instanceof RemoteError && error.code === 'session/not-found')
+}
+
 /** Receives time and task inputs; delivery and management share the serialized operation. */
 export class ScheduleRuntime {
   private readonly time: TimeSource
@@ -105,6 +111,7 @@ export class ScheduleRuntime {
    * @param sessionController - Acquire the creation provider, awaiting its binding and retaining it for this transaction.
    * @param directoryWorkspace - Resolve the Workspace that a creation target's directory still names, or undefined
    *   when it names none; only a directory stored before Schedule version 3 names one.
+   * @param forget - Remove tasks whose target Session no longer exists, inside the current transaction.
    */
   constructor(
     private readonly ctx: Context,
@@ -117,6 +124,7 @@ export class ScheduleRuntime {
     private readonly sessionController: () => Context['sessionController'] | undefined
       | Promise<Context['sessionController'] | undefined>,
     private readonly directoryWorkspace: (directory: string) => Promise<TargetWorkspace | undefined>,
+    private readonly forget: (ids: readonly ScheduleRecord['id'][]) => Promise<void>,
   ) {
     this.time = new TimeSource(async () => {
       try {
@@ -192,7 +200,7 @@ export class ScheduleRuntime {
         }
         return { task, admitted: false }
       }
-      const target = await this.resolveTarget(task)
+      const target = await this.resolvedOrForgotten(task, async () => this.resolveTarget(task))
       if (this.time.isClosing) throw new SourceError('The Schedule runtime is stopping.', 'SOURCE_CLOSED')
       // Sample after Session restoration, which can take longer than one delivery interval.
       const occurrenceAt = new Date(Date.now()).toISOString()
@@ -319,12 +327,82 @@ export class ScheduleRuntime {
       const failedAt = Date.now()
       const ids = pending.map(member => member.record.id)
       this.ctx.logger.warn(`schedule: reminders ${JSON.stringify(ids)} were not acknowledged: ${String(error)}`)
+      // A target Session confirmed gone from persistence never receives this delivery, so the task cannot stay armed.
+      if (targetMissing(error)) await this.forgetMissingTargets(pending, error)
       return pending.filter(member => Date.parse(member.record.scheduledAt) <= failedAt).map(member => member.record.id)
     }
   }
 
-  /** Earliest wall-clock instant at which this task may admit another delivery. */
-  private nextAdmissionAt(task: ScheduleTask): number {
+  /**
+   * Resolve a delivery target, removing a `session` target's task when that Session no longer exists.
+   *
+   * A failed deletion clean-up can leave such a task behind, and every later delivery would find the missing Session.
+   * @param task - Task whose target is resolved.
+   * @param resolve - Target resolution to run.
+   * @returns The resolved target; a missing target Session still rejects with the resolution failure.
+   */
+  private async resolvedOrForgotten(
+    task: ScheduleTask,
+    resolve: () => Promise<DeliveryTarget>,
+  ): Promise<DeliveryTarget> {
+    try {
+      return await resolve()
+    } catch (error: unknown) {
+      if (task.target.kind === 'session' && await this.targetGone(task.target.sessionId, error)) {
+        await this.forgetTasks([task.record.id])
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Whether a failed delivery reports a target Session that session persistence confirms no longer exists.
+   *
+   * `session/not-found` also covers a stored Session that cannot be resumed, so only a `stat` miss removes its tasks;
+   * a failed `stat` keeps them.
+   * @param sessionId - Target Session of the failed delivery.
+   * @param error - Failure reported by target resolution or delivery.
+   * @returns Whether the task may be removed.
+   */
+  private async targetGone(sessionId: SessionIdType, error: unknown): Promise<boolean> {
+    if (!targetMissing(error)) return false
+    try {
+      return (await this.ctx.sessionPersistence.stat(sessionId)) === undefined
+    } catch (statError: unknown) {
+      this.ctx.logger.warn(`schedule: checking deleted target session ${sessionId} failed: ${String(statError)}`)
+      return false
+    }
+  }
+
+  /**
+   * Remove the delivered tasks whose `session` target no longer exists.
+   *
+   * A rejected removal is logged: the next delivery attempt retries it.
+   * @param pending - Tasks whose delivery failed without committing.
+   * @param error - Failure reported by the delivery.
+   */
+  private async forgetMissingTargets(pending: readonly ScheduleTask[], error: unknown): Promise<void> {
+    const ids: ScheduleRecord['id'][] = []
+    for (const member of pending) {
+      if (member.target.kind !== 'session') continue
+      if (await this.targetGone(member.target.sessionId, error)) ids.push(member.record.id)
+    }
+    await this.forgetTasks(ids)
+  }
+
+  /**
+   * Remove tasks the caller found undeliverable.
+   * @param ids - Tasks to remove.
+   */
+  private async forgetTasks(ids: readonly ScheduleRecord['id'][]): Promise<void> {
+    try {
+      await this.forget(ids)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`schedule: removing tasks of deleted session(s) ${JSON.stringify(ids)} failed: ${String(error)}`)
+    }
+  }
+
+  /** Earliest wall-clock instant at which this task may admit another delivery. */  private nextAdmissionAt(task: ScheduleTask): number {
     const receipt = task.lastDelivery
     if (receipt === undefined) return Number.NEGATIVE_INFINITY
     const interval = task.target.kind === 'new' ? this.limits.newSessionIntervalMs : MIN_DELIVERY_INTERVAL_MS

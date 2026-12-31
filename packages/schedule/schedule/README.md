@@ -186,6 +186,8 @@ History stays with the task and is pruned only on append. Missing old history ke
 
 `archiveAdmission()` reports active tasks whose `session` or reserved `new_once` target has the matching Session id. Stop deletes the set in one domain batch inside the same FIFO. A rejected batch announces `schedule/changed` so observers read the catalog again; an `unknown-state` failure quarantines the domain until it is reopened. Delivery refuses archived destination Sessions, including reserved retries. Reads and deletion never activate Sessions.
 
+Permanent deletion first dispatches the same stop for every member, so their active tasks are deleted without a change notice. On `workspace/session-deleted`, Schedule deletes, for the deleted members only, inside the same FIFO every remaining task whose `session` or `new_once` target is a deleted Session, whatever its status, and clears the reserved delivery Session of a `new` task when that Session is deleted, so its next delivery reserves a fresh one. A failed batch rejects the listener, which the Workspace registry logs, and retries the same Sessions in the next queue slot. When a delivery reports a missing target Session, Schedule calls `sessionPersistence.stat` and removes the task only when persistence no longer holds the Session; `session/not-found` for a stored Session that cannot resume, or a failing `stat`, keeps the task. These removals notify no Session.
+
 <a id="source-delivery"></a>
 ### Source delivery
 

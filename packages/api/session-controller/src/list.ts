@@ -127,7 +127,13 @@ export class ApiSessionList {
     return items
   }
 
-  private summarizeCold({ header, formatStatus }: SessionRecord): SessionSummary {
+  /**
+   * Build the list row of a stored Session that is not live.
+   * @param record - stored header and format status.
+   * @returns cold summary with cached projections when available.
+   */
+  summarizeCold(record: Pick<SessionRecord, 'header' | 'formatStatus'>): SessionSummary {
+    const { header, formatStatus } = record
     const projections = this.projectionsFor(header, undefined)
     const metadata = projections?.values.sessionListMetadata
     return {

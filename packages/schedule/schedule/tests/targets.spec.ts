@@ -57,7 +57,7 @@ async function setup(tasks: ScheduleTask[], limits = LIMITS, options: Parameters
   /** Stands in for the service's lookup of the Workspace that a directory stored before version 3 names. */
   const directoryWorkspace = vi.fn<(directory: string) => Promise<TargetWorkspace | undefined>>(async () => undefined)
   const runtime = new ScheduleRuntime(
-    test.ctx, () => tasks, work => work(), commit, () => {}, limits, test.resolveAgent, () => test.ctx.get('sessionController'), directoryWorkspace,
+    test.ctx, () => tasks, work => work(), commit, () => {}, limits, test.resolveAgent, () => test.ctx.get('sessionController'), directoryWorkspace, async () => {},
   )
   runtimes.push(runtime)
   return { ...test, agents, commit, runtime, directoryWorkspace }

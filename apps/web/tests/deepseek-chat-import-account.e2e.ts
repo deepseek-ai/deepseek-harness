@@ -209,7 +209,6 @@ it('refreshes the Session list after account import and shows both titles after 
     const stored = await scaffold.ctx.sessionPersistence.list()
     const imported = stored.filter(snapshot => snapshot.header.createdAt < Date.UTC(2026, 10, 12))
     expect(imported).toHaveLength(2)
-    // A late api-session/removed event can hide a stored Session even when the import refresh returned both IDs.
     const { result } = await refresh.json() as { result: RemoteResult<SessionListValue> }
     if (!result.ok) throw new Error(`session/list failed: ${result.error.message}`)
     const listedIds = result.value.items.map(item => item.sessionId)

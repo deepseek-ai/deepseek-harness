@@ -15,6 +15,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { MessageId, type ContextFormed, type UserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
+import type {} from '@deepseek-ai/dsh-workspace'
 import { defineDomain, domainTable, type Domain } from '@deepseek-ai/dsh-storage-domain'
 import type {
   ImChatKey, ImConfig, ImDelivery, ImMessage, ImResetOptions, ImSessionFilter, ImSessionRecord, ImSessions,
@@ -48,6 +49,9 @@ export interface StoredDelivery {
   createdAt: number
   admitted: boolean
 }
+
+/** Reset reason of a key whose current Session the Workspace permanently deletes. */
+export const SESSION_DELETED_RESET_REASON = 'workspace:session-deleted'
 
 /** One durable reset receipt, keyed `${key}|${operationId}`. */
 export interface StoredReset {
@@ -151,7 +155,52 @@ export class ImSessionHost implements ImSessions {
   private held = false
   private disposed = false
 
-  constructor(readonly ctx: Context, readonly config: ImConfig, readonly deps: ImSessionHostDeps) {}
+  constructor(readonly ctx: Context, readonly config: ImConfig, readonly deps: ImSessionHostDeps) {
+    ctx.on('workspace/session-stop', ({ sessionIds }) => this.releaseStopped(sessionIds))
+    ctx.on('workspace/session-deleted', ({ sessionIds }) => this.resetDeleted(sessionIds))
+  }
+
+  /**
+   * Release the Agents this host holds for stopped Sessions, without advancing any key: an archived Session stays
+   * bound and resumes on its next message, and a deletion can still fail, in which case the key must keep pointing
+   * at its Session. Every Agent is attempted even when another fails.
+   * @param sessionIds - Sessions the Workspace is stopping.
+   * @returns A promise that rejects with an `AggregateError` of every failed release.
+   */
+  private async releaseStopped(sessionIds: readonly SessionId[]): Promise<void> {
+    const results = await Promise.allSettled(sessionIds.map(sessionId => this.deps.agents.dispose(sessionId)))
+    const failures: unknown[] = []
+    for (const result of results) if (result.status === 'rejected') failures.push(result.reason)
+    if (failures.length > 0) {
+      throw /* plain-error: Groups independent release failures; the Workspace registry only logs them. */ new AggregateError(
+        failures, 'IM could not release stopped Sessions',
+      )
+    }
+  }
+
+  /**
+   * Reset every key whose current generation runs a Session that a settled Workspace deletion removed, so the
+   * next message opens a fresh Session instead of reopening the deleted one. A generation another reset already
+   * advanced is left alone. Every key is attempted even when another fails.
+   * @param sessionIds - Sessions the Workspace deleted.
+   * @returns A promise that rejects with an `AggregateError` of every failed reset, which the Workspace registry logs.
+   */
+  private async resetDeleted(sessionIds: readonly SessionId[]): Promise<void> {
+    const records = sessionIds.flatMap((sessionId) => {
+      const key = this.ids.get(sessionId)
+      const record = key === undefined ? undefined : this.records.get(key)
+      return record === undefined ? [] : [record]
+    })
+    const results = await Promise.allSettled(records.map(record =>
+      this.reset(record.key, SESSION_DELETED_RESET_REASON, { expectedGeneration: record.generation })))
+    const failures: unknown[] = []
+    for (const result of results) if (result.status === 'rejected') failures.push(result.reason)
+    if (failures.length > 0) {
+      throw /* plain-error: Groups independent reset failures; the Workspace registry only logs them. */ new AggregateError(
+        failures, 'IM could not reset deleted Sessions',
+      )
+    }
+  }
 
   /** Open the domain, load records, start recovery of pending deliveries unless held. */
   async start(): Promise<void> {

@@ -41,6 +41,18 @@ function summary(sessionId: SessionId, over: SummaryOver = {}) {
   return { agentAvailable: true, sessionId, updatedAt: 100, running: false, blank: false, ...over }
 }
 
+
+/** The Host's release notification for a stored Session: its row re-listed cold. */
+function released(manager: SessionManager, sessionId: SessionId): void {
+  const row = manager.getListSnapshot().items.find(item => item.sessionId === sessionId)
+  if (row === undefined) throw new Error(`no listed row for ${sessionId}`)
+  manager.handleSessionAdded(summary(sessionId, {
+    running: false, agentAvailable: false, updatedAt: row.updatedAt, blank: row.blank,
+    ...(row.origin === 'subagent' ? { origin: row.origin } : {}),
+    ...(row.parentSessionId === undefined ? {} : { parentSessionId: row.parentSessionId }),
+  }))
+}
+
 function makeManager(
   mock: RemoteMock,
   remote: ClientTestFixtures['remote'],
@@ -213,6 +225,18 @@ describe('SessionManager instances', () => {
 
       expect(manager.getListSnapshot().items[0]).toMatchObject({ blank: true, running: false })
     }
+  })
+
+  it('keeps a durable subagent row on release and drops it on permanent deletion', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    manager.handleSessionAdded(summary(S1, { origin: 'subagent', parentSessionId: S2 }))
+
+    released(manager, S1)
+    expect(manager.getListSnapshot().items).toEqual([expect.objectContaining({ sessionId: S1, running: false })])
+
+    manager.handleSessionRemoved(S1)
+    expect(manager.getListSnapshot().items).toEqual([])
   })
 
   it('retains running observations after re-addition while an older list response is pending', async ({ mock, remote }) => {
@@ -915,7 +939,7 @@ describe('subagent catalogs', () => {
     })
     expect(remote.session.projections.mock.calls.map(([request]) => request)).toHaveLength(listCalls)
 
-    manager.handleSessionRemoved(S2)
+    released(manager, S2)
     expect(manager.getListSnapshot().items.find(item => item.sessionId === S2)).toMatchObject({
       origin: 'subagent', parentSessionId: S1, running: false,
     })
@@ -1129,7 +1153,7 @@ describe('subagent catalogs', () => {
         { key: 'subagentCatalog', val: [{ id: S2, createdAt: 1, mode: 'one-shot' }] },
       ],
     })
-    manager.handleSessionRemoved(S2)
+    released(manager, S2)
     expect(manager.getListSnapshot().items[0]).toMatchObject({ title: 'finished child', running: false })
     expect(manager.getListSnapshot().items.find(item => item.sessionId === S2)?.running).toBe(false)
   })
@@ -1165,6 +1189,20 @@ describe('subagent catalogs', () => {
     await read
     expect(manager.getListSnapshot().items.some(item => item.sessionId === S1)).toBe(false)
     expect(remote.session.projections.mock.calls.map(([request]) => request)).toHaveLength(1)
+  })
+
+  it('aborts the projection read of a released durable subagent and keeps its row', async ({ mock, remote }) => {
+    const response = Promise.withResolvers<Awaited<ReturnType<typeof remote.session.projections>>>()
+    remote.session.projections.mockImplementation(() => response.promise)
+    const manager = makeManager(mock, remote)
+    manager.handleSessionAdded(summary(S2, { origin: 'subagent', parentSessionId: S1 }))
+    const read = manager.refreshProjections(S2)
+    const signal = remote.session.projections.mock.calls[0]?.[1]
+    released(manager, S2)
+    expect(signal?.aborted).toBe(true)
+    response.resolve(ok({ kind: 'sequenced', asOfSeq: 0, values: {} }))
+    await read
+    expect(manager.getListSnapshot().items.find(item => item.sessionId === S2)).toMatchObject({ origin: 'subagent', running: false })
   })
 
   it('represents a missing parent as an empty unavailable catalog', async ({ mock, remote }) => {

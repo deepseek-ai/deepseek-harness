@@ -43,7 +43,7 @@ async function setup(tasks: ScheduleTask[], options: Parameters<typeof harness>[
     tasks[index] = task
   })
   const changed = vi.fn<() => void>()
-  const runtime = new ScheduleRuntime(test.ctx, () => tasks, work => work(), commit, changed, LIMITS, test.resolveAgent, () => test.ctx.get('sessionController'), async () => undefined)
+  const runtime = new ScheduleRuntime(test.ctx, () => tasks, work => work(), commit, changed, LIMITS, test.resolveAgent, () => test.ctx.get('sessionController'), async () => undefined, async () => {})
   runtimes.push(runtime)
   return { ...test, agent, followup: agent.followup, runtime, commit, changed }
 }
@@ -73,7 +73,7 @@ it.each(['closed', 'other-code', 'foreign'] as const)('contains only typed time-
   const transaction = vi.fn(async (): Promise<never> => { throw failure })
   const scan = vi.fn(() => [])
   const runtime = new ScheduleRuntime(test.ctx, scan, transaction, async () => {}, () => {}, LIMITS,
-    test.resolveAgent, () => test.ctx.get('sessionController'), async () => undefined)
+    test.resolveAgent, () => test.ctx.get('sessionController'), async () => undefined, async () => {})
   runtimes.push(runtime)
   const warning = vi.spyOn(test.ctx.logger, 'warn').mockImplementation(() => {})
   runtime.requestDrive()
@@ -772,7 +772,7 @@ describe('Schedule dispatch failures and concurrent changes', () => {
     const failed = Promise.withResolvers<never>()
     const serial = { transact: <T>(work: () => Promise<T>) => work() }
     const transaction = vi.spyOn(serial, 'transact').mockReturnValueOnce(failed.promise)
-    const runtime = new ScheduleRuntime(test.ctx, () => [], serial.transact, async () => {}, () => {}, LIMITS, test.resolveAgent, () => test.ctx.get('sessionController'), async () => undefined)
+    const runtime = new ScheduleRuntime(test.ctx, () => [], serial.transact, async () => {}, () => {}, LIMITS, test.resolveAgent, () => test.ctx.get('sessionController'), async () => undefined, async () => {})
     runtimes.push(runtime)
     const warning = vi.spyOn(test.ctx.logger, 'warn').mockImplementationOnce(() => { runtime.requestDrive() })
     runtime.requestDrive()
@@ -803,7 +803,7 @@ describe('Schedule dispatch failures and concurrent changes', () => {
     await owner
     const ctx = owner.ctx
     const runtime = new ScheduleRuntime(ctx, () => [], serial.transact, async () => {}, () => {}, LIMITS,
-      test.resolveAgent, () => ctx.get('sessionController'), async () => undefined)
+      test.resolveAgent, () => ctx.get('sessionController'), async () => undefined, async () => {})
     runtimes.push(runtime)
     ctx.effect(function* () {
       yield () => runtime.dispose()
@@ -844,7 +844,7 @@ describe('Schedule dispatch failures and concurrent changes', () => {
   it('drains a rejected serialization promise during disposal', async () => {
     const test = await setup([])
     const transaction = Promise.withResolvers<never>()
-    const runtime = new ScheduleRuntime(test.ctx, () => [], () => transaction.promise, async () => {}, () => {}, LIMITS, test.resolveAgent, () => test.ctx.get('sessionController'), async () => undefined)
+    const runtime = new ScheduleRuntime(test.ctx, () => [], () => transaction.promise, async () => {}, () => {}, LIMITS, test.resolveAgent, () => test.ctx.get('sessionController'), async () => undefined, async () => {})
     runtimes.push(runtime)
     runtime.requestDrive()
     const stopped = runtime.dispose()

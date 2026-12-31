@@ -408,7 +408,7 @@ export class ClientSessions implements ISessions {
   }
 
   /**
-   * Apply one remotely forwarded Session removal.
+   * Apply one remotely forwarded permanent Session deletion.
    * @param sessionId - removed Session identity.
    */
   handleSessionRemoved(sessionId: Parameters<SessionManager['handleSessionRemoved']>[0]): void {

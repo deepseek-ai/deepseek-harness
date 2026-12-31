@@ -40,6 +40,8 @@ The runtime validates presets before mutation, resolves the named Workspace or r
 
 Successful `Agent.followup()` is the webhook operation's commit point. The message uses `source.kind: "webhook"` and records the provider, source, delivery, and rule identifiers. The runtime does not wait for idle, flush specially, inspect the reply, or publish completion state; ordinary Agent and Session behavior owns everything afterward.
 
+The runtime keeps the `AgentHandle` of every Session it creates, including a creation still in flight. On `workspace/session-stop`, which the Workspace registry dispatches for an archive that stops work and for the Sessions a permanent deletion is about to remove, it waits for those creations and disposes the handles, which closes their write handles so a deletion can take each Session's lock. Release failures are reported to the Workspace registry and do not stop the archive or deletion.
+
 <a id="composition"></a>
 ## Composition
 

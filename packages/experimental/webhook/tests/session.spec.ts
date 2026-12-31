@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { AgentOptions } from '@deepseek-ai/dsh-agent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {
   WebhookDeliveryId,
   WebhookRuleId,
@@ -183,12 +184,13 @@ const delivery: VerifiedWebhookDelivery = {
   receivedAt: 1,
 }
 
-async function create(test: SessionHarness, request = test.request): Promise<void> {
-  await createWebhookSession(
+async function create(test: SessionHarness, request = test.request): Promise<unknown> {
+  return createWebhookSession(
     test.ctx,
     delivery,
     brandString<WebhookRuleId>('review'),
     request,
+    brandString<SessionId>('webhook-session'),
     test.controller.signal,
   )
 }

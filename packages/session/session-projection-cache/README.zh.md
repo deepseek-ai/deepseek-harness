@@ -56,6 +56,8 @@ kind: "package-reference"
 
 三个必写点总是写入：会话创建保存由种子派生的切面，`turn/end` 保存列表读取所需的轮次终值，会话释放保存活会话的最终切面。其间，配置的条数与间隔节流随事件累积写入。每次写入通过领域写入链以原子方式替换该会话的完整记录；失败会记录警告并让缓存保持陈旧，后续写入会自行修复。
 
+收到 `workspace/session-deleted` 时，缓存在同一条写链上用一次批量操作删除已删除成员的记录；删除失败后仍然存在的成员保留记录。释放 live Agent 时排入的 detach 写入在这次批量操作之前落盘，所以被删会话不会留下检查点。删除记录失败会使监听器 reject，由 Workspace 注册表记为警告。
+
 ### 读取缓存值
 
 缓存提供的是行而不是值：`sessionData` provider 用已注册的 `stateVersion` 与 `stateSchema` 解码它们，投影注册表再把它们变成视图。`checkpointRowsForHeader(header, options?)` 是 `sessionProjections.getProjectionsFromCache(header, keys?, options?)` 背后的零 I/O 面：它从存储域的内存表同步提供生命周期身份（`formatVersion`、`createdAt`、`cwd`、`isSeeded`）与 header 匹配的记录的存储行；解码出的 block 的 `asOfSeq` 是所服务各行中最低的水位。这个水位是存储记录自己的：header 作证不了 inherited cut，也作证不了行序号与消费者稍后打开的日志可比，因此 Session list 把该 block 标为 `cached`，客户端让建连后的 Session 产出的任何值覆盖它。某一行也可能冻结在写入前投影单元被释放的那一刻，因此它的水位落后于日志的程度可能超过最近一次检查点间隔。在同一格式代内，cut 在 fork 时写死，不能区分其他字段区分不了的生命周期，而只读视图也从不播种 fold，所以 seeded（fork 出来的）会话与 unseeded 会话被同样地提供。`options.acceptLowerFormatVersion` 默认为 `false`，要求记录的 `formatVersion` 等于 header 的；`true` 也接受更低 Session 格式版本写下的记录，而更高格式版本写下的记录永远不提供。更低格式代的记录经同一套 key 选择提供，省略 `keys` 时会解码每个版本与 schema 匹配的行，所以传 `true` 的调用方要点名它信任的 key；State Map 仍要求每个被提供 row 通过当前版本与 schema，而且格式归一化可能改变其他 predecessor key 的含义，所以 Session list 与 `list_session` 工具只选 `title`，其文本在相邻格式 edge 之间保持不变。

@@ -40,6 +40,8 @@ kind: "package-reference"
 
 成功的 `Agent.followup()` 是 webhook 操作的提交点。消息使用 `source.kind: "webhook"`，并携带提供方、来源、交付与规则来源信息。运行时不等待 idle、不执行特殊 flush、不检查回复，也不发布完成状态；之后完全由普通 Agent 与会话行为接管。
 
+运行时会持有它创建的每个 Session 的 `AgentHandle`，包括仍在创建中的 Agent。Workspace registry 会为停止工作的归档以及永久删除即将移除的 Session 派发 `workspace/session-stop`；收到该事件时，运行时等待这些创建完成，然后释放句柄，从而关闭它们的写句柄，让删除能够取得每个 Session 的锁。释放失败会上报给 Workspace registry，但不会中断归档或删除。
+
 <a id="composition"></a>
 ## 组合
 

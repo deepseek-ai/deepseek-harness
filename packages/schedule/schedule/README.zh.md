@@ -186,6 +186,8 @@ v3 写入后，v1 和 v2 程序会拒绝该存储。无效或有歧义的回执�
 
 `archiveAdmission()` 报告 `session` 或预留的 `new_once` 目标的 `sessionId` 与该 Session 匹配的活动任务。停止操作在同一 FIFO 内通过一次领域批量写入删除该集合。批量写入被拒绝时发出 `schedule/changed`，让观察方重读目录；`unknown-state` 失败会隔离领域，直到重新打开。投递拒绝已归档的目的 Session，包括重试时复用的预留 Session。读取和删除不激活 Session。
 
+永久删除会先为每个成员派发同样的停止，因此它们的 active 任务被删除且不发送变更通知。收到 `workspace/session-deleted` 时，Schedule 只针对已删除的成员，在同一个 FIFO 中删除目标为被删会话的其余所有任务（`session` 与 `new_once` 两种），不论状态；`new` 任务预留的投递会话被删除时，只清掉这个预留，下次投递重新预留。批量写入失败时监听器 reject，由 Workspace 注册表记录日志，这些会话留待下一个队列时隙重试。投递报告目标会话缺失时，Schedule 调用 `sessionPersistence.stat`，只有持久化中不再有这个会话才删除任务；已存储但无法恢复的会话返回的 `session/not-found`，或 `stat` 读取失败，都会保留任务。这些删除不通知任何会话。
+
 <a id="source-delivery"></a>
 ### Source 投递
 

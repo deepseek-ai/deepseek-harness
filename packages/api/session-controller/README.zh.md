@@ -84,6 +84,8 @@ Client 的首次 `follow`、重连首屏与 `loadOlder()` 至少请求 50 条以
 
 本控制器通过 `ctx.use` 组合 `ArchivedSessionGate`：在 Agent 注册表、Session store 与 Workspace 注册表就绪后加载，随控制器一起释放。它的 `agent/pre-step` 监听器会拒绝为已归档会话或其子代理子孙——沿可用的 Session header 读取，从不包括 fork——提出的步骤，因此迟到的唤醒投递会让该回合以 `blocked` 收口而不发出模型请求；取消归档即为整条血缘解除门禁。Subagent runtime 另行检查保留的创建祖先，覆盖中间创建者已离线的托管后代。已归档会话仍在跑的工作由各自的 owner 通过 Workspace 注册表的归档准入（[接缝](../../workspace/workspace/README.zh.md)）报告与停止：运行中的回合由 [Agent 注册表](../../core/agent/README.zh.md)负责，所属任务由[任务注册表接缝](../../jobs/jobs/README.zh.md)负责，子代理子孙由 [Subagent](../../subagent/subagent/README.zh.md) runtime 负责，提醒由 [Schedule](../../schedule/schedule/README.zh.md) 插件负责；本控制器自己不报告任何内容。
 
+停止会话（无论归档还是[永久删除](../../workspace/workspace/README.zh.md#deleting-sessions)）会释放本控制器创建或恢复的 Agent；之后打开时会恢复它们。收到 `workspace/session-stop` 时，它先等待这些会话仍在进行的创建和恢复，然后 dispose 它们；任何失败都使监听器 reject，其他 Agent 照常 dispose。收到 `workspace/session-deleted` 时，它为每个已删除的会话发出一次 `api-session/removed`，客户端据此删除它的行和缓存的投影，即使这是释放时会保留的 durable subagent 行。
+
 <a id="client-references"></a>
 ## Client 引用
 

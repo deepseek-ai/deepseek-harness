@@ -1,7 +1,11 @@
 /** Fire-and-forget webhook rule registry and Workspace-backed Session runtime. */
 
 import { Context, Service } from '@deepseek-ai/cordis'
+import { randomUUID } from 'node:crypto'
+import type { AgentHandle } from '@deepseek-ai/dsh-agent'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { errorChain } from '@deepseek-ai/dsh-llm'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { deepFreeze, snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import type { WebhookRuleId } from './brand.ts'
 import { createWebhookSession } from './session.ts'
@@ -66,12 +70,22 @@ export class WebhookRuntime extends Service {
   ]
 
   private readonly rules = new Map<WebhookRuleId, RuleRegistration>()
+  /**
+   * Every Agent this runtime created, keyed by Session, resolved or still being
+   * created. A permanent deletion disposes them, which closes their write
+   * handles so the deletion can take each Session's lock.
+   */
+  private readonly created = new Map<SessionId, Promise<AgentHandle>>()
   private readonly selfCtx: Context
   private closing = false
 
   constructor(ctx: Context) {
     super(ctx, 'webhookRuntime')
     this.selfCtx = ctx
+    ctx.on('agent/disposed', ({ agent }) => {
+      this.created.delete(agent.id)
+    })
+    ctx.on('workspace/session-stop', ({ sessionIds }) => this.release(sessionIds))
     ctx.effect(() => async () => {
       this.closing = true
       /* v8 ignore next -- caller-owned registration effects normally dispose first; this covers provider-first unload. */
@@ -79,6 +93,30 @@ export class WebhookRuntime extends Service {
         [...this.rules.values()].map(rule => this.disposeRegistration(rule)),
       )
     }, 'webhookRuntime.lifecycle()')
+  }
+
+  /**
+   * Release the Agents this runtime holds for stopped Sessions: wait for
+   * creations in flight and dispose each Agent, which closes its write handle.
+   * @param sessionIds - the stopped Sessions.
+   * @returns resolution once every held Agent is disposed.
+   * @throws {AggregateError} naming the disposal failures; every Agent is still disposed.
+   */
+  private async release(sessionIds: readonly SessionId[]): Promise<void> {
+    const held = sessionIds.flatMap((id) => {
+      const creation = this.created.get(id)
+      return creation === undefined ? [] : [creation]
+    })
+    const settled = await Promise.allSettled(held)
+    for (const id of sessionIds) this.created.delete(id)
+    const targets = settled.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
+    const failures: unknown[] = []
+    await Promise.all(targets.map(handle => handle.dispose().catch((error: unknown) => { failures.push(error) })))
+    if (failures.length > 0) {
+      throw /* plain-error: Groups independent release failures; the deletion logs them. */ new AggregateError(
+        failures, `releasing the Agents of session(s) ${sessionIds.join(', ')} failed`,
+      )
+    }
   }
 
   /**
@@ -139,13 +177,21 @@ export class WebhookRuntime extends Service {
       const request = await registration.rule.run(delivery, registration.controller.signal)
       registration.controller.signal.throwIfAborted()
       if (request !== null) {
-        await createWebhookSession(
+        const sessionId = brandString<SessionId>(`webhook-${randomUUID()}`)
+        const creation = createWebhookSession(
           this.selfCtx,
           delivery,
           registration.rule.id,
           request,
+          sessionId,
           registration.controller.signal,
         )
+        // Tracked before it settles, so a deletion that starts now waits for it.
+        this.created.set(sessionId, creation)
+        creation.then(() => undefined, () => {
+          if (this.created.get(sessionId) === creation) this.created.delete(sessionId)
+        })
+        await creation
       }
     }).catch((error: unknown) => {
       const invocation = `webhook: provider=${JSON.stringify(delivery.kind)} source=${JSON.stringify(delivery.source)} `
