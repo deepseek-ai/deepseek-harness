@@ -19,7 +19,8 @@ describe.skipIf(process.platform !== 'darwin')('SSH helper inspector signal hard
   it.each([false, true])('observes actual debugger activation with SIGUSR1 disabled=%s', async (disabled) => {
     const root = await realpath(await mkdtemp('/tmp/dsh-ssh-inspector-'))
     const ctx = new Context()
-    const sandbox = await ctx.plugin(LocalSandboxProvider)
+    const sandbox = ctx.use(LocalSandboxProvider)
+    await sandbox
     const child = spawn(process.execPath, [...(disabled ? ['--disable-sigusr1'] : []), '--inspect-port=0', '-e', fixture], {
       cwd: root, env: {}, stdio: ['pipe', 'pipe', 'pipe'],
     })

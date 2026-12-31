@@ -27,5 +27,6 @@ describe('presetDisplayText', () => {
     // there is no dictionary copy to resolve.
     expect(presetDisplayText({ id: 'future' }, t)).toEqual({ name: 'future' })
     expect(presetDisplayText({ id: 'bare' }, t)).toEqual({ name: 'bare' })
+    expect(presetDisplayText({ id: 'constructor' }, t)).toEqual({ name: 'constructor' })
   })
 })

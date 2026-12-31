@@ -32,7 +32,7 @@ afterEach(async () => {
 
 async function agent(ctx: Context, cwd: string): Promise<Agent> {
   const id = brandString<SessionId>(`str-replace-editor-owner-${callNumber}`)
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const session = await createUnpublishedSession(ctx, {
     id, seed: [], header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false },
   })
@@ -79,20 +79,21 @@ async function setup(
   if (options.root === undefined) roots.push(root)
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
   if (options.sandboxMode === undefined) {
-    await ctx.plugin(LocalFileSystem, { cwd: root })
+    await ctx.use(LocalFileSystem, { cwd: root })
   } else {
-    await ctx.plugin(SandboxPolicy, { mode: options.sandboxMode, workspaceRoot: root })
-    await ctx.plugin(SandboxedFileSystem, { cwd: root })
+    await ctx.use(SandboxPolicy, { mode: options.sandboxMode, workspaceRoot: root })
+    await ctx.use(SandboxedFileSystem, { cwd: root })
   }
-  if (options.fsPolicy === true) await ctx.plugin(FsPolicy)
-  const fiber = await ctx.plugin(ToolStrReplaceEditor, config)
+  if (options.fsPolicy === true) await ctx.use(FsPolicy)
+  const fiber = ctx.use(ToolStrReplaceEditor, config)
+  await fiber
   return { ctx, root, fiber, owner: await agent(ctx, root) }
 }
 
@@ -644,16 +645,16 @@ describe('tool-str-replace-editor', () => {
     roots.push(root)
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: root })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(LocalFileSystem, { cwd: root })
     Object.defineProperty(ctx.fs, 'sandboxMode', { value: 'read-only' })
 
-    await expect(ctx.plugin(ToolStrReplaceEditor))
+    await expect(ctx.use(ToolStrReplaceEditor))
       .rejects.toThrow('the mounted filesystem confines but ctx.sandboxPolicy is missing')
   })
 

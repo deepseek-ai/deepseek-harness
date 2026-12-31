@@ -10,11 +10,11 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { SandboxProvider, SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, RunnerFailureRule, SandboxExecutionPolicy, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
-import { resolvePwshPath } from '@deepseek-ai/dsh-pwsh-local'
+import { PwshLocalExecutor, resolvePwshPath } from '@deepseek-ai/dsh-pwsh-local'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
@@ -69,7 +69,7 @@ function throwingSubprocessRuntime(error: unknown): new (ctx: Context) => Servic
 async function setup(
   behavior: (argv: readonly string[], policy: SandboxPolicy, signal?: AbortSignal) => ConfinedArgv | Promise<ConfinedArgv> = passthrough,
   subprocess: new (ctx: Context) => Service = LocalSubprocessRuntime,
-): Promise<{ ctx: Context; executor: SandboxPwshExecutor; calls: ConfineCall[] }> {
+): Promise<{ executor: SandboxPwshExecutor; calls: ConfineCall[] }> {
   const calls: ConfineCall[] = []
   class FakeSandboxProvider extends SandboxProvider {
     async confine(argv: readonly string[], policy: SandboxPolicy, signal?: AbortSignal): Promise<ConfinedArgv> {
@@ -78,17 +78,22 @@ async function setup(
     }
   }
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(FakeSandboxProvider)
-  await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: spillDir })
-  await ctx.plugin(subprocess)
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(FakeSandboxProvider)
+  await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: spillDir })
+  await ctx.use(subprocess)
   if (ctx.subprocess instanceof LocalSubprocessRuntime) {
     ctx.subprocess.internals = { spillDir }
   }
-  await ctx.plugin(SandboxPwshExecutor, { graceMs: 200 })
-  return { ctx, executor: ctx.shell as SandboxPwshExecutor, calls }
+  await ctx.use(SandboxPwshExecutor, { graceMs: 200 })
+  return { executor: ctx.shell as SandboxPwshExecutor, calls }
 }
+
+it('declares every service required by the local pwsh provider', () => {
+  expect(SandboxPwshExecutor.inject).toEqual(expect.arrayContaining(PwshLocalExecutor.inject))
+})
 
 describe('helpers (pure)', () => {
   const workdir = mkdtempSync(join(tmpdir(), 'dsh-pwsh-sandbox-helpers-'))
@@ -168,35 +173,28 @@ describe('helpers (pure)', () => {
 describe('SandboxPwshExecutor asynchronous confinement', () => {
   it('reports caller cancellation when a failed launch result is read after abort', async () => {
     const failure = Object.assign(new Error('launch refused'), { code: 'ENOENT', syscall: 'spawn node', path: 'node' })
-    const { ctx, executor } = await setup(() => passthrough(['node']), throwingSubprocessRuntime(failure))
+    const { executor } = await setup(() => passthrough(['node']), throwingSubprocessRuntime(failure))
     const controller = new AbortController()
     const reason = new Error('caller abandoned the failed launch')
-    try {
-      const execution = await executor.execute(executor.resolve({ command: 'Write-Output ready', signal: controller.signal }))
-      await execution.done
-      controller.abort(reason)
-      await expect(execution.result()).rejects.toBe(reason)
-    } finally { await ctx.fiber.dispose() }
+    const execution = await executor.execute(executor.resolve({ command: 'Write-Output ready', signal: controller.signal }))
+    await execution.done
+    controller.abort(reason)
+    await expect(execution.result()).rejects.toBe(reason)
   })
 
   it('reports synchronous subprocess spawn errors through the prepared handle result', async () => {
     const RO: SandboxPolicy = { mode: 'read-only', workspaceRoot: spillDir }
-    const contexts: Context[] = []
-    try {
-      const attributable = Object.assign(new Error('sync-enoent-start'), { code: 'ENOENT', syscall: 'spawn node', path: 'node' })
-      const closed = await setup(() => ({
-        argv: ['node', '--', 'pwsh'], enforcement: 'full', denialSignatures: [],
-        runnerFailureRules: [{ fatalSignatures: ['fake-runner: '] }],
-      }), throwingSubprocessRuntime(attributable))
-      contexts.push(closed.ctx)
-      await expect(run(closed.executor, closed.executor.resolve({ command: 'echo never', sandboxPolicy: RO })))
-        .rejects.toThrow(SandboxUnavailableError)
-      const foreign = Object.assign(new Error('sync-emfile-start'), { code: 'EMFILE', syscall: 'spawn', path: 'node' })
-      const passthroughError = await setup(undefined, throwingSubprocessRuntime(foreign))
-      contexts.push(passthroughError.ctx)
-      await expect(run(passthroughError.executor, passthroughError.executor.resolve({ command: 'echo never', sandboxPolicy: RO })))
-        .rejects.toThrow('sync-emfile-start')
-    } finally { await Promise.all(contexts.map(ctx => ctx.fiber.dispose())) }
+    const attributable = Object.assign(new Error('sync-enoent-start'), { code: 'ENOENT', syscall: 'spawn node', path: 'node' })
+    const closed = await setup(() => ({
+      argv: ['node', '--', 'pwsh'], enforcement: 'full', denialSignatures: [],
+      runnerFailureRules: [{ fatalSignatures: ['fake-runner: '] }],
+    }), throwingSubprocessRuntime(attributable))
+    await expect(run(closed.executor, closed.executor.resolve({ command: 'echo never', sandboxPolicy: RO })))
+      .rejects.toThrow(SandboxUnavailableError)
+    const foreign = Object.assign(new Error('sync-emfile-start'), { code: 'EMFILE', syscall: 'spawn', path: 'node' })
+    const passthroughError = await setup(undefined, throwingSubprocessRuntime(foreign))
+    await expect(run(passthroughError.executor, passthroughError.executor.resolve({ command: 'echo never', sandboxPolicy: RO })))
+      .rejects.toThrow('sync-emfile-start')
   })
 
   it('preserves cancellation when a pending subprocess launch later rejects', async () => {
@@ -215,7 +213,7 @@ describe('SandboxPwshExecutor asynchronous confinement', () => {
         }
       }
     }
-    const { ctx, executor } = await setup(() => passthrough(['node']), Subprocess)
+    const { executor } = await setup(() => passthrough(['node']), Subprocess)
     const pending = run(executor, executor.resolve({ command: 'Write-Output ready', signal: controller.signal }))
     const rejected = expect(pending).resolves.toMatchObject({ aborted: true, timedOut: false })
     try {
@@ -223,7 +221,10 @@ describe('SandboxPwshExecutor asynchronous confinement', () => {
       controller.abort(reason)
       completion.reject(Object.assign(new Error('launch refused'), { code: 'ENOENT', syscall: 'spawn node', path: 'node' }))
       await rejected
-    } finally { completion.reject(reason); await pending.catch(() => {}); await ctx.fiber.dispose() }
+    } finally {
+      completion.reject(reason)
+      await pending.catch(() => {})
+    }
   })
 
   it.each(['kill', 'none'] as const)('cancels %s before a late confinement reply can spawn', async (onExpiry) => {

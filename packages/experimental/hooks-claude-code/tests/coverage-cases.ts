@@ -56,11 +56,11 @@ async function harness(configPath: string, adapter: MockAdapter, opts: HarnessOp
   contexts.push(ctx)
   provideWorkingDirectoryFixture(ctx)
   await mountAgentLoopTestDependencies(ctx)
-  if (opts.sessionRoot !== undefined) await ctx.plugin(JsonlSessionPersistence, { root: opts.sessionRoot })
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000 })
-  await ctx.plugin(HooksClaude, { configPath, ...opts })
+  if (opts.sessionRoot !== undefined) await ctx.use(JsonlSessionPersistence, { root: opts.sessionRoot })
+  await ctx.use(AgentLoop, {})
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(LocalBashExecutor, { timeoutMs: 10_000 })
+  await ctx.use(HooksClaude, { configPath, ...opts })
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -394,9 +394,9 @@ export function defineCoverageCases(group: CoverageGroup): void {
       const ctx = new Context()
       provideWorkingDirectoryFixture(ctx)
       await mountAgentLoopTestDependencies(ctx)
-      await ctx.plugin(AgentLoop, {})
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000 })
+      await ctx.use(AgentLoop, {})
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(LocalBashExecutor, { timeoutMs: 10_000 })
       // Direct apply with only configPath — bypasses schemastery's defaults, so
       // the bridge must run on the raw minimal config (the per-hook timeout is
       // the protocol lib's reference default, not a config knob).
@@ -697,11 +697,11 @@ export function defineCoverageCases(group: CoverageGroup): void {
       const ctx = new Context()
       provideWorkingDirectoryFixture(ctx)
       await mountAgentLoopTestDependencies(ctx)
-      await ctx.plugin(AgentLoop, {})
+      await ctx.use(AgentLoop, {})
       // Executor default cwd = serverDir (deliberately NOT the session cwd).
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000, cwd: serverDir })
-      await ctx.plugin(HooksClaude, { configPath: join(serverDir, 'hooks.json') })
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(LocalBashExecutor, { timeoutMs: 10_000, cwd: serverDir })
+      await ctx.use(HooksClaude, { configPath: join(serverDir, 'hooks.json') })
       ctx.llm.registerAdapter(['mock'], adapter)
       ctx.tools.register(defineContentToolFixture({ name: 'echo', description: 'e', parameters: {}, async execute() { return [{ type: 'text', text: 'ok' }] } }))
 
@@ -728,11 +728,11 @@ export function defineCoverageCases(group: CoverageGroup): void {
       const ctx = new Context()
       contexts.push(ctx)
       await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-      await ctx.plugin(AgentLoop, {})
+      await ctx.use(AgentLoop, {})
       // Executor default cwd = serverDir (deliberately NOT the child session cwd).
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000, cwd: serverDir })
-      await ctx.plugin(HooksClaude, { configPath: join(serverDir, 'hooks.json') })
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(LocalBashExecutor, { timeoutMs: 10_000, cwd: serverDir })
+      await ctx.use(HooksClaude, { configPath: join(serverDir, 'hooks.json') })
       ctx.llm.registerAdapter(['mock'], new MockAdapter([]))
 
       const childHandle = await ctx.agents.create({ sessionId: brandString<SessionId>('child-stop-session'), meta: { cwd: childDir }, agentOptions: { provider: 'mock', model: 'mock' } })

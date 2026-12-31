@@ -173,12 +173,12 @@ async function buildApi(
   if (services.sessions !== undefined) ctx.provide('sessions', services.sessions as never)
   new ConnectionAuthentication(ctx)
   const connection = new HostConnectionService(ctx, [])
-  const fiber = ctx.plugin(SessionLogExport, {
+  const fiber = ctx.use(SessionLogExport, {
     ...services.compressionLevel === undefined
       ? {}
       : { compressionLevel: services.compressionLevel },
   })
-  await fiber.await()
+  await fiber
   const handler = connection.createSharedFetchHandler('/api')
   return {
     fetch: { fetch: (request: Request) => handler.fetch(request, connection.browserPeer) },

@@ -30,7 +30,7 @@ afterEach(async () => {
 describe('managed subprocess control pipe', () => {
   it('joins an exited range and disposes its paused control endpoint without draining it', async () => {
     ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     handle = ctx.subprocess.spawn({
       argv: [process.execPath, '--input-type=module', '-e',
         'import { Socket } from "node:net"; const c = new Socket({fd:7,readable:true,writable:true}); c.write(Buffer.alloc(4096),()=>c.destroy())'],
@@ -51,7 +51,7 @@ describe('managed subprocess control pipe', () => {
 
   it('closes the caller endpoint when service disposal terminates an active program', async () => {
     ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     handle = ctx.subprocess.spawn({
       argv: [process.execPath, '--input-type=module', '-e',
         'import { Socket } from "node:net"; const c = new Socket({fd:7,readable:true,writable:true}); c.write("ready"); setInterval(()=>{},60000)'],
@@ -69,7 +69,7 @@ describe('managed subprocess control pipe', () => {
 
   it('leaves the channel absent on an ordinary spawn', async () => {
     ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     handle = ctx.subprocess.spawn({
       argv: [process.execPath, '-e', 'process.stdout.write("plain")'],
       cwd: process.cwd(),
@@ -85,7 +85,7 @@ describe('managed subprocess control pipe', () => {
   it.each(['managed', 'fallback'] as const)('returns exact binary control bytes through %s independently of stdio', async (backend) => {
     root = await mkdtemp(join(tmpdir(), 'dsh-control-'))
     ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     const input = Buffer.alloc(256 * 1024)
     for (let index = 0; index < input.length; index++) input[index] = index % 256
     const request: SubprocessSpawnSpec = {
@@ -112,7 +112,7 @@ describe('managed subprocess control pipe', () => {
 
   it('rejects a caller-authored control marker before starting a child', async () => {
     ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     expect(() => ctx?.subprocess.spawn({
       argv: [process.execPath, '-e', 'throw new Error("must not execute")'],
       cwd: process.cwd(),

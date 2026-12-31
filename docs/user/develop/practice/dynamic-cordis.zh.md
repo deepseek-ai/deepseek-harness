@@ -2,11 +2,11 @@
 
 [English](dynamic-cordis.md) | 中文
 
-标准模式、PTC 模式和创造模式提供 [Plugin Manager](../../../../packages/boot/plugin-manager/README.zh.md)；标准模式和创造模式还提供只读[运行时检查](../../../../packages/extensions/tool-cordis/README.zh.md)。插件配置属于当前 profile，影响其会话，并在进程重启后保留。
+智能体模式和传统模式提供 [Plugin Manager](../../../../packages/boot/plugin-manager/README.zh.md)和只读[运行时检查](../../../../packages/extensions/tool-cordis/README.zh.md)。插件配置属于当前 profile，影响其会话，并在进程重启后保留。
 
 ## 连接 MCP 服务器
 
-启动 Web profile 并选择创造模式。准备一个可访问且提供 `ping` 的 Streamable HTTP MCP 服务器，将其实际端点填入以下提示词：
+启动 Web profile 并选择智能体模式。准备一个可访问且提供 `ping` 的 Streamable HTTP MCP 服务器，将其实际端点填入以下提示词：
 
 > 将 `<endpoint>` 处的 MCP 服务器配置到当前 profile，命名为 `demo`。立即启用它的工具，然后调用它的 ping 工具并告诉我结果。
 

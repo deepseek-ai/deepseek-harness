@@ -65,9 +65,9 @@ ${fatalBranch}exec "$@"
 async function setup(fatalExit?: number): Promise<SandboxBashExecutor> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(LocalSandboxProvider, {})
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(LocalSandboxProvider, {})
   const sandbox = ctx.sandbox as LocalSandboxProvider
   sandbox.internals = {
     platform: 'linux',
@@ -75,24 +75,24 @@ async function setup(fatalExit?: number): Promise<SandboxBashExecutor> {
     probeLandlock: () => 'partial',
     landlockLauncher: await fakeLauncher(fatalExit),
   }
-  await ctx.plugin(SandboxPolicyService, { mode: 'read-only', workspaceRoot: process.cwd() })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(SandboxBashExecutor, { cwd: process.cwd(), timeoutMs: 5_000 })
+  await ctx.use(SandboxPolicyService, { mode: 'read-only', workspaceRoot: process.cwd() })
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(SandboxBashExecutor, { cwd: process.cwd(), timeoutMs: 5_000 })
   return ctx.shell as SandboxBashExecutor
 }
 
 async function setupConfiguredRunner(runner: string): Promise<SandboxBashExecutor> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(LocalSandboxProvider, {
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(LocalSandboxProvider, {
     runnerCommand: [runner],
     runnerFailureSignatures: ['configured-runner: fatal'],
   })
-  await ctx.plugin(SandboxPolicyService, { mode: 'read-only', workspaceRoot: process.cwd() })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(SandboxBashExecutor, { cwd: process.cwd(), timeoutMs: 5_000 })
+  await ctx.use(SandboxPolicyService, { mode: 'read-only', workspaceRoot: process.cwd() })
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(SandboxBashExecutor, { cwd: process.cwd(), timeoutMs: 5_000 })
   return ctx.shell as SandboxBashExecutor
 }
 

@@ -1,9 +1,10 @@
 version: 1
 scenario: creator-persona
 profile: web
-composition: web-creator
+composition: web-ptc-action-cards
 recording: authored
 header:
-  class: web-creator
+  class: web-ptc-scoped
   pin: true
-  toolSchemasSource: fresh-round-trip
+  systemPromptSource: ptc-round-scoped
+  toolSchemasSource: session/ptc-turn-scoped

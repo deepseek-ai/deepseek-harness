@@ -190,8 +190,9 @@ describe('Session.toolHistory', () => {
   it('is unavailable once the Store that registered the state has unloaded', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(MemorySessionDataService)
-    const store = await ctx.plugin(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    const store = ctx.use(SessionStore)
+    await store
     const session = (await opened(ctx, [search]))
     expect(session.toolHistory()).toEqual({ tools: [search], updates: [] })
     await store.dispose()

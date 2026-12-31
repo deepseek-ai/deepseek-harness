@@ -361,8 +361,8 @@ describe('Session opening benchmark prerequisites', () => {
     const mount = async () => {
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(JsonlSessionPersistence, { root, compression: 'zstd' })
       return ctx
     }
     try {
@@ -412,8 +412,8 @@ describe('Session opening benchmark prerequisites', () => {
     try {
       const facts = await writeSyntheticRetrySession(root, { turns: 2, retriesPerTurn: 3 })
       expect({ events: facts.events, retryEvents: facts.retryEvents, frames: facts.frames }).toEqual({ events: 33, retryEvents: 12, frames: 17 })
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(JsonlSessionPersistence, { root, compression: 'zstd' })
       const read = await ctx.sessionPersistence.open(brandString<SessionId>(SYNTHETIC_SESSION_ID), 'read')
       const { events, eventState } = await read.read()
       await read.close()

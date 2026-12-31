@@ -3,16 +3,15 @@ import { randomUUID } from 'node:crypto'
 import { extname } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import type { WorkspaceFileScope } from '@deepseek-ai/dsh-api-workspace-files'
+import type { WorkspaceFileScope, WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type {
   EditorDocument, EditorInfo, EditorViewport, OfficeEditorRequest, OfficeKit, PresentationControl,
 } from '@deepseek-ai/dsh-office-kit'
 import type { FrameChannel } from '@deepseek-ai/dsh-frame-forwarding'
-import type { FsTarget } from '@deepseek-ai/dsh-fs'
-import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
+import { isAbsoluteWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { AsyncChannel } from './channel.ts'
 import { Config } from './config.ts'
 import { MAX_OFFICE_PIXEL_DIMENSION } from './render-limits.ts'
@@ -38,7 +37,10 @@ interface DocumentRecord {
   lease?: AsyncChannel<OfficeRetentionFrame>
   orphanTimer?: NodeJS.Timeout
   readonly sessionId: SessionId
-  readonly target: FsTarget
+  /** Execution-host identity (`null` for local host, or the remote execution-host id) the document was opened on. */
+  readonly hostKey: string | null
+  /** Absolute path of the opened file on that host. */
+  readonly absolutePath: string
   readonly version: string
   readonly format: OfficeOpenedDocument['format']
   readonly document: EditorDocument
@@ -54,7 +56,11 @@ interface DocumentRecord {
   unsubscribe: () => void
 }
 
-type TrackedOpenOptions = OfficeEditorRequest & { readonly onProgress: (stage: OfficeLoadingStage) => void }
+/** Shared budget of one open: its cancellation signal and its expiry on the `performance.now()` clock. */
+interface OpenDeadline {
+  readonly signal: AbortSignal
+  readonly expiresAt: number
+}
 
 const SELECTION_COMMANDS = new Set(['SelectAll', 'GoToStartOfDoc', 'GoToEndOfDoc', 'GoToCell', 'Copy'])
 const NAVIGATION_KEYS = new Set([1024, 1025, 1026, 1027, 1028, 1029, 1030, 1031, 1281, 1282])
@@ -88,19 +94,18 @@ function documentInfo(value: EditorInfo): OfficeDocumentInfo {
  * order; different views run concurrently, so one view's slow or waiting operation does not delay another's.
  */
 export default class OfficePreview extends TypertRemoteService {
-  static inject = ['fs', 'sandboxPolicy']
   static Config = Config
 
   private readonly documents = new Map<OfficeDocumentId, DocumentRecord>()
   private readonly subscribers = new Set<AsyncChannel<OfficeDocumentEvent>>()
   /** The last queued operation of each document view, by tab and address. */
   private readonly queues = new Map<string, Promise<void>>()
-  /** In-flight `officeKit.openDocument` calls, including timed-out opens awaiting late teardown. */
-  private readonly pendingOpens = new Set<Promise<void>>()
+  /** Expired or cancelled `officeKit.openDocument` calls whose late documents must close before disposal finishes. */
+  private readonly abandonedOpens = new Set<Promise<void>>()
   /** Cached runtime probe for the active `officeKit` provider instance; replaced if `officeKit` reloads. */
   private nativeRuntime: { readonly kit: OfficeKit; readonly supported: Promise<boolean> } | undefined
   private nativeFrames: Promise<boolean> | undefined
-  private stopped = false
+  private readonly lifetime = new AbortController()
 
   /**
    * @param ctx - Desktop Host scope.
@@ -111,10 +116,10 @@ export default class OfficePreview extends TypertRemoteService {
     if (config.channelConnectTimeoutMs >= config.operationTimeoutMs)
       throw new Error('Office channelConnectTimeoutMs must be shorter than operationTimeoutMs.')
     ctx.effect(() => async () => {
-      this.stopped = true
+      this.lifetime.abort(/* plain-error: Reported to the renderer as an admission failure. */ new Error('Native Office preview is unavailable.'))
       for (const subscriber of this.subscribers) subscriber.end()
       await Promise.all(this.queues.values())
-      await Promise.all(this.pendingOpens)
+      await Promise.all(this.abandonedOpens)
       const results = await Promise.allSettled([...this.documents.values()].map(record => this.closeDocument(record)))
       for (const result of results) if (result.status === 'rejected') this.ctx.logger.warn(result.reason)
       this.documents.clear()
@@ -159,27 +164,48 @@ export default class OfficePreview extends TypertRemoteService {
   }
 
   /**
-   * Report whether documents of the connected workspace render natively on this Host.
-   * @returns `local` when a native runtime, Desktop frame forwarding, and the workspace files share this Host.
+   * Report native preview support on this Host independently of where the file resides.
+   * @returns `local` is true when the Host supports both native Kit preview and Desktop frame forwarding.
    */
   @Remote
   async availability(): Promise<OfficePreviewAvailability> {
-    const workspaceOnHost = this.ctx.fs.processPathFromHostPath(this.ctx.sandboxPolicy.workspaceRoot) !== undefined
-    return { local: workspaceOnHost && await this.nativeEngine() !== undefined }
+    return { local: await this.nativeEngine() !== undefined }
   }
 
   /**
    * Open a Session file, or reattach the document already bound to this view.
-   * @param workspaceFileScope - Session workspace root resolved from the Session identity on the wire.
-   * @param request - View identity and file path.
-   * @param signal - Stops progress delivery. An admitted open waits for a renderer lease until its grace period expires.
+   * Queue wait, file access, engine startup, and channel attachment share the Host's operation deadline.
+   * @param workspaceFileScope - Authorized Session roots resolved at the lookup gate.
+   * @param request - View identity, optional execution host, and absolute file path.
+   * @param signal - Cancels the open request and stops progress delivery.
    * @returns Loading stages followed by the opened document.
    */
   @Remote({ mode: 'stream' })
   open(workspaceFileScope: WorkspaceFileScope, request: OfficeOpenRequest, signal: AbortSignal): AsyncIterable<OfficeOpenProgress> {
     const channel = new AsyncChannel<OfficeOpenProgress>()
+    if (request.path.includes('\0') || !isAbsoluteWorkspacePath(request.path)) {
+      channel.fail(new RemoteError('gateway/bad-request', 'Office path must be absolute.', {}))
+      return channel.iterate(signal)
+    }
     const key = JSON.stringify([request.address, request.owner])
-    this.enqueue(key, () => this.openDocument(workspaceFileScope, request, key, (stage) => { channel.push({ kind: 'stage', stage }) }))
+    const { operationTimeoutMs } = this.config
+    const timeout = new AbortController()
+    const deadline: OpenDeadline = {
+      signal: AbortSignal.any([this.lifetime.signal, signal, timeout.signal]),
+      expiresAt: performance.now() + operationTimeoutMs,
+    }
+    const timer = setTimeout(() => {
+      const error = /* plain-error: The open stream reports this abort reason to the renderer. */ new Error(`Office open exceeded ${operationTimeoutMs}ms.`)
+      timeout.abort(error)
+      // A queued open rejects now instead of after the view's preceding operation.
+      channel.fail(error)
+    }, operationTimeoutMs)
+    deadline.signal.addEventListener('abort', () => { clearTimeout(timer) }, { once: true })
+    this.enqueue(key, async () => {
+      try {
+        return await this.openDocument(workspaceFileScope, request, key, (stage) => { channel.push({ kind: 'stage', stage }) }, deadline)
+      } finally { clearTimeout(timer) }
+    })
       .then((document) => { channel.push({ kind: 'opened', document }); channel.end() }, (error: unknown) => { channel.fail(error) })
     return channel.iterate(signal)
   }
@@ -552,70 +578,62 @@ export default class OfficePreview extends TypertRemoteService {
 
   private async openDocument(
     scope: WorkspaceFileScope, request: OfficeOpenRequest, key: string, onProgress: (stage: OfficeLoadingStage) => void,
+    deadline: OpenDeadline,
   ): Promise<OfficeOpenedDocument> {
-    const { address, owner, path: sourcePath } = request
-    if (sourcePath.length === 0 || address.length === 0 || owner.length === 0)
+    const { signal } = deadline
+    signal.throwIfAborted()
+    const { address, owner, path: sourcePath, hostId } = request
+    if (address.length === 0 || owner.length === 0)
       throw new Error('Office requires an explicit session file and view identity.')
-    if (sourcePath.includes('\0') || !(sourcePath.startsWith('/') || sourcePath.startsWith('\\\\') || /^[A-Za-z]:[/\\]/u.test(sourcePath)))
-      throw new RemoteError('gateway/bad-request', 'Office path must be absolute.', {})
-    const notLocal = (details: { readonly host?: string }): RemoteError =>
-      new RemoteError('workspace-file/host-not-authorized', 'Native Office requires a local filesystem.', details)
-    if (!scope.roots.some(root => root.host.kind === 'local')) {
-      const host = scope.roots[0]?.host
-      throw notLocal(host?.kind === 'exec-host' ? { host: host.id } : {})
-    }
-    const kit = this.stopped ? undefined : await this.nativeEngine()
-    if (kit === undefined) throw new Error('Native Office preview is unavailable.')
     const revision = integer(request.revision, 0, Number.MAX_SAFE_INTEGER)
-    const target = await this.ctx.fs.resolve(sourcePath)
-    const path = this.ctx.fs.processPath(target)
-    if (this.ctx.fs.processPathFromHostPath(path) !== path) throw notLocal({})
+    const kit = await this.nativeEngine()
+    if (kit === undefined) throw new Error('Native Office preview is unavailable.')
+    const files = this.ctx.get('workspaceFiles')
+    if (files === undefined) throw /* plain-error: Admission requires the service before any view exists. */ new Error('Native Office preview requires workspaceFiles.')
+
+    const location: WorkspaceLocation = { path: sourcePath, ...(hostId === undefined ? {} : { hostId }) }
+    const source = await files.stat(scope, location, signal)
+    signal.throwIfAborted()
+    const path = source.absolutePath
+    const hostKey = hostId ?? null
     const owned = [...this.documents.values()].find(record => record.viewKey === key)
     if (owned !== undefined) {
-      if (owned.sessionId !== scope.sessionId || owned.target.targetKey !== target.targetKey)
+      if (owned.sessionId !== scope.sessionId || owned.hostKey !== hostKey || owned.absolutePath !== path)
         throw new Error('Office view is already bound to another file.')
-      if (owned.revision !== revision) {
-        await this.closeDocument(owned)
-      }
+      if (owned.revision === revision) return this.reattachDocument(owned, deadline)
+      await this.closeDocument(owned)
     }
-    if (owned?.revision === revision) {
-      try {
-        if (owned.failed !== undefined) throw new Error(owned.failed)
-        // A reattaching renderer starts its viewport versions over, so it receives a fresh channel.
-        await this.closeChannel(owned)
-        await this.connectProducer(owned, owned.document)
-        owned.attached = true
-        const info = documentInfo(await owned.document.getInfo())
-        // oxlint-disable-next-line typescript/no-unnecessary-condition -- Engine events can mark the record failed during reattachment.
-        if (owned.failed !== undefined) throw new Error(owned.failed)
-        this.scheduleOrphan(owned)
-        return this.opened(owned, info)
-      } catch (error) {
-        try { await this.closeDocument(owned) } catch (cleanupError) { this.ctx.logger.warn(cleanupError) }
-        throw error
-      }
-    }
+
     const format = extname(path).slice(1).toLowerCase()
     if (format !== 'docx' && format !== 'xlsx' && format !== 'pptx') throw new Error('Unsupported native Office format.')
-    const stat = await this.ctx.fs.stat(target)
-    if (stat?.type !== 'file') throw new Error('Office file is missing or is not a regular file.')
-    const bytes = await this.ctx.fs.readBytes(target, undefined, this.config.maxDocumentBytes)
-    if ((await this.ctx.fs.stat(target))?.version !== stat.version) throw new Error('Office file changed while opening.')
+    const read = await files.readFileBytes(scope, location, this.config.maxDocumentBytes, signal).catch((cause: unknown) => {
+      if (cause instanceof RemoteError && cause.code === 'workspace-file/changed')
+        throw /* plain-error: Reported to the renderer as an admission failure. */ new Error('Office file changed while opening.', { cause })
+      throw cause
+    })
+    const latest = await files.stat(scope, location, signal)
+    signal.throwIfAborted()
+    if ([read, latest].some(current => current.absolutePath !== path || current.version !== source.version))
+      throw new Error('Office file changed while opening.')
+
     const renderBackend = this.config.renderBackend
     const document = await this.openWithinDeadline(kit, {
-      onProgress, bytes, format, renderBackend, options: this.options(),
-    })
+      onProgress, bytes: read.data, format, renderBackend, options: this.options(),
+    }, signal)
     let openingFailure: Error | undefined
     const record: DocumentRecord = {
-      id: brandString<OfficeDocumentId>(randomUUID()), viewKey: key, revision, sessionId: scope.sessionId, target,
-      version: stat.version, format, document, attached: false, automaticReconnects: [], presentation: undefined,
+      id: brandString<OfficeDocumentId>(randomUUID()), viewKey: key, revision, sessionId: scope.sessionId,
+      hostKey, absolutePath: path, version: source.version, format, document, attached: false, automaticReconnects: [],
+      presentation: undefined,
       unsubscribe: document.onEvent((event) => { if (event.kind === 'failure') openingFailure = event.error }),
     }
     let initialInfo: OfficeDocumentInfo
     try {
       initialInfo = documentInfo(document.initialInfo)
-      await this.connectProducer(record, document)
+      await this.connectProducer(record, document, deadline)
       record.attached = true
+      // An abort just after attachment leaves no client to release the document.
+      deadline.signal.throwIfAborted()
       if (openingFailure !== undefined) throw openingFailure
     } catch (error) {
       await this.closeDocument(record)
@@ -628,40 +646,41 @@ export default class OfficePreview extends TypertRemoteService {
     return this.opened(record, initialInfo)
   }
 
-  private async openWithinDeadline(kit: OfficeKit, options: TrackedOpenOptions): Promise<EditorDocument> {
-    const deadline = `Office open exceeded ${this.config.operationTimeoutMs}ms.`
-    const startup = new AbortController()
-    const aborted = Promise.withResolvers<undefined>()
-    const onAbort = (): void => { aborted.resolve(undefined) }
-    startup.signal.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(() => { startup.abort(new Error(deadline)) }, this.config.operationTimeoutMs)
-    // Keep observing an opener that ignores abort so a late document cannot escape ownership.
-    const tracked: TrackedOpenOptions = { ...options, signal: startup.signal, onProgress: (stage) => {
-      if (!startup.signal.aborted) options.onProgress(stage)
-    } }
-    const opening = kit.openDocument(tracked).then(async (document) => {
-      if (!startup.signal.aborted) return document
-      try {
-        await document.close()
-      } catch (error) {
-        this.ctx.logger.warn(error)
-      }
-      return undefined
-    }, (error: unknown) => {
-      if (!startup.signal.aborted) throw error
-      if (error !== startup.signal.reason) this.ctx.logger.warn(error)
-      return undefined
-    })
-    const trackedOpen = opening.then(() => {}, () => {}).finally(() => { this.pendingOpens.delete(trackedOpen) })
-    this.pendingOpens.add(trackedOpen)
+  /** Reconnect the engine already open for this view and revision; any failure closes the document. */
+  private async reattachDocument(owned: DocumentRecord, deadline: OpenDeadline): Promise<OfficeOpenedDocument> {
     try {
-      const document = await Promise.race([opening, aborted.promise])
-      if (document === undefined) throw new Error(deadline)
-      return document
-    } finally {
-      clearTimeout(timer)
-      startup.signal.removeEventListener('abort', onAbort)
+      if (owned.failed !== undefined) throw new Error(owned.failed)
+      // A reattaching renderer starts its viewport versions over, so it receives a fresh channel.
+      await this.closeChannel(owned)
+      await this.connectProducer(owned, owned.document, deadline)
+      owned.attached = true
+      const info = documentInfo(await owned.document.getInfo())
+      deadline.signal.throwIfAborted()
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- Engine events can mark the record failed during reattachment.
+      if (owned.failed !== undefined) throw new Error(owned.failed)
+      this.scheduleOrphan(owned)
+      return this.opened(owned, info)
+    } catch (error) {
+      try { await this.closeDocument(owned) } catch (cleanupError) { this.ctx.logger.warn(cleanupError) }
+      throw error
     }
+  }
+
+  /** Open an engine document; forward cancellation only while opening, and close any document returned after abort. */
+  private async openWithinDeadline(kit: OfficeKit, options: OfficeEditorRequest, signal: AbortSignal): Promise<EditorDocument> {
+    signal.throwIfAborted()
+    const opener = new AbortController()
+    const onAbort = (): void => { opener.abort(signal.reason) }
+    signal.addEventListener('abort', onAbort, { once: true })
+    try {
+      const opening = kit.openDocument({ ...options, signal: opener.signal })
+      return await this.raceAbort(opening, signal, () => {
+        const closed = opening.then(document => document.close()).catch((error: unknown) => {
+          if (error !== signal.reason) this.ctx.logger.warn(error)
+        }).finally(() => { this.abandonedOpens.delete(closed) })
+        this.abandonedOpens.add(closed)
+      })
+    } finally { signal.removeEventListener('abort', onAbort) }
   }
 
   private subscribe(record: DocumentRecord): void {
@@ -687,18 +706,42 @@ export default class OfficePreview extends TypertRemoteService {
   }
 
   /** Open a channel after the caller has released any preceding one. */
-  private async ensureChannel(record: DocumentRecord): Promise<FrameChannel> {
+  private async ensureChannel(record: DocumentRecord, signal: AbortSignal): Promise<FrameChannel> {
     const frames = this.frames()
     const capabilities = await frames.capabilities()
+    signal.throwIfAborted()
     if (!capabilities.supported) throw new Error('Office FrameForwarding is unavailable.')
     record.channel = await frames.channel()
     return record.channel
   }
 
-  /** Connect the document engine to its channel; the caller records the attachment. */
-  private async connectProducer(record: DocumentRecord, document: EditorDocument): Promise<void> {
-    const { tx } = await this.ensureChannel(record)
-    await document.attachSurfaceTransport(tx, { timeoutMs: this.config.channelConnectTimeoutMs })
+  /**
+   * Connect the document engine to its channel; the caller records the attachment and closes the channel on failure.
+   * Only opens carry a deadline, whose remaining budget caps the connection timeout.
+   */
+  private async connectProducer(
+    record: DocumentRecord, document: EditorDocument,
+    { signal, expiresAt }: OpenDeadline = { signal: new AbortController().signal, expiresAt: Infinity },
+  ): Promise<void> {
+    const { tx } = await this.ensureChannel(record, signal)
+    signal.throwIfAborted()
+    const remainingMs = Math.max(1, Math.floor(expiresAt - performance.now()))
+    const attaching = document.attachSurfaceTransport(tx, { timeoutMs: Math.min(this.config.channelConnectTimeoutMs, remainingMs) })
+    await this.raceAbort(attaching, signal, () => { attaching.catch((error: unknown) => { this.ctx.logger.warn(error) }) })
+  }
+
+  /** Settle with `work`; if `signal` aborts first, run `abandon` to take over the unsettled work and reject with the abort reason. */
+  private async raceAbort<T>(work: Promise<T>, signal: AbortSignal, abandon: () => void): Promise<T> {
+    const aborted = Promise.withResolvers<undefined>()
+    const onAbort = (): void => { aborted.resolve(undefined) }
+    signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) onAbort()
+    try {
+      const settled = await Promise.race([aborted.promise, work.then(value => ({ value }))])
+      if (settled !== undefined) return settled.value
+    } finally { signal.removeEventListener('abort', onAbort) }
+    abandon()
+    throw signal.reason
   }
 
   /** Close the current engine's producer connection and keep the channel; an exited engine has none to close. */
@@ -717,7 +760,7 @@ export default class OfficePreview extends TypertRemoteService {
   }
 
   private scheduleOrphan(record: DocumentRecord): void {
-    if (record.lease !== undefined || this.stopped) return
+    if (record.lease !== undefined || this.lifetime.signal.aborted) return
     clearTimeout(record.orphanTimer)
     const timer = setTimeout(() => {
       void this.enqueue(record.viewKey, async () => {

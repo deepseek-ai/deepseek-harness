@@ -34,7 +34,7 @@ afterEach(async () => {
 
 async function agent(ctx: Context, cwd: string | undefined): Promise<Agent> {
   const id = brandString<SessionId>(`persistent-pwsh-owner-${callNumber}`)
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const session = await createUnpublishedSession(ctx, {
     id, seed: [], header: {
       version: SESSION_FORMAT_VERSION,
@@ -327,16 +327,17 @@ async function setup(
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
   contexts.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRegistry)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(TerminalSessionService)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRegistry)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(TerminalSessionService)
   const stub = stubBackend(initialMode)
   ctx.terminals.registerBackend(stub.backend)
-  const fiber = await ctx.plugin(ToolPwshPersistent, config)
+  const fiber = ctx.use(ToolPwshPersistent, config)
+  await fiber
   return { ctx, stub, fiber, owner: await agent(ctx, '/workspace') }
 }
 
@@ -801,13 +802,13 @@ describe('tool-pwsh-persistent', () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
     contexts.push(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRegistry)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(TerminalSessionService)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRegistry)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(TerminalSessionService)
     const spawnStarted = Promise.withResolvers<undefined>()
     const spawnAborted = Promise.withResolvers<undefined>()
     ctx.terminals.registerBackend({
@@ -823,7 +824,8 @@ describe('tool-pwsh-persistent', () => {
         }, { once: true })
       }),
     })
-    const fiber = await ctx.plugin(ToolPwshPersistent, { backendType: 'slow' })
+    const fiber = ctx.use(ToolPwshPersistent, { backendType: 'slow' })
+    await fiber
     const owner = await agent(ctx, '/workspace')
     const running = call(ctx, owner, 'pwd')
     await spawnStarted.promise

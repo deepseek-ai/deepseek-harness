@@ -154,7 +154,7 @@ export function apply(ctx: Context, input: Config): void {
       },
     })
     yield () => resources.dispose()
-    const child = ctx.plugin({
+    const child = ctx.use({
       name: 'browser-use-stagehand-native-tools',
       inject: ['tools', 'systemPrompt'],
       apply(inner) { mountTools(inner, resources) },

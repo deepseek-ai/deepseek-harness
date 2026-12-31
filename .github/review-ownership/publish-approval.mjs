@@ -342,7 +342,7 @@ function statusCommentBody(result, reviewResult) {
       continue
     }
     const count = approval.files.length
-    const kind = name === 'Product' ? 'non-comment product' : 'technical'
+    const kind = name === 'Product' ? 'non-exempt product' : 'technical'
     const noun = count === 1 ? 'file' : 'files'
     lines.push(`${name} approval is required from a member of the \`${approval.team}\` team or their delegate (${count} ${kind} ${noun} changed):`)
     for (const file of approval.files.slice(0, MAX_DISPLAYED_FILES)) {

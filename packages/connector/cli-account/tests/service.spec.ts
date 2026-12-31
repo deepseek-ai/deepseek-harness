@@ -67,19 +67,20 @@ const REGISTRATION: Registration = {
 async function host({ page = true, commandTimeoutMs = 5_000 } = {}) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(ScriptedSubprocess)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { includeRuntimeContext: false })
-  if (page) await ctx.plugin(ConnectorAccounts)
-  await ctx.plugin(CliAccounts, { commandTimeoutMs })
+  await ctx.use(ScriptedSubprocess)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { includeRuntimeContext: false })
+  if (page) await ctx.use(ConnectorAccounts)
+  await ctx.use(CliAccounts, { commandTimeoutMs })
   return { ctx, subprocess: ctx.subprocess as ScriptedSubprocess }
 }
 
 /** Load an app plugin whose entry registers one account, as each CLI app plugin does. */
 async function app(ctx: Context, registration: Registration = REGISTRATION) {
   let handle!: Handle
-  const fiber = await ctx.plugin(Object.assign((inner: Context) => { handle = inner.cliAccounts.register(registration) }, { inject: ['cliAccounts'] }))
+  const fiber = ctx.use(Object.assign((inner: Context) => { handle = inner.cliAccounts.register(registration) }, { inject: ['cliAccounts'] }))
+  await fiber
   return { fiber, handle }
 }
 
@@ -229,7 +230,7 @@ describe('register', () => {
     expect(await requiredContext(ctx)).toEqual([CLI_CONTEXT])
     expect(handle.snapshot()).toEqual({ account: { state: 'unchecked' } })
 
-    await ctx.plugin(ConnectorAccounts)
+    await ctx.use(ConnectorAccounts)
     const page = follow(ctx)
 
     await vi.waitFor(() => { expect(page().map(entry => entry.key)).toEqual([PACKAGE]) })

@@ -60,7 +60,7 @@ describe('the physical directory a path names', () => {
   it('resolves an existing directory and a symlink to one, and nothing for a file or a missing path', async () => {
     const base = await scratch('real')
     const ctx = new Context()
-    await ctx.plugin(LocalFileSystem, { cwd: base })
+    await ctx.use(LocalFileSystem, { cwd: base })
     try {
       const signal = new AbortController().signal
       const real = join(base, 'real')

@@ -263,18 +263,13 @@ test('only the displayed window intersecting the visible area punches a hole in 
 })
 
 
-test.each(['width', 'height', 'bytes', 'array', 'context'] as const)('a page with invalid %s never publishes a canvas', async (invalid) => {
+test('a page without a canvas context reports the failure and publishes no canvas', async () => {
   const f = fixture(1)
   try {
+    f.getContext.mockReturnValueOnce(null)
     f.cache.viewport(0, 1, 0)
     const request = f.requests[0]!
-    let result = pixels(request.width, request.height)
-    if (invalid === 'width') result = { ...result, width: result.width + 1 }
-    else if (invalid === 'height') result = { ...result, height: result.height + 1 }
-    else if (invalid === 'bytes') result = { ...result, rgba: new Uint8Array(0) }
-    else if (invalid === 'array') result = { ...result, rgba: [] as never }
-    else f.getContext.mockReturnValueOnce(null)
-    request.resolve(result)
+    request.resolve(pixels(request.width, request.height))
     await vi.waitFor(() => { expect(f.failure).toHaveBeenCalledOnce() })
     await f.cache.pause()
     expect(f.layer.children).toHaveLength(0)

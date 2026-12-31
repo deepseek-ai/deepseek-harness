@@ -158,31 +158,31 @@ type Registry = 'in process' | 'through a daemon' | 'none'
 async function setup(registry: Registry, options: { maxOutputBytes?: number; sandbox?: boolean; jobs?: boolean } = {}): Promise<Context> {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   if (options.jobs === true) {
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(LocalJobRegistry, { pumpPollMs: 25 })
-    await ctx.plugin(ToolJobs)
+    await ctx.use(AgentRegistry)
+    await ctx.use(LocalJobRegistry, { pumpPollMs: 25 })
+    await ctx.use(ToolJobs)
   }
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(BashEnvPlugin)
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(BashEnvPlugin)
   if (options.sandbox === true) {
-    await ctx.plugin(SandboxPolicyService, {})
-    await ctx.plugin(ConfiningExecutor, { timeoutMs: 10_000 })
+    await ctx.use(SandboxPolicyService, {})
+    await ctx.use(ConfiningExecutor, { timeoutMs: 10_000 })
   } else {
     const cap = options.maxOutputBytes !== undefined ? { maxOutputBytes: options.maxOutputBytes } : {}
-    await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000, ...cap })
+    await ctx.use(LocalBashExecutor, { timeoutMs: 10_000, ...cap })
   }
-  if (registry === 'in process') await ctx.plugin(InProcessExecHosts, registryConfig)
+  if (registry === 'in process') await ctx.use(InProcessExecHosts, registryConfig)
   if (registry === 'through a daemon') {
-    await ctx.plugin(ExecHostRegistry, registryConfig)
+    await ctx.use(ExecHostRegistry, registryConfig)
     registerDaemon(ctx)
   }
-  await ctx.plugin(ToolBash)
+  await ctx.use(ToolBash)
   return ctx
 }
 
@@ -382,14 +382,14 @@ describe('exec-host bash', () => {
 
   it('defines its exec-host functions once per registry instance', async () => {
     ctx = await setup('none')
-    const first = ctx.plugin(InProcessExecHosts, registryConfig)
+    const first = ctx.use(InProcessExecHosts, registryConfig)
     await first
     await callOnExecHost(ctx, { command: 'true' }, dir)
     await callOnExecHost(ctx, { command: 'true' }, dir)
     // One definition per registry instance: the command run, defined once when the registry loads.
     expect((ctx.get('execHosts') as InProcessExecHosts).defined).toBe(1)
     await first.dispose()
-    await ctx.plugin(InProcessExecHosts, registryConfig)
+    await ctx.use(InProcessExecHosts, registryConfig)
     expect(text(await callOnExecHost(ctx, { command: 'echo again' }, dir))).toBe('again\n')
     expect((ctx.get('execHosts') as InProcessExecHosts).defined).toBe(1)
   })

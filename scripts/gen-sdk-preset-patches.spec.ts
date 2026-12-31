@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, onTestFinished } from 'vitest'
+import { loadCordisYaml, presetDefinitions } from './cordis-yaml.ts'
 import {
   expectedSdkPresetPatches,
   presetPatchFiles,
@@ -50,12 +51,30 @@ describe('generated SDK preset patches', () => {
       .toEqual(['presets/a.patch.yml', 'presets/b.patch.yml', 'cordis.patch.yml', 'src'])
   })
 
-  it('names the source above an unchanged copy', () => {
+  it('names the source above a generated declaration', () => {
     expect(renderCopy('./presets/standard.patch.yml', '- insert: []\n')).toBe([
       '# Generated from packages/bundle/web-app/presets/standard.patch.yml by `pnpm run gen-sdk-preset-patches`; edit that file.',
       '- insert: []',
       '',
     ].join('\n'))
+  })
+
+  it('omits only the Web selection rule and preserves child configuration and Loader expressions', () => {
+    const copy = renderCopy('./presets/minimal.patch.yml', `
+- insert:
+    - name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: minimal
+        availability: hidden
+        plugins:
+          - name: example
+            disabled: !!js process.platform === 'win32'
+            config: { availability: hidden }
+`)
+    expect(presetDefinitions(loadCordisYaml(copy))).toEqual([{
+      id: 'minimal',
+      plugins: [{ name: 'example', disabled: { __jsExpr: "process.platform === 'win32'" }, config: { availability: 'hidden' } }],
+    }])
   })
 
   it('reports a missing copy, a changed copy, a leftover file and a stale list, and writes all four away', () => {

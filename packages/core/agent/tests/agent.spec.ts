@@ -66,10 +66,10 @@ describe('AgentRegistry', () => {
   it('waits for its projection owner and reads turn positions without a loop', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    const fiber = ctx.plugin(AgentRegistry)
+    const fiber = ctx.use(AgentRegistry)
     expect(ctx.get('agents')).toBeUndefined()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     await fiber
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('turn-positions') })
     expect(ctx.agents.turnBoundaryOf(session)).toEqual({
@@ -94,11 +94,11 @@ describe('AgentRegistry', () => {
 
   it('contributes Agent lookup and scoped Context providers while Typert is live', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    const agentFiber = ctx.plugin(AgentRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    const agentFiber = ctx.use(AgentRegistry)
     await agentFiber
-    await ctx.plugin(TypertRegistry)
+    await ctx.use(TypertRegistry)
     const agent = await stubAgent(ctx, 'remote-agent')
     const disposeAgent = await registerTestAgent(ctx, agent)
 
@@ -124,9 +124,9 @@ describe('AgentRegistry', () => {
 
   it('registers exact entries, emits lifecycle events, and unregisters on owner disposal', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const lifecycle: string[] = []
     ctx.on('agent/created', ({ agent }) => void lifecycle.push(`created:${agent.id}`))
     ctx.on('agent/disposed', ({ agent }) => void lifecycle.push(`disposed:${agent.id}`))
@@ -145,9 +145,9 @@ describe('AgentRegistry', () => {
 
   it('rejects an agent whose registry and session identities differ', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const agent = await stubAgent(ctx, 'agent-id', { session: await createUnpublishedSession(ctx, { id: brandString<SessionId>('session-id') }) })
 
     expect(() => ctx.agents.enter(agent))
@@ -157,9 +157,9 @@ describe('AgentRegistry', () => {
 
   it('rolls an entry back and pairs a partially delivered creation when a listener throws', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const lifecycle: string[] = []
     ctx.on('agent/created', ({ agent }) => void lifecycle.push(`created:${agent.id}`))
     ctx.on('agent/created', () => { throw new Error('creation veto') })
@@ -172,9 +172,9 @@ describe('AgentRegistry', () => {
 
   it('rolls back asynchronous creation rejection and contains every disposal-listener failure', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const warnings: string[] = []
     const heard: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
@@ -197,9 +197,9 @@ describe('AgentRegistry', () => {
 
   it('awaits each creation listener before the next listener and registration completion', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const entered = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     const order: string[] = []
@@ -229,9 +229,9 @@ describe('AgentRegistry', () => {
 
   it('separates entry from announcement and stale/idempotent detach cannot remove a replacement', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const lifecycle: string[] = []
     ctx.on('agent/created', ({ agent }) => void lifecycle.push(`created:${agent.id}`))
     ctx.on('agent/disposed', ({ agent }) => void lifecycle.push(`disposed:${agent.id}`))
@@ -255,9 +255,9 @@ describe('AgentRegistry', () => {
 
   it('defers detach requested by a creation listener until that dispatch unwinds', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const order: string[] = []
     const agent = await stubAgent(ctx, 'reentrant')
     ctx.on('agent/created', () => {
@@ -277,7 +277,7 @@ describe('AgentRegistry', () => {
 describe('agentEvents()', () => {
   it('contains each synchronous throw and returned-promise rejection', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const warnings: string[] = []
     const heard: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
@@ -297,7 +297,7 @@ describe('agentEvents()', () => {
 
   it('dispatches serial listeners with the fused agent subject', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const agent = await stubAgent(ctx, 'serial-event')
     const signal = new AbortController().signal
     const heard: Array<{ agent: Agent; turn: number; signal: AbortSignal }> = []
@@ -313,7 +313,7 @@ describe('agentEvents()', () => {
 
   it('injects the fused subject even when the payload carries a conflicting agent field', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const agent = await stubAgent(ctx, 'fused-subject')
     const other = await stubAgent(ctx, 'payload-agent')
     const heard: Agent[] = []
@@ -358,9 +358,9 @@ describe('AgentRegistry factory seam', () => {
   async function registry() {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const { factory, calls } = stubFactory(ctx)
     ctx.agents.setFactory(factory)
     return { ctx, calls }
@@ -463,9 +463,9 @@ describe('AgentRegistry factory seam', () => {
 
   it('requires a factory and delegates through the calling context', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     await expect(ctx.agents.create({ sessionId: brandString<SessionId>('s') })).rejects.toThrow(/no agent factory/)
     const rejected = await serviceData(ctx, 'no-factory')
     const close = vi.spyOn(rejected, 'close')
@@ -476,7 +476,7 @@ describe('AgentRegistry factory seam', () => {
     ctx.agents.setFactory(factory)
 
     let callerFiber: Context['fiber'] | undefined
-    await ctx.plugin(Object.assign(async (inner: Context) => {
+    await ctx.use(Object.assign(async (inner: Context) => {
       callerFiber = inner.fiber
       await inner.agents.create({ sessionId: brandString<SessionId>('create-s') })
       await inner.agents.resume({ resumeSessionId: brandString<SessionId>('resume-s') })
@@ -492,13 +492,14 @@ describe('AgentRegistry factory seam', () => {
 
   it('rejects a second factory and clears the slot with its owner (HMR)', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    const owner = await ctx.plugin(Object.assign((inner: Context) => {
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    const owner = ctx.use(Object.assign((inner: Context) => {
       inner.agents.setFactory(stubFactory(ctx).factory)
       expect(() => inner.agents.setFactory(stubFactory(ctx).factory)).toThrow(/already registered/)
     }, { inject: ['agents'] }))
+    await owner
     await expect(ctx.agents.create({ sessionId: brandString<SessionId>('before-s') })).resolves.toBeDefined()
     await owner.dispose()
     await expect(ctx.agents.create({ sessionId: brandString<SessionId>('after-s') })).rejects.toThrow(/no agent factory/)
@@ -506,9 +507,9 @@ describe('AgentRegistry factory seam', () => {
 
   it('canonicalizes an already traced Service before tracing it for the caller', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const states = new WeakMap<object, string[]>()
     class TracedFactory extends Service implements AgentFactory {
       constructor(inner: Context) {
@@ -527,7 +528,7 @@ describe('AgentRegistry factory seam', () => {
         return { agent: await stubAgent(ctx, id), dispose: () => Promise.resolve() }
       }
     }
-    await ctx.plugin(TracedFactory)
+    await ctx.use(TracedFactory)
     const traced = (ctx as Context & { tracedFactory: TracedFactory }).tracedFactory
     ctx.agents.setFactory(traced)
     await ctx.agents.create({ sessionId: brandString<SessionId>('create-s') })

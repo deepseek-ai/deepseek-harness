@@ -1,18 +1,19 @@
 /**
  * Permission preference row: the default preset for subsequently created
- * sessions. Current-session switches remain on the composer `/permission`
- * control.
+ * sessions. Options come from the host catalog and are labeled through the
+ * `permissionModes` registry, so dynamically registered modes (such as Auto)
+ * appear here automatically and share the single confirmation host.
  */
-
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import {
-  IconChevronDownOutlineRegular, Menu, RiskConfirmation,
-} from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { PermissionSettingsState } from './settings-store.ts'
+import type {
+  HostObservable, InjectFace, PropsLocale, PropsRuntime,
+} from '@deepseek-ai/dsh-client-ui-slots/client'
+import { IconChevronDownOutlineRegular, Menu, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { PendingPermissionConfirmation, PermissionConfirmationAnswer } from './confirmation.ts'
 import type { PermissionSettingsKey } from './locales.ts'
-import { displayPermissionPreset, FULL_ACCESS_PRESET } from './presentation.ts'
+import { isModeSelectable, resolveModePresentation, type PermissionModeMap } from './registry.ts'
+import type { PermissionSettingsState } from './settings-store.ts'
 import css from './PermissionRow.module.css'
 
 /** Registration-side business face for the host-backed preference. */
@@ -20,11 +21,19 @@ export interface PermissionRowInjected {
   hooks: {
     /** Permission settings snapshot bound by the renderer as usePermission. */
     permission: SnapshotStore<PermissionSettingsState>
+    /** Registered mode presentation resolvers. */
+    permissionModes: HostObservable<PermissionModeMap>
+    /** Active confirmation waiting for user input, or null when closed. */
+    pendingConfirmation: HostObservable<PendingPermissionConfirmation | null>
   }
   /** Load the descriptor when the row first renders. */
   load: () => Promise<void>
-  /** Persist one advertised preset. */
-  select: (preset: string) => Promise<void>
+  /** Persist one advertised preset, optionally opting out of future confirmations atomically. */
+  select: (preset: string, options?: { readonly rememberSkip?: boolean }) => Promise<void>
+  /** Ask the shared confirmation host about a new default; a `remember` answer is saved through `select`. */
+  confirm: (preset: string) => Promise<PermissionConfirmationAnswer>
+  /** Decline the open default-target confirmation (for example when settings lock). */
+  cancelConfirmation: () => void
 }
 
 /** Full component props. */
@@ -38,11 +47,20 @@ export type PermissionRowProps =
  * @param props - composed slot props.
  * @returns the row, or null when the host does not expose permission settings.
  */
-export function PermissionRow({ load, select, usePermission, t }: PermissionRowProps) {
+export function PermissionRow({
+  cancelConfirmation,
+  confirm,
+  load,
+  select,
+  t,
+  usePendingConfirmation,
+  usePermission,
+  usePermissionModes,
+}: PermissionRowProps) {
   const state = usePermission(snapshot => snapshot)
+  const modes = usePermissionModes(map => map)
+  const confirming = usePendingConfirmation(item => item?.request.target === 'default')
   const [open, setOpen] = useState(false)
-  const [confirmingFullAccess, setConfirmingFullAccess] = useState(false)
-  const [acknowledged, setAcknowledged] = useState(false)
 
   useEffect(() => {
     void load()
@@ -51,84 +69,80 @@ export function PermissionRow({ load, select, usePermission, t }: PermissionRowP
   useEffect(() => {
     if (state.writable && state.status !== 'unavailable') return
     setOpen(false)
-    setAcknowledged(false)
-    setConfirmingFullAccess(false)
-  }, [state.status, state.writable])
+    cancelConfirmation()
+  }, [cancelConfirmation, state.status, state.writable])
 
   const closeMenu = useCallback(() => { setOpen(false) }, [])
+  const toggleMenu = useCallback(() => { setOpen(value => !value) }, [])
   const selectPreset = useCallback((id: string): void => {
     setOpen(false)
-    if (id === state.currentValue) return
-    if (id === FULL_ACCESS_PRESET) {
-      setAcknowledged(false)
-      setConfirmingFullAccess(true)
-      return
+    // The shown value is a fallback while the saved preset is not offered; picking it then saves it.
+    const saved = state.savedValue === undefined || state.savedValue === state.currentValue
+    if (id === state.currentValue && saved) return
+    void confirm(id).then((answer) => {
+      if (answer.confirmed) void select(id, { rememberSkip: answer.remember })
+    })
+  }, [confirm, select, state.currentValue, state.savedValue])
+
+  // `t` changes with the locale, which the mode resolvers read when called.
+  const items = useMemo<MenuEntry[]>(() => state.options.map((option) => {
+    const { label, badge } = resolveModePresentation(modes, option)
+    return {
+      id: option.value,
+      ...isModeSelectable(modes, option, 'default') ? {} : { disabled: true },
+      label: badge === undefined
+        ? label
+        : (
+          <span className={css.optionLabel} aria-label={`${label} ${badge}`}>
+            <span className={css.optionLabelText}>{label}</span>
+            <span className={css.badge}>{badge}</span>
+          </span>
+        ),
     }
-    void select(id)
-  }, [select, state.currentValue])
-  const cancelFullAccess = useCallback((): void => {
-    setAcknowledged(false)
-    setConfirmingFullAccess(false)
-  }, [])
-  const confirmFullAccess = useCallback((): void => {
-    setAcknowledged(false)
-    setConfirmingFullAccess(false)
-    void select(FULL_ACCESS_PRESET)
-  }, [select])
+  }), [modes, state.options, t])
 
   if (state.status === 'unavailable') return null
-  const selected = state.options.find(option => option.id === state.currentValue)
-  const busy = state.status === 'loading' || state.status === 'saving' || confirmingFullAccess
-  const optionLabel = (option: PermissionSettingsState['options'][number]): string =>
-    displayPermissionPreset(option.id, option.label, t)
-  const label = selected !== undefined ? optionLabel(selected) : (busy ? t('loading') : t('unavailable'))
+  const selected = state.options.find(option => option.value === state.currentValue)
+  const busy = state.status === 'loading' || state.status === 'saving' || confirming
+  let label: string
+  if (selected !== undefined) {
+    label = resolveModePresentation(modes, selected).label
+  } else if (busy) {
+    label = t('loading')
+  } else {
+    label = t('unavailable')
+  }
   const description: string = state.error ?? t('description')
 
   return (
-    <>
-      <div className={css.row}>
-        <div className={css.rowText}>
-          <div className={css.title}>{t('title')}</div>
-          <div className={css.desc} role={state.error === null ? undefined : 'alert'}>{description}</div>
-        </div>
-        <Menu
-          open={open}
-          onClose={closeMenu}
-          items={state.options.map(option => ({ id: option.id, label: optionLabel(option) }))}
-          selectedId={state.currentValue}
-          onSelect={selectPreset}
-          align="end"
-          portal
-          anchor={(
-            <button
-              type="button"
-              className={css.selector}
-              aria-haspopup="menu"
-              aria-expanded={open}
-              disabled={busy || !state.writable || state.options.length === 0}
-              onClick={() => { setOpen(value => !value) }}
-            >
-              {label}
-              <IconChevronDownOutlineRegular className={css.chevron} />
-            </button>
-          )}
-        />
+    <div className={css.row}>
+      <div className={css.rowText}>
+        <div className={css.title}>{t('title')}</div>
+        <div className={css.desc} role={state.error === null ? undefined : 'alert'}>{description}</div>
       </div>
-      <RiskConfirmation
-        open={confirmingFullAccess}
-        title={t('confirm.title')}
-        description={t('confirm.description')}
-        acknowledgeLabel={t('confirm.acknowledge')}
-        cancelLabel={t('confirm.cancel')}
-        closeLabel={t('close')}
-        confirmLabel={t('confirm.enable')}
-        acknowledged={acknowledged}
-        disabled={!state.writable || state.status === 'saving'}
-        onAcknowledgedChange={setAcknowledged}
-        onCancel={cancelFullAccess}
-        onConfirm={confirmFullAccess}
+      <Menu
+        open={open}
+        onClose={closeMenu}
+        items={items}
+        selectedId={state.currentValue}
+        onSelect={selectPreset}
+        align="end"
+        portal
+        anchor={(
+          <button
+            type="button"
+            className={css.selector}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            disabled={busy || !state.writable || state.options.length === 0}
+            onClick={toggleMenu}
+          >
+            {label}
+            <IconChevronDownOutlineRegular className={css.chevron} />
+          </button>
+        )}
       />
-    </>
+    </div>
   )
 }
 

@@ -164,10 +164,10 @@ describe('ResourceRegistry providers', () => {
 
   it('drops a registration when the registering fiber is disposed', async () => {
     const b = bench()
-    const fiber = b.ctx.plugin({
+    const fiber = b.ctx.use({
       apply: (child: Context) => { child.effect(() => b.registry.register(b.provider), 'spec: feed provider') },
     })
-    await fiber.await()
+    await fiber
     expect(b.snapshot().status).toBe('loading')
     await fiber.dispose()
     expect(b.snapshot().status).toBe('none')
@@ -177,8 +177,8 @@ describe('ResourceRegistry providers', () => {
   it('drops every registration when the registry\'s own fiber is disposed', async () => {
     const root = new Context()
     let registry: ResourceRegistry | undefined
-    const fiber = root.plugin({ apply: (child: Context) => { registry = new ResourceRegistry(child) } })
-    await fiber.await()
+    const fiber = root.use({ apply: (child: Context) => { registry = new ResourceRegistry(child) } })
+    await fiber
     const { provider } = scriptedProvider()
     registry!.register(provider)
     registry!.source(A).subscribe(() => {})

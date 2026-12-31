@@ -22,7 +22,7 @@ import { MockAdapter, textResponse, toolCallResponse } from './mock-adapter.ts'
 async function memoryFixtureContext(): Promise<Context> {
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   return fixtureCtx
 }
 
@@ -40,15 +40,15 @@ function driverDone(agent: Agent): Promise<void> {
 
 async function harness(adapter: MockAdapter) {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -226,9 +226,10 @@ describe('abort during tool execution ends the turn', () => {
     const ctx = await harness(adapter)
     const started = Promise.withResolvers<undefined>()
     let agent!: Agent
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       agent = await createTestAgent(inner, brandString<SessionId>('a-dispose-injection'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
+    await fiber
     ctx.tools.register(defineContentToolFixture({
       name: 'waiter',
       description: '',
@@ -395,9 +396,10 @@ describe('disposal leaves the two-state status contract balanced', () => {
     const ctx = await harness(adapter)
 
     let agent!: Agent
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       agent = await createTestAgent(inner, brandString<SessionId>('scoped'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
+    await fiber
 
     const statuses: string[] = []
     const reasons: TurnEndReason[] = []
@@ -426,9 +428,10 @@ describe('disposal leaves the two-state status contract balanced', () => {
     const ctx = await harness(adapter)
 
     let agent!: Agent
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       agent = await createTestAgent(inner, brandString<SessionId>('scoped'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
+    await fiber
 
     ctx.on('agent/status', ({ status }) => {
       if (status === 'idle') throw new Error('broken status listener')
@@ -446,7 +449,7 @@ describe('disposal leaves the two-state status contract balanced', () => {
 describe('adapter registration, routing, and accepted-input ownership', () => {
   it('duplicate adapter registration is rejected', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     const adapter = new MockAdapter([])
     ctx.llm.registerAdapter(['m1'], adapter)
     expect(() => ctx.llm.registerAdapter(['m1'], new MockAdapter([])))
@@ -589,15 +592,15 @@ describe('turn numbering continues across seeded sessions', () => {
     // fork: seed a second context's agent with the first session's log
     const second = new MockAdapter([textResponse('turn two')])
     const ctx2 = new Context()
-    await ctx2.plugin(LlmRuntime)
-    await ctx2.plugin(SessionStore)
-    await ctx2.plugin(PersistedSessionDataService)
-    await ctx2.plugin(SessionProjectionRegistry)
-    await ctx2.plugin(SystemPrompt)
-    await ctx2.plugin(ToolRuntime)
-    await ctx2.plugin(NativeToolRegistry)
-    await ctx2.plugin(AgentRegistry)
-    await ctx2.plugin(AgentLoop, {})
+    await ctx2.use(LlmRuntime)
+    await ctx2.use(SessionStore)
+    await ctx2.use(PersistedSessionDataService)
+    await ctx2.use(SessionProjectionRegistry)
+    await ctx2.use(SystemPrompt)
+    await ctx2.use(ToolRuntime)
+    await ctx2.use(NativeToolRegistry)
+    await ctx2.use(AgentRegistry)
+    await ctx2.use(AgentLoop, {})
     ctx2.llm.registerAdapter(['mock'], second)
 
     const data = await ctx2.sessionData.create(
@@ -1101,9 +1104,10 @@ describe('turn and step boundary recovery', () => {
     const adapter = new MockAdapter(['hang'])
     const ctx = await harness(adapter)
     let agent!: Agent
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       agent = await createTestAgent(inner, brandString<SessionId>('a-dispose'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
+    await fiber
 
     const reasons: TurnEndReason[] = []
     ctx.on('session/event', (_s, event) => { if (event.type === 'turn/end') reasons.push(event.data.reason) })
@@ -1127,9 +1131,10 @@ describe('turn and step boundary recovery', () => {
     const adapter = new MockAdapter([textResponse('never reached')])
     const ctx = await harness(adapter)
     let agent!: Agent
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       agent = await createTestAgent(inner, brandString<SessionId>('a-prestep-dispose-throw'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
+    await fiber
 
     let threw = false
     ctx.on('agent/pre-step', (_payload, next) => {
@@ -1343,15 +1348,15 @@ describe('disposal and cancellation during pre-step assembly', () => {
     const blocked = new Promise<void>(r => void (releaseAssemble = r))
 
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
 
     // Parent-owned listener survives agent-fiber disposal.
@@ -1361,9 +1366,10 @@ describe('disposal and cancellation during pre-step assembly', () => {
     })
 
     let agent!: Agent
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       agent = await createTestAgent(inner, brandString<SessionId>('a-dispose-assemble'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
+    await fiber
 
     const reasons: TurnEndReason[] = []
     ctx.on('session/event', (_s, event) => { if (event.type === 'turn/end') reasons.push(event.data.reason) })
@@ -1395,15 +1401,15 @@ describe('disposal and cancellation during pre-step assembly', () => {
     const blocker = new Promise<void>(r => void (releaseAssemble = r))
 
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
 
     const unlisten = ctx.on('system-prompt/assemble', async function (_assembly, _context, next) {
@@ -1412,9 +1418,10 @@ describe('disposal and cancellation during pre-step assembly', () => {
     })
 
     let agent!: Agent
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       agent = await createTestAgent(inner, brandString<SessionId>('a-cancel-assemble'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
+    await fiber
 
     const reasons: TurnEndReason[] = []
     ctx.on('session/event', (_s, event) => { if (event.type === 'turn/end') reasons.push(event.data.reason) })
@@ -1447,15 +1454,15 @@ describe('disposal and cancellation during pre-step assembly', () => {
     const blocker = new Promise<void>(r => void (releasePreStep = r))
 
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
 
     ctx.on('agent/pre-step', async (_payload, next) => {
@@ -1464,9 +1471,10 @@ describe('disposal and cancellation during pre-step assembly', () => {
     })
 
     let agent!: Agent
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       agent = await createTestAgent(inner, brandString<SessionId>('a-dispose-prestep'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
+    await fiber
 
     const reasons: TurnEndReason[] = []
     ctx.on('session/event', (_s, event) => { if (event.type === 'turn/end') reasons.push(event.data.reason) })
@@ -1495,15 +1503,15 @@ describe('disposal and cancellation during pre-step assembly', () => {
     const blocker = new Promise<void>(r => void (releasePreStep = r))
 
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
 
     ctx.on('agent/pre-step', async (_payload, next) => {
@@ -1512,9 +1520,10 @@ describe('disposal and cancellation during pre-step assembly', () => {
     })
 
     let agent!: Agent
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       agent = await createTestAgent(inner, brandString<SessionId>('a-cancel-prestep'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
+    await fiber
 
     const reasons: TurnEndReason[] = []
     ctx.on('session/event', (_s, event) => { if (event.type === 'turn/end') reasons.push(event.data.reason) })
@@ -1545,15 +1554,15 @@ describe('disposal and cancellation during pre-step assembly', () => {
     const blocker = new Promise<void>(r => void (releaseAssemble = r))
 
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
 
     ctx.on('system-prompt/assemble', async function (_assembly, _context, next) {
@@ -1562,9 +1571,10 @@ describe('disposal and cancellation during pre-step assembly', () => {
     })
 
     let agent!: Agent
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       agent = await createTestAgent(inner, brandString<SessionId>('a-dispose-no-leak'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
+    await fiber
 
     send(agent, 'go')
     await new Promise(r => setTimeout(r, 50))

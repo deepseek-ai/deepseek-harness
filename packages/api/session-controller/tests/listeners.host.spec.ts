@@ -26,7 +26,7 @@ afterEach(async () => {
 async function fixture() {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(SessionStore)
+  await ctx.use(SessionStore)
   await installSessionReadTestServices(ctx)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('listener-target'), meta: { cwd: '/listeners' } })
   const abort = cancellation()

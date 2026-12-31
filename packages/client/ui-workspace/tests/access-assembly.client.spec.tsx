@@ -9,6 +9,7 @@
  */
 import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import type { AccessEffect, RemoteEndpoint, TypertResourceKind } from '@deepseek-ai/dsh-api-remote-access/client'
 import { ClientAccessState } from '@deepseek-ai/dsh-api-remote-access/src/client/state.ts'
@@ -50,8 +51,8 @@ const WORKSPACE = 'w1' as WorkspaceId
  */
 async function bench(access: ClientAccessState, options: { ungroupedSession?: SessionId } = {}) {
   const runtime = await SlotTestRuntime.create()
-  await Promise.all([...runtime.ctx.registry.get(allowAllAccessPlugin)?.fibers ?? []].map(fiber => fiber.dispose()))
-  await runtime.ctx.plugin({
+  await Promise.all([...runtime.ctx[Context.components].get(allowAllAccessPlugin)?.fibers ?? []].map(fiber => fiber.dispose()))
+  await runtime.ctx.use({
     name: 'access-assembly:snapshot-access',
     inject: ['slots'],
     apply(ctx) {
@@ -62,7 +63,7 @@ async function bench(access: ClientAccessState, options: { ungroupedSession?: Se
       })
       ctx.slots.provideRoot({ keyedHooks: { remoteAccess: action => access.global(action) } })
     },
-  }).await()
+  })
   runtime.ctx.provide('shortcuts', { register: () => () => {}, catalog: createSnapshotStore([]) })
   runtime.ctx.provide('uiConversation', {})
   runtime.ctx.provide('layout', { selectPanel: vi.fn(), beginNavigation: () => new AbortController().signal })

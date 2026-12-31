@@ -38,11 +38,9 @@ async function open(repo: string, config: Parameters<typeof bench>[1] = {}): Pro
   return opened
 }
 
-/** Register `lens` from its own plugin fiber, as a third-party plugin does. */
-async function provideLens(ctx: Context, lens: ForgeLens): Promise<ReturnType<Context['plugin']>> {
-  const fiber = ctx.plugin({ inject: ['forgePanel'], apply(child: Context) { child.forgePanel.registerLens(lens) } })
-  await fiber
-  return fiber
+/** Register `lens` from its own plugin fiber, as a third-party plugin does; awaiting the fiber waits for the registration. */
+function provideLens(ctx: Context, lens: ForgeLens): ReturnType<Context['use']> {
+  return ctx.use({ inject: ['forgePanel'], apply(child: Context) { child.forgePanel.registerLens(lens) } })
 }
 
 /** A lens that keeps the files whose new side contains `export`, about those lines, recording every side it read. */
@@ -100,7 +98,8 @@ describe('forgePanel lens registrations', () => {
     const empty: ForgeExtensionState = { lenses: [], maxAnnotationsPerFile: 7 }
     await expect(states.next()).resolves.toEqual({ done: false, value: empty })
 
-    const fiber = await provideLens(opened.ctx, exportsLens())
+    const fiber = provideLens(opened.ctx, exportsLens())
+    await fiber
     await expect(states.next()).resolves.toEqual({ done: false, value: { lenses: [{ id: 'fixture/exports', version: '1' }], maxAnnotationsPerFile: 7 } })
     await expect(provideLens(opened.ctx, exportsLens())).rejects.toThrow('forge-panel: a lens "fixture/exports" is already registered')
     await fiber.dispose()
@@ -208,7 +207,7 @@ describe('forgePanel lenses over local changes', () => {
     const version = lensVersion(files)
     await provideLens(opened.ctx, { id: 'fixture/broken' as ForgeLensId, version: '1', classify: async () => { throw new Error('parser crashed') } })
     const started = Promise.withResolvers<undefined>()
-    const slow = await provideLens(opened.ctx, {
+    const slow = provideLens(opened.ctx, {
       id: 'fixture/slow' as ForgeLensId,
       version: '1',
       classify: async (_input, lensSignal) => {
@@ -216,6 +215,7 @@ describe('forgePanel lenses over local changes', () => {
         return await untilAborted(lensSignal)
       },
     })
+    await slow
 
     await expect(rejection(opened.ctx, opened.session, { source: { kind: 'local', scope }, version: 'other', lens: 'fixture/broken' }))
       .resolves.toMatchObject({ code: 'forgePanel/lens-stale' })
@@ -232,7 +232,8 @@ describe('forgePanel lenses over local changes', () => {
     await writeFile(join(repo, 'tracked.txt'), 'export const changed = 1\n')
     const opened = await open(repo)
     const lens = exportsLens()
-    const plugin = await provideLens(opened.ctx, lens)
+    const plugin = provideLens(opened.ctx, lens)
+    await plugin
     const scope = { kind: 'unstaged' } as const
     const { files } = await opened.ctx.forgePanel.localDiff(opened.session, scope, signal)
     const request: ForgeLensRequest = { source: { kind: 'local', scope }, version: lensVersion(files), lens: 'fixture/exports' }

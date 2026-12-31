@@ -26,10 +26,10 @@ function baseRequest(over: Partial<ResolvedSubagentStartRequest> = {}): Resolved
 
 async function mount(config: Partial<scripted.Config> = {}): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   await scripted.mountScriptedProvider(ctx, { name: 'mock', ...config })
   return ctx
 }
@@ -80,11 +80,12 @@ describe('scripted subagent provider fixture', () => {
 
   it('unregisters with its owning fixture fiber', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    const fiber = await scripted.mountScriptedProvider(ctx, { name: 'mock' })
+    await ctx.use(SubagentRuntime)
+    const fiber = scripted.mountScriptedProvider(ctx, { name: 'mock' })
+    await fiber
     expect(ctx.subagents.getProvider('mock')).toBeDefined()
     expect(ctx.subagents.getProvider('spawn')).toBeUndefined()
     await fiber.dispose()

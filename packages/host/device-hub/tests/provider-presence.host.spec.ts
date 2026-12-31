@@ -165,7 +165,7 @@ it.each(['provider', 'peer', 'hub'] as const)('aborts a provider stream on %s di
   hub.bind(peer, device)
   const ready = frame('ready')
   const closed = Promise.withResolvers<boolean>()
-  const provider = ctx.plugin({
+  const provider = ctx.use({
     inject: ['deviceHub'],
     apply(scope: Context) {
       scope.deviceHub.registerPresence(peer, 'example/ssh', async function* (signal) {
@@ -173,7 +173,7 @@ it.each(['provider', 'peer', 'hub'] as const)('aborts a provider stream on %s di
       })
     },
   })
-  await provider.await()
+  await provider
   await ready.observed
   if (owner === 'provider') await provider.dispose()
   if (owner === 'peer') await peer.dispose()

@@ -82,7 +82,7 @@ class StubJobRegistry extends JobRegistry {
 describe('JobRegistry seam', () => {
   it('a concrete subclass registers as ctx.jobs and serves the abstract API', async () => {
     const ctx = new Context()
-    await ctx.plugin(StubJobRegistry)
+    await ctx.use(StubJobRegistry)
     const caller = brandString<SessionId>('session-1')
     const hooks: JobHooks = { cancel() {}, done: new Promise(() => {}) }
 
@@ -142,14 +142,14 @@ describe('JobRegistry seam', () => {
 
   it('loading a second implementation throws (one jobs service per context — cordis standard)', async () => {
     const ctx = new Context()
-    await ctx.plugin(StubJobRegistry)
+    await ctx.use(StubJobRegistry)
     class SecondJobRegistry extends StubJobRegistry {}
-    await expect(ctx.plugin(SecondJobRegistry)).rejects.toThrow(/service "jobs" has been registered/)
+    await expect(ctx.use(SecondJobRegistry)).rejects.toThrow(/service "jobs" has been registered/)
   })
 
   it('mounting the abstract seam directly fails loudly at load (stale-composition fence)', async () => {
     const ctx = new Context()
-    await expect(ctx.plugin(JobRegistry as typeof StubJobRegistry))
+    await expect(ctx.use(JobRegistry as typeof StubJobRegistry))
       .rejects.toThrow(/abstract job registry seam; load an implementation such as @deepseek-ai\/dsh-jobs-local/)
   })
 })

@@ -8,7 +8,7 @@ import { DesktopFiles, type DesktopFileIntegrations } from '../src/desktop-files
 
 async function context(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(FsLocal)
+  await ctx.use(FsLocal)
   onTestFinished(() => ctx.fiber.dispose())
   return ctx
 }

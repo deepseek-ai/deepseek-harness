@@ -71,20 +71,17 @@ interface Bench {
 
 /** Mount the browser half over a module table and a loader standing on real fibers. */
 async function boot(ctx = new Context()): Promise<Bench> {
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   const factories = new Map<string, () => unknown>()
   const fibers = new Map<string, { fiber: unknown }>()
   let next = 0
   ;(globalThis as { __ModuleLoader__?: unknown }).__ModuleLoader__ = {
     load: (handoff: { id: string; factory: () => unknown }) => { factories.set(handoff.id, handoff.factory) },
   }
-  ctx.reflect.provide('loader', {
+  ctx[Context.services].provide('loader', {
     create: (options: { name: string }) => {
       const entryId = `entry-${++next}`
-      const fiber = ctx.plugin(factories.get(options.name)?.() as Parameters<Context['plugin']>[0])
-      // The runner reads activation failure through fiber.await(); terminate this
-      // handle too, or a failing package also lands as an unhandled rejection.
-      void Promise.resolve(fiber).catch(() => {})
+      const fiber = ctx.use(factories.get(options.name)?.() as Parameters<Context['use']>[0])
       fibers.set(entryId, { fiber })
       return Promise.resolve(entryId)
     },
@@ -95,7 +92,7 @@ async function boot(ctx = new Context()): Promise<Bench> {
       await (entry?.fiber as { dispose(): Promise<void> } | undefined)?.dispose()
     },
   })
-  ctx.reflect.provide('modules', { invalidate: () => {} })
+  ctx[Context.services].provide('modules', { invalidate: () => {} })
   const invoked: Bench['invoked'] = []
   const invokeResult: { current: DynamicCordisInvokeResult } = { current: { ok: true, value: 'pong' } }
   const invokeThrow: { current: unknown } = { current: undefined }
@@ -169,9 +166,9 @@ async function boot(ctx = new Context()): Promise<Bench> {
       }
     },
   }
-  ctx.reflect.provide('remote', remote)
-  ctx.reflect.provide('remote:dynamicCordisRunner', namespace)
-  const fiber = ctx.plugin(ClientHalf)
+  ctx[Context.services].provide('remote', remote)
+  ctx[Context.services].provide('remote:dynamicCordisRunner', namespace)
+  const fiber = ctx.use(ClientHalf)
   await fiber
   return {
     ctx,
@@ -205,7 +202,7 @@ describe('browser half', () => {
       const timeout = vi.fn()
       const interval = vi.fn()
       const delayed = vi.fn()
-      const consumer = bench.ctx.plugin({
+      const consumer = bench.ctx.use({
         inject: ['std:timer'],
         apply(ctx: Context) {
           ctx.timeout(timeout, 20)

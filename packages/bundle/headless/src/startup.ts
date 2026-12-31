@@ -102,7 +102,7 @@ export function apply(ctx: Context): void {
   // The raw snapshot decides the JSON contract: Commander rejects a grammar
   // error (an unknown option, a missing option value) before the action runs,
   // and such a rejection still owes a --json caller the error event.
-  if (jsonRequested(ctx.get('cmdlineArgs')?.get() ?? [])) {
+  if (jsonRequested(ctx.cmdlineArgs?.get() ?? [])) {
     program.error = (message: string, errorOptions?: Parameters<Command['error']>[1]): never => {
       // The event message matches the runner's runtime errors, which carry no
       // commander `error: ` prefix.

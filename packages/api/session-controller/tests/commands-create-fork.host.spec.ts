@@ -50,11 +50,11 @@ function publishedSession(ctx: Context, sessionId: SessionId) {
 
 async function baseContext(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(TypertRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   await installSessionReadTestServices(ctx)
   ctx.provide('agentDefaultModel', {
     currentSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
@@ -313,9 +313,10 @@ describe('Session fork failures', () => {
     }) as never)
     const create = vi.spyOn(ctx.agents, 'createFromData')
     let ownerCtx = ctx
-    const owner = await ctx.plugin(Object.assign((inner: Context) => { ownerCtx = inner }, {
+    const owner = ctx.use(Object.assign((inner: Context) => { ownerCtx = inner }, {
       inject: ['agents', 'sessionQuery', 'workspaceRegistry'],
     }))
+    await owner
     const controller = new SessionCommandController(ownerCtx, controllerAgents(ctx), '/default')
     const starting = controller.fork({ sessionId: source.id })
     try {

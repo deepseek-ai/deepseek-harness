@@ -169,8 +169,8 @@ describe('Cordis tree inspection', () => {
   it('preserves separate Fiber and Context identities in one shared snapshot model', async () => {
     const root = new Context()
     const parent = root.isolate('probe')
-    const fiber = parent.plugin({ name: 'child', apply() {} })
-    await fiber.await()
+    const fiber = parent.use({ name: 'child', apply() {} })
+    await fiber
     const collector = new CordisTreeCollector(root, { maxNodes: 100, maxBytes: 64 * 1_024 })
 
     const snapshot = collector.snapshot()
@@ -209,8 +209,8 @@ describe('Cordis tree inspection', () => {
     const root = new Context()
     let context = root
     for (let depth = 0; depth < 102; depth++) context = context.isolate(`depth_${String(depth)}`)
-    const fiber = context.plugin({ name: 'deep-child', apply() {} })
-    await fiber.await()
+    const fiber = context.use({ name: 'deep-child', apply() {} })
+    await fiber
     const collector = new CordisTreeCollector(root, { maxNodes: 1_000, maxBytes: 1024 * 1024 })
 
     expect(collector.snapshot().truncated).toBe(true)
@@ -223,8 +223,8 @@ describe('Cordis tree inspection', () => {
     const root = new Context()
     const parent = root.isolate('parent')
     const child = parent.isolate('child')
-    const fiber = child.plugin({ name: 'bounded-child', apply() {} })
-    await fiber.await()
+    const fiber = child.use({ name: 'bounded-child', apply() {} })
+    await fiber
     const completeCollector = new CordisTreeCollector(root, { maxNodes: 100, maxBytes: 64 * 1_024 })
     const complete = completeCollector.snapshot()
     const rootOnlyBytes = jsonByteLength({
@@ -240,8 +240,8 @@ describe('Cordis tree inspection', () => {
     nodeBound.close()
 
     const directRoot = new Context()
-    const directFiber = directRoot.plugin({ name: 'direct-child', apply() {} })
-    await directFiber.await()
+    const directFiber = directRoot.use({ name: 'direct-child', apply() {} })
+    await directFiber
     const fiberBound = new CordisTreeCollector(directRoot, { maxNodes: 2, maxBytes: 64 * 1_024 })
     expect(fiberBound.snapshot()).toMatchObject({ truncated: true, root: { children: [] } })
     fiberBound.close()
@@ -251,10 +251,10 @@ describe('Cordis tree inspection', () => {
     byteBound.close()
 
     const nestedRoot = new Context()
-    const outerFiber = nestedRoot.plugin({ name: 'outer', apply() {} })
-    await outerFiber.await()
-    const innerFiber = outerFiber.ctx.isolate('nested').plugin({ name: 'inner', apply() {} })
-    await innerFiber.await()
+    const outerFiber = nestedRoot.use({ name: 'outer', apply() {} })
+    await outerFiber
+    const innerFiber = outerFiber.ctx.isolate('nested').use({ name: 'inner', apply() {} })
+    await innerFiber
     const nestedComplete = new CordisTreeCollector(nestedRoot, { maxNodes: 100, maxBytes: 64 * 1_024 })
     const nestedBytes = jsonByteLength(nestedComplete.snapshot() as unknown as InspectorJsonValue)
     nestedComplete.close()
@@ -298,8 +298,8 @@ describe('Cordis tree inspection', () => {
 
   it('ignores disposed Fibers and non-Context listener owners while unwrapping Cordis shadows', async () => {
     const root = new Context()
-    const fiber = root.plugin({ name: 'temporarily-disposed', apply() {} })
-    await fiber.await()
+    const fiber = root.use({ name: 'temporarily-disposed', apply() {} })
+    await fiber
     const runtimeFiber = fiber.ctx.fiber
     const disposed = vi.spyOn(runtimeFiber, 'isDisposed', 'get').mockReturnValue(true)
     const hooks = root.events._hooks as Record<PropertyKey, Array<{ ctx: unknown }> | undefined>
@@ -432,9 +432,9 @@ describe('Cordis tree inspection', () => {
   it('projects Host and Client trees and resolves both node kinds to RemoteObjects', async (test) => {
     inspector = await startTestInspector({ port: 0, captureFetch: false, maxCordisNodes: 100 }, test)
     const host = new Context()
-    const hostFiber = host.plugin({ name: 'host-child', apply() {} })
+    const hostFiber = host.use({ name: 'host-child', apply() {} })
     fibers.push(hostFiber)
-    await hostFiber.await()
+    await hostFiber
     Reflect.set(globalThis, '__cordisHostProbe', host)
     observers.push(publishHostCordisTree(host, inspector.source, { maxNodes: 100, maxBytes: 64 * 1_024 }))
 
@@ -674,12 +674,12 @@ describe('Cordis tree inspection', () => {
     inspector = await startTestInspector({ port: 0, captureFetch: false, maxCordisNodes: 100 }, test)
     const host = new Context()
     let innerFiber: { readonly id: number } | undefined
-    const outer = host.plugin({
+    const outer = host.use({
       name: 'outer',
-      apply(ctx: Context) { innerFiber = ctx.plugin({ name: 'inner', apply() {} }) },
+      apply(ctx: Context) { innerFiber = ctx.use({ name: 'inner', apply() {} }) },
     })
     fibers.push(outer)
-    await outer.await()
+    await outer
     const innerUid = innerFiber?.id
     if (innerFiber === undefined || innerUid === null || innerUid === undefined) {
       throw new Error('nested plugin did not register a uid')
@@ -763,12 +763,12 @@ describe('Cordis tree inspection', () => {
     async (delivery, test) => {
       inspector = await startTestInspector({ port: 0, captureFetch: false, maxCordisNodes: 100 }, test)
       const host = new Context()
-      const outer = host.plugin({
+      const outer = host.use({
         name: 'outer',
-        apply(ctx: Context) { ctx.isolate('original').plugin({ name: 'original-child', apply() {} }) },
+        apply(ctx: Context) { ctx.isolate('original').use({ name: 'original-child', apply() {} }) },
       })
       fibers.push(outer)
-      await outer.await()
+      await outer
       observers.push(publishHostCordisTree(host, inspector.source, { maxNodes: 100, maxBytes: 64 * 1_024 }))
       cdp = await CdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
 
@@ -816,9 +816,9 @@ describe('Cordis tree inspection', () => {
         })
       }
       let offset = cdp.events.length
-      const first = outer.ctx.plugin({ name: 'first-direct-child', apply() {} })
-      const second = outer.ctx.plugin({ name: 'second-direct-child', apply() {} })
-      await Promise.all([first.await(), second.await()])
+      const first = outer.ctx.use({ name: 'first-direct-child', apply() {} })
+      const second = outer.ctx.use({ name: 'second-direct-child', apply() {} })
+      await Promise.all([first, second])
       await waitForChildren(3)
       expect(cdp.events.slice(offset).filter(event => event.method?.startsWith('DOM.'))).toEqual([{
         method: 'DOM.childNodeCountUpdated',

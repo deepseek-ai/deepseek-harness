@@ -26,8 +26,8 @@ async function harness() {
     onRebuilt: (listener) => { rebuiltListeners.add(listener); return () => { rebuiltListeners.delete(listener) } },
   }
   ctx.provide('clientModules', modules as ClientModuleRegistry)
-  const fiber = ctx.plugin(PluginEvents)
-  await fiber.await()
+  const fiber = ctx.use(PluginEvents)
+  await fiber
   // No Context merge is declared for the service; its Remote namespace is the public face.
   const service = ctx.get('pluginEvents') as PluginEvents
   return {

@@ -67,13 +67,13 @@ function fullModeFrame(content: string, id = 'ROBOT1.0_full'): GatewayDispatch {
 async function mount(input: Record<string, unknown> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
+  await ctx.use(Http)
+  await ctx.use(Satori)
   ctx.on('http/fetch', () => {
     throw new Error('unexpected network request')
   })
   const config = Config({ appId: '102106848', secret: 'secret', transport: 'none', ...input } as QQConfig)
-  await ctx.plugin(QQBot, config)
+  await ctx.use(QQBot, config)
   const bot = ctx.bots[0] as QQBot
   bot.selfId = SELF_ID
   bot.user = { id: SELF_ID, name: '群pro测试机器人', isBot: true }

@@ -61,11 +61,11 @@ async function compactAndContinue(path: 'sdk' | 'native', cwd: string) {
   let server: HarnessSdkJsonRpcServer | undefined
   try {
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-    await ctx.plugin(AgentLoop, {})
-    await ctx.plugin(TokenMeter)
-    await ctx.plugin(BasicCompactionEngine, { auto: false })
-    await ctx.plugin(CommandRuntime)
-    await ctx.plugin(CommandCompact)
+    await ctx.use(AgentLoop, {})
+    await ctx.use(TokenMeter)
+    await ctx.use(BasicCompactionEngine, { auto: false })
+    await ctx.use(CommandRuntime)
+    await ctx.use(CommandCompact)
     ctx.effect(() => ctx.tools.register(defineTool({
       name: 'read_marker',
       description: 'Read a marker from the workspace.',

@@ -258,12 +258,12 @@ describe('Session status pending interactions', () => {
   it('stops following its sources when its plugin unloads', async () => {
     const b = bench()
     let service: UiSessionStatus | undefined
-    const fiber = b.ctx.plugin({
+    const fiber = b.ctx.use({
       apply(scope: Context) {
         service = b.create(scope)
       },
     })
-    await fiber.await()
+    await fiber
     if (service === undefined) throw new Error('UiSessionStatus did not start')
     expect(b.subscribed()).toBe(true)
     const before = service.getSnapshot()

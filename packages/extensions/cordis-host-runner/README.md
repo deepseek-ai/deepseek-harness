@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this plugin once in the Host composition for the inspection registry and its Host providers, or for the programmatic dynamic-package lifecycle. Browser lifecycle consumers also require the Client runner and UI package. The shipped Creator workflow uses installed bundles instead of this definition registry.
+Mount this plugin once in the Host composition for the inspection registry and its Host providers, or for the programmatic dynamic-package lifecycle. Browser lifecycle consumers also require the Client runner and UI package. Agent Mode installs plugins as bundles through Plugin Manager.
 
 ### Minimal configuration
 

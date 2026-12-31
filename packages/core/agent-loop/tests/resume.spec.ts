@@ -48,18 +48,18 @@ async function persistentHarness(adapter: MockAdapter): Promise<{ ctx: Context; 
 
 async function mountPersistentHarness(root: string, adapter: MockAdapter, compression?: 'none'): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
   // The backend mounts BEFORE the loop so root teardown unwinds the loop
   // first: live agents drain their writers into still-open handles.
-  await ctx.plugin(JsonlSessionPersistence, { root, ...compression === undefined ? {} : { compression } })
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(JsonlSessionPersistence, { root, ...compression === undefined ? {} : { compression } })
+  await ctx.use(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -947,7 +947,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     ctx.on('agent/created', () => void published.push('agent/created'))
 
     let resuming!: ReturnType<typeof ctx.agents.resume>
-    const owner = await ctx.plugin(Object.assign((inner: Context) => {
+    const owner = ctx.use(Object.assign((inner: Context) => {
       resuming = inner.agents.resume({
         resumeSessionId: sessionId,
         agentOptions: { provider: 'mock', model: 'mock' },
@@ -957,6 +957,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
         },
       })
     }, { inject: ['agents'] }))
+    await owner
     await setupStarted.promise
 
     await owner.dispose()
@@ -994,9 +995,10 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     ctx.on('agent/created', () => void published.push('agent/created'))
 
     let resuming!: ReturnType<typeof ctx.agents.resume>
-    const owner = await ctx.plugin(Object.assign((inner: Context) => {
+    const owner = ctx.use(Object.assign((inner: Context) => {
       resuming = inner.agents.resume({ resumeSessionId: sessionId, agentOptions: { provider: 'mock', model: 'mock' } })
     }, { inject: ['agents'] }))
+    await owner
     await openStarted.promise
 
     const result = promptly(resuming).catch((error: unknown) => error)
@@ -1029,16 +1031,17 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     const sessionId = brandString<SessionId>('resume-load-factory-unload')
     const root = await persistSession(sessionId)
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    const loopFiber = await ctx.plugin(AgentLoop, {})
-    await ctx.plugin(JsonlSessionPersistence, { root })
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    const loopFiber = ctx.use(AgentLoop, {})
+    await loopFiber
+    await ctx.use(JsonlSessionPersistence, { root })
     ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('next')]))
 
     const lateOpen = Promise.withResolvers<SessionHandle>()
@@ -1252,7 +1255,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
       resolve(): never { throw new Error('This fixture only requests tool declarations') }
       run(): never { throw new Error('This fixture only requests tool declarations') }
     }
-    const ptc = async (scope: Context) => { await scope.plugin(PtcRegistry) }
+    const ptc = async (scope: Context) => { await scope.use(PtcRegistry) }
     const turn = async (agent: Agent) => {
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Continue.' }], source: { kind: 'user' } }))
       await agent.whenIdle()
@@ -1265,7 +1268,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     const { ctx, root } = await persistentHarness(model)
     const id = brandString<SessionId>('persistent-parent')
     try {
-      await ctx.plugin(RetainedRuntime)
+      await ctx.use(RetainedRuntime)
       const { agent: parent } = await ctx.agents.create({
         sessionId: id,
         setup: ptc,
@@ -1288,7 +1291,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     const resumedModel = new MockAdapter([textResponse('resumed'), textResponse('continued')])
     const restarted = await mountPersistentHarness(root, resumedModel)
     try {
-      await restarted.plugin(RetainedRuntime)
+      await restarted.use(RetainedRuntime)
       const { agent } = await restarted.agents.resume({ resumeSessionId: id, setup: ptc })
       const cancel = restarted.on('agent/pre-step', async (_payload, next) => {
         const decision = await next()
@@ -1313,15 +1316,15 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     // A harness WITHOUT the persistence plugin.
     const adapter = new MockAdapter([textResponse('x')])
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
     await expect(ctx.agents.resume({ resumeSessionId: brandString<SessionId>('nope') }))
       .rejects.toThrow(/session persistence is not configured/)

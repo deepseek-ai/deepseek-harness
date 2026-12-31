@@ -106,7 +106,7 @@ describe('runProfile with an application-owned profile', () => {
     vi.spyOn(process, 'on').mockReturnValue(process)
     const oldExitCode = process.exitCode
     const ctx = new Context()
-    const plugin = vi.spyOn(ctx, 'plugin')
+    const plugin = vi.spyOn(ctx, 'use')
     // The real context supplies services; this test substitutes tree mounting and filesystem watchers.
     ctx.provide('loader', { create: vi.fn() })
     ctx.provide('hmr', {})

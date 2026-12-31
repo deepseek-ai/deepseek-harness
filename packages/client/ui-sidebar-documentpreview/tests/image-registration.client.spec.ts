@@ -59,9 +59,9 @@ describe('image registration', () => {
         return () => { dictionaries.delete(name) }
       },
     } as never)
-    const fiber = ctx.plugin({ apply })
+    const fiber = ctx.use({ apply })
     dispose = async () => { await fiber.dispose() }
-    await fiber.await()
+    await fiber
     for (const extension of IMAGE_EXTENSIONS) {
       expect(registry.candidates(`ASSET.${extension}`).map(entry => entry.id)).toEqual([IMAGE_BODY_ID])
     }

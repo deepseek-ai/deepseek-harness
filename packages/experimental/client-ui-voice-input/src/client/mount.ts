@@ -1,5 +1,5 @@
 /** Source-safe lifecycle for the optional speech Remote and browser UI. */
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, FiberState } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-experimental-api-speech-to-text/remote'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -16,6 +16,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import { observeReadiness } from './readiness.ts'
 import { VoicePreparation } from './PreparationCard.tsx'
 import { VoiceSetupPrompt } from './VoiceSetupPrompt.tsx'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 export const inject = ['remote', 'slots', 'locale']
 
@@ -83,6 +86,7 @@ function registerUi(ctx: Context): void {
 export async function mountVoiceInput(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const disposeRemote = await ctx.remote.$mount(contribution)
   const ui = ctx.inject(['remote:speech', 'slots', 'locale'], registerUi)
-  try { await ui } catch (error) { await ui.dispose(); await disposeRemote(); throw error }
+  const settled = await ui.settle()
+  if (settled.state === FIBER_FAILED) { await ui.dispose(); await disposeRemote(); throw settled.reason }
   return async () => { await ui.dispose(); await disposeRemote() }
 }

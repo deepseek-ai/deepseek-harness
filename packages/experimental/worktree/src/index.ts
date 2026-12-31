@@ -185,7 +185,7 @@ export class WorktreeService extends Service {
       if (host !== undefined && host !== null) await this.refuseHostInWorktree(agent, path, signal, host)
       return await next()
     })
-    const stateOwner = ctx.plugin({
+    const stateOwner = ctx.use({
       name: 'worktree-session-state',
       inject: ['sessionProjections'],
       apply: async (scope: Context) => {
@@ -209,7 +209,7 @@ export class WorktreeService extends Service {
       yield creations.dispose
     }, 'worktree: drain Session worktree operations before releasing their state')
     // Git in a worktree writes the repository's Git directory, outside the Session's workspace root.
-    await this.ctx.plugin(sandboxPolicyGit)
+    await this.ctx.use(sandboxPolicyGit)
     // Reclamation needs the Workspace archive events and the Session corpus; without
     // them the service only creates and restores, as a headless profile composes it.
     this.ctx.inject(['workspaceRegistry', 'sessionQuery', 'sessions', 'workingDirectory'], (scope) => {

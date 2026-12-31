@@ -11,6 +11,92 @@ A context is a proxy: normal property reads go through the service resolver, whi
 
 [Source](../../vendor/cordis/src/context.ts)
 
+### ctx.reflect
+
+```ts cordis-catalog
+/**
+ * The service registry.
+ *
+ * @deprecated Use `ctx[Context.services]` instead.
+ * @returns the service registry.
+ */
+get reflect(): ServiceRegistry
+```
+
+The service registry.
+
+**Returns** the service registry.
+
+[Source](../../vendor/cordis/src/context.ts)
+
+### ctx.registry
+
+```ts cordis-catalog
+/**
+ * The component registry.
+ *
+ * @deprecated Use `ctx[Context.components]` instead.
+ * @returns the component registry.
+ */
+get registry(): ComponentRegistry
+```
+
+The component registry.
+
+**Returns** the component registry.
+
+[Source](../../vendor/cordis/src/context.ts)
+
+### ctx.accessor
+
+```ts cordis-catalog
+/**
+ * Define a computed context property backed by get/set hooks.
+ *
+ * The accessor is removed when the current fiber unloads. Throws if the name is already declared.
+ *
+ * @deprecated Use `ctx[Context.services].accessor(name, options)` instead.
+ * @param name — the context property name.
+ * @param options — the `get` hook and optional `set` hook.
+ * @returns a disposer that removes the accessor.
+ */
+get accessor(): (name: string, options: Omit<Property.Accessor, 'type'>) => () => void
+```
+
+Define a computed context property backed by get/set hooks.
+
+The accessor is removed when the current fiber unloads. Throws if the name is already declared.
+
+**Returns** a disposer that removes the accessor.
+
+[Source](../../vendor/cordis/src/context.ts)
+
+### ctx.mixin
+
+```ts cordis-catalog
+/**
+ * Expose selected members of a service directly on `ctx`.
+ *
+ * Each mixed-in key becomes an accessor that forwards to the service
+ * (binding methods to it), so e.g. `ctx.on` forwards to `ctx.events.on`.
+ * Mixins are removed when the current fiber unloads.
+ *
+ * @deprecated Use `ctx[Context.services].mixin(name, mixins)` instead.
+ * @param source — the context property holding the source service, or a source object.
+ * @param mixins — keys to forward, or a source-key → ctx-key map.
+ * @returns a disposer that removes all created accessors.
+ */
+get mixin(): (source: any, mixins: string[] | Dict<string>) => () => void
+```
+
+Expose selected members of a service directly on `ctx`.
+
+Each mixed-in key becomes an accessor that forwards to the service (binding methods to it), so e.g. `ctx.on` forwards to `ctx.events.on`. Mixins are removed when the current fiber unloads.
+
+**Returns** a disposer that removes all created accessors.
+
+[Source](../../vendor/cordis/src/context.ts)
+
 ### ctx.extend(meta?)
 
 ```ts cordis-catalog
@@ -132,28 +218,6 @@ The logging service. Call `ctx.logger(name)` for a named logger.
 
 [Source](../../vendor/cordis/src/context.ts)
 
-### ctx.reflect
-
-```ts cordis-catalog
-/** The reflection layer backing the context proxy (`ctx.get`, `ctx.provide`, ...). */
-reflect: ReflectService
-```
-
-The reflection layer backing the context proxy (`ctx.get`, `ctx.provide`, ...).
-
-[Source](../../vendor/cordis/src/context.ts)
-
-### ctx.registry
-
-```ts cordis-catalog
-/** The plugin registry. Its methods are mixed onto `ctx` (`ctx.plugin`, `ctx.inject`). */
-registry: RegistryService
-```
-
-The plugin registry. Its methods are mixed onto `ctx` (`ctx.plugin`, `ctx.inject`).
-
-[Source](../../vendor/cordis/src/context.ts)
-
 ### ctx.std
 
 ```ts cordis-catalog
@@ -222,6 +286,28 @@ Symbol key of the intercept map: `ctx[Context.intercept]` maps each service name
 
 [Source](../../vendor/cordis/src/context.ts)
 
+### Context.services
+
+```ts cordis-catalog
+/** Symbol key for the service registry (`ctx[Context.services]`). */
+static readonly services: unique symbol
+```
+
+Symbol key for the service registry (`ctx[Context.services]`).
+
+[Source](../../vendor/cordis/src/context.ts)
+
+### Context.components
+
+```ts cordis-catalog
+/** Symbol key for the component registry (`ctx[Context.components]`). */
+static readonly components: unique symbol
+```
+
+Symbol key for the component registry (`ctx[Context.components]`).
+
+[Source](../../vendor/cordis/src/context.ts)
+
 ### Context.is(value)
 
 ```ts cordis-catalog
@@ -249,27 +335,28 @@ Works across realms and across multiple copies of cordis, because the brand is k
 
 ## Service store and mixins
 
-### ctx.get(name, strict?)
+### ctx.get(name)
 
 ```ts cordis-catalog
 /**
- * Read a service from the store without the inject requirement.
+ * Get a service value without requiring `inject`.
+ *
+ * Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not ready (`fiber.isReady` is false) is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
  *
  * @param name — the service name.
- * @param strict — when `true` (default), only return implementations
- * whose providing fiber is currently active.
- * @returns the service value, or `undefined` when not (yet) provided.
+ * @returns the service value, or `undefined` when not available.
  */
-get<K extends string & keyof this>(name: K, strict?: boolean): undefined | this[K]
-get(name: string, strict?: boolean): any
+get<K extends string & keyof this>(name: K): undefined | this[K]
+get(name: string): any
 ```
 
-Read a service from the store without the inject requirement.
+Get a service value without requiring `inject`.
+
+Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not ready (`fiber.isReady` is false) is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
 
 - `name` — the service name.
-- `strict` — when `true` (default), only return implementations whose providing fiber is currently active.
 
-**Returns** the service value, or `undefined` when not (yet) provided.
+**Returns** the service value, or `undefined` when not available.
 
 [Source](../../vendor/cordis/src/reflect.ts)
 
@@ -325,55 +412,5 @@ The service becomes visible to dependents in the same isolation scope once the f
 - `value` — the service value.
 
 **Returns** a disposer that unregisters the service.
-
-[Source](../../vendor/cordis/src/reflect.ts)
-
-### ctx.accessor(name, options)
-
-```ts cordis-catalog
-/**
- * Define a computed context property backed by get/set hooks.
- *
- * The accessor is removed when the current fiber unloads. Throws if the
- * name is already declared.
- *
- * @param name — the context property name.
- * @param options — the `get` hook and optional `set` hook.
- */
-accessor(name: string, options: Omit<Property.Accessor, 'type'>): void
-```
-
-Define a computed context property backed by get/set hooks.
-
-The accessor is removed when the current fiber unloads. Throws if the name is already declared.
-
-- `name` — the context property name.
-- `options` — the `get` hook and optional `set` hook.
-
-[Source](../../vendor/cordis/src/reflect.ts)
-
-### ctx.mixin(name, mixins)
-
-```ts cordis-catalog
-/**
- * Expose selected members of a service directly on `ctx`.
- *
- * Each mixed-in key becomes an accessor that forwards to the service
- * (binding methods to it), so e.g. `ctx.on` forwards to `ctx.events.on`.
- * Mixins are removed when the current fiber unloads.
- *
- * @param name — the context property holding the source service.
- * @param mixins — keys to forward, or a source-key → ctx-key map.
- */
-mixin<K extends string & keyof this>(name: K, mixins: (keyof this & keyof this[K])[] | Dict<string>): void
-mixin<T extends {}>(source: T, mixins: (keyof this & keyof T)[] | Dict<string>): void
-```
-
-Expose selected members of a service directly on `ctx`.
-
-Each mixed-in key becomes an accessor that forwards to the service (binding methods to it), so e.g. `ctx.on` forwards to `ctx.events.on`. Mixins are removed when the current fiber unloads.
-
-- `name` — the context property holding the source service.
-- `mixins` — keys to forward, or a source-key → ctx-key map.
 
 [Source](../../vendor/cordis/src/reflect.ts)

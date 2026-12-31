@@ -53,13 +53,13 @@ async function tempDir(base: string): Promise<string> {
 
 async function sandboxedBash(workspace: string, mode: 'read-only' | 'workspace-write'): Promise<SandboxBashExecutor> {
   ctx = new Context()
-  await ctx.plugin(LocalSandboxProvider, {})
+  await ctx.use(LocalSandboxProvider, {})
   ;(ctx.sandbox as LocalSandboxProvider).internals = { probeBwrap: () => false, probeLandlock: () => 'unusable' }
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: workspace })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(SandboxBashExecutor, { cwd: workspace, timeoutMs: 30_000 })
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SandboxPolicyService, { mode, workspaceRoot: workspace })
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(SandboxBashExecutor, { cwd: workspace, timeoutMs: 30_000 })
   return ctx.shell as SandboxBashExecutor
 }
 

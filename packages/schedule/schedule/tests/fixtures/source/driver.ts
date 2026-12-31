@@ -112,7 +112,7 @@ try {
   assert.ok(owner?.fiber, 'the ordinary producers need a real Loader owner')
   await owner.fiber.dispose()
   for (const { source } of samples) {
-    await assert.rejects(() => source.sample('after owner disposal'), { code: 'INACTIVE_EFFECT' })
+    await assert.rejects(() => source.sample('after owner disposal'), { code: 'DISPOSED' })
   }
   await sessions.flush(world.agent.session)
   assert.deepEqual(await readSession(), events, 'an inactive producer owner cannot append new Session input')

@@ -40,7 +40,7 @@ const optionValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.stri
 /**
  * Wrap one mod as a DSH plugin.
  * @param spec - the mod's identity, `userConfig` defaults, and `register`.
- * @returns a plugin object for `cordis.yml` or `ctx.plugin`; its `config` overlays `userConfig` as `register`'s `options`.
+ * @returns a plugin object for `cordis.yml` or `ctx.use`; its `config` overlays `userConfig` as `register`'s `options`.
  */
 export function defineMod(spec: ModSpec): ModPlugin {
   const userConfig: PluginOptions = Object.freeze({ ...spec.userConfig })

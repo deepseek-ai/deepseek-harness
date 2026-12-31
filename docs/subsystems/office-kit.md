@@ -32,7 +32,7 @@ The provider admits the deferred read before allocating source bytes, shares con
 
 `RenderedDocumentBytes` carries workspace file metadata, native PDF `data`, `missingFonts`, and `generation`; the original source identity accompanies the converted PDF.
 
-The `officeKit.render` Remote method checks source authorization and versions through the Session's [Workspace Files](../../packages/api/workspace-files/README.md) service. After conversion admission, `fs.readBytes` supplies raw input within the reserved byte capacity; Office input limits govern this read. The binary Remote projects the PDF into a multipart attachment and restores an `ArrayBuffer`-backed `Uint8Array` on the Client. Source access failures pass through; size and engine failures expose a classified reason without diagnostics. Conversion does not activate an Agent or append events.
+The `officeKit.render` Remote method takes a `SessionId`, a `WorkspaceLocation` (`{ path, hostId? }`), and a priority, checking source authorization and versions through the Session's [Workspace Files](../../packages/api/workspace-files/README.md) service. After conversion admission, `workspaceFiles.readFileBytes` supplies raw input within the reserved byte capacity (chunking remote `exec-host` reads); Office input limits govern this read. The binary Remote projects the PDF into a multipart attachment and returns that attachment as a `Blob` on the Client. Source access failures pass through; size and engine failures expose a classified reason without diagnostics. Conversion does not activate an Agent or append events.
 
 The `api/remotes` assembly mounts the conversion service's generated Remote descriptor. The shared Document Preview package registers Office formats with complete-byte loading and its existing PDF.js Worker. Each preview read rechecks renderer generation, source authorization, and version before sharing an in-flight conversion or cached PDF. Connection resets and plugin disposal cancel requests and clear cached bytes. Missing services show localized configuration guidance.
 
@@ -125,14 +125,15 @@ async discoverRuntime(): Promise<RuntimeInfo | undefined>
 async openDocument(request: OfficeEditorRequest): Promise<EditorDocument>
 
 /**
- * Read and convert one Office file using the Session's ordinary filesystem authorization.
- * @param workspaceFileScope - Session header lookup shared with workspaceFiles.
- * @param path - absolute Office path.
+ * Read and convert one Office file using the Session's authorized execution-host roots.
+ * Remote authorization and the admitted source read each have a timeout independent of conversion.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute Office path.
  * @param priority - foreground preview or speculative background work.
  * @param signal - Remote cancellation; disposal also cancels outstanding reads and conversions.
  * @returns complete PDF bytes with original source identity and missing font families.
  */
-@Remote async render( workspaceFileScope: WorkspaceFileScope, path: string, priority: OfficeKitPriority, signal: AbortSignal, ): Promise<RenderedDocumentBytes>
+@Remote async render( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, priority: OfficeKitPriority, signal: AbortSignal, ): Promise<RenderedDocumentBytes>
 
 /**
  * Read the current rendering generation before reusing a Client PDF.

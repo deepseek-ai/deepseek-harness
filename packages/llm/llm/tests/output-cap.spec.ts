@@ -102,7 +102,7 @@ describe('LlmRuntime output cap', () => {
     inputTokens: number,
   ): Promise<{ adapter: FinishingAdapter; reason: FinishReason | undefined }> {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     const adapter = new FinishingAdapter(reason)
     ctx.llm.registerAdapter(['fitted'], adapter)
     try {

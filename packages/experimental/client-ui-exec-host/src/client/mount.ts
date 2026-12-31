@@ -2,7 +2,7 @@
  * The sidebar header action that adds a folder on another machine, the mark of the New Session workspace control,
  * and the Session panel row, over the generated `execHostOption` Remote.
  */
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, FiberState } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -18,6 +18,9 @@ import { ExecHostMark } from './ExecHostMark.tsx'
 import { ExecHostRow } from './ExecHostRow.tsx'
 import { ExecHostList } from './hosts.ts'
 import { de, en, es, fr, ja, pt, ru, NS, zh } from './locales.ts'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 /** Services the plugin needs before it registers. */
 export const inject = ['remote', 'slots', 'locale']
@@ -106,12 +109,11 @@ function registerUi(ctx: Context): void {
 export async function mountExecHost(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
   const ui = ctx.inject(['remote:execHostOption', 'slots', 'locale'], registerUi)
-  try {
-    await ui
-  } catch (error) {
+  const settled = await ui.settle()
+  if (settled.state === FIBER_FAILED) {
     await ui.dispose()
     await unmountRemote()
-    throw error
+    throw settled.reason
   }
   return async () => {
     await ui.dispose()

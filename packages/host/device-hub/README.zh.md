@@ -44,7 +44,7 @@ Host 插件可以注册设备、为已有设备添加属性并查询连接状态
 
 如果证据由客户端采集，可将验证函数作为第二个参数传给 `registerRecognition`。它接收已认证的 Peer、客户端提交的 JSON 证据和取消信号。验证成功时返回来源内的稳定标识，证据不足时返回 `undefined`。客户端插件注入 `deviceRecognition`，核对其 `source`，在 `signal` 取消前调用 `report(evidence)`。采集和验证证据期间，Peer 可以持续上报在线状态。
 
-设备管理挂载或重载时，签发方通过自己上下文中的 `ctx.reflect.trace(scope.deviceHub)` 重新登记活跃的 Peer。目录重载期间，签发方继续持有 Peer 和连接。
+设备管理挂载或重载时，签发方通过自己上下文中的 `ctx[Context.services].trace(scope.deviceHub)` 重新登记活跃的 Peer。目录重载期间，签发方继续持有 Peer 和连接。
 
 已知设备 ID 时，Host 插件可用 `ctx.deviceHub.get(deviceId)` 读取当前的 `DeviceInfo`，包括待审批的设备，以及最后一个 Peer 解绑后仍保留的设备。`identified` 事件提供浏览器当前的设备 ID。如果目录中已没有对应记录，方法返回 `undefined`。
 

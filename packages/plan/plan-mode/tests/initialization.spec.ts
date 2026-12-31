@@ -20,9 +20,9 @@ describe('plan-mode activation', () => {
       release.resolve(undefined)
       await ctx.fiber.dispose()
     })
-    await memory.plugin(MemorySessionDataService)
+    await memory.use(MemorySessionDataService)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(AgentLoop, {})
     const adapter = new MockAdapter([textResponse('ready')])
     ctx.llm.registerAdapter(['mock'], adapter)
     const seed = await createUnpublishedSession(memory, { id: brandString<SessionId>('plan-seed') })
@@ -43,7 +43,7 @@ describe('plan-mode activation', () => {
       return handle
     })
     onTestFinished(() => { spy.mockRestore() })
-    const fiber = ctx.plugin(PlanModeController, { section: 'Plan the work before executing it.' })
+    const fiber = ctx.use(PlanModeController, { section: 'Plan the work before executing it.' })
     await entered.promise
     const errors: unknown[] = []
     ctx.on('agent/error', ({ error }) => { errors.push(error) })

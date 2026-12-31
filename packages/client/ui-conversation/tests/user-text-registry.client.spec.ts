@@ -258,7 +258,7 @@ describe('UserTextRegistry candidate rules', () => {
     const feature = ctx.inject(['userTextTestRegistry'], (featureCtx) => {
       featureCtx.userTextTestRegistry.register(rule('test.z', 0, 'b'))
     })
-    await feature.await()
+    await feature
     const evaluate = registry.createEvaluator()
     expect(evaluate({ text: 'ab', facts: {} }).map(node => node.id)).toEqual(['test.a', 'test.z'])
     await feature.dispose()

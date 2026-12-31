@@ -26,7 +26,7 @@ export type RpcStreamOpen = (
  * Create the browser-backed generic RPC caller.
  * @param doFetch - transport override; defaults to the page's global fetch.
  * @param openStream - optional worker-local Gateway stream carrier.
- * @returns caller that owns request correlation and response-envelope validation.
+ * @returns caller that validates response envelopes and restores binary attachments as Blobs.
  */
 export function createWebConnectionRpc(doFetch?: RpcFetch, openStream?: RpcStreamOpen): ClientConnectionRpc {
   const send: RpcFetch = doFetch ?? ((input, init) => globalThis.fetch(input, init))
@@ -125,7 +125,7 @@ async function parseBinaryResponse(response: Response): Promise<ReturnType<typeo
     }
     if (Reflect.get(parent, key) !== null) throw new TypeError('connection: invalid binary response placeholder')
     Object.defineProperty(parent, key, {
-      value: new Uint8Array(await data.arrayBuffer()), enumerable: true, writable: true, configurable: true,
+      value: data, enumerable: true, writable: true, configurable: true,
     })
   }
   if (fields.size !== 0) throw new TypeError('connection: invalid binary response fields')

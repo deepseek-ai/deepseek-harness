@@ -1,6 +1,6 @@
 ---
 name: dsh-create-upgrade-guide
-description: Use when a deepseek-harness change breaks an externally perceptible surface (CLI, profiles, cordis.yml or settings keys, persisted user data, SDK or wire APIs, published package entry points), or when changing a surface that an unreleased upgrade guide already covers, to write or update docs/upgrade-guide/v<version>/<item>/guide.md.
+description: Use for deepseek-harness breaking changes to the CLI, profiles, configuration, persisted user data, SDKs, wire APIs or published packages, when updating an unreleased upgrade guide, or when repairing a historical source link in a frozen guide.
 ---
 
 # DSH Create Upgrade Guide
@@ -29,7 +29,15 @@ Pre-stable internal APIs whose consumers are all updated in the same change need
 
 ## Maintenance
 
-While the root version is unchanged, the current version directory describes the delta from vT to current `master`. When a later change touches a surface a guide there covers, update that guide in the same change; delete the guide when the break is reverted. After the version bump, guides in older version directories are frozen; a new break goes into the new version directory. When a release lands while your pull request is open, move its guides to the new version directory: `Policy / Pre-Merge Check` runs `verify-upgrade-guides --base` on the merged tree and rejects a guide added outside the root version's directory unless the `release/dsh-<x.y.z>` branch of that guide's version line already contains it. Never write a guide spanning more than one release.
+While the root version is unchanged, the current version directory describes the delta from vT to current `master`. Update the guide with later changes to that surface and delete it if the break is reverted. After a version bump, older guides are frozen. Record new breaks in the new version directory.
+
+When a release lands while your pull request is open, move its guides to the new version directory. `Policy / Pre-Merge Check` runs `verify-upgrade-guides --base` on the merged tree and rejects a guide added outside the root version's directory unless the `release/dsh-<x.y.z>` branch of that guide's version line already contains it. Never write a guide spanning more than one release.
+
+### Repairing historical links
+
+If a source file moves, disappears or no longer matches a frozen guide, you may update the link targets while preserving the original behavior and migration instructions. Pin related links in the same example to the public release tag that contains the documented code. The directory names the starting release, so an example of the new behavior usually needs the next tag. See the [Python runtime guide](../../../docs/upgrade-guide/v0.2.1-alpha.1/python-ptc-sandbox/guide.md).
+
+Verify that the tagged files, settings and anchors exist. Update both languages and refresh the pairing record. Avoid keeping obsolete source files solely to satisfy documentation links.
 
 ## Format
 

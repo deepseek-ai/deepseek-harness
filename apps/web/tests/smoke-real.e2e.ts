@@ -409,14 +409,9 @@ describe('dsh web keyless CLI smoke', () => {
           "type": "text",
         }
       `)
-      expect(captured.tools?.map(tool => tool.name)
-        .filter(name => name === 'web_search' || name === 'web_fetch'))
-        .toMatchInlineSnapshot(`
-          [
-            "web_fetch",
-            "web_search",
-          ]
-        `)
+      expect(captured.tools?.map(tool => tool.name)).toEqual(['run_code'])
+      expect(captured.system).toContain('tools.web_fetch: (args:')
+      expect(captured.system).toContain('tools.web_search: (args:')
     } finally {
       const closed = child.exitCode === null
         ? new Promise<void>((resolveClose) => { child.once('close', () => { resolveClose() }) })
@@ -570,7 +565,8 @@ describe('dsh web keyless CLI smoke', () => {
     )
     try {
       const baseUrl = await waitForReadyLine(child)
-      const created = await remoteRpc<{ sessionId: string }>(baseUrl, 'session/create', { request: {} })
+      // Legacy mode inherits the profile's executor. Agent Mode supplies its own PTC registry.
+      const created = await remoteRpc<{ sessionId: string }>(baseUrl, 'session/create', { request: { agentPreset: 'standard' } })
       // Title requests share the provider; exercise auxiliary-first arrival explicitly.
       await fetch(`http://127.0.0.1:${address.port}`, {
         method: 'POST',

@@ -89,12 +89,13 @@ describe('plugin-owned message projections', () => {
   it('registers by fiber and refuses cached or pending decisions after disposal', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    const fiber = await ctx.plugin({
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    const fiber = ctx.use({
       inject: ['sessions'],
       apply(owner: Context) { owner.sessions.registerMessageProjection(projection) },
     })
+    await fiber
     expect(() => ctx.sessions.registerMessageProjection(projection)).toThrow(/already registered/)
     const live = (await fixtureLive(ctx, brandString<SessionId>('live')))
     const source = input(live)

@@ -16,6 +16,8 @@ const INSERTED_TURN = [
 ]
 /** The stylesheet that styles a Tool row under the pointer, and new ones. */
 const TOOL_ROW = 'ui-tool/src/client/tool/components/ToolRow.module.css'
+/** The stylesheet that hides an empty accessory seat on newly inserted Tool rows. */
+const DISCLOSURE_ACCESSORY = 'ui-primitives/src/client/DisclosureAccessory.module.css'
 
 /** Controls at the edges of the conversation column, which follow its width and the height of the composer. The slot
  * around the Back to bottom button renders only while the tail is out of view and has no attribute of its own. */
@@ -32,7 +34,10 @@ const COMPACTED_PARTS = [
   // The header actions wrapper has no attribute of its own; the slot it holds does.
   '[data-slot="conversation.header"] :has(> [data-slot="conversation.session.header.actions"])',
 ].join(', ')
-const FOLLOWING_WIDTH = `${MOVING_CONTROLS}, ${COMPACTED_PARTS}`
+/** The line block of a fitted user bubble, whose translation follows the widest line at the current width. A fit
+ * restyles only this block; no attribute names it. */
+const FITTED_LINES = '[class*="_fitted"] > [class*="_lines"]'
+const FOLLOWING_WIDTH = `${MOVING_CONTROLS}, ${COMPACTED_PARTS}, ${FITTED_LINES}`
 /** The column switches between full navigation and a rail or title bar controls.
  * Its own rows and workspace list change, but existing messages do not. */
 const LEFT_SIDEBAR = {
@@ -52,7 +57,7 @@ export interface MeantWork extends MeantElements {
 /** The measured operations, in an order that returns the page to its starting state, apart from the streamed Turn. */
 export const MEANT_WORK = {
   // The Turn beside the inserted page draws the seam to it.
-  'load the last older page': { turn: 'first', within: '[data-chat-history]', stylesheets: [...INSERTED_TURN, TOOL_ROW] },
+  'load the last older page': { turn: 'first', within: '[data-chat-history]', stylesheets: [...INSERTED_TURN, TOOL_ROW, DISCLOSURE_ACCESSORY] },
   'type': {},
   // The send button turns on and off with the draft. `data-sending` marks it only while a reply runs, and its label
   // changes with the state, so its class names it.

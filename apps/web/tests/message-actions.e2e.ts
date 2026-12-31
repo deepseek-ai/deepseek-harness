@@ -34,9 +34,10 @@ const SECOND_PROMPT = 'Now give the final answer.'
 const NEXT_PROMPT = 'Keep this later input in the original conversation.'
 
 /**
- * Adapt the borrowed recording into response -> tools -> interrupted Think,
- * followed by two ordinary completed responses. The first response keeps
- * copy/clock but is not a legal branch point; the second is the real turn tail.
+ * Adapt the borrowed recording into response -> tools -> interrupted Think
+ * closed by a stored `aborted` turn end, followed by two ordinary completed
+ * responses. Every durably closed turn with a text response exposes branch at
+ * its turn-tail footer.
  * @param raw - Recorded seeded-history JSONL.
  * @returns A contiguous, closed three-turn fixture.
  */
@@ -232,7 +233,7 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     }
   })
 
-  it.skipIf(MODE === 'record')('enables branch only on the completed transcript tail', async () => {
+  it.skipIf(MODE === 'record')('enables branch on every durably closed turn footer, including stopped turns with trailing work', async () => {
     onTestFailed(() => saveFailureShot(page, 'screenshots/non-migrating-session-reads/web-e2e-message-actions'))
     const groupRow = page.locator('[role="treeitem"]').first()
     await groupRow.waitFor({ timeout: 15_000 })
@@ -247,9 +248,83 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
       { timeout: 10_000 },
     ).toBe(0)
 
+    const bubble = page.locator('[data-message-bubble]').filter({ hasText: PROMPT })
+    const { plain, tagged } = await bubble.evaluate(async (element) => {
+      const parent = element.parentElement!
+      const surface = element.firstElementChild!
+      const style = getComputedStyle(surface)
+      const range = document.createRange()
+      const frame = () => new Promise<number>(resolve => requestAnimationFrame(resolve))
+      const measure = (node: Text, chip?: Element) => {
+        const bounds = element.getBoundingClientRect()
+        // Measure the words independently so an invisible space at a soft wrap cannot mask uneven padding.
+        let left = chip?.getBoundingClientRect().left ?? Infinity
+        let right = -Infinity
+        const tops = new Set<number>()
+        for (const word of node.data.matchAll(/\S+/g)) {
+          range.setStart(node, word.index)
+          range.setEnd(node, word.index + word[0].length)
+          for (const rect of range.getClientRects()) {
+            left = Math.min(left, rect.left)
+            right = Math.max(right, rect.right)
+            tops.add(rect.top)
+          }
+        }
+        const start = left - surface.getBoundingClientRect().left
+        const end = bounds.right - right
+        return {
+          width: bounds.width, height: bounds.height, textWidth: right - left, wrapped: tops.size > 1,
+          aligned: Math.abs(bounds.right - parent.getBoundingClientRect().right) < 1,
+          fitted: Math.abs(start - parseFloat(style.paddingLeft)) < 0.05 && Math.abs(start - end) < 0.05,
+        }
+      }
+      const plain = []
+      const tagged = []
+      const original = [...surface.childNodes]
+      const body = document.body.style
+      const family = body.getPropertyValue('--dsh-font-family-text')
+      const maxWidth = parent.style.maxWidth
+      try {
+        const text = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT).nextNode() as Text
+        await frame()
+        for (const width of ['320px', '220px', maxWidth]) {
+          parent.style.maxWidth = width
+          await frame()
+          plain.push(measure(text))
+        }
+        parent.style.maxWidth = '320px'
+        body.setProperty('--dsh-font-family-text', '"Helvetica Neue", sans-serif')
+        await frame()
+        plain.push(measure(text))
+        parent.style.maxWidth = maxWidth
+
+        // A capped chip keeps the same wrapping width while the adjacent text changes width with the font.
+        const chip = document.createElement('span')
+        chip.textContent = 'Quoted request: '.repeat(20)
+        chip.style.cssText = 'display:inline-flex;max-width:min(80%,300px);overflow:hidden;white-space:nowrap'
+        const label = document.createTextNode(' Review it?')
+        surface.replaceChildren(chip, label)
+        for (const font of ['monospace', 'serif']) {
+          body.setProperty('--dsh-font-family-text', font)
+          await frame()
+          tagged.push({ ...measure(label, chip), truncated: chip.scrollWidth > chip.clientWidth })
+        }
+        return { plain, tagged }
+      } finally {
+        parent.style.maxWidth = maxWidth
+        body.setProperty('--dsh-font-family-text', family)
+        surface.replaceChildren(...original)
+      }
+    })
+    for (const sample of plain) expect(sample).toMatchObject({ wrapped: true, fitted: true, aligned: true })
+    expect(tagged[0]!.textWidth).not.toBe(tagged[1]!.textWidth)
+    for (const sample of tagged) expect(sample).toMatchObject({
+      width: tagged[0]!.width, height: tagged[0]!.height, truncated: true, fitted: true, aligned: true,
+    })
+
     // Focus-reveal the footers (hover:hover keeps them opacity-hidden until
-    // hover/focus-within). Branch renders only under assistant answers — user
-    // bubbles carry none — and only a completed transcript tail enables it.
+    // hover/focus-within). Branch renders only on durably closed turn footers;
+    // user bubbles carry none.
     const copyButtons = page.getByRole('button', { name: 'Copy' })
     await expect.poll(() => copyButtons.count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(4)
     await copyButtons.first().focus()
@@ -258,11 +333,11 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     await expect.poll(
       () => branchButtons.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-disabled'))),
       { timeout: 5_000 },
-    ).toEqual(['true', null, null])
+    ).toEqual([null, null, null])
     await branchButtons.first().press('Shift+Tab')
     await page.keyboard.press('Tab')
     await expect.poll(() => page.getByRole('tooltip').allTextContents(), { timeout: 5_000 })
-      .toEqual(['Available only on the last message of a completed turn'])
+      .toEqual(['Branch into a new conversation'])
     await expect.poll(() => page.getByRole('button', { name: 'Edit' }).count(), { timeout: 5_000 }).toBe(0)
   }, 60_000)
 

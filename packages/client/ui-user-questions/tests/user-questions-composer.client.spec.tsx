@@ -4,6 +4,7 @@ import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/clien
 import { useSyncExternalStore } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { EMPTY_INBOX_DISPLAY } from '@deepseek-ai/dsh-api-session-controller/client'
 import { allowAllAccess } from '@deepseek-ai/dsh-client-test-runtime'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
@@ -42,7 +43,7 @@ type AttentionState = Parameters<Parameters<QuestionComposerProps['useSessionSta
 
 const sessionState: SessionState = {
   sessionId: SID,
-  pendingSubmissions: [],
+  inbox: EMPTY_INBOX_DISPLAY,
   running: false,
   subagent: null,
   removed: false,

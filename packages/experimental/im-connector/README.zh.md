@@ -50,7 +50,7 @@ export function apply(ctx: Context): void {
 }
 ```
 
-该平台的每个已启用机器人都在注册插件的上下文中以 `ctx.plugin(platform.adapter, platform.adapterConfig(bot, options, secret))` 运行。平台 id 在当前生效的注册之间唯一。
+该平台的每个已启用机器人都在注册插件的上下文中以 `ctx.use(platform.adapter, platform.adapterConfig(bot, options, secret))` 运行。平台 id 在当前生效的注册之间唯一。
 
 另有两个可选钩子。`provision(session)` 通过与用户的对话在平台上创建应用，并返回其凭据、创建者的用户 id 以及它得知的选项；`session` 携带解析后的选项、机器人名称、中止信号，以及与[授权流程](../../credentials/authorization/README.zh.md)相同的 `notify` / `prompt` 回调。`check(bot, options, secret, signal)` 报告应用是否已配置好以运行其机器人。[`@deepseek-ai/dsh-im-connector-lark`](../im-connector-lark/README.zh.md) 与 [`@deepseek-ai/dsh-im-connector-qq`](../im-connector-qq/README.zh.md) 实现了这两个钩子。第三个可选钩子 `userAvatar(bot, userId)` 无需请求即可得出应用所见的平台用户头像 URL；QQ 平台实现了它。
 

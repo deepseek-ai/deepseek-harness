@@ -82,7 +82,7 @@ describe('run policy resolution', () => {
       policy: { mode: 'workspace-write', workspaceRoot: root, additionalWritableRoots: [extra] },
       workspaceRoot: root,
       additionalWritableRoots: [extra],
-      writableRoots: [root, extra, canonicalPath('/tmp'), canonicalPath(tmpdir())],
+      writableRoots: [root, extra, ...new Set([canonicalPath('/tmp'), canonicalPath(tmpdir())])],
     })
   })
 

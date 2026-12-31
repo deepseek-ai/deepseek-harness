@@ -2719,10 +2719,10 @@ async function summarizerHarness(
   config: BasicCompactionConfig = { auto: false },
 ): Promise<{ ctx: Context; adapter: ScriptedAdapter; compact: ExposedCompactionEngine }> {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(LlmRuntime)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(SessionProjectionRegistry)
   void new TokenMeter(ctx)
   const adapter = new ScriptedAdapter(blocks, finish)
   ctx.llm.registerAdapter([model], adapter)
@@ -2857,9 +2857,6 @@ describe('default one-shot summarizer', () => {
       - Any critical data, examples, or references needed to continue
 
       Be concise, structured, and focused on helping the next LLM seamlessly continue the work.
-
-      - Output only the checkpoint text: do not call any tool.
-      - If the conversation contains an earlier <compacted-summary> block, preserve facts that are still true and merge newer information into this summary instead of copying it forward.
       "
     `)
   })
@@ -2999,12 +2996,13 @@ describe('default one-shot summarizer', () => {
   it('registers the answered-route projection with the plugin and releases it on unload', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(TokenMeter)
-    const fiber = await ctx.plugin(BasicCompactionEngine, { auto: false })
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(TokenMeter)
+    const fiber = ctx.use(BasicCompactionEngine, { auto: false })
+    await fiber
     expect(checkpointRowsOf(ctx, await conversation(ctx, 1))).toHaveProperty('compactionAnsweredRoute')
 
     await fiber.dispose()
@@ -3014,14 +3012,14 @@ describe('default one-shot summarizer', () => {
   it('fails plugin activation when the answered-route projection cannot register', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(TokenMeter)
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(TokenMeter)
     await ctx.sessionProjections.register({ ...answeredRouteProjectionDefinition, stateVersion: 2 })
 
-    await expect(ctx.plugin(BasicCompactionEngine, { auto: false })).rejects.toThrow('compactionAnsweredRoute')
+    await expect(ctx.use(BasicCompactionEngine, { auto: false })).rejects.toThrow('compactionAnsweredRoute')
     expect(ctx.get('compaction')).toBeUndefined()
   })
 
@@ -3050,9 +3048,9 @@ describe('default one-shot summarizer', () => {
 
   it('fails clearly when no complete summarization target can be resolved', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(LlmRuntime)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     void new TokenMeter(ctx)
     const compact = new ExposedCompactionEngine(ctx, { auto: false })
     await expect(compact.runSummarize(promptInput('history'), agent(await createDetachedSession(ctx, { id: brandString<SessionId>('model-less') }))))
@@ -3258,10 +3256,10 @@ describe('summary request reasoning effort', () => {
 
   async function harness(config: BasicCompactionConfig = { auto: false }) {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(LlmRuntime)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(SessionProjectionRegistry)
     void new TokenMeter(ctx)
     onTestFinished(() => ctx.fiber.dispose())
     const adapter = new ReasoningScriptedAdapter([{ type: 'text', text: 'summary' }])
@@ -3577,7 +3575,8 @@ describe('model-switch pressure', () => {
   it('removes the switch check when the contributing plugin is unloaded', async () => {
     const ctx = createContext()
     onTestFinished(() => ctx.fiber.dispose())
-    const fiber = await ctx.plugin(BasicCompactionEngine, { headroomTokens: 0, maxTokens: 32 })
+    const fiber = ctx.use(BasicCompactionEngine, { headroomTokens: 0, maxTokens: 32 })
+    await fiber
     await fiber.dispose()
     const selected = { provider: 'missing', model: 'missing' }
     await expect(request(ctx, await conversation(ctx, 4), selected)).resolves.toEqual(selected)
@@ -4064,12 +4063,14 @@ describe('automatic listener and loader composition', () => {
 
   it('loads and disposes the real zero-config service stack', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    const meterFiber = await ctx.plugin(TokenMeter)
-    const compactFiber = await ctx.plugin(BasicCompactionEngine, { auto: false })
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    const meterFiber = ctx.use(TokenMeter)
+    await meterFiber
+    const compactFiber = ctx.use(BasicCompactionEngine, { auto: false })
+    await compactFiber
 
     expect(ctx.get('compaction')).toBeInstanceOf(BasicCompactionEngine)
     await compactFiber.dispose()
@@ -4080,14 +4081,16 @@ describe('automatic listener and loader composition', () => {
 
   it('removes its automatic listener with the plugin fiber', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(TokenMeter)
-    const fiber = await ctx.plugin(TestCompactionEngine, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(TokenMeter)
+    const fiber = ctx.use(TestCompactionEngine, {
       thresholdRatio: 0.5,
       quoteTokens: 180,
     })
+    await fiber
     await fiber.dispose()
 
     const session = await conversation(ctx, 4)

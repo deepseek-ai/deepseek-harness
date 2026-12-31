@@ -240,13 +240,13 @@ it('propagates unreadable metadata and payload entries unchanged instead of blam
 it('reports preparation failures with structured tool errors', async () => {
   const ctx = new Context()
   try {
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     const { source, root, manifest, directory } = await fixture()
-    await ctx.plugin(workspaceDependencies, { source, root })
+    await ctx.use(workspaceDependencies, { source, root })
     const call = async (id: string) => (await executeToolFixture(ctx, {
       name: 'load_workspace_dependencies', arguments: {}, callId: brandString<ToolCallId>(id), signal: new AbortController().signal,
     })).error
@@ -309,9 +309,9 @@ it('loads the real tool through Cordis, exposes payload paths in place, and unre
   const ctx = new Context()
   try {
     ctx.baseUrl = pathToFileURL(directory).href + '/'
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(Loader)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(Loader)
     ctx.loader.builtins.include = Include
     Object.assign(ctx.loader.builtins, {
       agents: AgentRegistry, systemPrompt: SystemPrompt, tools: ToolRuntime,
@@ -321,7 +321,7 @@ it('loads the real tool through Cordis, exposes payload paths in place, and unre
     await writeFile(config, `- name: cordis:agents\n- name: cordis:systemPrompt\n- name: cordis:tools\n- name: cordis:toolRegistry\n- name: cordis:dependencies\n  config:\n    source: ${JSON.stringify(source)}\n`)
     await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(config).href } })
     await ctx.loader.await()
-    for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+    for (const entry of ctx.loader.entries()) await entry.fiber
     const environment = { ...process.env }
     const request = { signal: new AbortController().signal, name: 'load_workspace_dependencies', arguments: {} }
     const results = await Promise.all(['first', 'second'].map(id => executeToolFixture(ctx, { ...request, callId: brandString<ToolCallId>(id) })))
@@ -368,13 +368,13 @@ it('rejects a payload whose Node.js or pnpm version is malformed', async () => {
 async function tool(config: workspaceDependencies.Config) {
   const ctx = new Context()
   try {
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    const fiber = ctx.plugin(workspaceDependencies, config)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    const fiber = ctx.use(workspaceDependencies, config)
     await fiber
     const execute = () => executeToolFixture(ctx, {
       signal: new AbortController().signal, name: 'load_workspace_dependencies',

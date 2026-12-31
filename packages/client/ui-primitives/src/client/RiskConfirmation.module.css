@@ -25,21 +25,31 @@
   overflow-wrap: anywhere;
 }
 
-.confirmation .acknowledgement {
+.confirmation .acknowledgement,
+.confirmation .remember {
   align-items: flex-start;
   gap: 6px;
-  margin-top: 16px;
   color: var(--dsw-alias-label-secondary);
   font-size: 14px;
   font-weight: 400;
   line-height: 20px;
 }
 
-.confirmation .acknowledgement > :first-child {
+.confirmation .acknowledgement {
+  margin-top: 16px;
+}
+
+.confirmation .remember {
+  margin-top: 8px;
+}
+
+.confirmation .acknowledgement > :first-child,
+.confirmation .remember > :first-child {
   margin-top: 3px;
 }
 
-.confirmation .acknowledgement input {
+.confirmation .acknowledgement input,
+.confirmation .remember input {
   width: 14px;
   height: 14px;
   margin: 0;

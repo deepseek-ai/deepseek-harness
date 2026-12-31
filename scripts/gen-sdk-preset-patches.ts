@@ -2,8 +2,8 @@
  * Copy the agent preset declarations of the Web bundle into the SDK preset bundle.
  *
  * A bundle lists patch files inside its own package, so the `sdk-preset` profile cannot name the files of
- * `dsh-web-app`. That bundle owns the declarations; this generator writes each one, under a line that names its
- * source, to `packages/bundle/sdk-preset/presets/` and lists the copies, in the Web order, after the SDK preset
+ * `dsh-web-app`. That bundle owns the declarations. This generator omits Web picker restrictions and writes each
+ * preset to `packages/bundle/sdk-preset/presets/`. It lists the copies, in the Web order, after the SDK preset
  * bundle's own patch, in both `dsh.bundle.patch` and the published `files`. `--check` reports a stale copy, a leftover
  * file, or a stale list instead of writing.
  *
@@ -13,6 +13,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stringifyEntryYaml } from '@deepseek-ai/cordis-plugin-include'
+import { loadCordisYaml, presetDefinitions } from './cordis-yaml.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const SOURCE = 'packages/bundle/web-app'
@@ -58,10 +60,15 @@ export function presetPatchFiles(manifest: BundleManifest): string[] {
  * Render the copy of one declaration file.
  * @param file - package-relative path of the declaration, such as `./presets/standard.patch.yml`.
  * @param source - contents of the Web bundle's file.
- * @returns the source under one comment line that names it.
+ * @returns the SDK declaration without the Web picker's availability rules, prefixed with the source path.
  */
 export function renderCopy(file: string, source: string): string {
-  return `# Generated from ${SOURCE}/${file.slice(2)} by \`pnpm run gen-sdk-preset-patches\`; edit that file.\n${source}`
+  const patches = loadCordisYaml(source)
+  for (const config of presetDefinitions(patches)) {
+    if ('availability' in config) delete config.availability
+  }
+  const yaml = stringifyEntryYaml(patches, { lineWidth: -1 })
+  return `# Generated from ${SOURCE}/${file.slice(2)} by \`pnpm run gen-sdk-preset-patches\`; edit that file.\n${yaml}`
 }
 
 /**

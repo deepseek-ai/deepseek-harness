@@ -53,7 +53,7 @@ async function load(config: Pick<TencentMeeting.Config, 'skillsDir'> | 'configur
     else if (Array.isArray(handler)) process.reply(handler.length > 1 ? handler.shift()! : handler[0]!)
     else handler(process)
   }
-  await ctx.plugin(TencentMeeting, { binDir, ...config === 'configured' ? { skillsDir } : config })
+  await ctx.use(TencentMeeting, { binDir, ...config === 'configured' ? { skillsDir } : config })
   account = host.pages[0]!.source
 }
 

@@ -36,8 +36,8 @@ async function loaded(): Promise<{ ctx: Context; ids: Ids; packageDir: string }>
   writeFileSync(join(packageDir, 'package.json'), '{"name":"with-schema","version":"1.0.0"}\n')
   const ctx = new Context()
   ctx.baseUrl = `${pathToFileURL(dir).href}/`
-  await ctx.plugin(PluginPackages)
-  await ctx.plugin(Loader)
+  await ctx.use(PluginPackages)
+  await ctx.use(Loader)
   vi.spyOn(ctx.loader, 'import').mockImplementation((name: string) => Promise.resolve(modules[name]))
   const ids: Ids = {
     withSchema: await ctx.loader.create({ name: 'with-schema' }),

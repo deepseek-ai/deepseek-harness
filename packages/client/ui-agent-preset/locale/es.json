@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Interfaz predeterminada del agente",
-    "description": "Seleccione los valores predeterminados del agente para las sesiones actuales y nuevas, y edite los complementos utilizados por los valores predeterminados."
+    "title": "Modos de sesión",
+    "description": "Cambie de modo, elija el predeterminado para tareas nuevas y consulte la configuración de cada modo."
   }
 }

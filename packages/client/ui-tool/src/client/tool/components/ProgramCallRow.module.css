@@ -2,7 +2,8 @@
    [16 leading] gap6 [activity][5 count] gap8 [2x2 dot] gap8 [description] gap8 [2x2 dot] gap8 [state].
    The count appears from the second sub-call, and the state only on a failed or interrupted call.
    Without sub-calls the description is the title and directly follows the leading icon.
-   A narrow row truncates the description and keeps everything else whole. */
+   A narrow row truncates the description, then drops it with its separator, and keeps everything else
+   whole. Image thumbnails follow only a row without a state, so they never take the state's width. */
 
 /* Scoped under the root so the shrink overrides the DisclosureRow title's `flex: none`. */
 .root .description {
@@ -13,6 +14,33 @@
   white-space: nowrap;
   font-size: var(--dsh-content-font-size-secondary, 13px);
   line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+}
+
+/* The description and the separator before it leave the row together, so the separators around the
+   description never meet. Below 50px, the separator and 32px of text, their line wraps under the empty
+   first line and is clipped. */
+.descriptionSeat {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  min-width: 0;
+  height: calc(24px + var(--dsh-content-font-delta, 0px));
+  overflow: hidden;
+}
+
+.descriptionSeat::before {
+  flex: none;
+  width: 0;
+  height: 100%;
+  content: '';
+}
+
+.descriptionLine {
+  display: flex;
+  flex: 1 1 50px;
+  align-items: center;
+  min-width: 0;
+  max-width: max-content;
 }
 
 /* The count stays a word of the activity title rather than a control: the row's own type one

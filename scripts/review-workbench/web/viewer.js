@@ -337,19 +337,35 @@ export function workbench(data, embedded, lines, buildFileTree) {
       })
       .join('')
   }
-  function tokens(str) {
-    if (str.length > 550) return esc(str)
-    if (/^\s*(?:\/\/|\* |\/\*)/.test(str)) return `<span class="comment">${esc(str)}</span>`
+  function tokens(str, marks) {
+    let offset = 0
+    // Offsets refer to source characters, before HTML escaping and syntax coloring.
+    function paint(part) {
+      if (!part || !marks?.length) return esc(part)
+      const start = offset
+      offset += part.length
+      let out = '', pos = 0
+      for (const [a, b] of marks) {
+        if (a >= offset) break
+        if (b <= start) continue
+        const from = Math.max(a - start, 0), to = Math.min(b - start, part.length)
+        out += esc(part.slice(pos, from)) + '<mark>' + esc(part.slice(from, to)) + '</mark>'
+        pos = to
+      }
+      return out + esc(part.slice(pos))
+    }
+    if (str.length > 550) return paint(str)
+    if (/^\s*(?:\/\/|\* |\/\*)/.test(str)) return `<span class="comment">${paint(str)}</span>`
     return str
       .split(
         /('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|\b(?:export|interface|type|async|function|class|readonly|private|public|import|from|let|const|return|throw|await|new|static|else|if|keyof|infer|typeof|implements|in|abstract|protected|declare|namespace|extends|as|is|asserts|unique)\b|\b(?:true|false|number|string|null|undefined|boolean|unknown|never|any|object|symbol|bigint|[A-Z]\w*)\b)/g,
       )
       .map((s, j) => {
-        if (j % 2 === 0) return esc(s)
+        if (j % 2 === 0) return paint(s)
         let kind = 'kw'
         if (/^['"]/.test(s)) kind = 'lit'
         else if (/^(?:[A-Z]|(?:string|number|boolean|object|void|never|unknown|any|symbol|bigint)$)/.test(s)) kind = 'type'
-        return '<span class="' + kind + '">' + esc(s) + '</span>'
+        return '<span class="' + kind + '">' + paint(s) + '</span>'
       })
       .join('')
   }
@@ -479,13 +495,25 @@ export function workbench(data, embedded, lines, buildFileTree) {
       )
     )
   }
-  function signature(value, kind) {
-    if (value === undefined) return ''
-    const lines = value
-      .split('\n')
-      .map((line) => tokens(line))
-      .join('\n')
-    return `<pre class="signature ${kind}"><code>${lines}</code></pre>`
+  function signature(r) {
+    const before = r.before?.split('\n') ?? []
+    const after = r.after?.split('\n') ?? []
+    const runs = r.signatureRuns ?? [
+      { op: 'remove', count: before.length },
+      { op: 'add', count: after.length },
+    ]
+    let base = 0, head = 0
+    const rows = []
+    for (const { op, count, marks } of runs) {
+      const tag = { remove: 'del', add: 'ins', same: 'div' }[op]
+      for (let i = 0; i < count; i++) {
+        const line = op === 'remove' ? before[base] : after[head]
+        if (op !== 'add') base++
+        if (op !== 'remove') head++
+        rows.push(`<${tag} class="signature-line ${op}"><code>${tokens(line, marks)}</code></${tag}>`)
+      }
+    }
+    return `<div class="signature">${rows.join('')}</div>`
   }
   function declarationRow(r) {
     const index = pr.declarations.indexOf(r)
@@ -496,7 +524,7 @@ export function workbench(data, embedded, lines, buildFileTree) {
         ? `<span>View diff</span> ${jump(atLine('base', r.baseLine), 'Base L' + r.baseLine)} ${jump(atLine('head', r.headLine), 'Head L' + r.headLine)}`
         : jump(primary, 'View diff · L' + r.source.line)
     return `<div class="decl" id="decl-${index}"><div class="rowtitle">${tagFor(r)}${jump(primary, code(r.name))}<span class="space"></span><small>${r.scope}</small><div class="diff-links">${links}</div></div>
-      ${signature(r.before, 'before')}${signature(r.after, 'after')}</div>`
+      ${signature(r)}</div>`
   }
 
   function generatedEntries() {
@@ -1205,7 +1233,7 @@ export function workbench(data, embedded, lines, buildFileTree) {
     }
     function inlineDeclaration(r) {
       const side = r.source
-      return `<div class="decl"><div class="rowtitle">${tagFor(r)}${code(r.name)}</div>${signature(r.before, 'before')}${signature(r.after, 'after')}${more('View context · L' + side.line, context(side))}</div>`
+      return `<div class="decl"><div class="rowtitle">${tagFor(r)}${code(r.name)}</div>${signature(r)}${more('View context · L' + side.line, context(side))}</div>`
     }
     // Without scripts the same tree opens each file's evidence in place.
     function previewTree(indices, metric, content, audience) {

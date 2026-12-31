@@ -72,11 +72,11 @@ export async function managerProfile(
     contexts.push(context)
     context.baseUrl = pathToFileURL(home).href + '/'
     context.provide('profileContext', profile)
-    await context.plugin(Loader)
+    await context.use(Loader)
     context.loader.builtins['mcp-manager'] = McpServerManager
     context.loader.builtins['mcp-manager-server'] = McpServerRow
-    await context.plugin(ConfigEditor)
-    await context.plugin(Settings)
+    await context.use(ConfigEditor)
+    await context.use(Settings)
     await mountRootInclude(context, join(dir, 'cordis.yml'), readProfilePatches('test', profile))
     await context.loader.await()
     return profileRow(context, id)

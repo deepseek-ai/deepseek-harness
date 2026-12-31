@@ -115,7 +115,7 @@ it('shows complete English settings navigation across sidebar and narrow layouts
         })
         expect(reachable, `${palette} ${width}px ${label.label}`).toBe(true)
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
-        if (screenshots && label.label === 'Agent presets' && width === 1200) {
+        if (screenshots && label.label === 'Session modes' && width === 1200) {
           await dialog.screenshot({ path: join(screenshots, `english-presets-${palette}.png`) })
         }
       }
@@ -284,7 +284,7 @@ it('shares settings card materials and control sizes in both palettes', async ()
     await compareOrRefreshGolden(join(EXPECTED, 'account.expected.md'),
       await captureStableAria(page, 'section[aria-label="账号与余额"]', scaffold.workspaceCwd), webSnapshotMode())
 
-    await dialog.getByRole('button', { name: 'Agent 预设', exact: true }).click()
+    await dialog.getByRole('button', { name: '会话模式', exact: true }).click()
     const preset = dialog.locator('li').first()
     await preset.waitFor()
     expect((await appearance(preset)).radius).toBe('14px')

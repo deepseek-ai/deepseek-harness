@@ -30,7 +30,7 @@ beforeEach(async () => {
   await mkdir(ws)
   await writeFile(join(ws, 'a.ts'), 'const x = 1\n')
   ctx = new Context()
-  await ctx.plugin(LocalFileSystem, { cwd: root })
+  await ctx.use(LocalFileSystem, { cwd: root })
   fs = ctx.fs as LocalFileSystem
 })
 
@@ -388,7 +388,7 @@ describe('LspInstance disposal', () => {
   it('awaits a surviving managed-range helper on every concurrent dispose', async ({ task }) => {
     // Route through LocalSubprocessRuntime so Windows uses Job Object containment instead of the
     // taskkill fallback, whose waitForExit observes only the direct server child.
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     const marker = join(root, 'helper.pid')
     // Keep the SIGTERM survivor single-threaded on POSIX. Older systemd versions can fail
     // to signal a scope while enumerating the exiting threads of a Node helper (systemd/systemd#33084).

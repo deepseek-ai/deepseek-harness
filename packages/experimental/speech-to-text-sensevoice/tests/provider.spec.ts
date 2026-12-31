@@ -11,10 +11,10 @@ afterEach(() => { vi.restoreAllMocks() })
 it.each(['int8', 'fp32'] as const)('registers %s lazily and joins inference before withdrawal completes', async (precision) => {
   const ctx = new Context()
   try {
-    await ctx.plugin(LocalSubprocess)
-    await ctx.plugin(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
+    await ctx.use(LocalSubprocess)
+    await ctx.use(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
     const transcribe = vi.spyOn(SenseVoiceWorker.prototype, 'transcribe')
-    const fiber = ctx.plugin(Provider, { dataRoot: process.cwd(), precision,
+    const fiber = ctx.use(Provider, { dataRoot: process.cwd(), precision,
       ...precision === 'fp32' ? { modelOrigin: 'https://private.example' } : {},
     })
     await fiber

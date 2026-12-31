@@ -1,7 +1,7 @@
 /** `cordis_run` card and the host seat for Package-owned interactive UI. */
 
 import { useEffect } from 'react'
-import { IconCodeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { DisclosureAccessoryProvider, IconCodeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import { cordisRunCard } from './card-model.ts'
@@ -114,14 +114,17 @@ function StartedCordisRunRow({
       )}
       {showBusiness && card.pluginId !== null && card.packageId !== null && card.pluginRunId !== null && (
         <div className={css.business} data-cordis-business-view={key}>
-          {renderSlot('tool.view.cordis', {
-            pluginId: card.pluginId,
-            packageId: card.packageId,
-            pluginRunId: card.pluginRunId,
-          }, {
-            entryKey: key,
-            fallback: card.output === null ? null : <pre className={css.output}>{card.output}</pre>,
-          })}
+          {/* The run's header above already shows the call's accessory content; the business view gets none. */}
+          <DisclosureAccessoryProvider accessory={null}>
+            {renderSlot('tool.view.cordis', {
+              pluginId: card.pluginId,
+              packageId: card.packageId,
+              pluginRunId: card.pluginRunId,
+            }, {
+              entryKey: key,
+              fallback: card.output === null ? null : <pre className={css.output}>{card.output}</pre>,
+            })}
+          </DisclosureAccessoryProvider>
         </div>
       )}
       {!showBusiness && reading !== 'removed' && reading !== 'superseded' && card.output !== null && (

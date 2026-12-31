@@ -24,10 +24,10 @@ async function scenario(path: 'sdk' | 'native', outcome: 'approve' | 'dismiss', 
   let server: HarnessSdkJsonRpcServer | undefined
   try {
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-    await ctx.plugin(AgentLoop, {})
-    await ctx.plugin(CommandRuntime)
-    await ctx.plugin(UserQuestions)
-    await ctx.plugin(PlanMode, { section: GUIDANCE })
+    await ctx.use(AgentLoop, {})
+    await ctx.use(CommandRuntime)
+    await ctx.use(UserQuestions)
+    await ctx.use(PlanMode, { section: GUIDANCE })
     const model = new MockAdapter([
       textResponse('READY'), toolCallResponse('plan-review', 'exit_plan_mode', { plan: PLAN }),
       ...outcome === 'approve' ? [textResponse('APPROVED')] : [],

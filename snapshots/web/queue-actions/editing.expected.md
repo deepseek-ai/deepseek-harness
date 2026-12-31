@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy": Reply with a one-sentence description
-  - text: Standard mode
+  - text: Legacy mode
   - button "Session panel"
   - button "More actions"
   - button "Open right sidebar"

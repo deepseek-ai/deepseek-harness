@@ -48,7 +48,7 @@ async function mounted(secure = false, before?: (ctx: Context) => void) {
     register(route: WebRoute) { routes.push(route); return () => { routes.splice(routes.indexOf(route), 1) } },
   } as WebServer)
   before?.(ctx)
-  const fiber = ctx.plugin({
+  const fiber = ctx.use({
     inject: Token.inject,
     async apply(scope: Context) {
       authentication.register = provider => scope.effect(() => {
@@ -58,7 +58,7 @@ async function mounted(secure = false, before?: (ctx: Context) => void) {
       await Token.apply(scope, { cookieMaxAgeDays: 30 })
     },
   })
-  await fiber.await()
+  await fiber
   const auth = await BrowserAuth.create(ctx[Context.root], ctx.credentials, 30)
   return { ctx, fiber, providers, routes, createPeer, auth }
 }

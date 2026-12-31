@@ -30,10 +30,12 @@ export async function persistenceFixture() {
     recovery?: 'replace' | 'report') {
     const context = new Context()
     contexts.push(context)
-    await context.plugin(SessionStore)
+    await context.use(SessionStore)
+    const recoveryConfig = recovery === undefined ? {} : { recovery }
     const provider = storage === 'sqlite'
-      ? await context.plugin(SqlitePersistence, { root, compression, ...recovery === undefined ? {} : { recovery } })
-      : await context.plugin(JsonlPersistence, { root, compression })
+      ? context.use(SqlitePersistence, { root, compression, ...recoveryConfig })
+      : context.use(JsonlPersistence, { root, compression })
+    await provider
     return { context, persistence: context.sessionPersistence, provider }
   }
   return { root, mount }

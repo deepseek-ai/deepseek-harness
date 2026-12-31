@@ -78,5 +78,5 @@ export async function apply(ctx: Context): Promise<void> {
   } finally {
     await domain.close()
   }
-  await ctx.plugin(WorkspaceRegistry)
+  await ctx.use(WorkspaceRegistry)
 }

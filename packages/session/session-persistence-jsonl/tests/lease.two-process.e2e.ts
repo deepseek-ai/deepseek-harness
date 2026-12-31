@@ -45,7 +45,7 @@ describe('two-process write lock (built lib)', () => {
 
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+      await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
       const mine = ctx.sessionPersistence
 
       // Excluded while the other process's descriptor holds the kernel lock.

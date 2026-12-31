@@ -98,11 +98,12 @@ async function stateOf(entry: Row['entry']): Promise<CustomServerStatus> {
   try {
     // A `disabled` expression that throws leaves the row switched on and not running, as app-boot reports it.
     if (entry.disabled) return { state: 'off' }
-    await entry.fiber?.await()
   } catch (error) {
     return { state: 'failed', error: messageOf(error) }
   }
-  return entry.fiber?.isReady ? { state: 'on' } : { state: 'failed', error: 'the server row is not running' }
+  const settled = await entry.fiber?.settle()
+  if (settled !== undefined && 'reason' in settled) return { state: 'failed', error: messageOf(settled.reason) }
+  return settled !== undefined && 'value' in settled ? { state: 'on' } : { state: 'failed', error: 'the server row is not running' }
 }
 
 async function readRow({ entry, inserted }: Row): Promise<ServerRow> {

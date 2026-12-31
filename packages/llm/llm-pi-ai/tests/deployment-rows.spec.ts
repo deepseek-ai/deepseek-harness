@@ -43,7 +43,7 @@ async function boot(files: Parameters<typeof composeProfile>[2] = {}) {
   home = await mkdtemp(join(tmpdir(), 'dsh-pi-deployment-rows-'))
   const ctx = new Context()
   context = ctx
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   return { ctx, ...await composeProfile(ctx, home, files) }
 }
 
@@ -61,8 +61,9 @@ function addresses(ctx: Context): Record<string, string> {
 async function rowState(ctx: Context, id: string): Promise<{ state: FiberState | undefined; error?: string | undefined }> {
   const fiber = [...ctx.loader.entries()].find(candidate => candidate.options.id === id)?.fiber
   if (fiber === undefined) return { state: undefined }
-  const error = await fiber.await().then(() => undefined, (reason: unknown) => (reason as Error).message.split('\n')[0])
-  return { state: fiber.state, error }
+  const settled = await fiber.settle()
+  const error = settled.state === FiberState.FAILED ? (settled.reason as Error).message.split('\n')[0] : undefined
+  return { state: settled.state, error }
 }
 
 /** Route keys of the dict in the stored profile patch. */

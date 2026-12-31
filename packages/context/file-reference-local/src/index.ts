@@ -6,7 +6,7 @@
  */
 
 import type {} from '@deepseek-ai/dsh-working-directory'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, type FiberState } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -25,6 +25,9 @@ import {
   type WorkspaceReader,
 } from './search.ts'
 import { listWorkspaceEntries, workspaceEntriesSchema, type WorkspaceReadRequest } from './list-workspace-entries.ts'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 export type { FileSearchConfig } from './search.ts'
 
@@ -109,7 +112,11 @@ export class LocalFileReferenceService extends FileReferenceService {
       scope.effect(() => () => { this.execHostRead = undefined }, 'file-reference-local: execution-host read')
     })
     for (const agent of ctx.agents.list()) installPrompt(agent)
-    ctx.on('agent/created', async ({ agent }) => { await installPrompt(agent) })
+    // An Agent without `systemPrompt` leaves its prompt pending; only a failed installation is reported.
+    ctx.on('agent/created', async ({ agent }) => {
+      const settled = await installPrompt(agent).settle()
+      if (settled.state === FIBER_FAILED) throw settled.reason
+    })
     ctx.on('agent/disposed', ({ agent }) => {
       this.searches.get(agent)?.search.dispose()
       this.searches.delete(agent)

@@ -47,6 +47,8 @@ Set `sourceImport: 'tsx/esm'` when a source smoke exercises the supported `dsh` 
 
 Profile integration drivers use the repository-only `tests/fixtures/production-profile.ts` helper. It loads the named shipped profile and its bundle patches through `loadProfile`, computes the runtime resolution, installs it through `PluginPackages`, and passes the bundle patches followed by the test's `*.patch.yml` files to the root `cordis:include` mounted by `boot`. Those patches should contain only the test provider or model, isolated persistence paths, and subject-specific changes. Package-level unit tests that need an agent loop without profile integration mount `dsh-agent-loop-testkit` locally instead.
 
+The [headless test driver](tests/fixtures/headless-driver.ts) applies [`NATIVE_TOOLS_PATCH`](../../../apps/cli/config/examples/native.patch.yml) before the scenario patch to preserve direct tool calls. To test the default `run_code` interface, launch `dsh --profile headless` directly.
+
 ### Driving a fixture turn
 
 `runFixtureTurn(ctx, options)` drives one task through exactly one configured root agent: it waits for the task to reach the durable inbox, forwards canonical events to your observer, flushes the session, and returns the final assistant text plus accumulated usage. Example-local drivers keep configuration, rendering, and assertion ownership.

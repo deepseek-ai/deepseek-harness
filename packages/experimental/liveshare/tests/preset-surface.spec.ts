@@ -1,9 +1,9 @@
 /**
  * The shipped Web preset surfaces against LiveShare's source confinement layer.
  *
- * standard, cordis, and PTC carry the default filesystem and web suites, while minimal turns read,
+ * Legacy mode and Agent Mode carry the default filesystem and web suites, while Minimal turns read,
  * write, and edit off and keeps only read_image. Chat has no filesystem tools and exposes only its
- * web tools. PTC additionally selects a program-only tool root. A shared Session must still accept
+ * web tools. Agent Mode selects a program-only tool root. A shared Session must still accept
  * viewer prompts in every composition, while the installed guard continues to decide which tool
  * names a viewer turn may execute.
  */
@@ -31,7 +31,7 @@ import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import { createSourceAccess } from '../src/host/source-access.ts'
 import { executeOneTool } from './tool-call.ts'
 
-type PresetName = 'standard' | 'minimal' | 'ptc' | 'chat' | 'cordis'
+type PresetName = 'standard' | 'minimal' | 'ptc' | 'chat'
 type Tier = 'view' | 'write'
 
 const testToolSignal = new AbortController().signal
@@ -103,11 +103,11 @@ async function presetFixture(preset: PresetName, tier: Tier): Promise<PresetFixt
   const scopes: Scope[] = []
   resources.push({ ctx, scopes, tree })
   provideWorkingDirectoryFixture(ctx, root)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(LocalFileSystem, { cwd: root })
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(LocalFileSystem, { cwd: root })
   ctx.provide('subprocess', {} as never)
   // The Web composition mounts the attachment store, which makes tool-fs's read_image available.
   ctx.provide('attachments', {} as never)
@@ -117,22 +117,22 @@ async function presetFixture(preset: PresetName, tier: Tier): Promise<PresetFixt
   }
   const sessionId = brandString<SessionId>('shared')
   ctx.provide('sandboxPolicy', { resolve: () => ({ mode: 'workspace-write', workspaceRoot: root, sessionId }) } as never)
-  if (preset !== 'ptc') await ctx.plugin(NativeToolRegistry)
+  if (preset !== 'ptc') await ctx.use(NativeToolRegistry)
   const presetKey = { id: `${preset}-preset` }
   let presetScope!: Scope
-  await ctx.plugin(Object.assign(
+  await ctx.use(Object.assign(
     (inner: Context) => { presetScope = createScope(inner, presetKey) },
     { inject: ['tools', 'systemPrompt', 'fs', 'workingDirectory'] },
   ))
   scopes.push(presetScope)
   if (preset === 'minimal') {
-    await presetScope.ctx.plugin(ToolFs, { read: false, readImage: true, write: false, edit: false })
+    await presetScope.ctx.use(ToolFs, { read: false, readImage: true, write: false, edit: false })
   } else if (preset !== 'chat') {
-    await presetScope.ctx.plugin(ToolFs)
-    await presetScope.ctx.plugin(ToolFsSearch, { sampleOverCapGlobResults: false })
+    await presetScope.ctx.use(ToolFs)
+    await presetScope.ctx.use(ToolFsSearch, { sampleOverCapGlobResults: false })
   }
   if (preset !== 'minimal') {
-    await presetScope.ctx.plugin(ToolWeb, { fetch: true, searchTimeoutMs: 60000 })
+    await presetScope.ctx.use(ToolWeb, { fetch: true, searchTimeoutMs: 60000 })
   }
   if (preset !== 'chat') {
     // The shell presets compose tool-bash or its platform pair; the shared surface refuses it to viewer turns.
@@ -142,8 +142,7 @@ async function presetFixture(preset: PresetName, tier: Tier): Promise<PresetFixt
       execute: async () => 'shell',
     } as never)
   }
-  if (preset === 'cordis') {
-    // Creation mode also exposes host-inspection tools; they are outside the shared surface.
+  if (preset === 'standard' || preset === 'ptc') {
     presetScope.ctx.tools.register({
       name: 'cordis_inspect', description: 'host tool stand-in', parameters: {},
       output: { schema: { type: 'string' }, render: () => [] },
@@ -157,7 +156,7 @@ async function presetFixture(preset: PresetName, tier: Tier): Promise<PresetFixt
   }
   const key = await standInAgent(ctx, sessionId, root)
   let agentScope!: Scope
-  await presetScope.ctx.plugin(Object.assign(
+  await presetScope.ctx.use(Object.assign(
     (inner: Context) => { agentScope = createScope(inner, key, { parent: presetKey }) },
     { inject: ['tools', 'fs', 'systemPrompt'] },
   ))
@@ -215,36 +214,33 @@ const resultText = (result: { readonly content: readonly { readonly type: string
   result.content.filter(block => block.type === 'text').map(block => block.text).join('')
 
 describe('shipped Web preset surfaces', () => {
-  it.each(['standard', 'cordis'] as const)(
-    '%s drives both tiers, confines reads and writes, and refuses unrelated tools',
-    async (preset) => {
-      const view = await presetFixture(preset, 'view')
-      expect(view.access.confined(view.shareId, 'shared')).toBe(true)
-      expect(view.shipped.read).toBeDefined()
-      expect(view.shipped.glob).toBeDefined()
-      expect(view.ctx.tools.getRegistration('read', view.agent)).not.toBe(view.shipped.read)
-      expect(view.ctx.tools.getRegistration('glob', view.agent)).not.toBe(view.shipped.glob)
-      expect(view.shipped.webSearch).toBeDefined()
-      expect(view.ctx.tools.getRegistration('web_search', view.agent)).toBe(view.shipped.webSearch)
-      expect(denied(view, 'web_search', { queries: ['x'] })).toBe(false)
-      expect(denied(view, 'bash', { command: 'ls' })).toBe(true)
-      expect(denied(view, 'write', { file_path: join(view.root, 'inside.txt'), content: 'view\n' })).toBe(true)
-      if (preset === 'cordis') expect(denied(view, 'cordis_inspect')).toBe(true)
-      const inside = await call(view, 'read', { file_path: join(view.root, 'inside.txt') })
-      expect(inside.isError).toBe(false)
-      expect(resultText(inside)).toContain('inside')
-      const outside = await call(view, 'read', { file_path: join(view.tree, 'outside.txt') })
-      expect(outside.isError).toBe(true)
-      expect(resultText(outside)).toMatch(/not inside the workspace this session was granted/u)
+  it('Legacy drives both tiers, confines reads and writes, and refuses unrelated tools', async () => {
+    const view = await presetFixture('standard', 'view')
+    expect(view.access.confined(view.shareId, 'shared')).toBe(true)
+    expect(view.shipped.read).toBeDefined()
+    expect(view.shipped.glob).toBeDefined()
+    expect(view.ctx.tools.getRegistration('read', view.agent)).not.toBe(view.shipped.read)
+    expect(view.ctx.tools.getRegistration('glob', view.agent)).not.toBe(view.shipped.glob)
+    expect(view.shipped.webSearch).toBeDefined()
+    expect(view.ctx.tools.getRegistration('web_search', view.agent)).toBe(view.shipped.webSearch)
+    expect(denied(view, 'web_search', { queries: ['x'] })).toBe(false)
+    expect(denied(view, 'bash', { command: 'ls' })).toBe(true)
+    expect(denied(view, 'write', { file_path: join(view.root, 'inside.txt'), content: 'view\n' })).toBe(true)
+    expect(denied(view, 'cordis_inspect')).toBe(true)
+    const inside = await call(view, 'read', { file_path: join(view.root, 'inside.txt') })
+    expect(inside.isError).toBe(false)
+    expect(resultText(inside)).toContain('inside')
+    const outside = await call(view, 'read', { file_path: join(view.tree, 'outside.txt') })
+    expect(outside.isError).toBe(true)
+    expect(resultText(outside)).toMatch(/not inside the workspace this session was granted/u)
 
-      const write = await presetFixture(preset, 'write')
-      expect(denied(write, 'write', { file_path: join(write.root, 'inside.txt'), content: 'view\n' })).toBe(false)
-      const wrote = await call(write, 'write', { file_path: join(write.root, 'inside.txt'), content: 'view\n' })
-      expect(wrote.isError).toBe(false)
-      expect(readFileSync(join(write.root, 'inside.txt'), 'utf8')).toBe('view\n')
-      expect(denied(write, 'bash', { command: 'ls' })).toBe(true)
-    },
-  )
+    const write = await presetFixture('standard', 'write')
+    expect(denied(write, 'write', { file_path: join(write.root, 'inside.txt'), content: 'view\n' })).toBe(false)
+    const wrote = await call(write, 'write', { file_path: join(write.root, 'inside.txt'), content: 'view\n' })
+    expect(wrote.isError).toBe(false)
+    expect(readFileSync(join(write.root, 'inside.txt'), 'utf8')).toBe('view\n')
+    expect(denied(write, 'bash', { command: 'ls' })).toBe(true)
+  })
 
   it('chat drives both tiers with only its web tools and no filesystem replacements', async () => {
     for (const tier of ['view', 'write'] as const) {
@@ -282,7 +278,7 @@ describe('shipped Web preset surfaces', () => {
     }
   })
 
-  it('PTC drives both tiers from scope registrations while the root exposes only run_code', async () => {
+  it('Agent Mode drives both tiers from scope registrations while the root exposes only run_code', async () => {
     for (const tier of ['view', 'write'] as const) {
       const fixture = await presetFixture('ptc', tier)
       expect(fixture.shipped.read).toBeDefined()
@@ -296,6 +292,7 @@ describe('shipped Web preset surfaces', () => {
       expect(fixture.access.confined(fixture.shareId, 'shared')).toBe(true)
       expect(denied(fixture, 'bash', { command: 'ls' })).toBe(true)
       expect(denied(fixture, 'write', { file_path: join(fixture.root, 'inside.txt'), content: 'view\n' })).toBe(tier === 'view')
+      expect(denied(fixture, 'cordis_inspect')).toBe(true)
       expect(denied(fixture, 'run_code', { code: 'return 1' })).toBe(false)
       expect(denied(fixture, 'read', { file_path: join(fixture.root, 'inside.txt') })).toBe(false)
     }

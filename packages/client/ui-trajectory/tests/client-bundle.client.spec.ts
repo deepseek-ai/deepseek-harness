@@ -103,9 +103,9 @@ describe('tsdown client artifact', () => {
     ctx.provide('remote:toolResults', {})
     ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
     const locale = await import('@deepseek-ai/dsh-client-locale/client')
-    await ctx.plugin({ inject: [...locale.inject], apply: locale.apply })
-    const fiber = ctx.plugin(exports as { apply: (ctx: Context) => void })
-    await fiber.await()
+    await ctx.use({ inject: [...locale.inject], apply: locale.apply })
+    const fiber = ctx.use(exports as { apply: (ctx: Context) => void })
+    await fiber
     expect(slots.entries('conversation.view').map(e => e.options.id)).toEqual(['trajectory'])
     expect(events.entries().length).toBeGreaterThan(0)
     expect(views.entries()).toHaveLength(1)

@@ -48,12 +48,12 @@ The provider depends on the independently published [`@deepseek-ai/libreoffice-k
 
 The provider registers even when its Kit is absent, such as a Python SDK executable launched without a downloaded Office sidecar. A conversion that needs a new converter then rejects with `OfficeKitError` code `unavailable`, and the provider logs each distinct failure once through `ctx.logger`. A Kit entry that fails to import behaves the same way. The provider retains only a successful import, so a later conversion locates and imports Kit again. The Office preview shows its localized `unavailable` message for the `document-render/failed` reason.
 
-Browsers request PDFs through the `officeKit.render` Remote method with a Session identity, Office path, and priority. This entry uses `workspaceFiles` for authorization and source versions, then reads raw bytes through `fs.readBytes` within the conversion reservation. In-process `convert()` does not require those services. Responses retain the source path and version and carry native PDF bytes through the binary Remote multipart transport, plus missing fonts and conversion generation. The `officeKit.generation` Remote method returns the current provider generation; `api/remotes` mounts the generated Client descriptor.
+Browsers request PDFs through the `officeKit.render` Remote method with a `SessionId`, `WorkspaceLocation` (`{ path, hostId? }`), and priority; non-absolute paths fail with `gateway/bad-request`. This entry uses `workspaceFiles` for authorization, source versions, and bounded complete-file reads (`workspaceFiles.readFileBytes`, chunking remote `exec-host` transfers within the conversion reservation) and keys `OfficeSourceKey` by `[sessionId, hostKey, absolutePath]` (`null` for local host, or the execution-host id). In-process `convert()` does not require `workspaceFiles`. Responses retain the source path and version and carry native PDF bytes through the binary Remote multipart transport, plus missing fonts and conversion generation. The `officeKit.generation` Remote method returns the current provider generation; `api/remotes` mounts the generated Client descriptor.
 
 | Field | Default | Meaning |
 |---|---|---|
 | `maxConcurrentConversions` | `2` | Maximum active converters; queued calls remain cancellable. |
-| `timeoutMs` | `60000` | Conversion deadline after a converter is acquired; for Poppler, the deadline of all processes of one rendering. |
+| `timeoutMs` | `60000` | Milliseconds per remote authorization, admitted remote source read, and conversion after a converter is acquired; for Poppler, the deadline of all processes of one rendering. |
 | `maxInputBytes` | `52428800` | Maximum source bytes. |
 | `maxOutputBytes` | `104857600` | Maximum complete PDF, converted, or recalculated file bytes. |
 | `outputDirectory` | `$DSH_HOME/office-kit/outputs` | Absolute directory for converted and recalculated files. |
@@ -92,7 +92,7 @@ Invalid engine metadata, missing required assets, and conversion errors reject t
 
 Each concurrent slot lazily creates and reuses one kit converter. The provider writes authorized input into a private temporary directory, reads bounded regular output files from it, refuses image paths outside its image directory, and removes the directory before settling. Canceling an admitted reader does not block later queued work. Reader cancellation releases only that reader; the final reader and provider disposal cancel shared work. Disposal reports `unavailable` to outstanding readers and joins conversions and converter teardown.
 
-Remote file reads recheck content authorization and source version before consulting the conversion cache. Deferred reads run after conversion admission and verify the source version after reading. Source-read failures pass through; conversion failures return `document-render/failed` with a classified reason and no engine diagnostics. Unload cancels and joins authorization reads, Remote requests, and conversion work.
+Remote file reads validate absolute paths and recheck content authorization and source version (bounded by `timeoutMs` on remote hosts) before consulting the conversion cache. Deferred reads run after conversion admission through `workspaceFiles.readFileBytes` (chunking remote `exec-host` transfers under `timeoutMs` and rejecting mid-read changes with `workspace-file/changed`) and verify the source version after reading. Source-read failures pass through; size-cap, stale-version, timeout, and conversion failures return `document-render/failed` with a classified reason and no engine diagnostics. Cancellation clears read timers and releases the caller immediately while letting the final reader cancel shared work and remove its temporary directory; provider disposal clears timers, removes temporary directories, and joins outstanding authorization reads, Remote requests, and conversion work.
 
 Poppler processes receive argv through the `subprocess` service, never a shell command or a caller-supplied path, and run in the directory of their resolved executable, which exists wherever the provider found it. The provider writes stdin with backpressure; a write error such as EPIPE ends the input, and the process's exit status decides the outcome. Their stderr is kept as a bounded tail in the failure cause. Cancellation, the deadline, and provider disposal terminate the running process; each call waits until the process has exited before it settles.
 
@@ -123,7 +123,7 @@ None; this service does not construct or modify model requests.
 <a id="known-limitations-and-deferred-work"></a>
 
 - Conversion fidelity and installed native/WASM assets belong to `@deepseek-ai/libreoffice-kit`; this provider neither searches for system LibreOffice nor downloads an engine at runtime.
-- Queue waiting time is not bounded by `timeoutMs`, which starts only when kit conversion begins.
+- Queue waiting time is not bounded by `timeoutMs`, which applies separately to remote authorization, admitted remote source reads, and conversion.
 - The provider locates only the Kit installation it resolves itself; it does not search other locations or install Kit or engines.
 - Rendered images are returned as bytes. Converted and recalculated files are stored in the provider's output directory, not in the workspace; the caller copies each file to its destination.
 - Mapping a native path does not verify that the unpacked copy exists. Kit rejects missing manifests or assets instead of treating them as an absent native package.

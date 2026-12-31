@@ -21,8 +21,8 @@
   en: cf38f6bc0e150602
   zh: 2ff6cfb0ce48a7b8
 /deepseek-ai-dsh-shell/use-this-package/background-processes:
-  en: 277c543917453017
-  zh: d2c100e37944f151
+  en: 0d7234c501faea62
+  zh: 17742e8ea1e5a4f8
 /deepseek-ai-dsh-shell/use-this-package/deadlines-and-bounded-waits:
   en: 719b0708bf3cf1cf
   zh: 044f53d543960f42
@@ -30,8 +30,8 @@
   en: e104e13a7dae9491
   zh: 1b219491fabf780b
 /deepseek-ai-dsh-shell/use-this-package/choosing-and-composing-an-executor:
-  en: c59cc74c10de2275
-  zh: 64c6cdd8b3339e8f
+  en: f2cc9bad9a545892
+  zh: 6abaefd523ba2a13
 /deepseek-ai-dsh-shell/use-this-package/the-shared-exit-status-contract:
   en: f4125282c1deab36
   zh: 46b8ee789ae68a9a
@@ -42,11 +42,8 @@
   en: 154df36a34fe3da4
   zh: b38f13a274e06952
 /deepseek-ai-dsh-shell/understand-the-implementation/source-map:
-  en: 1e9231bae2662059
-  zh: 2bac2b8e8fc08eb9
-/deepseek-ai-dsh-shell/understand-the-implementation/settings-namespace:
-  en: a5b81ecee7fe9938
-  zh: 25fcf060b48e14cf
+  en: 17c3f48abf0e855b
+  zh: 3ac9aa44ca61f694
 /deepseek-ai-dsh-shell/understand-the-implementation/background-lifecycle-and-ownership:
   en: 63853c610719e1bb
   zh: 09668e6fd34c9161
@@ -60,8 +57,8 @@
   en: 40294c1c31b74824
   zh: 788a4799b1d65a8b
 /deepseek-ai-dsh-shell/known-limitations-and-deferred-work:
-  en: b8ae57071ac20817
-  zh: 7d62302a1a5f7029
+  en: 9b8db3ee83f51072
+  zh: fcfdaafdbe56a035
 /deepseek-ai-dsh-shell/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3c8bbe93d71a3377

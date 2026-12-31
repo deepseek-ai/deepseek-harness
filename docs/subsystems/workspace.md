@@ -733,6 +733,19 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
 @Remote async readBytes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, options: WorkspaceByteReadOptions, signal: AbortSignal, ): Promise<WorkspaceFileBytes>
 
 /**
+ * Read one regular file's complete bytes on the host authorized for `location.hostId`, chunking
+ * remote reads to fit the exec-host message limit and rejecting mid-read changes with
+ * `workspace-file/changed`. Host services such as Office conversion use this instead of the
+ * Remote methods, whose wire caps bound a single response.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute file path.
+ * @param maxBytes - inclusive byte cap; exceeding it rejects with `workspace-file/too-large`.
+ * @param signal - cancels the active read and prevents subsequent range requests.
+ * @returns the file's absolute path, version at the preceding stat, and complete bytes.
+ */
+async readFileBytes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, maxBytes: number, signal: AbortSignal, ): Promise<{ readonly absolutePath: string; readonly version: string; readonly data: Uint8Array }>
+
+/**
  * Report one regular file's identity, version, and size without its content.
  * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
  * @param location - target host and absolute file path.

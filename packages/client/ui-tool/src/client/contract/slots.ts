@@ -1,6 +1,6 @@
 /** Tool UI slot declarations and their composed component props. */
 import type {
-  HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, SessionIdOf,
+  HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, SessionIdOf,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type {
@@ -29,7 +29,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * attachment implementation: a toolview declares this slot as a child and
      * renders it with the image card's references plus the Gateway-authorized
      * loader it received in its owner, and the attachment plugin fills the
-     * gallery. Composing no attachment presentation plugin renders nothing,
+     * gallery: `inline` thumbnails at the end of a collapsed row, the full
+     * gallery while it is expanded. Composing no attachment presentation plugin renders nothing,
      * which is why the image card keeps its own envelope text beside the
      * gallery. A child slot is declared by exactly one entry: registering a
      * second toolview that declares the same child throws at load, so a
@@ -37,7 +38,26 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
      * slot.
      */
     'tool.call.images': { kind: 'single'; scope: 'session'; owner: ToolImagesOwnerProps }
+    /**
+     * Facts about one call that another feature owns, such as a review
+     * verdict. The call tree supplies the entries, ordered by `order` and
+     * then by registration order, to the accessory seat of the call's row:
+     * after the summary line and outside its disclosure target. A view built
+     * on `DisclosureRow` shows them without placing anything; a view with
+     * other row markup shows none. A program call's row is its header row.
+     * Entries render a compact inline element no taller than that line, or
+     * nothing.
+     */
+    'tool.call.annotation': { kind: 'list'; scope: 'session'; inline: true; owner: ToolCallAnnotationOwnerProps }
   }
+}
+
+/** Identity of the call an annotation describes. */
+export interface ToolCallAnnotationOwnerProps {
+  /** Call identity, the same id the Session log records. */
+  callId: string
+  /** Wire Tool name. */
+  toolName: string
 }
 
 /** Owner currency of the Tool image gallery slot: references plus the loader. */
@@ -48,6 +68,8 @@ export interface ToolImagesOwnerProps {
   loadImage: MessageImageLoader
   /** Horizontal placement inside the owning record. */
   align: 'start' | 'end'
+  /** Draw text-height thumbnails that magnify on hover: the preview at the end of a collapsed row. */
+  inline?: boolean
 }
 
 /** Standard owner currency supplied to every atomic Tool view. */
@@ -147,6 +169,7 @@ export type ToolHostInfoInjected = {
 
 /** Full props of the Tool call-tree renderer registered as a tool-call Chat Node. */
 export type ToolTreeProps = PropsRuntime<'conversation.chat.node', 'tool-call'>
-  & PropsRenderSlots<'tool.call.toolview'>
+  & PropsRenderSlots<'tool.call.toolview' | 'tool.call.annotation'>
+  & PropsRenderFactories
   & PropsLocale<'conversation'>
   & InjectFace<ToolHostInfoInjected & ToolFileInjected>

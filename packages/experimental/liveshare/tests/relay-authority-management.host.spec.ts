@@ -57,11 +57,11 @@ async function fixture(mode: 'view' | 'write') {
     shares: [{ relay: 'https://relay.test', shareId: 'share', sessionId: 'source',
       sessionTitle: 'Source', accessMode: 'selected', allowedSubjectIds: [identityKeyOf(alice), identityKeyOf(bob)],
       gatewayToken: 'token', createdAt: '2026-10-08T00:00:00Z', sessionMode: mode, allowsFork: mode !== 'view' }] }))
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('source'), seed: [], header: { version: SESSION_FORMAT_VERSION,
     id: brandString<SessionId>('source'), cwd: directory, createdAt: 0, isSeeded: false } })
   const unsupported = (): never => { throw new Error('this fixture does not drive the Inbox') }
@@ -73,7 +73,7 @@ async function fixture(mode: 'view' | 'write') {
     wake: () => {},
     cancel: vi.fn(), whenIdle: () => Promise.resolve(), runMaintenance: task => task(new AbortController().signal) }
   let scope: Scope | undefined
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['tools', 'systemPrompt'] }))
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['tools', 'systemPrompt'] }))
   if (scope === undefined) throw new Error('source scope missing')
   const agent: Agent = Object.assign(key, { ctx: scope.ctx })
   const delegated = vi.fn(async () => 'file contents')

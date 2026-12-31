@@ -26,9 +26,9 @@ beforeEach(async () => {
   resetFixture()
   ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(ComputerUseRegistry)
+  await ctx.use(ComputerUseRegistry)
   root = await mkdtemp(join(tmpdir(), 'dsh-native-cancellation-'))
-  await ctx.plugin(LocalAttachmentStore, { dshHome: root })
+  await ctx.use(LocalAttachmentStore, { dshHome: root })
 })
 
 afterEach(async () => {
@@ -57,7 +57,7 @@ it('aborts model admission on unload, restores caller cancellation, and closes t
   ctx.llm.registerAdapter(['visual'], new BlockingModel())
   const harness = await mountAgentLoopTestHarness(ctx)
   const agent = await harness.create(brandString<SessionId>('native-admission'), { provider: 'visual', model: 'vision' })
-  const fiber = ctx.plugin(NativeProvider)
+  const fiber = ctx.use(NativeProvider)
   await fiber
   let dispatch: ToolExecution | undefined
   ctx.on('tools/pre-execute', async (exec, next) => {

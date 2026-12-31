@@ -1,6 +1,6 @@
 /** Remote contribution and slot registrations of the worktree surfaces. */
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, FiberState } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -24,6 +24,9 @@ import { WorktreeSettings } from './WorktreeSettings.tsx'
 import { WorktreeSettingsForm, type WorktreeSettings as WorktreeSettingsFields } from './worktree-settings-form.ts'
 import { WorktreeToast } from './WorktreeToast.tsx'
 import { WorktreeToggle, type WorktreeToggleInjected } from './WorktreeToggle.tsx'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 declare module '@deepseek-ai/dsh-api-session-controller/client' {
   interface SessionReferenceSourceMap {
@@ -227,15 +230,8 @@ function registerUi(ctx: Context): void {
 export async function mountWorktreeUi(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const unmountRemote = await ctx.remote.$mount(contribution)
   const ui = ctx.inject(['remote:worktreeUi', ...inject.slice(1)], registerUi)
-  try {
-    await ui
-  } catch (error) {
-    await ui.dispose()
-    await unmountRemote()
-    throw error
-  }
-  return async () => {
-    await ui.dispose()
-    await unmountRemote()
-  }
+  const dispose = async (): Promise<void> => { await ui.dispose(); await unmountRemote() }
+  const settled = await ui.settle()
+  if (settled.state === FIBER_FAILED) { await dispose(); throw settled.reason }
+  return dispose
 }

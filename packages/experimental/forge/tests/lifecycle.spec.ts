@@ -22,7 +22,7 @@ it('cancels and drains a provider fetch before its fiber finishes unloading', as
     signal.addEventListener('abort', () => { aborted.resolve(undefined) }, { once: true })
     return result.promise
   }
-  const fiber = await provide(ctx, provider)
+  const { fiber } = await provide(ctx, provider)
   const updates: ChangeRequestUpdate[] = []
   ctx.forge.status.watch(ref(1), (update) => { updates.push(update) })
   let disposed = false
@@ -54,7 +54,7 @@ it.each(['provider', 'service'] as const)('cancels and drains head lookups when 
     signal.addEventListener('abort', () => { aborted.resolve(undefined) }, { once: true })
     return result.promise
   })
-  const fiber = await provide(ctx, provider)
+  const { fiber } = await provide(ctx, provider)
   const lookup = ctx.forge.findByHead(demo, 'topic', new AbortController().signal)
   const rejected = expect(lookup).rejects.toThrow(owner === 'provider' ? 'was unregistered' : /disposed|unregistered/)
   let disposed = false
@@ -110,7 +110,7 @@ it('immediately polls existing watches only for the provider being registered', 
 
 it('does not announce provider withdrawal after its registry has stopped', async () => {
   ctx = new Context()
-  const service = ctx.plugin(ForgeService)
+  const service = ctx.use(ForgeService)
   await service
   const observer = vi.fn()
   ctx.on('forge/providers-changed', observer)
@@ -285,7 +285,7 @@ it.each(['readiness', 'markReady', 'merge', 'diff', 'fileText', 'submit', 'fetch
       commits: async (_ref, signal) => { await hold(signal); return { headSha: 'a'.repeat(40), commits: [], truncated: false } },
       compare: async (_ref, _base, _head, signal) => { await hold(signal); return 'diff' },
     }
-    const fiber = await provide(ctx, provider)
+    const { fiber } = await provide(ctx, provider)
     const service = ctx.forge
     const signal = new AbortController().signal
     const calls = {

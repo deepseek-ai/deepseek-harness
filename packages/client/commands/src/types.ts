@@ -61,6 +61,15 @@ export interface PopupSelectSpec {
    */
   searchLabels?(): PopupSearchLabels
   options(session: ClientSessionContext, signal: AbortSignal): Promise<readonly SelectOption[]>
+  /**
+   * Optional external confirmation gate run before `onSelect`. Return `true`
+   * to proceed immediately, `false` to stay on the picker, or a promise
+   * resolving `true` (proceed to `onSelect`) or `false` (return to the picker
+   * without consuming the draft). While pending, the popup hides its card and
+   * pauses outside pointer dismissal; `signal` aborts if the popup is
+   * dismissed or disposed.
+   */
+  confirm?(option: SelectOption, session: ClientSessionContext, signal: AbortSignal): boolean | Promise<boolean>
   onSelect(option: SelectOption, session: ClientSessionContext): void | Promise<void>
 }
 

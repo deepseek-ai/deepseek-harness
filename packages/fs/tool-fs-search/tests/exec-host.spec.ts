@@ -110,7 +110,7 @@ const DaemonExecHost = {
 
 /** Serve `buildHost` from an in-process daemon that runs this host's ripgrep; `messageBytes` bounds each message. */
 async function daemon(ctx: Context, messageBytes = maxMessageBytes): Promise<void> {
-  await ctx.plugin(ExecHostRegistry, {
+  await ctx.use(ExecHostRegistry, {
     maxFrameBytes: Math.min(64 * 1024, messageBytes), maxMessageBytes: messageBytes, maxPending: 8,
     cancelGraceMs: 2000, killGraceMs: 500, connectTimeoutMs: 10_000,
   })
@@ -141,17 +141,17 @@ async function setup(
 ): Promise<Context> {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(FakeSpill)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(FakeSpill)
   if (execHosts === 'daemon') await daemon(ctx)
   else if (execHosts !== undefined && 'daemon' in execHosts) await daemon(ctx, execHosts.daemon)
   else if (execHosts !== undefined) ctx.provide('execHosts', execHosts as ExecHostRegistry)
-  await ctx.plugin(ToolFsSearch, { sampleOverCapGlobResults: false, ...config })
+  await ctx.use(ToolFsSearch, { sampleOverCapGlobResults: false, ...config })
   return ctx
 }
 
@@ -394,7 +394,8 @@ describe('exec-host search', () => {
     const ctx = await owned(undefined)
     const define = vi.spyOn(ExecHostRegistry.prototype, 'define')
     context.onTestFinished(() => { define.mockRestore() })
-    const fiber = await ctx.plugin(DaemonExecHost)
+    const fiber = ctx.use(DaemonExecHost)
+    await fiber
     expect(define).toHaveBeenCalledTimes(2)
     define.mockClear()
     expect((await callOnExecHost(ctx, 'glob', { pattern: '*.ts', path: 'src' })).isError).toBe(false)
@@ -402,7 +403,7 @@ describe('exec-host search', () => {
     expect(define).not.toHaveBeenCalled()
     await fiber.dispose()
     expect(code(await callOnExecHost(ctx, 'glob', { pattern: '*' }))).toBe('HOST_UNAVAILABLE')
-    await ctx.plugin(DaemonExecHost)
+    await ctx.use(DaemonExecHost)
     expect(define).toHaveBeenCalledTimes(2)
     expect(sorted((await callOnExecHost(ctx, 'grep', { pattern: '^needle$', path: 'src' })).value)).toEqual([
       { path: path.join('src', 'a.ts'), lineNumber: 1, line: 'needle' }, { path: path.join('src', 'b.ts'), lineNumber: 1, line: 'needle' },

@@ -89,11 +89,11 @@ it.each(['provider', 'root', 'consumer-first'] as const)('preserves the final ev
   const { context: ctx, provider } = await storage.mount('sqlite')
   const entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
   onTestFinished(() => { release.resolve(undefined) })
-  const consumer = await ctx.plugin({ name: 'final-writer', inject: ['sessionPersistence', 'sessions'],
+  const consumer = ctx.use({ name: 'final-writer', inject: ['sessionPersistence', 'sessions'],
     async apply(consumerCtx: Context) {
       const sessions = consumerCtx.sessions
       // `final`'s data stays in the testkit Memory provider; the SQLite write handle below is created by this test alone.
-      await consumerCtx.plugin(MemorySessionDataService)
+      await consumerCtx.use(MemorySessionDataService)
       const provider = consumerCtx.get('sessionData')
       if (provider === undefined) throw new Error('the testkit Memory provider is not mounted on the consumer')
       const data = await provider.create(buildSessionHeader(SessionId('final')))
@@ -123,6 +123,7 @@ it.each(['provider', 'root', 'consumer-first'] as const)('preserves the final ev
       await consumerCtx.sessions.flush(live)
     },
   })
+  await consumer
   const consumerStop = owner === 'consumer-first' ? consumer.dispose() : undefined
   if (consumerStop !== undefined) await entered.promise
   let finished = false

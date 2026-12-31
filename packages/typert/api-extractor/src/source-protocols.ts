@@ -10,8 +10,20 @@ type Key = Pick<SourceMark, 'key' | 'candidates' | 'reason'>
 
 const EVENTS = { on: 'listen', once: 'listen', emit: 'emit', parallel: 'emit', serial: 'emit', bail: 'emit', waterfall: 'emit' } as const
 const REFLECTION = { provide: 'provide', set: 'assign', get: 'get', accessor: 'accessor', mixin: 'mixin' } as const
-/** Cordis installs these properties on the root Context; other fields such as baseUrl are not services. */
-const BUILT_INS = ['events', 'logger', 'reflect', 'registry']
+/** Cordis installs these string-keyed properties on the root Context; other fields such as baseUrl are not services. */
+const BUILT_INS = ['events', 'logger']
+/** The symbol-named ServiceRegistry and ComponentRegistry hosts on Context. */
+const HOST_SYMBOLS = ['services', 'components'] as const
+
+/** Return the built-in host a Context property declaration denotes, if any. */
+function builtInHost(field: ts.PropertySignature, propertyName: string): string | undefined {
+  if (ts.isComputedPropertyName(field.name)) {
+    const expression = field.name.expression
+    return ts.isPropertyAccessExpression(expression) && HOST_SYMBOLS.includes(expression.name.text as typeof HOST_SYMBOLS[number])
+      ? expression.name.text : undefined
+  }
+  return BUILT_INS.includes(propertyName) ? propertyName : undefined
+}
 /** Members of each role's declared type, inherited and augmented members included, whose calls are operations. */
 const MEMBERS: Readonly<Record<string, Readonly<Record<string, Operation>>>> = {
   SERVICE: { ...EVENTS, ...REFLECTION, inject: 'inject' },
@@ -90,12 +102,13 @@ export class SourceProtocols {
         // Context owns these execution properties directly, not as registered services.
         if (property.name === 'fiber' || property.name === 'invocation') continue
         for (const field of property.declarations ?? []) {
-          if (!ts.isPropertySignature(field) || !ts.isInterfaceDeclaration(field.parent) || ts.isComputedPropertyName(field.name)) continue
+          if (!ts.isPropertySignature(field) || !ts.isInterfaceDeclaration(field.parent)) continue
           if (ts.isModuleBlock(field.parent.parent)) this.serviceFields.set(field, property.name)
-          else if (ts.isSourceFile(field.parent.parent) && symbol.declarations?.includes(field.parent)
-            && BUILT_INS.includes(property.name)) {
-            this.serviceFields.set(field, property.name)
-            if (property.name === 'reflect') register(checker.getTypeOfSymbol(property), REFLECTION)
+          else if (ts.isSourceFile(field.parent.parent) && symbol.declarations?.includes(field.parent)) {
+            const host = builtInHost(field, property.name)
+            if (host === undefined) continue
+            this.serviceFields.set(field, host)
+            if (host === 'services') register(checker.getTypeOfSymbol(property), REFLECTION)
           }
         }
       }

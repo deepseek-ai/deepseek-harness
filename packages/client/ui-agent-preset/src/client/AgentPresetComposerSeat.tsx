@@ -12,7 +12,8 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import type { AgentPresetSeatInjected } from './AgentPresetSeat.tsx'
-import { presetDisplayText } from './locales.ts'
+import { isBuiltInPreset, presetDisplayText } from './locales.ts'
+import { currentPreset } from './settings-store.ts'
 import { PresetPicker } from './PresetPicker.tsx'
 import css from './AgentPresetComposerSeat.module.css'
 
@@ -44,9 +45,8 @@ export type AgentPresetComposerSeatProps =
  */
 export function AgentPresetComposerSeat({
   sessionId, useSessions, useSessionRetainInfo, load, select, dismissRefusal, dismissComposerNotice, yieldComposerNotice,
-  useAgentPresetSeat, useDeveloperTools, useComposerNoticeDismissed, useComposerNoticeYielded, t,
+  useAgentPresetSeat, useComposerNoticeDismissed, useComposerNoticeYielded, t,
 }: AgentPresetComposerSeatProps) {
-  const developerTools = useDeveloperTools(value => value)
   const noticeDismissed = useComposerNoticeDismissed(value => value)
   const noticeYielded = useComposerNoticeYielded(sessions => sessions.includes(sessionId))
   const state = useAgentPresetSeat(snapshot => snapshot)
@@ -72,15 +72,13 @@ export function AgentPresetComposerSeat({
 
   if (!offered) return null
 
-  const chosen = state.options.find(option => option.id === state.current)
-  const name = chosen === undefined ? state.current : presetDisplayText(chosen, t).name
-  // The notice names Standard mode and Chat mode, so it shows only where the menu offers both.
-  const namesOfferedPresets = state.options.some(option => option.id === 'standard')
-    && state.options.some(option => option.id === 'chat')
+  const name = presetDisplayText(currentPreset(state, state.current), t).name
+  // The notice names Agent Mode and Chat mode, so it shows only where the menu offers both.
+  const namesOfferedPresets = state.options.some(option => option.id === 'ptc' && isBuiltInPreset(option))
+    && state.options.some(option => option.id === 'chat' && isBuiltInPreset(option))
   return (
     <PresetPicker
       state={state}
-      developerTools={developerTools}
       select={pick}
       dismissRefusal={dismissRefusal}
       hint={t('composerSeatHint')}

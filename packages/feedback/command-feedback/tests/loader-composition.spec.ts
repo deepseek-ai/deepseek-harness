@@ -31,7 +31,7 @@ afterEach(async () => {
 
 /** Register one idle agent over a store-owned session, as an app's spine does. */
 async function agent(ctx: Context): Promise<Agent> {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const id = brandString<SessionId>('feedback-loader-agent')
   const session = await createLiveSession(ctx, { id })
   let status: AgentStatus = 'idle'
@@ -74,7 +74,7 @@ describe('/feedback real Loader composition through cordis.yml', () => {
 
     context = new Context()
     context.baseUrl = pathToFileURL(root).href + '/'
-    await context.plugin(Loader)
+    await context.use(Loader)
     context.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
       ['@deepseek-ai/dsh-session-data-persisted', PersistedSessionDataService],

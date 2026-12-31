@@ -60,10 +60,10 @@ async function harness(baseURL: string, config: object = {}) {
   // environment, which is the whole credential plane without a mounted seam.
   vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(LlmDeepSeek, { baseURL, ...config })
+  await ctx.use(LlmRuntime)
+  await ctx.use(DeepSeekLlmApiExtensionRegistry)
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(LlmDeepSeek, { baseURL, ...config })
   return ctx
 }
 
@@ -1780,11 +1780,12 @@ describe('plugin registration and config', () => {
   it('registers the deepseek provider and unregisters on dispose (HMR safety)', async () => {
     const server = await mockServer([])
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    const fiber = await ctx.plugin(LlmDeepSeek, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    const fiber = ctx.use(LlmDeepSeek, {
       baseURL: server.url,
     })
+    await fiber
     expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek API' }])
     expect(ctx.llm.listConfigurableProviders()).toEqual([{
       provider: 'deepseek-official',
@@ -1799,9 +1800,9 @@ describe('plugin registration and config', () => {
 
   it('registers retryPolicy from the provider config', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1',
       retryPolicy: {
         mode: 'always',
@@ -1820,9 +1821,9 @@ describe('plugin registration and config', () => {
   it('owns the deepseek provider and advertises the default models', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'catalog-fixture-key')
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
     expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek API' }])
     await expect(ctx.llm.listModels('deepseek-official')).resolves.toEqual([
       { provider: 'deepseek-official', id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash', inputModalities: ['text', 'image'] },
@@ -1857,9 +1858,9 @@ describe('plugin registration and config', () => {
 
   it('keeps deepseek-v4-pro available with its V4 capabilities', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
     const info = await ctx.llm.resolveModelInfo('deepseek-official', 'deepseek-v4-pro')
     expect(info).toMatchObject({
       id: 'deepseek-v4-pro',
@@ -1872,9 +1873,9 @@ describe('plugin registration and config', () => {
 
   it.each(['off', 'low', 'max'] as const)('uses the configured %s reasoning default', async (effort) => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1',
       reasoningEffort: effort,
     })
@@ -1894,9 +1895,9 @@ describe('plugin registration and config', () => {
 
   it('accepts off as the default when thinking is deployment-disabled', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1',
       thinking: 'disabled',
       reasoningEffort: 'off',
@@ -1918,9 +1919,9 @@ describe('plugin registration and config', () => {
     'rejects configured reasoning effort %s when thinking is disabled',
     async (reasoningEffort) => {
       const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await ctx.plugin(DeepSeekAuth)
-      await expect(ctx.plugin(LlmDeepSeek, {
+      await ctx.use(LlmRuntime)
+      await ctx.use(DeepSeekAuth)
+      await expect(ctx.use(LlmDeepSeek, {
         baseURL: 'http://127.0.0.1:1',
         thinking: 'disabled',
         reasoningEffort,
@@ -1954,8 +1955,8 @@ describe('plugin registration and config', () => {
   it('uses the default model catalog when apply is called directly', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'catalog-fixture-key')
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
     LlmDeepSeek.apply(ctx, LlmDeepSeek.Config({ baseURL: 'http://127.0.0.1:1' }))
     await expect(ctx.llm.listModels('deepseek-official')).resolves.toEqual([
       { provider: 'deepseek-official', id: 'deepseek-flash', name: 'DeepSeek-V4.1-Flash', inputModalities: ['text', 'image'] },
@@ -1973,9 +1974,9 @@ describe('plugin registration and config', () => {
   it('advertises configured models without restricting arbitrary request ids', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'catalog-fixture-key')
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1',
       models: [
         { id: 'private-fast', contextWindow: 32_000 },
@@ -2009,9 +2010,9 @@ describe('plugin registration and config', () => {
 
   it('uses exact model capacity before the adapter-wide default', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1',
       defaultContextWindow: 256_000,
       models: [
@@ -2030,9 +2031,9 @@ describe('plugin registration and config', () => {
 
   it('allows an explicit empty model catalog', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1',
       models: [],
     })
@@ -2055,9 +2056,9 @@ describe('plugin registration and config', () => {
 
   it.each(invalidModels)('rejects invalid advisory model config', async (models, message) => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await expect(Reflect.apply(ctx.plugin.bind(ctx), undefined, [LlmDeepSeek, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await expect(Reflect.apply(ctx.use.bind(ctx), undefined, [LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1', models: [...models],
     }])).rejects.toThrow(message)
     expect(ctx.llm.listProviders()).toEqual([])
@@ -2080,9 +2081,9 @@ describe('plugin registration and config', () => {
     expect(() => resolveAdapterOptions({ models: [legacyModel] })).toThrow(/imageDetail is no longer supported/)
 
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await expect(ctx.use(LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1',
       models: [legacyModel],
     })).rejects.toThrow(/imageDetail is no longer supported/)
@@ -2146,7 +2147,7 @@ describe('plugin registration and config', () => {
 
   it('rejects invalid context capacity when apply is called directly', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     expect(() => {
       LlmDeepSeek.apply(ctx, LlmDeepSeek.Config({
         baseURL: 'http://127.0.0.1:1',
@@ -2163,9 +2164,9 @@ describe('plugin registration and config', () => {
         .toThrow(/defaultContextWindow must be a positive integer/)
 
       const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await ctx.plugin(DeepSeekAuth)
-      await expect(ctx.plugin(LlmDeepSeek, {
+      await ctx.use(LlmRuntime)
+      await ctx.use(DeepSeekAuth)
+      await expect(ctx.use(LlmDeepSeek, {
         baseURL: 'http://127.0.0.1:1',
         defaultContextWindow,
       })).rejects.toThrow(/defaultContextWindow/)
@@ -2180,9 +2181,9 @@ describe('plugin registration and config', () => {
         .toThrow(/maxTokens must be a positive safe integer/)
 
       const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await ctx.plugin(DeepSeekAuth)
-      await expect(ctx.plugin(LlmDeepSeek, {
+      await ctx.use(LlmRuntime)
+      await ctx.use(DeepSeekAuth)
+      await expect(ctx.use(LlmDeepSeek, {
         baseURL: 'http://127.0.0.1:1',
         maxTokens,
       })).rejects.toThrow(/maxTokens/)
@@ -2240,9 +2241,9 @@ describe('plugin registration and config', () => {
         .toThrow(/maxRequestFilesBytes must be a positive safe integer/)
 
       const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await ctx.plugin(DeepSeekAuth)
-      await expect(ctx.plugin(LlmDeepSeek, {
+      await ctx.use(LlmRuntime)
+      await ctx.use(DeepSeekAuth)
+      await expect(ctx.use(LlmDeepSeek, {
         baseURL: 'http://127.0.0.1:1',
         maxRequestFilesBytes,
       })).rejects.toThrow(/maxRequestFilesBytes/)
@@ -2257,9 +2258,9 @@ describe('plugin registration and config', () => {
         .toThrow(/maxInlineRequestImageBytes must be a positive safe integer/)
 
       const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await ctx.plugin(DeepSeekAuth)
-      await expect(ctx.plugin(LlmDeepSeek, {
+      await ctx.use(LlmRuntime)
+      await ctx.use(DeepSeekAuth)
+      await expect(ctx.use(LlmDeepSeek, {
         baseURL: 'http://127.0.0.1:1',
         maxInlineRequestImageBytes,
       })).rejects.toThrow(/maxInlineRequestImageBytes/)
@@ -2271,18 +2272,18 @@ describe('plugin registration and config', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'env-key')
     vi.stubEnv('DEEPSEEK_BASE_URL', 'http://127.0.0.1:1')
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, {})
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, {})
     expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek API' }])
   })
 
   it('loads keyless with an empty catalog and fails requests actionably', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', '')
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
     expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek API' }])
     await expect(ctx.llm.listModels('deepseek-official')).resolves.toEqual([])
     const first = await assemble(ctx, { model: 'deepseek-flash', messages: [] })
@@ -2303,9 +2304,9 @@ describe('plugin registration and config', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'ambient-key')
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, { baseURL: server.url })
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, { baseURL: server.url })
     await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
     expect(server.headers[0]?.['x-api-key']).toBe('ambient-key')
   })
@@ -2313,9 +2314,9 @@ describe('plugin registration and config', () => {
   it('treats an empty ambient variable as no key when no credentials seam is mounted', async () => {
     vi.stubEnv('DEEPSEEK_API_KEY', '')
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, { baseURL: 'http://127.0.0.1:1' })
     const result = await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
     expect(result.finish).toMatchObject({ kind: 'error', failure: { code: 'MISSING_CREDENTIAL' } })
   })
@@ -2334,9 +2335,9 @@ describe('plugin registration and config', () => {
     vi.stubEnv('DEEPSEEK_BASE_URL', server.url)
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, {})
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, {})
     await assemble(ctx,{ model: 'deepseek-v4-flash', messages: [] })
     expect(server.requests).toHaveLength(1)
   })
@@ -2364,10 +2365,10 @@ describe('plugin registration and config', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'k')
     vi.stubEnv('DEEPSEEK_BASE_URL', undefined)
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     // Registration succeeds; no call is made (would hit api.deepseek.com).
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, {})
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, {})
     expect(ctx.llm.listProviders()).toEqual([{ id: 'deepseek-official', name: 'DeepSeek API' }])
   })
 
@@ -2400,13 +2401,13 @@ describe('plugin registration and config', () => {
       .toThrow(/streamIdleTimeoutMs.*no greater/)
 
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await expect(ctx.use(LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1',
       streamIdleTimeoutMs: 0,
     })).rejects.toThrow(/streamIdleTimeoutMs/)
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await expect(ctx.use(LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1',
       streamIdleTimeoutMs: MAX_TIMER_DELAY_MS + 1,
     })).rejects.toThrow(/streamIdleTimeoutMs/)
@@ -2419,13 +2420,13 @@ describe('plugin registration and config', () => {
       .toThrow(/filesApiTimeoutMs.*no greater/)
 
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(DeepSeekAuth)
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await ctx.use(LlmRuntime)
+    await ctx.use(DeepSeekAuth)
+    await expect(ctx.use(LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1',
       filesApiTimeoutMs: 0,
     })).rejects.toThrow(/filesApiTimeoutMs/)
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await expect(ctx.use(LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1',
       filesApiTimeoutMs: MAX_TIMER_DELAY_MS + 1,
     })).rejects.toThrow(/filesApiTimeoutMs/)
@@ -2435,10 +2436,10 @@ describe('plugin registration and config', () => {
 
   it('rejects invalid nested retryPolicy before registering the provider', async () => {
     const ctx = new Context()
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
 
-    await ctx.plugin(DeepSeekAuth)
-    await expect(ctx.plugin(LlmDeepSeek, {
+    await ctx.use(DeepSeekAuth)
+    await expect(ctx.use(LlmDeepSeek, {
       baseURL: 'http://127.0.0.1:1',
       retryPolicy: { mode: 'normal', maxRetries: -1 },
     })).rejects.toThrow(/retryPolicy/)

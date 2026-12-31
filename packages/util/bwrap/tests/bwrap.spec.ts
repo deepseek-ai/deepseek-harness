@@ -16,6 +16,7 @@ import {
   bwrapProfileArgs,
   bwrapRunnerArgv,
 } from '@deepseek-ai/dsh-util-bwrap'
+import { temporaryRuntimeMount } from '../src/runtime.ts'
 
 const RO: SandboxPolicy = { mode: 'read-only', workspaceRoot: '/ws' }
 const WW: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: '/ws' }
@@ -68,6 +69,26 @@ describe('bwrapProfileArgs', () => {
     const file = join(tempDir('dsh-bwrap-file-'), 'file.txt')
     writeFileSync(file, 'file')
     expect(() => bwrapProfileArgs({ ...WW, additionalWritableRoots: [file] })).toThrow(SandboxInvalidRootError)
+  })
+})
+
+describe('temporaryRuntimeMount', () => {
+  it.each([
+    ['/tmp/.mount_dsh123', '/tmp/.mount_dsh123/deepseek-harness', '/tmp/.mount_dsh123/resources/app.asar/dsh/index.js'],
+    ['/tmp/appimage_extracted_123', '/tmp/appimage_extracted_123/deepseek-harness', '/tmp/appimage_extracted_123/resources/app.asar/dsh/index.js'],
+    ['/tmp/.mount_dsh123/resources', '/tmp/.mount_dsh123/resources/primary-runtime/dependencies/node/bin/node', '/tmp/.mount_dsh123/resources/app.asar/dsh/index.js'],
+    ['/tmp/myapp', '/tmp/myapp/bin/node', '/tmp/myapp/share/app/app.js'],
+  ])('restores the shared application directory %s read-only', (root, executable, moduleFile) => {
+    expect(temporaryRuntimeMount(executable, moduleFile)).toEqual(['--ro-bind', root, root])
+  })
+
+  it.each([
+    ['/tmp/node', '/tmp/resources/app.asar/index.js'],
+    ['/opt/app/node', '/opt/app/resources/app.asar/index.js'],
+    ['/tmp/node', '/tmp/project/node_modules/index.js'],
+    ['/tmp/app/bin/node', '/tmp/app-other/resources/app.asar/index.js'],
+  ])('leaves the private temp directory unchanged for %s with module %s', (executable, moduleFile) => {
+    expect(temporaryRuntimeMount(executable, moduleFile)).toEqual([])
   })
 })
 

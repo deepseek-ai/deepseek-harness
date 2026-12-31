@@ -19,7 +19,7 @@ test('exports only the mount and its injections at runtime', () => {
   expect(Object.keys(plugin).sort()).toEqual(['inject', 'mountOfficePreview'])
 })
 
-test('mounts the Remote but registers no UI when the Host does not render this workspace locally', async () => {
+test('mounts the Remote but registers no UI when the Host lacks native preview support', async () => {
   const f = fixture(() => (async function* () {})(), false, { local: false })
   const dispose = await plugin.mountOfficePreview(f.ctx, contribution)
   expect(f.remote.$mount).toHaveBeenCalledExactlyOnceWith(contribution)
@@ -42,7 +42,7 @@ test('registers no UI and queries nothing without the renderer-side frame-forwar
 test('registers no UI when frame forwarding is withdrawn before the Remote mount finishes', async ({ onTestFinished }) => {
   const f = fixture(() => (async function* () {})(), false, { local: true }, false)
   onTestFinished(() => f.ctx.fiber.dispose())
-  const provider = f.ctx.plugin((ctx) => {
+  const provider = f.ctx.use((ctx) => {
     ctx.provide('frameForwarding', fakeFrameForwarding().client as never)
   })
   await provider
@@ -188,7 +188,7 @@ test('a failed UI registration withdraws the mounted Remote contribution', async
 
 test('plugin unload waits for a mounted view to release its document while its Remote is live', async () => {
   const f = fixture(() => (async function* () {})())
-  const scope = f.ctx.plugin(async ctx => plugin.mountOfficePreview(ctx, contribution))
+  const scope = f.ctx.use(async ctx => plugin.mountOfficePreview(ctx, contribution))
   await scope
   const office = f.definitions[1]!.inject!().office!
   const gate = Promise.withResolvers<undefined>()

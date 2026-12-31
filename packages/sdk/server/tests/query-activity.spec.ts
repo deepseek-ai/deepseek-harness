@@ -41,13 +41,15 @@ class GatedModel extends MockAdapter {
 async function setup(model = new MockAdapter([]), goal = false) {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  const loop = await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(CommandRuntime)
-  let goals: { dispose(): Promise<void> } | undefined
+  const loop = ctx.use(AgentLoop, {})
+  await loop
+  await ctx.use(CommandRuntime)
+  let goals: ReturnType<Context['use']> | undefined
   if (goal) {
-    goals = await ctx.plugin(GoalService, { defaultMaxGoalRounds: 2 })
-    await ctx.plugin(GoalCommand)
-    await ctx.plugin(GoalDriver)
+    goals = ctx.use(GoalService, { defaultMaxGoalRounds: 2 })
+    await goals
+    await ctx.use(GoalCommand)
+    await ctx.use(GoalDriver)
   }
   ctx.effect(() => ctx.llm.registerAdapter(['query-activity'], model))
   const notices: { method: string; params: object }[] = []
@@ -115,7 +117,7 @@ describe('SDK query activity completion', () => {
       ...textResponse('new plan reply').map(chunk => 'index' in chunk ? { ...chunk, index: chunk.index + 1 } : chunk),
     ]])
     const h = await setup(model, true)
-    await h.ctx.plugin(PlanMode, { section: 'Plan the task.' })
+    await h.ctx.use(PlanMode, { section: 'Plan the task.' })
     try {
       await h.run('/goal work')
       await model.firstEntered.promise

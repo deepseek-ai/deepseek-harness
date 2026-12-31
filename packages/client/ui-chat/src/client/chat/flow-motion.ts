@@ -131,7 +131,7 @@ interface OwnedBox {
   fromHeight: number
   fromMarginTop: number
   readonly closing: boolean
-  /** The box changed while a batch ran; it waits without a CSS transition until the next batch. */
+  /** The box waits at its size, without a CSS transition of its own, for the batch that will drive it. */
   held: boolean
   /** Start a held revealing box's own transition when no batch will drive it. */
   release(): void
@@ -391,8 +391,9 @@ export function createFlowMotion(
       return
     }
     const { style } = element
-    // A running batch owns the scrollport; a row closing now keeps its size until the next batch drives it.
-    const held = batch
+    // A running batch owns the scrollport; a row closing now keeps its size until the next batch drives it. Without a
+    // running batch, the one scheduled below drives the row, and a transition of its own would cost a layout to start.
+    const held = batch || driver() !== null
     element.dataset.chatMotion = 'collapse'
     foldStarted()
     scheduleBatch()

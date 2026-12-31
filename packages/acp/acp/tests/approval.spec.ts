@@ -13,7 +13,7 @@ import { makeBridgeHarness, type BridgeHarness } from './harness.ts'
 async function memoryFixtureContext(): Promise<Context> {
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   return fixtureCtx
 }
 
@@ -27,7 +27,7 @@ describe('ACP machine permission policy', () => {
 
   async function ownedRequest(overrides: Partial<ApprovalRequest> = {}): Promise<ApprovalRequest> {
     if (harness === undefined) throw new Error('missing harness')
-    await harness.ctx.plugin(ApprovalService)
+    await harness.ctx.use(ApprovalService)
     await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
     const { sessionId } = await harness.client.newSession({ cwd: process.cwd(), mcpServers: [] })
     const agent = harness.ctx.agents.get(brandString<SessionId>(sessionId))!

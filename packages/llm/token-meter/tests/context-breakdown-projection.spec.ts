@@ -49,10 +49,10 @@ const SYSTEM_SOURCE = { kind: 'system-prompt' } as const
 async function harness(): Promise<{ ctx: Context; session: Session }> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(TokenMeter)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(TokenMeter)
   return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('token-breakdown-harness') }) }
 }
 
@@ -439,14 +439,14 @@ describe('contextBreakdown session projection', () => {
   it('replays late registration, resumes a compact checkpoint, and discards scalar version 2', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('token-breakdown-late-registration') })
     appendSystem(session, 'head')
     const first = appendUser(session, 'question')
     const last = appendSystem(session, 'x'.repeat(4000))
-    await ctx.plugin(TokenMeter)
+    await ctx.use(TokenMeter)
     expect(projected(ctx, session)).toMatchObject({ systemTokens: 1009, messageTokens: 10 })
     const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
     const row = checkpoint['contextBreakdown']!
@@ -505,10 +505,11 @@ describe('contextBreakdown session projection', () => {
   it('restores from a JSON checkpoint and unregisters with the token-meter fiber', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    const meterFiber = await ctx.plugin(TokenMeter)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    const meterFiber = ctx.use(TokenMeter)
+    await meterFiber
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('token-breakdown-checkpoint-restore') })
     appendSystem(session, 'You are terse.')
     appendUser(session, 'abcd')
@@ -517,14 +518,14 @@ describe('contextBreakdown session projection', () => {
     await meterFiber.dispose()
     expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('contextBreakdown')
 
-    await ctx.plugin(TokenMeter)
+    await ctx.use(TokenMeter)
     expect(ctx.sessionProjections.getProjections(session).values).toHaveProperty('contextBreakdown')
     // A checkpoint replay runs through a Memory provider owned by this test, with the token meter registered alone.
     const replayCtx = new Context()
     contexts.push(replayCtx)
-    await replayCtx.plugin(MemorySessionDataService)
-    await replayCtx.plugin(SessionProjectionRegistry)
-    await replayCtx.plugin(TokenMeter)
+    await replayCtx.use(MemorySessionDataService)
+    await replayCtx.use(SessionProjectionRegistry)
+    await replayCtx.use(TokenMeter)
     // The rows sit at the log end, so the replay views them without folding.
     expect(restoreCheckpoint(replayCtx, checkpoint, logOf(session)).snapshot.values.contextBreakdown).toEqual({
       systemTokens: 8,

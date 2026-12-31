@@ -41,15 +41,15 @@ async function harness(): Promise<{ ctx: Context; agent: Agent }> {
   await mountAgentLoopTestDependencies(ctx, {
     systemPrompt: { personaPrefix: 'Answer the user exactly and concisely.' },
   })
-  await ctx.plugin(LocalFileSystem, { cwd: '/' })
-  await ctx.plugin(ToolFs)
+  await ctx.use(LocalFileSystem, { cwd: '/' })
+  await ctx.use(ToolFs)
   // Keep the developer's real ~/.dsh and ~/.agents out of the model-visible baseline.
   vi.stubEnv('DSH_HOME', join(workdir, 'absent-dsh'))
   vi.stubEnv('DSH_AGENTS_HOME', join(workdir, 'absent-agents'))
-  await ctx.plugin(AgentInstructions, { maxBytes: 65536 })
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(LlmDeepSeek, { models: [{ id: 'deepseek-v4-flash' }] })
+  await ctx.use(AgentInstructions, { maxBytes: 65536 })
+  await ctx.use(AgentLoop, {})
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(LlmDeepSeek, { models: [{ id: 'deepseek-v4-flash' }] })
   const handle = await ctx.agents.create({
     sessionId: brandString<SessionId>('workspace-context-e2e-session'),
     meta: { cwd: workdir },

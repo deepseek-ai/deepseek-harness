@@ -48,7 +48,7 @@ async function fixture(fail = false) {
   }
   new Remote()
   const list = vi.fn<Context['remote']['pluginInventory']['list']>()
-  await ctx.plugin((scope) => { scope.provide('remote:pluginInventory', { list }) })
+  await ctx.use((scope) => { scope.provide('remote:pluginInventory', { list }) })
   const preference = createSnapshotStore({ value: { enabled: true } })
   const setBlocked = vi.fn(async (_field: string, _value: boolean) => true)
   const getForm = vi.fn(() => ({ ...preference, set: setBlocked }))
@@ -81,7 +81,7 @@ async function fixture(fail = false) {
     requestPermission, openSettings, revoke, retryApproval,
   })
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'plugins.item.preview': { kind: 'keyed', scope: 'root' },
     'plugins.item.control': { kind: 'keyed', scope: 'root' },
@@ -103,7 +103,7 @@ it('reads the Windows provider from the Host inventory when the helper cannot re
     f.list.mockResolvedValueOnce(failed).mockResolvedValue({ ok: true, value: { entries: [
       { moduleName: '@deepseek-ai/dsh-cua-windows', enabled: true, fiberPhase: 'failed', entryId: brandString<PluginEntryId>('cua-windows') },
     ] } })
-    await f.ctx.plugin({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
+    await f.ctx.use({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
     const actions = f.ctx.slots.entries('plugins.item')[0]!.inject!()
     actionsOf(actions)
     actions.refresh()
@@ -123,7 +123,7 @@ it('withdraws the permission Remote and all controls with the optional plugin', 
     const pendingInteractions = createSnapshotStore(new Map([[sessionId, pending]]))
     const uiSession: Pick<Context['uiSession'], 'pendingInteractions'> = { pendingInteractions }
     f.ctx.provide('uiSession', uiSession as Context['uiSession'])
-    const fiber = f.ctx.plugin({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
+    const fiber = f.ctx.use({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
     await fiber
     const approval = f.ctx.slots.entries('conversation.composer')[0]!
     const select = approval.select as (owner: { pendingInteraction: undefined }) => unknown
@@ -227,7 +227,8 @@ it.each(['plugin', 'root'])('keeps the Remote mounted until an accepted revoke c
   f.unmount.mockImplementation(async () => { response.resolve({ ok: false, error: new RemoteError('gateway/internal', 'unmounted', {}) }) })
   let closing: Promise<void> | undefined
   try {
-    const fiber = await f.ctx.plugin({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
+    const fiber = f.ctx.use({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
+    await fiber
     const actions = f.ctx.slots.entries('plugins.item')[0]!.inject!()
     actionsOf(actions)
     actions.revoke('a'.repeat(64) as import('../src/access-types.ts').CuaApplicationId)
@@ -250,7 +251,7 @@ it.each(['plugin', 'root'])('keeps the Remote mounted until an accepted revoke c
 it('refreshes application storage on reconnect', async () => {
   const f = await fixture()
   try {
-    await f.ctx.plugin({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
+    await f.ctx.use({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
     f.ctx.emit('connection/reset')
     await vi.waitFor(() => { expect(f.status).toHaveBeenCalledOnce() })
   } finally { await f.ctx.fiber.dispose() }
@@ -260,7 +261,7 @@ it('refreshes application storage on reconnect', async () => {
 it('labels the built-in item, follows the active locale, opens its page, and skips permission reads on reconnect while off', async () => {
   const f = await fixture()
   try {
-    await f.ctx.plugin({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
+    await f.ctx.use({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
     const item = f.ctx.slots.entries('plugins.item')[0]!
     const label = item.options.label
     assert(typeof label === 'function')
@@ -290,7 +291,7 @@ it('pauses permission queries while the profile switch is being saved', async ()
   const pending = Promise.withResolvers<boolean>()
   f.setBlocked.mockReturnValueOnce(pending.promise)
   try {
-    await f.ctx.plugin({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
+    await f.ctx.use({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
     const control = f.ctx.slots.entries('plugins.item.control')[0]!.inject!()
     actionsOf(control)
     enabledControl(control)
@@ -310,7 +311,7 @@ it('registers the Computer use activity and serves live application and icon res
   try {
     const id = 'a'.repeat(64) as CuaApplicationState['allowedApps'][number]['id']
     const sample: CuaSessionApp = { appId: id, appName: 'Notes', lastUsedAt: 1000, status: 'running' }
-    await f.ctx.plugin({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
+    await f.ctx.use({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
     const registered: import('@deepseek-ai/dsh-client-ui-session-panel/client').SessionPanelActivity[] = []
     f.ctx.provide('sessionPanelActivities', {
       register(activity) {
@@ -324,7 +325,7 @@ it('registers the Computer use activity and serves live application and icon res
     // The activity and its Session island icon wait for the resource service.
     expect(registered).toEqual([])
     expect(f.ctx.slots.entries('conversation.session.panel.activity.icon')).toEqual([])
-    await f.ctx.plugin({ inject: [...resourcesInject], apply: resourcesApply })
+    await f.ctx.use({ inject: [...resourcesInject], apply: resourcesApply })
     const iconEntry = f.ctx.slots.entries('conversation.session.panel.activity.icon')[0]!
     expect(iconEntry.options.key).toBe('computer-use-apps')
     expect((iconEntry.component as () => unknown)()).toBeTruthy()

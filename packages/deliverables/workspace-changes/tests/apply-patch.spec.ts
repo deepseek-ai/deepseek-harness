@@ -41,8 +41,8 @@ async function boot(environment: string) {
   const cwd = await realpath(await scratchDir('dsh-patch-review-', cleanups))
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(LocalSubprocessRuntime)
   if (environment === 'git-unavailable') {
     const resolve = ctx.subprocess.resolveExecutable.bind(ctx.subprocess)
     vi.spyOn(ctx.subprocess, 'resolveExecutable').mockImplementation((name, ...args) => {
@@ -51,15 +51,15 @@ async function boot(environment: string) {
     })
   }
   provideWorkingDirectoryFixture(ctx, cwd)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(LocalFileSystem, { cwd })
-  await ctx.plugin(FsPolicy)
-  await ctx.plugin(ToolFs, { applyPatch: true })
-  await ctx.plugin(WorkspaceChanges)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(LocalFileSystem, { cwd })
+  await ctx.use(FsPolicy)
+  await ctx.use(ToolFs, { applyPatch: true })
+  await ctx.use(WorkspaceChanges)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('patch-review'), meta: { cwd } })
   const signal = new AbortController().signal
   let callNumber = 0

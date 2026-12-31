@@ -8,9 +8,9 @@ import { apply as hostApply } from '../src/index.ts'
 it('registers the optional provider without allocating a frame and keeps instances caller-owned', async () => {
   expect(() => { hostApply() }).not.toThrow()
   const ctx = new Context()
-  await ctx.plugin(ScriptRealmRegistry).await()
-  const provider = ctx.plugin(IFrame)
-  await provider.await()
+  await ctx.use(ScriptRealmRegistry)
+  const provider = ctx.use(IFrame)
+  await provider
   expect(document.querySelector('iframe[data-realm]')).toBeNull()
   const controller = new AbortController()
   const realm = await ctx.get('scriptRealms')!.create('iframe', { id: 'optional' as ScriptRealmId, signal: controller.signal })

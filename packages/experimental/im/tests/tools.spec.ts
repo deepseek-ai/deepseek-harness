@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createRenderReport, createThreadChat, h, type Fragment, type MembersPage } from '@deepseek-ai/cordis-plugin-im-core'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { FsError } from '@deepseek-ai/dsh-fs'
+import { FsError, type FsWriteOptions } from '@deepseek-ai/dsh-fs'
 import { SandboxedFileSystem } from '@deepseek-ai/dsh-fs-sandbox'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SandboxPolicyService, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
@@ -280,7 +280,7 @@ function fakeFs(
     remote?: boolean
   } = {},
 ) {
-  const writes: { key: string; data: Uint8Array }[] = []
+  const writes: { key: string; data: Uint8Array; options: FsWriteOptions }[] = []
   return {
     writes,
     resolve: async (path: string, opts?: { cwd?: string }) => ({
@@ -298,8 +298,8 @@ function fakeFs(
         : { type: options.kind ?? 'file', ...options.omitSize === true ? {} : { size: 4 }, version: 'v1' }
       : (() => { throw options.failure })()),
     readBytes: async () => new Uint8Array(options.bytes ?? 4).fill(0x41),
-    writeBytes: async (target: { targetKey: string }, data: Uint8Array) => {
-      writes.push({ key: target.targetKey, data })
+    writeBytes: async (target: { targetKey: string }, data: Uint8Array, writeOptions: FsWriteOptions) => {
+      writes.push({ key: target.targetKey, data, options: writeOptions })
       return { operation: 'create' as const, version: 'v1' }
     },
   }
@@ -309,11 +309,11 @@ function fakeFs(
 async function mount(options: { config?: Partial<ImConfig>; fs?: ReturnType<typeof fakeFs> } = {}): Promise<Mounted> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   const fs = options.fs ?? fakeFs()
   ctx.provide('fs', fs as never)
   ctx.provide('workingDirectory', { get: () => '/work', ensure: async () => '/work' } as never)
@@ -859,7 +859,7 @@ describe('im_read_file', () => {
     expect(result).toMatchObject({ id: '1.2', chat: CHAT, file: attachment })
     const path = result.path as string
     expect(path).toMatch(/^\/work\/\.dsh\/im\/[0-9a-f]{8}\/1\.2-report\.pdf$/)
-    expect(mounted.fs.writes).toEqual([{ key: path, data }])
+    expect(mounted.fs.writes).toEqual([{ key: path, data, options: { createMode: 0o600 } }])
   })
 
   it('stages the same media label of two chats into separate files', async () => {
@@ -914,8 +914,8 @@ describe('im_read_file', () => {
     expect(childRes.chat).toBe(threadChat.key)
     expect(parentRes.path).not.toBe(childRes.path)
     expect(mounted.fs.writes).toEqual([
-      { key: parentRes.path, data: parentData },
-      { key: childRes.path, data: childData },
+      { key: parentRes.path, data: parentData, options: { createMode: 0o600 } },
+      { key: childRes.path, data: childData, options: { createMode: 0o600 } },
     ])
   })
 
@@ -963,14 +963,14 @@ describe('im_read_file', () => {
       await mkdir(workspace)
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: workspace })
-      await ctx.plugin(SandboxedFileSystem, { cwd: workspace })
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SessionStore)
+      await ctx.use(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: workspace })
+      await ctx.use(SandboxedFileSystem, { cwd: workspace })
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
       ctx.provide('workingDirectory', { get: () => workspace, ensure: async () => workspace } as never)
       const im = new FakeIm(ctx)
       const config = Config({})
@@ -1010,14 +1010,14 @@ describe('im_read_file', () => {
 
       const ctx = new Context()
       contexts.push(ctx)
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: fallbackDir })
-      await ctx.plugin(SandboxedFileSystem, { cwd: fallbackDir })
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SessionStore)
+      await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: fallbackDir })
+      await ctx.use(SandboxedFileSystem, { cwd: fallbackDir })
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
       ctx.provide('workingDirectory', { get: () => sessionDir, ensure: async () => sessionDir } as never)
       const im = new FakeIm(ctx)
       const config = Config({})
@@ -1063,11 +1063,11 @@ describe('im_read_file', () => {
     const ctx = new Context()
     contexts.push(ctx)
     const logged = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
     ctx.provide('fs', { ...fakeFs(), sandboxMode: 'workspace-write' } as never)
     ctx.provide('workingDirectory', { get: () => '/work', ensure: async () => '/work' } as never)
     const im = new FakeIm(ctx)

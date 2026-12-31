@@ -38,7 +38,7 @@ class CatalogQuery extends SessionQueryEngine {
 async function seed(ctx: Context): Promise<void> {
   const memory = new Context()
   try {
-    await memory.plugin(MemorySessionDataService)
+    await memory.use(MemorySessionDataService)
     await seedFrom(ctx, memory)
   } finally {
     await memory.fiber.dispose()
@@ -84,13 +84,13 @@ async function seedFrom(ctx: Context, memory: Context): Promise<void> {
 async function run(root: string, mode: string): Promise<CatalogReport | { seeded: true }> {
   const ctx = new Context()
   try {
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
-    await ctx.plugin(CatalogQuery)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'zstd' })
+    await ctx.use(CatalogQuery)
     provideWorkingDirectoryFixture(ctx, '/bench')
-    await ctx.plugin(SubagentRuntime)
+    await ctx.use(SubagentRuntime)
     if (mode === 'seed') {
       await seed(ctx)
       return { seeded: true }

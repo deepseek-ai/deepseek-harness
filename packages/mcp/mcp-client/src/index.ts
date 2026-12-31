@@ -76,7 +76,7 @@ export interface StdioConfig {
   expandTemplates: boolean
   /** Fail plugin activation when the initial connection or tool synchronization fails. */
   failOnStartupError: boolean
-  /** Maximum UTF-8 bytes of attributed server instructions (default 32768). */
+  /** Maximum UTF-8 bytes of attributed server instructions; longer instructions are cut to fit (default 32768). */
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
@@ -112,7 +112,7 @@ export interface StreamableHttpConfig {
   expandTemplates: boolean
   /** Fail plugin activation when the initial connection or tool synchronization fails. */
   failOnStartupError: boolean
-  /** Maximum UTF-8 bytes of attributed server instructions (default 32768). */
+  /** Maximum UTF-8 bytes of attributed server instructions; longer instructions are cut to fit (default 32768). */
   maxInstructionBytes?: number
   /** Automatic reconnect policy after a lost connection; omission uses the defaults. */
   reconnect?: ReconnectConfig
@@ -185,13 +185,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const connection = startConnection(ctx, config, reconnect, status, oauth)
   let stopping: Promise<void> | undefined
   const dispose = (): Promise<void> => stopping ??= connection.dispose()
-  // Cordis announces unload before awaiting an unfinished apply(). Closing
-  // the transport here releases startup requests that are still awaiting a reply.
-  // oxlint-disable-next-line typescript/no-misused-promises -- Cordis contains observer failures; the effect also awaits this promise.
-  ctx.on('internal/plugin', (fiber) => {
-    if (fiber !== ctx.fiber || !fiber.isDisposed) return
-    return dispose()
-  }, { global: true })
+  // The fiber signal aborts when the fiber enters unloading, before effect
+  // cleanup runs; closing the transport here releases requests still awaiting a reply.
+  ctx.fiber.signal.addEventListener('abort', () => {
+    void dispose().catch(ctx.logger.error.bind(ctx.logger))
+  }, { once: true })
   ctx.effect(() => dispose, 'mcp-client.connection')
   registerServerContext(ctx, config.serverName, connection)
 

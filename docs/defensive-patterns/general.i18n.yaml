@@ -33,8 +33,11 @@
   en: 06d570c7969927dc
   zh: b0257a740ef38431
 /defensive-patterns/lifecycle-decisions-read-fiber-getters-not-the-fiber-state:
-  en: e0c8bb9d2936a850
-  zh: 9db9682386dba684
+  en: 6d51f5196b7ffbe8
+  zh: 1afdd1aea2818d85
+/defensive-patterns/cordis-internal-events-are-framework-hooks:
+  en: 1c0f73ff65465c55
+  zh: 89da06e9c1efdaf9
 /defensive-patterns/a-business-capability-owns-itself:
   en: f74f2467e507455f
   zh: fe1bae04be5ad63a

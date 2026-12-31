@@ -134,7 +134,7 @@ describe('user Content Factory', () => {
     const view = b.render(b.factory({ content: { ...empty, text }, facts: {}, loadImage: b.loadImage }))
     const textNode = view.getByText('**literal user text** second line')
     expect(textNode.textContent).toBe(text)
-    expect(textNode.closest('div')?.matches(`${USER_STACK} > [data-message-bubble]:only-child`)).toBe(true)
+    expect(textNode.closest('[data-message-bubble]')?.matches(`${USER_STACK} > [data-message-bubble]:only-child`)).toBe(true)
     expect(view.container.querySelector('strong, time, [role="status"], [data-pending-steering], [data-submission-echo]')).toBeNull()
     expect(view.queryAllByRole('button')).toHaveLength(0)
     expect(view.container.querySelector('[data-message-attachments]')).toBeNull()

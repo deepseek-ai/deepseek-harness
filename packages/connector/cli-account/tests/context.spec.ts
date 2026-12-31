@@ -16,15 +16,15 @@ const WINDOWS_RUN = 'Fixture CLI: run `fixture-cli` by its absolute path with th
 async function requiredContextOnly(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { includeRuntimeContext: false })
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { includeRuntimeContext: false })
   return ctx
 }
 
 /** Register the context from its own plugin, so disposing that plugin removes it. */
-async function register(ctx: Context, cli: CliPathContext, ready?: () => boolean) {
-  return await ctx.plugin(Object.assign((inner: Context) => { registerCliPathContext(inner, 'fixture:cli', cli, ready) }, { inject: ['systemPrompt'] }))
+function register(ctx: Context, cli: CliPathContext, ready?: () => boolean) {
+  return ctx.use(Object.assign((inner: Context) => { registerCliPathContext(inner, 'fixture:cli', cli, ready) }, { inject: ['systemPrompt'] }))
 }
 
 async function rendered(ctx: Context) {
@@ -56,7 +56,8 @@ describe('cliPathContextText', () => {
 describe('registerCliPathContext', () => {
   it('names the executable in the Host shell dialect in required context until its plugin is disposed', async () => {
     const ctx = await requiredContextOnly()
-    const fiber = await register(ctx, CLI)
+    const fiber = register(ctx, CLI)
+    await fiber
 
     expect(await rendered(ctx)).toEqual([{ name: 'fixture:cli', text: cliPathContextText(CLI, process.platform) }])
     await fiber.dispose()

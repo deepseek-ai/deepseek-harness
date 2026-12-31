@@ -522,7 +522,7 @@ describe('restoring the removed worktree of a Session', () => {
     await expect(access(created.path)).resolves.toBeUndefined()
 
     await opened.service.dispose()
-    await opened.ctx.plugin(WorktreeService, {})
+    await opened.ctx.use(WorktreeService, {})
     const watcher = watch(opened.ctx, opened.session)
     await expect(opened.ctx.worktrees.checkMissing(opened.session, signal)).resolves.toEqual({ branchExists: true })
     const wakes = opened.agent.wakes

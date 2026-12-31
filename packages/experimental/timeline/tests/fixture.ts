@@ -130,7 +130,7 @@ export async function setup(
   const root = restore?.root ?? (await mkdtemp(join(tmpdir(), 'dsh-timeline-test-')))
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(Jsonl, { root, compression: 'none' })
+  await ctx.use(Jsonl, { root, compression: 'none' })
   ctx.llm.registerAdapter(['fixture'], adapter)
   ctx.tools.register(
     defineTool({
@@ -143,7 +143,8 @@ export async function setup(
   )
   // Scheduler tests deliberately use the minimum interval; production defaults are tested separately.
   const rollupFactors = config.intervalMs === 86400000 ? [] : [5, 12, 24]
-  const plugin = await ctx.plugin(Timeline, { intervalMs: 60000, rollupFactors, ...config })
+  const plugin = ctx.use(Timeline, { intervalMs: 60000, rollupFactors, ...config })
+  await plugin
   const harness = await mountAgentLoopTestHarness(ctx)
   let lifecycle
   try {

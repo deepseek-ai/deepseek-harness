@@ -249,7 +249,7 @@ describe('confined fork tools', () => {
     h.forks.enforcementInstalled.mockReturnValue(true)
     const result = await confined.execute({ file_path: 'inside.ts', content: 'hello' }, { signal: undefined })
     expect(result).toEqual({ path: 'inside.ts', operation: 'create', before: null, after: 'v1' })
-    expect(h.fs.writeText).toHaveBeenCalledWith('/granted/inside.ts', 'hello', undefined, undefined, expect.anything())
+    expect(h.fs.writeText).toHaveBeenCalledWith('/granted/inside.ts', 'hello', { createMode: 0o644, expected: undefined }, undefined, expect.anything())
     expect(h.childContext.emit).toHaveBeenCalledWith('fs/observed', '/granted/inside.ts', { kind: 'present', version: 'v1' }, expect.anything())
   })
 

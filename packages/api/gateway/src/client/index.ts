@@ -7,7 +7,7 @@
 import { Service } from '@deepseek-ai/cordis'
 import { RemoteError, isRemoteUplinkItem, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 export type { TypertGatewayFaultDetails } from '../remote-error-codes.ts'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type {
   ConnectionHandle,
 } from '@deepseek-ai/dsh-client-connection/client'
@@ -161,7 +161,7 @@ class ClientRemoteService extends Service implements ClientRemote {
   constructor(ctx: Context) {
     super(ctx, 'remote')
     this.ownerCtx = ctx
-    const connection = ctx.get('connection') as ConnectionHandle
+    const connection = ctx.connection
     this.connection = connection
     this.streams = new RemoteStreamMuxClient(
       path => connection.openWebSocket(path),
@@ -237,16 +237,23 @@ class ClientRemoteService extends Service implements ClientRemote {
     return this.events.subscribe(this.ctx, event, listener)
   }
 
+  // Dispatch stays open while this fiber unloads, so dependents can still release Host resources.
+  private activeConnection(endpoint: string): ConnectionHandle {
+    // The launcher can withdraw the Connection value without unloading Gateway.
+    const services: Partial<Context> = this.ownerCtx
+    const connection = services.connection
+    if (connection === undefined) throw new Error(`client api: ${endpoint} has no active Connection`)
+    return connection
+  }
+
   /** Open one Remote stream and normalize a worker-local carrier's structural failures. */
   private openRemoteStream(
     endpoint: string,
     payload: unknown,
     signal: AbortSignal,
     uplink?: AsyncIterable<unknown>,
-    noConnection = `client api: ${endpoint} has no active Connection`,
   ): AsyncIterable<unknown> {
-    const connection = this.ownerCtx.get('connection')
-    if (connection === undefined) throw new Error(noConnection)
+    const connection = this.activeConnection(endpoint)
     const local = connection.rpc.open?.('/api', endpoint, payload, signal, uplink)
     return local === undefined
       ? this.streams.open(endpoint, payload, signal, uplink)
@@ -319,7 +326,7 @@ class ClientRemoteService extends Service implements ClientRemote {
           throw new Error(`client api: namespace ${JSON.stringify(namespace)} conflicts with the Remote service`)
         }
         const serviceKey = remoteServiceKey(namespace)
-        const property = this.ownerCtx.reflect.props[serviceKey]
+        const property = this.ownerCtx[Context.services].props[serviceKey]
         if (property?.type === 'accessor' || this.ownerCtx.get(serviceKey) !== undefined) {
           throw new Error(`client api: namespace ${JSON.stringify(namespace)} conflicts with an existing Remote namespace`)
         }
@@ -372,7 +379,7 @@ class ClientRemoteService extends Service implements ClientRemote {
   ): Promise<{ namespace: RemoteNamespaceHandle; installed: InstalledMethod[] }> {
     let service: RemoteNamespaceService | undefined
     let installed: InstalledMethod[] | undefined
-    const fiber = this.ownerCtx.plugin({
+    const fiber = this.ownerCtx.use({
       name: remoteServiceKey(name),
       apply: (ctx: Context) => {
         service = new RemoteNamespaceService(
@@ -460,8 +467,7 @@ class ClientRemoteService extends Service implements ClientRemote {
     const endpoint = endpointOf(descriptor)
     if (!token.active) return withdrawn(endpoint)
     const prepared = this.prepareInvocation(descriptor, projection, token, callerCtx, values, boundIdentity)
-    const connection = this.ownerCtx.get('connection')
-    if (connection === undefined) throw new Error(`client api: ${endpoint} has no active Connection`)
+    const connection = this.activeConnection(endpoint)
     try {
       const result = await connection.rpc.call('/api', endpoint, { args: prepared.args }, prepared.signal)
       if (!mountActive(token)) return withdrawn(endpoint)

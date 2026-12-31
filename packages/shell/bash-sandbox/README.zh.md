@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当命令不得以 harness 进程的完整文件权限运行时，用本执行器替代 `dsh-bash-local`。它注册为 `ctx.shell`，并要求一个 `ctx.sandbox` 提供方加上 `ctx.sandboxPolicy`；面向模型的 `bash` 工具基于它不加改动地工作，并公布 `sandbox_permissions` 与 `justification` 升权字段。
+需要限制 Bash 命令的文件访问权限时，请挂载本执行器作为 `ctx.shell` 提供方。它需要 `ctx.subprocess`、`ctx.sandbox` 和 `ctx.sandboxPolicy`。`bash` 工具仍通过 `sandbox_permissions` 和 `justification` 请求升权。
 
 ### 何时选择
 
@@ -75,7 +75,9 @@ kind: "package-reference"
 
 ### 设计概念
 
-本执行器是 `ctx.shell` seam 的沙箱 Service Provider：它继承 `dsh-bash-local` 的进程机制，通过 `ctx.sandbox.confine()` 等待每条命令的精确 `['bash', '-c', command]` argv 完成限制准备，再直接 spawn 返回的 argv。前台准备使用本地执行器与命令共享的 deadline；在 spawn 前超时不会声明 enforcement 事实。后台准备只跟随调用方信号。两条路径都在 spawn 前重新检查取消状态。由哪种平台 runner 限制命令、以及是否有 runner 可用，属于提供方职责；本包只负责 bash 侧：所选模式、强制执行完整度，以及结果上的拒绝分类。
+`SandboxBashExecutor` 继承 `dsh-bash-local` 的终端设置，将 `['bash', '-c', command]` 交给 `ctx.sandbox.confine()`。沙箱提供方选择可用的平台 runner。
+
+[`dsh-shell-local`](../shell-local/src/index.ts) 的 `executeArgv()` 在启动进程前再次检查取消状态，再用沙箱返回的参数启动进程。准备和执行共用一个可选的 deadline。未设置 deadline 时，准备阶段只响应调用方取消。启动前超时不会报告已实施隔离。沙箱执行器重写 `onProcessDone()`，在结算时记录模式、强制执行完整度和拒绝判定。
 
 ### 源码地图
 
@@ -106,7 +108,7 @@ kind: "package-reference"
 当执行器约定不够用时阅读以下页面。它们从 seam 进入本执行器所消费的沙箱能力。
 
 - [shell seam](../shell/README.zh.md) —— 本提供方实现的执行器约定，包括请求/spec 拆分。
-- [bash-local](../bash-local/README.zh.md) —— 本执行器继承的进程机制。
+- [bash-local](../bash-local/README.zh.md) 说明可执行文件和终端设置。[shell-local](../shell-local/README.zh.md) 说明共享的 deadline、输出读取和进程结算。
 - [sandbox seam](../../sandbox/sandbox/README.zh.md) —— 隔离能力、其模式与失败关闭约定。
 - [sandbox-policy](../../sandbox/sandbox-policy/README.zh.md) —— 本执行器遵守的每会话模式与工作区根目录。
 - [sandbox-local](../../sandbox/sandbox-local/README.zh.md) —— 随附的 runner 后端：bwrap、Landlock 与 Seatbelt。

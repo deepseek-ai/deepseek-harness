@@ -34,7 +34,7 @@ function makeProvider(
 /** Mount an Lsp service on a fresh root context. */
 async function mountLsp(): Promise<{ ctx: Context; lsp: Lsp }> {
   const ctx = new Context()
-  await ctx.plugin(Lsp)
+  await ctx.use(Lsp)
   return { ctx, lsp: ctx.lsp as Lsp }
 }
 
@@ -170,9 +170,10 @@ describe('Lsp registration', () => {
 
   it('disposes provider registrations when the contributing fiber is disposed (HMR safety)', async () => {
     const { ctx, lsp } = await mountLsp()
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
+    const fiber = ctx.use(Object.assign((inner: Context) => {
       inner.lsp.registerProvider(makeProvider('ts', { '.ts': 'typescript' }))
     }, { inject: ['lsp'] }))
+    await fiber
     await expect(lsp.query(query('a.ts'))).resolves.toEqual({ kind: 'locations', locations: [], resolvedWorkspaceUri: 'file:///ws' })
     await fiber.dispose()
     await expect(lsp.query(query('a.ts'))).rejects.toThrow(expect.objectContaining({ code: 'LSP_UNAVAILABLE' }))

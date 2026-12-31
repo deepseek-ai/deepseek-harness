@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/cordis-get-visibility/guide.md
+/:
+  en: 1ecda87aa1c65f5c
+  zh: 5ea281ca6c5cb983
+/ctx-get-name-drops-its-strict-argument-and-follows-property-access:
+  en: c93bc29e98c9a592
+  zh: 4609655871c1ad29
+/ctx-get-name-drops-its-strict-argument-and-follows-property-access/change:
+  en: bce3f16201862773
+  zh: bee6a2182ffc66a9
+/ctx-get-name-drops-its-strict-argument-and-follows-property-access/migration:
+  en: ef512686d5a9c7a6
+  zh: 43d07ee6f1c48c43

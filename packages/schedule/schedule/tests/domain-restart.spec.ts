@@ -33,7 +33,7 @@ afterEach(async () => {
 })
 async function open(root: string) {
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(Storage)
+  await ctx.use(Storage)
   const backend = new JsonStorageBackend(root)
   ctx.storage.backend.register('json', backend)
   const facility = new DomainFacility(ctx, { backend: 'json' })
@@ -173,7 +173,7 @@ it('reopens a weekly task with its stored zone alias, weekday set, receipts, and
 
 it('reads version-1 tasks without status as active without writing', async () => {
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(Storage)
+  await ctx.use(Storage)
   const rule = createAfterScheduleRecord(brandString<ScheduleId>('legacy-task'), 'Pending', 1, Date.parse('2026-09-16T00:00:00Z'), 'Pending')
   const pool = new MemoryMediaPool()
   pool.versions.set('schedule', 1)
@@ -302,7 +302,7 @@ it.each([
   { ...dailyRecord, time_zone: 'Asia/Shanghai' },
 ])('rejects an invalid durable task while opening the domain %#', async (invalidRule) => {
   const ctx = new Context(); contexts.push(ctx)
-  await ctx.plugin(Storage)
+  await ctx.use(Storage)
   const pool = new MemoryMediaPool()
   const backend = new MemoryStorageBackend(pool)
   ctx.storage.backend.register('memory', backend)

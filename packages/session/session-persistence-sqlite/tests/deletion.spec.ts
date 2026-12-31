@@ -18,7 +18,7 @@ async function fixture() {
   async function mount(): Promise<SessionPersistence> {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(plugin, { root, compression: 'none' })
+    await ctx.use(plugin, { root, compression: 'none' })
     return ctx.sessionPersistence
   }
   async function stored(persistence: SessionPersistence, id: string): Promise<void> {

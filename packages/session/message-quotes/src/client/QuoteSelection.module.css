@@ -8,6 +8,8 @@
   background: var(--dsw-alias-button-floating-fill);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
   box-shadow: var(--dsw-elevation-panel);
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .action {

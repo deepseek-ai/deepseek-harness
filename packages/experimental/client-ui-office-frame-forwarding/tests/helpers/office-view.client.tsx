@@ -60,7 +60,8 @@ export function officeViewFixture(kind: 'text' | 'spreadsheet' | 'presentation' 
   })
   const pagePreview = vi.fn(async (_id: string, request: OfficePagePreviewRequest) => ({ ok: true as const, value: {
     documentId: opened.documentId,
-    width: request.pixelWidth, height: request.pixelHeight, rgba: new Uint8Array(request.pixelWidth * request.pixelHeight * 4) } }))
+    width: request.pixelWidth, height: request.pixelHeight,
+    rgba: new Blob([new Uint8Array(request.pixelWidth * request.pixelHeight * 4)]) } }))
   let currentInfo = opened.info
   const status = () => ({ ...opened, nativeView: nativeView(), info: currentInfo })
   const remote: Partial<OfficePreviewRemote> = {

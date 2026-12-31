@@ -71,8 +71,8 @@ describe('ui-chat Host settings', () => {
 
   it('loads without a settings provider', async () => {
     const ctx = new Context()
-    await expect(ctx.plugin({ Config, apply }).await()).resolves.toBeDefined()
+    await expect(ctx.use({ Config, apply })).resolves.toBeUndefined()
   })
 })
 
-it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(ctx => ctx.plugin(HostPlugin)))
+it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(ctx => ctx.use(HostPlugin)))

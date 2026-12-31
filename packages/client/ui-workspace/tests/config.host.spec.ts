@@ -15,11 +15,11 @@ describe('ui-workspace host', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     let received: Config | undefined
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       Config,
       apply: (_ctx: Context, config: Config) => { received = config; apply() },
     }, { recentViewLimit: 4 })
-    await expect(fiber.await()).resolves.toBeDefined()
+    await expect(fiber).resolves.toBeUndefined()
     expect(received?.recentViewLimit.get()).toBe(4)
   })
 })

@@ -59,9 +59,9 @@ it('uses the private readiness Cookie for every packaged runtime HTTP probe', as
   }))
   const secret = Buffer.alloc(32, 7).toString('base64url')
   const cookie = `dsh-desktop-session=${secret}`
-  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 }).await()
-  await ctx.plugin(Connection).await()
-  await ctx.plugin(DesktopAuthentication, { readSecret: () => secret }).await()
+  await ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
+  await ctx.use(Connection)
+  await ctx.use(DesktopAuthentication, { readSecret: () => secret })
   const requests: { path: string | undefined; cookie: string | undefined }[] = []
   ctx.on('webserver/request', async (request, _response, next) => {
     requests.push({ path: request.url, cookie: request.headers.cookie })

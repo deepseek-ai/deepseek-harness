@@ -16,4 +16,4 @@ it('defaults on, persists valid choices and removes its schema on disposal', asy
   await configuration.fiber.dispose()
 })
 
-it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(ctx => ctx.plugin(HostPlugin)))
+it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(ctx => ctx.use(HostPlugin)))

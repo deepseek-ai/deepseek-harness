@@ -47,7 +47,7 @@ function registration(key: string, account = source(), packageName: string | nul
 async function registry() {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(ConnectorAccounts)
+  await ctx.use(ConnectorAccounts)
   return ctx
 }
 
@@ -159,7 +159,7 @@ it('refuses a second account for a key or for a package', async () => {
 
 it('ends every stream when the registry unloads', async () => {
   const ctx = new Context()
-  const fiber = ctx.plugin(ConnectorAccounts)
+  const fiber = ctx.use(ConnectorAccounts)
   await fiber
   const stream = ctx.connectorAccounts.watch(new AbortController().signal)[Symbol.asyncIterator]()
   await until(stream, () => true)

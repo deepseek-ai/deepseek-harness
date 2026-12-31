@@ -75,7 +75,7 @@ it('loads the shipped Office rows with separately patched settings and authorize
     recalculate: vi.fn<Converter['recalculate']>().mockRejectedValue(new Error('Unexpected Converter.recalculate call')),
   })
   ctx.baseUrl = pathToFileURL(directory).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   // Loader's native imports must share the test's source-plane Service classes.
   const modules = new Map<string, unknown>([
@@ -99,10 +99,11 @@ it('loads the shipped Office rows with separately patched settings and authorize
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
   const entries = new Map([...ctx.loader.entries()].map(entry => [entry.options.id, entry]))
-  for (const row of configured) await entries.get(row.id)!.fiber!.await()
+  for (const row of configured) await entries.get(row.id)!.fiber!
   expect(ctx.officeKit.outputDirectory).toBe(outputDirectory)
   const preview = entries.get('ui-sidebar-documentpreview')!.fiber!.effectiveConfig as DocumentPreview.Config
-  expect(preview.office.get()).toEqual({ maxCachedEntries: 3, maxCachedBytes: 8192, maxPending: 8, maxReaders: 32 })
+  expect(preview.office.get()).toEqual({ maxCachedEntries: 3, maxCachedBytes: 8192, maxPending: 8, maxReaders: 32,
+    remoteReadTimeoutMs: 60_000 })
 
   const id = brandString<SessionId>('office-loader')
   const session = await createLiveSession(ctx, { id, meta: { cwd: directory } })
@@ -115,25 +116,25 @@ it('loads the shipped Office rows with separately patched settings and authorize
   const signal = new AbortController().signal
   const version = (await ctx.workspaceFiles.stat(scope, { path: sourcePath }, signal)).version
   const before = session.seq
-  const result = await ctx.officeKit.render(scope, sourcePath, 'foreground', signal)
+  const result = await ctx.officeKit.render(scope, { path: sourcePath }, 'foreground', signal)
   expect(result).toEqual({ absolutePath: sourcePath, version, offset: 0, eof: true, bytes: pdf.length,
     data: Uint8Array.from(pdf), missingFonts: ['Missing Serif'], generation: ctx.officeKit.generation })
   const readAgain = vi.spyOn(ctx.fs, 'readBytes')
-  expect(await ctx.officeKit.render(scope, sourcePath, 'foreground', signal)).toEqual(result)
+  expect(await ctx.officeKit.render(scope, { path: sourcePath }, 'foreground', signal)).toEqual(result)
   expect(readAgain).not.toHaveBeenCalled()
   expect(await readFile(sourcePath, 'utf8')).toBe('authorized OOXML')
   expect(session.seq).toBe(before)
   expect(ctx.get('agents')).toBeUndefined()
   const { maxConcurrentConversions: _count, outputDirectory: _outputs, ...kitOptions } = providerConfig
   expect(kit.create).toHaveBeenCalledWith(expect.objectContaining(kitOptions))
-  await expect(ctx.officeKit.render(scope, join(directory, 'missing.docx'), 'foreground', signal))
+  await expect(ctx.officeKit.render(scope, { path: join(directory, 'missing.docx') }, 'foreground', signal))
     .rejects.toMatchObject({ code: 'workspace-file/not-found' })
   const refusal = new FsError('read refused', 'FS_SANDBOX_DENIED')
   vi.spyOn(ctx.fs, 'stat').mockRejectedValueOnce(refusal)
-  await expect(ctx.officeKit.render(scope, sourcePath, 'foreground', signal)).rejects.toBe(refusal)
+  await expect(ctx.officeKit.render(scope, { path: sourcePath }, 'foreground', signal)).rejects.toBe(refusal)
   if (process.platform !== 'win32') {
     await symlink(sourcePath, join(directory, 'link.docx'))
-    await expect(ctx.officeKit.render(scope, join(directory, 'link.docx'), 'foreground', signal))
+    await expect(ctx.officeKit.render(scope, { path: join(directory, 'link.docx') }, 'foreground', signal))
       .rejects.toMatchObject({ code: 'workspace-file/not-regular-file' })
   }
   expect(render).toHaveBeenCalledOnce()

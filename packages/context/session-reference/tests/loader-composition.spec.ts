@@ -52,7 +52,7 @@ describe('session-reference real Loader composition', () => {
       .replace('{{sessionsRoot}}', sessionsRoot.replaceAll('\\', '/')))
     const ctx = context = new Context()
     ctx.baseUrl = pathToFileURL(root).href + '/'
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
       ['@deepseek-ai/dsh-session-store', sessionPlugin],

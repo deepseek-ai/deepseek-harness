@@ -42,7 +42,7 @@ afterEach(async () => {
 async function setup() {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Llm)
+  await ctx.use(Llm)
   const adapter = new Adapter()
   ctx.llm.registerAdapter(['fixture'], adapter)
   const request: StoredRequest = { provider: 'fixture', model: 'summary', messages: [] }

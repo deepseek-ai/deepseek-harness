@@ -59,7 +59,7 @@ describe('tool execution hosts through the headless profile', { retry: 0 }, () =
       label: `exec-host-policy ${config.style} style`, tempDirPrefix: 'dsh-exec-host-policy-headless-',
       binScript: join(repo, 'apps/cli/src/bin.ts'), sourceImport: 'tsx/esm', tsconfigPath: join(repo, 'tsconfig.json'),
       configPath: '', processTimeoutMs,
-      binArgs: ['headless', '--patch', overlay, '--patch', './style.patch.json', '--json', task],
+      binArgs: ['headless', '--patch', join(repo, 'apps/cli/config/examples/native.patch.yml'), '--patch', overlay, '--patch', './style.patch.json', '--json', task],
       env: { DSH_TELEMETRY_DISABLED: '1' },
       async prepare(cwd) {
         dev = join(await realpath(cwd), 'dev')
@@ -112,9 +112,6 @@ describe('programs of a PTC root through the headless profile', { retry: 0 }, ()
         await writeFile(join(cwd, 'answer-source.txt'), 'marker: LOCAL\nvalue: 17\n')
         await writeFile(join(dev, 'answer-source.txt'), 'marker: DEV\nvalue: 25\n')
         await writeFile(join(cwd, 'style.patch.json'), JSON.stringify([
-          // The shipped PTC root with its Node runtime replaces the native root.
-          { id: 'tool-registry-native', disabled: true },
-          { id: 'tool-registry-ptc', disabled: false },
           { id: 'exec-host-local', config: { handle: 'dev', displayName: 'Dev machine', cwd: dev, ...daemon } },
           {
             insert: [

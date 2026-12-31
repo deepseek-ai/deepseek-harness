@@ -36,7 +36,7 @@ describe('SSH terminal allocation lifecycle', () => {
       connectStream: async () => { await gate('connect'); return socket },
       dispose: vi.fn(),
     } as never)
-    const fiber = ctx.plugin(SshSubprocessRuntime)
+    const fiber = ctx.use(SshSubprocessRuntime)
     await fiber
     const runtime = ctx.subprocess
     const allocation = runtime.spawnTerminal(spec)

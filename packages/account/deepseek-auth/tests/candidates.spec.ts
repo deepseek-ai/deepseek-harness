@@ -52,9 +52,10 @@ describe('billing order', () => {
     const kinds = () => ['gateway', 'deepseek-account', 'deepseek-official', undefined].map(route => ctx.deepseekAuth.routeKind(route))
     expect(kinds()).toEqual([undefined, undefined, undefined, undefined])
     ctx.effect(() => ctx.deepseekAuth.connect('api-key', 'gateway', () => ({ baseURL: ROUTE })))
-    const account = await ctx.plugin({ name: 'account-route', inject: ['deepseekAuth'], apply: (scope: typeof ctx) => {
+    const account = ctx.use({ name: 'account-route', inject: ['deepseekAuth'], apply: (scope: typeof ctx) => {
       scope.effect(() => scope.deepseekAuth.connect('account', 'deepseek-account', () => ({ baseURL: ACCOUNT })))
     } })
+    await account
     expect(kinds()).toEqual(['api-key', 'account', undefined, undefined])
     await account.dispose()
     expect(kinds()).toEqual(['api-key', undefined, undefined, undefined])
@@ -81,9 +82,10 @@ describe('connections', () => {
 
   it('removes a connection with the plugin that made it', async () => {
     const ctx = await mount()
-    const plugin = await ctx.plugin({ name: 'route', inject: ['deepseekAuth'], apply: (scope: typeof ctx) => {
+    const plugin = ctx.use({ name: 'route', inject: ['deepseekAuth'], apply: (scope: typeof ctx) => {
       scope.effect(() => scope.deepseekAuth.connect('api-key', 'deepseek-official', () => ({ baseURL: ROUTE })))
     } })
+    await plugin
     expect(summary(ctx.deepseekAuth.candidates(request({ billing: 'api-key' })))).toEqual(['api-key https://route.deepseek.test/v1/tools/search'])
     await plugin.dispose()
     expect(summary(ctx.deepseekAuth.candidates(request({ billing: 'api-key' })))).toEqual([`api-key ${OFFICIAL}`])

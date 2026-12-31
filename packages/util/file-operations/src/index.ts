@@ -12,7 +12,8 @@ import type * as nodePath from 'node:path'
 import type { BigIntStats } from 'node:fs'
 import {
   FS_ERROR_CODES, FsError, FsTargetKey, FsVersion,
-  type FileSystem, type FsDirEntry, type FsEditRequest, type FsErrorCode, type FsInfo, type FsTarget, type FsWriteIntent,
+  type FileSystem, type FsCreateMode, type FsDirEntry, type FsEditRequest, type FsErrorCode, type FsInfo, type FsTarget,
+  type FsWriteIntent, type FsWriteOptions,
 } from '@deepseek-ai/dsh-fs'
 import { applyHunks, type PatchHunk } from '@deepseek-ai/dsh-fs-patch'
 
@@ -118,7 +119,9 @@ export type FileOperationRequest =
     readonly path: string
     readonly display: string
     readonly content: string | Uint8Array
-    readonly expected: FsWriteIntent | undefined
+    readonly options: FsWriteOptions
+    /** Write guards belong in options.expected, including on requests assembled with object spread. */
+    readonly expected?: never
     readonly basisMaxBytes: number
   }
   | { readonly op: 'edit'; readonly path: string; readonly display: string; readonly edit: FsEditRequest; readonly expected: string | undefined }
@@ -212,7 +215,7 @@ export interface FileOperationResults {
  * Edits match literal text on LF-normalized content and store it back in the file's line-ending style, CRLF when CRLF
  * pairs outnumber lone LFs in the first 4096 characters. Mutations check the version guard immediately before
  * publishing. Publication syncs an owner-only file in a private sibling directory, then sets its final permissions.
- * On POSIX, writeText requests 0644 subject to the host's umask and writeBytes uses 0600 for new files.
+ * On POSIX, new files use the caller's createMode subject to the host's umask, for both text and bytes.
  * Replacements keep the target's rwx bits and moves keep the source's. A guarded creation links the file to
  * avoid replacing a concurrent creation. Other writes rename it over the target. Cancellation is observed until
  * publication. A move that published its destination still removes its source.
@@ -292,6 +295,27 @@ export async function fileOperation(
     if (!existing.isFile()) throw fail('FS_NOT_REGULAR_FILE', `cannot ${verb} "${display}": not a regular file`)
     if (expected !== undefined && versionOf(existing) !== expected) throw changed(verb, display)
     return existing
+  }
+  // The execution host runs this source without access to the isFsCreateMode import.
+  const isCreateMode = (value: unknown): value is FsCreateMode =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0o000 && value <= 0o777
+  const requireWriteOptions = (input: { display: string; options: unknown; expected?: unknown }): FsWriteOptions => {
+    const { display, options } = input
+    const invalid = () => fail('FS_INVALID_ARGUMENT',
+      `cannot write "${display}": set createMode to an integer from 0o000 through 0o777 and put the write guard in options.expected`)
+    if (input.expected !== undefined) throw invalid()
+    if (typeof options !== 'object' || options === null || !('createMode' in options)) throw invalid()
+    if (Object.keys(options).some(key => key !== 'createMode' && key !== 'expected')) throw invalid()
+    const { createMode } = options
+    if (!isCreateMode(createMode)) throw invalid()
+    const guard = 'expected' in options ? options.expected : undefined
+    if (guard === undefined) return { createMode }
+    if (typeof guard !== 'object' || guard === null || !('kind' in guard)) throw invalid()
+    if (guard.kind === 'createIfAbsent' && Object.keys(guard).length === 1) return { createMode, expected: { kind: guard.kind } }
+    if (guard.kind === 'replaceIfVersion' && 'version' in guard && typeof guard.version === 'string' && Object.keys(guard).length === 2) {
+      return { createMode, expected: { kind: guard.kind, version: guard.version as FsVersion } }
+    }
+    throw invalid()
   }
   const writeTarget = async (path: string, display: string, expected: FsWriteIntent | undefined): Promise<BigIntStats | null> => {
     const existing = await probe(path)
@@ -469,17 +493,21 @@ export async function fileOperation(
     }
     throw fail('FS_IO_ERROR', `cannot write "${display}": ${messageOf(error)}`, error)
   }
+  type Publication =
+    | { kind: 'create'; createMode: FsCreateMode; createIfAbsent: boolean }
+    | { kind: 'replace'; preserveFrom: BigIntStats }
+    | { kind: 'move'; preserveFrom: BigIntStats; existingDestination: boolean; createIfAbsent: boolean }
+
   /**
    * Atomically publish `content` at `path`. On Windows an existing destination keeps its security descriptor through
    * the DACL and replacement hooks; a replaced destination that vanished during staging is recreated by rename.
    */
   const publish = async (
-    path: string, display: string, content: string | Uint8Array, mode: number | undefined,
-    options: { createIfAbsent?: boolean; existingDestination?: boolean; cancellable?: boolean } = {},
+    path: string, display: string, content: string | Uint8Array, publication: Publication,
   ): Promise<void> => {
-    const cancellable = options.cancellable ?? true
+    const cancellable = publication.kind !== 'move'
     const check = (): void => { if (cancellable) checkAborted('write') }
-    const existingDestination = options.existingDestination ?? mode !== undefined
+    const existingDestination = publication.kind === 'move' ? publication.existingDestination : publication.kind === 'replace'
     const platform = hooks.platform ?? env.platform
     check()
     const directory = P.dirname(path)
@@ -494,12 +522,15 @@ export async function fileOperation(
       await fs.mkdir(stagingDir, { mode: 0o700 })
       stagingCreated = true
       await fs.chmod(stagingDir, 0o700)
-      // FIXME: Inferring permissions from the content type is awkward. Refactor the write API to make the creation mode explicit.
-      const newText = mode === undefined && typeof content === 'string' && platform !== 'win32'
-      const createMode = newText ? 0o644 : 0o600
-      handle = await fs.open(tempPath, 'wx', createMode)
-      // Capture the host's masked mode while the file is empty. Keep the contents private until publication.
-      const finalMode = newText ? (await handle.stat()).mode & createMode : mode
+      let finalMode: number | undefined
+      if (publication.kind === 'create' && platform !== 'win32') {
+        // Read the host's masked mode before restricting the empty file for staging.
+        handle = await fs.open(tempPath, 'wx', publication.createMode)
+        finalMode = (await handle.stat()).mode & publication.createMode
+      } else {
+        handle = await fs.open(tempPath, 'wx', 0o600)
+        if (publication.kind !== 'create') finalMode = Number(publication.preserveFrom.mode & 0o777n)
+      }
       await handle.chmod(0o600)
       if (platform === 'win32' && existingDestination) await hooks.copyFileDacl?.(path, tempPath)
       // Text is written as UTF-8; bytes are stored verbatim.
@@ -513,7 +544,7 @@ export async function fileOperation(
       await handle.close()
       handle = undefined
       check()
-      if (options.createIfAbsent === true) {
+      if (publication.kind !== 'replace' && publication.createIfAbsent) {
         try {
           await (hooks.linkFile ?? fs.link)(tempPath, path)
         } catch (error) {
@@ -780,14 +811,17 @@ export async function fileOperation(
       return result('byteRange', content)
     }
     case 'write': {
-      const { path, display, content, expected, basisMaxBytes } = request
+      const { path, display, content, basisMaxBytes } = request
+      const { createMode, expected } = requireWriteOptions(request)
       const existing = await writeTarget(path, display, expected)
       const before = existing !== null && typeof content === 'string' && Buffer.byteLength(content, 'utf8') < basisMaxBytes
         ? await basis(path, basisMaxBytes)
         : null
-      await publish(path, display, content, existing === null ? undefined : Number(existing.mode & 0o777n), {
-        createIfAbsent: expected?.kind === 'createIfAbsent',
-      })
+      if (existing === null) {
+        await publish(path, display, content, { kind: 'create', createMode, createIfAbsent: expected?.kind === 'createIfAbsent' })
+      } else {
+        await publish(path, display, content, { kind: 'replace', preserveFrom: existing })
+      }
       return result('write', { operation: existing === null ? 'create' : 'update', version: await versionAfter(path), before })
     }
     case 'edit': {
@@ -798,7 +832,7 @@ export async function fileOperation(
       const { content: before, crlf } = await readForEdit(path, display)
       const after = literalEdit(before, edit, display)
       if (!fits(before.length + after.length)) throw tooLarge('edit', display)
-      await publish(path, display, restore(after, crlf), Number(existing.mode & 0o777n))
+      await publish(path, display, restore(after, crlf), { kind: 'replace', preserveFrom: existing })
       return result('edit', { version: await versionAfter(path), before, after })
     }
     case 'load': {
@@ -811,7 +845,7 @@ export async function fileOperation(
     case 'store': {
       const { path, display, verb, content, crlf, version } = request
       const existing = await requireFile(path, display, verb, version)
-      await publish(path, display, restore(content, crlf), Number(existing.mode & 0o777n))
+      await publish(path, display, restore(content, crlf), { kind: 'replace', preserveFrom: existing })
       return result('store', { version: await versionAfter(path) })
     }
     case 'delete': {
@@ -837,8 +871,9 @@ export async function fileOperation(
       await hooks.inspectBeforeMutation?.(source)
       checkAborted('move')
       // After this checkpoint both effects complete and are reported, even if cancellation arrives.
-      await publish(destination, destinationDisplay, stored, Number(sourceInfo.mode & 0o777n), {
-        createIfAbsent: expected?.kind === 'createIfAbsent', existingDestination: existing !== null, cancellable: false,
+      await publish(destination, destinationDisplay, stored, {
+        kind: 'move', preserveFrom: sourceInfo,
+        createIfAbsent: expected?.kind === 'createIfAbsent', existingDestination: existing !== null,
       })
       const operation = existing === null ? 'create' : 'update'
       const version = await versionAfter(destination)
@@ -975,13 +1010,13 @@ export function fileOperations(run: FileOperationRunner, options: {
         ...info?.type === 'file' ? { size: info.size } : {},
       }))
     },
-    async writeText(target, content, expected, signal) {
-      const outcome = await run({ op: 'write', path: pathOf(target), display: target.displayPath, content, expected, basisMaxBytes }, signal)
+    async writeText(target, content, options, signal) {
+      const outcome = await run({ op: 'write', path: pathOf(target), display: target.displayPath, content, options, basisMaxBytes }, signal)
       // LF-normalized to share the diff basis with `before`: a CRLF overwrite must not read as every line changed.
       return { ...outcome, version: FsVersion(outcome.version), after: content.replaceAll('\r\n', '\n') }
     },
-    async writeBytes(target, data, expected, signal) {
-      const outcome = await run({ op: 'write', path: pathOf(target), display: target.displayPath, content: data, expected, basisMaxBytes: 0 }, signal)
+    async writeBytes(target, data, options, signal) {
+      const outcome = await run({ op: 'write', path: pathOf(target), display: target.displayPath, content: data, options, basisMaxBytes: 0 }, signal)
       return { operation: outcome.operation, version: FsVersion(outcome.version) }
     },
     async editText(target, edit, expected, signal) {

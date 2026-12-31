@@ -640,9 +640,8 @@ else process.exit(1);
       await mkdir(SHOT_DIR, { recursive: true })
       await saveFailureShot(page, `screenshots/0908-document-preview/smoke-${process.pid}`)
     })
-    await page.locator('[data-slot="conversation.hero.agentPreset"]').getByRole('button', { name: 'Standard mode', exact: true }).click()
-    await expect.poll(() => page.getByRole('menuitem').count()).toBe(3)
-    expect(await page.getByRole('menuitem', { name: /^PTC mode|^Minimal mode/ }).count()).toBe(0)
+    await page.locator('[data-slot="conversation.hero.agentPreset"]').getByRole('button', { name: 'Legacy mode', exact: true }).click()
+    await page.getByRole('menuitem', { name: /^Agent Mode/ }).waitFor()
     await page.keyboard.press('Escape')
     expect(scaffold.ctx.settings.describe().find(row => row.ns === 'ui-settings')?.value).toEqual({ enabled: false })
     const settled = scaffold.whenTurnSettled()
@@ -824,23 +823,15 @@ else process.exit(1);
       await expect.poll(readCopied).not.toBe('')
       return await readCopied()
     }
-    const sourceFonts: Array<{ fontSize: string; lineHeight: string }> = []
-    for (const label of ['Code', 'Plain text']) {
-      await viewer.click()
-      await page.getByRole('menuitem', { name: label, exact: true }).click()
-      await expect.poll(() => viewer.innerText()).toBe(label)
-      const source = label === 'Code' ? codeBlock.locator('.cm-line').first() : preview.locator('[data-textpreview-line]').first()
-      await expect.poll(async () => (await source.textContent())?.trim()).toBe('# Markdown smoke')
-      if (label === 'Code') expect(await copiedSource()).toBe(markdownText)
-      sourceFonts.push(await source.evaluate((node) => {
-        const style = getComputedStyle(node)
-        return { fontSize: style.fontSize, lineHeight: style.lineHeight }
-      }))
-      expect(await markdownTab.getAttribute('data-dockkit-tab')).toBe(markdownTabId)
-      expect(await column.locator('[data-dockkit-tab]').count()).toBe(tabCount)
-      markdownViewers.push(await viewer.innerText())
-    }
-    expect(sourceFonts[1]).toEqual(sourceFonts[0])
+    await viewer.click()
+    await expect.poll(() => page.getByRole('menuitem').allInnerTexts()).toEqual(['Markdown', 'Code'])
+    await page.getByRole('menuitem', { name: 'Code', exact: true }).click()
+    await expect.poll(() => viewer.innerText()).toBe('Code')
+    await expect.poll(async () => (await codeBlock.locator('.cm-line').first().textContent())?.trim()).toBe('# Markdown smoke')
+    expect(await copiedSource()).toBe(markdownText)
+    expect(await markdownTab.getAttribute('data-dockkit-tab')).toBe(markdownTabId)
+    expect(await column.locator('[data-dockkit-tab]').count()).toBe(tabCount)
+    markdownViewers.push(await viewer.innerText())
     sections.push([
       '## Markdown', '',
       `- Heading: ${heading}`,
@@ -1234,7 +1225,7 @@ else process.exit(1);
     await openFile('large.svg')
     await expect.poll(() => viewer.innerText()).toBe('Image')
     await viewer.click()
-    await page.getByRole('menuitem', { name: 'Plain text', exact: true }).waitFor({ timeout: 15_000 })
+    await page.getByRole('menuitem', { name: 'Code', exact: true }).waitFor({ timeout: 15_000 })
     await page.keyboard.press('Escape')
     const largeImage = preview.getByRole('img', { name: 'Image preview: large.svg', exact: true })
     await largeImage.waitFor({ state: 'visible', timeout: 15_000 })
@@ -1328,7 +1319,8 @@ else process.exit(1);
       releaseRead.resolve(undefined)
       heldRead.mockRestore()
     }
-    await expect.poll(() => viewer.innerText()).toBe('Code')
+    await codeBlock.waitFor()
+    expect(await viewer.count()).toBe(0)
     const codeScrollport = codeBlock.locator('.cm-scroller')
     const firstLine = codeBlock.locator('.cm-line').first()
     await firstLine.locator('span').first().waitFor({ timeout: 15_000 })
@@ -1373,7 +1365,7 @@ else process.exit(1);
     expect(completed).toEqual(codeLines)
     sections.push([
       '## Code paging', '',
-      `- Viewer: ${await viewer.innerText()}`,
+      '- Viewer: Code (only viewer)',
       `- Initial reading indicator: ${initialReading}`,
       '- Loading feedback: centered 28px spinner with "Rendering document..."',
       `- Lines: ${prefix.length} -> ${completed.length}`,
@@ -1387,7 +1379,7 @@ else process.exit(1);
       await openFile(`unavailable.${extension}`)
       expect(await preview.locator('[data-document-viewer-menu]').count()).toBe(0)
       await preview.getByText(configurationGuide, { exact: true }).waitFor({ timeout: 15_000 })
-      expect(await preview.locator('[data-textpreview-line]').count()).toBe(0)
+      expect(await preview.locator('[data-code-viewer]').count()).toBe(0)
       expect(await preview.getByText('OFFICE_BINARY_PREVIEW', { exact: false }).count()).toBe(0)
       officeMenus.push(await viewer.count())
     }
@@ -1510,9 +1502,9 @@ else process.exit(1);
       await page.keyboard.press('ControlOrMeta+C')
       await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('=SUM(1,2)\n')
       await viewer.click()
-      await page.getByRole('menuitem', { name: 'Plain text', exact: true }).click()
-      await expect.poll(() => preview.locator('[data-textpreview-line]').count()).toBe(2)
-      expect((await preview.locator('[data-textpreview-line]').allTextContents()).join('\n')).toContain('00123')
+      await page.getByRole('menuitem', { name: 'Code', exact: true }).click()
+      await expect.poll(() => preview.locator('.cm-line').count()).toBeGreaterThanOrEqual(2)
+      expect((await preview.locator('.cm-line').allTextContents()).join('\n')).toContain('00123')
       await viewer.click()
       await page.getByRole('menuitem', { name: 'Spreadsheet', exact: true }).click()
       await excel.getByText(extension.toUpperCase(), { exact: true }).waitFor()
@@ -1525,16 +1517,16 @@ else process.exit(1);
       await successShot(page, `excel-${extension}`)
     }
     sections.push(['## Delimited spreadsheets', '',
-      '- CSV and TSV default to Spreadsheet; Plain text remains selectable',
+      '- CSV and TSV default to Spreadsheet; Code remains selectable',
       '- Copied ID: 00123; copied literal formula: =SUM(1,2)',
-      '- Plain-text round trip retains complete source lines',
+      '- Switching to Code retains complete source lines',
       '- Reload replaces parsed cells: 00123 -> 00999',
     ].join('\n'))
 
     await openFile('notes.unknown')
-    const plainLines = preview.locator('[data-textpreview-line]')
+    const plainLines = preview.locator('[data-code-viewer] .cm-line')
     await expect.poll(() => plainLines.count()).toBe(2)
-    // Plain text is the only candidate, so no viewer menu renders.
+    // Code is the only candidate, so no viewer menu renders.
     expect(await viewer.count()).toBe(0)
     const fallback = (await plainLines.allTextContents()).map(line => line.trim())
     expect(fallback).toEqual(['UNKNOWN_SUFFIX', 'Plain fallback.'])
@@ -2050,13 +2042,13 @@ describe.skipIf(MODE === 'record')('web e2e: Host Office preview', () => {
       await pdfCanvas(preview, 1).waitFor({ state: 'visible' })
       await openPreviewFile(column, filesTab, preview, 'renamed.docx')
       await preview.getByText('Read failed: This Office file cannot be previewed. It may be damaged, password protected, or have the wrong extension.', { exact: true }).waitFor({ timeout: 30_000 })
-      expect(await preview.locator('[data-textpreview-line]').count()).toBe(0)
+      expect(await preview.locator('[data-code-viewer]').count()).toBe(0)
       await successShot(page, 'office-invalid')
       expect(convert).toHaveBeenCalledTimes(6)
       for (const extension of ['doc', 'ppt']) {
         await openPreviewFile(column, filesTab, preview, `renamed.${extension}`)
         await preview.getByText('Read failed: This Office file cannot be previewed. It may be damaged, password protected, or have the wrong extension.', { exact: true }).waitFor({ timeout: 30_000 })
-        expect(await preview.locator('[data-textpreview-line]').count()).toBe(0)
+        expect(await preview.locator('[data-code-viewer]').count()).toBe(0)
       }
       expect(convert).toHaveBeenCalledTimes(8)
       expect(tripwire.pageErrors).toEqual([])

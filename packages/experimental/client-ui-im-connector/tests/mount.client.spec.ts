@@ -55,7 +55,7 @@ async function fixture(options: { failChoices?: boolean } = {}) {
   ctx.provide('locale', new LocaleRuntime(ctx))
   const selectPanel = vi.fn()
   ctx.provide('layout', { selectPanel } as never)
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({
     name: 'root', children: {
       'plugins.bundle.config': { kind: 'keyed', scope: 'root' }, 'main': { kind: 'keyed', scope: 'root' },
@@ -78,7 +78,7 @@ const SLOTS = ['plugins.bundle.config', 'main', 'sidebar.panellist', 'shell.over
 it('registers the sidebar entry, its page, the notices and the bundle summary, follows the Host through one stream, and withdraws them before the Remote', async () => {
   const b = await fixture()
   try {
-    const fiber = b.ctx.plugin({ inject: [...inject], apply: ctx => mountImConnector(ctx, contribution) })
+    const fiber = b.ctx.use({ inject: [...inject], apply: ctx => mountImConnector(ctx, contribution) })
     await fiber
     const [main] = b.ctx.slots.entries('main')
     expect(main?.options).toMatchObject({ key: PANEL_ID })
@@ -143,7 +143,7 @@ it('loads the browser entry through its generated Remote contribution', async ()
   try {
     const browser = await import('../src/client/index.ts')
     expect(browser.inject).toEqual(inject)
-    const fiber = b.ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
+    const fiber = b.ctx.use({ inject: [...browser.inject], apply: browser.apply })
     await fiber
     for (const slot of SLOTS) expect(b.ctx.slots.entries(slot)).toHaveLength(1)
     await fiber.dispose()

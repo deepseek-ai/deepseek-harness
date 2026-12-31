@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { format } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
@@ -52,12 +52,16 @@ async function boot(config: Record<string, unknown> = {}, registry: Record<strin
   ].join('\n') + '\n')
   ctx = new Context()
   ctx.baseUrl = pathToFileURL(directory).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   Object.assign(ctx.loader.builtins, modules)
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(file).href } })
   await ctx.loader.await()
-  for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  for (const entry of ctx.loader.entries()) {
+    // The sandbox policy waits for the Session projections, which this composition does not mount.
+    if (entry.options.name === 'cordis:policy') expect(await entry.fiber?.settle()).toEqual({ state: FiberState.PENDING, inject: ['sessionProjections'] })
+    else await entry.fiber
+  }
   return ctx
 }
 
@@ -93,7 +97,7 @@ describe('local execution host through Loader', () => {
     const warnings: string[] = []
     owner.logger.exporter({ export: (message) => { if (message.type === 'warn') warnings.push(format(...message.args as unknown[])) } })
     const id = await owner.loader.create({ name: 'cordis:local', config: { handle: 'without-rg', displayName: 'Without ripgrep', cwd: directory, daemon } })
-    await owner.loader.resolve(id).fiber!.await()
+    await owner.loader.resolve(id).fiber!
     await expect(installed(owner.execHosts.handle('without-rg'), null, { signal: new AbortController().signal })).resolves.toBeNull()
     expect(warnings.filter(warning => warning.startsWith('exec-host-local:'))).toEqual([
       'exec-host-local: ripgrep is unavailable on this host, so glob and grep fail in execution host "without-rg": Error: Could not find @vscode/ripgrep-test-platform',
@@ -147,7 +151,7 @@ describe('local execution host through Loader', () => {
     const id = await ctx.loader.create({ name: 'cordis:local', config: {
       handle: 'bad-cwd', displayName: 'Bad cwd', cwd: '/nonexistent/exec-host-cwd', daemon,
     } })
-    await ctx.loader.resolve(id).fiber!.await()
+    await ctx.loader.resolve(id).fiber!
     await expect(ping(ctx, 'bad-cwd')).rejects.toThrow('Local execution host failed')
   })
 
@@ -162,7 +166,7 @@ describe('local execution host through Loader', () => {
       .resolves.toBe(3)
     const fiber = ctx.loader.resolve(id).fiber!
     ctx.loader.remove(id)
-    await fiber.await()
+    expect(await fiber.settle()).toEqual({ state: FiberState.DISPOSED })
     expect(() => ctx.execHosts.get(key)).toThrow('not registered')
     expect(ctx.execHosts.list()).toEqual([{ handle: 'local-test', displayName: 'Local test' }])
   })

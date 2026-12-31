@@ -141,12 +141,13 @@ test('stop joins a paint already sent to the engine', async () => {
   } finally { painted.resolve(undefined); await f.close() }
 })
 
-test.each(['width', 'height', 'rgba'] as const)('an invalid page %s is reported without becoming a ready preview', async (field) => {
+test('a rejected page preview is reported without becoming a ready preview', async () => {
+  const error = new RemoteError('gateway/internal', 'Invalid Office page response.', {})
   await using f = fixture('text', (props) => {
-    props.send.pagePreview = async () => ({ documentId, width: 1, height: 1, rgba: new Uint8Array(4), [field]: 'invalid' })
+    props.send.pagePreview = async () => { throw error }
   })
   await f.flush()
-  expect(f.failure).toHaveBeenCalledWith(expect.objectContaining({ message: 'Invalid Office page response.' }))
+  expect(f.failure).toHaveBeenCalledWith(error)
   expect(f.ready).not.toHaveBeenCalledWith(0)
 })
 

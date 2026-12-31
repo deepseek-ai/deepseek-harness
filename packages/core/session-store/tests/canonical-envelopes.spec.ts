@@ -249,9 +249,9 @@ describe('canonical event payload acceptance', () => {
   it.each(['detached', 'shared-frozen'] as const)('prepares owned restored events without publication (%s)', async (eventState) => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    const fiber = ctx.plugin(SessionStore)
+    const fiber = ctx.use(SessionStore)
     await fiber
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     try {
       const event = requestEvent({ header: { config }, reason: 'initial' })
       const created = vi.fn()
@@ -277,9 +277,9 @@ describe('canonical event payload acceptance', () => {
   it('does not publish rejected appends or seeds or change derived state', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    const fiber = ctx.plugin(SessionStore)
+    const fiber = ctx.use(SessionStore)
     await fiber
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     try {
       const session = await fixtureLive(ctx, id)
       const created = vi.fn()

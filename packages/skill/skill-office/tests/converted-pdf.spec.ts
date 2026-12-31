@@ -23,7 +23,7 @@ async function results(ctx: Context, texts: readonly string[], isError = false):
 it('collects the temporary file and byte count a PDF conversion reports', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   expect(convertedPdfFiles(await results(ctx, [`Converted input.docx to pdf (2048 bytes): ${temporary}\nCopy this temporary file to its destination with the shell now.`])))
     .toEqual([{ bytes: 2048, file: temporary }])
   expect(convertedPdfFiles(await results(ctx, [`Converted input.docx to pdf (4096 bytes, 3 pages): ${temporary}`])))
@@ -33,7 +33,7 @@ it('collects the temporary file and byte count a PDF conversion reports', async 
 it('ignores failed results, other formats, and render summaries', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   expect(convertedPdfFiles(await results(ctx, [`Converted input.docx to pdf (2048 bytes): ${temporary}`], true))).toEqual([])
   expect(convertedPdfFiles(await results(ctx, ['Converted input.docx to docx (1024 bytes): /h/outputs/input.docx']))).toEqual([])
   expect(convertedPdfFiles(await results(ctx, ['Rendered 2 images of input.docx (3 in the document) at 144 DPI.']))).toEqual([])

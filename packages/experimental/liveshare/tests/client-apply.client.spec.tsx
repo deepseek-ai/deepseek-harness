@@ -25,7 +25,7 @@ function declare(slots: SlotRegistry): () => void {
 
 async function bench() {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const slots = ctx.get('slots') as SlotRegistry
   const declaration = declare(slots)
   ctx.provide('locale', new LocaleRuntime(ctx))
@@ -40,8 +40,8 @@ async function bench() {
     },
     liveshareShares: shares,
   } as never)
-  const fiber = ctx.plugin({ inject: [...inject], apply })
-  await fiber.await()
+  const fiber = ctx.use({ inject: [...inject], apply })
+  await fiber
   return { slots, declaration, fiber, mounted, shares }
 }
 
@@ -86,7 +86,7 @@ describe('Liveshare browser plugin', () => {
 
   it('binds workspace navigation for the share manager', async () => {
     const ctx = new Context()
-    await ctx.plugin(SlotRegistry).await()
+    await ctx.use(SlotRegistry)
     const declaration = declare(ctx.get('slots') as SlotRegistry)
     ctx.provide('locale', new LocaleRuntime(ctx))
     ctx.provide('remote', { $mount: async () => {} } as never)
@@ -105,7 +105,7 @@ describe('Liveshare browser plugin', () => {
 
   it('disposes the carrier fiber it created for the owner Remote', async () => {
     const ctx = new Context()
-    await ctx.plugin(SlotRegistry).await()
+    await ctx.use(SlotRegistry)
     const declaration = declare(ctx.get('slots') as SlotRegistry)
     ctx.provide('locale', new LocaleRuntime(ctx))
     ctx.provide('remote', { $mount: async () => {} } as never)

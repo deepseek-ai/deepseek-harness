@@ -53,6 +53,9 @@ test('the first displayed generation gates selection until a video frame is subm
   await act(async () => { f.submit(f.paint.mock.lastCall![1]) })
   expect(overlay.style.opacity).toBe('1')
   expect(f.pagePreview).toHaveBeenCalled()
+  // The connection only compares a reply with its request, so the request itself must keep the page's proportions.
+  const [, preview] = f.pagePreview.mock.calls[0]!
+  expect(preview.pixelHeight / preview.pixelWidth).toBeCloseTo(preview.height / preview.width, 1)
   expect(f.env.putImageData).toHaveBeenCalled()
   expect(f.paint.mock.calls[0]![1].frame).not.toHaveProperty('requestId')
 })

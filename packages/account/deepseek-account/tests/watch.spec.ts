@@ -28,9 +28,9 @@ async function fixture() {
   }))
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
-  await ctx.plugin(AuthorizationService)
-  await ctx.plugin(DeepSeekAccount, { platformOrigin: ORIGIN, desktopPlatform: null })
+  await ctx.use(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
+  await ctx.use(AuthorizationService)
+  await ctx.use(DeepSeekAccount, { platformOrigin: ORIGIN, desktopPlatform: null })
   const key = credentialKey('deepseek-account-platform', 'default')
   return {
     account: ctx.deepseekAccount,

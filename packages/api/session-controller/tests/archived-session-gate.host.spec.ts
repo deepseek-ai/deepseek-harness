@@ -19,13 +19,13 @@ interface Harness {
 
 async function harness(): Promise<Harness> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   const archived: SessionId[] = []
   ctx.provide('workspaceRegistry', { get archivedSessionIds() { return archived } } as never)
-  await ctx.plugin(ArchivedSessionGate)
+  await ctx.use(ArchivedSessionGate)
   return { ctx, archived }
 }
 
@@ -118,15 +118,16 @@ describe('Archived-session gate', () => {
 describe('Archived-session gate: lifetime', () => {
   it('stops rejecting once the plugin fiber is disposed', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const archived: SessionId[] = []
     ctx.provide('workspaceRegistry', { get archivedSessionIds() { return archived } } as never)
     const agent = await liveAgent(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('watched') }))
     archived.push(agent.id)
-    const fiber = await ctx.plugin(ArchivedSessionGate)
+    const fiber = ctx.use(ArchivedSessionGate)
+    await fiber
     expect(await proposed(ctx, agent)).toEqual({ kind: 'reject' })
     await fiber.dispose()
     expect(await proposed(ctx, agent)).toEqual({ kind: 'enter', messages: [] })

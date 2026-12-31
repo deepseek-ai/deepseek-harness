@@ -418,7 +418,7 @@ describe('gate graph validation', () => {
       'optional-dependency-imports', 'client-packages', 'installer-locales', 'locale-metadata', 'client-ui-i18n', 'client-route-resolution', 'no-bare-dispatcher',
       'typescript-compiler', 'plugin-record-callers', 'exec-host-functions', 'no-unknown-casts',
       'no-new-deprecated-api-uses', 'no-nested-ternary', 'empty-catch', 'typed-errors',
-      'css-selectors', 'theme-attributes', 'cordis-root', 'fiber-state', 'cordis-service-keys', 'cordis-context-isolation', 'no-top-level-await', 'plugin-entry-exports',
+      'css-selectors', 'theme-attributes', 'cordis-root', 'fiber-state', 'cordis-internal-events', 'cordis-service-keys', 'cordis-context-isolation', 'no-top-level-await', 'plugin-entry-exports',
       'cordis-config', 'runtime-closure',
     ])
   })
@@ -866,6 +866,9 @@ describe('gate graph validation', () => {
   it.each([
     ['1/2', true],
     ['2/2', false],
+    ['1/3', true],
+    ['2/3', false],
+    ['3/3', false],
   ] as const)('runs coverage file shard %s with the exempt heavy suites only on the first shard', (shard, ownsExempt) => {
     const subject = withPlatform('linux', () => withEnv('DSH_COVERAGE_SHARD', shard, () => withEnv('DSH_COVERAGE_PARTITIONS', '4', () =>
       withPnpmEntrypoint(() => gatesForMode('ci-coverage-shard')))))

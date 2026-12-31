@@ -359,3 +359,46 @@ test.each(['expired', 'refused'])('refresh during playback handles a %s stop', a
   expect(f.remote.open).toHaveBeenCalledTimes(outcome === 'expired' ? 2 : 1)
   expect(f.onFailure).toHaveBeenCalledTimes(outcome === 'expired' ? 0 : 1)
 })
+
+test('parses hostId from tab.contentId and passes sessionId and hostId to remote.open', async () => {
+  await using f = officeViewFixture('text', false, ({ props }) => {
+    const info = props.useTabInfo()
+    props.useTabInfo = () => ({
+      ...info,
+      tab: { ...info.tab, contentId: 'dsh-resource://file/session/session-1/%2Fshared%2Freport.docx?host=dev-01' },
+    })
+  })
+  await f.flush()
+  expect(f.remote.open).toHaveBeenCalledWith(
+    'session-1',
+    expect.objectContaining({ hostId: 'dev-01', path: '/shared/report.docx' }),
+    expect.any(AbortSignal),
+  )
+})
+
+test.each(['unmount', 'revision'] as const)('cancels the superseded Host open on %s before any release settles', async (ending) => {
+  const gate = Promise.withResolvers<undefined>(), released = Promise.withResolvers<undefined>()
+  const signals: AbortSignal[] = []
+  const f = officeViewFixture('text', false, ({ remote, opened }) => {
+    remote.open = vi.fn(async function* (_target: unknown, _request: unknown, signal: AbortSignal) {
+      signals.push(signal)
+      await gate.promise
+      yield { kind: 'opened', document: opened } as const
+    }) as never
+    remote.release = vi.fn(async () => { await released.promise; return { ok: true as const, value: undefined } })
+  })
+  try {
+    await f.flush()
+    expect(signals).toHaveLength(1)
+    expect(signals[0]!.aborted).toBe(false)
+    if (ending === 'unmount') f.view.unmount()
+    else { f.props.revision = 2; act(() => { f.rerender() }) }
+    expect(signals[0]!.aborted).toBe(true)
+    if (ending === 'revision') {
+      await f.flush()
+      expect(signals).toHaveLength(2)
+      expect(signals[1]!.aborted).toBe(false)
+      expect(screen.queryByRole('alert')).toBeNull()
+    }
+  } finally { gate.resolve(undefined); released.resolve(undefined); await f.close() }
+})

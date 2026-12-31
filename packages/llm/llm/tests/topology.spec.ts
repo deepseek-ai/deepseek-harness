@@ -12,7 +12,7 @@ class NoopAdapter extends LlmAdapter {
 
 async function setup(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   return ctx
 }
 
@@ -143,12 +143,13 @@ describe('configurable-provider directory', () => {
 
   it('withdraws entries when the contributing fiber disposes', async () => {
     const ctx = await setup()
-    const fiber = await ctx.plugin({
+    const fiber = ctx.use({
       inject: ['llm'],
       apply: (child: Context) => {
         child.llm.registerConfigurableProviders([entry()])
       },
     })
+    await fiber
     expect(ctx.llm.listConfigurableProviders()).toHaveLength(1)
     await fiber.dispose()
     expect(ctx.llm.listConfigurableProviders()).toEqual([])

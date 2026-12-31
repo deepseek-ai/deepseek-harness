@@ -14,7 +14,7 @@ import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai
 async function memoryFixtureContext(): Promise<Context> {
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   return fixtureCtx
 }
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -46,11 +46,11 @@ const testToolSignal = new AbortController().signal
 
 async function setup() {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
@@ -71,21 +71,21 @@ describe('ToolRuntime', () => {
   it.each([{ mode: 'native' }, { mode: 'ptc' }, { mode: 'both' }, { maxParallelSubCalls: 4 }])('rejects removed execution configuration %j during plugin mounting', async (config) => {
     const ctx = new Context()
     try {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
       // @ts-expect-error Removed fields can still arrive from untyped configuration files.
-      await expect(ctx.plugin(ToolRuntime, config).await()).rejects.toThrow('invalid config')
+      await expect(ctx.use(ToolRuntime, config)).rejects.toThrow('invalid config')
     } finally { await ctx.fiber.dispose() }
   })
 
   it('settles accepted calls after the actual native root fiber unloads', async () => {
     const ctx = new Context()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    const provider = ctx.plugin(NativeToolRegistry)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    const provider = ctx.use(NativeToolRegistry)
     await provider
     ctx.tools.register(echoTool)
     const entered = Promise.withResolvers<undefined>()
@@ -897,16 +897,16 @@ describe('ToolRuntime', () => {
 
     async function approvalSetup() {
       const ctx = new Context()
-      await ctx.plugin(LlmRuntime)
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(AgentLoop, {})
-      await ctx.plugin(ApprovalService)
+      await ctx.use(LlmRuntime)
+      await ctx.use(SessionStore)
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
+      await ctx.use(AgentRegistry)
+      await ctx.use(AgentLoop, {})
+      await ctx.use(ApprovalService)
       ctx.tools.register(echoTool)
       return ctx
     }
@@ -2379,9 +2379,10 @@ describe('ToolRuntime', () => {
     ctx.tools.register(echoTool)
     expect(() => ctx.tools.register(echoTool)).toThrow('already registered')
 
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
+    const fiber = ctx.use(Object.assign((inner: Context) => {
       inner.tools.register({ ...echoTool, name: 'scoped' })
     }, { inject: ['tools'] }))
+    await fiber
     expect(ctx.tools.getAll().map(t => t.name)).toEqual(['echo', 'scoped'])
 
     await fiber.dispose()
@@ -2428,7 +2429,7 @@ describe('ToolRuntime', () => {
     // probe yields during earlier teardown and would then observe the tool already removed.
     const ctx = await setup()
     const order: string[] = []
-    const fiber = await ctx.plugin(Object.assign((inner: Context) => {
+    const fiber = ctx.use(Object.assign((inner: Context) => {
       inner.effect(function* () {
         yield () => { order.push('disposed-last') }
         yield inner.tools.register({ ...echoTool, name: 'nested' })
@@ -2439,6 +2440,7 @@ describe('ToolRuntime', () => {
         }
       })
     }, { inject: ['tools'] }))
+    await fiber
     await fiber.dispose()
     expect(order).toEqual(['registered', 'first: still registered', 'disposed-last'])
     expect(ctx.tools.get('nested')).toBeUndefined()

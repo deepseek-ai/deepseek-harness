@@ -121,7 +121,7 @@ export function applyWriteTool(ctx: Context, sandbox: FsSandboxController, withE
       const intent = await ctx.waterfall('fs/write-intent', target, exec, () => undefined)
       let outcome: FsWriteOutcome
       try {
-        outcome = await files.fs.writeText(target, input.content, intent, exec.signal, policy)
+        outcome = await files.fs.writeText(target, input.content, { createMode: 0o644, expected: intent }, exec.signal, policy)
       } catch (error: unknown) {
         // A sandbox denial becomes the shared [sandbox: …] marker (the model
         // recognizes it from bash); guarded mutation failures receive their

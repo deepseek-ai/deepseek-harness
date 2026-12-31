@@ -1,10 +1,10 @@
 /** Compare raw plugin configs using schema metadata without executing config hooks or validators. */
-import type { Plugin } from '@deepseek-ai/cordis'
+import type { Component } from '@deepseek-ai/cordis'
 import { deepEqual } from '@deepseek-ai/cosmokit'
 import type Schema from '@deepseek-ai/schemastery'
 import { isJsExpr } from './utils.ts'
 
-function isSchemastery(schema: Plugin.Runtime['Config']): schema is Schema {
+function isSchemastery(schema: Component.Runtime['Config']): schema is Schema {
   return schema?.['~standard'].vendor === 'schemastery'
 }
 
@@ -40,6 +40,6 @@ function equal(a: unknown, b: unknown, schema: Schema | undefined, ancestors: Se
  * @returns Whether the configs differ at most in volatile fields, without evaluating expressions, validating config or modifying inputs.
  * @internal
  */
-export function equalExceptVolatile(previous: unknown, next: unknown, schema: Plugin.Runtime['Config']): boolean {
+export function equalExceptVolatile(previous: unknown, next: unknown, schema: Component.Runtime['Config']): boolean {
   return isSchemastery(schema) ? equal(previous, next, schema, new Set()) : deepEqual(previous, next, true)
 }

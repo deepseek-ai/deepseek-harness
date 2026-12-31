@@ -57,8 +57,8 @@ import { AcpSession } from './session.ts'
 const DEFAULT_SESSION_LIST_PAGE_SIZE = 100
 
 export const name = 'acp'
-/** Core services required by the standard automation controls. */
-export const inject = ['agents', 'llm', 'sessionPersistence', 'sessions']
+/** Core services required by the standard automation controls; `tools` receives the session MCP clients' tools. */
+export const inject = ['agents', 'llm', 'sessionPersistence', 'sessions', 'tools']
 
 /** Preserve invalid-parameter detail in the SDK wire error message. */
 function invalidParams(detail: string): RequestError {

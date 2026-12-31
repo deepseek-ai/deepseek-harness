@@ -37,34 +37,35 @@ afterEach(async () => {
 async function mountSpawn(ctx: Context, providerName: string): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'dsh-tool-preset-'))
   roots.push(root)
-  await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(SubagentSpawn, { providerName })
+  await ctx.use(JsonlSessionPersistence, { root })
+  await ctx.use(SubagentSpawn, { providerName })
 }
 
 async function setup(config: Omit<tool.Config, 'provider'>, providerConfig: Partial<ProviderConfig> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(AgentPresets, { default: 'writer' })
+  await ctx.use(AgentLoop, {})
+  await ctx.use(AgentPresets, { default: 'writer' })
   const presets = new Map<string, () => Promise<void>>()
   for (const id of ['writer', 'reviewer']) {
     presets.set(id, await ctx.agentPresets.register({ id, description: `${id} persona`, plugins: [] }))
   }
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   const onStart = vi.fn()
-  const provider = await mountScriptedProvider(ctx, {
+  const provider = mountScriptedProvider(ctx, {
     name: 'custom-spawn', capabilities: { agentPreset: true }, onStart, ...providerConfig,
   })
+  await provider
   ctx.loader.builtins.subagentTool = tool
   await ctx.loader.root.update([{
     id: 'tool', name: 'cordis:subagentTool', inject: ['agentPresets'],
     config: { provider: 'custom-spawn', ...config },
   }])
-  for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  for (const entry of ctx.loader.entries()) await entry.fiber
   return { ctx, onStart, provider, presets }
 }
 

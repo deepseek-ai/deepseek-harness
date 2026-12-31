@@ -1,7 +1,5 @@
-/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
-
 import { setImmediate } from 'node:timers/promises'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -33,8 +31,8 @@ async function core(persistenceRoot?: string) {
   const ctx = new Context()
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  if (persistenceRoot !== undefined) await ctx.plugin(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
-  await ctx.plugin(AgentLoop, {})
+  if (persistenceRoot !== undefined) await ctx.use(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
+  await ctx.use(AgentLoop, {})
   return ctx
 }
 
@@ -76,30 +74,30 @@ function dueWorkProducer(sessionId: SessionId, plugin: string) {
 }
 
 describe('serial creation listener integrations', () => {
-  it('rolls back creation when file-reference prompt installation fails', async () => {
+  it('rolls back creation when file-reference prompt registration fails', async () => {
     const ctx = await core()
     const errors: unknown[] = []
     ctx.logger.error = ((error: unknown) => { errors.push(error) }) as typeof ctx.logger.error
-    await ctx.plugin(LocalFileReference)
+    await ctx.use(LocalFileReference)
+    let restore = (): void => {}
     try {
       await expect(ctx.agents.create({
         sessionId: brandString<SessionId>('review-file-reference'),
         setup(agentCtx) {
-          let rejected = false
-          agentCtx.on('system-prompt/change', () => {
-            if (rejected) return
-            rejected = true
-            throw new Error('context:file-reference activation failed')
+          const prompt = agentCtx.systemPrompt
+          const registerSection = prompt.section.bind(prompt)
+          const section = vi.spyOn(prompt, 'section').mockImplementation((definition) => {
+            if (definition.name === 'context:file-reference') throw new Error('context:file-reference registration failed')
+            return registerSection(definition)
           })
+          restore = () => { section.mockRestore() }
         },
-      })).rejects.toThrow(expect.objectContaining({
-        errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('context:file-reference activation failed') })]),
-      }))
-      expect(errors.some(error => error instanceof AggregateError
-        && error.errors.some(member => String(member).includes('context:file-reference')))).toBe(true)
+      })).rejects.toThrow('context:file-reference registration failed')
+      expect(errors.some(error => String(error).includes('context:file-reference registration failed'))).toBe(true)
       expect(ctx.agents.list()).toEqual([])
       expect(ctx.sessions.list()).toEqual([])
     } finally {
+      restore()
       await ctx.fiber.dispose()
     }
   })
@@ -119,7 +117,7 @@ describe('serial creation listener integrations', () => {
       },
     } as never)
     const { producer, delivery } = dueWorkProducer(sessionId, plugin)
-    await ctx.plugin(producer)
+    await ctx.use(producer)
     const inserted: unknown[] = []
     ctx.on('agent/inbox/inserted', ({ message }) => { inserted.push(message.source) })
     const entered = Promise.withResolvers<undefined>()

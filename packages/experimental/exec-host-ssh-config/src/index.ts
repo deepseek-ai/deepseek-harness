@@ -12,8 +12,8 @@ import { DirectoryWatch } from './watch.ts'
 
 /** Cordis plugin name. */
 export const name = 'exec-host-ssh-config'
-/** Registry populated by the SSH child providers. */
-export const inject = ['execHosts']
+/** Registry populated by the SSH child providers, and the subprocess runtime every child provider injects. */
+export const inject = ['execHosts', 'subprocess']
 
 /** Discovery source and common SSH-provider configuration. */
 export interface Config {
@@ -87,7 +87,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const optional = file === join(homedir(), '.ssh', 'config')
   const select = (aliases: readonly string[]): readonly string[] =>
     parsed.hosts.length === 0 ? aliases : parsed.hosts.filter(host => aliases.includes(host))
-  const children = new Map<string, Fiber & PromiseLike<Fiber>>()
+  const children = new Map<string, Fiber<void>>()
   let disposed = false
 
   /** Remove the children of unselected aliases, then add children for selected aliases whose handles are free. */
@@ -104,7 +104,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       // A handle registered by another provider stays with that provider.
       if (children.has(host) || ctx.execHosts.list().some(execHost => execHost.handle === handle)) continue
       try {
-        const child = ctx.plugin(SshExecHost, SshExecHost.Config(Object.assign({}, common, {
+        const child = ctx.use(SshExecHost, SshExecHost.Config(Object.assign({}, common, {
           host, handle, displayName: host, configFile: file,
         })))
         children.set(host, child)

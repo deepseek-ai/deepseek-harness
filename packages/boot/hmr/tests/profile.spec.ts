@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { boot, initProfile, readProfileManifest, readProfilePatches, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
@@ -146,6 +146,88 @@ it('ignores dependency-only manifest changes and reloads a changed bundle list',
   expect([...f.ctx.loader.entries()].some(entry => entry.id === 'include:bundled')).toBe(true)
 })
 
+it('rejects queued mutations and ignores late patch events while Include still owns active HMR', async () => {
+  const f = await fixture()
+  f.commit()
+  const hmr = f.ctx.hmr
+  const provider = [...f.ctx.loader.entries()].find(entry => entry.id === 'include:hmr')!.fiber!
+  const reconcile = vi.spyOn(hmr, 'reconcileProfile')
+  const change = vi.fn(async () => {})
+  const queued = hmr.runExclusive(change)
+  const shutdown = f.ctx.fiber.dispose()
+  expect(f.ctx.fiber.state).toBe(FiberState.UNLOADING)
+  expect(provider.state).toBe(FiberState.ACTIVE)
+  f.emit(0, f.profile.patchPath)
+  await expect(queued).rejects.toThrow('HMR is disposed')
+  await shutdown
+  expect(change).not.toHaveBeenCalled()
+  expect(reconcile).not.toHaveBeenCalled()
+})
+
+it('stops a recomposition waiting for a loading plugin as soon as root teardown starts', async () => {
+  const f = await fixture()
+  f.commit()
+  const entered = Promise.withResolvers<undefined>()
+  const gate = Promise.withResolvers<undefined>()
+  f.ctx.loader.builtins.slow = { async apply() { entered.resolve(undefined); await gate.promise } }
+  const reconcile = vi.spyOn(f.ctx.hmr, 'reconcileProfile')
+  const rows = JSON.parse(readFileSync(f.profile.patchPath, 'utf8')) as [{ insert: object[] }]
+  rows[0].insert.push({ id: 'slow', name: 'cordis:slow' })
+  writeFileSync(f.profile.patchPath, JSON.stringify(rows))
+  f.emit(0, f.profile.patchPath)
+  await entered.promise
+  // The recomposition now waits for the Loader, which waits for the loading plugin.
+  const waiting = Promise.withResolvers<undefined>()
+  const settle = f.ctx.loader.await.bind(f.ctx.loader)
+  vi.spyOn(f.ctx.loader, 'await').mockImplementation(() => { waiting.resolve(undefined); return settle() })
+  await waiting.promise
+  const shutdown = f.ctx.fiber.dispose()
+  try {
+    // The recomposition stops waiting as soon as root teardown starts, while the plugin is still loading.
+    const outcome = await Promise.race([
+      (reconcile.mock.results[0]!.value as Promise<unknown>).then(() => 'resolved', (error: unknown) => error),
+      new Promise(resolve => setTimeout(resolve, 1000, 'waiting')),
+    ])
+    expect(outcome).toMatchObject({ code: 'NOT_LIVE' })
+  } finally {
+    gate.resolve(undefined)
+    await shutdown
+  }
+})
+
+it('does not resume a patch waiting for readiness when shutdown starts in the ready callback turn', async () => {
+  const f = await fixture()
+  const reconcile = vi.spyOn(f.ctx.hmr, 'reconcileProfile')
+  f.emit(0, f.profile.patchPath)
+  await Promise.resolve()
+  f.commit()
+  await f.ctx.fiber.dispose()
+  expect(reconcile).not.toHaveBeenCalled()
+})
+
+it('does not enter app-boot when shutdown begins during module comparison', async () => {
+  const f = await fixture()
+  f.commit()
+  const hmr = f.ctx.hmr
+  await hmr.runExclusive(async () => {
+    const comparison = hmr.reconcileProfile()
+    const shutdown = f.ctx.fiber.dispose()
+    await expect(comparison).rejects.toThrow('HMR is disposed')
+    await shutdown
+  })
+})
+
+it('does not start profile recomposition when shutdown interrupts a running transaction', async () => {
+  const f = await fixture()
+  f.commit()
+  const hmr = f.ctx.hmr
+  await hmr.runExclusive(async () => {
+    const shutdown = f.ctx.fiber.dispose()
+    await expect(hmr.reconcileProfile()).rejects.toThrow('HMR is disposed')
+    await shutdown
+  })
+})
+
 it('cancels queued reloads when the application exits before readiness', async () => {
   const f = await fixture()
   f.emit(0, f.profile.patchPath)
@@ -172,14 +254,183 @@ it('reports unreadable inputs and recovers after the file is corrected', async (
   expect(readFileSync(f.profile.patchPath, 'utf8')).toBe(original)
 })
 
+it('releases profile watches and readiness on provider removal without stopping standalone HMR', async () => {
+  const { profile } = await fixture()
+  const ctx = new Context()
+  ctx.baseUrl = pathToFileURL(profile.dir + '/').href
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.use(Loader)
+  await ctx.use(Timer)
+  const unsubscribe = vi.fn()
+  ctx.provide('appReady', { onReady: () => unsubscribe })
+  const hmr = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  await hmr
+  for (let i = 0; i < 2; i++) {
+    const start = watchers.length
+    const active = Promise.withResolvers<undefined>()
+    const off = ctx.on('internal/status', (fiber) => {
+      if (fiber.parent.fiber === hmr && fiber.state === FiberState.ACTIVE) active.resolve(undefined)
+    }, { global: true })
+    const provider = ctx.use((host) => { host.provide('profileContext', profile) })
+    await provider
+    await active.promise
+    off()
+    const watches = watchers.slice(start)
+    expect(watches).toHaveLength(3)
+    watches[0]!.emit('change', profile.patchPath)
+    await provider.dispose()
+    expect(watches.every(watcher => watcher.closed)).toBe(true)
+    expect(unsubscribe).toHaveBeenCalledTimes(i + 1)
+    expect(hmr.state).toBe(FiberState.ACTIVE)
+    await expect(ctx.hmr.runExclusive(() => ctx.hmr.reconcileProfile())).rejects.toThrow('requires profileContext')
+  }
+})
+
+it('continues a recomposition whose profile scope ends while it runs', async () => {
+  const { profile } = await fixture()
+  const ctx = new Context()
+  ctx.baseUrl = pathToFileURL(profile.dir + '/').href
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.use(Loader)
+  await ctx.use(Timer)
+  let commit: (() => void) | undefined
+  ctx.provide('appReady', { onReady: (listener: () => void) => { commit = listener; return () => {} } })
+  const hmr = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  await hmr
+  const active = Promise.withResolvers<undefined>()
+  const off = ctx.on('internal/status', (fiber) => {
+    if (fiber.parent.fiber === hmr && fiber.isReady) active.resolve(undefined)
+  }, { global: true })
+  const provider = ctx.use((host) => { host.provide('profileContext', profile) })
+  await provider
+  await active.promise
+  off()
+  commit?.()
+  // End the scope after the stage that stops changed entries and before app-boot restarts them.
+  type Contained = (label: string, step: () => Promise<unknown>, fallback: unknown) => Promise<unknown>
+  const contained = Reflect.get(ctx.hmr, 'contained') as Contained
+  Reflect.set(ctx.hmr, 'contained', (async (label, step, fallback) => {
+    if (label === 'expiring failed imports') await provider.dispose()
+    return contained.call(ctx.hmr, label, step, fallback)
+  }) satisfies Contained)
+  const outcome = await ctx.hmr.runExclusive(() => ctx.hmr.reconcileProfile()).then(() => undefined, (error: unknown) => error)
+  expect(Reflect.get(ctx.hmr, 'profileScope')).toBeUndefined()
+  // Only shutdown abandons the recomposition; it still reaches app-boot, which this bare tree cannot recompose.
+  expect(outcome).toMatchObject({ message: 'dsh: profile reload requires the root Include entry' })
+})
+
+it('runs a standalone configuration reload queued before the profile scope ends', async () => {
+  const { profile } = await fixture()
+  const ctx = new Context()
+  ctx.baseUrl = pathToFileURL(profile.dir + '/').href
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.use(Loader)
+  await ctx.use(Timer)
+  let commit: (() => void) | undefined
+  ctx.provide('appReady', { onReady: (listener: () => void) => { commit = listener; return () => {} } })
+  const hmr = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  await hmr
+  const active = Promise.withResolvers<undefined>()
+  const off = ctx.on('internal/status', (fiber) => {
+    if (fiber.parent.fiber === hmr && fiber.isReady) active.resolve(undefined)
+  }, { global: true })
+  const provider = ctx.use((host) => { host.provide('profileContext', profile) })
+  await provider
+  await active.promise
+  off()
+  commit?.()
+  const refresh = vi.fn(async () => {})
+  const start = watchers.length
+  await ctx.hmr.watchConfig(join(profile.home, 'standalone.yml'), refresh)
+  const hold = Promise.withResolvers<undefined>()
+  const holding = ctx.hmr.runExclusive(() => hold.promise)
+  watchers[start]!.emit('change', join(profile.home, 'standalone.yml'))
+  await provider.dispose()
+  hold.resolve(undefined)
+  await holding
+  await ctx.hmr.runExclusive(async () => {})
+  expect(refresh).toHaveBeenCalledOnce()
+})
+
+it('runs a standalone configuration reload whose profile ends before application readiness', async () => {
+  const { profile } = await fixture()
+  const ctx = new Context()
+  ctx.baseUrl = pathToFileURL(profile.dir + '/').href
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.use(Loader)
+  await ctx.use(Timer)
+  let commit: (() => void) | undefined
+  ctx.provide('appReady', { onReady: (listener: () => void) => { commit = listener; return () => {} } })
+  const hmr = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  await hmr
+  const active = Promise.withResolvers<undefined>()
+  const off = ctx.on('internal/status', (fiber) => {
+    if (fiber.parent.fiber === hmr && fiber.isReady) active.resolve(undefined)
+  }, { global: true })
+  const provider = ctx.use((host) => { host.provide('profileContext', profile) })
+  await provider
+  await active.promise
+  off()
+  const refresh = vi.fn(async () => {})
+  const start = watchers.length
+  await ctx.hmr.watchConfig(join(profile.home, 'standalone.yml'), refresh)
+  // The reload waits for the profile's startup, which never commits before the profile ends.
+  watchers[start]!.emit('change', join(profile.home, 'standalone.yml'))
+  await provider.dispose()
+  expect(commit).toBeDefined()
+  await vi.waitFor(() => { expect(refresh).toHaveBeenCalledOnce() })
+  expect(refresh).toHaveBeenCalledOnce()
+})
+
+it('removes the profile provider without waiting for a recomposition that profile started', async () => {
+  const { profile } = await fixture()
+  const ctx = new Context()
+  ctx.baseUrl = pathToFileURL(profile.dir + '/').href
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.use(Loader)
+  await ctx.use(Timer)
+  let commit: (() => void) | undefined
+  ctx.provide('appReady', { onReady: (listener: () => void) => { commit = listener; return () => {} } })
+  const hmr = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+  await hmr
+  const active = Promise.withResolvers<undefined>()
+  const off = ctx.on('internal/status', (fiber) => {
+    if (fiber.parent.fiber === hmr && fiber.isReady) active.resolve(undefined)
+  }, { global: true })
+  const start = watchers.length
+  const provider = ctx.use((host) => { host.provide('profileContext', profile) })
+  await provider
+  await active.promise
+  off()
+  commit?.()
+  const entered = Promise.withResolvers<undefined>()
+  const gate = Promise.withResolvers<undefined>()
+  vi.spyOn(ctx.hmr, 'reconcileProfile').mockImplementation(async () => {
+    entered.resolve(undefined)
+    await gate.promise
+    return { warnings: [], pending: [] }
+  })
+  writeFileSync(profile.patchPath, '[]\n')
+  watchers[start]!.emit('change', profile.patchPath)
+  await entered.promise
+  try {
+    // A recomposition can wait for the provider being removed, so removing it must not wait for the recomposition.
+    const removed = await Promise.race([provider.dispose().then(() => 'removed'), new Promise(resolve => setTimeout(resolve, 1000, 'waiting'))])
+    expect(removed).toBe('removed')
+  } finally {
+    gate.resolve(undefined)
+    await ctx.hmr.runExclusive(async () => {})
+  }
+})
+
 it('rejects a profile launcher that omits application readiness', async () => {
   const ctx = new Context()
   ctx.baseUrl = pathToFileURL(process.cwd() + '/').href
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Loader)
-  await ctx.plugin(Timer)
+  await ctx.use(Loader)
+  await ctx.use(Timer)
   ctx.provide('profileContext', {} as ProfileContext)
-  await expect(ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })).rejects.toThrow('Profile HMR requires application readiness')
+  await expect(ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })).rejects.toThrow('Profile HMR requires application readiness')
 })
 
 it('cancels a queued module notification when startup is interrupted', async () => {

@@ -233,6 +233,8 @@ export interface MarkdownRenderContext {
   readonly textInteractionSource?: boolean
   /** Inside an anchor's children: interactive mentions must not nest there. */
   readonly inLink?: boolean
+  /** Rendering an image that is alone on its source line in a paragraph with other content. */
+  readonly imageLine?: ImageLine
   /** Reference targets visible to this pass. */
   readonly targets: ReferenceTargets
   /** Footnote identifiers in first-reference order; a footnote's number is its 1-based index here. */
@@ -292,7 +294,7 @@ function renderBlockEntries(
   const entries: BlockEntry[] = []
   for (const [index, block] of blocks.entries()) {
     if (block.type === 'paragraph') {
-      entries.push({ paragraph: renderChildren(block.children, context) })
+      entries.push({ paragraph: renderParagraph(block.children, context) })
     } else {
       const element = renderNode(block, index, context)
       if (element !== null) entries.push({ element })
@@ -308,12 +310,51 @@ function renderChildren(
   return nodes.map((node, index) => renderNode(node, index, context))
 }
 
+/** The sides on which an image on a line of its own meets other content of its paragraph. */
+interface ImageLine {
+  readonly above: boolean
+  readonly below: boolean
+}
+
+function imageLineClass(line: ImageLine | undefined): string | undefined {
+  return line && clsx(css.imageLine, line.above && css.contentAbove, line.below && css.contentBelow)
+}
+
+function isImage(node: Md.PhrasingContent | undefined): boolean {
+  return node?.type === 'image' || node?.type === 'imageReference'
+}
+
+/** Whether the image at `index` shares its source line with no other content of the paragraph. */
+function aloneOnLine(nodes: readonly Md.PhrasingContent[], index: number): boolean {
+  const before = nodes[index - 1]
+  const after = nodes[index + 1]
+  return (before === undefined || before.type === 'break' || (before.type === 'text' && /\n[^\S\n]*$/u.test(before.value)))
+    && (after === undefined || after.type === 'break' || (after.type === 'text' && /^[^\S\n]*\n/u.test(after.value)))
+}
+
+/**
+ * Render a paragraph's children. Beside text or other content, an image alone on its source line
+ * renders as a block, so the caption on the next line sits under it; the block ends its line, which
+ * replaces a hard break after it. A paragraph of images only keeps them side by side.
+ */
+function renderParagraph(nodes: readonly Md.PhrasingContent[], context: MarkdownRenderContext): ReactNode[] {
+  const imagesOnly = nodes.every(node => isImage(node) || node.type === 'break'
+    || (node.type === 'text' && node.value.trim() === ''))
+  if (imagesOnly) return renderChildren(nodes, context)
+  const ownLine = (index: number) => isImage(nodes[index]) && aloneOnLine(nodes, index)
+  return nodes.map((node, index) => {
+    if (node.type === 'break' && ownLine(index - 1)) return '\n'
+    if (!ownLine(index)) return renderNode(node, index, context)
+    return renderNode(node, index, { ...context, imageLine: { above: index > 0, below: index < nodes.length - 1 } })
+  })
+}
+
 function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderContext): ReactNode {
   switch (node.type) {
     case 'text':
       return node.value
     case 'paragraph':
-      return <p key={key}>{renderChildren(node.children, context)}</p>
+      return <p key={key}>{renderParagraph(node.children, context)}</p>
     case 'heading':
       return createElement(`h${node.depth}`, { key }, ...renderChildren(node.children, context))
     case 'blockquote':
@@ -802,15 +843,17 @@ function inlineCodeHttpUrl(value: string): string | undefined {
 
 function renderImage(url: string, alt: string, key: Key, context: MarkdownRenderContext): ReactNode {
   return <MarkdownImage key={`${key}:${url}`} destination={url} alt={alt}
-    pathImages={context.pathImages} streaming={context.streaming} inLink={context.inLink === true} />
+    pathImages={context.pathImages} streaming={context.streaming} inLink={context.inLink === true}
+    line={context.imageLine} />
 }
 
-function MarkdownImage({ destination, alt, pathImages, streaming, inLink }: {
+function MarkdownImage({ destination, alt, pathImages, streaming, inLink, line }: {
   destination: string
   alt: string
   pathImages: MarkdownPathImages | undefined
   streaming: boolean
   inLink: boolean
+  line: ImageLine | undefined
 }): ReactNode {
   const { fileImages } = useMarkdownDelegate()
   const [load] = useState(nextImageLoad)
@@ -819,14 +862,16 @@ function MarkdownImage({ destination, alt, pathImages, streaming, inLink }: {
   const file = streaming ? undefined : parseFileLink(destination)
   const resolved = file === undefined ? undefined : fileImages?.resolve(file.path)
   const src = resolved === undefined ? imageSource(destination, pathImages, load) : freshImageUrl(resolved, load)
-  if (src === undefined) return <span ref={fallbackRef} className={css.imageAlt}>{alt}</span>
-  return <LoadedMarkdownImage key={src} src={src} alt={alt} destination={destination} preview={inLink ? undefined : fileImages} />
+  if (src === undefined) return <span ref={fallbackRef} className={clsx(css.imageAlt, imageLineClass(line))}>{alt}</span>
+  return <LoadedMarkdownImage key={src} src={src} alt={alt} destination={destination} line={line}
+    preview={inLink ? undefined : fileImages} />
 }
 
-function LoadedMarkdownImage({ src, alt, destination, preview }: {
+function LoadedMarkdownImage({ src, alt, destination, line, preview }: {
   src: string
   alt: string
   destination: string
+  line: ImageLine | undefined
   preview: ReturnType<typeof useMarkdownDelegate>['fileImages']
 }): ReactNode {
   const { getTriggerProps } = useMarkdownDelegate()
@@ -835,12 +880,14 @@ function LoadedMarkdownImage({ src, alt, destination, preview }: {
   const close = useCallback(() => { setOpen(false) }, [])
   const imageMeta = useMemo((): MarkdownNodeMeta => ({ kind: 'image', alt, url: destination }), [alt, destination])
   const imageRef = useMarkdownNodeRef(imageMeta)
-  if (failed) return <span ref={imageRef} className={css.imageAlt}>{preview === undefined ? '' : `${preview.labels.failed} · `}{alt || destination}</span>
+  if (failed) return <span ref={imageRef} className={clsx(css.imageAlt, imageLineClass(line))}>{preview === undefined ? '' : `${preview.labels.failed} · `}{alt || destination}</span>
   const file = parseFileLink(destination)
   const contextMenuProps = getTriggerProps?.({ kind: 'image', url: src, ...(file === undefined ? {} : { path: file.path }) })
   const imageProps = { className: css.image, src, alt, onError: () => { setFailed(true) },
     loading: 'lazy' as const, decoding: 'async' as const, referrerPolicy: 'no-referrer' as const }
-  if (preview === undefined) return <img ref={imageRef} {...imageProps} {...contextMenuProps} />
+  if (preview === undefined) {
+    return <img ref={imageRef} {...imageProps} className={clsx(css.image, imageLineClass(line))} {...contextMenuProps} />
+  }
   const localFileName = file?.path.split(/[\\/]/u).at(-1)
   const urlFileName = destination.split('/').at(-1)?.split(/[?#]/u)[0]
   const exportName = localFileName || urlFileName || 'image'
@@ -851,7 +898,7 @@ function LoadedMarkdownImage({ src, alt, destination, preview }: {
     name={exportName}
   />
   return <>
-    <button ref={imageRef} type="button" className={css.imageButton} title={preview.labels.open}
+    <button ref={imageRef} type="button" className={imageLineClass(line) ?? css.imageButton} title={preview.labels.open}
       {...contextMenuProps}
       aria-label={alt ? `${preview.labels.open}: ${alt}` : preview.labels.open}
       onClick={() => { setOpen(true) }}>{img}</button>

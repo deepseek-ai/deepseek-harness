@@ -20,7 +20,7 @@ class SurveyAdapter extends FakeAdapter {
  * @param ctx - Cordis context in the historical CLI.
  */
 export async function apply(ctx) {
-  await ctx.plugin(SurveyAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
+  await ctx.use(SurveyAdapter, { modes: { text: createTextMode() }, selfId: 'bot-user' })
   const bot = ctx.bots.find(candidate => candidate instanceof SurveyAdapter)
   ctx.effect(() => ctx.im.sources.provide({ id: 'survey', bot: 'fake:bot', writable: true }))
   const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'

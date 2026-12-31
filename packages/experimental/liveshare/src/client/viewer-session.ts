@@ -9,6 +9,7 @@
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-client-connection/client'
 // Type-only: pulls the Workspace navigation service merge (`ctx.uiWorkspace`).
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -33,13 +34,12 @@ interface ViewerTargetWindow {
  * Selecting a Session is the Workspace navigation action's to perform, so this page asks
  * `uiWorkspace` for the same selection the sidebar's own Session rows ask for; the session list
  * says when the Host has published the Session this page presents.
- * @param ctx - browser context of the viewer's module table.
+ * @param ctx - viewer plugin context that injects `sessions` and `uiWorkspace`.
  */
 export function openSharedSession(ctx: ClientContext): void {
   const target = (globalThis as ViewerTargetWindow).__DSH_LIVESHARE_VIEWER__
   if (target === undefined || target.sessionId === '') return
-  const sessions = ctx.get('sessions')
-  if (sessions === undefined) return
+  const sessions = ctx.sessions
   const wanted = target.sessionId as SessionId
   const listed = (): boolean => sessions.list.getSnapshot().byId[wanted] !== undefined
   const open = (): void => { ctx.uiWorkspace.openSession(wanted) }

@@ -35,13 +35,13 @@ async function runtime(root: string, roster?: { default: string; declared: reado
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(JsonlSessionPersistence, { root })
+  await ctx.use(AgentLoop, {})
   if (roster !== undefined) {
-    await ctx.plugin(Loader)
-    await ctx.plugin(AgentPresets, { default: roster.default })
+    await ctx.use(Loader)
+    await ctx.use(AgentPresets, { default: roster.default })
     for (const id of roster.declared) {
-      await ctx.plugin({
+      await ctx.use({
         inject: ['agentPresets'],
         async* apply(child: Context) { yield await child.agentPresets.register({ id, plugins: [] }) },
       })
@@ -87,6 +87,33 @@ describe('SDK Session agent presets', () => {
     const second = await runtime(root, { default: 'standard', declared: ['standard', 'ptc'] })
     await second.server.resume({ sessionId })
     expect(second.ctx.agentPresets.composedPreset(second.ctx.agents.get(sessionId)!.ctx)).toBe('ptc')
+  })
+
+  it.each(['standard', 'cordis'])('starts a session with the same native preset for %s', async (id) => {
+    const { ctx, turn } = await runtime(await storageRoot(), { default: id, declared: ['standard', 'ptc'] })
+    const sessionId = brandString<SessionId>('native')
+    await turn(sessionId)
+    const agent = ctx.agents.get(sessionId)!
+    expect(agent.session.header.agentPreset).toBe('standard')
+    expect(ctx.agentPresets.composedPreset(agent.ctx)).toBe('standard')
+  })
+
+  it('continues a recorded Creator session in Legacy mode while new sessions use Agent Mode', async () => {
+    const root = await storageRoot()
+    const sessionId = brandString<SessionId>('creator')
+    const first = await runtime(root, { default: 'cordis', declared: ['cordis', 'standard'] })
+    await first.turn(sessionId)
+    await first.stop()
+
+    const { ctx, server, turn } = await runtime(root, { default: 'ptc', declared: ['ptc', 'standard'] })
+    await server.resume({ sessionId })
+    await turn(sessionId)
+    const agent = ctx.agents.get(sessionId)!
+    expect(agent.session.header.agentPreset).toBe('cordis')
+    expect(ctx.agentPresets.composedPreset(agent.ctx)).toBe('standard')
+    const fresh = brandString<SessionId>('new')
+    await turn(fresh)
+    expect(ctx.agentPresets.composedPreset(ctx.agents.get(fresh)!.ctx)).toBe('ptc')
   })
 
   it('joins the default on resume of a Session that records no preset, and records it with the next turn', async () => {

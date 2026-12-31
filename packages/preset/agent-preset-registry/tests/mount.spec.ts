@@ -17,7 +17,7 @@ import { activeCompositionModules, mountedCompositionRows } from '../src/composi
 it('keeps active module order without a base URL and excludes inactive, disabled, and group rows', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.first = { apply() {} }
   ctx.loader.builtins.last = { apply() {} }
   ctx.loader.builtins.group = Group
@@ -137,7 +137,7 @@ it('mounts a profile-denied row disabled and the same row active once exempted',
   const loadedWhileDenied: boolean[] = []
   // A scope inherits the dependency API of the context that mints it, and the
   // preset tree needs `loader`, so the mounts run under a loader-injecting row.
-  await ctx.plugin({ inject: ['loader'], async apply(owner: Context) {
+  await ctx.use({ inject: ['loader'], async apply(owner: Context) {
     const deniedScope = createScope(owner, {})
     scopes.push(deniedScope)
     mounts.push(await mountPreset(deniedScope.ctx, 'denied', [row]))
@@ -209,7 +209,7 @@ it('mounts a row that a bundle lists in its preset from the package that bundle 
         name: 'web', dir: profileDir, patchPath: join(profileDir, 'cordis.patch.yml'), home, cwd: home, installAnchor,
         startedBundles: ['base'], overlayPaths: [], telemetryDisabledEnv: undefined,
       } satisfies ProfileContext)
-      await ctx.plugin(PluginPackages, { resolution })
+      await ctx.use(PluginPackages, { resolution })
       await declare(ctx.extend({ baseUrl: pathToFileURL(profileDir).href + '/' }), preset)
       const compositions = await ctx.agentPresets.compositionInventory()
       return {

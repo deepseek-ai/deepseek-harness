@@ -205,10 +205,10 @@ export class ExecHostFiles {
     const reads = operations(undefined)
     return {
       ...reads,
-      writeText: (target, content, expected, signal, sandboxPolicy) =>
-        operations(sandboxPolicy).writeText(target, content, expected, signal),
-      writeBytes: (target, data, expected, signal, sandboxPolicy) =>
-        operations(sandboxPolicy).writeBytes(target, data, expected, signal),
+      writeText: (target, content, options, signal, sandboxPolicy) =>
+        operations(sandboxPolicy).writeText(target, content, options, signal),
+      writeBytes: (target, data, options, signal, sandboxPolicy) =>
+        operations(sandboxPolicy).writeBytes(target, data, options, signal),
       editText: (target, edit, expected, signal, sandboxPolicy) => operations(sandboxPolicy).editText(target, edit, expected, signal),
       patchText: (target, hunks, expected, signal, sandboxPolicy) =>
         operations(sandboxPolicy).patchText(target, hunks, expected, signal),

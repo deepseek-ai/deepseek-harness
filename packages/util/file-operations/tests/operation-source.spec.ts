@@ -36,7 +36,7 @@ describe('fileOperation source is self-contained', () => {
     const env = { fs, path, platform: process.platform, cwd: dir }
     const file = path.join(dir, 'a.txt')
 
-    expect(await remote({ op: 'write', path: file, display: file, content: 'one\r\ntwo\r\n', expected: undefined, basisMaxBytes: 1024 }, env))
+    expect(await remote({ op: 'write', path: file, display: file, content: 'one\r\ntwo\r\n', options: { createMode: 0o644 }, basisMaxBytes: 1024 }, env))
       .toMatchObject({ operation: 'create', before: null })
     expect(await remote({ op: 'read', path: file, display: file }, env)).toBe('one\r\ntwo\r\n')
     expect(await remote({ op: 'readRegular', path: 'a.txt', cwd: undefined }, env))
@@ -52,6 +52,53 @@ describe('fileOperation source is self-contained', () => {
       tail: Uint8Array
     }
     expect([step.text, [...step.tail]]).toEqual(['', [0xe2]])
+  })
+
+  it.for([0o000, 0o600, 0o644, 0o751, 0o777] as const)('accepts creation mode %i without module scope', async (createMode, context) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'dsh-fs-mode-'))
+    context.onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const file = path.join(dir, 'output')
+    await compile()(
+      { op: 'write', path: file, display: file, content: 'x', options: { createMode }, basisMaxBytes: 0 },
+      { fs, path, platform: process.platform, cwd: dir },
+    )
+    const info = await fs.stat(file)
+    expect(info.size).toBe(1)
+    if (process.platform !== 'win32') {
+      const reference = path.join(dir, 'reference')
+      await writeFile(reference, '', { mode: createMode })
+      expect(info.mode & 0o777).toBe((await fs.stat(reference)).mode & 0o777)
+    }
+  })
+
+  it.for(['local', 'daemon'])('rejects malformed write options before a %s write', async (host, context) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'dsh-fs-options-'))
+    context.onTestFinished(() => rm(dir, { recursive: true, force: true }))
+    const run: RemoteFunction = host === 'local' ? fileOperation : compile()
+    const env = { fs, path, platform: process.platform, cwd: dir }
+    const file = path.join(dir, 'new.txt')
+    const write = { op: 'write', path: file, display: file, content: 'new', basisMaxBytes: 0 } as const
+    const invalidModes = [-1, 0o1000, 0o4755, 0.5, NaN, Infinity, '0644'].map(createMode => ({ createMode }))
+    for (const options of [null, 0o600, {}, ...invalidModes, { createMode: 0o644, kind: 'createIfAbsent' }]) {
+      // @ts-expect-error The worker can receive untyped requests from a plugin.
+      await expect(run({ ...write, options }, env)).rejects.toMatchObject({
+        code: 'FS_INVALID_ARGUMENT',
+        message: `cannot write "${file}": set createMode to an integer from 0o000 through 0o777 and put the write guard in options.expected`,
+      })
+    }
+    expect(await fs.readdir(dir)).toEqual([])
+    await writeFile(file, 'original')
+    const legacy = { ...write, expected: { kind: 'createIfAbsent' } } as const
+    const mixed = { ...legacy, options: { createMode: 0o644 } } as const
+    // @ts-expect-error A guard left at the top level must not turn into an unconditional write.
+    await expect(run(mixed, env)).rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT' })
+    for (const expected of [null, false, { version: 'v' }, { kind: 'other' }, { kind: 'replaceIfVersion' },
+      { kind: 'createIfAbsent', version: 'v' }, { kind: 'replaceIfVersion', version: 'v', extra: 0 },
+      { kind: 'replaceIfVersion', version: 1 }]) {
+      // @ts-expect-error A malformed wire guard must never authorize a replacement.
+      await expect(run({ ...write, options: { createMode: 0o644, expected } }, env)).rejects.toMatchObject({ code: 'FS_INVALID_ARGUMENT' })
+    }
+    expect(await readFile(file, 'utf8')).toBe('original')
   })
 
   it('reports a rule failure as a coded error without module scope', async (context) => {

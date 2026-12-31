@@ -26,8 +26,9 @@ async function setup() {
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true, systemPrompt: { includeRuntimeContext: false } })
   const harness = await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(SubagentRuntime)
-  const fiber = await ctx.plugin(control)
+  await ctx.use(SubagentRuntime)
+  const fiber = ctx.use(control)
+  await fiber
   const handle = await ctx.agents.create({ sessionId: brandString<SessionId>('waiting') })
   const other = await harness.create(brandString<SessionId>('other'))
   return { ctx, harness, fiber, handle, agent: handle.agent, other }
@@ -213,7 +214,7 @@ describe('wait_agent', () => {
       return execute(args, exec)
     })
     const { result } = await startWait(ctx, agent)
-    expect(await result).toMatchObject({ isError: true, error: { message: 'cannot create effect on inactive context' } })
+    expect(await result).toMatchObject({ isError: true, error: { message: 'fiber is not live' } })
     await disposal
     expect(vi.getTimerCount()).toBe(0)
   })
@@ -302,7 +303,7 @@ describe('wait_agent', () => {
     expect(await result).toMatchObject({ isError: true, error: { info: { code: 'WAIT_UNAVAILABLE' } } })
     expect(vi.getTimerCount()).toBe(0)
     expect(ctx.tools.get('wait_agent')).toBeUndefined()
-    await ctx.plugin(control)
+    await ctx.use(control)
     agent.inject(input())
     expect(await (await startWait(ctx, agent)).result).toMatchObject({ isError: false, value: { timedOut: false } })
   })

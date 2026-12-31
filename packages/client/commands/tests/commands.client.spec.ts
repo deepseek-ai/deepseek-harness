@@ -21,10 +21,10 @@ const entry = {
 it('does not publish a service until a provider is loaded', async () => {
   const ctx = context()
   applyHost()
-  await ctx.plugin({ apply }).await()
+  await ctx.use({ apply })
   expect(ctx.get('commandUi')).toBeUndefined()
-  const provider = ctx.plugin(TestProvider)
-  await provider.await()
+  const provider = ctx.use(TestProvider)
+  await provider
   expect(ctx.commandUi).toBeInstanceOf(TestProvider)
   await provider.dispose()
   expect(ctx.get('commandUi')).toBeUndefined()
@@ -33,16 +33,16 @@ it('does not publish a service until a provider is loaded', async () => {
 it('releases both names with the consumer, without affecting another provider', async () => {
   const ctx = context()
   const other = context()
-  await ctx.plugin(TestProvider).await()
-  await other.plugin(TestProvider).await()
-  const consumer = ctx.plugin({
+  await ctx.use(TestProvider)
+  await other.use(TestProvider)
+  const consumer = ctx.use({
     inject: ['commandUi'],
     apply(scope: Context) {
       scope.commandUi.register(entry)
       scope.commandUi.decorate(entry)
     },
   })
-  await consumer.await()
+  await consumer
   const service = ctx.commandUi
   expect(() => service.register(entry)).toThrow('duplicate contribution')
   expect(() => service.decorate(entry)).toThrow('duplicate decoration')

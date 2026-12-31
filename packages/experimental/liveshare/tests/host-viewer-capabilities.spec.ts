@@ -111,9 +111,9 @@ async function harness(services: Readonly<Record<string, unknown>> = { pluginMan
   onTestFinished(() => ctx.fiber.dispose())
   ctx.provide('connection', connectionService(routes))
   for (const [name, service] of Object.entries(services)) ctx.provide(name, service as never)
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(TypertRegistry)
   ctx.typert.register(endpointContribution('@fixture/platform', [...CATALOG.endpoints]))
-  await ctx.plugin(RemoteAccessService)
+  await ctx.use(RemoteAccessService)
   stubRelay()
   const config: Config = { ownerStateFile: file }
   const stop = await apply(ctx, config)
@@ -207,15 +207,15 @@ function expectNoFilesystemCalls(): void {
  * Mount a plugin manager as its own plugin, so a case can withdraw it.
  * @param ctx - The owner host.
  * @param listBundles - The listing the manager answers with.
- * @returns The plugin fiber that provides the manager.
+ * @returns The plugin fiber that provides the manager, once active.
  */
 async function mountPluginManager(ctx: Context, listBundles: BundleTitleSource['listBundles']) {
-  const fiber = ctx.plugin({
+  const fiber = ctx.use({
     name: 'fixture-plugin-manager',
     apply: (scope: Context) => { scope.provide('pluginManager', { listBundles } as never) },
   })
   await fiber
-  return fiber
+  return { fiber }
 }
 
 /** A listing whose answer the case decides. */
@@ -372,7 +372,7 @@ describe('the plugin manager report the offer waits for', () => {
 
   it('regroups an offer it already read when another plugin manager reports different bundles', async () => {
     const host = await harness({})
-    const first = await mountPluginManager(host.ctx, async () => [
+    const { fiber: first } = await mountPluginManager(host.ctx, async () => [
       { name: '@fixture/git-bundle', meta: { title: 'Git' }, rows: [{ moduleName: '@fixture/platform' }] },
     ])
     await settle()
@@ -396,11 +396,11 @@ describe('the plugin manager report the offer waits for', () => {
     onTestFinished(() => { warn.mockRestore() })
     const host = await harness({})
     const answered = pendingListing()
-    const answeredManager = await mountPluginManager(host.ctx, () => answered.promise)
+    const { fiber: answeredManager } = await mountPluginManager(host.ctx, () => answered.promise)
     await answeredManager.dispose()
     answered.resolve([{ name: '@fixture/git-bundle', meta: { title: 'Git' }, rows: [{ moduleName: '@fixture/platform' }] }])
     const failed = pendingListing()
-    const failedManager = await mountPluginManager(host.ctx, () => failed.promise)
+    const { fiber: failedManager } = await mountPluginManager(host.ctx, () => failed.promise)
     await failedManager.dispose()
     failed.reject(new Error('bundle listing failed'))
     await settle()
@@ -415,11 +415,11 @@ describe('the plugin manager report the offer waits for', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     ctx.provide('connection', connectionService(new Map()))
-    await ctx.plugin(TypertRegistry)
-    await ctx.plugin(RemoteAccessService)
+    await ctx.use(TypertRegistry)
+    await ctx.use(RemoteAccessService)
     const listBundles = vi.fn(async () => [])
-    const manager = await mountPluginManager(ctx, listBundles)
-    const host = ctx.plugin(ShareHost, { ownerStateFile: join(directory, 'owner.json') } satisfies Config)
+    const { fiber: manager } = await mountPluginManager(ctx, listBundles)
+    const host = ctx.use(ShareHost, { ownerStateFile: join(directory, 'owner.json') } satisfies Config)
     await host
     await settle()
     expect(listBundles).toHaveBeenCalledTimes(1)

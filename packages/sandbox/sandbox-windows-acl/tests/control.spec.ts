@@ -25,7 +25,7 @@ describe.skipIf(process.platform !== 'win32')('managed Windows ACL control pipe'
     await mkdir(workspace)
     await mkdir(temp)
     ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     const runner = fileURLToPath(new URL('../src/runner.ts', import.meta.url))
     const fixture = fileURLToPath(new URL('../../../subprocess/win32-process/tests/fixtures/console-state.ts', import.meta.url))
     const handle = ctx.subprocess.spawn({
@@ -48,7 +48,7 @@ describe.skipIf(process.platform !== 'win32')('managed Windows ACL control pipe'
   it('preserves binary bytes through the Job and restricted-token runners while denying writes', async () => {
     scratch = await mkdtemp(join(tmpdir(), 'dsh-acl-control-'))
     ctx = new Context()
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     const runner = fileURLToPath(new URL('../src/runner.ts', import.meta.url))
     const helper = import.meta.resolve('@deepseek-ai/dsh-subprocess/src/control.ts')
     const program = `

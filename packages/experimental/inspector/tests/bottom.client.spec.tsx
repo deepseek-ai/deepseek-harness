@@ -50,7 +50,7 @@ async function setup() {
   runtime.ctx.provide('locale', locale)
   runtime.slots.installLocale(locale)
   locale.setLocale('en')
-  await runtime.ctx.plugin(ShortcutsService, syncedConfig({})).await()
+  await runtime.ctx.use(ShortcutsService, syncedConfig({}))
   await expect.poll(() => runtime.ctx.shortcuts.config.getSnapshot().status).toBe('ready')
   await runtime.declare({ 'shell.bottom': { kind: 'single', scope: 'root' } })
   const listeners = new Set<(capture: StallProfileSummary | undefined) => void>()

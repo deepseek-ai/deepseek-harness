@@ -38,7 +38,7 @@ export async function mount(planes: Planes = {}): Promise<Context> {
       describe: (ref: string) => Promise.resolve({ configured: (stored[ref]?.length ?? 0) > 0 }),
     } as never)
   }
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(DeepSeekAuth)
   const { account } = planes
   if (account !== undefined) ctx.effect(() => ctx.deepseekAuth.registerSource(account), 'test: account source')
   return ctx

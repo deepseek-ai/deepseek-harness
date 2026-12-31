@@ -32,13 +32,13 @@ describe('workspace-files client apply', () => {
         }
       },
     } as never)
-    const fiber = ctx.plugin({ inject: [...inject], apply })
+    const fiber = ctx.use({ inject: [...inject], apply })
     onTestFinished(async () => {
       await fiber.dispose()
       await remote.dispose()
       await Promise.all(pulls)
     })
-    await fiber.await()
+    await fiber
 
     expect(registered.map(provider => provider.protocol)).toEqual(['file'])
     const signal = controller.signal

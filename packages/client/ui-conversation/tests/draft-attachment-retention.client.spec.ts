@@ -57,11 +57,11 @@ async function bench(prepare?: () => void) {
   let reference = runtime.sessions.retain(sessionId())
   await reference.ready
   const hub = new InputHub(runtime.ctx, makeTranslate(zh, {}))
-  await runtime.ctx.plugin(ConversationController, {
+  await runtime.ctx.use(ConversationController, {
     input: hub,
     blocks: new ComposerBlockRegistry(),
     maxConcurrentFileUploads: createSnapshotStore(2),
-  }).await()
+  })
   const root = runtime.ctx.get('conversation') as ConversationController
   const shellNow = () => hub.shellFor(runtime.sessions.binding(SESSION)!)
   const shell = shellNow()

@@ -28,11 +28,11 @@ it.each([false, true])('queues recordings during startup and honors waiting canc
     const fixtureUrl = new URL('./worker.fixture.mjs', import.meta.url).href
     await writeFile(worker, `await fetch('http://127.0.0.1:${address.port}/');\nawait import(${JSON.stringify(fixtureUrl)});\n`)
     vi.mocked(inspectRuntime).mockResolvedValue({ tokens: root, model: root, vad: root, worker })
-    await ctx.plugin(LocalSubprocess)
-    await ctx.plugin(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
+    await ctx.use(LocalSubprocess)
+    await ctx.use(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
     const spawn = vi.spyOn(ctx.subprocess, 'spawn')
     const enqueue = vi.spyOn(SenseVoiceWorker.prototype, 'transcribe')
-    await ctx.plugin(Provider, { dataRoot: root, idleTimeoutMs: 0, maxPending: 2 })
+    await ctx.use(Provider, { dataRoot: root, idleTimeoutMs: 0, maxPending: 2 })
     const speech = ctx.get('speechToText')!
     await vi.waitFor(() => { expect(speech.snapshot().providers[0]?.preparation.phase).toBe('standby') })
     const firstSpec = speech.resolve({ audio: new Uint8Array([1, 2]), language: 'zh' })

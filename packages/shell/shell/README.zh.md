@@ -39,7 +39,7 @@ console.log(result.exitCode, result.stdout.text)
 
 ### 后台进程
 
-以 `onExpiry: 'none'` 解析请求并保留句柄：不布置任何 deadline，进程一直跑到被 kill 或自行结束。用 `readOutput()` 增量读取输出——连续读取绝不会重复交付，有损读取会指向完整流的 spill 文件。用 `kill()` 终止由提供方管理的进程范围（直接命令结束后返回 `false`），并等待 `done` 完成直接命令结算。job id、所有权、轮询与通知属于通用 `ctx.jobs` 运行时，工具层会把句柄注册进去。`ShellProcess.observed` 在同一份捕获流上暴露非消费的偏移读取器——供独立于消费游标的观察者使用，例如任务注册表的拉取源——包括被拒绝的 spawn 留在 stderr 上的 `spawn failed: …` 提示。
+用 `onExpiry: 'none'` 解析请求时，命令没有 deadline。`readOutput()` 只消费一次增量输出。若读取有损且保留了完整输出流，读取结果包含 spill 路径。观察者可通过 `ShellProcess.observed` 按字节偏移独立读取，包括 stderr 上的提供方失败提示。命令运行时，`kill()` 请求终止提供方管理的整个进程范围并返回 `true`。重复调用或直接命令结算后再调用时返回 `false`。等待 `done` 即可确认直接命令结束。工具向 `ctx.jobs` 登记任务，任务标识、轮询和通知由该服务管理。
 
 ### deadline 与有界等待
 
@@ -53,7 +53,7 @@ seam 只有两种到期策略，没有任何移交协议。`'kill'` 在 deadline
 
 ### 选择并组合一个执行器
 
-seam 本身不是执行器：每个组合只挂载一个提供方，工具即可不加改动地工作。在 POSIX 上，`dsh-bash-local` 以全新的 `bash -c` 进程运行命令，`dsh-bash-sandbox` 则通过沙箱能力限制每条命令；在 Windows 上，对应实现是 `dsh-pwsh-local` 与 `dsh-pwsh-sandbox`。每个执行器的 `program` 标识所有命令实际启动的可执行文件，遥测探测使用同一值。`bash` 与 `pwsh` 工具只在挂载沙箱执行器时公布升权字段。最小的组合只需执行器本身：
+挂载一个 `ctx.shell` 提供方。本地提供方通过[共享执行器基类](../shell-local/README.zh.md) 调用 `ctx.subprocess` 运行命令。基础 bundle 在 POSIX 上选择 `dsh-bash-sandbox`，在 Windows 上选择 `dsh-pwsh-sandbox`。两者分别继承 `dsh-bash-local` 和 `dsh-pwsh-local`。遥测通过 `program` 属性识别可执行文件。`bash` 和 `pwsh` 工具仅在挂载沙箱执行器时公布升权字段。如需使用不受沙箱限制的 Bash 提供方，可在包含子进程服务的组合中添加以下条目。
 
 ```yaml
 - id: bash
@@ -87,13 +87,9 @@ seam 本身不是执行器：每个组合只挂载一个提供方，工具即可
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口：抽象 `ShellExecutor` 服务与共享设置命名空间 |
+| [`src/index.ts`](src/index.ts) | 抽象服务 `ShellExecutor` 和 `ctx.shell` 声明 |
 | [`src/types.ts`](src/types.ts) | 请求/spec 词汇、`ShellExecution`、`ShellRunResult` 与沙箱事实 |
 | [`src/render.ts`](src/render.ts) | `parseExitStatus`：shell 工具共享的退出状态标记约定 |
-
-### 设置命名空间
-
-`SHELL_SETTINGS_NAMESPACE` 由此处导出而非由某个提供方导出，因为它命名的是能力而不是实现：一个宿主只组装一个 `ctx.shell` 提供方，因此各提供方共享同一个命名空间而永不冲突，在平台间携带的设置文档也能在两边继续解析。
 
 ### 后台生命周期与归属
 
@@ -133,7 +129,7 @@ seam 本身不是执行器：每个组合只挂载一个提供方，工具即可
 这些限制说明该 seam 不提供什么。它们是当前包约束，不是路线图。
 
 - **没有交互式输入词汇**——`stdin` 只在 spawn 时写入一次并关闭；seam 没有向运行中任务继续输入的通道，也没有 PTY 会话概念。
-- **前台超时始终由执行器负责**——seam 上由调用方负责 deadline 的模式已延期；shell 工具不参与 [`dsh-tool-call-timeout-policy`](../../guard/timeout-policy/README.zh.md)。
+- **有界等待**使用 `onExpiry: 'none'`。调用方限制等待时长并保留运行中的句柄。shell 工具不参与 [`dsh-tool-call-timeout-policy`](../../guard/timeout-policy/README.zh.md)。
 
 <a id="dev-note"></a>
 ### 开发备注

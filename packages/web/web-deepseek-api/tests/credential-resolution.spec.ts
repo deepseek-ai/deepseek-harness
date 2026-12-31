@@ -73,14 +73,14 @@ async function mount(setup: Setup): Promise<{ ctx: Context; sent: () => Sent[] }
   ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot([{ source: 'process', values: setup.environment ?? {} }]))
   if (setup.account !== undefined) registerAccountSource(ctx, setup.account)
   if (setup.credentials !== undefined) ctx.provide('credentials', setup.credentials as never)
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(DeepSeekAuth)
   if (setup.routes !== undefined) provideRoutes(ctx, setup.routes)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(WebRuntime, { searchProvider: 'deepseek-search-api', fetchProvider: 'deepseek-fetch-api' })
-  await ctx.plugin(webApiPlugin, setup.config ?? {})
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(WebRuntime, { searchProvider: 'deepseek-search-api', fetchProvider: 'deepseek-fetch-api' })
+  await ctx.use(webApiPlugin, setup.config ?? {})
   return {
     ctx,
     sent: () => fetchMock.mock.calls.map(([endpoint, init]) => {

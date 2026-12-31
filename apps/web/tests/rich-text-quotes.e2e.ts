@@ -471,6 +471,7 @@ describe.skipIf(MODE === 'record')('web e2e: rich-text quotes', () => {
     await expect.poll(() => quoteAction.count()).toBe(1)
     expect(await quoteAction.evaluate(element => element.closest('[data-chat-flow]') !== null)).toBe(true)
     expect(await quoteAction.evaluate(element => getComputedStyle(element.closest('[data-text-interaction-surface]')!).position)).toBe('absolute')
+    expect(await quoteAction.evaluate(element => getComputedStyle(element.closest('[data-selection-action-bar]')!).userSelect)).toBe('none')
     await page.keyboard.press('Escape')
     await expect.poll(() => quoteAction.count()).toBe(0)
     await page.evaluate(() => window.dispatchEvent(new Event('resize')))
