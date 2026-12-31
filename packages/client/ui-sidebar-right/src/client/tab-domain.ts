@@ -7,7 +7,7 @@ import type { Branded } from '@deepseek-ai/dsh-brand'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import type { LayoutState, PaneId, TabId, TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { findTabPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
-import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore, type ObservableSnapshot, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SidebarRightTabActions, SidebarRightTabCommands, SidebarRightTabNavigation, SidebarRightTabPlacement } from './contract/slots.ts'
 import type { SidebarRightOpenResourceOptions, SidebarRightOpenTabOptions, SidebarRightPlacement } from './service.ts'
@@ -44,6 +44,20 @@ export interface TabOccurrence {
   readonly signal: AbortSignal
   /** The latest navigation aimed at the record; `set` on every `navigate`. */
   readonly navigation: SnapshotStore<SidebarRightTabNavigation>
+  /** Whether this tab's initialized body must stay mounted while hidden or off-screen. */
+  readonly keepMounted: ObservableSnapshot<boolean>
+  /**
+   * Keep `keepMounted` true until the returned disposer runs or the occurrence ends.
+   * @returns idempotent disposer releasing this hold.
+   */
+  retain(): () => void
+  /** Whether this tab holds unsaved changes, which its chip or floating header marks with a dot. */
+  readonly dirty: ObservableSnapshot<boolean>
+  /**
+   * Keep `dirty` true until the returned disposer runs or the occurrence ends.
+   * @returns idempotent disposer releasing this hold.
+   */
+  markDirty(): () => void
   /** Stable for the occurrence's life, so a body may hold it. */
   readonly tabActions: SidebarRightTabActions
 }
@@ -57,6 +71,32 @@ interface Held extends TabOccurrence {
   paneId: PaneId | undefined
   /** Whether the resource model has been asked to hold the address. */
   pinned: boolean
+}
+
+/**
+ * Publish whether anyone holds one fact about a tab.
+ * @param signal - the occurrence's lifetime; its end releases every hold, and later holds do nothing.
+ * @returns the published answer, and `hold`, which keeps it `true` until its idempotent disposer runs.
+ */
+function countHolds(signal: AbortSignal): { readonly held: ObservableSnapshot<boolean>; readonly hold: () => () => void } {
+  const held = createSnapshotStore(false)
+  let holds = 0
+  const hold = (): (() => void) => {
+    if (signal.aborted) return () => {}
+    holds += 1
+    if (holds === 1) held.set(true)
+    let active = true
+    const release = (): void => {
+      if (!active) return
+      active = false
+      signal.removeEventListener('abort', release)
+      holds -= 1
+      if (holds === 0) held.set(false)
+    }
+    signal.addEventListener('abort', release, { once: true })
+    return release
+  }
+  return { held, hold }
 }
 
 /** Every session's occurrences. */
@@ -148,6 +188,8 @@ export class TabDomain {
   private hold(sessionId: SessionId, tabId: TabId, navigation: SidebarRightTabNavigation): Held {
     const controller = new AbortController()
     const bindings = new Map<() => void, SidebarRightTabCommands>()
+    const mounting = countHolds(controller.signal)
+    const unsaved = countHolds(controller.signal)
     const { navigator } = this
     // Where an open from this tab lands, read at call time because the tab may
     // have been dragged since: `replaceTab: true` names this tab; otherwise the
@@ -169,6 +211,10 @@ export class TabDomain {
       commands: {},
       signal: controller.signal,
       navigation: createSnapshotStore(navigation),
+      keepMounted: mounting.held,
+      retain: mounting.hold,
+      dirty: unsaved.held,
+      markDirty: unsaved.hold,
       paneId: undefined,
       pinned: false,
       tabActions: {

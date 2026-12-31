@@ -3,7 +3,7 @@
  * position. Preview-only updates must leave their props stable.
  * @see [Navigation](../../README.md#navigation)
  */
-import { memo, useCallback } from 'react'
+import { memo } from 'react'
 import type { ReactNode } from 'react'
 import type { PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
@@ -12,19 +12,19 @@ import { PathLabel } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import css from './TextPreview.module.css'
 
 /** The inputs both navigator Factory positions render from. */
-type NavigatorSeatProps = Pick<PropsRuntime<'sidebar.right.pane.tab'>, 'useTabInfo'> & PropsRenderFactories
+type NavigatorSeatProps = Pick<PropsRuntime<'sidebar.right.pane.tab'>, 'useTabInfo'> & PropsRenderFactories & {
+  readonly onNavigate: (address: string) => void
+}
 
 /** The workspace navigator after the preview's content. */
-const NavigatorSeat = memo(function NavigatorSeat({ useTabInfo, renderFactorySlot }: NavigatorSeatProps): ReactNode {
-  const { tab } = useTabInfo()
-  const onOpen = useCallback((address: string): void => {
-    tab.actions.openResource(address, { replaceTab: true })
-  }, [tab.actions])
-  return renderFactorySlot('sidebar.files.navigator', { useTabInfo, page: false, onOpen })
+const NavigatorSeat = memo(function NavigatorSeat({ useTabInfo, renderFactorySlot, onNavigate }: NavigatorSeatProps): ReactNode {
+  return renderFactorySlot('sidebar.files.navigator', { useTabInfo, page: false, onOpen: onNavigate })
 })
 
 /** The navigator's toggle at the header's end. */
-const NavigatorToggleSeat = memo(function NavigatorToggleSeat({ useTabInfo, renderFactorySlot }: NavigatorSeatProps): ReactNode {
+const NavigatorToggleSeat = memo(function NavigatorToggleSeat(
+  { useTabInfo, renderFactorySlot }: Omit<NavigatorSeatProps, 'onNavigate'>,
+): ReactNode {
   return renderFactorySlot('sidebar.files.navigator.toggle', { useTabInfo })
 })
 
@@ -38,7 +38,7 @@ export type PreviewFrameProps = NavigatorSeatProps & {
   readonly path: string
   /** Context menu handlers bound to the header path. */
   readonly pathTrigger: ContextMenuTriggerProps
-  /** A notice above the header. */
+  /** A notice below the header. */
   readonly banner?: ReactNode
   /** Controls between the path and the file handoff. */
   readonly tools?: ReactNode
@@ -56,20 +56,20 @@ export type PreviewFrameProps = NavigatorSeatProps & {
  * @returns the preview root.
  */
 export function PreviewFrame({
-  path, pathTrigger, banner, tools, handoff, children, useTabInfo, renderFactorySlot, ...data
+  path, pathTrigger, banner, tools, handoff, children, useTabInfo, renderFactorySlot, onNavigate, ...data
 }: PreviewFrameProps): ReactNode {
   return (
     <div className={css.preview} {...data}>
-      {banner}
       <div className={css.header}>
         <PathLabel path={path} className={css.path} data-textpreview-path {...pathTrigger} />
         {tools}
         <div className={css.externalActions}>{handoff}</div>
         <NavigatorToggleSeat useTabInfo={useTabInfo} renderFactorySlot={renderFactorySlot} />
       </div>
+      {banner}
       <div className={css.content} data-textpreview-content>
         {children}
-        <NavigatorSeat useTabInfo={useTabInfo} renderFactorySlot={renderFactorySlot} />
+        <NavigatorSeat useTabInfo={useTabInfo} renderFactorySlot={renderFactorySlot} onNavigate={onNavigate} />
       </div>
     </div>
   )

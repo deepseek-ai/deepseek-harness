@@ -45,8 +45,18 @@ export interface PaneCallbacks {
   readonly getTabTriggerProps?: ((tab: TabRecord, paneId: PaneId, handlers?: Pick<HTMLAttributes<HTMLElement>, 'onContextMenu' | 'onKeyDown' | 'tabIndex'>) => Pick<HTMLAttributes<HTMLElement>, 'onContextMenu' | 'onKeyDown' | 'tabIndex'>) | undefined
   /** Extra rows for the kit popup; ignored when getTabTriggerProps is supplied. */
   readonly renderTabMenuItems: TabMenuExtras | undefined
+  /** Subscribe to whether one tab holds unsaved changes; absent means no tab ever does. */
+  readonly useTabDirty?: ((tabId: TabId) => boolean | undefined) | undefined
   /** The pane whose strip hosts the embedder's surface-wide controls. */
   readonly chromePaneId: PaneId
   /** Those controls; absent means the strip ends at the kit's own split control. */
   readonly chrome: ReactNode
+}
+
+/**
+ * Stand in for an omitted `useTabDirty`, so a component calls one hook either way.
+ * @returns always `undefined`.
+ */
+export function useNoTabDirty(): undefined {
+  return undefined
 }

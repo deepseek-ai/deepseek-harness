@@ -448,9 +448,11 @@
 /* While the close shows, the title is gone under the close's circle and fades
    out over the 16px before it: the circle spans the chip's last 24px and the
    title ends 10px inside the chip, so the title's last 14px are under it.
-   Quiet and floating titles have no overlaid close. */
+   Quiet and floating titles have no overlaid close. An unsaved chip draws its
+   dot in that place at all times, closable or not. */
 .tab:not(.floatTitle, .tabQuiet):focus-within .tabTitle,
-.tabActive:not(.tabQuiet) .tabTitle {
+.tabActive:not(.tabQuiet) .tabTitle,
+.tabDirty .tabTitle {
   mask-image: linear-gradient(to right, black calc(100% - 30px), transparent calc(100% - 14px));
 }
 
@@ -497,6 +499,80 @@
     opacity: 1;
     pointer-events: auto;
   }
+}
+
+/* An unsaved tab's 6px dot is centred on the close glyph, and opacity alone
+   swaps the two: the title never moves, and nothing is laid out again. The close
+   box shows at all times to carry the dot, but stays untouchable until the chip
+   is active, hovered, or holds focus: a touch on a background chip's dot
+   activates the tab rather than closing it. */
+.tabDirtyDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  background: var(--dsw-alias-state-business-primary);
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+/* An opacity below 1 makes an element a stacking context, and Chromium lays out
+   again when that changes. Both are one at all times instead. */
+.tabDirtyDot,
+.tabCloseIcon {
+  isolation: isolate;
+  pointer-events: none;
+}
+
+.tabClose .tabDirtyDot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+}
+
+/* A chip without a close control draws the dot itself, centred where the close
+   box would be: 14px from the chip's end. */
+.tabDirty > .tabDirtyDot {
+  position: absolute;
+  top: 11px;
+  right: 11px;
+}
+
+.tabDirty .tabClose {
+  opacity: 1;
+}
+
+.tabDirty .tabCloseIcon,
+.tabDirty .tabClose:focus-visible .tabDirtyDot {
+  opacity: 0;
+}
+
+.tabDirty .tabClose:focus-visible .tabCloseIcon {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .tabDirty:hover .tabCloseIcon {
+    opacity: 1;
+  }
+
+  .tabDirty:hover .tabDirtyDot {
+    opacity: 0;
+  }
+
+  /* No close glyph takes this dot's place. */
+  .tabDirty:hover > .tabDirtyDot {
+    opacity: 1;
+  }
+}
+
+/* The unsaved state in words, for assistive technology only. */
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 /* The chip's height and corner, so it reads as one more tab in the row. */
@@ -846,16 +922,29 @@
 }
 
 /* The one tab, drawn as its chip would be in a strip but never selected,
-   hovered, or closable from here: the frame's controls do that. */
+   hovered, or closable from here: the frame's controls do that. It gives up the
+   chip's minimum width, so the unsaved dot stays beside a short title, and ends
+   the title box in 16px that a title which fits leaves to the fade. */
 .floatTitle {
   flex: 0 1 auto;
+  min-width: 0;
   cursor: inherit;
+}
+
+.floatTitle .tabTitle {
+  padding-right: 16px;
 }
 
 @media (hover: hover) {
   .tab.floatTitle:hover {
     background: transparent;
   }
+}
+
+/* The unsaved dot moves back over the title's 10px end padding and the strip's
+   4px gap, so it starts where the title box and its fade end. */
+.floatDirtyDot {
+  margin-left: -14px;
 }
 
 /* Mirrored so the filled pane sits at the right, where the docked surface is. */

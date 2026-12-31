@@ -441,8 +441,10 @@ describe('TextPreview — the file\'s metadata', () => {
     const h = harness({ 1: page(1, ['a', 'b'], true) })
     const view = render(<TextPreview {...h.props()} />)
     await settle()
-    h.setVersion('v2')
-    h.setFailure(new RemoteError('workspace-file/not-found', 'gone', { path: PATH }))
+    act(() => {
+      h.setVersion('v2')
+      h.setFailure(new RemoteError('workspace-file/not-found', 'gone', { path: PATH }))
+    })
     view.rerender(<TextPreview {...h.props()} />)
     const bar = view.container.querySelector('[data-textpreview-meta-failed]')
     expect(bar?.getAttribute('data-textpreview-meta-failed')).toBe('workspace-file/not-found')

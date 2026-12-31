@@ -1,5 +1,5 @@
 /**
- * Read-only CodeMirror code viewer: syntax highlighting, file-local search, and copy controls. The viewer body loads on
+ * CodeMirror code viewer: syntax highlighting, search, copy controls, and optional editing. The viewer body loads on
  * first use through `React.lazy` and `Suspense` so the CodeMirror runtime, toolbar, and grammars stay out of
  * application startup.
  */
@@ -11,19 +11,24 @@ import type { CodeKeyAction } from './keys.ts'
 import type {} from './index.ts'
 import css from './LazyCodeViewer.module.css'
 
-/** Navigation callbacks exposed by the code viewer's virtualized viewport. */
+/** Actions of one mounted code viewer that its caller can perform. */
 export interface CodeViewerScrollNavigation {
   /** Reveal and highlight a 1-based loaded source line. */
   readonly revealLine: (line: number) => void
   /** Restore a vertical scroll offset in pixels after viewport measurement. */
   readonly restoreScroll: (top: number) => void
+  /**
+   * Save the edited text through `onSave`, also when the editor is clean: the caller calls this after the user confirms
+   * a force save over an outside change.
+   */
+  readonly save?: () => void
 }
 
-/** Keycaps and ARIA combination of the find shortcut listed in the shortcut reference. */
+/** Keycaps and ARIA combination of the find or save shortcut listed in the shortcut reference. */
 export interface FindShortcut {
-  /** Localized keycap labels displayed in the search tooltip. */
+  /** Localized keycap labels displayed in the button tooltip. */
   readonly keys: readonly string[]
-  /** Value for the search button's `aria-keyshortcuts` attribute. */
+  /** Value for the button's `aria-keyshortcuts` attribute. */
   readonly aria: string
 }
 
@@ -33,16 +38,47 @@ export interface CodeViewerInjected {
    * Receive forwarded actions for keys pressed inside one mounted editor until the returned disposer runs.
    * @param root - the editor's root element.
    * @param run - performs one forwarded action on that editor.
+   * @param isEditing - whether the editor is in edit mode.
    * @returns disposer ending the registration.
    */
-  registerEditor(root: Element, run: (action: CodeKeyAction) => void): () => void
+  registerEditor(root: Element, run: (action: CodeKeyAction) => void, isEditing: () => boolean): () => void
   /** Observable hook sources bound by the slot renderer. */
   hooks: {
     /** Active find shortcut keycaps, or `undefined` when absent or yielded to a user-saved shortcut override. */
     findShortcut: ObservableSnapshot<FindShortcut | undefined>
+    /** Active save shortcut keycaps, or `undefined` when absent or yielded to a user-saved shortcut override. */
+    saveShortcut: ObservableSnapshot<FindShortcut | undefined>
     /** Active application color scheme, or `'light'` when the theme service is absent. */
     colorScheme: ObservableSnapshot<'light' | 'dark'>
   }
+}
+
+/** Editing state and callbacks of a caller that lets the user change the displayed code. */
+export interface CodeViewerEditState {
+  /** Whether the viewer is in edit mode. */
+  readonly editing: boolean
+  /**
+   * The loaded document that `code` comes from, compared by reference. Another object makes the editor take `code` and
+   * drop the edited text and its undo history, even when the text is the same, as after a reload; a save keeps the object.
+   */
+  readonly document?: object | undefined
+  /** Whether the edited text differs from the last saved or loaded one, as reported through `onDirtyChange`. */
+  readonly dirty?: boolean | undefined
+  /** Whether a save is pending, which disables another one; typing goes on and stays unsaved. */
+  readonly saving?: boolean | undefined
+  /** Whether a load that starts edit mode or replaces the edited text is pending; the text cannot change until it ends. */
+  readonly loading?: boolean | undefined
+  /** Ask the caller to start edit mode with the complete text in `code`. */
+  readonly onEnterEdit: () => void
+  /** Ask the caller to end edit mode, which drops the edited text. */
+  readonly onExitEdit: () => void
+  /** Report that the edited text started or stopped differing from the last saved or loaded one. */
+  readonly onDirtyChange: (dirty: boolean) => void
+  /**
+   * Save the edited text, whose line breaks are the ones of `code` and LF for new lines; resolves to whether it was
+   * stored. The viewer then reports the text clean through `onDirtyChange`, unless more was typed meanwhile.
+   */
+  readonly onSave: (text: string) => Promise<boolean> | boolean
 }
 
 /** Caller-owned input props for the `code.viewer` Component Factory. */
@@ -55,6 +91,8 @@ export interface CodeViewerInput {
   readonly wrap?: boolean | undefined
   /** Whether `code` is a prefix of a partially loaded file, showing a partial-search notice. */
   readonly partial?: boolean | undefined
+  /** Optional editing state and callbacks; omit for a read-only viewer. */
+  readonly edit?: CodeViewerEditState | undefined
   /** Optional callback receiving the CodeMirror scrollport and virtual navigation handle, or `null` on unmount. */
   readonly scrollportRef?: ((scrollport: HTMLElement | null, navigation?: CodeViewerScrollNavigation) => void) | undefined
   /** Callback invoked when the CodeMirror module fails to load or mount so the caller can switch to its fallback view. */
@@ -87,7 +125,7 @@ function createLoadedCodeViewer(): ComponentType<CodeViewerProps> {
 let LoadedCodeViewer = createLoadedCodeViewer()
 
 /**
- * Read-only CodeMirror viewer registered as the `code.viewer` Component Factory. Suspends while the viewer chunk loads,
+ * CodeMirror viewer registered as the `code.viewer` Component Factory. Suspends while the viewer chunk loads,
  * and notifies `onLoadFailure` while rendering nothing if the chunk fails to load or mount so the caller owns fallback
  * presentation and scrolling.
  * @param props - source text, display options, locale translator, and injected keyboard forwarding.

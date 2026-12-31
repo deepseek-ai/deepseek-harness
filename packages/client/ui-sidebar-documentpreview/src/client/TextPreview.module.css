@@ -108,6 +108,34 @@
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
 }
 
+/* Inset notice above the editor toolbar: keeps the 76px header aligned and matches the editor width. */
+.editNotice {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 10px 16px 2px;
+  padding: 8px 10px 8px 12px;
+  font-family: var(--dsw-font-family);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: normal;
+  border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-state-warn-tertiary);
+  box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px)
+    color-mix(in srgb, var(--dsw-alias-state-warn-primary) 22%, transparent);
+}
+
+.editNoticeText {
+  display: flex;
+  flex: 1 1 200px;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
 .body {
   /* Lines are positioned against the scroller, so a line's offset is its scroll target. */
   position: relative;
@@ -274,8 +302,13 @@
   cursor: pointer;
 }
 
+.action:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+}
+
 @media (hover: hover) {
-  .action:hover {
+  .action:hover:not(:disabled) {
     background: var(--dsw-alias-bg-layer-3);
   }
 }
@@ -352,4 +385,9 @@
   font-size: 12px;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+
+.discard {
+  color: var(--dsw-alias-state-error-primary);
+  --dsh-button-outline-color: var(--dsw-alias-state-error-primary);
 }

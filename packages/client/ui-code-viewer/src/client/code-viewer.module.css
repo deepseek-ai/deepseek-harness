@@ -46,6 +46,14 @@
   cursor: pointer;
 }
 
+.action:disabled {
+  cursor: default;
+}
+
+.action:disabled:not([data-saving]) {
+  opacity: 0.4;
+}
+
 .action[data-active] {
   color: var(--dsw-alias-state-business-primary);
   background: var(--dsw-alias-interactive-bg-hover-accent);
@@ -57,7 +65,7 @@
 }
 
 @media (hover: hover) {
-  .action:not([data-active]):hover {
+  .action:not(:disabled):not([data-active]):hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
 }

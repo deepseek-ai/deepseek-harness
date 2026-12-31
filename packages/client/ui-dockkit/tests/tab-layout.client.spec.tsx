@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
-import type { ComponentProps } from 'react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { useSyncExternalStore, type ComponentProps } from 'react'
+import { DockLayout, DockSurface } from '../src/client/components/DockSurface.tsx'
+import { FloatLayer } from '../src/client/components/FloatLayer.tsx'
 import { TabLayout } from '../src/client/components/TabLayout.tsx'
 import { DockController } from '../src/client/engine/controller.ts'
 import { getNode, getPane } from '../src/client/engine/tree.ts'
@@ -36,6 +38,25 @@ function mounted(controller = seededController(), options: Partial<ComponentProp
     return element
   }
   return { controller, view, redraw, callbacks, node, body: (id: TabId) => node(`[data-body="${id}"]`) }
+}
+
+/** A yes-or-no answer about tabs behind a subscription of its own, as an embedder's hook supplies it; at most one tab answers yes. */
+function tabFlag() {
+  let flagged: TabId | undefined
+  const listeners = new Set<() => void>()
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener)
+    return () => { listeners.delete(listener) }
+  }
+  return {
+    useFlag: (tabId: TabId) => useSyncExternalStore(subscribe, () => flagged === tabId),
+    flag: (tabId: TabId | undefined) => {
+      act(() => {
+        flagged = tabId
+        for (const listener of listeners) listener()
+      })
+    },
+  }
 }
 
 it.each([
@@ -127,6 +148,100 @@ it('retains visited bodies and hands keyboard focus to the newly selected strip'
   expect(h.body(second)).toBe(body)
 })
 
+it('keeps a hidden body only while its own subscription retains the tab', () => {
+  const { useFlag: useTabKeepMounted, flag: retain } = tabFlag()
+  const controller = seededController()
+  controller.setExpanded(true)
+  const first = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
+  const second = controller.openContent({ kind: 'file', contentId: 'file:b', title: 'B' })
+  const h = mounted(controller, { keepMounted: () => false, useTabKeepMounted })
+  const body = h.body(second)
+  retain(second)
+  fireEvent.click(h.node(`[data-dockkit-tab="${first}"]`))
+  expect(h.body(second)).toBe(body)
+  h.redraw({ active: false })
+  expect(h.body(second)).toBe(body)
+  expect(h.view.container.querySelector(`[data-body="${first}"]`)).toBeNull()
+  // The layout itself does not change, so only the subscription can unmount the body.
+  retain(undefined)
+  expect(body.isConnected).toBe(false)
+})
+
+/** What an embedder passes for `controller`'s current layout. */
+function surfaceProps(controller: DockController) {
+  return { state: controller.getSnapshot().state, canSplit: true, intents: controller, labels: TEST_LABELS, renderTab: () => null }
+}
+
+const marked = () => [...document.querySelectorAll('[data-dockkit-tab-dirty]')]
+/** The tabs whose accessible name says they hold unsaved changes. */
+const announced = () => screen.queryAllByRole('tab', { name: new RegExp(TEST_LABELS.unsavedTab, 'u') })
+
+it.each([
+  { name: 'DockSurface', Layout: DockSurface },
+  { name: 'DockLayout', Layout: DockLayout },
+])('marks a tab with unsaved changes on its chip in a $name, closable or not, without rendering the other chips again', ({ Layout }) => {
+  const { useFlag: useTabDirty, flag } = tabFlag()
+  const controller = seededController()
+  controller.setExpanded(true)
+  const background = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
+  controller.openContent({ kind: 'file', contentId: 'file:b', title: 'B' })
+  const closeTab = vi.spyOn(controller, 'closeTab').mockReturnValue()
+  flag(background)
+  const { unmount } = render(<Layout {...surfaceProps(controller)} />)
+  expect(marked()).toEqual([])
+  unmount()
+
+  flag(undefined)
+  const renderTabTitle = vi.fn<NonNullable<PaneCallbacks['renderTabTitle']>>(tab => tab.title)
+  const props = { ...surfaceProps(controller), renderTabTitle, useTabDirty }
+  const view = render(<Layout {...props} />)
+  expect(marked()).toEqual([])
+  expect(announced()).toEqual([])
+  renderTabTitle.mockClear()
+  flag(background)
+  expect(renderTabTitle.mock.calls.map(([tab]) => tab.id)).toEqual([background])
+  const chip = view.container.querySelector<HTMLElement>(`[data-dockkit-tab="${background}"]`)!
+  expect(marked()).toEqual([chip])
+  expect(announced()).toEqual([chip])
+  expect(chip.getAttribute('data-dockkit-tab-dirty')).toBe(background)
+  expect(chip.querySelectorAll('[data-dockkit-tab-close] > [aria-hidden="true"]')).toHaveLength(2)
+  fireEvent.click(within(chip).getByRole('button', { name: TEST_LABELS.closeTab }))
+  expect(closeTab).toHaveBeenCalledExactlyOnceWith(background)
+
+  view.rerender(<Layout {...props} canCloseTab={() => false} />)
+  expect(marked()).toEqual([chip])
+  expect(announced()).toEqual([chip])
+  expect(chip.querySelector('[data-dockkit-tab-close]')).toBeNull()
+  expect(chip.querySelectorAll('[aria-hidden="true"]')).toHaveLength(1)
+  flag(undefined)
+  expect(marked()).toEqual([])
+  expect(announced()).toEqual([])
+  expect(chip.querySelector('[aria-hidden="true"]')).toBeNull()
+})
+
+it.each([
+  { name: 'DockLayout', Layout: DockLayout },
+  { name: 'FloatLayer', Layout: FloatLayer },
+])('marks a floating tab with unsaved changes in its header in a $name', ({ Layout }) => {
+  const { useFlag: useTabDirty, flag } = tabFlag()
+  const controller = seededController()
+  const tab = controller.openContent({ kind: 'file', contentId: 'file:a', title: 'A' })
+  controller.floatTab(tab)
+  flag(tab)
+  const { unmount } = render(<Layout {...surfaceProps(controller)} />)
+  expect(marked()).toEqual([])
+  unmount()
+
+  render(<Layout {...surfaceProps(controller)} useTabDirty={useTabDirty} />)
+  expect(marked().map(mark => [mark.getAttribute('data-dockkit-tab-dirty'), mark.closest('[data-dockkit-float-grip]') !== null]))
+    .toEqual([[tab, true]])
+  const title = document.querySelector<HTMLElement>('[data-dockkit-float-title]')!
+  expect(within(title).getByText(TEST_LABELS.unsavedTab).closest('[aria-hidden="true"]')).toBeNull()
+  flag(undefined)
+  expect(marked()).toEqual([])
+  expect(title.textContent).toBe('A')
+})
+
 it('mounts a requested retained body while its tab and the Sidebar are hidden', () => {
   const controller = seededController()
   controller.setExpanded(true)
@@ -148,6 +263,30 @@ it('mounts a requested retained body while its tab and the Sidebar are hidden', 
   requested = undefined
   h.redraw()
   expect(h.body(background)).toBe(body)
+})
+
+it('unmounts an unretained body opened eagerly once its tab has been on screen and is hidden again', () => {
+  const controller = seededController()
+  controller.setExpanded(true)
+  const first = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
+  const second = controller.openContent({ kind: 'file', contentId: 'file:b', title: 'B' })
+  const h = mounted(controller, {
+    useTabNavigation: tabId => tabId === second ? { openMode: 'background-eager', revision: 1 } : undefined,
+  })
+  const body = h.body(second)
+  fireEvent.click(h.node(`[data-dockkit-tab="${first}"]`))
+  expect(body.isConnected).toBe(false)
+})
+
+it('keeps only the selected chip in the tab order when the embedder owns the tab menu', () => {
+  const controller = seededController()
+  const first = getPane(controller.getSnapshot().state, controller.getSnapshot().state.rootId).tabs[0]!
+  const second = controller.openContent({ kind: 'file', contentId: 'file:b', title: 'B' })
+  const h = mounted(controller)
+  h.redraw({ callbacks: { ...h.callbacks, getTabTriggerProps: (_tab, _paneId, handlers) => ({ ...handlers }) } })
+  expect([first, second].map(id => h.node(`[data-dockkit-tab="${id}"]`).tabIndex)).toEqual([-1, 0])
+  fireEvent.contextMenu(h.node(`[data-dockkit-tab="${second}"]`))
+  expect(h.view.queryByRole('menu')).toBeNull()
 })
 
 it('keeps body ancestors through pane moves, floating, raising and docking', () => {

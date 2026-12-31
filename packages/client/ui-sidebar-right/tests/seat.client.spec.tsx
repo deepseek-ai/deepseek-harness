@@ -16,6 +16,7 @@ import { dockPaneIds, getPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { apply, inject } from '../src/client/index.ts'
 import { intentsFor } from '../src/client/shell/SidebarRight.tsx'
+import { en } from '../src/client/locales.ts'
 import { registerSidebarShortcuts } from '../src/client/shortcuts.ts'
 import { ShortcutRegistry } from '@deepseek-ai/dsh-client-shortcuts/src/client/registry.ts'
 import type { SidebarRightTabInfo, SidebarRightTabMenuOwnerProps } from '../src/client/contract/slots.ts'
@@ -1368,4 +1369,76 @@ describe('the reveal glow', () => {
     h.open('b.txt')
     expect(marked().length).toBeGreaterThan(0)
   })
+})
+
+it('keeps only the retained tab mounted while hidden or in a background Session, and drops both once released there', async () => {
+  const h = await mountSeat()
+  await act(async () => { await h.runtime.sessions.add({ id: OTHER }) })
+  const a = h.open('a.txt')
+  const b = h.open('b.txt')
+  const body = (id: TabId) => document.querySelector(`[data-tab-body="${id}"]`)
+  const sessionView = () => document.querySelector(`[data-sidebar-right-session="${SESSION}"]`)
+  const edited = body(b.id)!
+  const occurrence = h.controller.tabDomain.occurrence(SESSION, b)
+  let release!: () => void
+  act(() => { release = occurrence.retain() })
+
+  act(() => { h.controller.focus(a.id) })
+  expect(body(b.id)).toBe(edited)
+  expect(edited.closest('[data-dockkit-content]')).toHaveProperty('inert', true)
+  act(() => { h.controller.focus(b.id) })
+  expect(body(b.id)).toBe(edited)
+  expect(body(a.id)).toBeNull()
+
+  act(() => { h.selectSession(OTHER) })
+  expect(sessionView()).toHaveProperty('hidden', true)
+  expect(body(b.id)).toBe(edited)
+  act(() => { h.selectSession(SESSION) })
+  expect(body(b.id)).toBe(edited)
+
+  // Releasing the last hold in the background unmounts the body and gives up the Session view.
+  act(() => { h.selectSession(OTHER) })
+  act(() => { release() })
+  expect(edited.isConnected).toBe(false)
+  expect(sessionView()).toBeNull()
+  act(() => { h.selectSession(SESSION) })
+  expect(body(b.id)).not.toBeNull()
+  expect(body(b.id)).not.toBe(edited)
+})
+
+it('unmounts a hidden body as soon as its tab is no longer retained', async () => {
+  const h = await mountSeat()
+  const a = h.open('a.txt')
+  const body = element(h.view.container, `[data-tab-body="${a.id}"]`)
+  const occurrence = h.controller.tabDomain.occurrence(SESSION, a)
+  let release!: () => void
+  act(() => { release = occurrence.retain() })
+  h.open('b.txt')
+  expect(body.isConnected).toBe(true)
+  act(() => { release() })
+  expect(body.isConnected).toBe(false)
+})
+
+it('marks a tab with unsaved changes on its chip and on its floating header, until they are gone or the tab closes', async () => {
+  const h = await mountSeat()
+  const a = h.open('a.txt')
+  const b = h.open('b.txt')
+  const marked = () => [...h.view.container.querySelectorAll('[data-dockkit-tab-dirty]')]
+    .map(node => node.getAttribute('data-dockkit-tab-dirty'))
+  expect(marked()).toEqual([])
+  let clean!: () => void
+  act(() => { clean = h.controller.tabDomain.occurrence(SESSION, a).markDirty() })
+  expect(marked()).toEqual([a.id])
+  expect(element(h.view.container, '[data-dockkit-tab-dirty]').getAttribute('data-dockkit-tab')).toBe(a.id)
+  expect(element(h.view.container, '[data-dockkit-tab-dirty]').textContent).toContain(en['dock.unsavedTab'])
+  act(() => { h.controller.float(a.id) })
+  expect(marked()).toEqual([a.id])
+  expect(element(h.view.container, '[data-dockkit-tab-dirty]').closest('[data-dockkit-float-grip]')).not.toBeNull()
+  act(() => { clean() })
+  expect(marked()).toEqual([])
+
+  act(() => { h.controller.tabDomain.occurrence(SESSION, b).markDirty() })
+  expect(marked()).toEqual([b.id])
+  act(() => { h.controller.close(b.id) })
+  expect(marked()).toEqual([])
 })

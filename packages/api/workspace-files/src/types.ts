@@ -76,6 +76,21 @@ export interface WorkspaceByteReadOptions {
   readonly baseFile?: string
 }
 
+/** Create a regular file only while nothing exists at the path. */
+export interface WorkspaceByteCreateOptions {
+  readonly kind: 'create'
+}
+
+/** Replace an existing regular file only while its version matches `baseVersion`. */
+export interface WorkspaceByteReplaceOptions {
+  readonly kind: 'replace'
+  /** Opaque version from a prior `stat`, `read`, `readBytes`, or `writeBytes`. */
+  readonly baseVersion: string
+}
+
+/** What one `writeBytes` call expects to find on disk; anything else is a conflict. */
+export type WorkspaceByteWriteOptions = WorkspaceByteCreateOptions | WorkspaceByteReplaceOptions
+
 /**
  * Host byte window before Remote encoding. The browser receives a Blob in the data field.
  * `bytes` is the complete file's size.
@@ -217,13 +232,15 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
      * workspace root, and the path the backend resolved does not descend from that root.
      */
     'workspace-file/outside-workspace': { readonly path: string }
-    /** The requested page exceeds the configured byte cap; nothing is returned. */
+    /** The requested page, or the complete file to write, exceeds the configured byte cap; nothing is returned or written. */
     'workspace-file/too-large': { readonly path: string; readonly limit: number }
     /** The file changed, moved, or disappeared while being read. */
     'workspace-file/changed': { readonly path: string }
     /** The content read so far is not decodable UTF-8 text, or the page carries NUL bytes. */
     'workspace-file/not-text': { readonly path: string }
-    /** The path is not a regular file, so it has no text to read. */
+    /** The file does not have the version a write replaces, or exists although the write creates it; nothing is written. */
+    'workspace-file/conflict': { readonly path: string }
+    /** The path is not a regular file, so it cannot be read or written. */
     'workspace-file/not-regular-file': {
       readonly path: string
       readonly kind: 'directory' | 'symlink' | 'other'

@@ -150,6 +150,55 @@ describe('TabDomain — navigation', () => {
   })
 })
 
+describe.each([
+  { fact: 'keepMounted', hold: 'retain', other: 'dirty' },
+  { fact: 'dirty', hold: 'markDirty', other: 'keepMounted' },
+] as const)('TabDomain — $fact holds', ({ fact, hold, other }) => {
+  it('answers true for one tab until its last hold is released, notifying only when the answer changes', () => {
+    const { domain, controller, current } = harness()
+    const tabId = controller.openContent({ kind: 'text', contentId: 'dsh-resource://file/session/s-one/a.txt', title: 'a' })
+    const sibling = controller.openContent({ kind: 'text', contentId: 'dsh-resource://file/session/s-one/b.txt', title: 'b' })
+    domain.sync(SESSION, current())
+    const occurrence = domain.occurrence(SESSION, { id: tabId })
+    const answer = occurrence[fact]
+    const seen = vi.fn()
+    answer.subscribe(seen)
+    expect(answer.getSnapshot()).toBe(false)
+    const first = occurrence[hold]()
+    const second = occurrence[hold]()
+    expect(answer.getSnapshot()).toBe(true)
+    expect(occurrence[other].getSnapshot()).toBe(false)
+    expect(domain.occurrence(SESSION, { id: sibling })[fact].getSnapshot()).toBe(false)
+    first()
+    first()
+    expect(answer.getSnapshot()).toBe(true)
+    second()
+    expect(answer.getSnapshot()).toBe(false)
+    expect(seen).toHaveBeenCalledTimes(2)
+  })
+
+  it('ends every hold with the record, and gives an undone close a new occurrence that nothing holds', () => {
+    const { domain, controller, current } = harness()
+    const tabId = controller.openContent({ kind: 'text', contentId: 'dsh-resource://file/session/s-one/a.txt', title: 'a' })
+    domain.sync(SESSION, current())
+    const closed = domain.occurrence(SESSION, { id: tabId })
+    const release = closed[hold]()
+    controller.closeTab(tabId)
+    domain.sync(SESSION, current())
+    expect(closed[fact].getSnapshot()).toBe(false)
+    release()
+    closed[hold]()()
+    expect(closed[fact].getSnapshot()).toBe(false)
+
+    controller.undo()
+    domain.sync(SESSION, current())
+    const restored = domain.occurrence(SESSION, { id: tabId })
+    restored[hold]()
+    release()
+    expect(restored[fact].getSnapshot()).toBe(true)
+  })
+})
+
 describe('TabDomain — a tab\'s own actions', () => {
   it('opens into the pane holding the tab at call time, including after it was moved', () => {
     const { domain, navigator, controller, current } = harness()

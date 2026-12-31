@@ -2,6 +2,7 @@
 - button "Line wrap" [pressed]
 - button "Read the file again"
 - button "Show file tree"
+- button "Edit"
 - button "Find in file"
 - button "Copy"
 - textbox "Code"

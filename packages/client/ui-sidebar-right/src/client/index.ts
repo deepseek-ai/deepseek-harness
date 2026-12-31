@@ -266,7 +266,11 @@ export function apply(ctx: ClientContext): void {
             try { controller.closeIn(sessionId, tabId) }
             catch (error) { console.error('Sidebar tab close failed:', error) }
           },
-          keyedHooks: { tabNavigation: key => controller.tabDomain.occurrence(sessionId, { id: key as TabId }).navigation },
+          keyedHooks: {
+            tabNavigation: key => controller.tabDomain.occurrence(sessionId, { id: key as TabId }).navigation,
+            tabKeepMounted: key => controller.tabDomain.occurrence(sessionId, { id: key as TabId }).keepMounted,
+            tabDirty: key => controller.tabDomain.occurrence(sessionId, { id: key as TabId }).dirty,
+          },
           occurrence: tab => controller.tabDomain.occurrence(sessionId, tab),
         }),
       }, RightbarSeat)

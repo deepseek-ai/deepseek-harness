@@ -3,26 +3,29 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-sidebar-documentpreview/README.md
 /:
-  en: 491a83892d928b10
-  zh: 0f2e7591aa07380a
+  en: e623b3d9badb8ca2
+  zh: 6a954798662902e8
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview:
   en: 5168e03d461318f5
   zh: 7ad97d70ee331bfd
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/summary:
-  en: c98b0a0e4d6be9d1
-  zh: 5520067b2ac36f86
+  en: f1e1c38b6992e847
+  zh: 61c8e06d02e1f332
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/table-of-contents:
-  en: 0dd8c3a22e28aacf
-  zh: c27c11bf4b5cceba
+  en: 9fa50ce058dd0de6
+  zh: ce765833a8f89365
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/what-it-registers:
-  en: 40c18c4b0048ebe7
-  zh: 937338a08f8f6423
+  en: b5e7ee2d49fb5cef
+  zh: e7c16cac45741d1b
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/addresses:
   en: 9a03f4b2d4167271
   zh: 14dc80bcf80926ee
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/how-it-reads:
-  en: d714c79506d56c06
-  zh: 6d7bc49d60a411e4
+  en: e8bb187df6b296a1
+  zh: 8f0cbf588650ea72
+/deepseek-ai-dsh-client-ui-sidebar-documentpreview/editing:
+  en: 02eb1f5bbbed6593
+  zh: 1c3f5dd073e080e6
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/excel-preview:
   en: 0f26d6757bbf0f58
   zh: e4635129d5558872
@@ -39,8 +42,8 @@
   en: 7edb4c0bb5f13847
   zh: ae5d0bbebe4aa563
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/known-limitations-and-deferred-work:
-  en: 9c2650fba0725297
-  zh: fb98846981878d97
+  en: 740f5744da8f53f5
+  zh: 22ffb3b2909a7145
 /deepseek-ai-dsh-client-ui-sidebar-documentpreview/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

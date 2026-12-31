@@ -1,18 +1,24 @@
 /**
- * Read-only CodeMirror instance; React owns its lifetime and the caller owns source loading. CodeMirror binds no
- * keys: the viewer plugin forwards the keys that `keys.ts` lists through `run`, and every other key keeps its browser
- * behavior.
+ * CodeMirror instance of one viewer; React owns its lifetime and the caller owns loading and saving. In a read-only
+ * viewer CodeMirror binds no keys: the viewer plugin forwards the keys that `keys.ts` lists through `run`, and every
+ * other key keeps its browser behavior. In edit mode CodeMirror's own keymaps handle typing, movement, and undo.
  */
-import { Compartment, EditorState, type Extension, StateEffect, StateField } from '@codemirror/state'
+import { type ChangeSpec, Compartment, EditorState, type Extension, StateEffect, StateField, type Text } from '@codemirror/state'
 import {
   cursorCharLeft, cursorCharRight, cursorLineBoundaryBackward, cursorLineBoundaryForward, cursorLineDown, cursorLineUp,
-  cursorPageDown, cursorPageUp, selectAll, selectCharLeft, selectCharRight, selectLineBoundaryBackward,
-  selectLineBoundaryForward, selectLineDown, selectLineUp, selectPageDown, selectPageUp,
+  cursorPageDown, cursorPageUp, defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory, redo, redoSelection, selectAll,
+  selectCharLeft, selectCharRight, selectLineBoundaryBackward, selectLineBoundaryForward, selectLineDown, selectLineUp,
+  selectPageDown, selectPageUp, toggleComment,
 } from '@codemirror/commands'
-import { Decoration, EditorView, drawSelection, lineNumbers } from '@codemirror/view'
-import type { Command, DecorationSet } from '@codemirror/view'
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
-import { closeSearchPanel, openSearchPanel, search, searchPanelOpen, selectNextOccurrence } from '@codemirror/search'
+import {
+  Decoration, EditorView, crosshairCursor, drawSelection, dropCursor, highlightActiveLine, highlightActiveLineGutter, keymap,
+  lineNumbers, rectangularSelection,
+} from '@codemirror/view'
+import type { Command, DecorationSet, KeyBinding } from '@codemirror/view'
+import { HighlightStyle, bracketMatching, indentOnInput, syntaxHighlighting } from '@codemirror/language'
+import {
+  closeSearchPanel, highlightSelectionMatches, openSearchPanel, search, searchPanelOpen, selectNextOccurrence,
+} from '@codemirror/search'
 import { tags } from '@lezer/highlight'
 import { grammarForPath } from './grammar.ts'
 import type { CodeKeyAction } from './keys.ts'
@@ -168,6 +174,12 @@ const editorTheme = EditorView.theme({
   '&.cm-editor .cm-lineNumbers .cm-gutterElement': {
     padding: '0 8px 0 16px',
   },
+  '&.cm-editor .cm-activeLine, &.cm-editor .cm-activeLineGutter': {
+    background: 'var(--dsw-alias-interactive-bg-hover)',
+  },
+  '&.cm-editor .cm-selectionMatch': {
+    background: 'var(--dsw-alias-bg-document-selection)',
+  },
   '&.cm-editor .cm-selectionBackground, &.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
     background: 'var(--dsw-alias-bg-document-selection)',
   },
@@ -290,10 +302,11 @@ const editorTheme = EditorView.theme({
 
 /**
  * Strip CR before LF or at the end of a page so CodeMirror keeps the Host reader's line breaks without injecting
- * blank lines at CRLF page boundaries or rendering trailing CRs as extra visual line breaks.
+ * blank lines at CRLF page boundaries or rendering trailing CRs as extra visual line breaks. Edit mode keeps every CR,
+ * because one that is missing here would also be missing from the saved file.
  */
-function normalizeLineEndings(text: string): string {
-  return text.replace(/\r(?=\n|$)/gu, '')
+function shownText(text: string, editing: boolean): string {
+  return editing ? text : text.replace(/\r(?=\n|$)/gu, '')
 }
 
 const markLine = StateEffect.define<number>()
@@ -322,38 +335,79 @@ function focusSearchField(view: EditorView): boolean {
   return true
 }
 
-/** CodeMirror command of each forwarded key action; copying writes the clipboard outside the editor. */
-const COMMANDS: Record<Exclude<CodeKeyAction, 'copy'>, Command> = {
+/** CodeMirror command of each forwarded key action; the viewer copies and saves itself. */
+const COMMANDS: Record<Exclude<CodeKeyAction, 'copy' | 'save'>, Command> = {
   cursorCharLeft, selectCharLeft, cursorCharRight, selectCharRight, cursorLineUp, selectLineUp, cursorLineDown, selectLineDown,
   cursorPageUp, selectPageUp, cursorPageDown, selectPageDown,
   cursorLineBoundaryBackward, selectLineBoundaryBackward, cursorLineBoundaryForward, selectLineBoundaryForward,
   openSearchPanel, selectAll, selectNextOccurrence, focusSearchField, closeSearchPanel,
   findNext: findViewerNext, findPrevious: findViewerPrevious,
-  // The document is read-only, so a paste changes nothing and never reads the clipboard.
+  // Forwarded only to a read-only document, so a paste changes nothing and never reads the clipboard.
   paste: () => true,
 }
 
-/** Initial source, localized chrome, color scheme, and optional state reporters. */
+/** Editing commands left unbound, because their keys run app shortcuts: Mod+/, and Mod+Shift+U on macOS. */
+const APP_SHORTCUTS = new Set<KeyBinding['run']>([toggleComment, redoSelection])
+
+/** Whether the text can change now. This changes nothing on screen, so a load that locks the text moves nothing. */
+function writableExtensions(writable: boolean): Extension {
+  return [EditorState.readOnly.of(!writable), EditorView.contentAttributes.of({ 'aria-readonly': String(!writable) })]
+}
+
+/** Appearance, input handling, and keys of edit mode. */
+function editModeExtensions(editing: boolean): Extension {
+  if (!editing) return EditorView.editable.of(false)
+  return [
+    EditorView.editable.of(true), EditorView.clipboardInputFilter.of(text => text.replaceAll('\r\n', '\n')),
+    indentOnInput(), bracketMatching(), highlightActiveLine(), highlightActiveLineGutter(), highlightSelectionMatches(),
+    dropCursor(), rectangularSelection(), crosshairCursor(),
+    keymap.of([...defaultKeymap, ...historyKeymap, indentWithTab].filter(({ run }) => !APP_SHORTCUTS.has(run))),
+    // CodeMirror binds this key on macOS and Linux only.
+    keymap.of([{ key: 'Mod-Shift-z', run: redo, preventDefault: true }]),
+  ]
+}
+
+/** Source, localized chrome, color scheme, edit mode, and optional state reporters. */
 interface PreviewEditorOptions {
   readonly text: string
   readonly wrap: boolean
   readonly dark: boolean
+  readonly editing?: boolean | undefined
+  /** Whether a pending load that replaces the edited text keeps it from changing. */
+  readonly locked?: boolean | undefined
+  /** Loaded document that `text` comes from; another object replaces the edited text and its undo history. */
+  readonly document?: object | undefined
   readonly phrases: Record<string, string>
   readonly label: string
   readonly path?: string | undefined
   readonly onHighlightFailure: () => void
   readonly onSearchOpenChange?: ((open: boolean) => void) | undefined
+  /** Reports that the edited text started or stopped differing from the last saved or loaded one. */
+  readonly onDirtyChange?: ((dirty: boolean) => void) | undefined
+  /** Stores the edited text, and resolves to whether it did. */
+  readonly onSave?: ((text: string) => Promise<boolean> | boolean) | undefined
 }
 
-/** One mounted source document, including its selection, search query, and virtualized viewport. */
+/** One source document, including its selection, search query, virtualized viewport, and edits. */
 export class PreviewEditor {
-  /** CodeMirror view used for source focus, search, and scroll ownership. */
+  /** CodeMirror view used for source focus, search, editing, and scroll ownership. */
   readonly view: EditorView
   private readonly wrapping = new Compartment()
   private readonly locale = new Compartment()
   private readonly language = new Compartment()
   private readonly highlighting = new Compartment()
-  private readonly onHighlightFailure: () => void
+  private readonly editMode = new Compartment()
+  private readonly writable = new Compartment()
+  private readonly undoHistory = new Compartment()
+  private onHighlightFailure: () => void
+  private onSearchOpenChange: PreviewEditorOptions['onSearchOpenChange']
+  private onDirtyChange: PreviewEditorOptions['onDirtyChange']
+  private onSave: PreviewEditorOptions['onSave']
+  private editing: boolean
+  private locked: boolean
+  private document: object | undefined
+  private savedDoc: Text
+  private dirty = false
   private destroyed = false
   private dark: boolean
   private text: string
@@ -368,13 +422,18 @@ export class PreviewEditor {
 
   /** @param parent - mounted container. @param options - initial source and localized controls. */
   constructor(parent: HTMLElement, options: PreviewEditorOptions) {
-    const initial = normalizeLineEndings(options.text)
+    this.editing = options.editing === true
+    this.locked = options.locked === true
+    this.document = options.document
+    const initial = shownText(options.text, this.editing)
     this.text = initial
     this.wrap = options.wrap
     this.dark = options.dark
     this.phrases = options.phrases
     this.onHighlightFailure = options.onHighlightFailure
-    const onSearchOpenChange = options.onSearchOpenChange
+    this.onSearchOpenChange = options.onSearchOpenChange
+    this.onDirtyChange = options.onDirtyChange
+    this.onSave = options.onSave
     const path = options.path ?? ''
     this.path = path
     this.view = new EditorView({
@@ -382,8 +441,10 @@ export class PreviewEditor {
       state: EditorState.create({
         doc: initial,
         extensions: [
-          EditorState.readOnly.of(true), EditorView.editable.of(false), EditorState.allowMultipleSelections.of(true),
-          EditorState.lineSeparator.of('\n'),
+          this.editMode.of(editModeExtensions(this.editing)),
+          this.writable.of(writableExtensions(this.isWritable())),
+          this.undoHistory.of(this.editing ? history() : []),
+          EditorState.allowMultipleSelections.of(true), EditorState.lineSeparator.of('\n'),
           // Focus `.cm-content` instead of letting the browser focus `.cm-scroller` on gutter clicks.
           lineNumbers({
             domEventHandlers: {
@@ -400,7 +461,8 @@ export class PreviewEditor {
           search({ createPanel: findPanel }),
           EditorView.updateListener.of((update) => {
             const open = searchPanelOpen(update.state)
-            if (open !== searchPanelOpen(update.startState)) onSearchOpenChange?.(open)
+            if (open !== searchPanelOpen(update.startState)) this.onSearchOpenChange?.(open)
+            if (update.docChanged) this.reportDirty()
           }),
           this.wrapping.of(options.wrap ? EditorView.lineWrapping : []),
           this.locale.of(this.localized(options.phrases, options.label)),
@@ -408,17 +470,60 @@ export class PreviewEditor {
         ],
       }),
     })
+    this.savedDoc = this.view.state.doc
     for (const event of this.inputEvents) this.view.dom.addEventListener(event, this.cancelOnInput, { capture: true, passive: true })
-    this.loadGrammar(path, options.onHighlightFailure)
+    this.loadGrammar(path)
+  }
+
+  private isWritable(): boolean {
+    return this.editing && !this.locked
+  }
+
+  /**
+   * Read whether edit mode is on.
+   * @returns true from the start to the end of edit mode.
+   */
+  isEditing(): boolean {
+    return this.editing
+  }
+
+  private reportDirty(stored = false): void {
+    const dirty = this.editing && !this.view.state.doc.eq(this.savedDoc)
+    if (dirty === this.dirty && !stored) return
+    this.dirty = dirty
+    this.onDirtyChange?.(dirty)
+  }
+
+  /**
+   * Hand the edited text to `onSave`, and end the undo group so that undoing later typing stops at this text. Once it is
+   * stored, the editor is clean unless more was typed meanwhile.
+   */
+  save: () => void = (): void => {
+    this.view.dispatch({ annotations: isolateHistory.of('full') })
+    const { doc } = this.view.state
+    void Promise.resolve(this.onSave?.(doc.toString())).then((stored) => {
+      if (stored !== true) return
+      this.savedDoc = doc
+      // The caller counts the text as unsaved until it hears how it compares with the stored one.
+      this.reportDirty(true)
+    })
+  }
+
+  /** Focus the text as edit mode starts, unless the user has moved on to another control. */
+  private focusText(): void {
+    const { activeElement, body } = this.view.dom.ownerDocument
+    const viewer = this.view.dom.closest('[data-code-viewer]')
+    if (activeElement !== body && (!viewer?.contains(activeElement) || activeElement?.closest('.cm-search'))) return
+    this.view.focus()
   }
 
   private localized(phrases: Record<string, string>, label: string) {
     return [EditorState.phrases.of(phrases), EditorView.contentAttributes.of({
-      tabindex: '0', role: 'textbox', 'aria-readonly': 'true', 'aria-label': label,
+      tabindex: '0', role: 'textbox', 'aria-label': label,
     })]
   }
 
-  private loadGrammar(path: string, onHighlightFailure: () => void): void {
+  private loadGrammar(path: string): void {
     const generation = ++this.languageGeneration
     const load = grammarForPath(path)
     if (load === undefined) return
@@ -428,19 +533,34 @@ export class PreviewEditor {
       }
     }, (_error: unknown) => {
       // Source and search remain usable without the optional grammar or diff decoration.
-      if (!this.destroyed && this.languageGeneration === generation) onHighlightFailure()
+      if (!this.destroyed && this.languageGeneration === generation) this.onHighlightFailure()
     })
   }
 
   /**
-   * Append loaded pages without replacing the editor or its query; any other text change replaces the document.
-   * @param options - current accumulated source, wrap and palette preferences, localized labels, and optional path.
+   * Append loaded pages without replacing the editor or its query; any other text change replaces the document. In edit
+   * mode the edited text stays until edit mode ends or another `document` is loaded, and either also drops the undo history.
+   * @param options - current accumulated source, wrap and palette preferences, localized labels, optional path, and edit mode.
    */
-  update(options: Pick<PreviewEditorOptions, 'text' | 'wrap' | 'phrases' | 'label'>
-    & Partial<Pick<PreviewEditorOptions, 'dark' | 'path' | 'onHighlightFailure'>>): void {
+  update(options: Pick<PreviewEditorOptions, 'text' | 'wrap' | 'phrases' | 'label'> & Partial<PreviewEditorOptions>): void {
     const { state } = this.view
-    const previous = this.text
+    this.onHighlightFailure = options.onHighlightFailure ?? this.onHighlightFailure
+    this.onSearchOpenChange = options.onSearchOpenChange ?? this.onSearchOpenChange
+    this.onDirtyChange = options.onDirtyChange ?? this.onDirtyChange
+    this.onSave = options.onSave ?? this.onSave
+    const wasEditing = this.editing
+    const wasWritable = this.isWritable()
+    this.editing = options.editing === true
+    this.locked = options.locked === true
+    const keepsEdits = wasEditing && this.editing && options.document === this.document
+    const previous = wasEditing && !keepsEdits ? state.doc.toString() : this.text
+    const next = keepsEdits ? previous : shownText(options.text, this.editing)
+    const appended = !wasEditing && next.startsWith(previous)
+    const replaced = !appended && previous !== next
     const effects: StateEffect<unknown>[] = []
+    if (this.editing !== wasEditing) effects.push(this.editMode.reconfigure(editModeExtensions(this.editing)))
+    if (this.isWritable() !== wasWritable) effects.push(this.writable.reconfigure(writableExtensions(this.isWritable())))
+    if (wasEditing && !keepsEdits) effects.push(this.undoHistory.reconfigure([]))
     if (this.wrap !== options.wrap) {
       effects.push(this.wrapping.reconfigure(options.wrap ? EditorView.lineWrapping : []), markLine.of(-1))
     }
@@ -456,23 +576,32 @@ export class PreviewEditor {
     if (languageChanged) {
       effects.push(this.language.reconfigure([]))
     }
-    const next = normalizeLineEndings(options.text)
-    const appended = next.startsWith(previous)
-    if (previous !== next || effects.length > 0) {
-      this.view.dispatch({
-        changes: appended
-          ? { from: state.doc.length, insert: next.slice(previous.length) }
-          : { from: 0, to: state.doc.length, insert: next },
-        // A replaced document no longer holds the marked line.
-        effects: appended ? effects : [...effects, markLine.of(-1)],
-      })
+    const starts = this.editing && !keepsEdits
+    if (starts) this.savedDoc = state.toText(next)
+    let changes: ChangeSpec = []
+    if (appended) changes = { from: state.doc.length, insert: next.slice(previous.length) }
+    // A replaced document no longer holds the marked line.
+    if (replaced) {
+      changes = { from: 0, to: state.doc.length, insert: next }
+      effects.push(markLine.of(-1))
     }
+    if (previous !== next || effects.length > 0) {
+      const { scrollTop } = this.view.scrollDOM
+      const { head } = state.selection.main
+      this.view.dispatch({ changes, effects, ...wasEditing && replaced ? { selection: { anchor: Math.min(head, next.length) } } : {} })
+      if (wasEditing && replaced) this.restoreScroll(scrollTop)
+    }
+    // A history that starts only now cannot undo the text it starts from.
+    if (starts) this.view.dispatch({ effects: this.undoHistory.reconfigure(history()) })
+    this.reportDirty()
+    if (this.editing && !wasEditing) this.focusText()
+    this.document = options.document
     this.text = next
     this.wrap = options.wrap
     this.phrases = options.phrases
     if (languageChanged) {
       this.path = nextPath
-      this.loadGrammar(nextPath, options.onHighlightFailure ?? this.onHighlightFailure)
+      this.loadGrammar(nextPath)
     }
   }
 
@@ -484,9 +613,9 @@ export class PreviewEditor {
 
   /**
    * Run the action of a key that the keyboard service forwarded to this editor.
-   * @param action - action of the pressed key; the viewer performs `copy` itself with {@link PreviewEditor.copiedText}.
+   * @param action - action of the pressed key; the viewer performs `copy` with {@link PreviewEditor.copiedText}, and `save`.
    */
-  run(action: Exclude<CodeKeyAction, 'copy'>): void {
+  run(action: Exclude<CodeKeyAction, 'copy' | 'save'>): void {
     COMMANDS[action](this.view)
   }
 
@@ -514,7 +643,7 @@ export class PreviewEditor {
    * Reveal and mark a loaded line without moving keyboard focus; the mark clears after its CSS fade.
    * @param line - 1-based loaded source line.
    */
-  revealLine = (line: number): void => {
+  revealLine: (line: number) => void = (line: number): void => {
     if (line < 1 || line > this.view.state.doc.lines) return
     this.cancelScrollRestore?.()
     const { from } = this.view.state.doc.line(line)
@@ -528,7 +657,7 @@ export class PreviewEditor {
    * Restore a saved vertical offset after viewport measurement.
    * @param top - saved vertical offset in pixels.
    */
-  restoreScroll = (top: number): void => {
+  restoreScroll: (top: number) => void = (top: number): void => {
     this.cancelScrollRestore?.()
     let cancelled = false
     this.cancelScrollRestore = () => { cancelled = true }

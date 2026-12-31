@@ -1,7 +1,6 @@
-/** Read-only code and ordinary text share the code viewer. */
+/** Code and ordinary text share the code viewer, which also edits them. */
 import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
-import type {} from '@deepseek-ai/dsh-client-ui-code-viewer/client'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { parseFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 import type { DocumentPreviewProps } from '../document/contract.ts'
@@ -16,7 +15,7 @@ function CodeFile(props: CodeBodyProps & {
   content: Extract<CodeBodyProps['content'], { kind: 'text' }>
   path: string
 }): ReactNode {
-  const { content, wrap, scrollportRef, path, renderFactorySlot } = props
+  const { content, wrap, scrollportRef, path, edit, renderFactorySlot } = props
   const [failed, setFailed] = useState(false)
   const onLoadFailure = useCallback(() => { setFailed(true) }, [])
   const fallback = <p role="alert" className={css.statusLine}>{props.t('failed')}</p>
@@ -26,6 +25,7 @@ function CodeFile(props: CodeBodyProps & {
     path,
     wrap,
     partial: !content.eof,
+    edit,
     scrollportRef,
     onLoadFailure,
   }, { fallback })

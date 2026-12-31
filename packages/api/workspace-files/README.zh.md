@@ -1,5 +1,5 @@
 ---
-description: "面向 Web GUI 的工作区文件与原生桌面打开服务：有界文件读取、按目标监听文件系统变化、从 Session 工作区根出发的目录列举、工作区根内按名称或路径的搜索，以及经校验后把 Host 路径交给桌面应用打开。"
+description: "面向 Web GUI 的工作区文件与原生桌面打开服务：有界文件读取、按版本条件写入文件、按目标监听文件系统变化、从 Session 工作区根出发的目录列举、工作区根内按名称或路径的搜索，以及经校验后把 Host 路径交给桌面应用打开。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用本包可从 Web Client 预览 Session 文件系统允许读取的文件。`workspaceFiles` 按页读取 UTF-8 文本、按有界窗口或完整文件读取字节、从基文件目录解析关联文件、报告元数据、跟随文件与目录变化，并按名称或相对路径搜索工作区。读取和监听可以指向工作区外路径；目录列举和目录监听从工作区根出发，搜索限定在根内。`workspaceFiles` 不修改文件。`desktopFiles` 用原生桌面应用打开或定位经过校验的 Host 路径，并列出该文件已注册的关联应用。
+使用本包可从 Web Client 通过 Session 的文件系统预览和保存文件。`workspaceFiles` 按页读取 UTF-8 文本、按有界窗口或完整文件读取字节、替换仍是调用方所读版本的文件、从基文件目录解析关联文件、报告元数据、跟随文件与目录变化，并按名称或相对路径搜索。读取、写入和文件监听可以指向工作区外路径；目录列举和目录监听从工作区根出发，搜索限定在根内。`desktopFiles` 用原生桌面应用打开或定位经过校验的 Host 路径，并列出该文件已注册的关联应用。
 
 ## 目录
 
@@ -25,13 +25,14 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-把本包与 `dsh-fs`、`dsh-sandbox-policy`、Session store 和 Typert Gateway 一起挂载；bundle 把它紧随 Session Controller 之后挂载。全部六个 RPC 方法（`read`、`stat`、`readBytes`、`changes`、`list`、`search`）均接收经 `workspaceFileScope` 解析的 `SessionId` 与 `WorkspaceLocation`（`{ path, hostId? }`）。查找解析与位置授权集中在 [`src/scope-auth.ts`](src/scope-auth.ts)，负责校验 live 或 cold Session 并导出其已授权的 `(host, rootDir)` 绑定，不激活 Agent，也不借用父 Session 的根。`workspaceFiles.scopeOf(sessionId, signal)` 为其他 Host 服务解析同一份授权范围；它不读取 `typert.lookups.configure` 覆写，该覆写只作用于 Remote 调用。范围校验还要求为 `seq > 0` 的 live Session 挂载 `workingDirectory`，为存在已存事件（或省略 `eventCount`）的 cold Session 挂载 `sessionQuery` 或经校验的 `sessionProjections` 缓存；无法校验的 Session 默认拒绝并返回 `workspace-file/host-unavailable`。live 读取不要求挂载 Session persistence；未挂载时 cold Session 无法解析，Gateway 返回 `gateway/lookup-not-found`。
+把本包与 `dsh-fs`、`dsh-sandbox-policy`、Session store 和 Typert Gateway 一起挂载；bundle 把它紧随 Session Controller 之后挂载。全部七个 RPC 方法（`read`、`stat`、`readBytes`、`writeBytes`、`changes`、`list`、`search`）均接收经 `workspaceFileScope` 解析的 `SessionId` 与 `WorkspaceLocation`（`{ path, hostId? }`）。查找解析与位置授权集中在 [`src/scope-auth.ts`](src/scope-auth.ts)，负责校验 live 或 cold Session 并导出其已授权的 `(host, rootDir)` 绑定，不激活 Agent，也不借用父 Session 的根。`workspaceFiles.scopeOf(sessionId, signal)` 为其他 Host 服务解析同一份授权范围；它不读取 `typert.lookups.configure` 覆写，该覆写只作用于 Remote 调用。范围校验还要求为 `seq > 0` 的 live Session 挂载 `workingDirectory`，为存在已存事件（或省略 `eventCount`）的 cold Session 挂载 `sessionQuery` 或经校验的 `sessionProjections` 缓存；无法校验的 Session 默认拒绝并返回 `workspace-file/host-unavailable`。live 读取不要求挂载 Session persistence；未挂载时 cold Session 无法解析，Gateway 返回 `gateway/lookup-not-found`。
 
 | 方法 | 返回 | 用途 |
 |---|---|---|
 | `stat(sessionId, location)` | `WorkspaceFileStat { absolutePath, version, bytes? }` | 已授权主机上绝对路径普通文件的身份、版本与大小，不含内容 |
 | `read(sessionId, location, { offset?, limit? })` | `WorkspaceFileText` = stat + `{ offset, text, lines, eof }` | 绝对路径上 UTF-8 文本文件的一个行窗口；`lines` 计行数，使单个空行与越过文件末尾的页可区分 |
 | `readBytes(sessionId, location, { range?, baseFile? })` | `WorkspaceFileBytes` = stat + `{ offset, data, eof }` | 完整文件或字节范围在 Host 上是 `Uint8Array`，在浏览器中是 `Blob`；相对 `location.path` 需传入绝对 `baseFile` |
+| `writeBytes(sessionId, location, data, options)` | 所写文件的 `WorkspaceFileStat` | 用 base64 编码的字节新建（`{ kind: 'create' }`）或替换（`{ kind: 'replace', baseVersion }`）绝对路径上的一个普通文件 |
 | `list(sessionId, location)` | `WorkspaceDirectoryListing { path, entries, truncated }` | 限定在 Session 于 `location.hostId` 已授权根内的单个目录直接子项 |
 | `search(sessionId, location, { query, excludedPaths, includeHidden, respectGitignore })` | `WorkspaceFileSearchResult { matches, truncated, incomplete }` | `location.path`（须位于 `location.hostId` 的已授权根内）中名称或相对路径包含查询的条目 |
 | `changes(sessionId, location)` | `WorkspaceFileWatchFrame` 流 | 订阅就绪确认，随后为单个文件或限定在工作区授权根内目录直接子项的失效通知 |
@@ -40,7 +41,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 寻址与路径
 
-全部六个 RPC 均接收 `WorkspaceLocation`（`{ path, hostId? }`），并按 `scope.roots` 授权 `location.hostId`（省略 `hostId` 选择 `{ kind: 'local' }`，字符串选择 `{ kind: 'exec-host', id }`）。`read`、未提供 `options.baseFile` 的 `readBytes`、`stat`、`changes`、`list` 与 `search` 均要求绝对 `location.path`，相对路径以 `gateway/bad-request` 拒绝。对于单文件操作，由已授权主机文件系统（本机走 `ctx.fs`，远程执行主机走 `ctx.execHosts`）决定路径是否可读，不额外施加工作区包含限制。`readBytes` 携带绝对 `options.baseFile` 时，从基准文件所在目录解析相对 `location.path`；两个文件均执行普通文件检查，空路径、相对 `baseFile`、绝对目标、URL 或含 NUL 的目标均被拒绝。文件结果报告目标主机执行环境中的绝对路径。`list`、`search` 以及目录 `changes` 强制检查 `location.path` 位于 Session 在 `location.hostId` 上已授权的 `rootDir` 绑定之内。
+全部七个 RPC 均接收 `WorkspaceLocation`（`{ path, hostId? }`），并按 `scope.roots` 授权 `location.hostId`（省略 `hostId` 选择 `{ kind: 'local' }`，字符串选择 `{ kind: 'exec-host', id }`）。`read`、未提供 `options.baseFile` 的 `readBytes`、`writeBytes`、`stat`、`changes`、`list` 与 `search` 均要求绝对 `location.path`，相对路径以 `gateway/bad-request` 拒绝。对于单文件操作，由已授权主机文件系统（本机走 `ctx.fs`，远程执行主机走 `ctx.execHosts`）决定路径是否可读写，不额外施加工作区包含限制。`readBytes` 携带绝对 `options.baseFile` 时，从基准文件所在目录解析相对 `location.path`；两个文件均执行普通文件检查，空路径、相对 `baseFile`、绝对目标、URL 或含 NUL 的目标均被拒绝。文件结果报告目标主机执行环境中的绝对路径。`list`、`search` 以及目录 `changes` 强制检查 `location.path` 位于 Session 在 `location.hostId` 上已授权的 `rootDir` 绑定之内。
 
 ### 分页
 
@@ -52,9 +53,15 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 必填的选项对象传 `{}` 时，在 `maxFileBytes` 上限内读取完整文件；传 `{ range: {} }` 时，在 `maxBytes` 上限内读取默认字节窗口。超大完整文件失败，不截断。`baseFile` 与 `range` 可以组合，窗口始终不受完整文件上限约束。Office 预览等 Host 服务可对绝对 `location.path` 调用进程内 `readFileBytes(scope, location, maxBytes, signal)` 方法，在 `location.hostId` 对应的已授权主机上按自有 `maxBytes` 上限读取完整文件；远端 `exec-host` 传输通过 `readByteRange` 分块读取并在读后复核文件身份、版本与大小（传输中途变更时返回 `workspace-file/changed`），并在无界缓冲前以 `workspace-file/too-large` 拒绝超限源文件。二进制 Remote 使用 Connection 的 multipart 响应传递 JSON 元数据与原始字节；生成的 Client 将附件作为 `Blob` 返回。调用方取消会传到文件系统。端点返回数据，不提供可导航的文档。
 
+### 写入
+
+`writeBytes(sessionId, { path, hostId? }, data, options)` 写入 `data` 中以规范 base64 表示的字节；文本编码由 Client 负责。`{ kind: 'replace', baseVersion }` 指明调用方最近一次读到或写出的版本，只有文件仍是该版本时才写入。`{ kind: 'create' }` 新建文件及其缺少的目录，仅在该路径不存在任何内容时生效。磁盘处于其他状态时以 `workspace-file/conflict` 失败且不作任何改动，因此调用方不会覆盖自己没见过的修改。返回值带有供下次写入使用的版本。文件通过重命名替换，读取方不会看到只写了一半的内容。
+
+内容超过 `maxFileBytes` 或执行主机的消息上限时，以 `workspace-file/too-large` 失败；其他形式的 base64 以 `gateway/bad-request` 失败。只要 Session 已授权的主机能写，工作区内外的路径都可以写入，且不受 Session 沙箱模式影响：该模式约束的是 Agent，而本方法服务于 Web Client 前的用户。LiveShare 不向任何访客提供此方法。
+
 ### 文件读取与目录检查
 
-每个带路径的操作都先通过 `lstat` 拒绝不存在的路径或错误的文件类型；读取文件的操作还拒绝末端符号链接，包括指回工作区内的链接。`list` 改为跟随末端链接——任何平台上的目录符号链接，包括 Windows 目录联接——要求它解析为目录，因此被链接的目录与其目标一样可列举。该目录随后以两种方式之一通过工作区检查：它解析到工作区根内，或文件系统后端所解析的路径由工作区根逐级经子项名称向下写出。第二种方式接受工作区内解析到工作区外的链接及其下的目录。它比较后端对根的写法与对目录的写法，两者都是绝对路径，已展开主目录前缀且未跟随链接，因此从不解析请求字符串本身。含 `..` 段的写法不符合，因为链接之后的 `..` 段指向链接目标的父目录。工作区根外的绝对路径，以及解析到工作区根外的 `..` 路径是 `workspace-file/outside-workspace`。列举结果的路径相对于匹配的最具体的授权根目录。列举结果以解析后的位置命名工作区根内的目录，以其在根下的子项名称命名工作区根外的目录。`changes` 在监听目标为目录时执行同一检查。文件操作随后通过已授权的主机文件系统解析和读取，不做额外的工作区包含检查。配置的分页、窗口、完整文件和目录列举上限仍然适用。文本页还拒绝无效 UTF-8 与 NUL 字节；字节读取不解码内容。空路径、相对路径或以 `~` 开头的路径是 `gateway/bad-request`，但 `readBytes` 传入 `baseFile` 时的相对目标除外。
+每个带路径的操作都先通过 `lstat` 拒绝错误的文件类型；除新建文件的写入外，也拒绝不存在的路径。读写文件的操作还拒绝末端符号链接，包括指回工作区内的链接。`list` 改为跟随末端链接——任何平台上的目录符号链接，包括 Windows 目录联接——要求它解析为目录，因此被链接的目录与其目标一样可列举。该目录随后以两种方式之一通过工作区检查：它解析到工作区根内，或文件系统后端所解析的路径由工作区根逐级经子项名称向下写出。第二种方式接受工作区内解析到工作区外的链接及其下的目录。它比较后端对根的写法与对目录的写法，两者都是绝对路径，已展开主目录前缀且未跟随链接，因此从不解析请求字符串本身。含 `..` 段的写法不符合，因为链接之后的 `..` 段指向链接目标的父目录。工作区根外的绝对路径，以及解析到工作区根外的 `..` 路径是 `workspace-file/outside-workspace`。列举结果的路径相对于匹配的最具体的授权根目录。列举结果以解析后的位置命名工作区根内的目录，以其在根下的子项名称命名工作区根外的目录。`changes` 在监听目标为目录时执行同一检查。文件操作随后通过已授权的主机文件系统解析和读取，不做额外的工作区包含检查。配置的分页、窗口、完整文件和目录列举上限仍然适用。文本页还拒绝无效 UTF-8 与 NUL 字节；字节读取不解码内容。空路径、相对路径或以 `~` 开头的路径是 `gateway/bad-request`，但 `readBytes` 传入 `baseFile` 时的相对目标除外。
 
 <a id="search"></a>
 ### 搜索
@@ -75,7 +82,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 |---|---|---|
 | `nativeOpen` | 平台探测 | 是否能把 Session 工作区路径交给原生桌面打开器 |
 | `maxBytes` | `2097152`（2 MiB） | 单页文本与单个字节窗口的字节上限（含）；更大的页或窗口失败 |
-| `maxFileBytes` | `33554432`（32 MiB） | `readBytes` 未传 `range` 时的完整文件字节上限（含）；更大文件以 `too-large` 失败 |
+| `maxFileBytes` | `33554432`（32 MiB） | `writeBytes`，以及 `readBytes` 未传 `range` 时的完整文件字节上限（含）；更大文件以 `too-large` 失败 |
 | `maxLines` | `5000` | 页大小的缺省值与上限（行）；更大的 `limit` 被拒绝 |
 | `maxEntries` | `2000` | 返回目录条目数上限；其余丢弃并报告截断 |
 | `search.maxResults` | `512` | 返回匹配数上限；更多匹配置 `truncated` |
@@ -88,7 +95,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 失败
 
-每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举、搜索或监听）、`workspace-file/watch-unsupported`（监听初始化失败或远程主机不支持监听）、`workspace-file/host-not-authorized`（请求的 `hostId` 未向该 Session 授权）、`workspace-file/host-unavailable`（执行主机不可用或 cold Session 主机未能校验）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口或完整文件上限）、`workspace-file/changed`（读取期间文件变更、移动或消失）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）以及 `workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）。调用方按代码分支，绝不按消息文本。
+每种失败都是一个带类型化 details 的 `RemoteError` 代码，声明于 [`src/types.ts`](src/types.ts)：`workspace-file/not-found`、`workspace-file/outside-workspace`（目录列举、搜索或监听）、`workspace-file/watch-unsupported`（监听初始化失败或远程主机不支持监听）、`workspace-file/host-not-authorized`（请求的 `hostId` 未向该 Session 授权）、`workspace-file/host-unavailable`（执行主机不可用或 cold Session 主机未能校验）、`workspace-file/too-large`（带 `limit`，即适用的页、窗口或完整文件上限）、`workspace-file/changed`（读取期间文件变更、移动或消失）、`workspace-file/conflict`（`replace` 写入时文件不是 `baseVersion`，或 `create` 写入时路径上已有内容）、`workspace-file/not-text`、`workspace-file/not-regular-file`（`kind` 为 `directory`、`symlink` 或 `other`）以及 `workspace-file/not-directory`（`kind` 为 `file`、`symlink` 或 `other`）。调用方按代码分支，绝不按消息文本。
 
 ### Client 文件资源
 
@@ -110,15 +117,15 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 ### 设计概念
 
-经 `ctx.fs`（本机）或 `ctx.execHosts`（远程）的读取使用已授权主机的读取权限；沙箱后端限制写与编辑，而不限制读取。`src/scope-auth.ts` 中的 `workspaceFileScope` Typert lookup 从 live Session 的沙箱工作区根和活动执行主机，或 stored Session 经校验的投影缓存或经持久化版本校验的 `sessionQuery.observeSession()` 观察结果导出 `WorkspaceFileScope`（`{ sessionId, roots }`），无法校验授权时默认拒绝。本服务增加普通文件检查与有界传输，根目录包含检查只属于目录列举、搜索与目录监听。页从 `streamText` 切出，后者逐块解码并拒绝非 UTF-8：切页器对窗口之前的行只计数不保留，对窗口内的每个片段先按字节上限验收再缓冲，并在窗口之后的第一个字符处返回。流之前的一次 `stat` 给出页所报告的版本与大小。
+经 `ctx.fs`（本机）或 `ctx.execHosts`（远程）的读写使用已授权主机自身的文件权限；沙箱后端不限制读取，每次写入则向它传入 `danger-full-access` 模式。`src/scope-auth.ts` 中的 `workspaceFileScope` Typert lookup 从 live Session 的沙箱工作区根和活动执行主机，或 stored Session 经校验的投影缓存或经持久化版本校验的 `sessionQuery.observeSession()` 观察结果导出 `WorkspaceFileScope`（`{ sessionId, roots }`），无法校验授权时默认拒绝。本服务增加普通文件检查与有界传输，根目录包含检查只属于目录列举、搜索与目录监听。页从 `streamText` 切出，后者逐块解码并拒绝非 UTF-8：切页器对窗口之前的行只计数不保留，对窗口内的每个片段先按字节上限验收再缓冲，并在窗口之后的第一个字符处返回。流之前的一次 `stat` 给出页所报告的版本与大小。
 
-完整文件读取将大小上限检查交给 `fs.readBytes`，并通过二进制 Remote 返回原始字节。
+完整文件读取将大小上限检查交给 `fs.readBytes`，并通过二进制 Remote 返回原始字节。Remote 的参数是 JSON，因此写入以 base64 传输；版本比较交给 `fs.writeBytes`。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`：`workspaceFiles` 服务与 Remote 命名空间、`Config`、本机与远程路由、`read`、`readBytes`、`stat`、`list`、`search`、`changes` |
+| [`src/index.ts`](src/index.ts) | `WorkspaceFiles`：`workspaceFiles` 服务与 Remote 命名空间、`Config`、本机与远程路由、`read`、`readBytes`、`writeBytes`、`stat`、`list`、`search`、`changes` |
 | [`src/scope-auth.ts`](src/scope-auth.ts) | `workspaceFileScope` 查找解析与主机及目录授权 |
 | [`src/search.ts`](src/search.ts) | 本机与执行主机 rg 搜索参数、文件祖先推导、排序与有界搜索 |
 | [`src/changes.ts`](src/changes.ts) | `WorkspaceChangeFeed`：文件与目录监听、匹配的 `fs/observed` 通知与每代流各自的队列 |
@@ -165,6 +172,8 @@ Typert 生成 `./typert` 与 `./remote` 暴露的 Host 与 Client Remote 产物�
 - **没有总行数**——页只报告 `eof`，不报告后面还有多少行；需要总数的消费方要翻到末尾或按 `bytes` 估算。
 - **超长单行没有页**——超过 `maxBytes` 的单行在包含它的每个窗口都以 `too-large` 失败，因为页按行而非按字节切。
 - **读取不具备事务性**——结果元数据来自内容读取之前的 stat；并发写入可能使报告版本与返回内容不一致。
+- **写入期间的修改可能被覆盖**——文件系统后端先比较版本，再写临时文件并重命名到目标位置；其他程序在这几毫秒内作出的修改会被覆盖。
+- **新建的文件仅所有者可访问**——在 POSIX 主机上，`writeBytes` 新建文件的权限为 0600，替换文件时保留原权限；调用方暂时无法指定其他权限。
 - **generation 队列无界**——一个 `changes` generation 会缓冲操作观察与目标失效通知直到消费方 pull；停滞的消费方会在流的生命期内持续增长 Host 内存。
 - **`maxEntries` 限制的是答案，不是列举**——`list` 让 `ctx.fs.listDir` 列出全部子项后再截断数组，远超上限的目录仍让 Host 付出整个列举的代价（`fs-local` 上每个子项一次 stat）；要限制这份工作，需要文件系统 seam 的 `listDir` 支持上限。
 - **搜索执行环境**——每次搜索重新运行 rg，不维护索引。子进程提供方必须能执行 Host 打包的二进制，并与文件系统共享工作区；不满足时搜索失败，包括缺少该路径的 SSH 配置。文件数上限前的路径前缀可能漏掉较浅的匹配；`incomplete` 明确报告这种不完整性。

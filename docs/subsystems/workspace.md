@@ -712,7 +712,7 @@ Source: [`packages/api/workspace-controller/src/index.ts`](../../packages/api/wo
 
 ### `ctx.workspaceFiles` — `WorkspaceFiles`
 
-Host Remote file reads and workspace directory observations over local or remote execution hosts.
+Host Remote file reads, conditional writes, and workspace directory observations over local or remote execution hosts.
 
 ```ts cordis-catalog
 /**
@@ -755,6 +755,20 @@ scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope 
  * @returns the file's absolute path, version at the preceding stat, and complete bytes.
  */
 async readFileBytes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, maxBytes: number, signal: AbortSignal, ): Promise<{ readonly absolutePath: string; readonly version: string; readonly data: Uint8Array }>
+
+/**
+ * Atomically create or replace one regular file with exact bytes. A `create` write takes place only while nothing
+ * exists at the path, and a `replace` write only while the file still has `options.baseVersion`; otherwise it fails
+ * with `workspace-file/conflict` and leaves the disk unchanged. Directories, symlinks, and content above
+ * `maxFileBytes` are refused. The Session's sandbox mode confines its Agent, not the user, so it does not apply here.
+ * @param workspaceFileScope - authorized Session roots resolved at the lookup gate.
+ * @param location - target host and absolute file path.
+ * @param data - canonical base64 encoding of the complete new content.
+ * @param options - whether to create a missing file or replace `baseVersion`.
+ * @param signal - caller cancellation.
+ * @returns the written file's absolute path, version, and byte size.
+ */
+@Remote async writeBytes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, data: string, options: WorkspaceByteWriteOptions, signal: AbortSignal, ): Promise<WorkspaceFileStat>
 
 /**
  * Report one regular file's identity, version, and size without its content.

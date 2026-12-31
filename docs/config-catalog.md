@@ -377,7 +377,7 @@ export interface Config {
    * way. The file itself has no size cap: a caller pages through it.
    */
   readonly maxBytes: number
-  /** Inclusive byte cap on a complete-file read; larger files are refused, never truncated. */
+  /** Inclusive byte cap on a complete-file read or write; larger files are refused, never truncated. */
   readonly maxFileBytes: number
   /** Default and largest page size in lines; a request asking for more is refused. */
   readonly maxLines: number
@@ -959,7 +959,7 @@ export interface DocumentPreviewConfig {
   office: Volatile<OfficeLimits>
   /** Browser spreadsheet parser limits. */
   excel: Volatile<ExcelLimits>
-  /** Legacy profile field, accepted for compatibility. Code always opens in the read-only CodeMirror viewer. */
+  /** Legacy profile field, accepted for compatibility. Code always opens in the CodeMirror viewer. */
   newFilePreview: Volatile<boolean>
 }
 

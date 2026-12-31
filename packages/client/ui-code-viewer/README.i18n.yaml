@@ -3,26 +3,29 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-code-viewer/README.md
 /:
-  en: 6a4033c6948b9a8d
-  zh: b072d303348afd11
+  en: e2d4e72f61284e21
+  zh: a2ef39d5118b6764
 /deepseek-ai-dsh-client-ui-code-viewer:
   en: 1655c6dfe7a55e27
   zh: dec919295d54e742
 /deepseek-ai-dsh-client-ui-code-viewer/summary:
-  en: a89d4e249144448e
-  zh: f4aaa8f76e8a4092
+  en: a1477ac55273724e
+  zh: b3e2bca2506e9100
 /deepseek-ai-dsh-client-ui-code-viewer/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-code-viewer/use-this-package:
-  en: 0c632b0d9fe77589
-  zh: d8e7234da65492c2
+  en: 6abe3d07e72a3c1a
+  zh: 781af1a05a12dc8f
+/deepseek-ai-dsh-client-ui-code-viewer/use-this-package/editing:
+  en: 04c02624db0269cf
+  zh: 4cd23997c115c47a
 /deepseek-ai-dsh-client-ui-code-viewer/use-this-package/syntax-highlighting-diff-lines-search-and-copy:
-  en: 103f4e3be0c77243
-  zh: d4cf783f7506e95c
+  en: b1ad8c4face300b9
+  zh: 803e73c84daa1230
 /deepseek-ai-dsh-client-ui-code-viewer/understand-the-implementation:
-  en: 1013d17be6abfd6a
-  zh: c69391d23e9b0b1e
+  en: 9fc777113431fe59
+  zh: ca80750ab6946929
 /deepseek-ai-dsh-client-ui-code-viewer/further-exploration:
   en: 1d9711d57c27c3cd
   zh: 294cb1987cb01de0
@@ -33,8 +36,8 @@
   en: ca75c51c89c2c9b0
   zh: f57cc48a1b5cbfa9
 /deepseek-ai-dsh-client-ui-code-viewer/known-limitations-and-deferred-work:
-  en: 198950973806f5f1
-  zh: a01d3e5ebc5c93a7
+  en: b9291ea38583bfa3
+  zh: 637d984f5b891337
 /deepseek-ai-dsh-client-ui-code-viewer/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

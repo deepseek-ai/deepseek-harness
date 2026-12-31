@@ -19,12 +19,13 @@ import type {} from '@deepseek-ai/dsh-working-directory/types'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type { TextInjected } from './face.ts'
 import { revealableDirectory } from './directory-handoff.ts'
+import { EditNotice, SaveConflictDialog, UnsavedDialog } from './EditNotices.tsx'
 import { emptyFailureRecourse, failureLine, namesDirectory } from './failure-line.ts'
 import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
 import { hostFileOf } from './rpc.ts'
-import type { TextStore } from './store.ts'
-import type { DocumentContent, DocumentScrollNavigation } from './document/contract.ts'
+import { diskChanged, editPhase, type TextStore } from './store.ts'
+import type { DocumentContent, DocumentEditController, DocumentScrollNavigation } from './document/contract.ts'
 import { binaryDocumentPath, matchingDocumentPreviews } from './document/registry.ts'
 import type { DocumentPreviewDefinition } from './document/registry.ts'
 import { unviewableBinaryPath } from './document/unviewable.ts'
@@ -37,6 +38,8 @@ export type { LoadedPage } from './text/lines.ts'
 
 /** Private registration inputs; the framework binds each `hooks` source to its `use<Name>` hook. */
 export interface TextPreviewInjected extends TextInjected {
+  /** Whether opening a resource shows a tab that this Session already has. @param address - complete resource address. */
+  readonly isOpen: (address: string) => boolean
   readonly hooks: {
     /** The registered document renderers, bound to `useDocumentPreviews`. */
     readonly documentPreviews: ObservableSnapshot<readonly DocumentPreviewDefinition[]>
@@ -64,7 +67,9 @@ export type TextPreviewProps =
  */
 export function TextPreview({
   useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
-  loadAll, reloadAll, prepareRenderer, useDocumentPreviews, renderSlot, renderFactorySlot, t,
+  loadAll, reloadAll, prepareRenderer, loadEdit, exitEdit, toggleAutoRefresh,
+  confirmLeave, answerUnsaved, setDirty, cancelSaveConflict, saveEdit, isOpen,
+  useDocumentPreviews, renderSlot, renderFactorySlot, t,
   addResource, setResources, useContextMenu, sessionId, useDirectoryPreviews, useSession, useProjection,
 }: TextPreviewProps): ReactNode {
   const { tab, panel } = useTabInfo()
@@ -200,20 +205,54 @@ export function TextPreview({
   const rendererReload = useCallback((): void => {
     if (canRead && selected !== undefined) prepareRenderer(tab.id, signal, selected.id, meta.value?.version, true)
   }, [canRead, prepareRenderer, tab.id, signal, selected?.id, meta.value?.version])
-  const observedVersion = meta.value?.version
-  const changed = (current?.version !== undefined && observedVersion !== undefined
-    && observedVersion !== current.version && observedVersion !== current.observedVersion)
-    || state?.resourcesDirty === true
-  const reload = useCallback((): void => {
+  const diskVersion = meta.value?.version
+  const edit = state?.edit
+  const editing = edit !== undefined
+  const phase = editPhase(edit)
+  const saving = phase === 'saving'
+  const saveConflict = edit?.saveConflict
+  const outsideChange = edit?.outsideChange === true && saveConflict === undefined
+  const diverged = current?.version !== undefined && diskVersion !== undefined && diskChanged(current, diskVersion)
+  const changed = diverged || state?.resourcesDirty === true
+  const reloadNow = useCallback((): void => {
     if (!canRead) return
-    if (mode === 'text-pages') reloadPages(tab.id, file, signal, observedVersion)
-    else if (mode === 'bytes-complete') reloadAll(tab.id, file, signal, observedVersion)
+    if (editing) loadEdit(tab.id, file, signal, diskVersion, true)
+    else if (mode === 'text-pages') reloadPages(tab.id, file, signal, diskVersion)
+    else if (mode === 'bytes-complete') reloadAll(tab.id, file, signal, diskVersion)
     else rendererReload()
-  }, [canRead, mode, reloadPages, reloadAll, rendererReload, tab.id, file, signal, observedVersion])
+  }, [canRead, editing, mode, loadEdit, reloadPages, reloadAll, rendererReload, tab.id, file, signal, diskVersion])
+  const reload = useCallback((): void => {
+    void (async () => {
+      if (phase !== 'clean' && !(await confirmLeave(tab.id))) return
+      reloadNow()
+    })()
+  }, [phase, confirmLeave, tab.id, reloadNow])
   const selectViewer = useCallback((id: string): void => {
-    actions.selected(tab.id, id)
     setMenuOpen(false)
-  }, [actions, tab.id])
+    if (id === selected?.id) return
+    void (async () => {
+      if (phase !== 'clean' && !(await confirmLeave(tab.id))) return
+      exitEdit(tab.id)
+      actions.selected(tab.id, id)
+    })()
+  }, [actions, tab.id, selected?.id, phase, confirmLeave, exitEdit])
+  const navigate = useCallback((address: string): void => {
+    const open = (): void => { tab.actions.openResource(address, { replaceTab: true }) }
+    // The tab that already shows the file comes to the front, so this one stays as it is.
+    if (isOpen(address)) {
+      open()
+      return
+    }
+    void (async () => {
+      if (phase !== 'clean' && !(await confirmLeave(tab.id))) return
+      exitEdit(tab.id)
+      open()
+    })()
+  }, [tab.id, tab.actions, phase, confirmLeave, exitEdit, isOpen])
+  const forceSave = useCallback((): void => { navigationRef.current?.save?.() }, [])
+  const cancelConflict = useCallback((): void => { cancelSaveConflict(tab.id) }, [cancelSaveConflict, tab.id])
+  const keepEditing = useCallback((): void => { answerUnsaved(tab.id, false) }, [answerUnsaved, tab.id])
+  const discard = useCallback((): void => { answerUnsaved(tab.id, true) }, [answerUnsaved, tab.id])
   const closeViewerMenu = useCallback((): void => { setMenuOpen(false) }, [])
   useEffect(() => tab.actions.bindCommands({ refresh: reload }), [tab.actions, reload])
   // A link may name a directory, which the Host refuses to read as a file: the
@@ -227,15 +266,43 @@ export function TextPreview({
   const host = useProjection('workingDirectoryHost') ?? undefined
   const cwd = resolveWorkingDirectory(useProjection('workingDirectory'), useSession(s => s.cwd))
   const browsable = useDirectoryPreviews(registered => registered)
-  const handOver = directory && browsable && revealableDirectory(file, sessionId, host?.cwd ?? cwd, host?.id)
+  const handOver = !editing && directory && browsable && revealableDirectory(file, sessionId, host?.cwd ?? cwd, host?.id)
   useEffect(() => {
     if (!handOver) return
     tab.actions.openTab('files', { params: { path: file.path }, replaceTab: true })
     tab.actions.close()
   }, [handOver, tab.actions, file])
   useEffect(() => {
-    if (state?.autoRefresh && changed && current !== undefined && !current.loading && meta.status === 'live') reload()
-  }, [state?.autoRefresh, changed, current?.loading, meta.status, reload])
+    if (!editing && state?.autoRefresh && changed && current !== undefined && !current.loading && meta.status === 'live') reloadNow()
+  }, [editing, state?.autoRefresh, changed, current?.loading, meta.status, reloadNow])
+  const replacing = state?.editLoading === 'replace'
+  // A file that is not UTF-8 text offers no edit mode until its metadata reports another version or the reader reloads it.
+  // Metadata may lag behind the bytes that were read, so the version it reported when that read started is compared.
+  const uneditable = !editing && (current?.failure?.code === 'workspace-file/not-text'
+    || (state?.editFailure?.kind === 'not-utf8' && state.editFailure.failedDiskVersion === diskVersion))
+  const editController = useMemo((): DocumentEditController | undefined => {
+    // Metadata may go away while the file is edited, which must not drop the text.
+    if (uneditable || selected?.loading !== 'text-pages' || (!canRead && !editing)) return undefined
+    return {
+      editing, document: edit?.document, dirty: edit?.dirty, saving, loading: replacing,
+      onEnterEdit: () => {
+        // The edited text belongs to this viewer, so one registered later must not take the tab over.
+        actions.selected(tab.id, selected.id)
+        loadEdit(tab.id, file, signal, diskVersion)
+      },
+      onExitEdit: () => {
+        void (async () => {
+          if (phase !== 'clean' && !(await confirmLeave(tab.id))) return
+          exitEdit(tab.id)
+        })()
+      },
+      onDirtyChange: (value) => { setDirty(tab.id, value) },
+      onSave: text => saveEdit(tab.id, file, signal, text),
+    }
+  }, [
+    canRead, selected, editing, uneditable, edit?.document, edit?.dirty, saving, replacing,
+    phase, confirmLeave, actions, loadEdit, exitEdit, setDirty, saveEdit, tab.id, file, signal, diskVersion,
+  ])
   const content = useMemo((): DocumentContent | undefined => {
     if (mode === 'renderer') {
       if (current === undefined) return undefined
@@ -267,6 +334,7 @@ export function TextPreview({
     }),
     useTabInfo,
     renderFactorySlot,
+    onNavigate: navigate,
   }
   const handoff = fileOwner !== undefined && renderSlot('sidebar.right.tab.document.actions', fileOwner)
 
@@ -322,7 +390,7 @@ export function TextPreview({
       data-textpreview-state="text"
       data-textpreview-url={tab.contentId}
       data-document-preview={selected.id}
-      banner={meta.failure !== undefined && hasContent
+      banner={meta.failure !== undefined && hasContent && !outsideChange && saveConflict === undefined
         ? (
           // The file's metadata failed — gone, or its workspace unknown — which
           // outranks a pending change; the pages already read stay under it.
@@ -340,7 +408,7 @@ export function TextPreview({
             </button>
           </p>
         )
-        : changed && (
+        : changed && state.editLoading === undefined && phase === 'clean' && (
           <p className={css.changed} data-textpreview-changed>
             <span>{t('changed')}</span>
             <button
@@ -400,7 +468,7 @@ export function TextPreview({
             <Tooltip label={t(state.autoRefresh ? 'autoRefresh.disable' : 'autoRefresh.enable')} side="bottom" delayMs={500}>
               <button type="button" className={css.tool} aria-label={t('autoRefresh')}
                 aria-pressed={state.autoRefresh} data-textpreview-tool="auto-refresh"
-                onClick={() => { actions.toggledAutoRefresh(tab.id) }}>
+                onClick={() => { toggleAutoRefresh(tab.id) }}>
                 {state.autoRefresh ? <IconPauseOutlineRegular /> : <IconPlayOutlineRegular />}
               </button>
             </Tooltip>
@@ -443,12 +511,13 @@ export function TextPreview({
             && body.scrollTop + body.clientHeight >= body.scrollHeight - 1) loadNext()
         }}
       >
+        <EditNotice t={t} outsideChange={outsideChange} />
         {mode !== 'renderer' && !hasContent && current?.failure === undefined && (
           <LoadingIndicator label={t('loading')} />
         )}
         {content !== undefined && renderSlot('sidebar.right.tab.document', {
           resourceAddress: tab.contentId, content, wrap: state.wrap, scrollportRef: bindScrollport,
-          addResource: add, setResources: set,
+          addResource: add, setResources: set, edit: editController,
         }, {
           entryKey: selected.id, hookContext: useTabInfo,
           fallback: <p className={css.statusLine}>{t('rendererUnavailable', { name: selected.title() })}</p>,
@@ -503,6 +572,11 @@ export function TextPreview({
           </button>
         )}
       </div>
+      <UnsavedDialog t={t} open={tab.visible && phase !== 'clean' && edit?.asking === true} onCancel={keepEditing} onDiscard={discard} />
+      <SaveConflictDialog
+        t={t} open={tab.visible && saveConflict !== undefined} deleted={saveConflict === 'deleted'}
+        onCancel={cancelConflict} onForceSave={forceSave}
+      />
     </PreviewFrame>
   )
 }

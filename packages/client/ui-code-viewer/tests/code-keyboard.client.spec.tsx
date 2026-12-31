@@ -24,6 +24,7 @@ import { en } from '../src/client/locales.ts'
 import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
 
 const FIND_ID = 'codeViewer.find'
+const SAVE_ID = 'codeViewer.save'
 type Platform = 'macos' | 'linux'
 
 let runtime: SlotTestRuntime | undefined
@@ -114,6 +115,17 @@ async function keyboard(rt: SlotTestRuntime, platform: Platform) {
   return await rt.mount(ShortcutsService, syncedConfig({}))
 }
 
+/** Start the runtime that `afterEach` disposes, with English copy. */
+async function createRuntime() {
+  const rt = await SlotTestRuntime.create()
+  runtime = rt
+  const locale = new LocaleRuntime(rt.ctx)
+  rt.ctx.provide('locale', locale)
+  rt.slots.installLocale(locale)
+  locale.setLocale('en')
+  return { rt, locale }
+}
+
 /**
  * Mount the code viewer plugin, under the keyboard service of `platform` when one is given, and render one viewer per source.
  * @param sources - text of each viewer, in render order.
@@ -121,12 +133,7 @@ async function keyboard(rt: SlotTestRuntime, platform: Platform) {
  * @returns the runtime, the rendered page, and controls over the rendered viewers.
  */
 async function open(sources: readonly string[], platform: Platform | null = 'linux') {
-  const rt = await SlotTestRuntime.create()
-  runtime = rt
-  const locale = new LocaleRuntime(rt.ctx)
-  rt.ctx.provide('locale', locale)
-  rt.slots.installLocale(locale)
-  locale.setLocale('en')
+  const { rt, locale } = await createRuntime()
   if (platform !== null) await keyboard(rt, platform)
   const shortcuts = rt.ctx.get('shortcuts')
   const observe = shortcuts === undefined ? undefined : vi.spyOn(shortcuts, 'observeFixedInput')
@@ -580,7 +587,7 @@ describe('code.viewer factory and keyboard forwarding', () => {
     await waitFor(() => {
       expect(shortcuts.catalog.getSnapshot().find(row => row.id === ('custom.chord' as ShortcutCommandId))?.modified).toBe(true)
     })
-    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([])
+    expect(shortcuts.fixedCatalog.getSnapshot().map(row => row.id)).toEqual([SAVE_ID])
     expect(shortcuts.catalog.getSnapshot().find(row => row.id === ('custom.chord' as ShortcutCommandId))?.conflicts).toEqual([])
     await act(async () => {
       await shortcuts.edit(
@@ -588,7 +595,7 @@ describe('code.viewer factory and keyboard forwarding', () => {
         shortcuts.config.getSnapshot().revision,
       )
     })
-    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([])
+    expect(shortcuts.fixedCatalog.getSnapshot().map(row => row.id)).toEqual([SAVE_ID])
     const findButton = view.getByRole('button', { name: 'Find in file' })
     expect(findButton.hasAttribute('aria-keyshortcuts')).toBe(false)
     const cm = EditorView.findFromDOM(view.container.querySelector<HTMLElement>('.cm-editor')!)!
@@ -605,7 +612,7 @@ describe('code.viewer factory and keyboard forwarding', () => {
     await act(async () => {
       await shortcuts.edit({ type: 'reset-all' }, revision)
     })
-    expect(shortcuts.fixedCatalog.getSnapshot().map(row => row.id)).toEqual([FIND_ID])
+    expect(shortcuts.fixedCatalog.getSnapshot().map(row => row.id)).toEqual([SAVE_ID, FIND_ID])
     expect(findButton.getAttribute('aria-keyshortcuts')).toBe('Meta+F')
     cm.focus()
     expect(press(cm.contentDOM, 'KeyF', { metaKey: true })).toBe(true)
@@ -680,13 +687,19 @@ describe('code.viewer factory and keyboard forwarding', () => {
     expect(deliver(observer, remounted.contentDOM, 'ArrowRight')).toBe(true)
   })
 
-  it('lists only Find in file and releases the row, keycaps, factory, and forwarding with the plugin', async () => {
+  it('lists Find in file and Save and releases the rows, keycaps, factory, and forwarding with the plugin', async () => {
     const h = await open(['alpha'], 'macos')
     const shortcuts = h.shortcuts as NonNullable<typeof h.shortcuts>
-    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([{
-      id: FIND_ID, label: 'Find in file', keys: ['⌘', 'F'], bindings: [{ code: 'KeyF', modifiers: ['meta'] }], group: 'application',
-    }])
+    expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([
+      {
+        id: FIND_ID, label: 'Find in file', keys: ['⌘', 'F'], bindings: [{ code: 'KeyF', modifiers: ['meta'] }], group: 'application',
+      },
+      {
+        id: SAVE_ID, label: 'Save', keys: ['⌘', 'S'], bindings: [{ code: 'KeyS', modifiers: ['meta'] }], group: 'application',
+      },
+    ])
     expect(shortcuts.describeBinding({ code: 'KeyF', modifiers: ['primary'] }).conflicts).toEqual([FIND_ID])
+    expect(shortcuts.describeBinding({ code: 'KeyS', modifiers: ['primary'] }).conflicts).toEqual([SAVE_ID])
     // The other keys stay assignable to editable commands.
     for (const binding of [{ code: 'KeyC', modifiers: ['primary'] }, { code: 'KeyA', modifiers: ['primary'] },
       { code: 'KeyV', modifiers: ['primary'] }, { code: 'KeyD', modifiers: ['primary'] }, { code: 'ArrowLeft', modifiers: [] },
@@ -694,13 +707,14 @@ describe('code.viewer factory and keyboard forwarding', () => {
       expect(shortcuts.describeBinding(binding).conflicts, binding.code).toEqual([])
     }
     await act(async () => { h.locale.setLocale('zh') })
-    expect(shortcuts.fixedCatalog.getSnapshot()[0]?.label).toBe('在文件中查找')
+    expect(shortcuts.fixedCatalog.getSnapshot().map(row => row.label)).toEqual(['在文件中查找', '保存'])
     const observer = h.observer()
     const content = h.editor(0).contentDOM
     await h.feature.dispose()
     expect(h.view.container.querySelector('.cm-editor')).toBeNull()
     expect(shortcuts.fixedCatalog.getSnapshot()).toEqual([])
     expect(shortcuts.describeBinding({ code: 'KeyF', modifiers: ['primary'] }).conflicts).toEqual([])
+    expect(shortcuts.describeBinding({ code: 'KeyS', modifiers: ['primary'] }).conflicts).toEqual([])
     expect(deliver(observer, content, 'KeyA', { meta: true })).toBe(false)
     expect(h.locale.bind('codeViewer')('search')).toBe('search')
   })

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The plugin's registrations, and their removal when the plugin goes.
  *
@@ -12,7 +13,9 @@ import { RemoteError, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SyncedConfigValues } from '@deepseek-ai/dsh-client-config/types'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
+import type { SidebarRightCloseHandler } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import { SidebarRightTabRegistry } from '@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tab-registry.ts'
+import { TabDomain } from '@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tab-domain.ts'
 import { TEXTPREVIEW_ID, TEXTPREVIEW_KIND } from '../src/client/definition.ts'
 import { apply, inject } from '../src/client/index.ts'
 import { OfficeFontAction } from '../src/client/office/OfficeFontAction.tsx'
@@ -20,6 +23,7 @@ import { OfficeBody } from '../src/client/office/OfficeBody.tsx'
 import { SummaryPreview, SummaryTitle } from '../src/client/SummaryPreview.tsx'
 import { TextPreview } from '../src/client/TextPreview.tsx'
 import { TextTitle } from '../src/client/TextTitle.tsx'
+import { EditToast, type EditToastSource } from '../src/client/EditToast.tsx'
 import { MarkdownBody } from '../src/client/markdown/MarkdownBody.tsx'
 import { MARKDOWN_BODY_ID } from '../src/client/markdown/index.ts'
 import { HtmlBody } from '../src/client/html/HtmlBody.tsx'
@@ -34,11 +38,17 @@ import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import { en, ja, zh, es, fr, de, ru, pt } from '../src/client/locales.ts'
 import type { textFace } from '../src/client/face.ts'
 import type { TextPreviewInjected } from '../src/client/TextPreview.tsx'
+import type { TabRecord } from '@deepseek-ai/dsh-client-ui-dockkit/client'
+import type { WorkspaceFileStat } from '@deepseek-ai/dsh-api-workspace-files/types'
+import type { ResourceSnapshot, Resources } from '@deepseek-ai/dsh-client-resources/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TextStore } from '../src/client/store.ts'
 import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../src/defaults.ts'
 import type { DocumentPreviewConfig } from '../src/types.ts'
-import { FILE, SESSION, TAB_ID, byteResult, createResources, page, unservedConfigForms } from './fixtures.client.ts'
+import {
+  ABSOLUTE_PATH, ADDRESS, FILE, SESSION, TAB_ID, byteResult, complete, page, stat as answered, unservedConfigForms,
+} from './fixtures.client.ts'
 
 interface Recorded {
   name: string
@@ -54,7 +64,11 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   const ctx = new Context()
   ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   ctx.provide('contextMenus', { open: vi.fn() } as never)
-  ctx.provide('resources', createResources())
+  const metadata = createSnapshotStore<ResourceSnapshot<WorkspaceFileStat>>({
+    status: 'live', value: { absolutePath: ABSOLUTE_PATH, version: 'v1', bytes: 1 }, failure: undefined,
+  })
+  const resources: Resources = { source: () => metadata, register: () => () => {}, pin: () => {} }
+  ctx.provide('resources', resources)
   ctx.provide('configForms', unservedConfigForms())
   const tabs = new SidebarRightTabRegistry(ctx)
   const registered: Recorded[] = []
@@ -76,15 +90,40 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   }
   const read = vi.fn().mockResolvedValue(page(1, ['first'], true))
   const readBytes = vi.fn<ClientRemote['workspaceFiles']['readBytes']>(async () => byteResult())
+  const writeBytes = vi.fn<ClientRemote['workspaceFiles']['writeBytes']>(async () => answered('v2'))
+  const stat = vi.fn<ClientRemote['workspaceFiles']['stat']>(async () => answered('v3'))
+  const closeHandlers = new Map<string, SidebarRightCloseHandler>()
+  const focus = vi.fn()
+  // Closing asks the registered handler again, as the real controller does.
+  const closed = vi.fn()
+  const closeIn = vi.fn((sessionId: SessionId, tabId: TabRecord['id']) => {
+    if (closeHandlers.get(TEXTPREVIEW_KIND)?.(sessionId, { id: tabId } as TabRecord) !== false) closed(sessionId, tabId)
+  })
+  const tabDomain = new TabDomain({ openResourceIn: vi.fn(), openTabIn: vi.fn(), closeIn }, vi.fn())
+  ctx.provide('sidebarRight', {
+    mounted: { getSnapshot: () => SESSION }, focus, closeIn, tabDomain,
+    tabsIn: (sessionId: SessionId) => sessionId === SESSION
+      ? [{ kind: TEXTPREVIEW_KIND, contentId: ADDRESS }, { kind: 'other-kind', contentId: `${ADDRESS}.bak` }]
+      : [],
+    registerCloseHandler: (kind: string, handler: SidebarRightCloseHandler) => {
+      closeHandlers.set(kind, handler)
+      return () => { closeHandlers.delete(kind) }
+    },
+  } as never)
   ctx.provide('sidebarRightTabs', tabs as never)
   ctx.provide('slots', slots as never)
   ctx.provide('locale', locale as never)
-  ctx.provide('remote', { workspaceFiles: { read, readBytes } } as never)
-  ctx.provide('remote:workspaceFiles', { read, readBytes } as never)
+  ctx.provide('remote', { workspaceFiles: { read, readBytes, writeBytes, stat } } as never)
+  ctx.provide('remote:workspaceFiles', { read, readBytes, writeBytes, stat } as never)
   const fiber = ctx.use({ inject: [...inject], apply }, syncedConfig<DocumentPreviewConfig>(values))
   onTestFinished(async () => { await fiber.dispose() })
   await fiber
-  return { ctx, tabs, registered, dictionaries, fiber, read, readBytes }
+  return {
+    ctx, tabs, registered, dictionaries, fiber, read, readBytes, writeBytes, stat, closeHandlers, focus, closeIn, closed, tabDomain,
+    announce: (version: string) => {
+      metadata.set({ status: 'live', value: { absolutePath: ABSOLUTE_PATH, version, bytes: 1 }, failure: undefined })
+    },
+  }
 }
 
 describe('ui-sidebar-documentpreview apply', () => {
@@ -99,6 +138,7 @@ describe('ui-sidebar-documentpreview apply', () => {
     expect(registered.map(entry => [entry.name, entry.key, entry.locale, entry.component])).toEqual([
       ['sidebar.right.pane.tab', TEXTPREVIEW_ID, 'sidebarDocumentPreview', TextPreview],
       ['sidebar.right.pane.tab.title', TEXTPREVIEW_ID, undefined, TextTitle],
+      ['shell.overlay', undefined, 'sidebarDocumentPreview', EditToast],
       ['sidebar.right.tab.document', MARKDOWN_BODY_ID, 'documentMarkdown', MarkdownBody],
       ['sidebar.right.tab.document', HTML_BODY_ID, 'documentHtml', HtmlBody],
       ['sidebar.right.tab.document', IMAGE_BODY_ID, 'sidebarImage', ImageBody],
@@ -217,5 +257,148 @@ describe('ui-sidebar-documentpreview apply', () => {
     face.reloadAll(TAB_ID, FILE, controller.signal, 'v2')
     await expect.poll(() => instance.getSnapshot().byTab[TAB_ID]?.failure).toMatchObject({ code: 'workspace-file/not-found', message: 'File missing' })
     expect(instance.getSnapshot().byTab[TAB_ID]?.complete).toBeUndefined()
+  })
+
+  it('tells the preview which files already have a tab in its Session', async () => {
+    const { registered } = await boot()
+    const registration = registered.find(entry => entry.component === TextPreview)
+    if (registration === undefined) throw new Error('missing preview registration')
+    const instance = (registration.store as TextStore).create()
+    const inject = registration.inject as (sessionId: SessionId, actions: typeof instance.actions) => TextPreviewInjected
+    expect(inject(SESSION, instance.actions).isOpen(ADDRESS)).toBe(true)
+    expect(inject(SESSION, instance.actions).isOpen(`${ADDRESS}.bak`)).toBe(false)
+    expect(inject('s-other' as SessionId, instance.actions).isOpen(ADDRESS)).toBe(false)
+    instance.clearPersisted()
+  })
+
+  async function bootEditing() {
+    const h = await boot()
+    h.readBytes.mockImplementation(async () => complete('one\n'))
+    const registration = h.registered.find(entry => entry.component === TextPreview)
+    if (registration === undefined) throw new Error('missing preview registration')
+    const edit = async (sessionId: SessionId) => {
+      const instance = (registration.store as TextStore).create(sessionId)
+      const face = (registration.inject as ReturnType<typeof textFace>)(sessionId, instance.actions)
+      const controller = new AbortController()
+      onTestFinished(() => { controller.abort() })
+      h.tabDomain.navigate(sessionId, TAB_ID, { address: ADDRESS, params: undefined })
+      const { keepMounted, dirty } = h.tabDomain.occurrence(sessionId, { id: TAB_ID })
+      expect(keepMounted.getSnapshot()).toBe(false)
+      face.loadEdit(TAB_ID, FILE, controller.signal)
+      await vi.waitFor(() => { expect(instance.getSnapshot().byTab[TAB_ID]?.edit).toBeDefined() })
+      return {
+        instance, face, controller, signal: controller.signal,
+        draft: () => instance.getSnapshot().byTab[TAB_ID]?.edit,
+        mounted: () => keepMounted.getSnapshot(), marked: () => dirty.getSnapshot(),
+      }
+    }
+    const leavesPage = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+    return { ...h, edit, leavesPage }
+  }
+
+  it('saves drafts through the workspace Remote, keeps edited tabs mounted, and clears Session stores', async () => {
+    const { edit, readBytes, writeBytes, stat } = await bootEditing()
+    const { instance, face, signal, mounted } = await edit(SESSION)
+    expect(mounted()).toBe(true)
+    face.setDirty(TAB_ID, true)
+    writeBytes.mockResolvedValueOnce({ ok: false, error: new RemoteError('workspace-file/conflict', 'changed', { path: FILE.path }) })
+    readBytes.mockResolvedValueOnce(complete('theirs\n', 'v2'))
+    await expect(face.saveEdit(TAB_ID, FILE, signal, 'é')).resolves.toBe(false)
+    expect(stat).not.toHaveBeenCalled()
+    await expect(face.saveEdit(TAB_ID, FILE, signal, 'é')).resolves.toBe(true)
+    expect(stat).toHaveBeenCalledExactlyOnceWith(FILE.sessionId, { path: FILE.path }, expect.any(AbortSignal))
+    expect(writeBytes.mock.calls.map(call => call.slice(0, 4))).toEqual(['v1', 'v3'].map(
+      baseVersion => [FILE.sessionId, { path: FILE.path }, 'w6k=', { kind: 'replace', baseVersion }],
+    ))
+    face.setDirty(TAB_ID, false)
+    expect(mounted()).toBe(true)
+    instance.clearPersisted()
+    face.toggleAutoRefresh(TAB_ID)
+    face.exitEdit(TAB_ID)
+    expect(mounted()).toBe(false)
+  })
+
+  it('announces the failed loads and saves of every tab in one app-wide notice, the latest in place of the one before', async () => {
+    const { registered, edit, readBytes, writeBytes } = await bootEditing()
+    const overlay = registered.find(entry => entry.component === EditToast)?.inject as () => Omit<EditToastSource, 'report'>
+    const { hooks: { toast }, dismiss } = overlay()
+    const shown = await edit(SESSION)
+    const background = await edit('s-background' as SessionId)
+    expect(toast.getSnapshot()).toBeNull()
+
+    const error = new RemoteError('gateway/internal', 'offline', {})
+    writeBytes.mockResolvedValueOnce({ ok: false, error })
+    shown.face.setDirty(TAB_ID, true)
+    await expect(shown.face.saveEdit(TAB_ID, FILE, shown.signal, 'two\n')).resolves.toBe(false)
+    expect(toast.getSnapshot()).toEqual({ failure: { kind: 'save', error }, seq: 1 })
+
+    readBytes.mockResolvedValueOnce(complete(Uint8Array.of(0xd6, 0xd0), 'v2'))
+    background.face.loadEdit(TAB_ID, FILE, background.signal, 'v2')
+    await vi.waitFor(() => { expect(toast.getSnapshot()).toEqual({ failure: { kind: 'not-utf8', failedDiskVersion: 'v2' }, seq: 2 }) })
+    dismiss()
+    expect(toast.getSnapshot()).toBeNull()
+  })
+
+  it('guards unsaved tabs and page unload across foreground, saved, and background Sessions until disposal', async () => {
+    const { edit, closeIn, closed, closeHandlers, focus, fiber, leavesPage, readBytes, announce, tabDomain } = await bootEditing()
+    const { face, signal, draft, mounted, marked } = await edit(SESSION)
+    expect([leavesPage(), marked()]).toEqual([true, false])
+    face.setDirty(TAB_ID, true)
+    expect([leavesPage(), marked()]).toEqual([false, true])
+    closeIn(SESSION, TAB_ID)
+    expect(draft()?.asking).toBe(true)
+    expect(focus).toHaveBeenCalledExactlyOnceWith(TAB_ID, { reveal: true })
+    face.answerUnsaved(TAB_ID, false)
+    await Promise.resolve()
+    expect(closed).not.toHaveBeenCalled()
+
+    const saved = face.saveEdit(TAB_ID, FILE, signal, 'two\n')
+    closeIn(SESSION, TAB_ID)
+    await expect(saved).resolves.toBe(true)
+    expect(marked()).toBe(true)
+    face.setDirty(TAB_ID, false)
+    expect(marked()).toBe(false)
+    await vi.waitFor(() => { expect(closed).toHaveBeenCalledExactlyOnceWith(SESSION, TAB_ID) })
+
+    face.setDirty(TAB_ID, true)
+    closeIn(SESSION, TAB_ID)
+    face.answerUnsaved(TAB_ID, true)
+    await vi.waitFor(() => { expect(closed).toHaveBeenCalledTimes(2) })
+    expect(draft()).toBeUndefined()
+    expect([mounted(), marked()]).toEqual([false, false])
+    expect(leavesPage()).toBe(true)
+
+    focus.mockClear()
+    const bg = await edit('s-background' as SessionId)
+    bg.face.setDirty(TAB_ID, true)
+    closeIn('s-background' as SessionId, TAB_ID)
+    expect(bg.draft()?.asking).toBe(true)
+    expect(focus).not.toHaveBeenCalled()
+
+    // An in-flight edit load also stops on disposal, so a late answer cannot retain or watch the file.
+    const pending = Promise.withResolvers<ReturnType<typeof complete>>()
+    let pendingSignal: AbortSignal | undefined
+    readBytes.mockImplementationOnce((_s, _l, _o, readSignal) => {
+      pendingSignal = readSignal
+      return pending.promise
+    })
+    const pendingTab = 'tab-pending' as typeof TAB_ID
+    tabDomain.navigate(SESSION, pendingTab, { address: ADDRESS, params: undefined })
+    face.loadEdit(pendingTab, FILE, signal)
+    readBytes.mockClear()
+
+    await fiber.dispose()
+    expect(pendingSignal?.aborted).toBe(true)
+    pending.resolve(complete('late\n'))
+    await Promise.resolve()
+    expect(tabDomain.occurrence(SESSION, { id: pendingTab }).keepMounted.getSnapshot()).toBe(false)
+    announce('v9')
+    face.loadEdit(pendingTab, FILE, signal)
+    expect(readBytes).not.toHaveBeenCalled()
+    bg.controller.abort()
+    expect([bg.mounted(), bg.marked()]).toEqual([false, false])
+    expect(closed).toHaveBeenCalledTimes(2)
+    expect(closeHandlers.size).toBe(0)
+    expect(leavesPage()).toBe(true)
   })
 })

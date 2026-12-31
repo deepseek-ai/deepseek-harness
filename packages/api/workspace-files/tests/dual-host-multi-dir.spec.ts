@@ -7,7 +7,7 @@ import { watch as nativeWatch } from 'node:fs'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -251,6 +251,32 @@ describe('single Session with dual host (local + dev-01) and multi-dir roots thr
     await mkdir(join(ordersRoot, 'nested'))
     await expect(files.list(scope, { hostId: 'dev-01', path: join(ordersRoot, 'nested') }, signal))
       .resolves.toMatchObject({ path: 'nested' })
+  })
+
+  it('writes on the addressed host only, and refuses stale versions and unauthorized hosts', async () => {
+    const scope: WorkspaceFileScope = { sessionId, roots: [
+      { host: { kind: 'local' }, rootDir: localRoot },
+      { host: { kind: 'exec-host', id: 'dev-01' }, rootDir: ordersRoot },
+    ] }
+    const file = { hostId: 'dev-01', path: join(ordersRoot, 'write.txt') }
+    const files = ctx.workspaceFiles
+    const signal = new AbortController().signal
+    const localWrite = vi.spyOn(ctx.fs, 'writeBytes')
+    try {
+      await writeFile(file.path, 'previous')
+      const { version: baseVersion } = await files.stat(scope, file, signal)
+      const data = Uint8Array.from([0, 0xff, 0x80, 0x0a])
+      const encoded = Buffer.from(data).toString('base64')
+      const written = await files.writeBytes(scope, file, encoded, { kind: 'replace', baseVersion }, signal)
+      await expect(files.readBytes(scope, file, {}, signal)).resolves.toMatchObject({ data, version: written.version })
+      await expect(files.writeBytes(scope, file, '', { kind: 'replace', baseVersion }, signal))
+        .rejects.toMatchObject({ code: 'workspace-file/conflict' })
+      await expect(files.writeBytes(scope, { ...file, hostId: 'unknown' }, '', { kind: 'create' }, signal))
+        .rejects.toMatchObject({ code: 'workspace-file/host-not-authorized' })
+      expect(localWrite).not.toHaveBeenCalled()
+    } finally {
+      localWrite.mockRestore()
+    }
   })
 
   it('serves parallel read/stat on local and dev-01 under one sessionId and refuses relative paths, unauthorized hosts, and guests', async () => {

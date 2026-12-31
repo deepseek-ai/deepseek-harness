@@ -7,6 +7,7 @@
  */
 import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
+import type { EditFailure } from './store.ts'
 
 /** Render a byte count the way a person reads one. */
 function humanBytes(bytes: number): string {
@@ -32,6 +33,19 @@ export function failureLine(t: TranslateNS<'sidebarDocumentPreview'>, failure: R
     // this panel knows nothing useful to add to a transport-level message.
     default: return t('error.unavailable', { message: failure.message })
   }
+}
+
+/**
+ * Say why a file could not be loaded for editing, or not be saved.
+ * @param t - namespace-bound translate.
+ * @param failure - the failed load or save.
+ * @returns the line to announce.
+ */
+export function editFailureLine(t: TranslateNS<'sidebarDocumentPreview'>, failure: EditFailure): string {
+  if (failure.kind === 'not-utf8') return t('error.notUtf8')
+  const { kind, error } = failure
+  if (error.code === 'workspace-file/too-large') return t('error.editTooLarge', { limit: humanBytes(error.details.limit) })
+  return kind === 'load' ? failureLine(t, error) : t('error.saveFailed', { message: error.message })
 }
 
 /**

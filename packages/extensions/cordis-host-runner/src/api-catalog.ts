@@ -6622,8 +6622,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'workspaceFiles',
-    summary: 'Host Remote file reads and workspace directory observations over local or remote execution hosts.',
-    description: 'Host Remote file reads and workspace directory observations over local or remote execution hosts.',
+    summary: 'Host Remote file reads, conditional writes, and workspace directory observations over local or remote execution hosts.',
+    description: 'Host Remote file reads, conditional writes, and workspace directory observations over local or remote execution hosts.',
     methods: [
       {
         signature: 'scopeOf(sessionId: SessionId, signal?: AbortSignal): Promise<WorkspaceFileScope | undefined>',
@@ -6648,6 +6648,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read one regular file\'s complete bytes on the host authorized for `location.hostId`, chunking remote reads to fit the exec-host message limit and rejecting mid-read changes with `workspace-file/changed`. Host services such as Office conversion use this instead of the Remote methods, whose wire caps bound a single response.',
         parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute file path.' }, { name: 'maxBytes', description: 'inclusive byte cap; exceeding it rejects with `workspace-file/too-large`.' }, { name: 'signal', description: 'cancels the active read and prevents subsequent range requests.' }],
         returns: 'the file\'s absolute path, version at the preceding stat, and complete bytes.',
+      },
+      {
+        signature: '@Remote async writeBytes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, data: string, options: WorkspaceByteWriteOptions, signal: AbortSignal, ): Promise<WorkspaceFileStat>',
+        description: 'Atomically create or replace one regular file with exact bytes. A `create` write takes place only while nothing exists at the path, and a `replace` write only while the file still has `options.baseVersion`; otherwise it fails with `workspace-file/conflict` and leaves the disk unchanged. Directories, symlinks, and content above `maxFileBytes` are refused. The Session\'s sandbox mode confines its Agent, not the user, so it does not apply here.',
+        parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute file path.' }, { name: 'data', description: 'canonical base64 encoding of the complete new content.' }, { name: 'options', description: 'whether to create a missing file or replace `baseVersion`.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'the written file\'s absolute path, version, and byte size.',
       },
       {
         signature: '@Remote async stat( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, signal: AbortSignal, ): Promise<WorkspaceFileStat>',
@@ -14931,12 +14937,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceBaseline {\n    readonly items: readonly WorkspaceView[];\n    readonly environments: readonly EnvironmentView[];\n    readonly archivedSessionIds: readonly SessionId[];\n    readonly pinnedSessionIds: readonly SessionId[];\n    readonly capabilities: WorkspaceCapabilities;\n}',
   },
   {
+    name: 'WorkspaceByteCreateOptions',
+    declaration: 'export interface WorkspaceByteCreateOptions {\n    readonly kind: \'create\';\n}',
+  },
+  {
     name: 'WorkspaceByteRange',
     declaration: 'export interface WorkspaceByteRange {\n    readonly offset?: number;\n    readonly length?: number;\n}',
   },
   {
     name: 'WorkspaceByteReadOptions',
     declaration: 'export interface WorkspaceByteReadOptions {\n    readonly range?: WorkspaceByteRange;\n    readonly baseFile?: string;\n}',
+  },
+  {
+    name: 'WorkspaceByteReplaceOptions',
+    declaration: 'export interface WorkspaceByteReplaceOptions {\n    readonly kind: \'replace\';\n    readonly baseVersion: string;\n}',
+  },
+  {
+    name: 'WorkspaceByteWriteOptions',
+    declaration: 'export type WorkspaceByteWriteOptions = WorkspaceByteCreateOptions | WorkspaceByteReplaceOptions;',
   },
   {
     name: 'WorkspaceCapabilities',

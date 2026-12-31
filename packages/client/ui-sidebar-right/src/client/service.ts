@@ -101,8 +101,8 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
       if (previous !== undefined) {
         const layout = adopted.get(previous)?.store.getSnapshot().bySession[previous]?.layout
         for (const tab of Object.values(layout?.tabs ?? {})) {
-          if (tabs.get(tab.kind)?.keepMounted === true) continue
-          const { navigation } = controller.tabDomain.occurrence(previous, tab)
+          const { navigation, keepMounted } = controller.tabDomain.occurrence(previous, tab)
+          if (tabs.get(tab.kind)?.keepMounted === true || keepMounted.getSnapshot()) continue
           const current = navigation.getSnapshot()
           if (current.openMode === 'background-eager') navigation.set({ ...current, openMode: 'background-lazy' })
         }
@@ -224,8 +224,11 @@ export interface SidebarRightFlash {
   readonly serial: number
 }
 
-/** Synchronous close/replacement hook; resource owners retain any background cleanup. */
-export type SidebarRightCloseHandler = (sessionId: SessionId, tab: TabRecord) => void
+/**
+ * Synchronous close/replacement hook; resource owners retain any background cleanup. Returning `false` keeps the tab,
+ * so its owner can ask the user first and close it later.
+ */
+export type SidebarRightCloseHandler = (sessionId: SessionId, tab: TabRecord) => void | false
 
 /** The outward right-Sidebar face (`ctx.sidebarRight`). */
 export interface ISidebarRight {
@@ -344,9 +347,10 @@ export class SidebarRightController implements ISidebarRight {
   private readonly flashes: Map<SessionId, SnapshotStore<SidebarRightFlash | undefined>>
 
   /**
-   * Register resource cleanup before explicit removal. Failure preserves the tab.
+   * Register resource cleanup before explicit removal. Failure or a `false` result preserves the tab and drops the
+   * request, including the content that would have replaced the tab.
    * @param kind - tab kind owned by the registering plugin.
-   * @param handler - saves any background cleanup before returning and allowing removal.
+   * @param handler - saves any background cleanup before returning and allowing removal, or returns `false`.
    * @returns an effect-scoped unregister callback.
    */
   registerCloseHandler(kind: string, handler: SidebarRightCloseHandler): () => void {
@@ -565,8 +569,7 @@ export class SidebarRightController implements ISidebarRight {
   }
 
   private removeAfterCleanup(sessionId: SessionId, tab: TabRecord, commit: () => void): void {
-    this.closeHandlers.get(tab.kind)?.(sessionId, tab)
-    commit()
+    if (this.closeHandlers.get(tab.kind)?.(sessionId, tab) !== false) commit()
   }
 
   /** Claim a resource and place it in one session; an address outside the scheme or one no type claims throws. */
@@ -857,7 +860,7 @@ export class SidebarRightController implements ISidebarRight {
    * Remove a captured page through its resource cleanup handler, or collapse the sole docked guide.
    * Cleanup errors propagate and preserve the page.
    * @param target - page captured while resolving the command.
-   * @returns closed after removal or collapse, unavailable without a page, or stale after identity changes.
+   * @returns closed after removal or collapse, unavailable without a page or when its owner keeps it, or stale after identity changes.
    */
   closeTarget(target: SidebarRightTarget): 'closed' | 'unavailable' | 'stale' {
     if (!this.isTargetCurrent(target)) return 'stale'
@@ -865,11 +868,12 @@ export class SidebarRightController implements ISidebarRight {
     if (surface === undefined || target.tabId === undefined) return 'unavailable'
     const tabId = target.tabId
     const { sessionId, actions } = this.require()
+    const removable = canCloseTab(surface, tabId)
     this.host.closeWithFocus(sessionId, target.paneId, () => {
-      if (canCloseTab(surface, tabId)) this.close(tabId)
+      if (removable) this.close(tabId)
       else actions.setExpanded(sessionId, false)
     })
-    return 'closed'
+    return removable && this.mountedSurface()?.layout.tabs[tabId] !== undefined ? 'unavailable' : 'closed'
   }
 
   /**

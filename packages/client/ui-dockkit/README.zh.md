@@ -67,7 +67,9 @@ kind: "package-reference"
 
 tab 的 `kind` 是不透明字符串。种子 tab 是工厂（`DockControllerOptions`），因此新格里放什么由嵌入方决定，与本包无关。内容身份是二元组（`kind`、`contentId`）：`findContentTab(state, contentId, kind?)` 在任意位置找到展示它的 tab，`findPaneContentTab(state, paneId, contentId, kind?)` 在一个格内找。`planOpenContent` 默认复用匹配的标签页。`revealIfOpened: false` 允许新建副本，`index` 指定新标签页的插入位置。
 
-Sidebar 使用的 `DockLayout` 在选中项变化、跨格移动与浮动期间，把每个 tab 保留在稳定的 DOM 容器中。它接受一个停靠格或左右两个格，由 CSS Grid 计算宽度。宿主通过 `useTabNavigation(tabId)` 提供每个标签页的 `openMode` 和 `revision`。每次打开都递增版本号，即使布局不变。`background-eager` 在该次打开时立即挂载正文，`background-lazy` 等到首次显示。正文显示后切换到其他标签页时，`keepMounted(tab)` 决定是否保留正文。`active` 控制 Session 可见性，不改变内容的父子关系。
+Sidebar 使用的 `DockLayout` 在选中项变化、跨格移动与浮动期间，把每个 tab 保留在稳定的 DOM 容器中。它接受一个停靠格或左右两个格，由 CSS Grid 计算宽度。宿主通过 `useTabNavigation(tabId)` 提供每个标签页的 `openMode` 和 `revision`。每次打开都递增版本号，即使布局不变。`background-eager` 在该次打开时立即挂载正文，`background-lazy` 等到首次显示。正文显示后切换到其他标签页时，只要 `keepMounted(tab)` 或 `useTabKeepMounted(tabId)` 返回 `true` 就保留正文；后者让单个标签页无需改变布局即可更新结果。`active` 控制 Session 可见性，不改变内容的父子关系。
+
+有未保存改动的标签页在 chip 的关闭控件位置显示 6px 圆点。悬停 chip，或用键盘聚焦其关闭控件时，关闭图标取代圆点，标题不移动。不提供关闭控件的 chip 一直显示圆点，浮窗则将其显示在标题旁。`labels.unsavedTab` 在 chip 和浮窗头部向辅助技术说明该状态，圆点本身对辅助技术隐藏。宿主通过 `useTabDirty(tabId)` 逐个标签页给出结果，`DockLayout`、`DockSurface` 和 `FloatLayer` 都接受该 prop；结果变化时只重新渲染该标签页的 chip 或浮窗头部。
 
 `DockSurface` 是独立递归渲染器的停靠区。它周围的 chrome——轨道、折叠形态、任何历史控件——属于嵌入方，由嵌入方读取 `state.expanded` 后自行决定；套件不自带撤销/重做控件。嵌入方确实想放到面上的整面控件通过 `chrome` prop 传入，套件把它放在右上格 tab 条的最末端（每个横向分裂的最后一个子节点、每个纵向分裂的第一个子节点），因此停靠面不需要自己的标题行。`FloatLayer` 拥有自己的手势并以视口坐标定位浮窗，因此可以挂在任何位置，包括 portal 里。 静止时两种浮窗渲染器都让标题栏与 Windows 顶栏至少间隔 20px（原生全屏时距视口顶部 20px），新建和恢复的浮窗均适用。拖动和调整大小从实际显示位置开始。
 

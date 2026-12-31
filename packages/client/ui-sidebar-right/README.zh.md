@@ -122,9 +122,11 @@ tab 类型分两阶段注册，随包发布的引导类型走的正是别的包�
 
 Tab 域按（Session，Tab id）保留品牌化 occurrence id、导航、中止信号与绑定动作。私有装配回调采用各 Session 的 store，立即对齐恢复的记录，再跟随其提交。同一 Session 的 store 重建会替换其 `adopt` 注册，同时释放旧订阅与清理引用。记录消失或插件卸载才中止 signal，收起和切会话不销毁记录；undo 恢复的是新 occurrence。`useTabInfo()` 组合框架绑定的 store 与导航 hook，不在组件中手写订阅或在渲染时创建记录。`tab.actions` 始终作用于自己的会话；`tab.visible` 区分正文与标题，并排除后台 Session；前台浮窗不受整栏收起影响。`adopt` 不在公开控制器上。
 
-`tab.navigation.openMode` 记录实际生效的打开方式。切换到其他 Session 时，不保留正文的标签页从 `background-eager` 转为 `background-lazy`，导航版本号不变。正文显示后，切换标签页或 Session 会卸载正文，除非该类型声明了 `keepMounted: true`。每个 View 通过 owner props 提供自身稳定的持有回调，因此 Session injection binding 重建不会释放正文。
+`tab.navigation.openMode` 记录实际生效的打开方式。切换到其他 Session 时，不保留正文的标签页从 `background-eager` 转为 `background-lazy`，导航版本号不变。正文显示后，切换标签页或 Session 会卸载正文，除非该类型声明了 `keepMounted: true`，或该标签页自身被保留。`TabOccurrence.retain()` 让该标签页已初始化的正文及其 Session View 保持挂载，直到调用返回的幂等 disposer 或该 occurrence 结束；`TabOccurrence.keepMounted` 发布当前是否仍有持有。标签页隐藏时释放最后一个持有，会立即卸载正文。每个 View 通过 owner props 提供自身稳定的持有回调，因此 Session injection binding 重建不会释放正文。
 
-标签页所有者通过 effect 注册 `registerCloseHandler(kind, handler)`。handler 在允许显式关闭或替换前同步保存后台清理任务。资源所有者跟踪完成和重试，侧栏不等待清理。handler 抛错时保留标签页。折叠、展示方式改变和插件卸载不调用关闭 handler；tab abort signal 标识 occurrence 卸载，不代表显式关闭。
+`TabOccurrence.markDirty()` 以同样的持有方式标记未保存的改动：在返回的 disposer 全部调用或该 occurrence 结束之前，`TabOccurrence.dirty` 为 `true`，其间该标签页的 chip 或浮窗头部显示[圆点](../ui-dockkit/README.zh.md#embedding-it)。标记不阻止任何操作；关闭前是否询问由关闭 handler 决定。
+
+标签页所有者通过 effect 注册 `registerCloseHandler(kind, handler)`。handler 在允许显式关闭或替换前同步保存后台清理任务。资源所有者跟踪完成和重试，侧栏不等待清理。handler 抛错或返回 `false` 时保留标签页；后者可用于先询问未保存的改动。原请求随之作废，包括原本要替换该标签页的内容，因此由所有者自行关闭标签页或重新发起打开。折叠、展示方式改变和插件卸载不调用关闭 handler；tab abort signal 标识 occurrence 卸载，不代表显式关闭。
 
 关闭与刷新命令解析聚焦 pane 和 tab occurrence。页面通过 `tab.actions.bindCommands()` 绑定刷新操作，并在卸载时释放；已结束的 occurrence 不能重新获得能力。内嵌视图解除绑定后，刷新交给最近绑定且仍挂载的视图。刷新不会重载应用。通过快捷键打开页面、展开侧栏或执行分栏操作后，焦点在 DOM 提交后移至选中的停靠或浮动分栏，包括显示已有单例页面和替换引导页。展开侧栏时聚焦活动停靠分栏；收起时保留浮动分栏内的焦点。分栏获得焦点时保留现有文本选区。聚焦的页面输入框或 iframe 被替换时，仅在没有其他元素持有焦点的情况下将焦点交还其可见分栏；外部指针操作或显式失焦会取消此次恢复。关闭会再次检查捕获的身份并执行资源清理。通过快捷键或原生菜单关闭后，焦点移至同一 Session 中仍可见的分栏，让连续关闭继续作用于右栏。过期目标和清理失败均不会回退为关窗。模态限制遵循[快捷键服务](../shortcuts/README.zh.md)。关闭命令优先请求前台弹窗的关闭操作；弹窗拒绝关闭、菜单或未注册的对话框都会阻止关闭后方侧栏或窗口。通过快捷键或原生菜单关闭唯一的停靠引导页时，收起右栏并保留引导页。Desktop 仅在没有弹窗且焦点没有所属的右栏页面时，或前台弹窗为 Desktop Platform 页面层（`platform`）时，通过快捷键服务请求关闭窗口；Web 保留浏览器窗口。
 

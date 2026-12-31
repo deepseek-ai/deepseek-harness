@@ -14,6 +14,7 @@ import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import { dockPaneIds, findTabPane, getPane } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SidebarRightCloseHandler } from '../src/client/service.ts'
 import { createSidebarRightStore } from '../src/client/stores.ts'
+import type { TabOccurrence } from '../src/client/tab-domain.ts'
 import { controllerHarness as harness, SESSION } from './controller-harness.client.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-sidebar-right/client' {
@@ -920,6 +921,27 @@ describe('explicit tab resource cleanup', () => {
     perform()
     expect(h.layout().tabs[tabId]).toBeUndefined()
   })
+
+  it.each(['close', 'replace'] as const)('keeps a tab while its %s handler returns false', (operation) => {
+    const h = harness()
+    h.adopt(SESSION, h.instance)
+    h.publish()
+    h.controller.openResource('dsh-resource://file/session/s-test/draft')
+    const tabId = h.tabOf('draft')
+    const handler = vi.fn<SidebarRightCloseHandler>(() => false)
+    h.controller.registerCloseHandler('text', handler)
+    const perform = () => {
+      if (operation === 'close') h.controller.closeIn(SESSION, tabId)
+      else h.controller.openTab('guide', { replaceTab: tabId, revealIfOpened: false })
+    }
+    const before = h.entries()
+    perform()
+    expect(h.layout().tabs[tabId]).toBeDefined()
+    expect(h.entries()).toBe(before)
+    handler.mockReturnValue(undefined)
+    perform()
+    expect(h.layout().tabs[tabId]).toBeUndefined()
+  })
 })
 
 it('releases close handlers without a stale disposer removing a replacement', () => {
@@ -1092,6 +1114,23 @@ describe('background Session operations', () => {
     reasonless.abort('gone')
     await expect(plain).rejects.toMatchObject({ message: 'Sidebar retention aborted', cause: 'gone' })
     await expect(h.controller.retain(SESSION, AbortSignal.abort(new Error('aborted')))).rejects.toThrow('aborted')
+  })
+
+  it('keeps the eager open mode of a retained tab when its Session leaves the screen', () => {
+    const h = harness()
+    h.tabs.register({ id: 'test/browser', kind: 'browser', multiple: true, title: () => 'Browser' })
+    h.publish()
+    const [retained, plain] = [0, 1].map(() => {
+      const id = h.controller.openTabIn(SESSION, 'browser', { openMode: 'background-eager' })!
+      return h.controller.tabDomain.occurrence(SESSION, { id })
+    }) as [TabOccurrence, TabOccurrence]
+    const release = retained.retain()
+    h.show('other' as SessionId)
+    expect([retained, plain].map(tab => tab.navigation.getSnapshot().openMode)).toEqual(['background-eager', 'background-lazy'])
+    release()
+    h.show(SESSION)
+    h.show('other' as SessionId)
+    expect(retained.navigation.getSnapshot().openMode).toBe('background-lazy')
   })
 
   it('selects an unselected tab of a background Session without touching layout history', () => {

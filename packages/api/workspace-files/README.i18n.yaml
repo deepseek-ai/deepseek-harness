@@ -3,32 +3,35 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/api/workspace-files/README.md
 /:
-  en: 88ffd65a9dc0a8ac
-  zh: 7997fdfe0a5dc992
+  en: 88ba261dcf87b254
+  zh: 585ba316b012b6fa
 /deepseek-ai-dsh-api-workspace-files:
   en: d2885c72d12d9924
   zh: e111f03d02383229
 /deepseek-ai-dsh-api-workspace-files/summary:
-  en: c2b4fa02e7a7834e
-  zh: e153c1c6e11a4074
+  en: b95083417830385c
+  zh: f0a971785298b8cd
 /deepseek-ai-dsh-api-workspace-files/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-api-workspace-files/use-this-package:
-  en: 56c1e471b39bce9f
-  zh: 6c35fa17f4aa47df
+  en: 9dfe6cb78dbe9e83
+  zh: 0421a692e0d8c6ca
 /deepseek-ai-dsh-api-workspace-files/use-this-package/addressing-and-paths:
-  en: bc241734bc21f215
-  zh: 9af6c4356cfa3e10
+  en: 2ac5fd5de522cdf6
+  zh: cc6021bca350f356
 /deepseek-ai-dsh-api-workspace-files/use-this-package/pages:
   en: 9cd68b8be3390c80
   zh: 26049ce447f00452
 /deepseek-ai-dsh-api-workspace-files/use-this-package/binary-reads:
   en: 466c7dafd66c227b
   zh: 7707cfd44c5da0ff
+/deepseek-ai-dsh-api-workspace-files/use-this-package/writes:
+  en: b2c6003c9f6f3160
+  zh: 2df045d29b03af56
 /deepseek-ai-dsh-api-workspace-files/use-this-package/file-read-and-directory-checks:
-  en: b0aa6697147eff41
-  zh: faac187043b7461c
+  en: d31c0536cf9c88d9
+  zh: 7da300bc6aa5b57e
 /deepseek-ai-dsh-api-workspace-files/use-this-package/search:
   en: d85b2eaec5f1e64b
   zh: 8061b85d5190e792
@@ -36,11 +39,11 @@
   en: c2b45ef8a111337a
   zh: d03eabe972260900
 /deepseek-ai-dsh-api-workspace-files/use-this-package/configuration:
-  en: ab681349d1d515fe
-  zh: a5b67732f5374921
+  en: ee03d8d3ef4231df
+  zh: dfd30d118471b9e0
 /deepseek-ai-dsh-api-workspace-files/use-this-package/failures:
-  en: 1e027c4b69bca13d
-  zh: afa02421626b352b
+  en: 94cda33737000272
+  zh: 4f844488d1f9596b
 /deepseek-ai-dsh-api-workspace-files/use-this-package/client-file-resources:
   en: f26d87029b15b104
   zh: eeddf6133a9db10f
@@ -48,11 +51,11 @@
   en: 42b15ac6321706aa
   zh: ce1d25bffb6948cd
 /deepseek-ai-dsh-api-workspace-files/understand-the-implementation/design-concept:
-  en: 043190ccabf3adc5
-  zh: 4308fa3d62821eae
+  en: be8ff1c12ef539c8
+  zh: 6acc90b50d7567e3
 /deepseek-ai-dsh-api-workspace-files/understand-the-implementation/source-map:
-  en: c914df0fe498ddb1
-  zh: 2958bc0b544d8e87
+  en: 6ca2285383a38b3a
+  zh: 42ee25f6aa86eb33
 /deepseek-ai-dsh-api-workspace-files/further-exploration:
   en: 71f00fb919d12181
   zh: 1e3819cd90dfca31
@@ -63,8 +66,8 @@
   en: ca75c51c89c2c9b0
   zh: 03126f3b1aac5859
 /deepseek-ai-dsh-api-workspace-files/known-limitations-and-deferred-work:
-  en: b7ff70788bac5715
-  zh: d9bbd39c626e407d
+  en: 3116a0122de5452b
+  zh: 20a1a40d5eb5c46a
 /deepseek-ai-dsh-api-workspace-files/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

@@ -33,6 +33,8 @@ export interface DockLabels {
   readonly closeTabShortcut?: string | undefined
   /** Effective close keys shown as separate tooltip keycaps. */
   readonly closeTabKeys?: readonly string[] | undefined
+  /** Accessible text for a tab that holds unsaved changes. */
+  readonly unsavedTab: string
   /** The strip's add control, which seats the embedder's seeded tab. */
   readonly addTab: string
   /** Send a floating panel back into the docked tree. */

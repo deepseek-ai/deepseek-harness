@@ -34,9 +34,10 @@ afterEach(() => {
 
 const text = 'const answer = 42'
 
-const withoutKeyboard: Pick<CodeViewerProps, 'registerEditor' | 'useFindShortcut' | 'useColorScheme'> = {
+const withoutKeyboard: Pick<CodeViewerProps, 'registerEditor' | 'useFindShortcut' | 'useSaveShortcut' | 'useColorScheme'> = {
   registerEditor: () => () => {},
   useFindShortcut: select => select(undefined),
+  useSaveShortcut: select => select(undefined),
   useColorScheme: select => select('light'),
 }
 

@@ -79,7 +79,7 @@ async function boot() {
     name: 'code.viewer', scope: 'root', locale: 'codeViewer',
     inject: () => ({
       registerEditor: () => () => {},
-      hooks: { findShortcut, colorScheme },
+      hooks: { findShortcut, saveShortcut: findShortcut, colorScheme },
     }),
   }, ({ code }: CodeViewerProps) => <div data-code-content>{code}</div>))
   const view = rt.renderSlot('rightbar', { width: 600, viewportWidth: 1440, canShow: true })

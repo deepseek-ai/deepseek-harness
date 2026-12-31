@@ -19,12 +19,19 @@ import { de, en, es, fr, ja, pt, ru, zh } from './locales.ts'
 import type { CodeViewerLocaleKey } from './locales.ts'
 
 export type {
-  CodeViewerInjected, CodeViewerInput, CodeViewerProps, CodeViewerScrollNavigation, FindShortcut,
+  CodeViewerEditState, CodeViewerInjected, CodeViewerInput, CodeViewerProps, CodeViewerScrollNavigation,
+  FindShortcut,
 } from './LazyCodeViewer.tsx'
 export type { CodeViewerLocaleKey } from './locales.ts'
 
 const NS = 'codeViewer'
 const FIND = { code: 'KeyF', modifiers: ['primary'] } as const
+const SAVE = { code: 'KeyS', modifiers: ['primary'] } as const
+
+/** Actions still forwarded in edit mode, where CodeMirror's own keymaps handle every other key. */
+const EDIT_ACTIONS = new Set<CodeKeyAction>([
+  'save', 'selectNextOccurrence', 'openSearchPanel', 'focusSearchField', 'closeSearchPanel', 'findNext', 'findPrevious',
+])
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -34,7 +41,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 
   interface SlotFactoryMap {
     /**
-     * Read-only CodeMirror code viewer with syntax highlighting, file-local search, and copy controls.
+     * CodeMirror code viewer with syntax highlighting, file-local search, copy controls, and optional in-place editing.
      */
     'code.viewer': {
       scope: 'root'
@@ -50,16 +57,17 @@ export const inject = ['slots', 'locale']
 
 /**
  * Register the `codeViewer` dictionaries, the `code.viewer` Component Factory, optional color-scheme synchronization
- * while the theme service is mounted, and — while the keyboard service is mounted — the Find in file shortcut
- * (yielding when a user-saved command binding claims Mod+F) plus key forwarding to the focused viewer's editor.
+ * while the theme service is mounted, and — while the keyboard service is mounted — the Find in file and Save shortcuts
+ * (yielding when a user-saved command binding claims Mod+F or Mod+S) plus key forwarding to the focused viewer's editor.
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-code-viewer: dictionaries')
   const t = ctx.locale.bind(NS)
   // Action runners of the mounted editors, keyed by each editor's root element.
-  const editors = new Map<Element, (action: CodeKeyAction) => void>()
+  const editors = new Map<Element, { readonly run: (action: CodeKeyAction) => void; readonly isEditing: () => boolean }>()
   const findShortcut = createSnapshotStore<FindShortcut | undefined>(undefined, { flush: 'sync' })
+  const saveShortcut = createSnapshotStore<FindShortcut | undefined>(undefined, { flush: 'sync' })
   const colorScheme = createSnapshotStore<'light' | 'dark'>('light', { flush: 'sync' })
   let searchEscapeState: {
     readonly primary: 'meta' | 'control'
@@ -79,23 +87,23 @@ export function apply(ctx: ClientContext): void {
     const root = event.currentTarget
     /* v8 ignore next -- handleSearchEscape is only attached to registered editor Element roots. */
     if (!(root instanceof Element)) return
-    const run = editors.get(root)
+    const entry = editors.get(root)
     /* v8 ignore next -- root listener is removed when the editor unregisters. */
-    if (run === undefined) return
+    if (entry === undefined) return
     event.preventDefault()
-    run(action)
+    entry.run(action)
   }
 
   const injected = (): CodeViewerInjected => ({
-    registerEditor: (root, run) => {
-      editors.set(root, run)
+    registerEditor: (root, run, isEditing) => {
+      editors.set(root, { run, isEditing })
       root.addEventListener('keydown', handleSearchEscape as EventListener)
       return () => {
         root.removeEventListener('keydown', handleSearchEscape as EventListener)
         editors.delete(root)
       }
     },
-    hooks: { findShortcut, colorScheme },
+    hooks: { findShortcut, saveShortcut, colorScheme },
   })
   ctx.effect(() => ctx.slots.registerFactory({
     name: 'code.viewer',
@@ -116,16 +124,11 @@ export function apply(ctx: ClientContext): void {
     }, 'ui-code-viewer: color scheme')
   })
   ctx.inject(['shortcuts'], (scope) => {
-    const { binding, keys } = scope.shortcuts.describeBinding(FIND)
+    const { binding } = scope.shortcuts.describeBinding(FIND)
     /* v8 ignore next -- the primary modifier always resolves to one physical modifier. */
     if (binding === null) return
     const mac = binding.modifiers.includes('meta')
     const primary = mac ? 'meta' : 'control'
-    const overlapsFind = (entry: ShortcutCatalogEntry): boolean =>
-      entry.modified && entry.issue === null && entry.binding !== null
-      && entry.binding.modifiers.length === 1 && entry.binding.modifiers[0] === primary
-      && (entry.binding.code === 'KeyF' || entry.binding.secondCode === 'KeyF')
-    let findReserved = false
     scope.effect(() => {
       const composition = observeComposition(document)
       searchEscapeState = { primary, composition }
@@ -134,48 +137,56 @@ export function apply(ctx: ClientContext): void {
         searchEscapeState = undefined
       }
     }, 'ui-code-viewer: search escape')
-    // Only Find in file is listed when unclaimed: a fixed row reserves its bindings, so yielding whenever an editable
-    // command carries a user-saved Mod+F override preserves existing user keybindings across upgrades.
-    scope.effect(() => {
-      let releaseFixed: (() => void) | undefined
-      const syncFindReservation = (): void => {
-        if (scope.shortcuts.catalog.getSnapshot().some(overlapsFind)) {
-          findReserved = false
-          releaseFixed?.()
-          releaseFixed = undefined
-          findShortcut.set(undefined)
-          return
+    const rows = [
+      { id: 'codeViewer.find' as ShortcutCommandId, gesture: FIND, label: () => t('search'), shortcut: findShortcut },
+      { id: 'codeViewer.save' as ShortcutCommandId, gesture: SAVE, label: () => t('save'), shortcut: saveShortcut },
+    ]
+    // Only these two keys are listed. A fixed row reserves its key, so yielding whenever an editable command carries a
+    // user-saved override of that key preserves existing user keybindings across upgrades.
+    for (const { id, gesture, label, shortcut } of rows) {
+      scope.effect(() => {
+        const { keys } = scope.shortcuts.describeBinding(gesture)
+        const claims = (entry: ShortcutCatalogEntry): boolean =>
+          entry.modified && entry.issue === null && entry.binding !== null
+          && entry.binding.modifiers.length === 1 && entry.binding.modifiers[0] === primary
+          && (entry.binding.code === gesture.code || entry.binding.secondCode === gesture.code)
+        let release: (() => void) | undefined
+        const sync = (): void => {
+          if (scope.shortcuts.catalog.getSnapshot().some(claims)) {
+            shortcut.set(undefined)
+            release?.()
+            release = undefined
+          } else if (shortcut.getSnapshot() === undefined) {
+            // Registering the row publishes the catalog, which runs this again.
+            shortcut.set({ keys, aria: `${mac ? 'Meta' : 'Control'}+${gesture.code.slice(-1)}` })
+            release = scope.shortcuts.registerFixed({ id, label, keys, bindings: [gesture], group: 'application' })
+          }
         }
-        if (!findReserved) {
-          findReserved = true
-          releaseFixed = scope.shortcuts.registerFixed({
-            id: 'codeViewer.find' as ShortcutCommandId, label: () => t('search'), keys, bindings: [FIND], group: 'application',
-          })
-          findShortcut.set({ keys, aria: mac ? 'Meta+F' : 'Control+F' })
+        sync()
+        const unsubscribe = scope.shortcuts.catalog.subscribe(sync)
+        return () => {
+          unsubscribe()
+          release?.()
+          shortcut.set(undefined)
         }
-      }
-      syncFindReservation()
-      const unsubscribe = scope.shortcuts.catalog.subscribe(syncFindReservation)
-      return () => {
-        unsubscribe()
-        findReserved = false
-        releaseFixed?.()
-        findShortcut.set(undefined)
-      }
-    }, 'ui-code-viewer: find shortcut')
+      }, `ui-code-viewer: ${id} shortcut`)
+    }
     scope.effect(() => scope.shortcuts.observeFixedInput((input) => {
       if (input.type === 'reset') return
       const { gesture, context } = input
       if (gesture.composing || gesture.defaultPrevented || context.modal !== null || context.target === null) return
       const root = context.target.closest('.cm-editor')
       if (root === null) return
-      const run = editors.get(root)
-      if (run === undefined) return
+      const entry = editors.get(root)
+      if (entry === undefined) return
       const action = codeKeyAction(gesture, context.target, primary)
       if (action === undefined) return
-      if (!findReserved && (action === 'openSearchPanel' || action === 'focusSearchField')) return
+      if (entry.isEditing() && !EDIT_ACTIONS.has(action)) return
+      if (findShortcut.getSnapshot() === undefined && (action === 'openSearchPanel' || action === 'focusSearchField')) return
+      // Outside edit mode Mod+S keeps its browser behavior; in edit mode the viewer takes it even when it cannot save.
+      if (action === 'save' && (saveShortcut.getSnapshot() === undefined || root.closest('[data-code-viewer-editing]') === null)) return
       input.consume()
-      run(action)
+      entry.run(action)
     }), 'ui-code-viewer: keyboard forwarding')
   })
 }
