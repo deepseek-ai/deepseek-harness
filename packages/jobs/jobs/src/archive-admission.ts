@@ -17,7 +17,8 @@ import type { JobView } from './view.ts'
 /**
  * Answer `workspace/session-activity` with the running or stopping jobs the
  * asked Session owns, and `workspace/session-stop` by killing each job that a
- * stopped Session owns.
+ * stopped Session owns. A reported job is labelled with its description, or
+ * with its label when it has none.
  * Both listeners live as long as `ctx`'s fiber — the registry's own.
  * @param ctx - the registry's registration context.
  * @param registry - the registry whose `list` and `kill` answer.
@@ -27,7 +28,7 @@ export function installJobArchiveAdmission(ctx: Context, registry: JobRegistry):
     const jobs = runningJobs(registry, sessionId)
     const rest = await next()
     if (jobs.length === 0) return rest
-    const own: SessionActivity = { kind: 'job', items: jobs.map(job => ({ id: job.id, label: job.label })) }
+    const own: SessionActivity = { kind: 'job', items: jobs.map(job => ({ id: job.id, label: job.description ?? job.label })) }
     return [own, ...rest]
   })
   ctx.on('workspace/session-stop', ({ sessionIds }) => {

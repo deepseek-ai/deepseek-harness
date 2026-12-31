@@ -9,6 +9,7 @@ import type { SessionActivity } from '@deepseek-ai/dsh-workspace'
 interface Row {
   readonly id: string
   readonly label: string
+  readonly description?: string
   readonly owner?: SessionId
   status: JobStatus
 }
@@ -73,6 +74,7 @@ class ScriptedJobRegistry extends JobRegistry {
       id: brandString<JobId>(row.id),
       kind: 'bash',
       label: row.label,
+      ...row.description === undefined ? {} : { description: row.description },
       ...row.owner === undefined ? {} : { owner: row.owner },
       status: row.status,
       startedAt: 0,
@@ -99,10 +101,10 @@ const owner = brandString<SessionId>('owner')
 const other = brandString<SessionId>('other')
 
 describe('Job archive admission', () => {
-  it('reports the running or stopping jobs the session owns, never unowned, foreign, or settled ones', async () => {
+  it('reports the session\'s running or stopping jobs by description or label, never unowned, foreign, or settled ones', async () => {
     const { ctx, jobs } = await harness()
     jobs.rows.push(
-      { id: 'bash-1', label: 'pnpm run build', owner, status: 'running' },
+      { id: 'bash-1', label: 'pnpm run build', description: 'Build the workspace', owner, status: 'running' },
       { id: 'bash-2', label: 'pnpm test', owner, status: 'stopping' },
       { id: 'bash-3', label: 'done', owner, status: 'completed' },
       { id: 'bash-4', label: 'theirs', owner: other, status: 'running' },
@@ -110,7 +112,7 @@ describe('Job archive admission', () => {
     )
     ctx.on('workspace/session-activity', async (_request, next) => [...(await next()), { kind: 'turn' }])
     expect(await ask(ctx, owner)).toEqual([
-      { kind: 'job', items: [{ id: 'bash-1', label: 'pnpm run build' }, { id: 'bash-2', label: 'pnpm test' }] },
+      { kind: 'job', items: [{ id: 'bash-1', label: 'Build the workspace' }, { id: 'bash-2', label: 'pnpm test' }] },
       { kind: 'turn' },
     ])
     expect(await ask(ctx, brandString<SessionId>('nobody'))).toEqual([{ kind: 'turn' }])

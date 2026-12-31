@@ -21,7 +21,9 @@ import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden, launchWebScaffold, readPersistedEvents,
   watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { connectFreshWorkspace, newEnglishPage, saveFailureShot, writeComposerDraft } from './support.ts'
+import {
+  assertDialogActionsStayInView, connectFreshWorkspace, newEnglishPage, saveFailureShot, writeComposerDraft,
+} from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/session-archive-active', import.meta.url))
 const DIALOG_EXPECTED = join(SNAPSHOT_DIR, 'dialog.expected.md')
@@ -33,8 +35,12 @@ const CONTINUED = 'ARCHIVE_ACTIVE_CONTINUED'
 // end the call well before it would finish on its own.
 const WAIT_MS = 60_000
 const HEARTBEAT_MS = 200
+/** The job's description, which the dialog shows in place of its command; long enough to make the list taller than the window. */
+const JOB_DESCRIPTION = Array.from({ length: 60 }, () => 'this description keeps the list taller than the window').join('; ')
 /** The child the Bash call runs: announce, heartbeat, and only finish long after the archive. */
 const WAIT_COMMAND = `node -e "const fs=require('node:fs'); fs.writeFileSync('started.txt', 'started'); setInterval(() => { fs.appendFileSync('heartbeat.txt', '.') }, ${HEARTBEAT_MS}); setTimeout(() => { fs.writeFileSync('finished.txt', 'finished') }, ${WAIT_MS})"`
+/** The Client's archive call, plain or with the stop. */
+const ARCHIVE_ROUTE = '**/api/workspace/archiveSession'
 
 /**
  * First stream: one Bash call whose child announces itself, then beats on a
@@ -43,7 +49,7 @@ const WAIT_COMMAND = `node -e "const fs=require('node:fs'); fs.writeFileSync('st
  * Linux sandbox's PID namespace, a growing file is.
  */
 function script(): ReplayEntry[] {
-  const args = JSON.stringify({ command: WAIT_COMMAND, description: 'Wait a long time' })
+  const args = JSON.stringify({ command: WAIT_COMMAND, description: JOB_DESCRIPTION })
   const callId = brandString<ToolCallId>('call_wait')
   const first: StreamChunk[] = [
     { type: 'block-start', index: 0, blockType: 'tool-call' },
@@ -162,8 +168,8 @@ describe.skipIf(MODE === 'record')('web e2e: archiving a running Session stops i
     await dialog.waitFor({ timeout: 10_000 })
     // A foreground Bash command is a registered job from its start, so the
     // Host reports it beside the turn; stopping the turn kills it.
-    await expect.poll(() => dialog.getByRole('list', { name: 'Work that will be stopped' }).locator('li').allTextContents())
-      .toEqual([`1 background job: ${WAIT_COMMAND}`, 'The turn in progress'])
+    const lines = dialog.getByRole('list', { name: 'Work that will be stopped' }).locator('li')
+    await expect.poll(() => lines.allTextContents()).toEqual([`1 background job: ${JOB_DESCRIPTION}`, 'The turn in progress'])
     // Asking is not archiving: the Host set is untouched, the turn and its
     // Bash child keep running, and the row stays in the sidebar.
     expect([...scaffold.ctx.workspaceRegistry.archivedSessionIds]).toEqual([])
@@ -173,8 +179,19 @@ describe.skipIf(MODE === 'record')('web e2e: archiving a running Session stops i
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(DIALOG_EXPECTED, snapshot, MODE)
 
+    // A stop that fails leaves the dialog open with its failure line. That line and both actions stay in view
+    // while the list, taller than the window, scrolls above them.
+    const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true })
+    const confirm = dialog.getByRole('button', { name: 'Stop and archive', exact: true })
+    await page.route(ARCHIVE_ROUTE, route => route.fulfill({ status: 500 }))
+    await confirm.click()
+    const failure = dialog.getByRole('alert')
+    await failure.waitFor({ timeout: 10_000 })
+    await page.unroute(ARCHIVE_ROUTE)
+    await assertDialogActionsStayInView(page, dialog, lines.last(), [cancel, confirm], [failure])
+
     // Cancel keeps everything as it was.
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await cancel.click()
     await expect.poll(() => page.getByRole('dialog').count()).toBe(0)
     expect(scaffold.ctx.agents.get(sessionId)?.status).toBe('running')
   }, 60_000)

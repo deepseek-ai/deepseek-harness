@@ -156,7 +156,7 @@ export type SessionActivityKind = keyof SessionActivityKindMap
 export interface SessionActivityItem {
   /** Family-specific identity: a session id, a job id, or a schedule id. */
   readonly id: string
-  /** Display label when the family carries one (a job label, a subagent label). */
+  /** Display label when the family carries one (a job's description or label, a subagent label). */
   readonly label?: string
 }
 

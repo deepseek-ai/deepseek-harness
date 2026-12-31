@@ -685,6 +685,45 @@
   color: var(--dsw-alias-label-secondary);
 }
 
+/* A listed label can be as long as a whole command: the stop-and-archive card
+   stays inside the modal layer, and its content scrolls above the actions.
+   That content scrolls on the card's elevated surface, so its scrollbar takes
+   the l2 pair and starts below the card's rounded corner. */
+.archiveDialog {
+  max-height: 100%;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  --dsh-scrollbar-track-margin: var(--dsw-radius-panel);
+}
+
+/* Unbroken text wraps instead of scrolling the content sideways. */
+.archiveContent {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+/* The pending and failure lines stay in view at the foot of the scrolled
+   content. Each paints the card's background from 8px above its text, inside
+   the gap it keeps from the list, so list text neither shows through nor
+   touches it. */
+.archiveContent .deleteStatus,
+.archiveContent .renameError {
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.archiveContent .deleteStatus {
+  margin-top: -8px;
+}
+
+.archiveContent .renameError {
+  margin-top: 0;
+}
+
 /* The stop-and-archive dialog's list of work that will be stopped. */
 .archiveActivity {
   margin: 0 0 8px;
@@ -692,10 +731,6 @@
   font-size: 13px;
   line-height: 20px;
   color: var(--dsw-alias-label-primary);
-}
-
-.archiveActivity li {
-  overflow-wrap: anywhere;
 }
 
 @media (pointer: coarse) {
