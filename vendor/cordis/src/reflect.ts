@@ -289,11 +289,13 @@ export class ServiceRegistry {
   get(name: string) {
     const impl = this._getImpl(name, false)
     if (!impl) return
+    const defSite: Context = this[symbols.caller] ?? this.ctx
     if (!impl.ctx.fiber.isReady) {
-      const defSite = this[symbols.caller] ?? this.ctx
       if (locate(defSite, name)?.impl !== impl) return
     }
-    return getTraceable(this.ctx, impl.value)
+    // trace the value with the same def site as a property read, which a service method reaches through a shadow
+    const ctx = defSite === this.ctx ? this.ctx : this.ctx.extend({ [symbols.shadow]: defSite })
+    return getTraceable(ctx, impl.value)
   }
 
   _getImpl(name: string, strict = true) {
