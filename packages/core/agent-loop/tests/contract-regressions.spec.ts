@@ -952,13 +952,12 @@ describe('turn and step boundary recovery', () => {
     const adapter = new MockAdapter([])
     const ctx = await harness(adapter)
     const agent = await createTestAgent(ctx, brandString<SessionId>('a-turnstart-veto'), { provider: 'mock', model: 'mock' })
+    const rejection = new Error('reject turn-start before commit')
     let rejected = false
-    ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const event = args[1] as SessionEvent
+    ctx.on('session/before-append', (_session, event) => {
       if (event.type === 'turn/start' && !rejected) {
         rejected = true
-        throw new Error('reject turn-start before commit')
+        return rejection
       }
     })
     const errors: Error[] = []
@@ -973,9 +972,7 @@ describe('turn and step boundary recovery', () => {
       || event.type === 'user/message')).toBe(false)
     expect(agent.inbox.nextTurn).toHaveLength(1)
     expect(errors).toHaveLength(1)
-    expect(errors[0]).toBeInstanceOf(AggregateError)
-    expect((errors[0] as AggregateError).errors.map(error => (error as Error).message))
-      .toEqual(['reject turn-start before commit'])
+    expect(errors[0]).toBe(rejection)
     expect(adapter.requests).toHaveLength(0)
   })
 
@@ -983,13 +980,12 @@ describe('turn and step boundary recovery', () => {
     const adapter = new MockAdapter([textResponse('never reached')])
     const ctx = await harness(adapter)
     const agent = await createTestAgent(ctx, brandString<SessionId>('a-stepstart-veto'), { provider: 'mock', model: 'mock' })
+    const rejection = new Error('reject step-start before commit')
     let rejected = false
-    ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const event = args[1] as SessionEvent
+    ctx.on('session/before-append', (_session, event) => {
       if (event.type === 'step/start' && !rejected) {
         rejected = true
-        throw new Error('reject step-start before commit')
+        return rejection
       }
     })
     send(agent, 'go')
@@ -1008,7 +1004,7 @@ describe('turn and step boundary recovery', () => {
         reason: {
           kind: 'error',
           error: {
-            message: 'one or more listeners of event "internal/dispatch" failed [reject step-start before commit]',
+            message: 'reject step-start before commit',
             code: 'UNKNOWN',
           },
         },
@@ -1020,13 +1016,12 @@ describe('turn and step boundary recovery', () => {
     const adapter = new MockAdapter([textResponse('completed before close validation')])
     const ctx = await harness(adapter)
     const agent = await createTestAgent(ctx, brandString<SessionId>('a-stepend-veto'), { provider: 'mock', model: 'mock' })
+    const rejection = new Error('reject first step-end')
     let rejected = false
-    ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const event = args[1] as SessionEvent
+    ctx.on('session/before-append', (_session, event) => {
       if (event.type === 'step/end' && !rejected) {
         rejected = true
-        throw new Error('reject first step-end')
+        return rejection
       }
     })
     const errors: Error[] = []
@@ -1039,9 +1034,7 @@ describe('turn and step boundary recovery', () => {
 
     expect(adapter.requests).toHaveLength(1)
     expect(errors).toHaveLength(1)
-    expect(errors[0]).toBeInstanceOf(AggregateError)
-    expect((errors[0] as AggregateError).errors.map(error => (error as Error).message))
-      .toEqual(['reject first step-end'])
+    expect(errors[0]).toBe(rejection)
     // The rejected step/end is not retried, so step 1 stays open in the
     // durable log while the turn closes with the rejection.
     expect(boundaryCounts(agent)).toMatchObject({
@@ -1056,7 +1049,7 @@ describe('turn and step boundary recovery', () => {
         reason: {
           kind: 'error',
           error: {
-            message: 'one or more listeners of event "internal/dispatch" failed [reject first step-end]',
+            message: 'reject first step-end',
             code: 'UNKNOWN',
           },
         },

@@ -1,5 +1,3 @@
-/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
-
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -9,7 +7,7 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import LlmRuntime, { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -70,15 +68,12 @@ it('cancellation still aborts the running request when queue clearing fails', as
     agent.inject(input('steering'))
     const queued = input('queued')
     agent.followup(queued)
-    stopRejecting = ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const [session, event] = args as [Session, SessionEvent]
+    const failure = new Error('injected queue clear failure')
+    stopRejecting = ctx.on('session/before-append', (session, event) => {
       if (session === agent.session && event.type === 'agent/inbox/spliced' && event.data.target === 'next-turn'
-        && (event.data.removedCount ?? 0) > 0) throw new Error('injected queue clear failure')
+        && (event.data.removedCount ?? 0) > 0) return failure
     })
-    expect(() => { agent.cancel({ kind: 'user' }) }).toThrow(expect.objectContaining({
-      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('injected queue clear failure') })]),
-    }))
+    expect(() => { agent.cancel({ kind: 'user' }) }).toThrow(failure)
     expect(signal.aborted).toBe(true)
     expect(agent.inbox.nextTurn).toEqual([queued])
   } finally {
@@ -102,11 +97,10 @@ it('waits for admitted maintenance after a queue-clear failure before releasing 
     agent.session.append('request/context', { provider: 'mock', model: 'mock' })
   })
   agent.inject(input('pending'))
-  const stopRejecting = ctx.on('internal/dispatch', (_mode, name, args) => {
-    if (name !== 'session/event') return
-    const [session, event] = args as [Session, SessionEvent]
+  const failure = new Error('queue clear failed')
+  const stopRejecting = ctx.on('session/before-append', (session, event) => {
     if (session === agent.session && event.type === 'agent/inbox/spliced' && (event.data.removedCount ?? 0) > 0) {
-      throw new Error('queue clear failed')
+      return failure
     }
   })
   const whenIdle = agent.whenIdle.bind(agent)
@@ -119,8 +113,7 @@ it('waits for admitted maintenance after a queue-clear failure before releasing 
     release.resolve(undefined)
     await work
     const closingError: unknown = await closing
-    expect(closingError).toBeInstanceOf(AggregateError)
-    expect((closingError as AggregateError).errors).toEqual([new Error('queue clear failed')])
+    expect(closingError).toBe(failure)
     expect(scopeDisposed).toBe(true)
     expect(agent.session.snapshotEvents().at(-1)?.type).toBe('request/context')
   } finally {
