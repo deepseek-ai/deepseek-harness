@@ -1,6 +1,6 @@
-/** Thenable fibers, `fiber.settle()` and `fiber.snapshot` (vendor U17, cordiverse/cordis#410, #443, #463, #475 and part of #503). */
+/** Thenable fibers and class/function dispatch (vendor U17; cordiverse/cordis#410, #443, #463, #475, part of #503, #527). */
 import { Context, Fiber, FiberError, FiberState } from '@deepseek-ai/cordis'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -39,14 +39,35 @@ describe('Cordis fiber settlement', () => {
     await expect(ctx.use(() => {})).resolves.toBeUndefined()
   })
 
-  it('resolves a constructible function plugin to undefined', async () => {
+  it('runs a constructible function plugin as an effect', async () => {
     const ctx = root()
     let constructed = false
     const fiber = ctx.use(function apply() { constructed = new.target !== undefined })
     await expect(fiber).resolves.toBeUndefined()
-    expect(constructed).toBe(true)
+    expect(constructed).toBe(false)
     expect(fiber.snapshot).toEqual({ state: FiberState.ACTIVE, value: undefined })
     await expect(ctx.use({ apply: function apply() {} })).resolves.toBeUndefined()
+  })
+
+  it('collects the disposer returned by a function declaration', async () => {
+    const ctx = root()
+    const dispose = vi.fn()
+    function plugin() {
+      return dispose
+    }
+
+    const fiber = ctx.use(plugin)
+    await fiber
+    expect(dispose).not.toHaveBeenCalled()
+    await fiber.dispose()
+    expect(dispose).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a primitive returned by a function as an invalid effect', async () => {
+    const ctx = root()
+    const fiber = ctx.use(function () { return 42 })
+    await expect(fiber).rejects.toThrow('Invalid effect')
+    expect(fiber.state).toBe(FiberState.FAILED)
   })
 
   it('keeps the failure readable while a failed fiber publishes its disposal', async () => {

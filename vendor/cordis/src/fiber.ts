@@ -2,7 +2,7 @@ import { defineProperty, isNullable } from '@deepseek-ai/cosmokit'
 import type { Awaitable, Dict } from '@deepseek-ai/cosmokit'
 import { Context } from './context.ts'
 import type { Component } from './registry.ts'
-import { buildOuterStack, composeError, DisposableList, formatError, getTraceable, isConstructor, isObject, symbols } from './utils.ts'
+import { buildOuterStack, composeError, DisposableList, formatError, getTraceable, isObject, symbols } from './utils.ts'
 import type { Impl } from './reflect.ts'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
@@ -247,11 +247,6 @@ export namespace Fiber {
 
 const INACTIVE = '__INACTIVE__'
 
-/** Whether `func` is declared with `class` syntax, as opposed to a constructible `function`. */
-function isClassSyntax(func: Function): boolean {
-  return /^class\b/.test(Function.prototype.toString.call(func))
-}
-
 /**
  * Runtime instance of one plugin application.
  *
@@ -330,11 +325,8 @@ export class Fiber<T = unknown> implements PromiseLike<T> {
           const config = this.resolveConfig(this.config)
           this._effectiveConfig = config
           this._instance = undefined
-          if (isConstructor(runtime.callback)) {
-            // eslint-disable-next-line new-cap
-            const instance = new runtime.callback(this.ctx, config)
-            // A constructible function plugin is called with `new` too, but only a class plugin has an instance.
-            if (isClassSyntax(runtime.callback)) this._instance = instance
+          if (Object.getOwnPropertyDescriptor(runtime.callback, 'prototype')?.writable === false) {
+            const instance = this._instance = Reflect.construct(runtime.callback, [this.ctx, config])
             for (const hook of instance?.[symbols.initHooks] ?? []) {
               hook()
             }
