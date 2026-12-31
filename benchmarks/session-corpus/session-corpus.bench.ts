@@ -43,8 +43,12 @@ const FORK_P99_RANK = topLevelRank(Math.ceil(0.99 * CORPUS.fork) - 1)
 const FORK_LONGEST_RANK = CORPUS.fork - 1
 const WORKER = join(import.meta.dirname, '..', '.dsh-build', 'session-corpus', 'session-corpus.worker.js')
 
+/** Environment variable selecting a reviewed runner calibration profile (never arbitrary numbers). */
+const RUNNER_PROFILE_ENV = 'DSH_BENCH_RUNNER_PROFILE'
+type RunnerProfile = 'external' | 'internal'
+
 /** Higher recorded median of the standard EPYC 7763 and EPYC 9V74 hosted runners, per budgeted endpoint. */
-const RECORDED_CI_MS = {
+const EXTERNAL_RECORDED_CI_MS = {
   listBoot: 2_317.8,
   listFirst: 3_228.7,
   listRepeat: 2_636.4,
@@ -56,8 +60,10 @@ const RECORDED_CI_MS = {
   forkP99: 1_066.2,
   forkLongest: 20_326.7,
 } as const
-/** Hosted CI expectations, rounded above {@link RECORDED_CI_MS} before variance headroom. */
-const EXPECTED_CI_MS = {
+type TimedEndpoint = keyof typeof EXTERNAL_RECORDED_CI_MS
+
+/** Hosted CI expectations, rounded above {@link EXTERNAL_RECORDED_CI_MS} before variance headroom. */
+const EXTERNAL_EXPECTED_CI_MS = {
   listBoot: 2_400,
   listFirst: 3_300,
   listRepeat: 2_700,
@@ -67,7 +73,38 @@ const EXPECTED_CI_MS = {
   forkStratumMedian: 100,
   forkP99: 1_100,
   forkLongest: 20_400,
-} as const satisfies Record<keyof typeof RECORDED_CI_MS, number>
+} as const satisfies Record<TimedEndpoint, number>
+
+/** Reviewed per-runner-pool calibrations; non-overridden endpoints retain the external hosted ceiling. */
+const RUNNER_CALIBRATIONS: Readonly<Record<RunnerProfile, {
+  readonly recordedMs: Readonly<Record<TimedEndpoint, number>>
+  readonly expectedMs: Readonly<Record<TimedEndpoint, number>>
+}>> = {
+  external: {
+    recordedMs: EXTERNAL_RECORDED_CI_MS,
+    expectedMs: EXTERNAL_EXPECTED_CI_MS,
+  },
+  internal: {
+    recordedMs: {
+      ...EXTERNAL_RECORDED_CI_MS,
+      // Highest of ten internal CI samples (51,744.0–54,944.5 ms, median 53,148.1 ms).
+      searchComplete: 54_944.5,
+    },
+    expectedMs: {
+      ...EXTERNAL_EXPECTED_CI_MS,
+      searchComplete: 56_000,
+    },
+  },
+}
+
+function resolveRunnerProfile(raw: string | undefined): RunnerProfile {
+  if (raw === undefined || raw === '' || raw === 'external') return 'external'
+  if (raw === 'internal') return 'internal'
+  throw new Error(`Unsupported ${RUNNER_PROFILE_ENV} value "${raw}"; expected "external" or "internal".`)
+}
+
+const RUNNER_PROFILE: RunnerProfile = resolveRunnerProfile(process.env[RUNNER_PROFILE_ENV])
+const EXPECTED_CI_MS = RUNNER_CALIBRATIONS[RUNNER_PROFILE].expectedMs
 /** Higher recorded peak RSS of the two runner models (search: highest of five samples); memory takes headroom but no time scale. */
 const RECORDED_CI_PEAK_RSS_MB = { list: 742.7, search: 619.2, fork: 745.1 } as const
 const EXPECTED_CI_PEAK_RSS_MB = {
@@ -170,6 +207,7 @@ function environment() {
     availableParallelism: availableParallelism(),
     platform: `${process.platform}-${process.arch}`,
     node: process.version,
+    runnerProfile: RUNNER_PROFILE,
   }
 }
 
@@ -197,19 +235,29 @@ describe('Session corpus workload', () => {
     expect(sessionShape(FORK_LONGEST_RANK, CORPUS.fork).events).toBe(84_467)
   })
 
-  it('accepts every recorded hosted median and rejects one a quarter above its expectation', () => {
-    const endpoints = [
-      ...(Object.keys(EXPECTED_CI_MS) as (keyof typeof EXPECTED_CI_MS)[])
-        .map(key => [RECORDED_CI_MS[key], EXPECTED_CI_MS[key]] as const),
-      ...(Object.keys(EXPECTED_CI_PEAK_RSS_MB) as (keyof typeof EXPECTED_CI_PEAK_RSS_MB)[])
-        .map(key => [RECORDED_CI_PEAK_RSS_MB[key], EXPECTED_CI_PEAK_RSS_MB[key]] as const),
-    ]
-    expect(endpoints).toHaveLength(12)
-    for (const [recorded, expected] of endpoints) {
-      expect(recorded).toBeLessThanOrEqual(expected)
-      expectWithinBudget(recorded, budget(expected))
-      expect(() => expectWithinBudget(Math.ceil(expected * 1.26), budget(expected))).toThrow()
+  it('accepts every recorded profile median and rejects one a quarter above its expectation', () => {
+    for (const calibration of Object.values(RUNNER_CALIBRATIONS)) {
+      const endpoints = [
+        ...(Object.keys(calibration.expectedMs) as TimedEndpoint[])
+          .map(key => [calibration.recordedMs[key], calibration.expectedMs[key]] as const),
+        ...(Object.keys(EXPECTED_CI_PEAK_RSS_MB) as (keyof typeof EXPECTED_CI_PEAK_RSS_MB)[])
+          .map(key => [RECORDED_CI_PEAK_RSS_MB[key], EXPECTED_CI_PEAK_RSS_MB[key]] as const),
+      ]
+      expect(endpoints).toHaveLength(12)
+      for (const [recorded, expected] of endpoints) {
+        expect(recorded).toBeLessThanOrEqual(expected)
+        expectWithinBudget(recorded, budget(expected))
+        expect(() => expectWithinBudget(Math.ceil(expected * 1.26), budget(expected))).toThrow()
+      }
     }
+  })
+
+  it('resolves reviewed runner calibration profiles and rejects unknown names', () => {
+    expect(resolveRunnerProfile(undefined)).toBe('external')
+    expect(resolveRunnerProfile('')).toBe('external')
+    expect(resolveRunnerProfile('external')).toBe('external')
+    expect(resolveRunnerProfile('internal')).toBe('internal')
+    expect(() => resolveRunnerProfile('custom')).toThrow(RUNNER_PROFILE_ENV)
   })
 })
 

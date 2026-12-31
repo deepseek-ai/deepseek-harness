@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 import * as yaml from 'js-yaml'
 import { describe, expect, it, vi } from 'vitest'
+import { BENCH_PHASE_SELECTIONS, RESTYLE_BENCH_FILE, SERIAL_BENCH_FILES } from './run-bench-suite.ts'
 
 function evaluateRunsOn(selector: unknown, context: Record<string, unknown>): unknown {
   if (typeof selector !== 'string') throw new TypeError('Runner selector must be a string')
@@ -3491,5 +3492,136 @@ describe('CI master retry workflow', () => {
     api.reRunWorkflowFailedJobs.mockRejectedValue(error)
     await expect(api.execute()).rejects.toBe(error)
     expect(api.reRunWorkflowFailedJobs).toHaveBeenCalledOnce()
+  })
+})
+
+describe('Internal CI canary workflow', () => {
+  it('partitions SERIAL_BENCH_FILES and restyle layouts completely across internal-bench shards', () => {
+    const workflow = loadWorkflow('.github/workflows/ci-internal-canary.yml')
+    const bench = workflowJob(workflow, 'internal-bench')
+    if (!isRecord(bench.strategy) || !isRecord(bench.strategy.matrix) || !Array.isArray(bench.strategy.matrix.include)) {
+      throw new TypeError('internal-bench must define a strategy.matrix.include list')
+    }
+    const entries = bench.strategy.matrix.include.filter(isRecord)
+    expect(entries).toHaveLength(bench.strategy.matrix.include.length)
+
+    const firstShards = entries.filter(entry => entry.phase === 'first')
+    expect(firstShards).toHaveLength(1)
+    expect(firstShards[0]).toMatchObject({ files: '', restyle_platforms: '' })
+
+    const serialShards = entries.filter(entry => entry.phase !== 'first')
+    const serialFileSet = new Set<string>(SERIAL_BENCH_FILES)
+    const nonRestyleFiles: string[] = []
+    const restylePlatforms: string[] = []
+
+    for (const entry of serialShards) {
+      expect(entry.phase).toBe('')
+      expect(typeof entry.files).toBe('string')
+      expect(typeof entry.restyle_platforms).toBe('string')
+      const files = (entry.files as string).trim().split(/\s+/).filter(Boolean)
+      const platforms = (entry.restyle_platforms as string).split(',').map(p => p.trim()).filter(Boolean)
+      expect(files.length).toBeGreaterThan(0)
+      for (const file of files) expect(serialFileSet.has(file), `unexpected file ${file}`).toBe(true)
+
+      const hasRestyle = files.includes(RESTYLE_BENCH_FILE)
+      if (hasRestyle) {
+        expect(platforms.length).toBeGreaterThan(0)
+        restylePlatforms.push(...platforms)
+      } else {
+        expect(platforms).toEqual([])
+      }
+      for (const file of files) {
+        if (file !== RESTYLE_BENCH_FILE) nonRestyleFiles.push(file)
+      }
+    }
+
+    const expectedNonRestyle = SERIAL_BENCH_FILES.filter(file => file !== RESTYLE_BENCH_FILE)
+    expect([...nonRestyleFiles].sort()).toEqual([...expectedNonRestyle].sort())
+
+    const expectedPlatforms = [
+      ...BENCH_PHASE_SELECTIONS.desktop.restylePlatforms,
+      ...BENCH_PHASE_SELECTIONS.last.restylePlatforms,
+    ]
+    expect([...restylePlatforms].sort()).toEqual([...expectedPlatforms].sort())
+  })
+
+  it('dual-writes GitHub Artifacts and tags local relay objects by attempt to prevent stale rerun reads', () => {
+    const workflow = loadWorkflow('.github/workflows/ci-internal-canary.yml')
+    if (!isRecord(workflow.jobs)) throw new TypeError('ci-internal-canary.yml must define jobs')
+
+    // Every relay URL stays under run slot 1 while encoding the upload attempt
+    // in the object name so a failed attempt-2 mirror cannot serve attempt-1 data.
+    let relayUrlCount = 0
+    for (const [jobName, job] of Object.entries(workflow.jobs)) {
+      if (!isRecord(job) || !Array.isArray(job.steps)) continue
+      for (const step of job.steps) {
+        if (!isRecord(step) || typeof step.run !== 'string') continue
+        const urls = [...step.run.matchAll(/"(http:\/\/127\.0\.0\.1:18499\/v1\/[^"]+)"/g)].map(match => match[1])
+        for (const url of urls) {
+          relayUrlCount += 1
+          expect(url, `${jobName} relay URL must use run slot 1`).toContain('/v1/${GITHUB_RUN_ID}/1/')
+          expect(url, `${jobName} relay URL must tag the object name with an attempt`)
+            .toMatch(/-a\$\{(?:GITHUB_RUN_ATTEMPT|BUILD_UPLOAD_ATTEMPT)\}\.tar\.zst$/)
+        }
+      }
+    }
+    expect(relayUrlCount).toBe(6)
+
+    // Both producers always upload the authoritative GitHub Artifact copy.
+    for (const [producerName, stepName] of [
+      ['internal-build', 'Upload build output'],
+      ['internal-coverage', 'Upload coverage shard blobs'],
+    ] as const) {
+      const producer = workflowJob(workflow, producerName)
+      if (!Array.isArray(producer.steps)) throw new TypeError(`${producerName} must define steps`)
+      const uploadStep = producer.steps.filter(isRecord).find(step => step.name === stepName)
+      expect(uploadStep, `${producerName} must define ${stepName}`).toMatchObject({
+        uses: 'actions/upload-artifact@v7.0.1',
+        with: { overwrite: true },
+      })
+      expect(uploadStep?.if, `${producerName} ${stepName} must run unconditionally`).toBeUndefined()
+    }
+
+    const build = workflowJob(workflow, 'internal-build')
+    expect(build.outputs).toEqual({
+      'upload-attempt': '${{ github.run_attempt }}',
+      'relay-uploaded': "${{ steps.relay-upload.outputs.uploaded == 'true' && 'true' || 'false' }}",
+    })
+
+    for (const consumerName of ['internal-consumers', 'internal-web-snapshot', 'internal-bench'] as const) {
+      const consumer = workflowJob(workflow, consumerName)
+      if (!Array.isArray(consumer.steps)) throw new TypeError(`${consumerName} must define steps`)
+      const steps = consumer.steps.filter(isRecord)
+      const relayStep = steps.find(step => step.name === 'Download build output (local relay)')
+      const githubStep = steps.find(step => step.name === 'Download build output')
+      expect(relayStep).toMatchObject({
+        id: 'relay-download',
+        if: "needs.internal-build.outputs.relay-uploaded == 'true'",
+        env: { BUILD_UPLOAD_ATTEMPT: '${{ needs.internal-build.outputs.upload-attempt }}' },
+      })
+      expect(githubStep?.if, `${consumerName} artifact step must fall back whenever relay is skipped or fails`)
+        .toBe("needs.internal-build.outputs.relay-uploaded != 'true' || steps.relay-download.outputs.downloaded != 'true'")
+    }
+
+    // Coverage report stages GitHub Artifact fallback shards separately so
+    // already-downloaded current-attempt relay shards are preserved.
+    const report = workflowJob(workflow, 'internal-coverage-report')
+    if (!Array.isArray(report.steps)) throw new TypeError('internal-coverage-report must define steps')
+    const reportSteps = report.steps.filter(isRecord)
+    const downloadGh = reportSteps.find(step => step.name === 'Download missing coverage shard blobs')
+    const stageGh = reportSteps.find(step => step.name === 'Stage missing coverage shard blobs')
+    expect(downloadGh).toMatchObject({
+      if: "steps.relay-download.outputs.missing == 'true'",
+      uses: 'actions/download-artifact@v8.0.1',
+      with: { path: '${{ runner.temp }}/coverage-shards-gh' },
+    })
+    expect(stageGh?.if).toBe("steps.relay-download.outputs.missing == 'true'")
+
+    const bench = workflowJob(workflow, 'internal-bench')
+    if (!Array.isArray(bench.steps)) throw new TypeError('internal-bench must define steps')
+    const runBench = bench.steps.filter(isRecord).find(step => step.name === 'Run performance benchmarks')
+    expect(runBench?.env).toMatchObject({ DSH_BENCH_RUNNER_PROFILE: 'internal' })
+    const primaryBench = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24-bench')
+    expect(JSON.stringify(primaryBench)).not.toContain('DSH_BENCH_RUNNER_PROFILE')
   })
 })
