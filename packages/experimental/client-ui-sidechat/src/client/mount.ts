@@ -74,14 +74,10 @@ function registerUi(ctx: Context): void {
       hooks: {
         notice: control.notice,
         renameTarget: control.renameTarget,
-        archiveConfirm: control.archiveConfirm,
       },
       dismiss: () => { control.dismiss() },
-      undoArchive: (sessionId, reopenIn) => { control.undoArchive(sessionId, reopenIn) },
       rename: (sessionId, title) => control.rename(sessionId, title),
       closeRename: () => { control.closeRename() },
-      stopAndArchive: sessionId => control.stopAndArchive(sessionId),
-      closeArchiveConfirm: () => { control.closeArchiveConfirm() },
     }),
   }, SidechatToast)), 'sidechat: notices and dialogs')
   registerSidechatMenu(ctx, control, t)
@@ -126,7 +122,7 @@ function registerUi(ctx: Context): void {
   }), 'sidechat: tab type')
   ctx.effect(() => ctx.sidebarRight.registerCloseHandler('sidechat', (sessionId, tab) => {
     control.closeTab(sessionId, tab)
-  }), 'sidechat: auto-archive unused on tab close')
+  }), 'sidechat: delete unused on tab close')
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.guide.entry', () => ctx.slots.register({
     name: 'sidebar.right.tab.guide.entry',
     key: id,
@@ -254,22 +250,7 @@ function registerSidechatMenu(ctx: Context, control: SidechatControl, t: PropsLo
       run: () => control.copySessionId(sessionId),
     }],
   }), 'sidechat: copy ID menu')
-  ctx.effect(() => ctx.contextMenus.register({
-    id: 'sidechat.archive',
-    target: 'sidechat',
-    order: 300,
-    observe: ({ sessionId }) => [
-      ctx.workspaces.list, ctx.locale, ctx.remoteAccess.source('session', sessionId, 'workspace/archiveSession'),
-    ],
-    resolve: target => !ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(target.sessionId)
-      && ctx.remoteAccess.source('session', target.sessionId, 'workspace/archiveSession').getSnapshot()
-      ? [{
-        id: 'archive', label: t('menu.archive'), icon: { key: 'workspace.archive' }, separatorBefore: true,
-        run: () => { control.archive(target) },
-      }]
-      : [],
-  }), 'sidechat: archive menu')
-  // Same group as archive, after it; the Workspace delete confirmation asks first and reports the outcome.
+  // The Workspace delete confirmation asks first and reports the outcome.
   ctx.effect(() => ctx.contextMenus.register({
     id: 'sidechat.delete',
     target: 'sidechat',
@@ -280,7 +261,7 @@ function registerSidechatMenu(ctx: Context, control: SidechatControl, t: PropsLo
     resolve: ({ sessionId }) => ctx.workspaces.list.getSnapshot().capabilities.sessionDelete
       && ctx.remoteAccess.source('session', sessionId, 'workspace/deleteSession').getSnapshot()
       ? [{
-        id: 'delete', label: t('menu.delete'), icon: { key: 'workspace.delete' }, danger: true,
+        id: 'delete', label: t('menu.delete'), icon: { key: 'workspace.delete' }, danger: true, separatorBefore: true,
         run: () => { ctx.uiWorkspace.requestSessionDelete(sessionId) },
       }]
       : [],

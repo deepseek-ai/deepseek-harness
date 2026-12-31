@@ -77,7 +77,7 @@ describe('sidechatActivities', () => {
       text: 'Title s1',
       time: 10,
       action: { kind: 'goto' },
-      contextMenu: { kind: 'sidechat', value: { sessionId: s1, title: 'Stored s1', displayTitle: 'Title s1' } },
+      contextMenu: { kind: 'sidechat', value: { sessionId: s1, title: 'Stored s1' } },
       details: { title: 'Title s1' },
     })
     expect(rows[1]).toMatchObject({
@@ -86,7 +86,7 @@ describe('sidechatActivities', () => {
       text: 'Title s2',
       time: 20,
       action: { kind: 'goto' },
-      contextMenu: { kind: 'sidechat', value: { sessionId: s2, title: '', displayTitle: 'Title s2' } },
+      contextMenu: { kind: 'sidechat', value: { sessionId: s2, title: '' } },
       details: { title: 'Title s2' },
     })
     expect(rows[2]).toMatchObject({

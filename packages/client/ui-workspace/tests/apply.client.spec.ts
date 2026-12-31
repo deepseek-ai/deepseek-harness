@@ -668,7 +668,7 @@ describe('ui-workspace apply', () => {
     // An untitled Session's display title falls back to its directory; the confirmation names it as its row does.
     b.setSessions(sessionState([
       { ...summary('doomed', 3), displayTitle: 'project-dir' },
-      { ...summary('side', 2), title: ' Side chat ', displayTitle: 'Side chat' },
+      { ...summary('side', 2), title: ' Side (2) ', displayTitle: 'Side (2)', origin: 'side', parentId: sid('doomed') },
       { ...summary('fresh', 1), blank: true, displayTitle: 'project-dir' },
     ]))
     declare(b.slots, 'sidebar.workspaces', 'shell.overlay')
@@ -687,19 +687,18 @@ describe('ui-workspace apply', () => {
     const toast = faceOf(entry(b.slots, 'shell.overlay', 'workspace.row-toast')) as RowToastInjected
     const menu = b.ctx.contextMenus.resolve({ kind: 'session', value: { sessionId: sid('doomed'), displayTitle: 'Doomed' } })
     menu.select('session.delete/delete')
-    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed', title: '', blank: false })
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed', title: '', blank: false, sideConversation: false })
     expect(deleteSession).not.toHaveBeenCalled()
     confirm.settleSessionDelete()
     expect(confirm.hooks.deleteRequest.getSnapshot()).toBeNull()
     // Another plugin's menu asks through the service and raises the same confirmation; a later request replaces it.
-    b.ctx.uiWorkspace.requestSessionDelete(sid('side'))
-    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'side', title: 'Side chat', blank: false })
     b.ctx.uiWorkspace.requestSessionDelete(sid('fresh'))
-    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'fresh', title: '', blank: true })
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'fresh', title: '', blank: true, sideConversation: false })
     b.ctx.uiWorkspace.requestSessionDelete(sid('unlisted'))
-    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'unlisted', title: '', blank: false })
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'unlisted', title: '', blank: false, sideConversation: false })
     b.ctx.uiWorkspace.requestSessionDelete(sid('doomed'))
-    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'doomed', title: '', blank: false })
+    b.ctx.uiWorkspace.requestSessionDelete(sid('side'))
+    expect(confirm.hooks.deleteRequest.getSnapshot()).toEqual({ sessionId: 'side', title: 'Side (2)', blank: false, sideConversation: true })
     confirm.settleSessionDelete()
     expect(deleteSession).not.toHaveBeenCalled()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

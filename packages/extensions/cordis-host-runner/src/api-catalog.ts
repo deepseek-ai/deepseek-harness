@@ -5281,7 +5281,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'sidechat',
     summary: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used.',
-    description: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `archiveUnused`, and `session/event` admissions and drains in-flight forks, archives, and pending source records before releasing the projection.',
+    description: 'Register the `sideConversations` projection and `sidechat:policy` prompt section, and record each side conversation on its source upon its first post-fork turn, user message, logged command, compaction, or admitted user prompt so unused side tabs stay out of the source\'s Session panel until used. A resident source receives the record at once; a cold source is resumed through the Session Controller first, as the next prompt to it would. A source that already lists the side conversation is left alone, and a source that cannot be resumed is logged while the side conversation stays unlisted. Unload stops new `fork`, `deleteUnused`, and `session/event` admissions and drains in-flight forks, deletions, and pending source records before releasing the projection.',
     methods: [
       {
         signature: '@Remote(\'fork\') fork(request: SidechatForkRequest): Promise<SidechatForkValue>',
@@ -5290,10 +5290,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the new Session identity.',
       },
       {
-        signature: '@Remote(\'archiveUnused\') archiveUnused(request: SidechatArchiveUnusedRequest): Promise<SidechatArchiveUnusedValue>',
-        description: 'Silently archive a side conversation when its post-fork Host log contains no usage event.',
+        signature: '@Remote(\'deleteUnused\') deleteUnused(request: SidechatDeleteUnusedRequest): Promise<SidechatDeleteUnusedValue>',
+        description: 'Permanently delete a side conversation when its post-fork Host log contains no usage event; an archived side conversation, a backend without Session deletion, and a side conversation that is not released in time or that another process holds are left as they are.',
         parameters: [{ name: 'request', description: 'side conversation Session identity.' }],
-        returns: 'whether the side conversation was archived.',
+        returns: 'whether the side conversation was deleted.',
       },
     ],
   },
@@ -6753,10 +6753,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'resolution after durability.',
       },
       {
-        signature: 'deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>',
-        description: 'Permanently delete one Session together with its subagent and side-conversation descendants, removing their stored history and every registry reference. Deletions run one at a time, outside the queue of other registry writes.\n\nBefore anything is written the root must exist and must not be a subagent whose creator still exists and session persistence must support deletion. The registry dispatches `workspace/session-stop` for the whole set, waits up to `deleteReleaseTimeoutMs`, and then takes each member\'s write lock; a stop that does not finish in time or a member still owned by another process refuses the deletion before any state changes. With every lock held it removes the stored history, descendants first. It then checks which members are gone and removes those from the header index, their Workspace accounts, and the archive and pin sets; members that still exist keep their registry state. `workspace/session-deleted` announces the gone members, which is a subset of the set when some member survives. The registry writes no state while the deletion runs, so admission is not blocked, and a crash mid-deletion is not recovered. The deletion dispatches no `workspace/session-archived` and asks no `workspace/session-activity` provider.',
-        parameters: [{ name: 'sessionId', description: 'The Session to delete.' }],
-        returns: 'the deleted Session ids, root first.',
+        signature: 'deleteSession(sessionId: SessionId, options: DeleteSessionOptions = {}): Promise<readonly SessionId[]>',
+        description: 'Permanently delete one Session together with its subagent and side-conversation descendants, removing their stored history and every registry reference. Deletions run one at a time, outside the queue of other registry writes.\n\nBefore anything is written the root must exist and must not be a subagent whose creator still exists and session persistence must support deletion. The registry dispatches `workspace/session-stop` for the whole set, waits up to `deleteReleaseTimeoutMs`, and then takes each member\'s write lock; a stop that does not finish in time or a member still owned by another process refuses the deletion before any state changes. With every lock held it runs the optional precondition, which can end the deletion without removing anything, then removes the stored history, descendants first. It then checks which members are gone and removes those from the header index, their Workspace accounts, and the archive and pin sets; members that still exist keep their registry state. `workspace/session-deleted` announces the gone members, which is a subset of the set when some member survives. The registry writes no state while the deletion runs, so admission is not blocked, and a crash mid-deletion is not recovered. The deletion dispatches no `workspace/session-archived` and asks no `workspace/session-activity` provider.',
+        parameters: [{ name: 'sessionId', description: 'The Session to delete.' }, { name: 'options', description: 'An optional precondition checked once every write lock is held.' }],
+        returns: 'the deleted Session ids, root first, or none when the precondition declined.',
         throws: ['{WorkspaceUnknownSessionError} when the root does not exist.', '{WorkspaceSessionDeleteOriginError} when the root is a subagent whose creator still exists.', '{WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.', '{WorkspaceSessionReleaseTimeoutError} when releasing the live holders does not finish in time.', '{SessionAlreadyOwnedError} when another process holds a member\'s write lock.', '{WorkspaceSessionDeleteFailedError} when removing stored history or registry references fails.'],
       },
       {
@@ -9105,6 +9105,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DeepSeekLlmApiJson',
     declaration: 'export type DeepSeekLlmApiJson = null | boolean | number | string | DeepSeekLlmApiJson[] | {\n    [key: string]: DeepSeekLlmApiJson;\n};',
+  },
+  {
+    name: 'DeleteSessionOptions',
+    declaration: 'export interface DeleteSessionOptions {\n    readonly precondition?: () => Promise<boolean>;\n}',
   },
   {
     name: 'DeliveryRetentionBounds',
@@ -13547,12 +13551,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ShellSandboxInfo {\n    mode: SandboxMode;\n    denied: boolean;\n    enforcement?: SandboxEnforcement;\n    runnerFailed?: boolean;\n}',
   },
   {
-    name: 'SidechatArchiveUnusedRequest',
-    declaration: 'export interface SidechatArchiveUnusedRequest {\n    readonly sessionId: SessionId;\n}',
+    name: 'SidechatDeleteUnusedRequest',
+    declaration: 'export interface SidechatDeleteUnusedRequest {\n    readonly sessionId: SessionId;\n}',
   },
   {
-    name: 'SidechatArchiveUnusedValue',
-    declaration: 'export interface SidechatArchiveUnusedValue {\n    readonly archived: boolean;\n}',
+    name: 'SidechatDeleteUnusedValue',
+    declaration: 'export interface SidechatDeleteUnusedValue {\n    readonly deleted: boolean;\n}',
   },
   {
     name: 'SidechatForkRequest',

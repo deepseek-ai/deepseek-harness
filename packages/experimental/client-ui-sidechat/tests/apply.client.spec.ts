@@ -41,9 +41,9 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const fork = vi.fn(() => Promise.resolve({ ok: false as const, error: new RemoteError('gateway/internal', 'offline', {}) }))
-  const archiveUnused = vi.fn(() => Promise.resolve({ ok: true as const, value: { archived: true } }))
+  const deleteUnused = vi.fn(() => Promise.resolve({ ok: true as const, value: { deleted: true } }))
   const renameRpc = vi.fn(() => Promise.resolve({ ok: true as const, value: { title: 'Renamed', seq: 1 } }))
-  const remote = new MountingRemote(ctx, { sidechat: { fork, archiveUnused }, session: { rename: renameRpc } })
+  const remote = new MountingRemote(ctx, { sidechat: { fork, deleteUnused }, session: { rename: renameRpc } })
   const records = new Map<string, { inject?: (id: SessionId) => object; key?: string }>()
   ctx.provide('slots', {
     inject: (_name: string, register: () => () => void) => ctx.effect(register),
@@ -101,10 +101,8 @@ it('mounts the Remote, registers contributions through effects, and removes all 
     capabilities: { sessionDelete: boolean }
   }>({ archivedSessionIds: [], deletingSessionIds: [], capabilities: { sessionDelete: true } })
   ctx.provide('workspaces', { list: workspaceList } as never)
-  const archiveSession = vi.fn(() => Promise.resolve())
-  const unarchiveSession = vi.fn(() => Promise.resolve())
   const requestSessionDelete = vi.fn()
-  ctx.provide('uiWorkspace', { archiveSession, unarchiveSession, requestSessionDelete } as never)
+  ctx.provide('uiWorkspace', { requestSessionDelete } as never)
   const allowed = createSnapshotStore(true)
   ctx.provide('remoteAccess', { source: () => allowed } as never)
   const setInheritedHistoryFolded = vi.fn()
@@ -243,10 +241,10 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   overlay.dismiss()
   expect(overlay.hooks.notice.getSnapshot()).toBeNull()
 
-  // The four `sidechat` context menu contributions resolve without shortcut commandIds and wire to the control.
-  const target: SidechatMenuTarget = { sessionId: 'child' as SessionId, title: 'Old', displayTitle: 'Child' }
+  // The three `sidechat` context menu contributions resolve without shortcut commandIds and wire to the control.
+  const target: SidechatMenuTarget = { sessionId: 'child' as SessionId, title: 'Old' }
   const signal = new AbortController().signal
-  expect([...menus.keys()]).toEqual(['sidechat.rename', 'sidechat.id', 'sidechat.archive', 'sidechat.delete'])
+  expect([...menus.keys()]).toEqual(['sidechat.rename', 'sidechat.id', 'sidechat.delete'])
   for (const entry of menus.values()) expect(entry.observe?.(target).length).toBeGreaterThan(0)
   // Assistant-action slot wires to `control.insertIntoMain`, and selection-action slot wires to `control.fork`.
   const insertInjected = records.get('conversation.chat.assistant-actions')!.inject!('child' as SessionId) as SidechatInsertInjected
@@ -259,14 +257,13 @@ it('mounts the Remote, registers contributions through effects, and removes all 
 
   const renameItems = await menus.get('sidechat.rename')!.resolve(target, signal)
   const copyItems = await menus.get('sidechat.id')!.resolve(target, signal)
-  const archiveItems = await menus.get('sidechat.archive')!.resolve(target, signal)
   const deleteItems = await menus.get('sidechat.delete')!.resolve(target, signal)
   expect(renameItems.map(item => [item.id, item.commandId])).toEqual([['rename', undefined]])
   expect(copyItems.map(item => [item.id, item.commandId])).toEqual([['copy', undefined]])
-  expect(archiveItems.map(item => [item.id, item.commandId])).toEqual([['archive', undefined]])
-  // Delete follows archive in its group, without a separator, and asks for the Workspace delete confirmation.
-  expect(deleteItems).toMatchObject([{ id: 'delete', label: 'menu.delete', icon: { key: 'workspace.delete' }, danger: true }])
-  expect(deleteItems[0]!.separatorBefore).toBeUndefined()
+  // Delete opens its own group and asks for the Workspace delete confirmation.
+  expect(deleteItems).toMatchObject([{
+    id: 'delete', label: 'menu.delete', icon: { key: 'workspace.delete' }, danger: true, separatorBefore: true,
+  }])
   void deleteItems[0]!.run?.()
   expect(requestSessionDelete).toHaveBeenCalledExactlyOnceWith('child')
 
@@ -280,20 +277,12 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   await copyItems[0]!.run?.()
   expect(clip).toHaveBeenCalledExactlyOnceWith('child')
 
-  void archiveItems[0]!.run?.()
-  expect(archiveSession).toHaveBeenCalledWith('child')
-  await overlay.stopAndArchive('child' as SessionId)
-  expect(archiveSession).toHaveBeenCalledWith('child', { stopActivity: true })
-  overlay.closeArchiveConfirm()
-  overlay.undoArchive('child' as SessionId)
-  expect(unarchiveSession).toHaveBeenCalledExactlyOnceWith('child')
-
-  // Closing the last unused sidechat tab triggers silent auto-archive through the registered close handler.
+  // Closing the last unused sidechat tab triggers the silent delete through the registered close handler.
   closeHandler!('main' as SessionId, {
     id: 'tab-child' as TabId, kind: 'sidechat', contentId: sidechatAddress('child' as SessionId), title: 'Child',
   })
   openTabs.set([{ sessionId: 'main' as SessionId, tabId: 'tab-file', kind: 'file', contentId: 'dsh-resource://file/session/main/a.ts' }])
-  await vi.waitFor(() => { expect(archiveUnused).toHaveBeenCalledExactlyOnceWith({ sessionId: 'child' }) })
+  await vi.waitFor(() => { expect(deleteUnused).toHaveBeenCalledExactlyOnceWith({ sessionId: 'child' }) })
   openTabs.set([
     { sessionId: 'main' as SessionId, tabId: 'tab-child', kind: 'sidechat', contentId: sidechatAddress('child' as SessionId) },
     { sessionId: 'main' as SessionId, tabId: 'tab-file', kind: 'file', contentId: 'dsh-resource://file/session/main/a.ts' },
@@ -311,7 +300,6 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   expect((await archivedStream.next()).done).toBe(true)
   await Promise.resolve()
   expect(closeIn).toHaveBeenCalledExactlyOnceWith('main', 'tab-child')
-  expect(await menus.get('sidechat.archive')!.resolve(target, signal)).toEqual([])
   workspaceList.set({ archivedSessionIds: [], deletingSessionIds: [], capabilities: { sessionDelete: true } })
   // A Host whose Session storage cannot delete offers no delete action.
   workspaceList.set({ archivedSessionIds: [], deletingSessionIds: [], capabilities: { sessionDelete: false } })
@@ -321,7 +309,6 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   expect(await menus.get('sidechat.delete')!.resolve(target, signal)).toEqual([])
   allowed.set(false)
   expect(await menus.get('sidechat.rename')!.resolve(target, signal)).toEqual([])
-  expect(await menus.get('sidechat.archive')!.resolve(target, signal)).toEqual([])
 
   expect(records.get('conversation.session.panel.activity.icon')).toMatchObject({
     name: 'conversation.session.panel.activity.icon',

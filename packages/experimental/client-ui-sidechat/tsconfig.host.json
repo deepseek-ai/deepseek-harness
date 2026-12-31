@@ -6,12 +6,12 @@
     "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
   },
   "files": [
-    "src/archive.ts",
     "src/fork.ts",
     "src/index.ts",
     "src/policy.ts",
     "src/projection.ts",
-    "src/types.ts"
+    "src/types.ts",
+    "src/unused.ts"
   ],
   "references": [
     {

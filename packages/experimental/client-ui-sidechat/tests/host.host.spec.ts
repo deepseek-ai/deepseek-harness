@@ -322,7 +322,7 @@ describe('side conversation Host half', () => {
     await sidechatFiber.restart()
     const request = { sessionId: sid('stale') }
     await expect(previous.fork(request)).rejects.toMatchObject({ code: 'gateway/cancelled' })
-    await expect(previous.archiveUnused(request)).rejects.toMatchObject({ code: 'gateway/cancelled' })
+    await expect(previous.deleteUnused(request)).rejects.toMatchObject({ code: 'gateway/cancelled' })
   })
 
   it('rejects new work on unload and keeps projections registered until in-flight forks and cold-source records drain', async () => {

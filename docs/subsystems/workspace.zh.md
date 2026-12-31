@@ -955,17 +955,19 @@ unpinSession(sessionId: SessionId): Promise<void>
  * set, waits up to `deleteReleaseTimeoutMs`, and then takes each member's
  * write lock; a stop that does not finish in time or a member still owned
  * by another process refuses the deletion before any state changes. With
- * every lock held it removes the stored history, descendants first. It
- * then checks which members are gone and removes those from the header
- * index, their Workspace accounts, and the archive and pin sets; members
- * that still exist keep their registry state. `workspace/session-deleted`
- * announces the gone members, which is a subset of the set when some
- * member survives. The registry writes no state while
+ * every lock held it runs the optional precondition, which can end the
+ * deletion without removing anything, then removes the stored history,
+ * descendants first. It then checks which members are gone and removes
+ * those from the header index, their Workspace accounts, and the archive
+ * and pin sets; members that still exist keep their registry state.
+ * `workspace/session-deleted` announces the gone members, which is a
+ * subset of the set when some member survives. The registry writes no state while
  * the deletion runs, so admission is not blocked, and a crash mid-deletion
  * is not recovered. The deletion dispatches no `workspace/session-archived`
  * and asks no `workspace/session-activity` provider.
  * @param sessionId - The Session to delete.
- * @returns the deleted Session ids, root first.
+ * @param options - An optional precondition checked once every write lock is held.
+ * @returns the deleted Session ids, root first, or none when the precondition declined.
  * @throws {WorkspaceUnknownSessionError} when the root does not exist.
  * @throws {WorkspaceSessionDeleteOriginError} when the root is a subagent whose creator still exists.
  * @throws {WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.
@@ -973,7 +975,7 @@ unpinSession(sessionId: SessionId): Promise<void>
  * @throws {SessionAlreadyOwnedError} when another process holds a member's write lock.
  * @throws {WorkspaceSessionDeleteFailedError} when removing stored history or registry references fails.
  */
-deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>
+deleteSession(sessionId: SessionId, options: DeleteSessionOptions = {}): Promise<readonly SessionId[]>
 
 /**
  * Find the workspace new Sessions in a directory belong to, without creating

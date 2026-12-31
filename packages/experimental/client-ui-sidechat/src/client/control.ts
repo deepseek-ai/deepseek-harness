@@ -1,10 +1,10 @@
-/** Client ownership of side creation, row menu actions, confirmation dialogs and outcome notices. */
+/** Client ownership of side creation, row menu actions, the rename dialog and outcome notices. */
 import { flushSync } from 'react-dom'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
-import type { SessionActivity, WorkspaceArchiveError } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SidebarRightPlacement, SidebarRightTarget, TabRecord } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -25,10 +25,6 @@ export type SidechatNoticeKey =
   | 'sideSource'
   | 'sessionIdCopied'
   | 'sessionIdCopyFailed'
-  | 'archived'
-  | 'stoppedAndArchived'
-  | 'archiveFailed'
-  | 'unarchiveFailed'
   | 'insertUnavailable'
 
 /** Transient outcome rendered by the root overlay; `serial` restarts the Toast for a repeated notice. */
@@ -36,32 +32,12 @@ export interface SidechatNotice {
   readonly serial: number
   readonly key: SidechatNoticeKey
   readonly tone?: 'success' | undefined
-  readonly holdMs?: number | undefined
-  readonly undoSessionId?: SessionId | undefined
-  readonly reopenIn?: readonly SessionId[] | undefined
 }
 
 /** Pending side conversation rename opened from a Session panel row. */
 export interface SidechatRenameTarget {
   readonly sessionId: SessionId
   readonly title: string
-}
-
-/** Pending stop-and-archive confirmation after the Host refused to archive a running side conversation. */
-export interface SidechatArchiveConfirm {
-  readonly sessionId: SessionId
-  readonly displayTitle: string
-  readonly activity: readonly SessionActivity[]
-}
-
-/**
- * Activity list from a Host `workspace/session-active` refusal, or undefined for any other failure.
- * Client plugin bundles do not share error-class identity, so the check compares `error.name`.
- */
-function activeSessionRefusal(reason: unknown): readonly SessionActivity[] | undefined {
-  if (!(reason instanceof Error) || reason.name !== 'WorkspaceArchiveError') return undefined
-  const { rpcError } = reason as WorkspaceArchiveError
-  return rpcError.code === 'workspace/session-active' ? rpcError.details.activity : undefined
 }
 
 /** Placement or deferred placement resolver evaluated once the forked child is ready to open. */
@@ -73,14 +49,10 @@ export class SidechatControl {
   readonly notice = createSnapshotStore<SidechatNotice | null>(null)
   /** Active rename modal target, or null while closed. */
   readonly renameTarget = createSnapshotStore<SidechatRenameTarget | null>(null)
-  /** Active stop-and-archive confirmation target, or null while closed. */
-  readonly archiveConfirm = createSnapshotStore<SidechatArchiveConfirm | null>(null)
   private serial = 0
   private closed = false
   /** Waits for the Host's announcement of a created child, released at disposal. */
   private readonly waiting = new Set<() => void>()
-  /** Closed tab owners accumulated while a local archive request is in flight, keyed by archived child Session. */
-  private readonly pendingArchive = new Map<SessionId, Set<SessionId>>()
 
   /**
    * @param ctx - Client Remote, Session, Workspace and right-Sidebar services.
@@ -228,17 +200,17 @@ export class SidechatControl {
   }
 
   /**
-   * Ask the Host to silently archive a side conversation when its last visible tab in this window closes; the Host
-   * decides solely from `isSideUsageEvent` in the authoritative Session log.
+   * Ask the Host to silently and permanently delete a side conversation when its last visible tab in this window
+   * closes; the Host decides solely from `isSideUsageEvent` in the authoritative Session log.
    * @param ownerSessionId - Session owning the closing right-Sidebar tab.
    * @param tab - closing tab record.
    */
   closeTab(ownerSessionId: SessionId, tab: Pick<TabRecord, 'id' | 'contentId'>): void {
     const childId = parseSidechatAddress(tab.contentId)
-    if (childId === undefined || !this.canAutoArchive(childId, ownerSessionId, tab.id)) {
+    if (childId === undefined || !this.canDeleteUnused(childId, ownerSessionId, tab.id)) {
       return
     }
-    void this.archiveUnused(childId)
+    void this.deleteUnused(childId)
   }
 
   /**
@@ -278,96 +250,25 @@ export class SidechatControl {
     }
   }
 
-  /**
-   * Archive a side conversation and close its open Sidebar tabs in mounted Sessions; if the Host reports running
-   * work, open the stop-and-archive confirmation instead.
-   * @param target - captured row target.
-   */
-  archive(target: SidechatMenuTarget): void {
-    this.archiveAndCloseTabs(target.sessionId, 'archived').catch((reason: unknown) => {
-      if (this.closed) return
-      const activity = activeSessionRefusal(reason)
-      if (activity !== undefined) {
-        const displayTitle = this.ctx.sessions.list.getSnapshot().byId[target.sessionId]?.displayTitle ?? target.displayTitle
-        this.archiveConfirm.set({ sessionId: target.sessionId, displayTitle, activity })
-        return
-      }
-      this.ctx.logger.error('Side conversation archive failed', reason)
-      this.publish({ key: 'archiveFailed' })
-    })
-  }
-
-  /** Close the stop-and-archive confirmation without archiving. */
-  closeArchiveConfirm(): void {
-    this.archiveConfirm.set(null)
-  }
-
-  /**
-   * Stop running work on the side conversation, archive it, close its open Sidebar tabs in mounted Sessions, and
-   * offer Undo.
-   * @param sessionId - side conversation to stop and archive.
-   */
-  async stopAndArchive(sessionId: SessionId): Promise<void> {
-    await this.archiveAndCloseTabs(sessionId, 'stoppedAndArchived', true)
-  }
-
-  /**
-   * Restore an archived side conversation and reopen any Sidebar tabs closed when it was archived.
-   * @param sessionId - archived side conversation to restore.
-   * @param reopenIn - parent Sessions whose open side tab was closed on archive.
-   */
-  undoArchive(sessionId: SessionId, reopenIn: readonly SessionId[] = []): void {
-    this.ctx.uiWorkspace.unarchiveSession(sessionId).then(() => {
-      if (this.closed) return
-      const address = sidechatAddress(sessionId)
-      for (const ownerId of reopenIn) this.ctx.sidebarRight.openResourceIn(ownerId, address, { kind: 'sidechat' })
-    }).catch((reason: unknown) => {
-      if (this.closed) return
-      this.ctx.logger.error('Side conversation unarchive failed', reason)
-      this.publish({ key: 'unarchiveFailed' })
-    })
-  }
-
-  private async archiveAndCloseTabs(
-    sessionId: SessionId,
-    key: 'archived' | 'stoppedAndArchived',
-    stopActivity?: boolean,
-  ): Promise<void> {
-    const reopened = new Set<SessionId>()
-    this.pendingArchive.set(sessionId, reopened)
-    try {
-      await (stopActivity === true
-        ? this.ctx.uiWorkspace.archiveSession(sessionId, { stopActivity: true })
-        : this.ctx.uiWorkspace.archiveSession(sessionId))
-      if (this.closed) return
-      this.closeOpenTabs(sessionId)
-      this.publish({ key, tone: 'success', holdMs: 6000, undoSessionId: sessionId, reopenIn: [...reopened] })
-    } finally {
-      this.pendingArchive.delete(sessionId)
-    }
-  }
-
   private closeOpenTabs(sessionId: SessionId): void {
     const address = sidechatAddress(sessionId)
-    const tracked = this.pendingArchive.get(sessionId)
     for (const entry of this.ctx.sidebarRight.openTabs.getSnapshot()) {
-      if (entry.contentId !== address) continue
-      this.ctx.sidebarRight.closeIn(entry.sessionId, entry.tabId)
-      const stillOpen = this.ctx.sidebarRight.openTabs.getSnapshot()
-        .some(current => current.sessionId === entry.sessionId && current.tabId === entry.tabId)
-      if (!stillOpen && tracked !== undefined) tracked.add(entry.sessionId)
+      if (entry.contentId === address) this.ctx.sidebarRight.closeIn(entry.sessionId, entry.tabId)
     }
   }
 
-  private canAutoArchive(childId: SessionId, closingOwnerId?: SessionId, closingTabId?: string): boolean {
-    if (this.closed || this.pendingArchive.has(childId)) return false
-    if (this.ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(childId)) return false
+  private canDeleteUnused(childId: SessionId, closingOwnerId?: SessionId, closingTabId?: string): boolean {
+    if (this.closed) return false
+    const { archivedSessionIds, deletingSessionIds, capabilities } = this.ctx.workspaces.list.getSnapshot()
+    if (!capabilities.sessionDelete || archivedSessionIds.includes(childId) || deletingSessionIds.includes(childId)) {
+      return false
+    }
     if (this.ctx.sidebarRight.mounted.getSnapshot() === childId) return false
     const row = this.ctx.sessions.list.getSnapshot().byId[childId]
     if (row?.origin !== 'side' || row.running) return false
     if (
-      !this.ctx.remoteAccess.source('session', childId, 'sidechat/archiveUnused').getSnapshot()
-      || !this.ctx.remoteAccess.source('session', childId, 'workspace/archiveSession').getSnapshot()
+      !this.ctx.remoteAccess.source('session', childId, 'sidechat/deleteUnused').getSnapshot()
+      || !this.ctx.remoteAccess.source('session', childId, 'workspace/deleteSession').getSnapshot()
     ) {
       return false
     }
@@ -377,12 +278,12 @@ export class SidechatControl {
     )
   }
 
-  private async archiveUnused(childId: SessionId): Promise<void> {
+  private async deleteUnused(childId: SessionId): Promise<void> {
     await Promise.resolve()
-    if (!this.canAutoArchive(childId)) return
-    const result = await this.ctx.remote.sidechat.archiveUnused({ sessionId: childId })
+    if (!this.canDeleteUnused(childId)) return
+    const result = await this.ctx.remote.sidechat.deleteUnused({ sessionId: childId })
     if (!result.ok && !this.closed) {
-      this.ctx.logger.warn('Side conversation auto-archive on close failed', result.error)
+      this.ctx.logger.warn('Side conversation delete on close failed', result.error)
     }
   }
 
@@ -393,7 +294,6 @@ export class SidechatControl {
   dispose(): void {
     this.closed = true
     this.renameTarget.set(null)
-    this.archiveConfirm.set(null)
     for (const release of this.waiting) release()
   }
 

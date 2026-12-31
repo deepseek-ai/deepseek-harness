@@ -524,6 +524,8 @@ export interface SessionDeleteConfirmRequest {
   title: string
   /** Whether the Session is blank, which its row labels as a new Session. */
   blank: boolean
+  /** Whether the Session is a side conversation; the dialog then names it as one and states that its source Session stays. */
+  sideConversation: boolean
 }
 
 /**

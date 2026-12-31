@@ -1,7 +1,8 @@
 /**
- * `sidechat.archiveUnused`: archives a side conversation when its post-fork Host log contains no usage event
- * (`isSideUsageEvent`); preserves cold-restore `session/end-seed` markers, model changes, renames, and non-user
- * injections; and refuses non-side or missing Sessions.
+ * `sidechat.deleteUnused`: deletes a side conversation when its post-fork Host log contains no usage event
+ * (`isSideUsageEvent`), treating cold-restore `session/end-seed` markers, model changes, renames, and non-user
+ * injections as unused; leaves archived, held, or undeletable side conversations alone; and refuses non-side or
+ * missing Sessions.
  */
 import { Context, Service, type Fiber } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -10,12 +11,13 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { buildForkSeed, SessionLogOffset, type Session, type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { SessionAlreadyOwnedError } from '@deepseek-ai/dsh-session-persistence'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine, { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
-import { WorkspaceActiveSessionError, WorkspaceUnknownSessionError } from '@deepseek-ai/dsh-workspace'
+import { WorkspaceSessionReleaseTimeoutError, WorkspaceUnknownSessionError } from '@deepseek-ai/dsh-workspace'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import SidechatController from '../src/index.ts'
 
@@ -40,7 +42,7 @@ class PointSessionQuery extends SessionQueryEngine {
   }
 }
 
-async function createArchiveHarness() {
+async function createDeleteHarness(options: { canDelete?: boolean } = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.use(SessionStore)
@@ -50,14 +52,21 @@ async function createArchiveHarness() {
   await ctx.use(SystemPrompt)
   await new PointSessionQuery(ctx).init()
   const archived: SessionId[] = []
-  const archiveSession = vi.fn((sessionId: SessionId) => {
-    if (!archived.includes(sessionId)) archived.push(sessionId)
-    return Promise.resolve()
+  const deleted: SessionId[] = []
+  // Runs while the deletion releases holders and takes write locks, between the first check and the precondition.
+  const waiting = { run: (): void => {} }
+  const deleteSession = vi.fn(async (sessionId: SessionId, options: { precondition?: () => Promise<boolean> } = {}) => {
+    if (deleted.includes(sessionId)) throw new WorkspaceUnknownSessionError(sessionId, 'delete')
+    waiting.run()
+    if (options.precondition !== undefined && !(await options.precondition())) return []
+    deleted.push(sessionId)
+    return [sessionId]
   })
   ctx.provide('workspaceRegistry', {
     list: () => [],
     archivedSessionIds: archived,
-    archiveSession,
+    canDeleteSessions: options.canDelete ?? true,
+    deleteSession,
   } as never)
   ctx.provide('agentDefaultModel', {
     currentSelection: () => ({ provider: 'p', model: 'm', reasoningEffort: undefined }),
@@ -67,7 +76,7 @@ async function createArchiveHarness() {
   } as never)
   const sidechatFiber: Fiber = ctx.use(SidechatController)
   await sidechatFiber
-  return { ctx, sidechatFiber, archived, archiveSession }
+  return { ctx, sidechatFiber, archived, deleteSession, waiting }
 }
 
 async function seedSideSession(ctx: Context, id: string): Promise<Session> {
@@ -90,30 +99,31 @@ async function seedSideSession(ctx: Context, id: string): Promise<Session> {
   return child
 }
 
-describe('SidechatController.archiveUnused', () => {
-  it('waits for an admitted archive before completing unload', async () => {
-    const h = await createArchiveHarness()
-    const child = await seedSideSession(h.ctx, 'archive-on-unload')
+describe('SidechatController.deleteUnused', () => {
+  it('waits for an admitted deletion before completing unload', async () => {
+    const h = await createDeleteHarness()
+    const child = await seedSideSession(h.ctx, 'delete-on-unload')
     const started = Promise.withResolvers<undefined>()
-    const archive = Promise.withResolvers<undefined>()
-    h.archiveSession.mockImplementationOnce(() => {
+    const deletion = Promise.withResolvers<undefined>()
+    h.deleteSession.mockImplementationOnce(async (sessionId: SessionId) => {
       started.resolve(undefined)
-      return archive.promise
+      await deletion.promise
+      return [sessionId]
     })
-    const result = h.ctx.sidechat.archiveUnused({ sessionId: child.id })
+    const result = h.ctx.sidechat.deleteUnused({ sessionId: child.id })
     await started.promise
     const order: string[] = []
     const unloading = h.sidechatFiber.dispose().then(() => order.push('unloaded'))
     await new Promise<void>(resolve => setImmediate(resolve))
-    order.push('release archive')
-    archive.resolve(undefined)
-    await expect(result).resolves.toEqual({ archived: true })
+    order.push('release deletion')
+    deletion.resolve(undefined)
+    await expect(result).resolves.toEqual({ deleted: true })
     await unloading
-    expect(order).toEqual(['release archive', 'unloaded'])
+    expect(order).toEqual(['release deletion', 'unloaded'])
   })
 
-  it('archives an unused side conversation even after cold-restore end-seed markers, model changes, renames, and system injections', async () => {
-    const h = await createArchiveHarness()
+  it('deletes an unused side conversation even after cold-restore end-seed markers, model changes, renames, and system injections', async () => {
+    const h = await createDeleteHarness()
     const child = await seedSideSession(h.ctx, 'unused-restored')
     child.append('model/selection', { provider: 'deepseek', model: 'deepseek-reasoner' })
     child.append('session/title', { title: 'Renamed note', messageSeqs: [], source: { kind: 'user' } })
@@ -125,11 +135,27 @@ describe('SidechatController.archiveUnused', () => {
     // Simulates `session-store` `mode === 'restore'` when waking a cold side conversation.
     child.append('session/end-seed', {})
 
-    await expect(h.ctx.sidechat.archiveUnused({ sessionId: child.id })).resolves.toEqual({ archived: true })
-    expect(h.archiveSession).toHaveBeenCalledExactlyOnceWith(child.id)
-    // Repeating on an already archived conversation is an idempotent no-op.
-    await expect(h.ctx.sidechat.archiveUnused({ sessionId: child.id })).resolves.toEqual({ archived: false })
-    expect(h.archiveSession).toHaveBeenCalledOnce()
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: true })
+    expect(h.deleteSession).toHaveBeenCalledOnce()
+    expect(h.deleteSession.mock.calls[0]?.[0]).toBe(child.id)
+    expect(typeof h.deleteSession.mock.calls[0]?.[1]?.precondition).toBe('function')
+    // A repeat reaches the registry, which no longer knows the deleted conversation.
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).rejects.toSatisfy(
+      (err: unknown) => remoteErrorOf(err)?.code === 'session/not-found',
+    )
+  })
+
+  it('leaves an unused side conversation alone when it is archived or the backend cannot delete Sessions', async () => {
+    const h = await createDeleteHarness()
+    const child = await seedSideSession(h.ctx, 'unused-archived')
+    h.archived.push(child.id)
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: false })
+    expect(h.deleteSession).not.toHaveBeenCalled()
+
+    const undeletable = await createDeleteHarness({ canDelete: false })
+    const other = await seedSideSession(undeletable.ctx, 'unused-undeletable')
+    await expect(undeletable.ctx.sidechat.deleteUnused({ sessionId: other.id })).resolves.toEqual({ deleted: false })
+    expect(undeletable.deleteSession).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -158,18 +184,36 @@ describe('SidechatController.archiveUnused', () => {
       })
     }],
   ] as const)('preserves a side conversation with %s', async (_label, mutate) => {
-    const h = await createArchiveHarness()
+    const h = await createDeleteHarness()
     const child = await seedSideSession(h.ctx, 'used-side')
     mutate(child)
-    await expect(h.ctx.sidechat.archiveUnused({ sessionId: child.id })).resolves.toEqual({ archived: false })
-    expect(h.archiveSession).not.toHaveBeenCalled()
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: false })
+    expect(h.deleteSession).not.toHaveBeenCalled()
   })
 
-  it('skips unseeded or truncated side logs without archiving', async () => {
-    const h = await createArchiveHarness()
+  it('keeps a side conversation that is used, archived, or busy by the time the registry records the deletion', async () => {
+    const h = await createDeleteHarness()
+    const used = await seedSideSession(h.ctx, 'used-while-waiting')
+    h.waiting.run = () => { used.append('user/message', userPrompt('sent from another window'), { surfaceOp: 'append' }) }
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: used.id })).resolves.toEqual({ deleted: false })
+
+    const archived = await seedSideSession(h.ctx, 'archived-while-waiting')
+    h.waiting.run = () => { h.archived.push(archived.id) }
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: archived.id })).resolves.toEqual({ deleted: false })
+
+    const busy = await seedSideSession(h.ctx, 'busy-while-waiting')
+    h.waiting.run = () => {}
+    h.ctx.on('workspace/session-activity', ({ sessionId }, next) =>
+      sessionId === busy.id ? Promise.resolve([{ kind: 'turn' as never }]) : next())
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: busy.id })).resolves.toEqual({ deleted: false })
+    expect(h.deleteSession).toHaveBeenCalledTimes(3)
+  })
+
+  it('skips unseeded or truncated side logs without deleting', async () => {
+    const h = await createDeleteHarness()
     const unseeded = await createLiveSession(h.ctx, { id: sid('unseeded-side'), meta: { origin: 'side' } })
     unseeded.append('session/title', { title: 'Side', messageSeqs: [], source: { kind: 'user' } })
-    await expect(h.ctx.sidechat.archiveUnused({ sessionId: unseeded.id })).resolves.toEqual({ archived: false })
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: unseeded.id })).resolves.toEqual({ deleted: false })
 
     const observeSpy = vi.spyOn(h.ctx.sessionQuery, 'observeSession').mockResolvedValueOnce({
       source: 'live',
@@ -181,27 +225,27 @@ describe('SidechatController.archiveUnused', () => {
       retain() { return this },
       [Symbol.dispose]() {},
     })
-    await expect(h.ctx.sidechat.archiveUnused({ sessionId: sid('truncated') })).resolves.toEqual({ archived: false })
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: sid('truncated') })).resolves.toEqual({ deleted: false })
     observeSpy.mockRestore()
-    expect(h.archiveSession).not.toHaveBeenCalled()
+    expect(h.deleteSession).not.toHaveBeenCalled()
   })
 
-  it('maps missing Sessions, non-side origins, active-session refusals, unload, and read/archive errors', async () => {
-    const h = await createArchiveHarness()
+  it('maps missing Sessions, non-side origins, held Sessions, unload, and read/delete errors', async () => {
+    const h = await createDeleteHarness()
 
-    await expect(h.ctx.sidechat.archiveUnused({ sessionId: sid('missing') })).rejects.toSatisfy(
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: sid('missing') })).rejects.toSatisfy(
       (err: unknown) => remoteErrorOf(err)?.code === 'session/not-found',
     )
 
     const ordinary = await createLiveSession(h.ctx, { id: sid('main-session') })
-    await expect(h.ctx.sidechat.archiveUnused({ sessionId: ordinary.id })).rejects.toSatisfy(
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: ordinary.id })).rejects.toSatisfy(
       (err: unknown) => remoteErrorOf(err)?.code === 'gateway/bad-request',
     )
 
     vi.spyOn(h.ctx.sessionQuery, 'observeSession').mockRejectedValueOnce(
       new SessionQueryError('disk io failed', 'SESSION_QUERY_PERSISTENCE_FAILED'),
     )
-    await expect(h.ctx.sidechat.archiveUnused({ sessionId: sid('io-err') })).rejects.toSatisfy(
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: sid('io-err') })).rejects.toSatisfy(
       (err: unknown) => remoteErrorOf(err)?.code === 'gateway/internal',
     )
 
@@ -215,27 +259,39 @@ describe('SidechatController.archiveUnused', () => {
       retain() { return this },
       [Symbol.dispose]() {},
     })
-    await expect(h.ctx.sidechat.archiveUnused({ sessionId: sid('read-fail') })).rejects.toSatisfy(
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: sid('read-fail') })).rejects.toSatisfy(
       (err: unknown) => remoteErrorOf(err)?.code === 'gateway/internal',
     )
 
     const child = await seedSideSession(h.ctx, 'race-child')
-    h.archiveSession.mockRejectedValueOnce(new WorkspaceActiveSessionError(child.id, []))
-    await expect(h.ctx.sidechat.archiveUnused({ sessionId: child.id })).resolves.toEqual({ archived: false })
+    // A failed log read inside the registry's precondition rejects with its own Remote error.
+    h.waiting.run = () => {
+      vi.spyOn(h.ctx.sessionQuery, 'observeSession').mockRejectedValueOnce(
+        new SessionQueryError('disk io failed', 'SESSION_QUERY_PERSISTENCE_FAILED'),
+      )
+    }
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).rejects.toSatisfy(
+      (err: unknown) => remoteErrorOf(err)?.code === 'gateway/internal',
+    )
+    h.waiting.run = () => {}
+    h.deleteSession.mockRejectedValueOnce(new SessionAlreadyOwnedError(child.id))
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: false })
+    h.deleteSession.mockRejectedValueOnce(new WorkspaceSessionReleaseTimeoutError(child.id, [child.id], 3000))
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).resolves.toEqual({ deleted: false })
 
-    h.archiveSession.mockRejectedValueOnce(new WorkspaceUnknownSessionError(child.id, 'archive'))
-    await expect(h.ctx.sidechat.archiveUnused({ sessionId: child.id })).rejects.toSatisfy(
+    h.deleteSession.mockRejectedValueOnce(new WorkspaceUnknownSessionError(child.id, 'delete'))
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).rejects.toSatisfy(
       (err: unknown) => remoteErrorOf(err)?.code === 'session/not-found',
     )
 
-    h.archiveSession.mockRejectedValueOnce(new Error('storage write failed'))
-    await expect(h.ctx.sidechat.archiveUnused({ sessionId: child.id })).rejects.toSatisfy(
+    h.deleteSession.mockRejectedValueOnce(new Error('storage write failed'))
+    await expect(h.ctx.sidechat.deleteUnused({ sessionId: child.id })).rejects.toSatisfy(
       (err: unknown) => remoteErrorOf(err)?.code === 'gateway/internal',
     )
 
     const sidechat = h.ctx.sidechat
     await h.sidechatFiber.dispose()
-    await expect(sidechat.archiveUnused({ sessionId: child.id })).rejects.toSatisfy(
+    await expect(sidechat.deleteUnused({ sessionId: child.id })).rejects.toSatisfy(
       (err: unknown) => remoteErrorOf(err)?.code === 'gateway/cancelled',
     )
   })

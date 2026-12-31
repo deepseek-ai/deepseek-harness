@@ -209,6 +209,20 @@ export interface ArchiveSessionOptions {
   readonly stopActivity?: boolean
 }
 
+/** Caller choices for {@link WorkspaceRegistry.deleteSession}. */
+export interface DeleteSessionOptions {
+  /**
+   * Last check before removal, run after every refusal check once the
+   * members' holders are released and their write locks are held, so no
+   * process can append to a member while it is pending. Other registry
+   * writes, such as archiving a member, can still run. Resolving false
+   * removes nothing, releases the locks, dispatches no
+   * `workspace/session-deleted`, and resolves the deletion with no ids; a rejection
+   * rejects the deletion with that error before anything is removed.
+   */
+  readonly precondition?: () => Promise<boolean>
+}
+
 /** The Sessions one `workspace/session-stop` dispatch stops. */
 export interface SessionStopRequest {
   /** The archived Session, or every member of a deletion set, root first. */
@@ -751,17 +765,19 @@ export class WorkspaceRegistry extends Service {
    * set, waits up to `deleteReleaseTimeoutMs`, and then takes each member's
    * write lock; a stop that does not finish in time or a member still owned
    * by another process refuses the deletion before any state changes. With
-   * every lock held it removes the stored history, descendants first. It
-   * then checks which members are gone and removes those from the header
-   * index, their Workspace accounts, and the archive and pin sets; members
-   * that still exist keep their registry state. `workspace/session-deleted`
-   * announces the gone members, which is a subset of the set when some
-   * member survives. The registry writes no state while
+   * every lock held it runs the optional precondition, which can end the
+   * deletion without removing anything, then removes the stored history,
+   * descendants first. It then checks which members are gone and removes
+   * those from the header index, their Workspace accounts, and the archive
+   * and pin sets; members that still exist keep their registry state.
+   * `workspace/session-deleted` announces the gone members, which is a
+   * subset of the set when some member survives. The registry writes no state while
    * the deletion runs, so admission is not blocked, and a crash mid-deletion
    * is not recovered. The deletion dispatches no `workspace/session-archived`
    * and asks no `workspace/session-activity` provider.
    * @param sessionId - The Session to delete.
-   * @returns the deleted Session ids, root first.
+   * @param options - An optional precondition checked once every write lock is held.
+   * @returns the deleted Session ids, root first, or none when the precondition declined.
    * @throws {WorkspaceUnknownSessionError} when the root does not exist.
    * @throws {WorkspaceSessionDeleteOriginError} when the root is a subagent whose creator still exists.
    * @throws {WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.
@@ -769,13 +785,13 @@ export class WorkspaceRegistry extends Service {
    * @throws {SessionAlreadyOwnedError} when another process holds a member's write lock.
    * @throws {WorkspaceSessionDeleteFailedError} when removing stored history or registry references fails.
    */
-  deleteSession(sessionId: SessionId): Promise<readonly SessionId[]> {
-    const result = this.deletionTail.then(() => this.deleteSerialized(sessionId))
+  deleteSession(sessionId: SessionId, options: DeleteSessionOptions = {}): Promise<readonly SessionId[]> {
+    const result = this.deletionTail.then(() => this.deleteSerialized(sessionId, options))
     this.deletionTail = result.then(() => {}, () => {})
     return result
   }
 
-  private async deleteSerialized(rootId: SessionId): Promise<readonly SessionId[]> {
+  private async deleteSerialized(rootId: SessionId, options: DeleteSessionOptions): Promise<readonly SessionId[]> {
     const persistence = this.ctx.sessionPersistence
     const root = await this.knownHeader(rootId)
     if (root === undefined) throw new WorkspaceUnknownSessionError(rootId, 'delete')
@@ -792,6 +808,7 @@ export class WorkspaceRegistry extends Service {
       reservations = await this.acquireDeletionReservations(rootId, sessionIds)
       // A live-only root can end during its release; nothing is left to delete.
       if (!(await this.sessionKnown(rootId))) throw new WorkspaceUnknownSessionError(rootId, 'delete')
+      if (options.precondition !== undefined && !(await options.precondition())) return []
       let failure: { readonly cause: unknown } | undefined
       try {
         // Descendants go first: a failed child leaves the root as the retry entry.

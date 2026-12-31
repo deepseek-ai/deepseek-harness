@@ -10,7 +10,7 @@ import type { MessageId } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { en as commonEn } from '../../../client/locale/src/locales/en.ts'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
-import type { SidechatArchiveConfirm, SidechatNotice, SidechatRenameTarget } from '../src/client/control.ts'
+import type { SidechatNotice, SidechatRenameTarget } from '../src/client/control.ts'
 import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, SidechatGuideEntry } from '../src/client/guide.tsx'
 import {
   SidechatConversation, SidechatInsertAction, SidechatSelectionAction, SidechatTab, SidechatTitle, SidechatToast,
@@ -293,48 +293,32 @@ it.each([
 function overlayProps(overrides: {
   notice?: SidechatNotice | null
   renameTarget?: SidechatRenameTarget | null
-  archiveConfirm?: SidechatArchiveConfirm | null
   dismiss?: () => void
-  undoArchive?: (id: SessionId) => void
   rename?: (id: SessionId, title: string) => Promise<void>
   closeRename?: () => void
-  stopAndArchive?: (id: SessionId) => Promise<void>
-  closeArchiveConfirm?: () => void
 } = {}): Parameters<typeof SidechatToast>[0] {
   const base: Partial<Parameters<typeof SidechatToast>[0]> = {
     t,
     useNotice: selector => selector(overrides.notice ?? null),
     useRenameTarget: selector => selector(overrides.renameTarget ?? null),
-    useArchiveConfirm: selector => selector(overrides.archiveConfirm ?? null),
     dismiss: overrides.dismiss ?? vi.fn(),
-    undoArchive: overrides.undoArchive ?? vi.fn(),
     rename: overrides.rename ?? vi.fn(() => Promise.resolve()),
     closeRename: overrides.closeRename ?? vi.fn(),
-    stopAndArchive: overrides.stopAndArchive ?? vi.fn(() => Promise.resolve()),
-    closeArchiveConfirm: overrides.closeArchiveConfirm ?? vi.fn(),
   }
   return base as Parameters<typeof SidechatToast>[0]
 }
 
-it('renders plain and Undo archive notices without a sidebar-filter button', () => {
-  const dismiss = vi.fn()
-  const undoArchive = vi.fn()
+it('renders nothing while idle, then plain and success notices without actions', () => {
   const view = render(<SidechatToast {...overlayProps()} />)
   expect(view.container.textContent).toBe('')
 
-  view.rerender(<SidechatToast {...overlayProps({ notice: { serial: 1, key: 'createFailed' }, dismiss })} />)
+  view.rerender(<SidechatToast {...overlayProps({ notice: { serial: 1, key: 'createFailed' } })} />)
   expect(document.body.textContent).toContain(en.createFailed)
 
-  view.rerender(<SidechatToast {...overlayProps({
-    notice: { serial: 2, key: 'archived', tone: 'success', holdMs: 6000, undoSessionId: CHILD, reopenIn: ['main' as SessionId] },
-    dismiss,
-    undoArchive,
-  })} />)
+  view.rerender(<SidechatToast {...overlayProps({ notice: { serial: 2, key: 'sessionIdCopied', tone: 'success' } })} />)
   const alert = within(document.body).getByRole('alert')
-  expect(alert.textContent).toBe('Side conversation archived. Undo')
-  fireEvent.click(within(alert).getByRole('button', { name: 'Undo' }))
-  expect(dismiss).toHaveBeenCalledOnce()
-  expect(undoArchive).toHaveBeenCalledExactlyOnceWith(CHILD, ['main'])
+  expect(alert.textContent).toBe(en.sessionIdCopied)
+  expect(within(alert).queryByRole('button')).toBeNull()
 })
 
 it('validates, guards IME composition, submits, and surfaces failures in the rename modal', async () => {
@@ -391,61 +375,6 @@ it('validates, guards IME composition, submits, and surfaces failures in the ren
   fireEvent.click(saveButton)
   await act(async () => { pending.resolve(undefined); await pending.promise })
   expect(closeRename).toHaveBeenCalledTimes(2)
-})
-
-it('lists every activity family, guards in-flight dismissal, and handles errors in the stop-and-archive modal', async () => {
-  let pending = Promise.withResolvers<undefined>()
-  const stopAndArchive = vi.fn(() => pending.promise)
-  const closeArchiveConfirm = vi.fn()
-  const activity = [
-    { kind: 'turn' as never },
-    { kind: 'subagent' as never, items: [{ id: 's1', label: 'Researcher' }] },
-    { kind: 'subagent' as never, items: [{ id: 's1' }, { id: 's2', label: 'Writer' }] },
-    { kind: 'job' as never, items: [{ id: 'j1', label: 'Build' }] },
-    { kind: 'schedule' as never, items: [{ id: 'c1', label: 'Hourly' }, { id: 'c2', label: 'Daily' }] },
-    { kind: 'custom' as never },
-  ]
-  render(<SidechatToast {...overlayProps({
-    archiveConfirm: { sessionId: CHILD, displayTitle: 'Active side', activity },
-    stopAndArchive,
-    closeArchiveConfirm,
-  })} />)
-
-  const dialog = within(document.body).getByRole('dialog', { name: en['archive.confirm.title'] })
-  const items = within(within(dialog).getByRole('list', { name: en['archive.confirm.activity'] }))
-    .getAllByRole('listitem')
-    .map(node => node.textContent)
-  expect(items).toEqual([
-    'The turn in progress',
-    '1 running subagent: Researcher',
-    '2 running subagents: s1, Writer',
-    '1 background job: Build',
-    '2 scheduled reminders: Hourly, Daily',
-    '0 other items of work (custom)',
-  ])
-
-  const confirm = within(dialog).getByRole('button', { name: en['archive.confirm.action'] })
-  fireEvent.click(confirm)
-  expect(stopAndArchive).toHaveBeenCalledExactlyOnceWith(CHILD)
-  expect(within(dialog).getByRole('status').textContent).toBe(en['archive.confirm.pending'])
-  // Escape is ignored while stopping is in flight.
-  fireEvent.keyDown(document, { key: 'Escape' })
-  expect(closeArchiveConfirm).not.toHaveBeenCalled()
-
-  await act(async () => { pending.reject(new Error('Could not stop')); await pending.promise.catch(() => {}) })
-  expect(within(dialog).getByRole('alert').textContent).toBe('Could not stop')
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-  expect(closeArchiveConfirm).toHaveBeenCalledOnce()
-
-  pending = Promise.withResolvers<undefined>()
-  fireEvent.click(confirm)
-  await act(async () => { pending.reject('plain stop failure'); await pending.promise.catch(() => {}) })
-  expect(within(dialog).getByRole('alert').textContent).toBe('plain stop failure')
-
-  pending = Promise.withResolvers<undefined>()
-  fireEvent.click(confirm)
-  await act(async () => { pending.resolve(undefined); await pending.promise })
-  expect(closeArchiveConfirm).toHaveBeenCalledTimes(2)
 })
 
 it('renders the Start page entry card and blue artwork with or without descriptions and bound shortcuts', () => {

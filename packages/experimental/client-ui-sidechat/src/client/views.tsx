@@ -13,8 +13,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-message-quotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SidechatArchiveConfirm, SidechatNotice, SidechatRenameTarget } from './control.ts'
-import { SidechatArchiveModal, SidechatRenameModal } from './dialogs.tsx'
+import type { SidechatNotice, SidechatRenameTarget } from './control.ts'
+import { SidechatRenameModal } from './dialogs.tsx'
 import { parseSidechatAddress } from './resource.ts'
 import { sidechatDotState } from './section.tsx'
 import type { NS } from './locales.ts'
@@ -31,19 +31,15 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
-/** Root overlay inputs keep notices and row action dialogs alive when a conversation unmounts. */
+/** Root overlay inputs keep notices and the rename dialog alive when a conversation unmounts. */
 export interface SidechatNoticeInjected {
   readonly hooks: {
     readonly notice: ObservableSnapshot<SidechatNotice | null>
     readonly renameTarget: ObservableSnapshot<SidechatRenameTarget | null>
-    readonly archiveConfirm: ObservableSnapshot<SidechatArchiveConfirm | null>
   }
   readonly dismiss: () => void
-  readonly undoArchive: (sessionId: SessionId, reopenIn?: readonly SessionId[]) => void
   readonly rename: (sessionId: SessionId, title: string) => Promise<void>
   readonly closeRename: () => void
-  readonly stopAndArchive: (sessionId: SessionId) => Promise<void>
-  readonly closeArchiveConfirm: () => void
 }
 
 /**
@@ -208,22 +204,16 @@ export function SidechatTitle({
 }
 
 /**
- * Render the active outcome Toast and any pending rename or stop-and-archive dialog in `shell.overlay`.
+ * Render the active outcome Toast and any pending rename dialog in `shell.overlay`.
  * @param props - overlay hooks, action callbacks, and translator.
  * @returns overlay elements, or null while idle.
  */
 export function SidechatToast({
-  useNotice, useRenameTarget, useArchiveConfirm, dismiss, undoArchive, rename, closeRename, stopAndArchive, closeArchiveConfirm, t,
+  useNotice, useRenameTarget, dismiss, rename, closeRename, t,
 }: PropsRuntime<'shell.overlay'> & InjectFace<SidechatNoticeInjected> & PropsLocale<typeof NS>) {
   const notice = useNotice(value => value)
   const renameTarget = useRenameTarget(value => value)
-  const archiveConfirm = useArchiveConfirm(value => value)
-  if (notice === null && renameTarget === null && archiveConfirm === null) return null
-  const undoId = notice?.undoSessionId
-  const reopenIn = notice?.reopenIn
-  const actions = undoId === undefined
-    ? undefined
-    : [{ label: t('archive.undo'), onClick: () => { dismiss(); undoArchive(undoId, reopenIn) } }]
+  if (notice === null && renameTarget === null) return null
   return (
     <>
       {notice !== null && (
@@ -231,8 +221,6 @@ export function SidechatToast({
           key={notice.serial}
           text={t(notice.key)}
           {...(notice.tone === undefined ? {} : { tone: notice.tone })}
-          {...(notice.holdMs === undefined ? {} : { holdMs: notice.holdMs })}
-          {...(actions === undefined ? {} : { actions })}
           onDone={dismiss}
         />
       )}
@@ -242,15 +230,6 @@ export function SidechatToast({
           target={renameTarget}
           onRename={rename}
           onClose={closeRename}
-          t={t}
-        />
-      )}
-      {archiveConfirm !== null && (
-        <SidechatArchiveModal
-          key={archiveConfirm.sessionId}
-          target={archiveConfirm}
-          onConfirm={stopAndArchive}
-          onClose={closeArchiveConfirm}
           t={t}
         />
       )}
