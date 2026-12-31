@@ -1179,11 +1179,9 @@ describe('lifecycle', () => {
       [fallback.session, ['workspace-write']],
       [stuck.session, ['workspace-write', 'danger-full-access']],
     ])
-    h.ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const [session, event] = args as [Session, SessionEvent]
+    h.ctx.on('session/before-append', (session, event) => {
       if (event.type === 'permission/preset' && blocked.get(session)?.includes(event.data.preset) === true) {
-        throw new Error(`blocked ${event.data.preset}`)
+        return new Error(`blocked ${event.data.preset}`)
       }
     }, { global: true })
     await h.auto.dispose()

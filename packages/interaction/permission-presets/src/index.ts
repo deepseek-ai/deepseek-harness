@@ -177,18 +177,12 @@ export interface Config {
 }
 
 /**
- * Render a failed switch for the Remote caller. `emit()` aggregates listener
- * failures, so prefer their messages over the wrapper text; a fence or
- * validation hint must survive the round trip.
+ * Render a failed switch for the Remote caller, keeping the admission or
+ * validation reason visible instead of a wrapper message.
  * @param error - the thrown value from the preset application.
- * @returns the actionable message, joined when several listeners failed.
+ * @returns the actionable message.
  */
 function failureMessage(error: unknown): string {
-  if (error instanceof AggregateError) {
-    /* v8 ignore next -- listener failures are Error instances */
-    return error.errors.map(member => member instanceof Error ? member.message : String(member)).join('; ')
-  }
-  /* v8 ignore next -- the setters and the log append only throw Error subclasses */
   return error instanceof Error ? error.message : String(error)
 }
 
@@ -321,9 +315,8 @@ export class PermissionPresetService extends TypertRemoteService {
             this.apply(agent.session, name, (policy) => { this.ctx.approval.setPolicy(agent, policy) })
             return { kind: 'success', text: `preset ${name}` }
           } catch (error: unknown) {
-            // The write path is a dispatch (`sandbox/mode`, `approval/policy`),
-            // so a listener veto arrives as an AggregateError; surface the
-            // veto reason instead of the aggregate message.
+            // The write path rejects through `session/before-append`; surface
+            // its reason instead of a wrapper message.
             return { kind: 'error', text: failureMessage(error) }
           }
         },

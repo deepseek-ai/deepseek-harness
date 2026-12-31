@@ -383,7 +383,7 @@ export class Session implements SessionInterface {
    * Validate and publish consecutive events together. Observers see the complete log.
    * @param inputs - event payloads and surface intents in commit order.
    * @returns immutable committed events in the same order.
-   * @throws before changing the log if any candidate or synchronous dispatch validation fails.
+   * @throws before changing the log if any candidate or synchronous before-append check fails.
    */
   #appendEvents(inputs: readonly SessionEventInput[]): readonly SessionEvent[] {
     this.publicationEntry()
@@ -401,6 +401,9 @@ export class Session implements SessionInterface {
     const acceptSurface = this.surfaceManager.prepareBatch(events)
     if (entry !== undefined) entry.appending = true
     try {
+      if (entry !== undefined) {
+        for (const event of events) this.admitAppend(event, entry)
+      }
       const publications = entry === undefined ? [] : events.map((event) => {
         const args: unknown[] = [this, event]
         const callbacks = collectSessionCallbacks(entry.emitCtx, [entry.carrier, 'session/event', ...args])
@@ -483,6 +486,7 @@ export class Session implements SessionInterface {
 
     if (entry !== undefined) entry.appending = true
     try {
+      if (entry !== undefined) this.admitAppend(event, entry)
       const callbackArgs: unknown[] = [this, event]
       const callbacks = entry === undefined
         ? undefined
@@ -498,6 +502,17 @@ export class Session implements SessionInterface {
         if (entry.detachRequested && entry.announcement !== 'dispatching') entry.detach()
       }
     }
+  }
+
+  /**
+   * Run synchronous pre-append admission for one frozen candidate.
+   * @param event - the candidate at the current log length.
+   * @param entry - the attachment that owns the carrier and emitting context.
+   * @throws the listener's returned rejection or unexpected thrown value.
+   */
+  private admitAppend(event: SessionEvent, entry: SessionEntry): void {
+    const rejection = entry.emitCtx.bail(entry.carrier, 'session/before-append', this, event)
+    if (rejection !== undefined) throw rejection
   }
 
   /**

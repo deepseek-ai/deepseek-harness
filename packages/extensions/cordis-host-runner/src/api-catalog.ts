@@ -7601,6 +7601,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'record', description: 'the candidate record, already the coordinator\'s own deep copy; listeners return a (possibly new) record and must not mutate it.' }],
   },
   {
+    name: 'session/before-append',
+    mode: 'bail',
+    signature: '\'session/before-append\'(this: Scoped<Session>, session: Session, event: SessionEvent): Error | undefined',
+    summary: 'Synchronous admission check before an append changes the log or surface.',
+    description: 'Synchronous admission check before an append changes the log or surface. Listeners run in registration order with the next deeply frozen candidate; the first `Error` wins and rejects the append, while an unexpected throw propagates unchanged. Returning `undefined` accepts the candidate. An array append checks every frozen candidate before writing any member, so one rejection rejects the whole group. Detachment requested during dispatch is deferred through publication. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only candidates for sessions entered through that agent\'s context.',
+    parameters: [{ name: 'session', description: 'the session that would receive the candidate.' }, { name: 'event', description: 'the frozen candidate at its prospective sequence number.' }],
+  },
+  {
     name: 'session/created',
     mode: 'emit',
     signature: '\'session/created\'(this: Scoped<Session>, session: Session): void',

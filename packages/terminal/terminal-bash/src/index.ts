@@ -46,17 +46,15 @@ function ensureSandboxModeFence(ctx: Context, owner: Agent): void {
     sandboxPolicy: ctx.sandboxPolicy,
   }
   sandboxModeFences.set(owner, state)
-  owner.ctx.on('internal/dispatch', (_mode, eventName, args) => {
-    if (eventName !== 'session/event') return
-    const [session, event] = args as [Session, SessionEvent]
+  owner.ctx.on('session/before-append', (session: Session, event: SessionEvent) => {
     if (session !== owner.session || event.type !== 'sandbox/mode') return
     const folded = state.sandboxPolicy.overrideOf(session) ?? null
     const currentMode = folded ?? state.sandboxPolicy.defaultMode
     if (event.data.mode === currentMode || !state.pty.hasOwnerActivity(owner)) return
-    throw new Error(
+    return new Error(
       `cannot change sandbox mode from "${currentMode}" to "${event.data.mode}" while persistent terminal sessions are open or being created; wait for creation to settle and close them first`,
     )
-  }, { global: true })
+  })
 }
 
 function childEnvironment(spec: TerminalBackendSpawnSpec, dialect: ShellDialect): Record<string, string> {

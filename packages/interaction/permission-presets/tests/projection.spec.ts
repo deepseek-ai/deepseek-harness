@@ -211,9 +211,8 @@ describe('/permission command', () => {
   it('surfaces a listener veto during the switch with its own message', async () => {
     const { ctx, session } = await harness()
     const { agent } = await agentFor(ctx, session)
-    ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      if ((args[1] as { type?: string }).type === 'sandbox/mode') throw new Error('close the persistent terminal first')
+    ctx.on('session/before-append', (_session, event) => {
+      if (event.type === 'sandbox/mode') return new Error('close the persistent terminal first')
     })
     const execution = await ctx.commands.execute(agent, '/permission danger-full-access', [], new AbortController().signal)
     expect(execution?.result).toEqual({ kind: 'error', text: 'close the persistent terminal first' })

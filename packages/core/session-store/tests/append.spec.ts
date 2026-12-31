@@ -1,5 +1,3 @@
-/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
-
 import { memoryContext } from './context.ts'
 import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { fixtureLive, fixturePrepared, fixtureSession } from './fixtures.ts'
@@ -7,7 +5,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionSeq, type SessionEventInput } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 function message(text: string) {
@@ -204,7 +202,7 @@ describe('multiple Session appends', () => {
     expect(session.surface.nodes).toEqual([0])
   })
 
-  it('rejects the entire group when dispatch validation vetoes its last event', async () => {
+  it('rejects the entire group when before-append rejects its last event', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
     await ctx.use(SessionStore)
@@ -214,17 +212,24 @@ describe('multiple Session appends', () => {
     ctx.on('session/event', (current, event) => {
       if (current === session) observed.push(event.seq)
     })
-    const stop = ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      const [current, event] = args as [Session, { seq: number }]
-      if (current === session && event.seq === 1) throw new Error('veto final event')
+    const checked: Array<{ seq: number; frozen: boolean; logLength: number }> = []
+    const stop = ctx.on('session/before-append', (current, event) => {
+      if (current !== session) return
+      checked.push({
+        seq: event.seq,
+        frozen: Object.isFrozen(event) && Object.isFrozen(event.data),
+        logLength: current.seq,
+      })
+      if (current === session && event.seq === 1) return new Error('veto final event')
     })
     expect(() => session.append([
       ['turn/start', { turn: 1 }],
       ['user/message', message('candidate'), { surfaceOp: 'append' }],
-    ])).toThrow(expect.objectContaining({
-      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('veto final event') })]),
-    }))
+    ])).toThrow('veto final event')
+    expect(checked).toEqual([
+      { seq: 0, frozen: true, logLength: 0 },
+      { seq: 1, frozen: true, logLength: 0 },
+    ])
     expect(session.seq).toBe(0)
     expect(session.surface.nodes).toEqual([])
     expect(observed).toEqual([])

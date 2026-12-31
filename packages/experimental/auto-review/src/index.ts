@@ -335,12 +335,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
   }
 
-  /** Format a preset-switch failure, surfacing listener errors inside Cordis `AggregateError`. */
-  function formatFailure(error: unknown): string {
-    /* v8 ignore next -- non-AggregateError throws come from direct preset validation, not listener vetoes */
-    return error instanceof AggregateError ? error.errors.map(String).join('; ') : String(error)
-  }
-
   /**
    * Move one live Auto Session to Workspace write. A Session that cannot
    * narrow its sandbox, such as one with open persistent terminals, moves to
@@ -352,12 +346,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       permissionPresets.set(session, REMOVAL_PRESET)
       return
     } catch (error) {
-      logger.warn(`auto-review: could not move Session ${session.id} to ${REMOVAL_PRESET}; moving it to ${FALLBACK_PRESET}: ${formatFailure(error)}`)
+      logger.warn(`auto-review: could not move Session ${session.id} to ${REMOVAL_PRESET}; moving it to ${FALLBACK_PRESET}: ${String(error)}`)
     }
     try {
       permissionPresets.set(session, FALLBACK_PRESET)
     } catch (error) {
-      logger.warn(`auto-review: could not move Session ${session.id} to ${FALLBACK_PRESET}: ${formatFailure(error)}`)
+      logger.warn(`auto-review: could not move Session ${session.id} to ${FALLBACK_PRESET}: ${String(error)}`)
     }
   }
 

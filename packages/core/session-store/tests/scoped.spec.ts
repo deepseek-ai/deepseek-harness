@@ -68,6 +68,26 @@ describe('session dispatch carriers', () => {
     expect(heard).toEqual(['global:turn/start'])
   })
 
+  it('a session entered through a scoped context checks before-append in that scope', async () => {
+    const ctx = await mount()
+    const scope = await mintScope(ctx, 'owner')
+    const otherScope = await mintScope(ctx, 'other')
+    const heard: string[] = []
+    ctx.on('session/before-append', (_session, event) => void heard.push(`global:${event.type}`))
+    scope.ctx.on('session/before-append', (_session, event) => void heard.push(`owner:${event.type}`))
+    otherScope.ctx.on('session/before-append', (_session, event) => {
+      heard.push(`other:${event.type}`)
+      return new Error('another scope must not reject')
+    })
+
+    const owned = (await fixtureLive(scope.ctx, testId('before-append-owned')))
+    owned.append('turn/start', { turn: 1 })
+    const bare = (await fixtureLive(ctx, testId('before-append-bare')))
+    bare.append('turn/start', { turn: 1 })
+
+    expect(heard).toEqual(['global:turn/start', 'owner:turn/start', 'global:turn/start'])
+  })
+
   it('reuses the captured owner carrier for the paired disposal notification', async () => {
     const ctx = await mount()
     const owner = await mintScope(ctx, 'owner')
