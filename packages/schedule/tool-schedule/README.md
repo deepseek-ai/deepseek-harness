@@ -114,7 +114,7 @@ The generated [`schedule_create`, `schedule_list`, `schedule_view`, and `schedul
 
 #### Token effect
 
-A fixed schema cost on every request from an Agent whose preset mounts the package. Agents under a preset that omits the row pay nothing.
+Native requests include each visible tool schema. When any Schedule binding is visible, the PTC SDK declares `SdkScheduledTask` once for all seven timing variants. The list page uses `SdkScheduledTask[]` for `items`. Each signature keeps its own error results. With no visible Schedule bindings, the SDK omits the task type.
 
 #### KV Cache effect
 

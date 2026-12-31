@@ -318,6 +318,34 @@ describe('Schedule model tools', () => {
     })).toMatchObject({ kind: 'rrule' })
   })
 
+  it('declares the task once for every visible subset of Schedule bindings', async () => {
+    const test = await setup()
+    const agent = await agentFor(test.ctx, 'restricted')
+    const scope = createScope(test.ctx, agent, { parent: test.agent })
+    await test.ctx.use(PromptRuntime)
+    await scope.ctx.use(PtcToolRegistry)
+    for (let mask = 0; mask < 2 ** TOOL_NAMES.length; mask++) {
+      const allow = TOOL_NAMES.filter((_, index) => (mask & (1 << index)) !== 0)
+      const restriction = scope.ctx.use(Object.assign((ctx: Context) => { ctx.tools.restrict({ allow }) },
+        { inject: ['tools'] }))
+      try {
+        await restriction
+        const toolStep = ToolStep.capture(test.ctx.tools, agent)
+        const assembly = await test.ctx.systemPrompt.assemble({ scope: agent, toolStep })
+        const sdk = assembly.sections.find(section => section.name === 'tools:sdk')?.text ?? ''
+        expect(sdk).toContain('Program-only SDK bindings:')
+        const declarations = allow.length === 0 ? 0 : 1
+        expect(sdk.match(/type SdkScheduledTask = /g) ?? [], allow.join(',')).toHaveLength(declarations)
+        expect(sdk.match(/scheduledAtLocal: string;/g) ?? []).toHaveLength(declarations)
+        expect(sdk.match(/\bSdkScheduledTask\b/g) ?? []).toHaveLength(declarations + allow.length)
+        expect(sdk.includes('items: SdkScheduledTask[];')).toBe(allow.includes('schedule_list'))
+        for (const name of TOOL_NAMES) expect(sdk.includes(`tools.${name}:`)).toBe(allow.includes(name))
+      } finally {
+        await restriction.dispose()
+      }
+    }
+  })
+
   it.each([
     { newSessionIntervalSeconds: 900, spacing: ', at most once every 15 minutes' },
     { newSessionIntervalSeconds: 90, spacing: ', at most once every 90 seconds' },

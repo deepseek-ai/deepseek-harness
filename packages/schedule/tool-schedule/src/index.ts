@@ -108,6 +108,7 @@ const TASK_PROPERTIES = {
 } as const
 
 const TASK_SCHEMA = {
+  title: 'ScheduledTask',
   oneOf: [
     { ...TASK_PROPERTIES, properties: { ...TASK_PROPERTIES.properties, kind: { type: 'string', required: true, const: 'rrule' }, rrule: { type: 'string', required: true } } },
     { ...TASK_PROPERTIES, properties: { ...TASK_PROPERTIES.properties, kind: { type: 'string', required: true, const: 'cron' }, expression: { type: 'string', required: true }, timeZone: { type: 'string', required: true } } },
