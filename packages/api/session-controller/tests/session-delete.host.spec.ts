@@ -49,11 +49,11 @@ function agentOf(ctx: Context, meta: SessionHeader): Agent {
 async function harness(options: { readonly controller?: boolean } = {}) {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(TypertRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   await mountTestPersistence(ctx)
   await installSessionReadTestServices(ctx)
   await ctx.sessionProjections.register(agentPresetProjectionDefinition)
@@ -158,29 +158,36 @@ describe('SessionController deletion listeners', () => {
 })
 
 describe('SessionController release notifications', () => {
-  async function released(meta: SessionHeader, stat?: () => Promise<undefined>) {
+  type StoredRecord = ReturnType<Context['sessionPersistence']['stat']>
+
+  async function released(meta: SessionHeader, stat?: (actual: () => StoredRecord) => StoredRecord) {
     const { ctx } = await harness({ controller: false })
     await createSessionTestController(ctx, {
       defaultModelSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
       cwd: '/workspace',
     })
     await storeSession(ctx, meta)
+    const actual = ctx.sessionPersistence.stat.bind(ctx.sessionPersistence)
     const read = vi.spyOn(ctx.sessionPersistence, 'stat')
-    if (stat !== undefined) read.mockImplementation(stat)
-    const scope = ctx.plugin({
-      name: 'release-notification-session',
-      inject: ['sessions', 'sessionData'],
-      apply: async (inner: Context) => { await attachStoredSession(inner, meta.id) },
-    })
-    await scope
+    if (stat !== undefined) read.mockImplementation(sessionId => stat(() => actual(sessionId)))
+    const attach = async () => {
+      const scope = ctx.use({
+        name: 'release-notification-session',
+        inject: ['sessions', 'sessionData'],
+        apply: async (inner: Context) => { await attachStoredSession(inner, meta.id) },
+      })
+      await scope
+      return () => scope.dispose()
+    }
+    const detach = await attach()
     const added: SessionSummary[] = []
     const deleted: SessionId[] = []
     ctx.on('api-session/added', (summary) => { added.push(summary) })
     ctx.on('api-session/removed', (sessionId) => { deleted.push(sessionId) })
-    await scope.dispose()
+    await detach()
     await vi.waitFor(() => { expect(read).toHaveBeenCalledWith(meta.id) })
     const settled = (): Promise<unknown> => Promise.allSettled(read.mock.results.map((result): unknown => result.value))
-    return { ctx, added, deleted, settled }
+    return { ctx, added, deleted, settled, attach, read }
   }
 
   it('re-lists a stored Session as a cold row once it leaves the Host registry', async () => {
@@ -213,5 +220,28 @@ describe('SessionController release notifications', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
     expect(deleted).toEqual(['racing'])
     expect(added).toEqual([])
+  })
+
+  it('publishes nothing from a record read that a later release of the same Session superseded', async () => {
+    const gate = Promise.withResolvers<undefined>()
+    let reads = 0
+    const { ctx, added, deleted, attach, read, settled } = await released(header('reopened'), async (actual) => {
+      reads += 1
+      const first = reads === 1
+      const record = await actual()
+      if (first) await gate.promise
+      return record
+    })
+    const detach = await attach()
+    added.length = 0
+    await detach()
+    await vi.waitFor(() => { expect(read).toHaveBeenCalledTimes(2) })
+    await vi.waitFor(() => { expect(added).toHaveLength(1) })
+    await ctx.parallel('workspace/session-deleted', { sessionIds: [id('reopened')] })
+    gate.resolve(undefined)
+    await settled()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(added).toHaveLength(1)
+    expect(deleted).toEqual(['reopened'])
   })
 })

@@ -121,8 +121,8 @@ export class SessionController extends TypertRemoteService {
   private readonly searchExpandedLimit: number
   private readonly promotions = new Set<Promise<void>>()
   private readonly releases = new Set<Promise<void>>()
-  /** Sessions whose release is being published, mapped to whether a deletion announced them meanwhile. */
-  private readonly pendingReleases = new Map<SessionId, { deleted: boolean }>()
+  /** The latest release of each Session whose stored record is being read; a deletion removes the entry. */
+  private readonly pendingReleases = new Map<SessionId, symbol>()
 
   /**
    * @param ctx - Host context containing the Session capability assembly.
@@ -188,8 +188,7 @@ export class SessionController extends TypertRemoteService {
     ctx.on('workspace/session-stop', ({ sessionIds }) => this.agents.release(sessionIds))
     ctx.on('workspace/session-deleted', ({ sessionIds }) => {
       for (const sessionId of sessionIds) {
-        const pending = this.pendingReleases.get(sessionId)
-        if (pending !== undefined) pending.deleted = true
+        this.pendingReleases.delete(sessionId)
         ctx.emit('api-session/removed', sessionId)
       }
     })
@@ -217,13 +216,15 @@ export class SessionController extends TypertRemoteService {
    * A stored record with a working directory is re-listed cold; a Session
    * storage does not hold is deleted for clients. A failed storage read
    * publishes nothing, so the unavailable row that `agent/disposed` published
-   * stays. Nothing is published once a deletion announced the Session during
-   * the read, which already published `api-session/removed`.
+   * stays. Nothing is published either when, during the read, a deletion
+   * announced the Session, which already published `api-session/removed`, or
+   * the Session was released again, which publishes from its own read.
    * @param session - Session that left the registry.
    */
   private async publishRelease(session: Session): Promise<void> {
-    const pending = { deleted: false }
-    this.pendingReleases.set(session.id, pending)
+    const release = Symbol(session.id)
+    this.pendingReleases.set(session.id, release)
+    let current = false
     let record: Pick<SessionRecord, 'header' | 'formatStatus'> | undefined
     try {
       record = await this.ctx.get('sessionPersistence')?.stat(session.id)
@@ -231,10 +232,11 @@ export class SessionController extends TypertRemoteService {
       this.ctx.logger.warn(`session-controller: reading stored Session "${session.id}" after release failed: ${errorChain(error)}`)
       return
     } finally {
-      if (this.pendingReleases.get(session.id) === pending) this.pendingReleases.delete(session.id)
+      current = this.pendingReleases.get(session.id) === release
+      if (current) this.pendingReleases.delete(session.id)
     }
     // Teardown disposes every Session; no client listens once this scope stops.
-    if (pending.deleted || !this.ctx.fiber.isReady || this.ctx.sessions.get(session.id) !== undefined) return
+    if (!current || !this.ctx.fiber.isReady || this.ctx.sessions.get(session.id) !== undefined) return
     if (record?.header.cwd === undefined) this.ctx.emit('api-session/removed', session.id)
     else this.ctx.emit('api-session/added', this.listState.summarizeCold(record))
   }
