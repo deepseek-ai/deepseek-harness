@@ -15,9 +15,9 @@ afterEach(async () => {
 async function harness(deploymentPersona: string): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: deploymentPersona })
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: deploymentPersona })
   return ctx
 }
 
@@ -31,14 +31,15 @@ describe('the persona row', () => {
   it('shadows and interpolates the environment per scope, restoring both defaults on disposal', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt, { personaPrefix: 'Deployment.', personaSuffix: 'Global workspace.' })
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt, { personaPrefix: 'Deployment.', personaSuffix: 'Global workspace.' })
       ctx.systemPrompt.variable('cwd', () => '/local')
       ctx.systemPrompt.section({ name: 'guidance', order: 100, text: 'Use tools.' })
       const key: ScopeKey = { agent: 'environment' }
       const scope = createScope(ctx, key)
-      const fiber = await scope.ctx.plugin(Persona, { prefix: 'Preset.', suffix: 'Workspace {{cwd}}.' })
+      const fiber = scope.ctx.use(Persona, { prefix: 'Preset.', suffix: 'Workspace {{cwd}}.' })
+      await fiber
       const assembly = await ctx.systemPrompt.assemble({ scope: key })
       expect(assembly.sections.find(section => section.name === PERSONA_SUFFIX_SECTION)?.text).toBe('Workspace {{cwd}}.')
       expect(renderPrompt(assembly)).toBe('You are an AI agent powered by DeepSeek Harness.\n\nPreset.\n\nUse tools.\n\nWorkspace /local.')
@@ -56,12 +57,12 @@ describe('the persona row', () => {
   it.each([{}, { suffix: '' }])('shadows the default environment with an omitted or empty value: %j', async (environment) => {
     const ctx = new Context()
     try {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt, { personaSuffix: 'Global workspace.' })
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt, { personaSuffix: 'Global workspace.' })
       const key: ScopeKey = { agent: 'empty-environment' }
       const scope = createScope(ctx, key)
-      await scope.ctx.plugin(Persona, { prefix: 'Preset.', ...environment })
+      await scope.ctx.use(Persona, { prefix: 'Preset.', ...environment })
       expect(renderPrompt(await ctx.systemPrompt.assemble({ scope: key }))).not.toContain('Global workspace.')
       expect((await ctx.systemPrompt.assemble({ scope: key })).sections.find(section => section.name === PERSONA_SUFFIX_SECTION)?.text).toBe('')
     } finally {
@@ -71,7 +72,8 @@ describe('the persona row', () => {
 
   it('overrides deployment defaults globally and restores them on disposal', async () => {
     const ctx = await harness('deployment identity')
-    const fiber = await ctx.plugin(Persona, { prefix: 'composition identity' })
+    const fiber = ctx.use(Persona, { prefix: 'composition identity' })
+    await fiber
     expect(await personaText(ctx)).toBe('composition identity')
     await fiber.dispose()
     expect(await personaText(ctx)).toBe('deployment identity')
@@ -85,12 +87,13 @@ describe('the persona row', () => {
       const parent = createScope(ctx, parentKey)
       const child = createScope(ctx, childKey)
       bindScopeParent(childKey, parentKey)
-      const childPersona = await child.ctx.plugin(Object.assign((owner: Context) => {
+      const childPersona = child.ctx.use(Object.assign((owner: Context) => {
         owner.systemPrompt.section({
           name: PERSONA_PREFIX_SECTION, order: owner.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_PREFIX'), text: 'Child.',
         })
       }, { inject: ['systemPrompt'] }))
-      await parent.ctx.plugin(Persona, { prefix: 'Parent only.', suffix: 'Inherited policy.', complete: true })
+      await childPersona
+      await parent.ctx.use(Persona, { prefix: 'Parent only.', suffix: 'Inherited policy.', complete: true })
       ctx.systemPrompt.section({ name: 'guidance', order: 100, text: 'Use tools.' })
 
       expect(renderPrompt(await ctx.systemPrompt.assemble({ scope: childKey })))
@@ -110,7 +113,8 @@ describe('the persona row', () => {
     try {
       const key = { agent: 'captured-persona' }
       const scope = createScope(ctx, key)
-      const fiber = await scope.ctx.plugin(Persona, { prefix: 'Captured.' })
+      const fiber = scope.ctx.use(Persona, { prefix: 'Captured.' })
+      await fiber
       ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
         entered.resolve()
         await release.promise
@@ -136,12 +140,13 @@ describe('the persona row', () => {
       const parent = createScope(ctx, parentKey)
       const child = createScope(ctx, childKey)
       bindScopeParent(childKey, parentKey)
-      await parent.ctx.plugin(Persona, { prefix: 'Parent.', suffix: 'Parent policy.' })
-      const childPersona = await child.ctx.plugin(Object.assign((owner: Context) => {
+      await parent.ctx.use(Persona, { prefix: 'Parent.', suffix: 'Parent policy.' })
+      const childPersona = child.ctx.use(Object.assign((owner: Context) => {
         owner.systemPrompt.section({
           name: PERSONA_SUFFIX_SECTION, order: owner.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_SUFFIX'), text: 'Child policy.',
         })
       }, { inject: ['systemPrompt'] }))
+      await childPersona
 
       expect(renderPrompt(await ctx.systemPrompt.assemble({ scope: childKey })))
         .toBe('You are an AI agent powered by DeepSeek Harness.\n\nParent.\n\nChild policy.')
@@ -157,8 +162,10 @@ describe('the persona row', () => {
     const ctx = await harness('Deployment.')
     const key = { agent: 'stacked-persona' }
     const scope = createScope(ctx, key)
-    const first = await scope.ctx.plugin(Persona, { prefix: 'First.', suffix: 'First suffix.' })
-    const second = await scope.ctx.plugin(Persona, { prefix: 'Second.', suffix: 'Second suffix.' })
+    const first = scope.ctx.use(Persona, { prefix: 'First.', suffix: 'First suffix.' })
+    await first
+    const second = scope.ctx.use(Persona, { prefix: 'Second.', suffix: 'Second suffix.' })
+    await second
     expect(renderPrompt(await ctx.systemPrompt.assemble({ scope: key })))
       .toBe('You are an AI agent powered by DeepSeek Harness.\n\nSecond.\n\nSecond suffix.')
     await second.dispose()
@@ -173,7 +180,7 @@ describe('the persona row', () => {
     const key: ScopeKey = { agent: 'a1' }
     const scope = createScope(ctx, key)
 
-    await scope.ctx.plugin(Persona, { prefix: 'preset identity' })
+    await scope.ctx.use(Persona, { prefix: 'preset identity' })
 
     expect(await personaText(ctx, key)).toBe('preset identity')
     expect(await personaText(ctx)).toBe('deployment identity')
@@ -184,8 +191,8 @@ describe('the persona row', () => {
     const first: ScopeKey = { agent: 'a1' }
     const second: ScopeKey = { agent: 'a2' }
 
-    await createScope(ctx, first).ctx.plugin(Persona, { prefix: 'first identity' })
-    await createScope(ctx, second).ctx.plugin(Persona, { prefix: 'second identity' })
+    await createScope(ctx, first).ctx.use(Persona, { prefix: 'first identity' })
+    await createScope(ctx, second).ctx.use(Persona, { prefix: 'second identity' })
 
     expect(await personaText(ctx, first)).toBe('first identity')
     expect(await personaText(ctx, second)).toBe('second identity')
@@ -195,7 +202,7 @@ describe('the persona row', () => {
     const ctx = await harness('deployment identity')
     const key: ScopeKey = { agent: 'a1' }
 
-    await createScope(ctx, key).ctx.plugin(Persona, { prefix: '' })
+    await createScope(ctx, key).ctx.use(Persona, { prefix: '' })
 
     // The slot is still occupied, so the deployment persona is gone for this
     // agent; an empty section is dropped when the prompt renders.
@@ -207,7 +214,8 @@ describe('the persona row', () => {
     const ctx = await harness('deployment identity')
     const key: ScopeKey = { agent: 'a1' }
     const scope = createScope(ctx, key)
-    const fiber = await scope.ctx.plugin(Persona, { prefix: 'preset identity' })
+    const fiber = scope.ctx.use(Persona, { prefix: 'preset identity' })
+    await fiber
     expect(await personaText(ctx, key)).toBe('preset identity')
 
     await fiber.dispose()
@@ -220,7 +228,7 @@ describe('the persona row', () => {
     const key: ScopeKey = { agent: 'a1' }
     ctx.systemPrompt.variable('model', () => 'deepseek-v4-pro')
 
-    await createScope(ctx, key).ctx.plugin(Persona, { prefix: 'You run on {{model}}.' })
+    await createScope(ctx, key).ctx.use(Persona, { prefix: 'You run on {{model}}.' })
 
     // `assemble()` keeps section text uninterpolated; `renderPrompt()` is the
     // stage that resolves `{{…}}` against the assembly's variables.
@@ -235,7 +243,7 @@ describe('the persona row', () => {
     const scope = createScope(ctx, key)
     ctx.systemPrompt.section({ name: 'global:extra', order: 100, text: 'global guidance' })
 
-    await scope.ctx.plugin(Persona, { prefix: 'Only this.', suffix: '{{unknown}}', complete: true })
+    await scope.ctx.use(Persona, { prefix: 'Only this.', suffix: '{{unknown}}', complete: true })
     scope.ctx.on('system-prompt/assemble', async (assembly, _context, next) => {
       assembly.sections.push({ name: 'late:extra', order: 100, text: 'late guidance' })
       return next()
@@ -252,10 +260,11 @@ describe('the persona row', () => {
     const scope = createScope(ctx, key)
     ctx.systemPrompt.context({ name: 'policy', order: 1, text: 'global policy' })
 
-    const fiber = await scope.ctx.plugin(Persona, {
+    const fiber = scope.ctx.use(Persona, {
       prefix: 'Only this.',
       includeRuntimeContext: false,
     })
+    await fiber
     const suppressed = await ctx.systemPrompt.assemble({ scope: key })
     expect(suppressed.contexts).toEqual([])
     const global = await ctx.systemPrompt.assemble()
@@ -274,7 +283,7 @@ describe('the persona row', () => {
     const key: ScopeKey = { agent: 'a1' }
     ctx.systemPrompt.context({ name: 'policy', order: 1, text: 'global policy' })
 
-    await ctx.plugin(Object.assign((inner: Context) => {
+    await ctx.use(Object.assign((inner: Context) => {
       Persona.apply(createScope(inner, key).ctx, { prefix: 'Scoped identity.' })
     }, { inject: ['systemPrompt'] }))
 

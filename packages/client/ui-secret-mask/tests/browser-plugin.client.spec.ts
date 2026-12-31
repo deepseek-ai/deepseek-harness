@@ -25,14 +25,14 @@ describe('apply', () => {
     onTestFinished(() => sessions.disposeScopes())
     ctx.provide('sessions', sessions)
     new UiConversation(ctx, sessions)
-    await ctx.plugin(SlotRegistry).await()
+    await ctx.use(SlotRegistry)
     ctx.slots.register({
       name: 'root',
       children: { 'conversation.user.text.node': { kind: 'keyed', scope: 'session' } },
     }, TextSlotDeclaration)
 
-    const fiber = ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = ctx.use({ inject: [...inject], apply })
+    await fiber
     expect(ctx.uiConversation.userText.entries().map(rule => rule.id)).toEqual(['secret'])
     expect(ctx.slots.entries('conversation.user.text.node')).toMatchObject([
       { options: { key: 'secret' }, component: SecretText },

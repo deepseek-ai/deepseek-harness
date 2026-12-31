@@ -133,13 +133,12 @@ const windowsOnlyCoverageExclusions = process.platform !== 'win32'
 const windowsRunnerCoverageExclusions = process.platform === 'win32'
   ? [
       'packages/sandbox/sandbox-windows-acl/src/runner.ts',
-      // The session write lock's POSIX face (fs-ext flock plus inode
-      // verification) executes only off-Windows: the Linux lanes hold its
-      // per-file 100%, while the Windows branch is unit-pinned by
-      // win32.spec's injected bindings and exercised natively by every
-      // Windows suite through the real backend.
-      'packages/session/session-persistence-jsonl/src/lease.ts',
-      'packages/session/session-persistence-sqlite/src/lease.ts',
+      // The file lock's POSIX face (flock plus lock-path verification)
+      // executes only off-Windows: the Linux lanes hold its per-file 100%,
+      // while the Windows branch is unit-pinned by win32.spec's injected
+      // bindings and exercised natively by every Windows suite through the
+      // real Session backends.
+      'packages/util/file-lock/src/index.ts',
       // The macOS provider transport uses Unix sockets; POSIX lanes cover its real socket lifecycle.
       'packages/computer-use/cua-macos/src/shared-native.ts',
       // The GitHub CLI runner's suite stands in for `gh` with POSIX shell
@@ -207,6 +206,10 @@ const resultsScope = process.argv.some(arg => arg.startsWith('--coverage')) ? 'c
 // project below because CLI flags do not reach them (coverageTestTimeoutOptions
 // owns the rule and its reach).
 const laneTestBudget = coverageTestTimeoutOptions(process.env[COVERAGE_TEST_TIMEOUT_ENV])
+// A case or suite may still opt out with retry: 0. Local runs expose the first failure.
+const ciCaseRetry = process.env.CI === 'true'
+  ? { runner: fileURLToPath(new URL('./scripts/ci-results/spec-runner.ts', import.meta.url)) }
+  : {}
 // Outside CI, forks follow the local worker budget; CI keeps Vitest's own default for its runner.
 const localWorkerBudget = process.env.CI === 'true' ? {} : { maxWorkers: defaultParallelism(process.env, undefined, LOCAL_TEST_PARALLELISM_CAP) }
 
@@ -313,6 +316,7 @@ export default defineConfig({
           // Linux, and Windows. Forked workers avoid that shared thread path.
           pool: 'forks',
           ...laneTestBudget,
+          ...ciCaseRetry,
           setupFiles: [
             './scripts/test-proxy-environment.ts', './scripts/test-dom-environment.ts', './scripts/test-official-listing-guard.ts',
           ],
@@ -333,6 +337,7 @@ export default defineConfig({
           execArgv: [...vitestExecArgv, '--experimental-vm-modules'],
           pool: 'forks',
           ...laneTestBudget,
+          ...ciCaseRetry,
           setupFiles: [
             './scripts/test-proxy-environment.ts', './scripts/test-dom-environment.ts', './scripts/test-official-listing-guard.ts',
           ],
@@ -381,16 +386,16 @@ export default defineConfig({
         'packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx',
         'packages/client/ui-renderer/src/client/*',
         // Session object internals retain the runtime GUI debt exemption; the
-        // assistant-stream reconciler, Controller entry, transport, Agent scope,
-        // and adapters stay gated.
-        'packages/api/session-controller/src/client/sessions/!(assistant-stream).ts',
+        // assistant-stream fold, pure inbox-display reconciler, Controller entry,
+        // transport, Agent scope, and adapters stay gated.
+        'packages/api/session-controller/src/client/sessions/!(assistant-stream|inbox-display).ts',
         'packages/api/session-controller/src/client/ordered-baseline.ts',
         'packages/api/session-controller/src/client/time-zone.ts',
         // Keep the browser conversation tree under its existing GUI debt
         // exemption while gating the newly stateful Host half and vocabulary.
         'packages/client/ui-conversation/src/client/*',
         // Chat presentation and assembly retain the same GUI debt exemption;
-        // package wiring and the new approval-detail adapter remain gated.
+        // package wiring and the approval-detail adapter remain gated.
         'packages/client/ui-chat/src/client/chat/!(ApprovalCommand).{ts,tsx}',
         'packages/client/ui-chat/src/client/conversation-nodes/*',
         'packages/client/ui-chat/src/client/details/*',

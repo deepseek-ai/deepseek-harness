@@ -12,7 +12,7 @@ import { IconAgentPresetOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { PresetDisplaySource } from '@deepseek-ai/dsh-agent-preset-registry/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { AgentPresetSettingsState } from './settings-store.ts'
+import { presetMetadata, type AgentPresetSettingsState } from './settings-store.ts'
 import { presetDisplayText } from './locales.ts'
 import css from './AgentPresetLabel.module.css'
 
@@ -48,43 +48,42 @@ export function AgentPresetLabel({
     // The composer chip names a started Session's preset while it can still change.
     return values.sessionListMetadata?.blank === false && values.agentPresetSelectable === true ? undefined : values.agentPreset
   })
-  const options = useAgentPresets(state => state.options)
-  const rosterFailed = useAgentPresets(state => state.status === 'error')
-  const [sessionLabel, setSessionLabel] = useState<{ preset: string; source: PresetDisplaySource | null }>()
+  const roster = useAgentPresets(state => state)
+  const metadata = preset === undefined ? undefined : presetMetadata(roster, preset)
+  const [sessionLabel, setSessionLabel] = useState<{
+    sessionId: SessionId
+    preset: string
+    roster: AgentPresetSettingsState
+    source: PresetDisplaySource
+  }>()
 
   useEffect(() => {
-    // Deployments that compose no presets never label anything, so the roster
-    // is only worth a request once a session reports one.
-    if (preset !== undefined) void load()
-  }, [preset, load])
+    if (preset !== undefined && roster.status === 'idle') void load()
+  }, [preset, load, roster.status])
 
   useEffect(() => {
-    if (preset === undefined || !rosterFailed) return
+    if (preset === undefined || roster.status === 'idle' || roster.status === 'loading') return
+    if (roster.status !== 'error' && metadata !== undefined) return
     let active = true
     void readLabel(sessionId).then((source) => {
-      if (active) setSessionLabel({ preset, source })
+      if (active && source !== null) setSessionLabel({ sessionId, preset, roster, source })
     }, () => {
-      // A failed label read keeps the recorded id.
+      // Leave the roster or localized historical name in place.
     })
     return () => { active = false }
-  }, [preset, readLabel, rosterFailed, sessionId])
+  }, [metadata, preset, readLabel, roster, sessionId])
 
   if (preset === undefined) return null
 
-  const option = options.find(entry => entry.id === preset)
-  let text: ReturnType<typeof presetDisplayText> | undefined
-  if (option !== undefined) {
-    text = presetDisplayText(option, t)
-  } else if (rosterFailed && sessionLabel?.preset === preset && sessionLabel.source !== null) {
-    text = presetDisplayText(sessionLabel.source, t)
-  }
-  const name = text?.name ?? preset
+  const sameRead = sessionLabel?.sessionId === sessionId && sessionLabel.preset === preset && sessionLabel.roster === roster
+  const source = sameRead ? sessionLabel.source : metadata
+  const text = presetDisplayText(source ?? { id: preset }, t)
   return (
     // The label is no control, so a tap pins the bubble: touch has no hover to read it by.
-    <Tooltip label={`${name}\n${text?.description ?? t('headerHint')}`} side="bottom" delayMs={500} maxWidth={300} portal openOnClick>
+    <Tooltip label={`${text.name}\n${text.description ?? t('headerHint')}`} side="bottom" delayMs={500} maxWidth={300} portal openOnClick>
       <span className={css.label}>
         <IconAgentPresetOutlineRegular size={14} className={css.icon} />
-        <span className={css.name}>{name}</span>
+        <span className={css.name}>{text.name}</span>
       </span>
     </Tooltip>
   )

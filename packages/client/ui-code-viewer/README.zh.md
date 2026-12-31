@@ -73,7 +73,7 @@ Mod+C 写入以换行连接的各选区文本；没有选中内容时取每个�
 <a id="further-exploration"></a>
 ## 进一步探索
 
-- [ui-sidebar-documentpreview](../ui-sidebar-documentpreview/README.zh.md)——在右侧栏代码文件预览中消费 `code.viewer`，并在缺失或加载失败时回退到纯文本。
+- [ui-sidebar-documentpreview](../ui-sidebar-documentpreview/README.zh.md)——在右侧栏通过 `code.viewer` 预览代码文件和普通文本，查看器不可用时显示错误提示。
 - [code-language](../../util/code-language/README.zh.md)——用于解析语言标识并决定打包语法的文件名后缀表。
 - [shortcuts](../shortcuts/README.zh.md)——转发焦点按键并发布快捷键参考的应用快捷键服务。
 - [ui-slots](../ui-slots/README.zh.md)——可复用 Component Factory 的注册与渲染原语。

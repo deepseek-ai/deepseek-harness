@@ -37,7 +37,7 @@ export class StatsService extends Service {
 export const name = 'stats'
 
 export function apply(ctx: Context) {
-  ctx.plugin(StatsService)
+  ctx.use(StatsService)
 }
 ```
 
@@ -85,7 +85,7 @@ Because `ctx.on()` is an effect, the listener disappears with the plugin — no 
 |---|---|---|
 | emit | `ctx.emit(name, ...args)` | Synchronous broadcast; returned promises and values are not awaited or collected. |
 | parallel | `await ctx.parallel(name, ...args)` | All listeners run concurrently; awaited together. |
-| serial | `await ctx.serial(name, ...args)` | Listeners run in order, awaited; the first non-`null`/`false`/`undefined` return wins and stops the rest. |
+| serial | `await ctx.serial(name, ...args)` | Listeners run in order, awaited; the first non-`null`/`undefined` return wins and stops the rest. |
 | bail | `ctx.bail(name, ...args)` | Synchronous version of serial. |
 | waterfall | `ctx.waterfall(name, ...args, next)` | Around-middleware; see below. |
 

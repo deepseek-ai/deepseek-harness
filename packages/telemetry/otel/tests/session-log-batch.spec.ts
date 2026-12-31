@@ -30,7 +30,7 @@ afterEach(async () => {
 beforeEach(async () => {
   ctx = new Context()
   cleanup.push(() => ctx.fiber.dispose())
-  await ctx.plugin(OTel)
+  await ctx.use(OTel)
   vi.stubEnv('OTEL_EXPORTER_OTLP_COMPRESSION', undefined)
   vi.stubEnv('OTEL_EXPORTER_OTLP_LOGS_COMPRESSION', undefined)
 })

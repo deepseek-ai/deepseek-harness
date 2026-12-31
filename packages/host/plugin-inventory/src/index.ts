@@ -94,7 +94,9 @@ export async function readPluginInventory(
     const fiberPhase = fiber === undefined ? null : FIBER_PHASE[fiber.state]
     let diagnostic: string | undefined
     if (fiber !== undefined && fiberPhase === 'failed') {
-      try { await fiber.await() } catch (error) { diagnostic = error instanceof Error ? error.message : String(error) }
+      const settled = await fiber.settle()
+      /* v8 ignore else -- a fiber read as failed has no phase in flight, so it settles FAILED */
+      if ('reason' in settled) diagnostic = settled.reason instanceof Error ? settled.reason.message : String(settled.reason)
     }
     entries.push({
       entryId: pluginEntryId(entry.id),

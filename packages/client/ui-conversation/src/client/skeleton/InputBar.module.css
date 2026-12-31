@@ -1,5 +1,9 @@
 
 .root {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: var(--dsh-conversation-viewport-height, 100dvh);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -11,6 +15,7 @@
 }
 
 .dock {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -40,6 +45,7 @@
 }
 
 .notice {
+  flex: none;
   width: 100%;
   max-width: var(--dsh-composer-card-max-width);
   margin-bottom: 6px;
@@ -52,6 +58,8 @@
 }
 
 .card {
+  flex: 1 1 auto;
+  min-height: 0;
   box-sizing: border-box;
   position: relative; /* overlay anchor positioning context */
   display: flex;
@@ -85,20 +93,17 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
-/* The composer owns these inheritance points even when a different plugin
-   supplies the content. Neither wrapper adds a flex item or a gap. */
-.attachments,
+/* The model slot inherits the label settings without adding a flex item. */
 .model {
   display: contents;
 }
 
 /* The card and notice consume the width caps. The controls below them and
    the statistics dock size themselves against their own containers. */
-.card > .scroll,
+.card > .draft,
 .card > .row,
 .card > .accessory,
 .card > .overlayAnchor,
-.card > .attachments,
 .dock {
   --dsh-chat-content-width: initial;
   --dsh-composer-card-max-width: initial;
@@ -144,10 +149,37 @@
 }
 
 .accessory {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 10px 12px 0;
+}
+
+/* The attachment rail and its gap come out of the expanded height. Keep
+   the same ceiling during collapse so the first frame cannot grow. */
+.draft {
+  position: relative;
+  --composer-resize-size: 28px;
+  --composer-rest-height: max(36px, min(230px, 50dvh, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));
+  --composer-expanded-height: max(var(--composer-rest-height), min(62dvh, 720px));
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: inherit;
+  min-height: 0;
+  max-height: var(--composer-expanded-height);
+}
+
+@media (pointer: coarse) {
+  .draft {
+    --composer-expanded-height: max(var(--composer-rest-height), min(55dvh, 720px));
+  }
+}
+
+/* Keep the last thumbnail, its remove button and the paging arrow clear of the resize button. */
+.card[data-composer-expandable] > .draft {
+  --dsh-composer-attachment-clearance: calc(var(--composer-resize-size) + 8px);
 }
 
 /* Floating overlay anchor (menu / popupSelect shell): entries position
@@ -158,15 +190,69 @@
   height: 0;
 }
 
+/* Only the scrollport uses this measurement. Text inside it changes on every keystroke. */
+@property --dsh-composer-content-height {
+  syntax: '*';
+  inherits: false;
+}
+
 /* The draft's scrollport, and the ONLY scrolling box in the composer. The
-   contenteditable grows with its content inside; the 14-line cap lives here
-   because this is the box the cap describes. */
+   contenteditable grows with its content inside. Short windows lower the
+   resting cap so manual expansion still gives the draft more room. */
 .scroll {
-  max-height: var(--dsh-composer-text-max-height);
+  /* Keep flex shrink active through collapse. The transition starts at the
+     requested height, which can exceed the space left by the other rows. */
+  flex: 1 1 auto;
+  min-height: 36px;
+  height: min(var(--dsh-composer-content-height), var(--composer-rest-height));
+  max-height: var(--composer-rest-height);
   overflow-y: auto;
+  transition-property: var(--dsh-composer-transition-properties, height, max-height);
+  transition-duration: 260ms;
+  transition-timing-function: cubic-bezier(0.2, 0.75, 0.3, 1);
   /* Keeps the bar off the card's right border; .input's right pad gives the
      4px back so the text column is unchanged. */
   margin-right: 4px;
+}
+
+.card[data-composer-expanded] > .draft > .scroll {
+  height: var(--composer-expanded-height);
+  max-height: var(--composer-expanded-height);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll {
+    transition: none;
+  }
+}
+
+.resizeButton {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border: 0;
+  color: var(--dsw-alias-label-secondary);
+  background: transparent;
+  inset: 2px 10px auto auto;
+  width: var(--composer-resize-size);
+  height: var(--composer-resize-size);
+  border-radius: 999px;
+  corner-shape: round;
+  cursor: pointer;
+  transition: opacity 100ms ease-out;
+}
+
+.resizeButton:disabled { cursor: default; }
+.resizeButton:disabled > svg { opacity: 0.5; }
+
+/* A shortened expanded draft still needs its collapse control. */
+.scroll:not([data-draft-over-two-lines]) + .resizeButton[aria-expanded='false'] {
+  visibility: hidden;
+  opacity: 0;
+}
+
+@media (hover: hover) {
+  .resizeButton:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
 }
 
 /* The card's corner arc still overlaps the scrollport's top (8px top
@@ -262,6 +348,10 @@
   user-select: none;
 }
 
+/* Keep the wrap width stable when the third line reveals the button. */
+.card[data-composer-expandable] .input { padding-inline-end: 32px; }
+.card[data-composer-expandable] .placeholder { inset-inline-end: 32px; }
+
 .inputDisabled {
   color: var(--dsw-alias-label-tertiary);
   cursor: not-allowed;
@@ -290,6 +380,7 @@
 /* Toolbar: attach + Plan + Read-only on the left; model + send on the right
    (figma Input_Bottom chrome). */
 .row {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -454,6 +545,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .resizeButton {
+    transition: none;
+  }
   .sendingSpinner {
     animation-duration: 2400ms;
   }

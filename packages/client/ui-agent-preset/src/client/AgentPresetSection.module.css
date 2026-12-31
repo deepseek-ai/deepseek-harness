@@ -6,6 +6,94 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.groupHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.groupHeader .advancedButton {
+  color: var(--dsw-alias-label-tertiary);
+  padding: 0 6px;
+  margin-left: auto;
+}
+
+.advancedButton[aria-expanded='true'],
+.advancedButton:focus-visible {
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .advancedButton:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.advancedPanel {
+  --dsh-preset-window-top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  position: fixed;
+  top: calc(anchor(bottom) + 4px);
+  right: anchor(right);
+  bottom: 12px;
+  left: 16px;
+  align-self: start;
+  margin-left: auto;
+  position-try-fallbacks: --dsh-preset-above, --dsh-preset-window, --dsh-preset-wide-window;
+  z-index: 1100;
+  box-sizing: border-box;
+  max-width: 336px;
+  height: fit-content;
+  max-height: calc(100dvh - 12px - var(--dsh-preset-window-top));
+  overflow-y: auto;
+  padding: 0 16px;
+  border: 0;
+  box-shadow: var(--dsw-elevation-panel);
+}
+
+.switchRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.switchRow + .switchRow {
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.switchLabel {
+  font-weight: 500;
+}
+
+@position-try --dsh-preset-above {
+  top: var(--dsh-preset-window-top);
+  bottom: calc(anchor(top) + 4px);
+  align-self: end;
+}
+
+@position-try --dsh-preset-window {
+  top: var(--dsh-preset-window-top);
+}
+
+@position-try --dsh-preset-wide-window {
+  top: var(--dsh-preset-window-top);
+  right: 12px;
+}
+
+.switchHint {
+  margin-top: 4px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
 .title {
   margin: 0;
   font-size: 16px;
@@ -40,14 +128,18 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.cards {
+.builtInCards,
+.customCards {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
-  /* Match neighboring cards within a row, without stretching shorter rows. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+}
+
+.customCards {
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
 }
 
 .card {
@@ -213,6 +305,7 @@
 
 .cardIdentity {
   flex: 1;
+  flex-wrap: wrap;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -222,11 +315,9 @@
 .cardName {
   min-width: 0;
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* Bounded to four lines. A preset publishes its own description, so one long

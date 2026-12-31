@@ -11,8 +11,8 @@ async function registry() {
   onTestFinished(async () => { await ctx.fiber.dispose() })
   const manager = fakeManager([{ name: 'acme', configured: true, status: { state: 'waiting-authorization', reason: 'missing', lastError: 'none' } }])
   ctx.provide('mcpManager', manager)
-  await ctx.plugin(ConnectorAccounts)
-  const service = ctx.plugin(McpAccounts)
+  await ctx.use(ConnectorAccounts)
+  const service = ctx.use(McpAccounts)
   await service
   return { ctx, manager, service }
 }

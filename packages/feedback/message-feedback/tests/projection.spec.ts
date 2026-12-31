@@ -141,9 +141,9 @@ describe('messageFeedbackProjection', () => {
   it('restores a checkpoint baseline and folds the suffix to the full value on the real registry', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(SessionStore)
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
+      await ctx.use(SessionStore)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjectionRegistry)
       const handle = await ctx.sessionProjections.register(messageFeedbackProjection)
       const session = await createLiveSession(ctx, { id: brandString<SessionId>('projection-registry') })
       expect(handle.stateOf(session)).toEqual({ owner: session.id, items: [], targets: [] })

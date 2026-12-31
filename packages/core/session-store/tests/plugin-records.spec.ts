@@ -120,8 +120,8 @@ describe('plugin records', () => {
   it('publishes a record to session/event observers and contains a reentrant record', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
     const warnings: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
     const session = (await fixtureLive(ctx, brandString<SessionId>('observed-record')))

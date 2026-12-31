@@ -138,9 +138,10 @@ function latestUserQuestion(session: Session | undefined): string | undefined {
 }
 
 /**
- * Register the Search API and Fetch API providers over one live settings section. Each operation reads one settings
- * snapshot and the route of the initiating Session's latest model request; each `ready()` call reads one settings
- * snapshot and the route its caller names. Both resolve the same ordered credentials.
+ * Register the Search API provider, with its image search, and the Fetch API provider over one live settings
+ * section. Each operation reads one settings snapshot and the route of the initiating Session's latest model request;
+ * each `ready()` call reads one settings snapshot and the route its caller names. Both resolve the same ordered
+ * credentials.
  * @param ctx - plugin context owning both registrations.
  * @param config - live settings, read once per operation.
  */
@@ -169,6 +170,7 @@ export function apply(ctx: Context, config: Config): void {
     available: () => searchApi.available(),
     ready: ready('search'),
     search: (request, signal) => searchApi.search(request, signal),
+    searchImages: (request, signal) => searchApi.searchImages(request, signal),
   })
   ctx.web.registerFetchProvider({
     id: fetchApi.id,

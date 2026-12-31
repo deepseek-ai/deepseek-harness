@@ -63,6 +63,8 @@ def runtime_filenames(executable_name: str) -> tuple[str, ...]:
     if executable_name.endswith(".exe"):
         return (executable_name, f"{executable_name.removesuffix('.exe')}-rg.exe")
     names = (executable_name, f"{executable_name}-rg")
+    if "-linux-" in executable_name:
+        return (*names, f"{executable_name}-landlock-run")
     return (*names, f"{executable_name}-spawn-helper") if "-macos-" in executable_name else names
 
 

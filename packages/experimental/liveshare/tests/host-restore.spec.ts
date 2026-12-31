@@ -612,7 +612,7 @@ describe('liveshare owner host', () => {
         throw new Error('mount aborted after the claim')
       },
     }
-    const fiber = host.plugin(mounting, { ownerStateFile: file } satisfies Config)
+    const fiber = host.use(mounting, { ownerStateFile: file } satisfies Config)
     await fiber.inertia
     await vi.waitFor(() => { expect(existsSync(ownerHostClaimPath(root))).toBe(false) })
     // The claim names no holder, so the next start takes the state over instead of reading it.

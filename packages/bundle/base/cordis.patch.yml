@@ -502,11 +502,10 @@
     # The shared base enables the stable model-facing web_search and web_fetch
     # tools. The Web app disables this host row and composes both tools per agent
     # preset; products with a stricter network policy override tool-web. Search
-    # composes no fixed provider, so dsh-web selects per model provider route:
-    # legacy Messages search (deepseek-official) for a conversation on a DeepSeek
-    # model route, because DeepSeek makes no per-search charge for it, and the
-    # DeepSeek Search API (deepseek-search-api) for every other route. Fetch
-    # defaults to the
+    # composes no fixed provider, so dsh-web selects the DeepSeek Search API
+    # (deepseek-search-api) on every model provider route; it serves text and
+    # image search. Legacy Messages search (deepseek-official) runs only when
+    # searchProvider or DSH_WEB_SEARCH_PROVIDER selects it. Fetch defaults to the
     # anonymous local fetcher (http). The DeepSeek Search and Fetch APIs
     # (deepseek-search-api, deepseek-fetch-api) follow the conversation: on the
     # deepseek-account route they send the account token to that route's

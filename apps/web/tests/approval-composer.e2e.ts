@@ -29,9 +29,6 @@ const MODE = webSnapshotMode()
 const TOKENS = Array.from({ length: 220 }, (_, index) => `tok${((index + 1) * 7919 % 99991).toString(36)}`).join(' ')
 const PROMPT = `Write a file named notes.txt in the workspace containing exactly this text on one line: ${TOKENS}. Use one bash command with the literal text inline. Then reply with the single word DONE and stop.`
 
-/** Draft used to measure the composer's own text cap: enough lines to pass it. */
-const CAP_PROBE = Array.from({ length: 40 }, (_, index) => `line ${index}`).join('\n')
-
 describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] as const)('web e2e: approval takeover through %s', (method) => {
   let scaffold: WebScaffold
   let browser: Browser
@@ -62,12 +59,6 @@ describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] a
     }
     const input = page.locator('[data-composer-input]').first()
     await input.waitFor({ timeout: 10_000 })
-
-    // Derive the expected cap from the live composer instead of duplicating its pixel value.
-    await input.fill(CAP_PROBE)
-    const composerCap = await input.evaluate(el => el.closest('[data-input-scroll]')?.clientHeight ?? 0)
-    expect(composerCap).toBeGreaterThan(0)
-    await input.fill('')
 
     await page.locator('[aria-label^="Access mode"]').click()
     await page.getByRole('menuitem', { name: 'Read Only' }).click()
@@ -140,6 +131,7 @@ describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] a
           return {
             buttons: buttons.length,
             capped: region === null ? 0 : region.clientHeight,
+            cap: region === null ? 0 : Number.parseFloat(getComputedStyle(region).maxHeight),
             // A scrolling region proves the cap is genuinely engaged; without
             // it every assertion below would hold vacuously.
             scrolls: region === null ? false : region.scrollHeight > region.clientHeight,
@@ -151,8 +143,11 @@ describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] a
         })
         expect(geometry.buttons).toBe(2)
         expect(geometry.scrolls).toBe(true)
-        // The panel and composer share one cap; allow sub-pixel layout variance.
-        expect(Math.abs(geometry.capped - composerCap)).toBeLessThan(1)
+        // The takeover panel caps at the composer seat's takeover height; the
+        // ordinary composer keeps its own shorter resting cap. Allow sub-pixel
+        // layout variance.
+        expect(geometry.cap).toBeGreaterThan(0)
+        expect(Math.abs(geometry.capped - geometry.cap)).toBeLessThan(1)
         expect(geometry.actionsTop).toBeGreaterThan(0)
         expect(geometry.actionsBottom).toBeLessThanOrEqual(geometry.viewport)
         expect(geometry.actionsBottom).toBeLessThanOrEqual(geometry.cardBottom)

@@ -45,6 +45,15 @@ pnpm dsh web --patch ./scratch-plugin/cordis.yml
 
 打开 `http://127.0.0.1:3080`，然后输入：`Use the greet tool to greet Ada.` 模型可以调用 `greet`，并收到 `Hello, Ada!` 这一工具结果。
 
+<a id="headless"></a>
+## 测试无界面工具
+
+headless 配置默认使用 `run_code`，模型通过生成的 TypeScript SDK 调用你的工具。要测试模型直接调用同一插件的工具，在仓库根目录运行命令时加上[原生工具补丁](../../../../apps/cli/config/examples/native.patch.yml)。
+
+```sh
+pnpm dsh headless --patch ./scratch-plugin/cordis.yml --patch apps/cli/config/examples/native.patch.yml "Use the greet tool to greet Ada."
+```
+
 ## 下一步
 
 - [插件配置](./config.zh.md) — 让问候语可配置。

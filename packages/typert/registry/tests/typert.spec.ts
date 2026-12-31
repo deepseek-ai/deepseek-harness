@@ -38,7 +38,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 
 async function makeCtx(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(TypertRegistry)
   return ctx
 }
 
@@ -121,7 +121,7 @@ describe('TypertRegistry', () => {
     const descriptor = info.methods['goals/create']!
     expect(info.descriptors[0]).toBe(descriptor)
     try {
-      const owner = ctx.plugin({
+      const owner = ctx.use({
         inject: ['typert'],
         apply(ctx) {
           ctx.typert.register({ ...toolsContribution(), invocations: info.descriptors })
@@ -195,7 +195,7 @@ describe('TypertRegistry', () => {
 
   it('follows the registering plugin fiber lifecycle', async () => {
     const ctx = await makeCtx()
-    const fiber = ctx.plugin(Object.assign(
+    const fiber = ctx.use(Object.assign(
       (child: Context) => { child.typert.register(toolsContribution()) },
       { inject: ['typert'] },
     ))
@@ -332,7 +332,7 @@ describe('TypertRegistry', () => {
     }
     const changes: string[] = []
     ctx.typert.remotes.subscribe((change) => { changes.push(`${change.kind}:${change.key}`) })
-    const fiber = ctx.plugin(Object.assign(
+    const fiber = ctx.use(Object.assign(
       (child: Context) => { child.typert.remotes.register(contribution) },
       { inject: ['typert'] },
     ))
@@ -429,7 +429,7 @@ describe('TypertRegistry', () => {
     const ctx = await makeCtx()
     const changes: TypertRegistryChange[] = []
     ctx.typert.resources.subscribe((change) => { changes.push(change) })
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       inject: ['typert'],
       apply: (pluginCtx: Context) => { pluginCtx.typert.resources.register('registryFixture', { field: 'fixtureId' }) },
     })
@@ -455,7 +455,7 @@ describe('TypertRegistry', () => {
     const resolve = () => 'fixture-id'
     const changes: TypertRegistryChange[] = []
     ctx.typert.resources.subscribe((change) => { changes.push(change) })
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       inject: ['typert'],
       apply: (pluginCtx: Context) => { pluginCtx.typert.resources.register('registryFixture', { resolve }) },
     })
@@ -483,7 +483,7 @@ describe('TypertRegistry', () => {
     expect(resolve?.({ args: {}, parameters: [] })).toBe('prototype-id')
     const opaque = {} as TypertResourceDeclaration
     const other = new Context()
-    await other.plugin(TypertRegistry)
+    await other.use(TypertRegistry)
     expect(() => other.typert.resources.register('registryFixture', opaque))
       .toThrow('declares neither a field nor a resolve function')
     await other.fiber.dispose()
@@ -760,7 +760,7 @@ describe('TypertRegistry', () => {
 
   it('installs the registry through the Client entry without importing the Host entry', async () => {
     const ctx = new Context()
-    await ctx.plugin({ inject: clientRegistryInject, apply: applyClientRegistry })
+    await ctx.use({ inject: clientRegistryInject, apply: applyClientRegistry })
     expect(ctx.typert.list()).toEqual([])
   })
 

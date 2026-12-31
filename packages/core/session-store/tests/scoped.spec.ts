@@ -13,8 +13,8 @@ const testId = (value: string): SessionId => brandString<SessionId>(value)
 async function mount(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
   return ctx
 }
 
@@ -22,7 +22,7 @@ async function mintScope(ctx: Context, name: string): Promise<Scope> {
   let scope!: Scope
   // The scoped context resolves services through the MINTING plugin's
   // dependency chain — the minter must inject what scope holders will reach.
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, { name }) },
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, { name }) },
     { inject: ['sessions'] }))
   return scope
 }
@@ -66,6 +66,26 @@ describe('session dispatch carriers', () => {
     const bare = (await fixtureLive(ctx, testId('bare-event')))
     bare.append('turn/start', { turn: 1 })
     expect(heard).toEqual(['global:turn/start'])
+  })
+
+  it('a session entered through a scoped context checks before-append in that scope', async () => {
+    const ctx = await mount()
+    const scope = await mintScope(ctx, 'owner')
+    const otherScope = await mintScope(ctx, 'other')
+    const heard: string[] = []
+    ctx.on('session/before-append', (_session, event) => void heard.push(`global:${event.type}`))
+    scope.ctx.on('session/before-append', (_session, event) => void heard.push(`owner:${event.type}`))
+    otherScope.ctx.on('session/before-append', (_session, event) => {
+      heard.push(`other:${event.type}`)
+      return new Error('another scope must not reject')
+    })
+
+    const owned = (await fixtureLive(scope.ctx, testId('before-append-owned')))
+    owned.append('turn/start', { turn: 1 })
+    const bare = (await fixtureLive(ctx, testId('before-append-bare')))
+    bare.append('turn/start', { turn: 1 })
+
+    expect(heard).toEqual(['global:turn/start', 'owner:turn/start', 'global:turn/start'])
   })
 
   it('reuses the captured owner carrier for the paired disposal notification', async () => {

@@ -24,13 +24,13 @@ const GUIDANCE = 'Tools named `mcp__linear__*` come from the Linear plugin. In u
 
 async function fixture(servers: Record<string, unknown> = {}) {
   const world = await oauthWorld()
-  await world.ctx.plugin(McpResources)
+  await world.ctx.use(McpResources)
   await managerProfile(world.ctx, { base: { servers } })
   const view = () => world.ctx.mcpManager.list().find(entry => entry.name === 'linear')
   const state = async (expected: McpManagedServerStatus['state']) => {
     await vi.waitFor(() => { expect(view()?.status.state).toBe(expected) }, { timeout: 5000 })
   }
-  const mount = (config: Partial<Linear.Config> = {}) => world.ctx.plugin(Linear, { url: world.origin + '/mcp', ...config })
+  const mount = (config: Partial<Linear.Config> = {}) => world.ctx.use(Linear, { url: world.origin + '/mcp', ...config })
   const prompt = async () => renderPrompt(await world.ctx.systemPrompt.assemble())
   const ping = () => executeToolFixture(world.ctx, {
     callId: ToolCallId('linear-ping'), name: 'mcp__linear__ping', arguments: {}, signal: new AbortController().signal,
@@ -39,7 +39,7 @@ async function fixture(servers: Record<string, unknown> = {}) {
   const agent = async (): Promise<Agent> => {
     const holder: { ctx?: Context } = {}
     const created = holder as Agent
-    await world.ctx.plugin({ inject: ['tools'], apply(inner: Context) { holder.ctx = createScope(inner, created).ctx } })
+    await world.ctx.use({ inject: ['tools'], apply(inner: Context) { holder.ctx = createScope(inner, created).ctx } })
     await world.ctx.serial('agent/created', { agent: created, source: 'startup' })
     return created
   }
@@ -59,7 +59,7 @@ it('registers Linear for the plugin lifetime and reuses the saved grant after re
   const b = await fixture()
   // Eager tools register for the Host, so the test calls them without an agent.
   const first = b.mount({ toolLoading: 'eager' })
-  await first.await()
+  await first
   await b.state('waiting-authorization')
   expect(b.view()?.status).toMatchObject({ reason: 'missing' })
   expect(await b.prompt()).toContain(GUIDANCE)
@@ -75,7 +75,7 @@ it('registers Linear for the plugin lifetime and reuses the saved grant after re
   expect(await b.grant()).toBe(true)
 
   const tokens = b.tokens()
-  await b.mount({ toolLoading: 'eager' }).await()
+  await b.mount({ toolLoading: 'eager' })
   await b.state('connected')
   expect(await b.ping()).toMatchObject({ isError: false })
   expect(b.view()?.authorization).toBeUndefined()
@@ -87,7 +87,7 @@ it('keeps Linear tools hidden from an agent until it loads them, unless loading 
   const b = await fixture()
   const agent = await b.agent()
   const onDemand = b.mount()
-  await onDemand.await()
+  await onDemand
   await b.authorize()
   expect(b.ctx.tools.get('mcp__linear__ping', agent)).toBeUndefined()
   expect(b.ctx.tools.get('mcp__linear__load_tools', agent)).toBeDefined()
@@ -99,7 +99,7 @@ it('keeps Linear tools hidden from an agent until it loads them, unless loading 
 
   await onDemand.dispose()
   const other = await b.agent()
-  await b.mount({ toolLoading: 'eager' }).await()
+  await b.mount({ toolLoading: 'eager' })
   await b.state('connected')
   expect(b.ctx.tools.get('mcp__linear__ping', other)).toBeDefined()
 })
@@ -117,11 +117,11 @@ async function until(
 
 it('shows the Linear account on the Plugins page while the account registry runs, and withdraws it with the plugin', async () => {
   const b = await fixture()
-  await b.ctx.plugin(ConnectorAccounts)
-  await b.ctx.plugin(McpAccounts)
+  await b.ctx.use(ConnectorAccounts)
+  await b.ctx.use(McpAccounts)
   const stream = b.ctx.connectorAccounts.watch(new AbortController().signal)[Symbol.asyncIterator]()
   const plugin = b.mount()
-  await plugin.await()
+  await plugin
   const shown = await until(stream, view => view.accounts[0]?.display.phase === 'disconnected')
   expect(shown.accounts).toHaveLength(1)
   expect(shown.accounts[0]).toMatchObject({
@@ -134,12 +134,12 @@ it('shows the Linear account on the Plugins page while the account registry runs
 
 it('refuses to load when a configured server already uses the Linear name', async () => {
   const b = await fixture({ linear: { transport: 'streamable-http', url: 'https://linear.example/mcp', enabled: false } })
-  await expect(b.mount().await()).rejects.toThrow('server "linear" is already configured or registered')
+  await expect(b.mount()).rejects.toThrow('server "linear" is already configured or registered')
   expect(await b.prompt()).not.toContain(GUIDANCE)
 })
 
 it('refuses to load when a configured server already uses the Linear credential key', async () => {
   const b = await fixture({ tracker: { transport: 'streamable-http', url: 'https://tracker.example/mcp', oauth: { credentialKey: 'mcp-client/linear' }, enabled: false } })
-  await expect(b.mount().await()).rejects.toThrow('OAuth credentialKey is already assigned to another server')
+  await expect(b.mount()).rejects.toThrow('OAuth credentialKey is already assigned to another server')
   expect(await b.prompt()).not.toContain(GUIDANCE)
 })

@@ -1,17 +1,17 @@
-- heading "Automatische Autorisierungsüberprüfung" [level=3]
+- heading "Automatischer Berechtigungsmodus" [level=3]
 - text: v{{version}} Experimentell
-- paragraph: "Fügt den Zugriffsmodus „Auto review“ hinzu: Vor jedem Tool-Aufruf prüft ein Modell den Aufruf anhand Ihrer Anforderung; zugelassene Aufrufe laufen sofort, abgelehnte Aufrufe warten auf Ihre Genehmigung."
+- paragraph: Fügt den Automatikmodus hinzu, der vor der Ausführung mithilfe eines Modells automatisch beurteilt, ob Aktionen des Agenten gefährlich sind.
 - status
-- switch "Aktivieren Sie Automatische Autorisierungsüberprüfung": Aktivieren
-- img "Auto review chosen in the access mode menu, and an approval request for a call it denied"
-- tablist "Automatische Autorisierungsüberprüfung":
+- switch "Aktivieren Sie Automatischer Berechtigungsmodus": Aktivieren
+- img "Auto picked in the access mode menu, and a response whose rejected call stopped another call"
+- tablist "Automatischer Berechtigungsmodus":
   - tab "Einstellungen" [selected]
 - tabpanel "Einstellungen":
   - heading "Komponenten" [level=4]
   - text: 1 insgesamt
   - list:
     - listitem:
-      - text: "Automatische Autorisierungsüberprüfung Fügt den Zugriffsmodus „Auto review“ hinzu: Vor jedem Tool-Aufruf prüft ein Modell den Aufruf anhand Ihrer Anforderung; zugelassene Aufrufe laufen sofort, abgelehnte Aufrufe warten auf Ihre Genehmigung."
+      - text: Automatischer Berechtigungsmodus Fügt den Automatikmodus hinzu, der vor der Ausführung mithilfe eines Modells automatisch beurteilt, ob Aktionen des Agenten gefährlich sind.
       - code: auto-review
       - code: "@deepseek-ai/dsh-experimental-auto-review"
       - text: Aus

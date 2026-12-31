@@ -31,7 +31,7 @@ it('registers patch guidance when enabled and removes tool and section on dispos
     + 'prefer it over multiple edit calls when a change spans several files or separated regions.')
   const key = {}
   let scope!: Scope
-  await t.ctx.plugin(Object.assign((ctx: Context) => { scope = createScope(ctx, key) }, { inject: ['tools', 'systemPrompt'] }))
+  await t.ctx.use(Object.assign((ctx: Context) => { scope = createScope(ctx, key) }, { inject: ['tools', 'systemPrompt'] }))
   const section = () => t.ctx.systemPrompt.assemble({ scope: key }).then(value => value.sections.find(section => section.name === 'tool:apply_patch'))
   expect((await section())?.text).toBe(guidance)
   const removeRestriction = scope.ctx.tools.restrict({ deny: ['apply_patch'] })
@@ -111,7 +111,7 @@ it('keeps a partial move as a value with its destination diff and exact stop tex
   vi.spyOn(t.fs, 'moveFile').mockImplementation(async (source, destination, options, signal) => {
     // Preserve the actual destination write while deterministically retaining the source.
     const read = await t.fs.readText(source)
-    const outcome = await t.fs.writeText(destination, 'new\n', options.expectedDestination, signal)
+    const outcome = await t.fs.writeText(destination, 'new\n', { createMode: 0o644, expected: options.expectedDestination }, signal)
     return { sourceBefore: read, destination: outcome, sourceDeleted: false,
       sourceFailure: { code: 'FS_PERMISSION_DENIED', message: 'source removal denied' } }
   })
@@ -171,8 +171,7 @@ class PatchPtcRuntime extends PtcRuntime {
 
 it('dispatches native and PTC patch calls with identical values', async () => {
   const t = await setup({ policy: false })
-  const p = await setup({ toolMode: 'ptc', policy: false })
-  await p.ctx.plugin(PatchPtcRuntime)
+  const p = await setup({ toolMode: 'ptc', policy: false, ptcRuntime: PatchPtcRuntime })
   const runtime = p.ctx.ptcRuntime as PatchPtcRuntime
   runtime.patch = patch(update(resolve(t.workspace, 'a')))
   await t.file('a', 'old\n')

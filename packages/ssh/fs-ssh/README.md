@@ -31,6 +31,8 @@ Mount this provider with [`dsh-ssh`](../ssh/README.md) and `sandboxPolicy`; use 
 
 Reads preserve the shared filesystem error codes. All six mutations send the resolved per-call policy to the helper; `patchText`, `deleteFile`, and `moveFile` use `fs.patch`, `fs.delete`, and `fs.move`, with guards and results matching the local provider. `writeBytes` sends the exact bytes as base64 to `fs.writeBytes`; one write accepts at most 8 MiB, and a larger one fails with `FS_TOO_LARGE` before anything is sent. Lost transport reports an I/O failure; a mutation may already have committed and is not retried automatically.
 
+Both write methods forward `FsWriteOptions` to the helper. The remote host applies its umask to the requested creation mode. If only the write options are invalid, the provider reports `FS_INVALID_ARGUMENT`. A malformed SSH request outside those options, including an invalid policy, causes `FS_IO_ERROR`.
+
 -----
 
 <a id="understand-the-implementation"></a>

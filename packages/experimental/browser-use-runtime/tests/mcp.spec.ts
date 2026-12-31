@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import BrowserUse from '@deepseek-ai/dsh-browser-use'
@@ -40,6 +40,8 @@ const activations: Promise<void>[] = []
 const TOOL = 'mcp__browser-fixture__visit'
 
 afterEach(async () => {
+  // Let gate-mode discovery settle before disposing so a failed assertion cannot leave a pending MCP load.
+  await Promise.allSettled(roots.map(root => writeFile(join(root, 'release'), '')))
   const disposed = await Promise.allSettled(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
   await Promise.all(activations.splice(0))
   const removed = await Promise.allSettled(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
@@ -104,7 +106,7 @@ async function load(exclusive = false, mode?: string, toolCallTimeoutMs?: number
   const ctx = new Context()
   contexts.push(ctx)
   ctx.baseUrl = pathToFileURL(root).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   ctx.loader.internal = {
     version: 'v2',
@@ -192,23 +194,25 @@ it('requires a browser mode and validates launch and attachment settings', () =>
 it('waits for SystemPrompt and ToolRuntime before reserving the provider', async () => {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(BrowserUse)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(Projections)
-  await ctx.plugin(Agents)
+  await ctx.use(BrowserUse)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(Projections)
+  await ctx.use(Agents)
   provideWorkingDirectoryFixture(ctx)
-  const tools = ctx.plugin(Tools)
-  const browser = ctx.plugin({
+  const tools = ctx.use(Tools)
+  const browser = ctx.use({
     inject: ['browserUse', 'agents', 'tools', 'systemPrompt', 'workingDirectory'],
     apply(provider: Context) {
       mountSessionMcp(provider, { name: 'browser-fixture', exclusive: true, command: process.execPath, args: [fixture] })
     },
   })
-  await Promise.all([tools, browser])
+  expect(await tools.settle()).toEqual({ state: FiberState.PENDING, inject: ['systemPrompt'] })
+  expect(await browser.settle()).toEqual({ state: FiberState.PENDING, inject: ['tools', 'systemPrompt'] })
   expect(ctx.get('tools')).toBeUndefined()
   expect(ctx.browserUse.providerName).toBeUndefined()
-  await ctx.plugin(SystemPrompt)
-  await Promise.all([tools, browser])
+  await ctx.use(SystemPrompt)
+  await tools
+  await browser
   expect(ctx.browserUse.providerName).toBe('browser-fixture')
 })
 
@@ -295,7 +299,7 @@ describe('Session MCP Loader composition', () => {
   })
 
   it('allows another Session to answer while attached-browser discovery is pending', async () => {
-    const { ctx, root, model, browser } = await load(true, 'hold')
+    const { ctx, root, model, browser } = await load(true, 'gate')
     const first = observeActivation(ctx.agents.create({ sessionId: brandString<SessionId>('first') }))
     await expect.poll(async () => (await events(root)).some(event => event.event === 'probe')).toBe(true)
     const second = await ctx.agents.create({ sessionId: brandString<SessionId>('second'), agentOptions: { provider: 'fixture', model: 'fixture' } })
@@ -304,13 +308,14 @@ describe('Session MCP Loader composition', () => {
     expect(model.requests).toHaveLength(1)
     expect(model.requests[0]?.tools ?? []).toEqual([])
     expect((await events(root)).filter(event => event.event === 'start')).toHaveLength(1)
+    await writeFile(join(root, 'release'), '')
+    const firstHandle = await first
     await browser.dispose()
-    await expect(first).rejects.toThrow()
-    expect(ctx.agents.get(brandString<SessionId>('first'))).toBeUndefined()
-    expect(ctx.sessions.get(brandString<SessionId>('first'))).toBeUndefined()
+    expect(ctx.agents.get(brandString<SessionId>('first'))).toBe(firstHandle.agent)
+    await firstHandle.dispose()
   })
 
-  it('rolls back failed discovery and stops a child when unload interrupts discovery', async () => {
+  it('rolls back failed discovery and unloads after a pending discovery completes', async () => {
     const failed = await load(false, 'fail', undefined, [TOOL, '<unlisted-tools>'])
     let failedAgent!: Agent
     const laterListener = vi.fn()
@@ -329,12 +334,13 @@ describe('Session MCP Loader composition', () => {
     expect(failed.ctx.tools.getAll(failedAgent)).toEqual([])
     expect((await events(failed.root)).filter(event => event.event === 'initialize')).toHaveLength(1)
     await expectEnded(failed.root)
-    const held = await load(false, 'hold')
+    const held = await load(false, 'gate')
     const pendingOwner = observeActivation(held.ctx.agents.create({ sessionId: brandString<SessionId>('pending') }))
     await expect.poll(async () => (await events(held.root)).some(event => event.event === 'probe')).toBe(true)
+    await writeFile(join(held.root, 'release'), '')
+    const owner = await pendingOwner
     await held.browser.dispose()
-    await expect(pendingOwner).rejects.toThrow()
-    expect(held.ctx.agents.get(brandString<SessionId>('pending'))).toBeUndefined()
+    await owner.dispose()
     await expectEnded(held.root)
   })
 
@@ -380,7 +386,7 @@ describe('Session MCP Loader composition', () => {
 
   it('denies inherited browser resources and instructions while keeping unrelated MCP servers usable', async () => {
     const { ctx, root } = await load(true)
-    await ctx.plugin(McpResources)
+    await ctx.use(McpResources)
     ctx.mcpResources.register('docs', { request: async () => ({ contents: [{ uri: 'docs://memo', text: 'Independent document.' }] }) })
     const parent = await ctx.agents.create({ sessionId: brandString<SessionId>('resource-parent') })
     const child = await ctx.agents.create({
@@ -413,7 +419,7 @@ describe('Session MCP Loader composition', () => {
 
   it('keeps a blocked child\'s browser bindings under a PTC root and still refuses their calls', async () => {
     const { ctx } = await load(true)
-    await ctx.plugin(PresentationRuntime)
+    await ctx.use(PresentationRuntime)
     const parent = await ctx.agents.create({ sessionId: brandString<SessionId>('ptc-parent') })
     await warm(ctx, parent.agent)
     const definition = ctx.tools.get(TOOL, parent.agent)
@@ -422,7 +428,7 @@ describe('Session MCP Loader composition', () => {
       sessionId: brandString<SessionId>('ptc-child'),
       setup: (inner, agent) => {
         bindScopeParent(agent, parent.agent)
-        inner.plugin(PtcToolRegistry)
+        inner.use(PtcToolRegistry)
       },
     })
     await child.agent.whenIdle()
@@ -501,7 +507,7 @@ describe('Session MCP Loader composition', () => {
 
   it('uses the child connection for resources and serializes them with browser tools exactly once', async () => {
     const { ctx } = await load()
-    await ctx.plugin(McpResources)
+    await ctx.use(McpResources)
     const parent = await ctx.agents.create({ sessionId: brandString<SessionId>('parent') })
     const child = await ctx.agents.create({
       sessionId: brandString<SessionId>('child'),
@@ -554,14 +560,14 @@ describe('Session MCP Loader composition', () => {
 
   it('holds an immediate PTC turn until the first SDK includes browser tools', async () => {
     const { ctx, root, model } = await load(false, 'gate', undefined, ['run_code', '<unlisted-tools>'])
-    await ctx.plugin(PresentationRuntime)
+    await ctx.use(PresentationRuntime)
     let created = false
     let initializing!: Agent
     const creation = observeActivation(ctx.agents.create({
       sessionId: brandString<SessionId>('ptc-first-request'), agentOptions: { provider: 'fixture', model: 'fixture' },
       setup: (inner, agent) => {
         initializing = agent
-        inner.plugin(PtcToolRegistry)
+        inner.use(PtcToolRegistry)
         inner.on('agent/created', () => {
           agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Describe the available browser tools.' }], source: { kind: 'user' } }))
         }, { prepend: true })
@@ -598,6 +604,8 @@ describe('Session MCP Loader composition', () => {
     }))
     await expect.poll(async () => (await events(root)).some(event => event.event === 'probe')).toBe(true)
     controller.abort(new Error('cancel browser startup'))
+    // The canceled creation's mount still waits for its in-flight discovery; release it so its cleanup can finish.
+    await writeFile(join(root, 'release'), '')
     await expect(creation).rejects.toThrow('cancel browser startup')
     expect(model.requests).toEqual([])
     expect(ctx.agents.get(initializing.id)).toBeUndefined()
@@ -605,7 +613,6 @@ describe('Session MCP Loader composition', () => {
     expect(ctx.tools.getAll(initializing)).toEqual([])
     expect((await execute(ctx, initializing)).isError).toBe(true)
     await expectEnded(root)
-    await writeFile(join(root, 'release'), '')
     const successor = await ctx.agents.create({ sessionId: initializing.id })
     expect((await execute(ctx, successor.agent)).isError).toBe(false)
   })
@@ -649,7 +656,7 @@ describe('Session MCP Loader composition', () => {
 
   it('retains a live server directory and starts the resumed server in the current Session directory', async () => {
     const { ctx, root } = await load()
-    await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions') })
+    await ctx.use(JsonlSessionPersistence, { root: join(root, 'sessions') })
     await mkdir(join(root, 'original'))
     await mkdir(join(root, 'selected'))
     const original = await realpath(join(root, 'original'))
@@ -681,7 +688,7 @@ describe('Session MCP Loader composition', () => {
 
   it('awaits discovery on persisted resume and releases a canceled resume before retry', async () => {
     const { ctx, root, model } = await load(true, 'gate')
-    await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions') })
+    await ctx.use(JsonlSessionPersistence, { root: join(root, 'sessions') })
     await writeFile(join(root, 'release'), '')
     const sessionId = brandString<SessionId>('persisted-browser')
     const first = await ctx.agents.create({ sessionId, agentOptions: { provider: 'fixture', model: 'fixture' } })
@@ -704,10 +711,13 @@ describe('Session MCP Loader composition', () => {
     await expect.poll(async () => (await events(root)).filter(event => event.event === 'probe')).toHaveLength(2)
     expect(model.requests).toHaveLength(2)
     controller.abort(new Error('cancel browser resume'))
+    // The canceled resume's mount still waits for its in-flight discovery; release it so its cleanup can finish.
+    await writeFile(join(root, 'release'), '')
     await expect(canceledResume).rejects.toThrow('cancel browser resume')
     expect(ctx.agents.get(sessionId)).toBeUndefined()
     expect(ctx.sessions.get(sessionId)).toBeUndefined()
     await expectEnded(root)
+    await rm(join(root, 'release'))
 
     let resumed = false
     const resuming = observeActivation(ctx.agents.resume({ resumeSessionId: sessionId }).then((handle) => {
@@ -728,7 +738,7 @@ describe('Session MCP Loader composition', () => {
     const { ctx, root, browser } = await load()
     await browser.dispose()
     const existing = await ctx.agents.create({ sessionId: brandString<SessionId>('existing') })
-    await ctx.plugin({
+    await ctx.use({
       inject: ['browserUse', 'agents', 'tools', 'systemPrompt', 'workingDirectory'],
       apply(inner: Context) {
         mountSessionMcp(inner, { name: 'browser-fixture', exclusive: false, command: process.execPath, args: [fixture, root] })

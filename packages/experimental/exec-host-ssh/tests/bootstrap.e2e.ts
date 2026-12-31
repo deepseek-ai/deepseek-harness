@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { z } from 'zod'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
@@ -27,10 +27,11 @@ describe.skipIf(process.platform === 'win32' || !existsSync(artifact))('SSH boot
     const state = join(directory, 'state.json')
     await writeFile(join(directory, 'package.json'), JSON.stringify({ type: 'commonjs' }))
     await writeFile(state, JSON.stringify({ hostname: 'box.example', port: '22', userKnownHosts: join(directory, 'user_known_hosts'), keyType: 'ssh-ed25519', keyBase64: key }))
-    await owner.plugin(LocalSubprocess)
-    await owner.plugin(LocalSandbox, {})
-    await owner.plugin(SandboxPolicy, { mode: 'danger-full-access' })
-    await owner.plugin(ExecHostRegistry)
+    await owner.use(LocalSubprocess)
+    await owner.use(LocalSandbox, {})
+    // The sandbox policy waits for the Session projections, which this composition does not mount.
+    expect(await owner.use(SandboxPolicy, { mode: 'danger-full-access' }).settle()).toEqual({ state: FiberState.PENDING, inject: ['sessionProjections'] })
+    await owner.use(ExecHostRegistry)
     const daemon = join(directory, "remote destination's", 'daemon.js')
     const config = SshExecHost.Config({
       host: 'box', handle: 'built-ssh', daemonPath: daemon, node: process.execPath,
@@ -44,7 +45,8 @@ describe.skipIf(process.platform === 'win32' || !existsSync(artifact))('SSH boot
     // A different build of the same release is replaced; the verified file is then reused unchanged.
     const other = `${bundle.source}// a different build of the same release\n`
     await writeFile(daemon, other)
-    const first = await owner.plugin(SshExecHost, config)
+    const first = owner.use(SshExecHost, config)
+    await first
     const bytes = randomBytes(256 * 1024)
     const localPath = join(directory, 'local.bin')
     const remotePath = join(directory, "remote destination's", 'remote.bin')
@@ -61,10 +63,10 @@ describe.skipIf(process.platform === 'win32' || !existsSync(artifact))('SSH boot
     expect(await readFile(daemon, 'utf8')).toBe(bundle.source)
     const manifest = z.object({ version: z.string() }).parse(JSON.parse(await readFile(new URL('../../exec-host/package.json', import.meta.url), 'utf8')))
     expect(bundle.version).toBe(manifest.version)
-    expect([bundle.protocol, bundle.capabilities]).toEqual([{ major: 1, minor: 0 }, []])
+    expect([bundle.protocol, bundle.capabilities]).toEqual([{ major: 2, minor: 0 }, []])
     const installed = await stat(daemon)
     await first.dispose()
-    await owner.plugin(SshExecHost, config)
+    await owner.use(SshExecHost, config)
     await expect(execute()).resolves.toBe('bootstrapped')
     expect((await stat(daemon)).mtimeMs).toBe(installed.mtimeMs)
   })

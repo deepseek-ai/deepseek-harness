@@ -22,7 +22,7 @@ let script: Script
 
 beforeEach(async () => {
   ctx = new Context()
-  await ctx.plugin(ScriptedSubprocess)
+  await ctx.use(ScriptedSubprocess)
   subprocess = ctx.subprocess as ScriptedSubprocess
   script = async () => {}
   account = new CliAccountRuntime({

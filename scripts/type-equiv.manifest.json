@@ -1405,6 +1405,11 @@
     },
     {
       "doc": "docs/subsystems/filesystem.md",
+      "symbol": "FsWriteOptions",
+      "source": "packages/fs/fs/src/write-options.ts"
+    },
+    {
+      "doc": "docs/subsystems/filesystem.md",
       "symbol": "FsWriteIntent",
       "source": "packages/fs/fs/src/types.ts"
     },
@@ -1651,6 +1656,31 @@
     {
       "doc": "docs/subsystems/web.md",
       "symbol": "WebSearchSource",
+      "source": "packages/web/web/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/web.md",
+      "symbol": "WebImageSearchRequest",
+      "source": "packages/web/web/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/web.md",
+      "symbol": "WebSearchQueryImage",
+      "source": "packages/web/web/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/web.md",
+      "symbol": "WebSearchImageRegion",
+      "source": "packages/web/web/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/web.md",
+      "symbol": "WebImageSearchResult",
+      "source": "packages/web/web/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/web.md",
+      "symbol": "WebSearchSourceImage",
       "source": "packages/web/web/src/types.ts"
     },
     {

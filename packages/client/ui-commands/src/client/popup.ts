@@ -30,6 +30,8 @@ export type TokenSegment =
 export interface PopupSpec<TCtx> extends Pick<PopupSelectSpec, 'searchLabels'> {
   /** Load the option rows once per open (retry after failure reuses the same signal). */
   options(context: TCtx, signal: AbortSignal): Promise<readonly SelectOption[]>
+  /** Optional external confirmation gate run before `onSelect`. */
+  confirm?(option: SelectOption, context: TCtx, signal: AbortSignal): boolean | Promise<boolean>
   /** Settle the picked option against the open-time context. */
   onSelect(option: SelectOption, context: TCtx): void | Promise<void>
 }
@@ -240,6 +242,28 @@ export class PopupSelectController<TCtx = unknown> {
       this.state.set({ ...s, confirming: option, acknowledged: false, error: null })
       return
     }
+    if (binding.spec.confirm !== undefined) {
+      let confirmed: boolean
+      try {
+        const decision = binding.spec.confirm(option, binding.context, binding.abort.signal)
+        if (typeof decision === 'boolean') {
+          confirmed = decision
+        } else {
+          this.state.set({ ...s, confirming: option, acknowledged: false, error: null })
+          confirmed = await decision
+        }
+      } catch (error) {
+        console.error(`[ui-commands] popupSelect confirm failed for /${binding.command}:`, error)
+        if (this.binding !== binding) return
+        this.state.set({ ...this.state.getSnapshot(), confirming: null, acknowledged: false, error: errorText(error) })
+        return
+      }
+      if (this.binding !== binding) return
+      if (!confirmed) {
+        this.state.set({ ...this.state.getSnapshot(), confirming: null, acknowledged: false })
+        return
+      }
+    }
     await this.settle(binding, option)
   }
 
@@ -249,14 +273,14 @@ export class PopupSelectController<TCtx = unknown> {
    */
   acknowledge(acknowledged: boolean): void {
     const s = this.state.getSnapshot()
-    if (!s.open || s.submitting || s.confirming === null || s.acknowledged === acknowledged) return
+    if (!s.open || s.submitting || s.confirming?.confirmation === undefined || s.acknowledged === acknowledged) return
     this.state.set({ ...s, acknowledged })
   }
 
   /** Cancel only the risk gate and return to the still-open option picker. */
   cancelConfirmation(): void {
     const s = this.state.getSnapshot()
-    if (!s.open || s.submitting || s.confirming === null) return
+    if (!s.open || s.submitting || s.confirming?.confirmation === undefined) return
     this.state.set({ ...s, confirming: null, acknowledged: false })
   }
 
@@ -264,7 +288,7 @@ export class PopupSelectController<TCtx = unknown> {
   async confirm(): Promise<void> {
     const binding = this.binding
     const s = this.state.getSnapshot()
-    if (binding === null || !s.open || s.submitting || s.confirming === null || !s.acknowledged) return
+    if (binding === null || !s.open || s.submitting || s.confirming?.confirmation === undefined || !s.acknowledged) return
     await this.settle(binding, s.confirming)
   }
 

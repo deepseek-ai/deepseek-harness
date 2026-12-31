@@ -73,7 +73,8 @@ async function setup(options: { pause?: 'prepare' | 'connect' | 'start'; failPre
     },
   }
   ctx.provide('ssh', connection as never)
-  const fiber = await ctx.plugin(SshSubprocessRuntime)
+  const fiber = ctx.use(SshSubprocessRuntime)
+  await fiber
   const close = async () => {
     gate.resolve(undefined)
     finished.resolve(emptyResult)

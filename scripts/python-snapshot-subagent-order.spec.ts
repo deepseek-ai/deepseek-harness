@@ -17,10 +17,10 @@ afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) awai
 async function harness() {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
-  const store = ctx.plugin(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  const store = ctx.use(SessionStore)
   await store
-  const fiber = ctx.plugin(fixture, config)
+  const fiber = ctx.use(fixture, config)
   await fiber
   cleanups.push(() => fiber.dispose())
   const parent = await createLiveSession(ctx, { id: brandString<SessionId>(config.parentSessionId) })

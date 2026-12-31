@@ -425,7 +425,7 @@ class SingleExeBuild {
   /**
    * Package one target; SEA mode accepts one target per invocation.
    * @param target - the pkg target triple to build.
-   * @returns the executable, resource directories, ripgrep, and required macOS spawn helper paths.
+   * @returns the executable, resource directory, ripgrep, and platform helper paths.
    */
   async pack(target: Target): Promise<string[]> {
     const productBase = join(this.outDir, `${OUTPUT_BASENAME}-${target.platform}-${target.arch}`)
@@ -462,16 +462,19 @@ class SingleExeBuild {
       const identity = createHash('sha256').update(JSON.stringify({ ...inputs, primaryLock })).digest('hex')
       await writeFile(join(resources, 'downloads.json'), JSON.stringify({ ...inputs, identity }, undefined, 2) + '\n')
     }
-    if (target.platform !== 'macos') return [product, ripgrep, resources]
-    const spawnHelper = `${product}-spawn-helper`
-    const source = join(this.staging, 'node_modules', 'node-pty', 'prebuilds', `darwin-${target.arch}`, 'spawn-helper')
+    if (target.platform === 'win') return [product, ripgrep, resources]
+    const helper = target.platform === 'linux' ? 'landlock-run' : 'spawn-helper'
+    const destination = `${product}-${helper}`
+    const source = target.platform === 'linux'
+      ? join(root, 'native/system/packages', `linux-${target.arch}`, 'bin', helper)
+      : join(this.staging, 'node_modules', 'node-pty', 'prebuilds', `darwin-${target.arch}`, helper)
     if (this.cli.dryRun) {
-      console.log(`build-exe-for-python-sdk: [dry-run] cp ${source} ${spawnHelper}`)
+      console.log(`build-exe-for-python-sdk: [dry-run] cp ${source} ${destination}`)
     } else {
-      await copyFile(source, spawnHelper)
-      await chmod(spawnHelper, 0o755)
+      await copyFile(source, destination)
+      await chmod(destination, 0o755)
     }
-    return [product, ripgrep, spawnHelper, resources]
+    return [product, ripgrep, destination, resources]
   }
 
   /** Copy the target ripgrep binary beside the executable so Node can spawn it outside pkg's virtual filesystem. */

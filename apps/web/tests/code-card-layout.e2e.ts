@@ -86,7 +86,7 @@ describe('web e2e: code-card layout', () => {
     await page.getByText('CODE_LAYOUT_DONE', { exact: true }).waitFor()
     await expandTurnProcesses(page)
     for (const row of await page.locator('[data-variant="read"], [data-variant="edit"]').all()) {
-      await row.locator('[data-expandable]').click()
+      await row.locator('[data-expandable]').click({ position: { x: 8, y: 12 } })
     }
     await page.locator('[data-read]').nth(1).waitFor()
     await page.locator('[data-diff]').waitFor()

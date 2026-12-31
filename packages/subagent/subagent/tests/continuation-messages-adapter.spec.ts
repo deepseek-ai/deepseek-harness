@@ -44,11 +44,11 @@ it('continues the parent through default Messages after a reasoning-bearing cont
       prepareExtensions: () => Promise.resolve({ fields: {}, accept: () => Promise.resolve() }),
     })
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-    await ctx.plugin(JsonlSessionPersistence, { root })
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(JsonlSessionPersistence, { root })
+    await ctx.use(AgentLoop, {})
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
+    await ctx.use(SubagentRuntime)
+    await ctx.use(SubagentSpawn, { providerName: 'spawn' })
     ctx.llm.registerAdapter(['deepseek-official'], adapter)
     const parent = await createTestAgent(ctx, brandString<SessionId>('parent'), { provider: 'deepseek-official', model: MODEL })
     const ends: SubagentRunEndInfo[] = []

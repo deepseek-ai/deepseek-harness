@@ -29,11 +29,11 @@ const config = Config({
 
 async function connect(server: McpServer, options?: { resources: true }): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const serving = serveStdio(() => server, { transport: serverTransport })
   mockTransport.mockReturnValue(clientTransport)
@@ -45,7 +45,7 @@ async function connect(server: McpServer, options?: { resources: true }): Promis
   })
   expect(await connection.ready).toEqual({})
   if (options?.resources) {
-    await ctx.plugin(McpResources)
+    await ctx.use(McpResources)
     ctx.mcpResources.register('fixture', connection.resources)
   }
   return ctx

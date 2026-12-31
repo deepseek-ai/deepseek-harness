@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-experimental-liveshare/src/host/rpc-channel-plugin
  */
 
-import type { Context, EffectMeta } from '@deepseek-ai/cordis'
+import { Context, type EffectMeta } from '@deepseek-ai/cordis'
 
 /**
  * Whether one effect tree contains a channel-registration label.
@@ -28,7 +28,7 @@ function hasChannelEffect(effects: readonly EffectMeta[], label: string): boolea
 export function pluginNameOfChannel(ctx: Context, channel: string): string | undefined {
   const label = `client-connection: ${channel} rpc channel`
   const owners = new Set<string>()
-  for (const runtime of ctx.registry.values()) {
+  for (const runtime of ctx[Context.components].values()) {
     for (const fiber of runtime.fibers) {
       if (fiber.name !== 'root' && hasChannelEffect(fiber.getEffects(), label)) owners.add(fiber.name)
     }

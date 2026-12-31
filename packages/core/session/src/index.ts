@@ -74,6 +74,22 @@ declare module '@deepseek-ai/cordis' {
      */
     'session/event'(this: Scoped<Session>, session: Session, event: SessionEvent): void
     /**
+     * Synchronous admission check before an append changes the log or surface.
+     * Listeners run in registration order with the next deeply frozen candidate;
+     * the first `Error` wins and rejects the append, while an unexpected throw
+     * propagates unchanged. Returning `undefined` accepts the candidate.
+     * An array append checks every frozen candidate before writing any member,
+     * so one rejection rejects the whole group. Detachment requested during
+     * dispatch is deferred through publication.
+     * Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners
+     * receive only candidates for sessions entered through that agent's context.
+     * @param session - the session that would receive the candidate.
+     * @param event - the frozen candidate at its prospective sequence number.
+     * @returns the first rejection, or undefined to accept.
+     * @mode bail
+     */
+    'session/before-append'(this: Scoped<Session>, session: Session, event: SessionEvent): Error | undefined
+    /**
      * Awaited parallel durability checkpoint: every listener runs and the
      * caller awaits all of them, with no waterfall veto. Scope-filtered dispatch
      * (`@deepseek-ai/dsh-scope`) reuses the session's owner scope.

@@ -214,7 +214,7 @@ const NO_MESSAGE_SOURCE: PropsRenderSlots<'conversation.chat.user.before'>['rend
 /** Right-aligned bubble shared by user and steering rows. */
 function UserStyleBubble({
   node, renderSlotChain, content, loadImage, renderFactorySlot, actions,
-  pending = false, echo = false,
+  pending = false, admitting = false, echo = false, batchStart = false,
   referenceLabels, skillNames, previewAttachments, facts: inputFacts = EMPTY_TEXT_FACTS, interactive = false,
 }: {
   content: readonly unknown[]
@@ -225,14 +225,18 @@ function UserStyleBubble({
   node: DecoratedRow
   /** Seat renderer; rows that do not own the seat pass {@link NO_MESSAGE_SOURCE}. */
   renderSlotChain: PropsRenderSlots<'conversation.chat.user.before'>['renderSlotChain']
-  /** Whether this is the Host-authoritative pre-admission steering projection. */
+  /** Whether this row is still waiting for the next step boundary (`false` once claimed into `inbox.admitting`). */
   pending?: boolean
   /** Whether this is a local submission echo (invisible marker; the echo renders exactly like its durable replacement). */
   echo?: boolean
+  /** Whether this admitted steering row starts its claim's batch and keeps the Turn tail slot above it. */
+  batchStart?: boolean
   /** Exact session mention labels associated by the adjacent recall node. */
   referenceLabels?: readonly string[]
   /** Skill names the step's `skill-invocation` injections loaded for this message. */
   skillNames?: readonly string[]
+  /** Whether the row is a Host-projected admitting bubble rather than a pending steering or local echo row. */
+  admitting?: boolean
   /** Local submission-echo attachments replacing the content-derived attachment sequence. */
   previewAttachments?: readonly UserContentAttachment[]
   /** Inputs used by text transforms, separate from row and rendering props. */
@@ -254,7 +258,9 @@ function UserStyleBubble({
     <div
       className={css.userRow}
       data-pending-steering={pending || undefined}
+      data-inbox-admitting={admitting || undefined}
       data-submission-echo={echo || undefined}
+      data-chat-steering-batch={batchStart ? 'start' : undefined}
     >
       {renderSlotChain('conversation.chat.user.before', { source: node.data.source, kind: node.kind }, { fallback: null })}
       {renderFactorySlot('conversation.chat.user.content', {
@@ -274,10 +280,12 @@ function UserStyleBubble({
  * @param props - pending content, authorized image loader, and Factory/locale seats.
  * @returns the pending steering bubble.
  */
-export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t }: {
+export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t, pending = true, batchStart = false }: {
   content: readonly unknown[]
   renderFactorySlot: PropsRenderFactories['renderFactorySlot']
   t: ChatViewSlotProps['t']
+  pending?: boolean
+  batchStart?: boolean
 } & Pick<ChatNodeOwnerProps, 'loadImage'>): ReactNode {
   const renderActions = useCallback((text: string) => (
     <MessageIconActions
@@ -294,24 +302,29 @@ export function PendingSteeringBubble({ content, loadImage, renderFactorySlot, t
       content={content}
       renderFactorySlot={renderFactorySlot}
       loadImage={loadImage}
-      pending
+      pending={pending}
+      admitting={!pending}
+      batchStart={batchStart}
       actions={renderActions}
     />
   )
 }
 
 /**
- * Render one local transcript or steering submission echo with the same
- * visual language and surface marker as the Host occurrence that replaces
- * it: draft text plus object-URL previews, visible from the submit click
- * until the durable `user/message` or steering occurrence renders.
- * @param props - the pending submission, authorized image loader, and render seats.
+ * Render one local submission echo (`steering` or a claimed `queued`
+ * submission) with the same visual language and surface marker as the
+ * Host occurrence that replaces it: draft text plus object-URL previews,
+ * visible until the durable `user/message` renders.
+ * @param props - pending submission, pending flag (`false` for admitting rows), image loader, and render seats.
  * @returns the echoed user bubble.
  */
-export function PendingSubmissionBubble({ submission, loadImage, renderFactorySlot, t }: {
+export function PendingSubmissionBubble({ submission, loadImage, renderFactorySlot, t, pending = false, batchStart = false }: {
   submission: PendingSubmission
   renderFactorySlot: PropsRenderFactories['renderFactorySlot']
   t: ChatViewSlotProps['t']
+  /** Whether the echo is still waiting for the next step boundary (`false` once claimed into `inbox.admitting`). */
+  pending?: boolean
+  batchStart?: boolean
 } & Pick<ChatNodeOwnerProps, 'loadImage'>): ReactNode {
   const content = useMemo(
     () => (submission.text === '' ? [] : [{ type: 'text', text: submission.text }]),
@@ -350,8 +363,9 @@ export function PendingSubmissionBubble({ submission, loadImage, renderFactorySl
       previewAttachments={previewAttachments}
       renderFactorySlot={renderFactorySlot}
       loadImage={loadImage}
-      pending={submission.placement === 'steering'}
+      pending={pending}
       echo
+      batchStart={batchStart}
       actions={renderActions}
     />
   )

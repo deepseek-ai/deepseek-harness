@@ -28,7 +28,7 @@ function heartbeat(ctx: Context) {
 
 export function apply(ctx: Context) {
   // Mount a child plugin and keep its fiber to dispose it later.
-  const fiber = ctx.plugin(heartbeat)
+  const fiber = ctx.use(heartbeat)
   // The demo timer is itself an effect: if THIS plugin is unloaded first,
   // the pending callback is cancelled instead of firing on a dead app.
   ctx.effect(() => {
@@ -61,7 +61,7 @@ disposed
 
 请留意三点：
 
-- `ctx.plugin(heartbeat)` 会把一个**来自代码**的函数挂载为插件，这与 YAML loader 为每个配置项执行的操作相同。函数插件不需要 `apply` 方法：Cordis 会直接调用该函数，其名称只用于诊断。只有对象形态才要求 `apply` 方法，例如 `ctx.plugin({ apply(ctx) { /* ... */ } })`。调用会返回一个 **fiber**，即一个已加载插件实例的运行时句柄。
+- `ctx.use(heartbeat)` 会把一个**来自代码**的函数挂载为插件，这与 YAML loader 为每个配置项执行的操作相同。函数插件不需要 `apply` 方法：Cordis 会直接调用该函数，其名称只用于诊断。只有对象形态才要求 `apply` 方法，例如 `ctx.use({ apply(ctx) { /* ... */ } })`。调用会返回一个 **fiber**，即一个已加载插件实例的运行时句柄。
 - effect 主体在加载期间运行；它返回的 disposer 在卸载期间运行。对于生命周期与插件一致的资源，你绝不需要自行调用 disposer。
 - `fiber.dispose()` 会等该插件的所有清理工作（包括异步 disposer）完成后才结束，并递归卸载它挂载的所有子插件。
 
@@ -90,7 +90,7 @@ PENDING → LOADING → ACTIVE → UNLOADING → DISPOSED
 你很少需要亲自编写 `ctx.effect()`，因为内置注册 API 本身已经是 effect：
 
 - `ctx.on(event, listener)`：监听器会在卸载时移除（[第 4 章](04-events.zh.md)）。
-- `ctx.plugin(child)`：子插件会随父插件一同 dispose（资源释放）。
+- `ctx.use(child)`：子插件会随父插件一同 dispose（资源释放）。
 - 服务注册属于 effect。`ctx.tools.register(...)` 等 harness 注册表也会把返回的 disposer 附着到调用插件上，因此会自动撤销（[第 7 章](07-into-the-harness.zh.md)）。
 
 对于 Cordis 不管理的资源，应在 `ctx.effect()` 内获取它，并返回用于释放资源的 disposer。此后 Cordis 会在卸载期间调用该释放逻辑，热重载时也不例外。

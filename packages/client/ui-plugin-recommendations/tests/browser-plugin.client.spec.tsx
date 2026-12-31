@@ -54,7 +54,8 @@ it('registers the plugin body and its copy for the plugin lifetime and shares ca
   const { ctx, unregister, register, describe, locale } = fixture()
   const openBundle = vi.fn()
   ctx.provide('pluginNavigation', { openBundle })
-  const fiber = await ctx.plugin({ inject, apply })
+  const fiber = ctx.use({ inject, apply })
+  await fiber
   await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
   const descriptor = register.mock.calls[0]![0]
   expect(descriptor).toMatchObject({ action: 'enable_official_plugin', locale: 'pluginRecommendations' })
@@ -87,15 +88,15 @@ it('registers the plugin body and its copy for the plugin lifetime and shares ca
   expect(unregister).toHaveBeenCalledOnce()
   expect(locale.bind('pluginRecommendations')('official')).toBe('official')
   vi.spyOn(locale, 'register').mockImplementation(() => { throw new Error('registration failed') })
-  const failed = ctx.plugin({ inject, apply })
-  await expect(failed.await()).rejects.toThrow('registration failed')
+  const failed = ctx.use({ inject, apply })
+  await expect(failed).rejects.toThrow('registration failed')
   await failed.dispose()
 })
 
 it('refreshes only mounted recommendations on each connection reset', async () => {
   const { ctx, register, describe, locale } = fixture()
   ctx.provide('pluginNavigation', { openBundle: vi.fn() })
-  await ctx.plugin({ inject, apply })
+  await ctx.use({ inject, apply })
   await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
   const { Body } = register.mock.calls[0]![0]
   const card = (id: string) => render(<Body proposal={{
@@ -121,9 +122,9 @@ it('refreshes only mounted recommendations on each connection reset', async () =
 
 it('registers the body only while the Plugins navigation is present', async () => {
   const { ctx, unregister, register } = fixture()
-  await ctx.plugin({ inject, apply })
+  await ctx.use({ inject, apply })
   expect(register).not.toHaveBeenCalled()
-  const navigation = ctx.plugin({ apply: (child: Context) => { child.provide('pluginNavigation', { openBundle: vi.fn() }) } })
+  const navigation = ctx.use({ apply: (child: Context) => { child.provide('pluginNavigation', { openBundle: vi.fn() }) } })
   await navigation
   await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
   await navigation.dispose()
@@ -135,7 +136,7 @@ it('links an uninstalled connector to its preview only while the section is regi
   const openSection = vi.fn()
   const openBundle = vi.fn()
   ctx.provide('pluginNavigation', { openSection, openBundle })
-  await ctx.plugin({ inject, apply })
+  await ctx.use({ inject, apply })
   await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
   const descriptor = register.mock.calls[0]![0]
   const proposal = { cardId: brandString<ActionCardId>('card'), turn: 1, action: 'enable_official_plugin', title: 'Meeting', brief: '',
@@ -161,7 +162,7 @@ it('links an uninstalled connector to its preview only while the section is regi
 it('shows a transient failure after each live attempt, even when the card closes', async () => {
   const { ctx, overlay, register, locale } = fixture()
   ctx.provide('pluginNavigation', { openBundle: vi.fn() })
-  await ctx.plugin({ inject, apply })
+  await ctx.use({ inject, apply })
   await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
   const Notice = overlay.mock.calls[0]![1]
   const { Body } = register.mock.calls[0]![0]

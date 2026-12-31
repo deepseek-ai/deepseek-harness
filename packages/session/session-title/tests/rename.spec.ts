@@ -11,7 +11,7 @@ import { createLiveSession, createUnpublishedSession, MemorySessionDataService }
 async function memoryFixtureContext(): Promise<Context> {
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   return fixtureCtx
 }
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -45,11 +45,11 @@ function appendHumanPrompt(session: Session, text: string) {
 describe('SessionTitleService.rename', () => {
   it('appends a normalized user-source title', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SessionTitleService, CONFIG)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SessionTitleService, CONFIG)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('rename-accept') })
     session.append('turn/start', { turn: 1 })
     appendHumanPrompt(session, 'Original prompt text')
@@ -73,11 +73,11 @@ describe('SessionTitleService.rename', () => {
 
   it('rejects titles that normalize to empty and dead sessions', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SessionTitleService, CONFIG)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SessionTitleService, CONFIG)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('rename-reject') })
     expect(() => ctx.sessionTitle.rename(session, '  [31m  ')).toThrow(/visible characters/)
 
@@ -88,11 +88,11 @@ describe('SessionTitleService.rename', () => {
 
   it('pins the title: later user messages schedule no automatic revision; refresh unpins', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SessionTitleService, CONFIG)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SessionTitleService, CONFIG)
     const generate = vi.fn(async (request: SessionTitleProviderRequest) => ({
       title: 'Provider title',
       messageSeqs: request.messages.map(message => message.seq),
@@ -128,11 +128,11 @@ describe('SessionTitleService.rename', () => {
 
   it('fallback-only refresh also unpins: the user title yields to a re-derived fallback', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SessionTitleService, CONFIG)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SessionTitleService, CONFIG)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('rename-unpin-fallback') })
     session.append('turn/start', { turn: 1 })
     appendHumanPrompt(session, 'Derivable prompt words')
@@ -152,11 +152,11 @@ describe('SessionTitleService.rename', () => {
 
   it('supersedes in-flight automatic generation: a late provider result cannot override the user title', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SessionTitleService, CONFIG)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SessionTitleService, CONFIG)
     // The provider parks on a test-held deferred so rename lands while its
     // generation is ACTIVE (not merely scheduled).
     let releaseProvider: (() => void) | undefined
@@ -194,13 +194,13 @@ describe('SessionTitleService.rename', () => {
 
   it('fallback-only refresh keeps the user title when no fallback is derivable', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     // A 3-byte fallback cap cannot hold the 4-byte emoji prompt: the
     // re-derived fallback is empty, so the pinned title survives the refresh.
-    await ctx.plugin(SessionTitleService, { ...CONFIG, fallbackMaxBytes: 3 })
+    await ctx.use(SessionTitleService, { ...CONFIG, fallbackMaxBytes: 3 })
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('rename-unpin-empty') })
     session.append('turn/start', { turn: 1 })
     appendHumanPrompt(session, '😀😀')

@@ -40,7 +40,7 @@ const node = process.execPath
 const fake = fileURLToPath(new URL('fixtures/fake-openssh.ts', import.meta.url))
 const fakeScp = fileURLToPath(new URL('fixtures/fake-scp.ts', import.meta.url))
 const sourceEntry = fileURLToPath(new URL('../../exec-host/src/daemon-entry.ts', import.meta.url))
-const metadata = { version: '1.0.0-test-source', protocol: { major: 1, minor: 0 }, capabilities: [], node: '^24.22.3 || >=26.13.1' }
+const metadata = { version: '1.0.0-test-source', protocol: { major: 2, minor: 0 }, capabilities: [], node: '^24.22.3 || >=26.13.1' }
 // A source daemon imports the tsx hook first, so its workspace imports resolve to `src/` without a built `lib/`.
 const hook = daemonSourceHook(sourceEntry)
 const source = `// dsh-exec-host-daemon ${JSON.stringify(metadata)}\n`
@@ -109,7 +109,7 @@ async function boot(setup: Setup = {}): Promise<{ ctx: Context; knownHosts: stri
   await writeFile(configPath, lines.join('\n') + '\n')
   context = new Context()
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   for (const [specifier, plugin] of modules) context.loader.builtins[specifier] = plugin
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })

@@ -23,7 +23,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     | { readonly ok: true; readonly value: T }
     | { readonly ok: false; readonly error: RemoteFailure }
 
-  export type RemoteDecoded<Value> = Value extends Uint8Array ? Uint8Array<ArrayBuffer>
+  export type RemoteDecoded<Value> = Value extends Uint8Array ? Blob
     : Value extends string | number | boolean | bigint | symbol ? Value
       : Value extends object ? { [Key in keyof Value]: RemoteDecoded<Value[Key]> } : Value
 

@@ -109,7 +109,7 @@ describe('snapshot HTTP fixture lifecycle', () => {
     const server = nextServer()
     const ctx = new Context()
     const errors = captureErrors(ctx)
-    const fiber = ctx.plugin(searchFixture)
+    const fiber = ctx.use(searchFixture)
     await disposeWhileStarting(fiber, server)
 
     expect(server).toMatchObject({ closed: true, connectionsClosed: true, unreferenced: true })
@@ -123,7 +123,7 @@ describe('snapshot HTTP fixture lifecycle', () => {
     const errors = captureErrors(ctx)
     const onCleanup = vi.fn()
     const onListening = vi.fn()
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       name: 'loopback-fixture-lifecycle-test',
       apply: testCtx => applyLoopbackServerEffect(testCtx, {
         label: 'loopback-fixture-lifecycle-test',
@@ -145,7 +145,7 @@ describe('snapshot HTTP fixture lifecycle', () => {
     const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => new Response('{}'))
     globalThis.fetch = fetchMock
     const ctx = new Context()
-    const fiber = ctx.plugin(searchFixture)
+    const fiber = ctx.use(searchFixture)
     await server.started.promise
     server.finishListening(54322)
     await fiber
@@ -186,7 +186,7 @@ describe('snapshot HTTP fixture lifecycle', () => {
     globalThis.fetch = fetchMock
     const ctx = new Context()
     const errors = captureErrors(ctx)
-    const fiber = ctx.plugin(searchFixture)
+    const fiber = ctx.use(searchFixture)
     await server.started.promise
     server.finishListening()
     await fiber

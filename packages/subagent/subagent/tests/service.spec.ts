@@ -82,14 +82,14 @@ async function service(withAgents = true): Promise<{ ctx: Context; subagents: Su
   const ctx = new Context()
   if (withAgents) {
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(AgentLoop, {})
   } else {
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
 
   }
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   const subagents = ctx.subagents
   contexts.set(subagents, ctx)
   onTestFinished(() => ctx.fiber.dispose())
@@ -181,11 +181,12 @@ describe('SubagentRuntime', () => {
 
   it('releases its catalog projection binding with the service fiber', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
 
     await mountWorkingDirectoryFixture(ctx)
-    const fiber = await ctx.plugin(SubagentRuntime)
+    const fiber = ctx.use(SubagentRuntime)
+    await fiber
     const parent = await createUnpublishedSession(ctx, { id: brandString<SessionId>('catalog-parent') })
     parent.append('subagent/catalog', {
       version: 0,
@@ -293,7 +294,7 @@ describe('SubagentRuntime', () => {
 
   it('keeps a local child selection unchanged when its runtime has no LLM service', async () => {
     const { ctx, subagents } = await service(false)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(AgentRegistry)
     const projection = await ctx.sessionProjections.register(modelSelectionProjectionDefinition)
     const unused = (): never => { throw new Error('selection fixture does not drive the Agent') }
     const idleAgent = async (id: string): Promise<Agent> => {

@@ -179,11 +179,11 @@ export interface DingtalkHost {
  */
 export async function createHost(): Promise<DingtalkHost> {
   const ctx = new Context()
-  await ctx.plugin(SkillRegistry)
-  await ctx.plugin(ScriptedSubprocess)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
+  await ctx.use(SkillRegistry)
+  await ctx.use(ScriptedSubprocess)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
   const home = await mkdtemp(join(tmpdir(), 'dsh-dingtalk-home-'))
   vi.stubEnv('DSH_HOME', home)
   const host: DingtalkHost = {
@@ -196,7 +196,7 @@ export async function createHost(): Promise<DingtalkHost> {
       return () => { host.withdrawn += 1 }
     },
   })
-  await ctx.plugin(CliAccounts, { commandTimeoutMs: 5_000 })
+  await ctx.use(CliAccounts, { commandTimeoutMs: 5_000 })
   return host
 }
 

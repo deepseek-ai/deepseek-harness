@@ -32,7 +32,7 @@ async function fixture(files: Record<string, string>) {
     },
   })
   ctx.baseUrl = pathToFileURL(dir).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   Object.assign(ctx.loader.builtins, { include: Include, group: Group, example: () => {}, typed: Typed })
   const id = await ctx.loader.create({ name: 'cordis:include', config: { path: './rows.yml' } })
   await ctx.loader.await()
@@ -44,7 +44,7 @@ describe('Loader 1.0.0-rc.9 entry options', () => {
   it('rejects invalid options before a tree changes', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.builtins.example = () => {}
     // Options read from a file are untyped; set the invalid values past the compiler.
     const invalid = { name: 'cordis:example' } as EntryOptions

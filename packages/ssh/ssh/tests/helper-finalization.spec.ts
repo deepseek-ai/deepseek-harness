@@ -51,8 +51,8 @@ async function harness(child: ReturnType<typeof nativeProcess>, control: boolean
       vi.restoreAllMocks()
     }
   })
-  await ctx.plugin(LocalFileSystem)
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(LocalFileSystem)
+  await ctx.use(LocalSubprocessRuntime)
   vi.spyOn(ctx.subprocess, 'spawn').mockReturnValue(child.handle)
   const prepared = await owner.prepare({
     argv: ['fixture-native-process'], cwd: root, graceMs: 100,

@@ -1003,7 +1003,14 @@ export abstract class Bot<C = unknown> {
    * @returns Resolves when every intake consumer has accepted the event; rejects on failed intake.
    */
   async receive(session: Session): Promise<void> {
-    await this.context.parallel(session, 'satori/receive', session)
+    const callbacks = this.context.events.dispatch('parallel', [session, 'satori/receive', session])
+    const results = await Promise.allSettled(callbacks.map(async (callback) => {
+      await callback(session)
+    }))
+    const errors = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected')
+    if (errors.length) {
+      throw new AggregateError(errors.map(result => result.reason), 'one or more listeners of event "satori/receive" failed')
+    }
     this.dispatch(session)
   }
 

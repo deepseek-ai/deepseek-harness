@@ -81,7 +81,7 @@ async function boot(
   })))
   ctx = new Context()
   ctx.baseUrl = pathToFileURL(root).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   ctx.loader.internal = {
     version: 'v2',
@@ -92,7 +92,7 @@ async function boot(
   } as unknown as NonNullable<typeof ctx.loader.internal>
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(config).href } })
   await ctx.loader.await()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   expect([...ctx.loader.entries()].filter(entry => entry.fiber === undefined && !entry.disabled)).toEqual([])
   return { ctx, server }
 }

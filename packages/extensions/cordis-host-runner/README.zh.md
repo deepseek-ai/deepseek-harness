@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-需要检查注册表及其 Host 提供方，或需要程序侧动态包生命周期时，在 Host 组合中挂载一次此插件。浏览器生命周期消费者还需要 Client runner 和 UI 包。内置 Creator 流程使用已安装 bundle，不使用此定义注册表。
+需要检查注册表及其 Host 提供方，或需要程序侧动态包生命周期时，在 Host 组合中挂载一次此插件。浏览器生命周期消费者还需要 Client runner 和 UI 包。智能体模式通过 Plugin Manager 将插件作为 bundle 安装。
 
 ### 最小配置
 

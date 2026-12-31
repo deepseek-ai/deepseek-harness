@@ -45,6 +45,15 @@ pnpm dsh web --patch ./scratch-plugin/cordis.yml
 
 Open `http://127.0.0.1:3080` and ask: `Use the greet tool to greet Ada.` The model can call `greet` and receives `Hello, Ada!` as the tool result.
 
+<a id="headless"></a>
+## Test a headless tool
+
+The headless profile uses `run_code` by default. The model calls your tool through the generated TypeScript SDK. To test the same plugin with direct model tool calls, pass the [native overlay](../../../../apps/cli/config/examples/native.patch.yml) from the repository root.
+
+```sh
+pnpm dsh headless --patch ./scratch-plugin/cordis.yml --patch apps/cli/config/examples/native.patch.yml "Use the greet tool to greet Ada."
+```
+
 ## Next steps
 
 - [Plugin configuration](./config.md) — make the greeting configurable.

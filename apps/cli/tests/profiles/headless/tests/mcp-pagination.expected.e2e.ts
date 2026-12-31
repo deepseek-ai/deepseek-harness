@@ -3,10 +3,10 @@
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { LOADER_SMOKE_TEST_TIMEOUT_MS, runLoaderSmoke } from '@deepseek-ai/dsh-loader-smoke'
+import { mockHeadlessArgs } from './fixtures/mock-headless.ts'
 
 const fixtureRoot = new URL('../../../../../../packages/mcp/mcp-client/tests/fixtures/', import.meta.url)
 const configPath = fileURLToPath(new URL('pagination-limit.patch.yml', fixtureRoot))
-const headlessOverlayPath = fileURLToPath(new URL('./fixtures/headless-profile.patch.yml', import.meta.url))
 const expectedPath = fileURLToPath(new URL('./expected/mcp-pagination/stderr-cause.txt', import.meta.url))
 
 it('warns when MCP discovery exceeds the SDK page limit and completes the headless task', async () => {
@@ -18,7 +18,7 @@ it('warns when MCP discovery exceeds the SDK page limit and completes the headle
     configPath,
     binArgs: [
       '--profile', 'headless',
-      '--patch', headlessOverlayPath,
+      ...mockHeadlessArgs,
       '--patch', configPath,
       'Complete the task without the failed MCP server.',
     ],

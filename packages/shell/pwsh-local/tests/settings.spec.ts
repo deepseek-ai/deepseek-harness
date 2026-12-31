@@ -8,7 +8,7 @@ import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 it('uses changed budgets for later commands without remounting the executor', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(LocalSubprocessRuntime)
   const live = await liveConfig(ctx, PwshLocalExecutor, { timeoutMs: 60_000 })
   const before = live.fiber
   await live.update({ timeoutMs: 5_000, maxOutputBytes: 1_024 })
@@ -28,7 +28,7 @@ it('uses changed budgets for later commands without remounting the executor', as
 it('resolves a changed pwsh path for later commands without remounting the executor', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(LocalSubprocessRuntime)
   const live = await liveConfig(ctx, PwshLocalExecutor, {})
   const executor = ctx.shell as PwshLocalExecutor
   const before = live.fiber

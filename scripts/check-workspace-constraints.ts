@@ -249,9 +249,9 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@deepseek-ai/dsh-ptc-runtime-node': ['lib/process.js', 'lib/persistent-process.js'],
   // The Inspector owns a Worker, a mirrored frontend, and its agent skill outside package export paths.
   '@deepseek-ai/dsh-experimental-inspector': ['lib/client.*.js', 'lib/worker.js', 'lib/devtools/**', 'skills'],
-  // Creator's composition guidance travels with the declaration package.
+  // Preset authoring guidance travels with the declaration package.
   '@deepseek-ai/dsh-agent-preset': ['skills'],
-  // Personalized pages ship the location guidance used by their Creator.
+  // Personalized pages ship the location guidance used by the page generation agent.
   '@deepseek-ai/dsh-creation-recommendations': ['references/*.md', 'skills/*.md'],
   // Official-plugin recommendations ship the skill text their provider loads.
   '@deepseek-ai/dsh-plugin-recommendations': ['skills/*.md'],

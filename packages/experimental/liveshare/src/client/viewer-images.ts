@@ -6,7 +6,7 @@
  */
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
+import type {} from '@deepseek-ai/dsh-client-connection/client'
 import { VIEWER_IMAGE_ENDPOINT, type ViewerAssetBody, type ViewerImageRequest } from '../viewer-channel.ts'
 
 export const name = 'liveshare-viewer-images'
@@ -209,7 +209,7 @@ export function installViewerImages(host: ViewerImageHost, read: ViewerImageRead
  * @param ctx - Viewer page context carrying the Connection.
  */
 export function apply(ctx: ClientContext): void {
-  const connection = ctx.get('connection') as ConnectionHandle
+  const connection = ctx.connection
   const read: ViewerImageRead = async (path, signal) => {
     const payload: ViewerImageRequest = { path }
     const result = await connection.rpc.call('/api', VIEWER_IMAGE_ENDPOINT, payload, signal)

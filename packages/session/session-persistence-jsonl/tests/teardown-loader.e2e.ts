@@ -61,7 +61,7 @@ it('waits for injected consumer teardown, persists its final event, and releases
       '',
     ].join('\n'))
     ctx.baseUrl = pathToFileURL(root).href + '/'
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.builtins.include = Include
     ctx.loader.internal = {
       version: 'v2',
@@ -79,14 +79,14 @@ it('waits for injected consumer teardown, persists its final event, and releases
       resolveSync(): never { throw new Error('Unexpected synchronous module resolution') },
       load(): never { throw new Error('Unexpected module load') },
     }
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
     await ctx.loader.await()
     const entries = [...ctx.loader.entries()]
     const provider = entries.find(entry => entry.options.id === 'persistence')!
     const consumingEntry = entries.find(entry => entry.options.id === 'consumer')!
-    await provider.fiber!.await()
-    await consumingEntry.fiber!.await()
+    await provider.fiber!
+    await consumingEntry.fiber!
     expect(session).toBeDefined()
     const live = session!
     const oldReader = await ctx.sessionPersistence.open(live.id, 'read')
@@ -123,7 +123,7 @@ it('waits for injected consumer teardown, persists its final event, and releases
     // Self-disposal records disabled: true; re-enable through Loader so the journal agrees with the runtime.
     await ctx.loader.update(provider.id, { disabled: false })
     await (provider.parent.tree as Include).flush()
-    await provider.fiber!.await()
+    await provider.fiber!
     expect(provider.disabled).toBe(false)
     const reopened = await ctx.sessionPersistence.open(live.id, 'write')
     try {

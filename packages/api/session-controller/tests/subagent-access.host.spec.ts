@@ -39,13 +39,13 @@ async function harness() {
   cleanups.push(async () => {
     try { await ctx.fiber.dispose() } finally { await rm(root, { recursive: true, force: true }) }
   })
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(TypertRegistry)
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(JsonlSessionPersistence, { root })
+  await ctx.use(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
   await createSessionTestController(ctx, { defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }), cwd: root })
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   ctx.subagents.registerProvider({
     name: 'test', inheritsParentContext: false,
     capabilities: { agentOptions: true, agentPreset: false, depthLimit: false },
@@ -63,7 +63,7 @@ async function harness() {
   })
   await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
   const child = ctx.agents.get(run.childId)!
-  await ctx.plugin(TypertGatewayService)
+  await ctx.use(TypertGatewayService)
   const bindings: RemoteAccessBinding[] = []
   ctx.remoteAccess.registerPolicy('test-guest', { bindings: () => bindings })
   const call = (method: typeof METHODS[number], principal: Principal = GUEST, image = false) => {

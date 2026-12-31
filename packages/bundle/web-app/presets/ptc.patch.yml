@@ -6,7 +6,7 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: ptc
-        order: 3
+        order: 1
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
@@ -34,6 +34,10 @@
               sampleOverCapGlobResults: false
           - id: tool-jobs
             name: '@deepseek-ai/dsh-tool-jobs'
+          - id: tool-cua
+            name: '@deepseek-ai/dsh-tool-cua'
+            config:
+              exposedTool: cua
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
           - id: skill-filesystem
@@ -114,6 +118,8 @@
               searchTimeoutMs: 60000
           - id: tool-registry-ptc
             name: '@deepseek-ai/dsh-tool-registry-ptc'
+          - id: tool-cordis
+            name: '@deepseek-ai/dsh-tool-cordis'
           - id: present
             name: '@deepseek-ai/dsh-tool-present'
           - id: tool-document
@@ -123,4 +129,4 @@
             disabled: !!js "!ctx.get('profileContext')"
           - id: tool-plugin-market
             name: '@deepseek-ai/dsh-plugin-market/tools'
-            disabled: true
+            disabled: !!js "!ctx.get('profileContext')"

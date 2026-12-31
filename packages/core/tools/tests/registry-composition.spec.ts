@@ -26,11 +26,11 @@ afterEach(async () => {
 async function mount(options: { root?: boolean; toolOrder?: string[] } = {}): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, options.toolOrder === undefined ? {} : { toolOrder: options.toolOrder })
-  await ctx.plugin(ToolRuntime)
-  if (options.root !== false) await ctx.plugin(NativeRoot)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, options.toolOrder === undefined ? {} : { toolOrder: options.toolOrder })
+  await ctx.use(ToolRuntime)
+  if (options.root !== false) await ctx.use(NativeRoot)
   return ctx
 }
 
@@ -39,7 +39,7 @@ async function agentScope(ctx: Context, id: string, parent?: object): Promise<{ 
   const agent = { id: brandString<SessionId>(id) } as Agent
   if (parent !== undefined) bindScopeParent(agent, parent)
   let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, agent) }, { inject: ['tools', 'systemPrompt'] }))
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, agent) }, { inject: ['tools', 'systemPrompt'] }))
   return { scope, agent }
 }
 
@@ -47,7 +47,7 @@ async function agentScope(ctx: Context, id: string, parent?: object): Promise<{ 
 async function presetScope(ctx: Context): Promise<{ scope: Scope; key: object }> {
   const key = {}
   let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['tools', 'systemPrompt'] }))
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) }, { inject: ['tools', 'systemPrompt'] }))
   return { scope, key }
 }
 
@@ -156,6 +156,42 @@ describe('root registries', () => {
     expect(() => preset.scope.ctx.tools.setRoot(native)).toThrow('a root tool registry must not include or read ctx.tools')
     // The failed selection leaves the preset on the deployment root.
     expect(names(ctx.tools.getAll(preset.key))).toEqual(['read'])
+  })
+
+  it('keeps the inherited root and removes the failed selection\'s inclusion when root composition fails', async () => {
+    const ctx = await mount({ root: false })
+    const preset = await presetScope(ctx)
+    const read = tool('read')
+    preset.scope.ctx.tools.register(read)
+    const previous = new NativeToolRegistry()
+    const presetTool = tool('preset')
+    previous.register(presetTool)
+    ctx.tools.setRoot(previous)
+    expect(names(ctx.tools.getAll(preset.key))).toEqual(['preset', 'read'])
+
+    const failing = new NativeToolRegistry()
+    failing.register(tool('read', 'conflicting'))
+    const include = failing.include.bind(failing)
+    const included = vi.fn()
+    const removed = vi.fn()
+    failing.include = (source) => {
+      const remove = include(source)
+      included()
+      return () => {
+        remove()
+        removed()
+      }
+    }
+    expect(() => preset.scope.ctx.tools.setRoot(failing)).toThrow('tool "read" has several definitions')
+    // The failed selection included the registrations once and removed them exactly once.
+    expect(included).toHaveBeenCalledTimes(1)
+    expect(removed).toHaveBeenCalledTimes(1)
+    expect(names(failing.getAll())).toEqual(['read'])
+    // The preset keeps the root it inherited before the failed selection.
+    expect(names(ctx.tools.getAll())).toEqual(['preset'])
+    expect(names(ctx.tools.getAll(preset.key))).toEqual(['preset', 'read'])
+    expect(ctx.tools.get('preset', preset.key)).toBe(presetTool)
+    expect(ctx.tools.get('read', preset.key)).toBe(read)
   })
 
   it('fails a later lookup through a root that reads ctx.tools instead of recursing', async () => {

@@ -16,17 +16,18 @@ import { startHttpMcpFixture } from './http-fixture.ts'
 it('sends the call that meets an expired session again after reconnecting', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   const fixture = await startHttpMcpFixture({ sessions: true })
   onTestFinished(fixture.close)
-  const fiber = await ctx.plugin(McpClient, McpClient.Config({
+  const fiber = ctx.use(McpClient, McpClient.Config({
     transport: 'streamable-http', serverName: 'demo', url: fixture.url,
     failOnStartupError: true, reconnect: { initialDelayMs: 5, maxDelayMs: 40, maxAttempts: 5 },
   }))
+  await fiber
   const status = connectionStatusIn(fiber)!
   const states: string[] = []
   status.onChange((value) => { states.push(value.state) })

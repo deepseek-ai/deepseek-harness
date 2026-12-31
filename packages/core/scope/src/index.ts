@@ -136,7 +136,7 @@ export interface CreateScopeOptions {
  */
 export function createScope(ctx: Context, key: ScopeKey, options?: CreateScopeOptions): Scope {
   if (options?.parent !== undefined) bindScopeParent(key, options.parent)
-  const fiber = ctx.plugin(scope)
+  const fiber = ctx.use(scope)
   const scoped: Context = fiber.ctx.extend({ [kScope]: key })
   let disposing: Promise<void> | undefined
   return {

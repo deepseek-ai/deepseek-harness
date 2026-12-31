@@ -13,8 +13,10 @@ describe.skipIf(process.platform === 'win32')('SSH failed process settlement', (
   it('reuses a one-process capacity after ENOENT and preserves late done errors', async () => {
     const root = await mkdtemp('/tmp/dsh-ssh-failed-')
     const ctx = new Context()
-    const filesystem = await ctx.plugin(LocalFileSystem, { cwd: root })
-    const subprocess = await ctx.plugin(LocalSubprocessRuntime)
+    const filesystem = ctx.use(LocalFileSystem, { cwd: root })
+    await filesystem
+    const subprocess = ctx.use(LocalSubprocessRuntime)
+    await subprocess
     const owner = new RemoteProcesses(ctx, root, 1, 5000)
     const sockets: Socket[] = []
     try {

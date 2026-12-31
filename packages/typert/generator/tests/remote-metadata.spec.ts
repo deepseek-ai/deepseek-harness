@@ -473,10 +473,10 @@ async function bytes() {
   void [native, narrowed]
   const result = await TYPERT_REMOTE.methods['goals/bytes'].invoke(remote, {})
   if (!result.ok) return
-  const data: Uint8Array<ArrayBuffer> = result.value
-  new Blob([data])
-  // @ts-expect-error Decoded bytes have ordinary ArrayBuffer backing.
-  const shared: Uint8Array<SharedArrayBuffer> = result.value
+  const data: Blob = result.value
+  await data.arrayBuffer()
+  // @ts-expect-error Browser results expose a Blob.
+  const shared: Uint8Array = result.value
   // @ts-expect-error Binary results are not base64 strings.
   const base64: string = result.value
   void shared

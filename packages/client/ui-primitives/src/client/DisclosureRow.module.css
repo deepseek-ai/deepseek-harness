@@ -16,13 +16,10 @@
 .header {
   display: flex;
   align-items: center;
-  min-width: 0;
   -webkit-user-select: none;
   user-select: none;
-}
-
-.header[data-has-accessory] {
   gap: 8px;
+  min-width: 0;
 }
 
 .header[data-has-accessory] .row {
@@ -45,6 +42,28 @@
 
 .row[data-expandable] {
   cursor: pointer;
+}
+
+/* The blank part of this header line belongs to the title row: a
+   pseudo-element of the row covers the header beneath all of the header's
+   content, so pointing at the blank part hovers and clicks the row itself, and
+   every hover rule of the row and of its callers applies there. The row stays
+   unpositioned so that the header, not the row's overflow clip, contains the
+   pseudo-element; the isolated header keeps it above the header's background. */
+.header[data-blank-expands] {
+  position: relative;
+  isolation: isolate;
+}
+
+.header[data-blank-expands] > .row {
+  position: static;
+}
+
+.header[data-blank-expands] > .row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
 }
 
 @media (hover: hover) {

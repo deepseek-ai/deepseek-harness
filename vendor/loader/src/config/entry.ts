@@ -254,9 +254,9 @@ export class Entry {
     } finally {
       this._initTask = undefined
     }
-    this.fiber?.await().catch(() => {}).finally(() => {
+    void this.fiber?.settle().then(() => {
       if (this.loader.getTasks().length) return
-      this.ctx.reflect.notify(['loader'])
+      this.ctx[Context.services].notify(['loader'])
     })
   }
 
@@ -271,7 +271,7 @@ export class Entry {
     const plugin = this.loader.unwrapExports(moduleNamespace)
     await this._patchContext([])
     this.loader.showLog(this, 'apply')
-    this.fiber = this.ctx.registry.plugin(plugin, this.options.config, this.getOuterStack)
+    this.fiber = this.ctx[Context.components].use(plugin, this.options.config, this.getOuterStack)
     this.moduleNamespace = moduleNamespace
   }
 }

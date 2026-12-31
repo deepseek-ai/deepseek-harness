@@ -1,0 +1,51 @@
+/* Tool-row annotations retain the Tag's capsule height and palette. */
+.tag {
+  gap: 4px;
+  max-width: 100%;
+}
+
+/* A capsule holding the shield alone: equal insets on all four sides of the
+   12px icon box, so the capsule keeps the Tag's 19px height. The selector
+   outranks the Tag's own padding whichever sheet loads last. */
+.mark .shieldOnly {
+  padding: 3.5px;
+}
+
+/* Neutral reviewed allows keep the capsule fill while matching the idle
+   Tool-row text color. In dark mode, use a 10% tint of that ink so the
+   neutral capsule stays lighter than platform surfaces. */
+.mark .shieldOnly[data-tone='neutral'] {
+  color: var(--dsw-alias-label-tertiary);
+  background: light-dark(
+    var(--dsw-alias-bg-module-platform),
+    color-mix(in srgb, var(--dsw-alias-label-tertiary) 10%, transparent)
+  );
+}
+
+/* A shield without a capsule: the same insets keep the capsule's 19px box,
+   and the ink matches the idle Tool-row text color. */
+.bare {
+  display: inline-flex;
+  padding: 3.5px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.icon {
+  flex: none;
+}
+
+/* Tool-row mark; `position` contains the spoken name. */
+.mark {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

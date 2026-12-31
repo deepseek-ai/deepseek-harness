@@ -50,10 +50,10 @@ class BindingRegistry implements ToolRegistry {
 async function base(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
   return ctx
 }
 
@@ -199,7 +199,7 @@ describe('tool hosts', () => {
     ctx.tools.register(tool('bound', { host: 'bound' }))
     const agent = { id: brandString<SessionId>('agent') } as Agent
     let scoped!: Context
-    await ctx.plugin(Object.assign((inner: Context) => { scoped = createScope(inner, agent).ctx }, { inject: ['tools', 'systemPrompt'] }))
+    await ctx.use(Object.assign((inner: Context) => { scoped = createScope(inner, agent).ctx }, { inject: ['tools', 'systemPrompt'] }))
     const other: ToolHostTarget = { id: brandString<ToolHostId>('other') }
     ctx.tools.setHosts(new BindingRegistry(() => remote))
     scoped.tools.setHosts(new BindingRegistry(() => other))

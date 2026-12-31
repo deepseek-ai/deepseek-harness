@@ -250,7 +250,7 @@ describe('loaded prompt recall', () => {
     shell.editor.setRootElement(root)
     onTestFinished(registerComposerKeymap(shell.editor, {
       arbitrate: () => 'pass', space: () => false, dismissPopup: () => {}, recallHistory: direction => shell.recallHistory(direction),
-      canSubmit: () => true, submit: () => {}, intakeFiles: () => {}, pasteText: () => {},
+      canSubmit: () => true, enterInsertsNewline: () => false, submit: () => {}, intakeFiles: () => {}, pasteText: () => {},
     }))
     window.getSelection()?.collapse(root.firstElementChild ?? root, 0)
     expect(fireEvent.keyDown(root, { key: 'ArrowUp' })).toBe(false)
@@ -290,7 +290,7 @@ describe('history arrow routing', () => {
     const arbitrate = vi.fn((): 'consumed' | 'pass' => 'pass')
     onTestFinished(registerComposerKeymap(editor, {
       arbitrate, space: () => false, dismissPopup: () => {}, recallHistory,
-      canSubmit: () => true, submit: () => {}, intakeFiles: () => {}, pasteText: () => {},
+      canSubmit: () => true, enterInsertsNewline: () => false, submit: () => {}, intakeFiles: () => {}, pasteText: () => {},
     }))
     editor.update(() => {
       for (const line of lines) {
@@ -392,7 +392,7 @@ describe('history arrow routing', () => {
     const recallHistory = vi.fn(() => true)
     onTestFinished(registerComposerKeymap(editor, {
       arbitrate: () => 'pass', space: () => false, dismissPopup: () => {}, recallHistory,
-      canSubmit: () => true, submit: () => {}, intakeFiles: () => {}, pasteText: () => {},
+      canSubmit: () => true, enterInsertsNewline: () => false, submit: () => {}, intakeFiles: () => {}, pasteText: () => {},
     }))
     editor.update(() => { $getRoot().append($createParagraphNode()) }, { discrete: true })
     expect(editor.dispatchCommand(KEY_ARROW_UP_COMMAND, new KeyboardEvent('keydown', { key: 'ArrowUp' }))).toBe(false)
@@ -416,7 +416,7 @@ describe('history arrow routing', () => {
       const recallHistory = vi.spyOn(shell, 'recallHistory')
       onTestFinished(installDraftKeymap(editor, shell, {
         current: {
-          ...gate, canSteerQueue: false, running: false, steeringAvailable: false, busyEnter: 'queue',
+          ...gate, expanded: false, canSteerQueue: false, running: false, steeringAvailable: false, busyEnter: 'queue',
           intakeFiles: () => {}, uploadsPending: false, uploadsHeldText: '', showToast: () => {}, canAcceptDrop: false,
         },
       }))

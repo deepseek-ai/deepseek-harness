@@ -43,11 +43,12 @@ async function setup() {
     const ctx = new Context()
     contexts.push(ctx)
     ctx.provide('profileContext', { dir: root })
-    await ctx.plugin(Storage)
-    await ctx.plugin(JsonStorage, { root: join(root, 'storages') })
-    await ctx.plugin(Domains, { backend: 'json' })
-    await ctx.plugin(LocalCredentialProvider, { path: join(root, '.credentials.yaml'), watch: false })
-    const storeFiber = await ctx.plugin(TelegramStore)
+    await ctx.use(Storage)
+    await ctx.use(JsonStorage, { root: join(root, 'storages') })
+    await ctx.use(Domains, { backend: 'json' })
+    await ctx.use(LocalCredentialProvider, { path: join(root, '.credentials.yaml'), watch: false })
+    const storeFiber = ctx.use(TelegramStore)
+    await storeFiber
     return Object.assign(ctx, { storeFiber })
   }
   return { root, open }
@@ -137,7 +138,7 @@ it('keeps the im_telegram domain open until a consumer finishes its final write 
       writeStarted = resolve
     })
     let writeError: unknown
-    await ctx.plugin({
+    await ctx.use({
       name: 'delayed-consumer',
       inject: ['telegram-store'],
       apply(consumerCtx) {

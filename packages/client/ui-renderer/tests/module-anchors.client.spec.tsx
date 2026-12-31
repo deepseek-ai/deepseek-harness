@@ -69,9 +69,9 @@ async function setup(...scoped: string[]) {
     view?.unmount()
     try { await ctx.fiber.dispose() } finally { await modules.dispose() }
   })
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.internal = modules as never
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const binding: StandardSourceBinding = { key: undefined, hooks: {}, keyedHooks: {}, props: {} }
   const current = { getSnapshot: () => binding, subscribe: () => () => {} }
   ctx.slots.installScope('session', { current, bindingSource: () => current })

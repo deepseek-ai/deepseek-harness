@@ -35,7 +35,7 @@ describe('DingTalk plugin', () => {
   const runtimeContext = async () => renderContextSections(await ctx.systemPrompt.assemble())
 
   it('publishes one dingtalk entry skill whose guides resolve from its base directory', async () => {
-    await ctx.plugin(Dingtalk, { ...CONFIG, binDir, skillsDir })
+    await ctx.use(Dingtalk, { ...CONFIG, binDir, skillsDir })
 
     const catalog = await ctx.skills.list()
     expect(catalog.map(skill => `${skill.provider}/${skill.source}/${skill.name}`)).toEqual(['dingtalk/bundled/dingtalk'])
@@ -60,7 +60,7 @@ describe('DingTalk plugin', () => {
     }
     ctx.provide('profileContext', profile)
 
-    await ctx.plugin(Dingtalk, { ...CONFIG, binDir, skillsDir })
+    await ctx.use(Dingtalk, { ...CONFIG, binDir, skillsDir })
 
     const entry = await ctx.skills.get('dingtalk')
     const base = entry?.resourceBase?.kind === 'directory' ? entry.resourceBase.path : ''
@@ -70,7 +70,7 @@ describe('DingTalk plugin', () => {
 
   it('lists the skill and gives the dws path once a check publishes the skill root after the catalog was read', async () => {
     // The load-time check fails at once: nothing listens on this loopback port.
-    await ctx.plugin(Dingtalk, { ...CONFIG, binDir, releaseUrls: ['https://127.0.0.1:1/download'] })
+    await ctx.use(Dingtalk, { ...CONFIG, binDir, releaseUrls: ['https://127.0.0.1:1/download'] })
     expect(await ctx.skills.list()).toEqual([])
     expect(await runtimeContext()).toEqual([])
 
@@ -87,7 +87,8 @@ describe('DingTalk plugin', () => {
   })
 
   it('gives the dws path and the script PATH prefix in runtime context, and withdraws them and the skills on disposal', async () => {
-    const fiber = await ctx.plugin(Dingtalk, { ...CONFIG, binDir, skillsDir })
+    const fiber = ctx.use(Dingtalk, { ...CONFIG, binDir, skillsDir })
+    await fiber
     expect(await runtimeContext()).toEqual([{
       name: 'dingtalk:cli',
       text: cliPathContextText(
@@ -103,7 +104,8 @@ describe('DingTalk plugin', () => {
   })
 
   it('shows the account on the Plugins page while the registry runs, and withdraws it with the plugin', async () => {
-    const fiber = await ctx.plugin(Dingtalk, { ...CONFIG, binDir, skillsDir })
+    const fiber = ctx.use(Dingtalk, { ...CONFIG, binDir, skillsDir })
+    await fiber
     expect(host.pages).toHaveLength(1)
     expect(host.pages[0]).toMatchObject({ key: DINGTALK_PACKAGE, packageName: DINGTALK_PACKAGE })
 

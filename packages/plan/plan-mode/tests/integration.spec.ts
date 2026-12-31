@@ -31,16 +31,16 @@ const PLAN_CONFIG = { section: 'Test plan mode instructions.' }
  */
 async function harness(adapter: MockAdapter): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(PlanModeController, PLAN_CONFIG)
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(PlanModeController, PLAN_CONFIG)
   ctx.llm.registerAdapter(['mock'], adapter)
   for (const name of ['read', 'write']) {
     ctx.tools.register(defineContentToolFixture({
@@ -301,7 +301,7 @@ describe('plan mode through the agent loop', () => {
       textResponse('Waiting for your message.'),
     ])
     const ctx = await harness(adapter)
-    await ctx.plugin(UserQuestionService)
+    await ctx.use(UserQuestionService)
     ctx.on('user-questions/request', () => Promise.reject(new UserQuestionError('the user cancelled ask_user_question', 'ASK_CANCELLED')))
     const agent = await createTestAgent(ctx, brandString<SessionId>('it-plan-dismiss'), { provider: 'mock', model: 'mock' })
     ctx.planMode.set(agent, true)
@@ -325,20 +325,20 @@ describe('plan mode in agent presets', () => {
   async function presetHarness(adapter: MockAdapter): Promise<Context> {
     const ctx = new Context()
     ctx.baseUrl = import.meta.url
-    await ctx.plugin(Loader)
+    await ctx.use(Loader)
     ctx.loader.builtins.planMode = PlanModeController
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, {})
-    await ctx.plugin(AgentPresets, { default: 'first' })
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(AgentLoop, {})
+    await ctx.use(AgentPresets, { default: 'first' })
     for (const id of ['first', 'second']) {
-      await ctx.plugin({ inject: ['agentPresets'], async* apply(owner: Context) {
+      await ctx.use({ inject: ['agentPresets'], async* apply(owner: Context) {
         yield await owner.agentPresets.register({ id, plugins: [{ id: 'plan-mode', name: 'cordis:planMode', isolate: { planMode: true }, config: PLAN_CONFIG }] })
       } })
     }

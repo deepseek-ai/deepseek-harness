@@ -65,7 +65,7 @@ describe('experimental Inspector through a real Loader composition', () => {
     context = new Context()
     context.provide('cmdlineArgs', { get: () => flag ? ['--inspect'] : [] })
     context.baseUrl = pathToFileURL(root).href + '/'
-    await context.plugin(Loader)
+    await context.use(Loader)
     expect('default' in Inspector).toBe(false)
     const plugin = context.loader.unwrapExports(Inspector) as Record<string, unknown>
     expect(plugin).toMatchObject({

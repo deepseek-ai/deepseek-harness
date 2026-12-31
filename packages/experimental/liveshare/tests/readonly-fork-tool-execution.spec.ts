@@ -138,17 +138,17 @@ beforeEach(async () => {
 
   ctx = new Context()
   provideWorkingDirectoryFixture(ctx, root)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  await ctx.plugin(ToolFs)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(LocalFileSystem, { cwd: root })
+  await ctx.use(ToolFs)
 
   const key: Omit<ChildAgent, 'ctx'> = await standInAgent(brandString<SessionId>(childSessionId), root)
   let minted: Scope | undefined
-  await ctx.plugin(Object.assign(
+  await ctx.use(Object.assign(
     (inner: Context) => { minted = createScope(inner, key) },
     { inject: ['tools', 'fs', 'systemPrompt'] },
   ))
@@ -181,7 +181,7 @@ afterEach(async () => {
 
 describe('fork child tool execution', () => {
   it('preserves read-before-write observations for a writable child', async () => {
-    await ctx.plugin(FsObservationPolicy)
+    await ctx.use(FsObservationPolicy)
     const dispose = installForkEnforcement({
       childSessionId, childContext: scope.ctx, childScope: child, grantedRoot: granted, cwd: root,
       resolvePolicy: () => ({ mode: 'workspace-write', workspaceRoot: root, sessionId: child.session.id }),
@@ -461,7 +461,7 @@ describe('fork child tool execution', () => {
     // this host did not install. Removing the layer is what restores the Session's own tools.
     const key = await standInAgent(brandString<SessionId>('session-shared-live'), root)
     let sharedScope!: Scope
-    await ctx.plugin(Object.assign(
+    await ctx.use(Object.assign(
       (inner: Context) => { sharedScope = createScope(inner, key) },
       { inject: ['tools', 'fs', 'systemPrompt'] },
     ))
@@ -589,7 +589,7 @@ describe('fork child tool execution', () => {
     // keeps the deployment's shell and its unbounded filesystem tools while every share is active.
     const key = await standInAgent(brandString<SessionId>('session-owner-turn'), root)
     let sharedScope!: Scope
-    await ctx.plugin(Object.assign(
+    await ctx.use(Object.assign(
       (inner: Context) => { sharedScope = createScope(inner, key) },
       { inject: ['tools', 'fs', 'systemPrompt'] },
     ))
@@ -668,7 +668,7 @@ describe('fork child tool execution', () => {
   it('refuses write and edit on a view-tier shared Session', async () => {
     const key = await standInAgent(brandString<SessionId>('session-view-live'), root)
     let viewScope!: Scope
-    await ctx.plugin(Object.assign(
+    await ctx.use(Object.assign(
       (inner: Context) => { viewScope = createScope(inner, key) },
       { inject: ['tools', 'fs', 'systemPrompt'] },
     ))
@@ -711,7 +711,7 @@ describe('fork child tool execution', () => {
     // file the grant contains and nothing else.
     const writer = { id: 'child-writer', session: { header: { cwd: root } } }
     let writerScope!: Scope
-    await ctx.plugin(Object.assign(
+    await ctx.use(Object.assign(
       (inner: Context) => { writerScope = createScope(inner, writer) },
       { inject: ['tools', 'fs', 'systemPrompt'] },
     ))
@@ -756,10 +756,10 @@ describe('fork child tool execution', () => {
   })
 
   it('edits inside the granted workspace through the bounded edit and refuses everything outside it', async () => {
-    await ctx.plugin(FsObservationPolicy)
+    await ctx.use(FsObservationPolicy)
     const writer = { id: 'child-editor', session: { header: { cwd: root } } }
     let writerScope!: Scope
-    await ctx.plugin(Object.assign(
+    await ctx.use(Object.assign(
       (inner: Context) => { writerScope = createScope(inner, writer) },
       { inject: ['tools', 'fs', 'systemPrompt'] },
     ))
@@ -822,14 +822,14 @@ describe('fork child tool execution', () => {
     const shippedRead = ctx.tools.get('read')
     if (shippedRead === undefined) throw new Error('the deployment registers no read tool')
     let parent!: Scope
-    await ctx.plugin(Object.assign(
+    await ctx.use(Object.assign(
       (inner: Context) => { parent = createScope(inner, { id: 'parent-scope' }) },
       { inject: ['tools'] },
     ))
     parent.ctx.tools.register(shippedRead)
     const layeredChild = { id: 'child-2', session: { header: { cwd: root } } }
     let underParent!: Scope
-    await parent.ctx.plugin(Object.assign(
+    await parent.ctx.use(Object.assign(
       (inner: Context) => { underParent = createScope(inner, layeredChild) },
       { inject: ['tools', 'fs', 'systemPrompt'] },
     ))

@@ -42,10 +42,10 @@ afterEach(async () => {
 async function fixture(maxDevices = 2) {
   const ctx = new Context()
   cleanups.push(ctx)
-  await ctx.plugin(Connection).await()
+  await ctx.use(Connection)
   const config = { maxDevices, pollIntervalMs: 500 }
-  const fiber = ctx.plugin(DeviceHub, config)
-  await fiber.await()
+  const fiber = ctx.use(DeviceHub, config)
+  await fiber
   const owner = ctx.connection.createPeer({ principal: { kind: 'owner' } })
   const guest = ctx.connection.createPeer({ principal: { kind: 'device-hub-guest' } })
   const caller = (peer: PeerScope) => {
@@ -83,7 +83,7 @@ it('allocates an application UUID across Hub reloads and clears device registrat
   expect(id).toMatch(/^[a-f0-9-]{36}$/)
   first.hub.pending(first.phone)
   await first.fiber.dispose()
-  await first.ctx.plugin(DeviceHub, first.config).await()
+  await first.ctx.use(DeviceHub, first.config)
   expect(first.list()).toEqual({ hostId: id, currentDeviceId: null, devices: [], pollIntervalMs: 500 })
   expect((await fixture()).hub.hostId).not.toBe(id)
 })
@@ -171,9 +171,9 @@ it('preserves compatible display details and clears old versions when their name
 
 it('lets separate plugins update their fields across Peer bindings and retained device rows', async () => {
   const { ctx, hub, phone, owner, guest, list } = await fixture()
-  const inventory = ctx.plugin({ inject: ['deviceHub'], apply() {} })
-  const audit = ctx.plugin({ inject: ['deviceHub'], apply() {} })
-  await Promise.all([inventory.await(), audit.await()])
+  const inventory = ctx.use({ inject: ['deviceHub'], apply() {} })
+  const audit = ctx.use({ inject: ['deviceHub'], apply() {} })
+  await Promise.all([inventory.then(), audit.then()])
   const author = inventory.ctx.deviceHub.registerAttribute('inventory/author')
   const accessed = audit.ctx.deviceHub.registerAttribute('audit/lastAccessAt')
   expectTypeOf<typeof author.set>().parameter(1).toEqualTypeOf<'custom' | 'my' | 'remote'>()
@@ -208,8 +208,8 @@ it('lets separate plugins update their fields across Peer bindings and retained 
 
 it('releases field ownership on plugin unload and blocks stale writers after re-registration', async () => {
   const { ctx, hub, owner, phone, fiber } = await fixture()
-  const provider = ctx.plugin({ inject: ['deviceHub'], apply() {} })
-  await provider.await()
+  const provider = ctx.use({ inject: ['deviceHub'], apply() {} })
+  await provider
   const writer = provider.ctx.deviceHub.registerAttribute('inventory/author')
   expect(() => hub.registerAttribute('inventory/author')).toThrow(expect.objectContaining({ code: 'DEVICE_HUB_DUPLICATE' }))
   expect(() => { writer.set(phone.id, 'my') }).toThrow(expect.objectContaining({ code: 'DEVICE_HUB_UNKNOWN_DEVICE' }))

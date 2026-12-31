@@ -100,7 +100,7 @@ class StubCompactionEngine extends CompactionEngine {
 
 async function memoryContext(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   onTestFinished(() => ctx.fiber.dispose())
   return ctx
 }
@@ -119,7 +119,8 @@ describe('CompactionEngine seam', () => {
 
   it('disposing the fiber unregisters ctx.compaction (HMR safety)', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(StubCompactionEngine)
+    const fiber = ctx.use(StubCompactionEngine)
+    await fiber
     expect(ctx.compaction).toBeInstanceOf(StubCompactionEngine)
     await fiber.dispose()
     expect(ctx.compaction).toBeUndefined()

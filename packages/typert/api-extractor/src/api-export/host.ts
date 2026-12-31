@@ -3,7 +3,7 @@ export type {
   Context as SERVICE,
   Events as EVENT,
   EventsService as EVENT_SERVICE,
-  RegistryService as REGISTRY_SERVICE,
+  ComponentRegistry as REGISTRY_SERVICE,
   Service as SERVICE_PROVIDER,
 } from '@deepseek-ai/cordis'
 

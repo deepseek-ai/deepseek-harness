@@ -79,7 +79,7 @@ async function tempDir(): Promise<string> {
 
 async function boot(config: ConstructorParameters<typeof LocalCredentialProvider>[1]): Promise<Context> {
   const ctx = new Context()
-  const fiber = ctx.plugin(LocalCredentialProvider, config)
+  const fiber = ctx.use(LocalCredentialProvider, config)
   cleanups.push(async () => {
     await fiber.dispose()
   })
@@ -145,7 +145,7 @@ describe('watcher pipeline', () => {
     const dir = await tempDir()
     const path = join(dir, '.credentials.yaml')
     const ctx = new Context()
-    const fiber = ctx.plugin(LocalCredentialProvider, { path, debounceMs: 5 })
+    const fiber = ctx.use(LocalCredentialProvider, { path, debounceMs: 5 })
     await fiber
     const [instance] = await fakeInstances()
     // Mirror the real close(): it drops every listener before a pending write-settle poll fires.
@@ -166,7 +166,7 @@ describe('watcher pipeline', () => {
     const path = join(dir, '.credentials.yaml')
     await writeCredentials(path, 'version: 1\nrefs:\n  DSH_CRED_PIPE: initial\n')
     const ctx = new Context()
-    const fiber = ctx.plugin(LocalCredentialProvider, { path, debounceMs: 5 })
+    const fiber = ctx.use(LocalCredentialProvider, { path, debounceMs: 5 })
     await fiber
     let disposed = false
     let postDisposeCommits = 0
@@ -243,7 +243,7 @@ describe('watcher pipeline', () => {
     await writeCredentials(path, 'version: 1\nrefs:\n  DSH_CRED_PIPE: a\n')
     const ctx = new Context()
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-    const fiber = ctx.plugin(LocalCredentialProvider, { path, debounceMs: 5 })
+    const fiber = ctx.use(LocalCredentialProvider, { path, debounceMs: 5 })
     cleanups.push(async () => {
       await fiber.dispose()
     })

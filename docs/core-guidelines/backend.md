@@ -147,3 +147,32 @@ An independent entry is a value with its own identity, such as a provider route,
 ### Enforcement
 
 Review: flag a new or changed `Config` field whose array or dictionary values are independent entries.
+
+<a id="b3"></a>
+## B.3: Read injected Cordis services as properties and check shutdown separately
+
+### Reason
+
+`ctx.get(name)` looks up a service once. It does not declare a dependency, follow replacements, or tell you whether the caller may start work. A provider can still be available while its consumer is shutting down. Starting a reload then can deadlock if the reload waits for the plugin tree to settle and the tree waits for the reload to finish.
+
+### Example, bad
+
+After waiting for startup, a plugin that injects `sessions` checks `if (!ctx.get('sessions')) return` and then calls `ctx.get('sessions')!.get(id)`. The first lookup tests the registry instead of the caller's lifetime. The second hides a required dependency behind a non-null assertion.
+
+### Example
+
+After the wait, check the `ctx.fiber.signal` captured for this activation, not the fiber state; it aborts as soon as this execution starts unloading and stays aborted after a restart reuses the fiber ([lifecycle getters](../defensive-patterns/general.md#lifecycle-decisions-read-fiber-getters)). Do not stop because an ancestor is unloading: a provider keeps serving its dependents until their cleanup finishes. Check whether the application is exiting, through the top fiber's `isLive`, only for work the product must not start during exit, such as a new Agent. Then read `ctx.sessions.get(id)` at the point of use instead of keeping the service in a field or parameter. The registry is required; the Session can still be absent. Finish cleanup for work already accepted.
+
+### Alternative
+
+If only one feature needs a service, register it inside `ctx.inject(['tools'], scope => …)`. Use `scope.tools` and return the registration's disposer so that Cordis removes the feature when the provider goes away and reinstalls it when a provider returns. The parent does not inherit the child's injection.
+
+### Exception
+
+Use `ctx.get(name)` for runtime keys or for a service that a real composition can lack, with a defined response to absence. A test that builds a context without the service does not make it optional: a class or helper that is not a plugin requires its caller's context to inject the services it reads. For example, Plugin Manager requires `ctx.profileContext` but checks `ctx.get('hmr')` to decide whether saved changes can take effect without a restart. Look up Agent-specific services on the Agent's context, even when the Host injects a service with the same name.
+
+An operation that waits for the whole plugin tree to settle, such as HMR's profile recomposition waiting on the Loader, must refuse new work while any ancestor is unloading: the ancestor's unload waits for the operation's owner, so starting the operation deadlocks. Such an operation still finishes the work it already started, and the refusal does not extend to calls that dependents make during their cleanup.
+
+### Enforcement
+
+Review: identify the receiving context and its declared dependencies. Flag `get()` for a service injected in that scope, lookups used as shutdown checks, service objects kept in fields or parameters, and providers that refuse dependents' calls because an ancestor is unloading, except for an operation that waits for the whole plugin tree to settle. For asynchronous startup, pause the operation, begin disposal, then release the wait before disposal finishes. Verify that no new work starts and disposal completes.

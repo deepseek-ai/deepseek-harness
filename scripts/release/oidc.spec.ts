@@ -172,10 +172,30 @@ describe('stage', () => {
 
   it('retries a transient failure, and treats a conflict as an earlier attempt that landed', async () => {
     const answers = [fail('E503'), fail('ETIMEDOUT'), fail('E409')]
-    intercept = () => answers.shift()
+    intercept = () => {
+      if (answers.length === 1) registry.set('@deepseek-ai/a', released(false))
+      return answers.shift()
+    }
     await stage(members('a', 'b'), [])
     expect(commands.filter(command => command.includes('/a@'))).toHaveLength(3)
-    expect([...registry.keys()]).toEqual(['@deepseek-ai/b'])
+    expect([...registry.keys()]).toEqual(['@deepseek-ai/a', '@deepseek-ai/b'])
+  })
+
+  it('creates every name first, then waits until npm shows all of them', async () => {
+    intercept = () => OK // npm accepts the names but does not show them yet.
+    const createdAtPoll: number[] = []
+    vi.mocked(sleep).mockImplementation(async (delay) => {
+      if (delay !== 15_000) return
+      createdAtPoll.push(commands.length)
+      registry.set(createdAtPoll.length === 1 ? '@deepseek-ai/b' : '@deepseek-ai/a', released(false))
+    })
+    await stage(members('a', 'b'), [])
+    expect(createdAtPoll).toEqual([2, 2])
+  })
+
+  it('fails when npm never shows a new name, instead of asking for trust', async () => {
+    intercept = command => command.includes('/b@') ? OK : undefined
+    await expect(stage(members('a', 'b'), [])).rejects.toThrow('npm still does not show these new packages; re-run the failed jobs later:\n  @deepseek-ai/b')
   })
 
   it('fails on any other refusal', async () => {
@@ -359,10 +379,9 @@ describe('trust', () => {
     expect(trusted().map(command => command.split(' ')[3])).toEqual(['a', 'a', 'a', 'b'].map(name => `@deepseek-ai/${name}`))
   })
 
-  it('trusts the packages that exist and names the ones npm does not show yet', async () => {
+  it('trusts the packages that exist, then fails and names the ones npm does not show yet', async () => {
     waitingRuns = { 7: { workflow: 'release-publish.yml', packages: ['@deepseek-ai/a', '@deepseek-ai/new'] } }
-    await trust(undefined, false)
+    await expect(trust(undefined, false)).rejects.toThrow('before approving npm-publish:\n  @deepseek-ai/new')
     expect(trusted()).toHaveLength(1)
-    expect(vi.mocked(console.log).mock.calls.flat().join('\n')).toContain('not on npm yet, so not trusted; run this again in a few minutes:\n  @deepseek-ai/new')
   })
 })

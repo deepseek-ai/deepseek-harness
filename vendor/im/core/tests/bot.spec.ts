@@ -238,8 +238,8 @@ const settle = (ms = 5) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
 async function setup(AdapterType: AdapterClass = TestAdapter, config: TestConfig = {}) {
   const ctx = new Context()
-  await ctx.plugin(Satori)
-  await ctx.plugin(Http)
+  await ctx.use(Satori)
+  await ctx.use(Http)
   const adapter = new AdapterType(ctx, config)
   adapter.selfId = 'bot1'
   const sends: SendResult[] = []
@@ -775,14 +775,15 @@ describe('bot status', () => {
   })
 
   it('goes offline without throwing when the context can no longer read the bots registry', async () => {
-    // A mounted adapter lives in its own plugin fiber (exactly like `ctx.plugin(LarkBot, config)`) which injects
+    // A mounted adapter lives in its own plugin fiber (exactly like `ctx.use(LarkBot, config)`) which injects
     // `satori`, and `bots` is a mixin of that service. Once the service is torn down — a failed boot — the mixin is
     // gone and reading `ctx.bots` in the bot's own fiber throws `cannot get property "bots" without inject`, burying
     // the real startup error; going offline must survive that.
     const ctx = new Context()
-    const satori = await ctx.plugin(Satori)
+    const satori = ctx.use(Satori)
+    await satori
     let adapter!: TestAdapter
-    const host = ctx.plugin({ inject: ['satori'], apply(context: Context) { adapter = new TestAdapter(context, {}) } })
+    const host = ctx.use({ inject: ['satori'], apply(context: Context) { adapter = new TestAdapter(context, {}) } })
     await host
     adapter.online()
     await satori.dispose()

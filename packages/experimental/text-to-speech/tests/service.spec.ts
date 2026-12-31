@@ -23,7 +23,7 @@ function provider(overrides: Partial<SynthesisProvider> = {}): SynthesisProvider
 async function registry(defaultProvider: string = id) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  const fiber = ctx.plugin(TextToSpeech, { defaultProvider })
+  const fiber = ctx.use(TextToSpeech, { defaultProvider })
   await fiber
   return { ctx, fiber, tts: ctx.get('textToSpeech')! }
 }

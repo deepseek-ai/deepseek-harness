@@ -55,17 +55,19 @@ async function setup(mode: 'native' | 'ptc' = 'native', maxInlineTokens = CAP) {
   onTestFinished(async () => {
     try { await ctx.fiber.dispose() } finally { await rm(root, { recursive: true, force: true }) }
   })
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjections)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
-  await ctx.plugin(FileSystem, { cwd: root })
-  await ctx.plugin(LocalAttachments, { dshHome: join(root, 'home') })
-  await ctx.plugin(ToolFs)
-  await ctx.plugin(LocalSpillStore, { root: join(root, 'spill'), cleanupPeriodDays: 0 })
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjections)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  const registry = ctx.use(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
+  // The PTC registry activates once the test mounts its runtime; the test awaits it then.
+  if (mode === 'native') await registry
+  await ctx.use(FileSystem, { cwd: root })
+  await ctx.use(LocalAttachments, { dshHome: join(root, 'home') })
+  await ctx.use(ToolFs)
+  await ctx.use(LocalSpillStore, { root: join(root, 'spill'), cleanupPeriodDays: 0 })
+  await ctx.use(SessionStore)
+  await ctx.use(LlmRuntime)
   const access = (ref: ImageAttachmentRef) => resolveImageAttachmentAccess(
     ctx.attachments, path => ctx.fs.processPathFromHostPath(path), ref,
   )
@@ -78,7 +80,7 @@ async function setup(mode: 'native' | 'ptc' = 'native', maxInlineTokens = CAP) {
     stream(_options: GenerateOptions): AsyncIterable<StreamChunk> { throw new Error('keyless fixture does not infer') }
   }
   ctx.llm.registerAdapter(['vision'], new VisionRoute())
-  await ctx.plugin(SpillPolicy, { maxInlineTokens })
+  await ctx.use(SpillPolicy, { maxInlineTokens })
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('recovery'), meta: { cwd: root } })
   const agent = { session, options: { provider: 'vision', model: MODEL }, ctx } as Agent
   let ordinal = 0
@@ -127,16 +129,17 @@ async function setup(mode: 'native' | 'ptc' = 'native', maxInlineTokens = CAP) {
       return dominant.r > 200 ? 'red' : dominant.g > 200 ? 'green' : dominant.b > 200 ? 'blue' : 'unexpected'
     }))
   }
-  return { ctx, root, session, execute, originals, green, cost, requestImages, gates }
+  return { ctx, root, session, execute, originals, green, cost, requestImages, gates, registry }
 }
 
 describe('multimodal recovery through real providers', () => {
   it('reports a spilled image notice to the program without restoring the omitted image', async () => {
-    const { ctx, root, green, session, execute } = await setup('ptc', 512)
-    await ctx.plugin(Subprocess)
-    await ctx.plugin(Sandbox, {})
-    await ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
-    await ctx.plugin(NodeRuntime, {})
+    const { ctx, root, green, session, execute, registry } = await setup('ptc', 512)
+    await ctx.use(Subprocess)
+    await ctx.use(Sandbox, {})
+    await ctx.use(SandboxPolicy, { mode: 'danger-full-access' })
+    await ctx.use(NodeRuntime, {})
+    await registry
     await writeFile(join(root, 'large.png'), green)
     const result = await execute('run_code', {
       code: `try {
@@ -215,11 +218,12 @@ describe('multimodal recovery through real providers', () => {
   })
 
   it.each(['sequential', 'parallel'] as const)('keeps budgets and image identities separate across %s Node PTC calls', async (mode) => {
-    const { ctx, session, execute, cost, requestImages, gates } = await setup('ptc')
-    await ctx.plugin(Subprocess)
-    await ctx.plugin(Sandbox, {})
-    await ctx.plugin(SandboxPolicy, { mode: 'danger-full-access' })
-    await ctx.plugin(NodeRuntime, {})
+    const { ctx, session, execute, cost, requestImages, gates, registry } = await setup('ptc')
+    await ctx.use(Subprocess)
+    await ctx.use(Sandbox, {})
+    await ctx.use(SandboxPolicy, { mode: 'danger-full-access' })
+    await ctx.use(NodeRuntime, {})
+    await registry
     if (mode === 'parallel') {
       const overlap = Promise.withResolvers<undefined>()
       onTestFinished(() => { overlap.resolve(undefined) })

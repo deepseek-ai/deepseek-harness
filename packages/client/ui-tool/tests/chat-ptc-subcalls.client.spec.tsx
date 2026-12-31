@@ -275,7 +275,7 @@ describe('program sub-calls through the real chat machinery', () => {
       .toBe('Source code')
   })
 
-  it('heads an Auto-denied program call with the denial and no program description', async () => {
+  it('keeps the description of a program call Auto mode rejected and gives the reason under its source row', async () => {
     const parent = 'call-64'
     const denied: ToolResultNode = {
       ...codeResult(10, parent), isError: true, content: [],
@@ -283,12 +283,25 @@ describe('program sub-calls through the real chat machinery', () => {
     }
     const b = await bench(snapshotWith([denied], []))
     const view = mountApp(b.runtime)
-    const header = view.container.querySelector('[data-program-call] [data-disclosure-row]')!
-    expect(header.textContent).toBe('Tool callRejected by Auto review')
+    const header = view.container.querySelector('[data-program-call][data-state="error"] [data-disclosure-row]')!
+    expect(header.textContent).toBe('List the notes directoryFailed')
     fireEvent.click(header)
-    expect(view.container.querySelector('[data-variant="code"] [data-disclosure-row]')?.textContent)
-      .toBe('Source codeRejected by Auto review')
-    expect(view.queryByText('List the notes directory')).toBeNull()
+    const source = view.container.querySelector('[data-variant="code"] [data-disclosure-row]')!
+    expect(source.textContent).toBe('Source codeList the notes directory')
+    fireEvent.click(source)
+    expect(view.getByText('Tool was not executed. Reason: not authorized')).toBeTruthy()
+  })
+
+  it('shows a program call Auto mode allowed but did not run as stopped', async () => {
+    const parent = 'call-64'
+    const stopped: ToolResultNode = {
+      ...codeResult(10, parent), isError: true, content: [],
+      error: { name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_STOPPED', reason: 'Call 1: not authorized' },
+    }
+    const b = await bench(snapshotWith([stopped], []))
+    const view = mountApp(b.runtime)
+    const header = view.container.querySelector('[data-program-call][data-state="stopped"] [data-disclosure-row]')!
+    expect(header.textContent).toBe('List the notes directoryStopped')
   })
 
   it('lists the first sub-calls of a long program above an omission row', async () => {

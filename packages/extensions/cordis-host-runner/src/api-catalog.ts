@@ -157,9 +157,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'presetForSession(session: Session): string | null',
-        description: 'Read the preset recorded for a Session, including selections no longer in the roster.',
+        description: 'Resolve the Session\'s recorded preset for continuation, including presets hidden from the picker.',
         parameters: [{ name: 'session', description: 'Session whose committed preset selection is read.' }],
-        returns: 'the recorded preset, or null when none was selected.',
+        returns: 'the effective preset id, or null when none was selected.',
       },
       {
         signature: 'async register(definition: PresetDefinition): Promise<() => Promise<void>>',
@@ -181,9 +181,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'list\') async remoteExportList(): Promise<AgentPresetRoster>',
-        description: 'Read the selection roster.',
+        description: 'Read the selection roster, with built-ins first and each group in configured order.',
         parameters: [],
-        returns: 'Current presets, each marked when it is the default.',
+        returns: 'Picker choices, metadata for hidden selections and the installed Legacy switch policy.',
       },
       {
         signature: 'async resolve(id?: string): Promise<AgentPreset>',
@@ -224,9 +224,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'label\') remoteLabel(agent: Agent): PresetDisplaySource | null',
-        description: 'Read the display metadata for the preset a Session records.',
+        description: 'Read the display metadata for the Session\'s effective preset.',
         parameters: [{ name: 'agent', description: 'Target Agent.' }],
-        returns: 'The recorded preset\'s display source, or null when none is recorded or its definition is unavailable.',
+        returns: 'The resolved display source, or null without a recorded selection or a matching definition.',
       },
       {
         signature: 'serviceFor<K extends string & keyof Context>(agent: { ctx: Context }, name: K): Context[K] | undefined',
@@ -235,17 +235,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'The service, or undefined.',
       },
       {
-        signature: 'async recompose(ctx: Context, id: string): Promise<AgentPreset>',
-        description: 'Rebind an Agent whose preset can still change; the caller owns that check.',
-        parameters: [{ name: 'ctx', description: 'Agent context.' }, { name: 'id', description: 'Requested preset.' }],
-        returns: 'The bound identity.',
-      },
-      {
         signature: '@Remote(\'select\') async select(agent: Agent, agentPreset: string): Promise<string>',
-        description: 'Select a preset while no turn is running and none has started under the Session\'s recorded preset. A Session that records no preset stays selectable whatever turns its log holds. A Session whose log records the preset and whose Agent runs its current revision keeps its composition; nothing is logged or announced.',
+        description: 'Select a preset while no turn is running and none has started under the Session\'s recorded preset. A Session that records no preset stays selectable whatever turns its log holds. A Session whose log records the preset and whose Agent runs its current revision keeps its composition; nothing is logged or announced. A change binds the preset and emits `tools/change` before recording `agent-preset/selected` in the Session.',
         parameters: [{ name: 'agent', description: 'Target Agent.' }, { name: 'agentPreset', description: 'Requested identity.' }],
         returns: 'Committed preset identity.',
-        throws: ['RemoteError `agent-preset/locked` once the Session\'s preset is fixed.'],
+        throws: ['RemoteError `agent-preset/locked` once the Session\'s preset is fixed.', 'RemoteError `agent-preset/not-found` when the resolved id has no declaration.'],
       },
       {
         signature: 'async acquireScope(id?: string): Promise<{ key: ScopeKey } & AsyncDisposable>',
@@ -1218,6 +1212,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Register a tool binding and initializer statement merged onto `globalThis.cua` inside `cua_run_code`. Program-mode Agent creation waits for the latest runtime. Reload failures are logged and reject creation and release until the next extension change or provider reload succeeds.',
         parameters: [{ name: 'extension', description: 'Tool binding and initializer statement active until disposed.' }],
         returns: 'A one-shot disposer for this registration. Registrations of the same object share one binding and initializer until the last disposer runs. Adding or removing a binding reloads the runtime.',
+      },
+    ],
+  },
+  {
+    key: 'cuaTools',
+    summary: 'Native tool contributions for Agent presets.',
+    description: 'Native tool contributions for Agent presets.',
+    methods: [
+      {
+        signature: 'mount(scope: Context, exposedTool: \'cua\' | \'cua_run_code\'): void',
+        description: 'Install the tool, instructions and optional skill for the lifetime of the preset\'s provider injection.',
+        parameters: [{ name: 'scope', description: 'Preset context that injected this service and owns the registrations.' }, { name: 'exposedTool', description: 'Requested tool name. A provider configured with `agentPreset: false` always supplies `cua`.' }],
       },
     ],
   },
@@ -2674,15 +2680,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'one entry per direct child, in stable name order.',
       },
       {
-        signature: 'abstract writeText( target: FsTarget, content: string, expected?: FsWriteIntent, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteOutcome>',
-        description: 'Atomically create or replace UTF-8 text. `expected` guards intent and staleness; omission allows unconditional overwrite.',
-        parameters: [{ name: 'target', description: 'the resolved target to write.' }, { name: 'content', description: 'the full new file content.' }, { name: 'expected', description: 'the write intent guarding the write; omit for unconditional.' }, { name: 'signal', description: 'aborts before atomic publication takes effect.' }, { name: 'sandboxPolicy', description: 'the per-call mode and workspace root this write runs under; a sandboxing backend fences the write by it, the bare backend ignores it. Omit to leave the backend its own default.' }],
+        signature: 'abstract writeText( target: FsTarget, content: string, options: FsWriteOptions, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteOutcome>',
+        description: 'Atomically create or replace UTF-8 text.',
+        parameters: [{ name: 'target', description: 'the resolved target to write.' }, { name: 'content', description: 'the full new file content.' }, { name: 'options', description: '`createMode` is an integer from 0o000 through 0o777. It applies only to new files, subject to the POSIX host\'s umask. Replacements preserve the target\'s read, write, and execute bits. Omit `options.expected` to allow unconditional creation or replacement.' }, { name: 'signal', description: 'aborts before atomic publication takes effect.' }, { name: 'sandboxPolicy', description: 'the per-call mode and workspace root this write runs under; a sandboxing backend fences the write by it, the bare backend ignores it. Omit to leave the backend its own default.' }],
         returns: 'the outcome, including the version the write produced.',
       },
       {
-        signature: 'writeBytes( target: FsTarget, data: Uint8Array, expected?: FsWriteIntent, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteBytesOutcome>',
+        signature: 'writeBytes( target: FsTarget, data: Uint8Array, options: FsWriteOptions, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy, ): Promise<FsWriteBytesOutcome>',
         description: 'Atomically create or replace one file from exact bytes: no decoding, no newline normalization, no diff basis. The bytes are stored as given, which is how a consumer materializes content it already holds — a downloaded attachment, a rendered document — inside this execution world. Backends that cannot store arbitrary bytes keep this default rejection.',
-        parameters: [{ name: 'target', description: 'the resolved target to write.' }, { name: 'data', description: 'the exact bytes to store.' }, { name: 'expected', description: 'the write intent guarding the write; omit for unconditional.' }, { name: 'signal', description: 'aborts before atomic publication takes effect.' }, { name: 'sandboxPolicy', description: 'the per-call mode and workspace root this write runs under; a sandboxing backend fences the write by it, the bare backend ignores it. Omit to leave the backend its own default.' }],
+        parameters: [{ name: 'target', description: 'the resolved target to write.' }, { name: 'data', description: 'the exact bytes to store.' }, { name: 'options', description: '`createMode` is an integer from 0o000 through 0o777. It applies only to new files, subject to the POSIX host\'s umask. Replacements preserve the target\'s read, write, and execute bits. Omit `options.expected` to allow unconditional creation or replacement.' }, { name: 'signal', description: 'aborts before atomic publication takes effect.' }, { name: 'sandboxPolicy', description: 'the per-call mode and workspace root this write runs under; a sandboxing backend fences the write by it, the bare backend ignores it. Omit to leave the backend its own default.' }],
         returns: 'the outcome, including the version the write produced.',
       },
       {
@@ -2831,9 +2837,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Serialize a caller-owned mutation with all automatic reload paths.',
         parameters: [{ name: 'operation', description: 'Work that must not overlap module or configuration replacement.' }],
         returns: 'The operation result after its asynchronous work completes.',
+        throws: ['If a transaction is nested or shutdown begins before the operation starts.'],
       },
       {
-        signature: 'async watchConfig(filename: string, refresh: () => Promise<void>): Promise<() => Promise<void>>',
+        signature: 'watchConfig(filename: string, refresh: () => Promise<void>): Promise<() => Promise<void>>',
         description: 'Watch a configuration path through the same queue as module replacement.',
         parameters: [{ name: 'filename', description: 'Absolute path, which may not exist yet.' }, { name: 'refresh', description: 'Rebuilds configuration from its current files and awaits Loader completion.' }],
         returns: 'Disposer closing this registration and waiting for its pending refresh.',
@@ -3033,7 +3040,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'state(id: ImBotId): ImBotState',
         description: 'Run state of one bot.',
         parameters: [{ name: 'id', description: 'the bot id.' }],
-        returns: 'its state; a running bot reports the current Satori status of its adapter and its own user\'s avatar.',
+        returns: 'its state; a running bot reports the current Satori status of its adapter and its own user\'s avatar. A starting bot whose adapter waited for services runs once its adapter has created its Satori bot, and reports a later failure of that adapter as `failed` without notifying observers.',
         throws: ['ImConnectorError `not-found` for an unknown bot.'],
       },
       {
@@ -3717,9 +3724,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{OfficeKitError} `unavailable` when the provider is disposed or Kit cannot be loaded; cancellation rejects with its signal reason; engine opening failures propagate from Kit.'],
       },
       {
-        signature: '@Remote async render( workspaceFileScope: WorkspaceFileScope, path: string, priority: OfficeKitPriority, signal: AbortSignal, ): Promise<RenderedDocumentBytes>',
-        description: 'Read and convert one Office file using the Session\'s ordinary filesystem authorization.',
-        parameters: [{ name: 'workspaceFileScope', description: 'Session header lookup shared with workspaceFiles.' }, { name: 'path', description: 'absolute Office path.' }, { name: 'priority', description: 'foreground preview or speculative background work.' }, { name: 'signal', description: 'Remote cancellation; disposal also cancels outstanding reads and conversions.' }],
+        signature: '@Remote async render( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, priority: OfficeKitPriority, signal: AbortSignal, ): Promise<RenderedDocumentBytes>',
+        description: 'Read and convert one Office file using the Session\'s authorized execution-host roots. Remote authorization and the admitted source read each have a timeout independent of conversion.',
+        parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute Office path.' }, { name: 'priority', description: 'foreground preview or speculative background work.' }, { name: 'signal', description: 'Remote cancellation; disposal also cancels outstanding reads and conversions.' }],
         returns: 'complete PDF bytes with original source identity and missing font families.',
       },
       {
@@ -3781,8 +3788,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'registerAuto(admit: () => void): () => Promise<void>',
-        description: 'Publish the fixed current-session Auto preset for the calling integration\'s effect lifetime.',
-        parameters: [{ name: 'admit', description: 'synchronous gate run before live Auto selection or restore.' }],
+        description: 'Publish the fixed Auto preset for the calling integration\'s effect lifetime.',
+        parameters: [{ name: 'admit', description: 'synchronous gate run before live Auto selection, fresh-session default seeding, or restore.' }],
         returns: 'the async effect disposer that removes Auto.',
       },
       {
@@ -6306,7 +6313,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'web',
     summary: 'The web access service.',
-    description: 'The web access service. Registered as `ctx.web` (one instance per context) and exposed to Clients as the `web` Remote namespace (`listProviders`).\n\nSelection semantics (resolved at execution time, never order-dependent):\n\n- A configured id that is registered and `available()` → that provider.\n- A configured id not registered → `WEB_PROVIDER_CONFIGURED_MISSING`.\n- A configured id registered but unavailable → `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`.\n- No search id configured, and the provider assigned to the route of the model request the search serves is usable → that provider: `deepseek-official` (Messages search) on the `deepseek-official` and `deepseek-account` routes, `deepseek-search-api` on every other route and outside a model request.\n- No id configured, exactly one registered usable provider → that provider.\n- No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.\n- No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.',
+    description: 'The web access service. Registered as `ctx.web` (one instance per context) and exposed to Clients as the `web` Remote namespace (`listProviders`).\n\nSelection semantics (resolved at execution time, never order-dependent):\n\n- A configured id that is registered and `available()` → that provider.\n- A configured id not registered → `WEB_PROVIDER_CONFIGURED_MISSING`.\n- A configured id registered but unavailable → `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`.\n- No search id configured, and `deepseek-search-api` (DeepSeek Search API) is usable → that provider.\n- No id configured, exactly one registered usable provider → that provider.\n- No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.\n- No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.',
     methods: [
       {
         signature: 'registerSearchProvider(provider: WebSearchProvider): () => void',
@@ -6329,8 +6336,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>',
         description: 'Run one search through the selected provider. Resolves the provider at call time with the selection rules above; throws WebError when the capability cannot run. The seam enforces `request.maxResults` on the result: if the provider over-returns, `sources[]` is truncated and `truncated` set.',
-        parameters: [{ name: 'request', description: 'the query, the optional result limit, and the route of the model request the search serves.' }, { name: 'signal', description: 'optional cancellation signal forwarded to the provider.' }],
+        parameters: [{ name: 'request', description: 'the query and the optional result limit.' }, { name: 'signal', description: 'optional cancellation signal forwarded to the provider.' }],
         returns: 'the provider\'s results, capped to `request.maxResults`.',
+      },
+      {
+        signature: 'async searchImages(request: WebImageSearchRequest, signal?: AbortSignal): Promise<WebImageSearchResult>',
+        description: 'Run one image search through the provider `search()` would select. Throws WebError when the capability cannot run, and `WEB_IMAGE_SEARCH_UNSUPPORTED` when the selected provider has no image search; no other provider is tried. The seam enforces `request.maxResults` as `search()` does.',
+        parameters: [{ name: 'request', description: 'the query text, the query image, or both, and the optional result limit.' }, { name: 'signal', description: 'optional cancellation signal forwarded to the provider.' }],
+        returns: 'the matched images with their source pages, capped to `request.maxResults`.',
       },
       {
         signature: 'async searchReady(llmProvider?: string): Promise<boolean>',
@@ -6629,6 +6642,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read a complete regular file or one byte range without text decoding.',
         parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute file path, or path relative to `options.baseFile`\'s directory.' }, { name: 'options', description: 'optional absolute `baseFile` and byte range; without a range the complete-file cap applies.' }, { name: 'signal', description: 'caller cancellation.' }],
         returns: 'native bytes with the file\'s version and size at the preceding stat, byte offset, and EOF marker.',
+      },
+      {
+        signature: 'async readFileBytes( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, maxBytes: number, signal: AbortSignal, ): Promise<{ readonly absolutePath: string; readonly version: string; readonly data: Uint8Array }>',
+        description: 'Read one regular file\'s complete bytes on the host authorized for `location.hostId`, chunking remote reads to fit the exec-host message limit and rejecting mid-read changes with `workspace-file/changed`. Host services such as Office conversion use this instead of the Remote methods, whose wire caps bound a single response.',
+        parameters: [{ name: 'workspaceFileScope', description: 'authorized Session roots resolved at the lookup gate.' }, { name: 'location', description: 'target host and absolute file path.' }, { name: 'maxBytes', description: 'inclusive byte cap; exceeding it rejects with `workspace-file/too-large`.' }, { name: 'signal', description: 'cancels the active read and prevents subsequent range requests.' }],
+        returns: 'the file\'s absolute path, version at the preceding stat, and complete bytes.',
       },
       {
         signature: '@Remote async stat( workspaceFileScope: WorkspaceFileScope, location: WorkspaceLocation, signal: AbortSignal, ): Promise<WorkspaceFileStat>',
@@ -7319,8 +7338,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'fs/write-intent',
     mode: 'waterfall',
     signature: '\'fs/write-intent\'(target: FsTarget, actor: object | undefined, next: () => FsWriteIntent | undefined | Promise<FsWriteIntent | undefined>): Promise<FsWriteIntent | undefined>',
-    summary: 'Single-slot decision for the next FileSystem.writeText.',
-    description: 'Single-slot decision for the next FileSystem.writeText. Calling `next()` yields the bare provider\'s unconditional write; the first listener that returns an intent owns the decision rather than composing with peers.',
+    summary: 'Select only the optional write guard for FileSystem.writeText.',
+    description: 'Select only the optional write guard for FileSystem.writeText. The caller chooses the creation mode independently. Calling `next()` yields the bare provider\'s unconditional write; the first listener that returns an intent owns the decision rather than composing with peers.',
     parameters: [{ name: 'target', description: 'the resolved target about to be written.' }, { name: 'actor', description: 'the opaque tool-execution context the decider keys off. When it is a tool execution whose `host` is set, the target belongs to that execution host\'s files, not `ctx.fs`.' }],
   },
   {
@@ -7350,7 +7369,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'hmr/reload',
     mode: 'emit',
-    signature: '\'hmr/reload\'(reloads: Map<Plugin, Reload>): void',
+    signature: '\'hmr/reload\'(reloads: Map<Component, Reload>): void',
     summary: 'Module replacements have finished loading.',
     description: 'Module replacements have finished loading.',
     parameters: [{ name: 'reloads', description: 'Replaced plugins and their module locations.' }],
@@ -7586,6 +7605,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Transform one outbound record before it reaches the backend.',
     description: 'Transform one outbound record before it reaches the backend. This waterfall is the Service Definition\'s redaction extension point. It ships NO rules of its own: the innermost `next()` passes the record through unchanged, and with no listener mounted records reach the backend as captured, so exported data is exactly as clean as the rules a deployment mounts. Listeners stack by transforming `next()`\'s return value; returning without `next()` replaces everything beneath. Dispatched synchronously on the capture hot path inside the coordinator\'s containment: a throwing listener withholds that one record (fail-closed) and never reaches the agent loop. Live capture dispatches at append time; on-demand capture dispatches while reading the canonical log. Redaction applies to the exported copy only; the canonical session log is never rewritten.',
     parameters: [{ name: 'record', description: 'the candidate record, already the coordinator\'s own deep copy; listeners return a (possibly new) record and must not mutate it.' }],
+  },
+  {
+    name: 'session/before-append',
+    mode: 'bail',
+    signature: '\'session/before-append\'(this: Scoped<Session>, session: Session, event: SessionEvent): Error | undefined',
+    summary: 'Synchronous admission check before an append changes the log or surface.',
+    description: 'Synchronous admission check before an append changes the log or surface. Listeners run in registration order with the next deeply frozen candidate; the first `Error` wins and rejects the append, while an unexpected throw propagates unchanged. Returning `undefined` accepts the candidate. An array append checks every frozen candidate before writing any member, so one rejection rejects the whole group. Detachment requested during dispatch is deferred through publication. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only candidates for sessions entered through that agent\'s context.',
+    parameters: [{ name: 'session', description: 'the session that would receive the candidate.' }, { name: 'event', description: 'the frozen candidate at its prospective sequence number.' }],
   },
   {
     name: 'session/created',
@@ -8033,7 +8060,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AgentPresetRoster',
-    declaration: 'export interface AgentPresetRoster {\n    readonly presets: readonly AgentPresetRow[];\n}',
+    declaration: 'export interface AgentPresetRoster {\n    readonly presets: readonly AgentPresetRow[];\n    readonly legacyEnabled?: boolean;\n    readonly legacyIds?: readonly string[];\n    readonly unavailable?: Readonly<Record<string, PresetDisplaySource>>;\n}',
   },
   {
     name: 'AgentPresetRow',
@@ -9569,7 +9596,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'FileSystem',
-    declaration: 'export abstract class FileSystem extends Service {\n    constructor(ctx: Context);\n    watch(target: FsTarget, changed: (error?: Error) => void, signal: AbortSignal): Promise<() => Promise<void>>;\n    get sandboxMode(): SandboxMode | undefined;\n    abstract resolve(path: string, opts?: {\n        cwd?: string;\n        signal?: AbortSignal;\n    }): Promise<FsTarget>;\n    abstract processPath(target: FsTarget): string;\n    processPathFromHostPath(hostPath: string): string | undefined;\n    abstract fileUrl(target: FsTarget): string;\n    abstract contains(parent: FsTarget, child: FsTarget): boolean;\n    abstract stat(target: FsTarget, signal?: AbortSignal): Promise<FsInfo | undefined>;\n    abstract lstat(path: string, opts?: {\n        cwd?: string;\n    }, signal?: AbortSignal): Promise<FsPathInfo | undefined>;\n    abstract readText(target: FsTarget, signal?: AbortSignal): Promise<string>;\n    abstract streamText(target: FsTarget, signal?: AbortSignal): Promise<AsyncIterable<string>>;\n    abstract readBytes(target: FsTarget, signal: AbortSignal | undefined, maxBytes: number): Promise<Uint8Array>;\n    abstract readByteRange(target: FsTarget, range: {\n        offset: number;\n        length: number;\n    }, signal?: AbortSignal): Promise<Uint8Array>;\n    abstract listDir(target: FsTarget, signal?: AbortSignal): Promise<FsDirEntry[]>;\n    abstract writeText(target: FsTarget, content: string, expected?: FsWriteIntent, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy): Promise< /* …truncated — full shape in source */',
+    declaration: 'export abstract class FileSystem extends Service {\n    constructor(ctx: Context);\n    watch(target: FsTarget, changed: (error?: Error) => void, signal: AbortSignal): Promise<() => Promise<void>>;\n    get sandboxMode(): SandboxMode | undefined;\n    abstract resolve(path: string, opts?: {\n        cwd?: string;\n        signal?: AbortSignal;\n    }): Promise<FsTarget>;\n    abstract processPath(target: FsTarget): string;\n    processPathFromHostPath(hostPath: string): string | undefined;\n    abstract fileUrl(target: FsTarget): string;\n    abstract contains(parent: FsTarget, child: FsTarget): boolean;\n    abstract stat(target: FsTarget, signal?: AbortSignal): Promise<FsInfo | undefined>;\n    abstract lstat(path: string, opts?: {\n        cwd?: string;\n    }, signal?: AbortSignal): Promise<FsPathInfo | undefined>;\n    abstract readText(target: FsTarget, signal?: AbortSignal): Promise<string>;\n    abstract streamText(target: FsTarget, signal?: AbortSignal): Promise<AsyncIterable<string>>;\n    abstract readBytes(target: FsTarget, signal: AbortSignal | undefined, maxBytes: number): Promise<Uint8Array>;\n    abstract readByteRange(target: FsTarget, range: {\n        offset: number;\n        length: number;\n    }, signal?: AbortSignal): Promise<Uint8Array>;\n    abstract listDir(target: FsTarget, signal?: AbortSignal): Promise<FsDirEntry[]>;\n    abstract writeText(target: FsTarget, content: string, options: FsWriteOptions, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy): Promise<F /* …truncated — full shape in source */',
   },
   {
     name: 'FileUploadReceiptId',
@@ -10028,6 +10055,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ForkSetupHook = (agentCtx: Context, agent: Agent) => void | Promise<void>;',
   },
   {
+    name: 'FsCreateMode',
+    declaration: 'export type FsCreateMode = 0o000 | 0o001 | 0o002 | 0o003 | 0o004 | 0o005 | 0o006 | 0o007 | 0o010 | 0o011 | 0o012 | 0o013 | 0o014 | 0o015 | 0o016 | 0o017 | 0o020 | 0o021 | 0o022 | 0o023 | 0o024 | 0o025 | 0o026 | 0o027 | 0o030 | 0o031 | 0o032 | 0o033 | 0o034 | 0o035 | 0o036 | 0o037 | 0o040 | 0o041 | 0o042 | 0o043 | 0o044 | 0o045 | 0o046 | 0o047 | 0o050 | 0o051 | 0o052 | 0o053 | 0o054 | 0o055 | 0o056 | 0o057 | 0o060 | 0o061 | 0o062 | 0o063 | 0o064 | 0o065 | 0o066 | 0o067 | 0o070 | 0o071 | 0o072 | 0o073 | 0o074 | 0o075 | 0o076 | 0o077 | 0o100 | 0o101 | 0o102 | 0o103 | 0o104 | 0o105 | 0o106 | 0o107 | 0o110 | 0o111 | 0o112 | 0o113 | 0o114 | 0o115 | 0o116 | 0o117 | 0o120 | 0o121 | 0o122 | 0o123 | 0o124 | 0o125 | 0o126 | 0o127 | 0o130 | 0o131 | 0o132 | 0o133 | 0o134 | 0o135 | 0o136 | 0o137 | 0o140 | 0o141 | 0o142 | 0o143 | 0o144 | 0o145 | 0o146 | 0o147 | 0o150 | 0o151 | 0o152 | 0o153 | 0o154 | 0o155 | 0o156 | 0o157 | 0o160 | 0o161 | 0o162 | 0o163 | 0o164 | 0o165 | 0o166 | 0o167 | 0o170 | 0o171 | 0o172 | 0o173 | 0o174 | 0o175 | 0o176 | 0o177 | 0o200 | 0o201 | 0o202 | 0o203 | 0o204 | 0o205 | 0o206 | 0o207 | 0o210 | 0o211 | 0o212 | 0o213 | 0o214 | 0o215 | 0o216 | 0o217 | 0o220 | 0o221 | 0o222 | 0o223 | 0o224 | 0o225 | 0o226 | 0o227 | 0o230 | 0o231 | 0o232 | 0o233 | 0o234 | 0o235 | 0o236 | 0o237 | 0o240 | 0o241 | 0o242 | 0o243 | 0o244 | 0o245 | 0o246 | 0o247 | 0o250 | 0o251 | 0o252 | 0o253 | 0o254 | 0o255 | 0o256 | 0o257 | 0o260 | 0o261 | 0o262 | 0o263 | 0o264 | 0o265 | 0o266 | 0o267 | 0 /* …truncated — full shape in source */',
+  },
+  {
     name: 'FsDeleteOutcome',
     declaration: 'export interface FsDeleteOutcome {\n    before: string | null;\n}',
   },
@@ -10086,6 +10117,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'FsWriteIntent',
     declaration: 'export type FsWriteIntent = {\n    kind: \'createIfAbsent\';\n} | {\n    kind: \'replaceIfVersion\';\n    version: FsVersion;\n};',
+  },
+  {
+    name: 'FsWriteOptions',
+    declaration: 'export interface FsWriteOptions {\n    readonly createMode: FsCreateMode;\n    readonly expected?: FsWriteIntent | undefined;\n}',
   },
   {
     name: 'FsWriteOutcome',
@@ -10345,7 +10380,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImConnectorPlatform',
-    declaration: 'export interface ImConnectorPlatform<O = unknown> {\n    id: string;\n    options: z<Record<string, unknown>, O>;\n    adapter: Plugin;\n    satoriId(appId: string): string;\n    adapterConfig(bot: ImBot, options: O, secret: string): unknown;\n    provision?(session: ImProvisionSession<O>): Promise<ImProvisioned>;\n    check?(bot: ImBot, options: O, secret: string, signal: AbortSignal): Promise<ImBotReadiness>;\n    userAvatar?(bot: ImBot, userId: string): string | undefined;\n}',
+    declaration: 'export interface ImConnectorPlatform<O = unknown> {\n    id: string;\n    options: z<Record<string, unknown>, O>;\n    adapter: Component;\n    satoriId(appId: string): string;\n    adapterConfig(bot: ImBot, options: O, secret: string): unknown;\n    provision?(session: ImProvisionSession<O>): Promise<ImProvisioned>;\n    check?(bot: ImBot, options: O, secret: string, signal: AbortSignal): Promise<ImBotReadiness>;\n    userAvatar?(bot: ImBot, userId: string): string | undefined;\n}',
   },
   {
     name: 'ImConnectorSnapshot',
@@ -11773,7 +11808,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PresetDefinition',
-    declaration: 'export interface PresetDefinition {\n    readonly id: string;\n    readonly name?: string;\n    readonly description?: string;\n    readonly order?: number;\n    readonly plugins: readonly (Omit<EntryOptions, \'id\' | \'disabled\'> & {\n        id?: string;\n        disabled?: EntryOptions[\'disabled\'] | JsExpr;\n    })[];\n}',
+    declaration: 'export interface PresetDefinition {\n    readonly id: string;\n    readonly name?: string;\n    readonly description?: string;\n    readonly order?: number;\n    readonly availability?: typeof PRESET_AVAILABILITIES[number];\n    readonly plugins: readonly (Omit<EntryOptions, \'id\' | \'disabled\'> & {\n        id?: string;\n        disabled?: EntryOptions[\'disabled\'] | JsExpr;\n    })[];\n}',
   },
   {
     name: 'PresetDisplaySource',
@@ -11781,7 +11816,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PresetOption',
-    declaration: 'export interface PresetOption {\n    value: string;\n    name: string;\n    description?: string;\n}',
+    declaration: 'export interface PresetOption {\n    value: string;\n    name: string;\n    description?: string;\n    requiresConfirmation?: true;\n}',
   },
   {
     name: 'PresetSpec',
@@ -12057,7 +12092,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'Reload',
-    declaration: 'export interface Reload {\n    filename: string;\n    modules: ReloadModules;\n    runtime?: Plugin.Runtime | undefined;\n}',
+    declaration: 'export interface Reload {\n    filename: string;\n    modules: ReloadModules;\n    runtime?: Component.Runtime | undefined;\n}',
   },
   {
     name: 'RemoteAccessAction',
@@ -13005,7 +13040,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionPromptValue',
-    declaration: 'export interface SessionPromptValue {\n    readonly accepted: true;\n}',
+    declaration: 'export interface SessionPromptValue {\n    readonly accepted: true;\n    readonly admitted?: boolean;\n}',
   },
   {
     name: 'SessionQueuedItem',
@@ -14768,6 +14803,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type WebhookSourceId = Branded<\'WebhookSourceId\'>;',
   },
   {
+    name: 'WebImageSearchRequest',
+    declaration: 'export type WebImageSearchRequest = {\n    readonly maxResults?: number;\n} & ({\n    readonly query: string;\n    readonly image?: WebSearchQueryImage;\n} | {\n    readonly query?: string;\n    readonly image: WebSearchQueryImage;\n});',
+  },
+  {
+    name: 'WebImageSearchResult',
+    declaration: 'export interface WebImageSearchResult {\n    readonly sources: readonly (WebSearchSource & {\n        readonly image: WebSearchSourceImage;\n    })[];\n    readonly truncated: boolean;\n}',
+  },
+  {
     name: 'WebProviderInfo',
     declaration: 'export interface WebProviderInfo {\n    readonly id: string;\n    readonly title?: string;\n    readonly description?: LocalizedText;\n}',
   },
@@ -14796,12 +14839,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type WebRouteKind = \'exact\' | \'prefix\';',
   },
   {
+    name: 'WebSearchImageRegion',
+    declaration: 'export interface WebSearchImageRegion {\n    readonly xMin: number;\n    readonly yMin: number;\n    readonly xMax: number;\n    readonly yMax: number;\n}',
+  },
+  {
     name: 'WebSearchProvider',
-    declaration: 'export interface WebSearchProvider {\n    readonly id: string;\n    readonly title?: string;\n    readonly description?: LocalizedText;\n    available(): boolean;\n    ready?(llmProvider: string | undefined): Promise<boolean>;\n    search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>;\n}',
+    declaration: 'export interface WebSearchProvider {\n    readonly id: string;\n    readonly title?: string;\n    readonly description?: LocalizedText;\n    available(): boolean;\n    ready?(llmProvider: string | undefined): Promise<boolean>;\n    search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>;\n    searchImages?(request: WebImageSearchRequest, signal?: AbortSignal): Promise<WebImageSearchResult>;\n}',
+  },
+  {
+    name: 'WebSearchQueryImage',
+    declaration: 'export type WebSearchQueryImage = ({\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'bytes\';\n    readonly data: Uint8Array;\n}) & {\n    readonly region?: WebSearchImageRegion;\n};',
   },
   {
     name: 'WebSearchRequest',
-    declaration: 'export interface WebSearchRequest {\n    readonly query: string;\n    readonly maxResults?: number;\n    readonly llmProvider?: string;\n}',
+    declaration: 'export interface WebSearchRequest {\n    readonly query: string;\n    readonly maxResults?: number;\n}',
   },
   {
     name: 'WebSearchResult',
@@ -14813,11 +14864,19 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WebSearchSource',
-    declaration: 'export interface WebSearchSource {\n    readonly url: string;\n    readonly title?: string;\n    readonly snippet?: string;\n    readonly summary?: string;\n    readonly publishedAt?: string;\n}',
+    declaration: 'export interface WebSearchSource {\n    readonly url: string;\n    readonly title?: string;\n    readonly snippet?: string;\n    readonly summary?: string;\n    readonly publishedAt?: string;\n    readonly image?: WebSearchSourceImage;\n}',
+  },
+  {
+    name: 'WebSearchSourceImage',
+    declaration: 'export interface WebSearchSourceImage {\n    readonly url: string;\n    readonly thumbnailUrl?: string;\n    readonly originUrl?: string;\n    readonly alt?: string;\n}',
   },
   {
     name: 'WebSource',
-    declaration: 'export interface WebSource {\n    url: string;\n    title?: string;\n    snippet?: string;\n    publishedAt?: string;\n}',
+    declaration: 'export interface WebSource {\n    url: string;\n    title?: string;\n    snippet?: string;\n    publishedAt?: string;\n    image?: WebSourceImage;\n}',
+  },
+  {
+    name: 'WebSourceImage',
+    declaration: 'export interface WebSourceImage {\n    url: string;\n    thumbnailUrl?: string;\n    originUrl?: string;\n    alt?: string;\n}',
   },
   {
     name: 'WebTerminalId',
@@ -15073,11 +15132,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
 export const INHERITED_CTX_API: readonly InheritedApiEntry[] = [
   { name: 'ctx.on / ctx.once', summary: 'Register an event listener (disposable).' },
   { name: 'ctx.emit / ctx.parallel / ctx.serial / ctx.bail / ctx.waterfall', summary: 'Dispatch an event (sync / awaited / first-bail / short-circuit chain).' },
-  { name: 'ctx.plugin / ctx.inject', summary: 'Load a plugin / declare required services.' },
+  { name: 'ctx.use / ctx.inject', summary: 'Load a plugin / declare required services.' },
   { name: 'ctx.effect', summary: 'Register a disposable side effect tied to the fiber.' },
-  { name: 'ctx.get / ctx.set / ctx.provide / ctx.accessor / ctx.mixin', summary: 'Low-level service-store access and binding.' },
+  { name: 'ctx.get / ctx.set / ctx.provide', summary: 'Low-level service-store access and binding.' },
   { name: 'ctx.extend / ctx.isolate / ctx.intercept', summary: 'Derive a child context (scoped services / isolation / interception).' },
-  { name: 'ctx[Context.root] / ctx.fiber / ctx.registry / ctx.reflect / ctx.events / ctx.logger', summary: 'Ambient handles onto the running context graph.' },
+  { name: 'ctx[Context.root] / ctx.fiber / ctx[Context.components] / ctx[Context.services] / ctx.events / ctx.logger', summary: 'Ambient handles onto the running context graph.' },
   { name: 'ctx.std.timer (+ interval / timeout / throttle / debounce)', summary: 'Disposable timer helpers. The `std:timer` key is provided at runtime; the four supported helpers are mixed onto ctx directly (declared via Pick).' },
   { name: 'ctx.loader', summary: 'The config Loader that booted the app (present under the loader).' },
 ]

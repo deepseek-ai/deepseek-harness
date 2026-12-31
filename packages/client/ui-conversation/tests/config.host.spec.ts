@@ -15,9 +15,9 @@ describe('ui-conversation host', () => {
   it('registers, validates, and disposes the durable busy-Enter preference', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     const configuration = await liveConfig(ctx, HostPlugin)
     const { fiber } = configuration
     expect(plainConfig(configuration.fiber.effectiveConfig)).toEqual({
@@ -30,10 +30,10 @@ describe('ui-conversation host', () => {
   })
 })
 
-it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(async (ctx) => {
+it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage((ctx) => {
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  return ctx.plugin(HostPlugin)
+  ctx.use(SessionStore)
+  ctx.use(PersistedSessionDataService)
+  ctx.use(SessionProjectionRegistry)
+  return ctx.use(HostPlugin)
 }))

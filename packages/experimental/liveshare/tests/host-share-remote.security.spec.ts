@@ -52,8 +52,8 @@ async function harness(): Promise<Harness> {
   const directory = mkdtempSync(join(tmpdir(), 'liveshare-share-remote-'))
   const stateFile = join(directory, 'owner-shares.json')
   const ctx = new Context()
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
   ctx.provide('connection', {
     fetch: {
       register: (route: { readonly path: string; readonly fetch: (request: Request) => Promise<Response> }) => {
@@ -64,7 +64,7 @@ async function harness(): Promise<Harness> {
     rpc: { intercept: () => () => {} },
     createPeer: (options: ConstructorParameters<typeof Peer>[1]) => new Peer(ctx, options),
   } as never)
-  await ctx.plugin(TypertGateway, {})
+  await ctx.use(TypertGateway, {})
   // Startup probes the effective Relay for owner-credential support and, with no stored shares,
   // reaches no share route. A share's authority read would use the same address.
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {

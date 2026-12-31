@@ -99,21 +99,23 @@ async function setupWith(
   if (options.persistence !== false) {
     root = mkdtempSync(join(tmpdir(), 'dsh-subagent-continuation-'))
     const persistedRoot = root
-    const persistenceFiber = await ctx.plugin(JsonlSessionPersistence, { root })
+    const persistenceFiber = ctx.use(JsonlSessionPersistence, { root })
+    await persistenceFiber
     disposePersistence = () => persistenceFiber.dispose()
     cleanups.push(async () => {
       await persistenceFiber.dispose()
       rmSync(persistedRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     })
   }
-  const loop = await ctx.plugin(AgentLoop, {})
-  if (options.sessionQuery !== false) await ctx.plugin(TestSessionQuery)
+  const loop = ctx.use(AgentLoop, {})
+  await loop
+  if (options.sessionQuery !== false) await ctx.use(TestSessionQuery)
   await mountWorkingDirectoryFixture(ctx)
-  if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
+  if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
   subagentConfigs.set(ctx, await liveConfig(ctx, SubagentRuntime,
     options.maxActiveSubagents === undefined ? {} : { maxActiveSubagents: options.maxActiveSubagents }))
-  await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
-  await ctx.plugin(SubagentFork, { providerName: 'fork' })
+  await ctx.use(SubagentSpawn, { providerName: 'spawn' })
+  await ctx.use(SubagentFork, { providerName: 'fork' })
   ctx.llm.registerAdapter(['mock'], adapter)
   const parent = await createTestAgent(ctx, brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
   return { ctx, parent, disposePersistence, root, loop }
@@ -275,9 +277,9 @@ describe('continuable activation capacity', () => {
     const ctx = new Context()
     try {
       await mountWorkingDirectoryFixture(ctx)
-      await ctx.plugin(PersistedSessionDataService)
-      if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
-      await expect(ctx.plugin(SubagentRuntime, { maxActiveSubagents })).rejects.toThrow()
+      await ctx.use(PersistedSessionDataService)
+      if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
+      await expect(ctx.use(SubagentRuntime, { maxActiveSubagents })).rejects.toThrow()
     } finally {
       await ctx.fiber.dispose()
     }
@@ -287,8 +289,8 @@ describe('continuable activation capacity', () => {
     const ctx = new Context()
     try {
       await mountWorkingDirectoryFixture(ctx)
-      await ctx.plugin(PersistedSessionDataService)
-      if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
+      await ctx.use(PersistedSessionDataService)
+      if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
       const live = await liveConfig(ctx, SubagentRuntime, { maxDepth: 4 })
       subagentConfigs.set(ctx, live)
       const fiber = live.fiber
@@ -2550,18 +2552,19 @@ describe('continuable durability and teardown', () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
     const root = mkdtempSync(join(tmpdir(), 'dsh-subagent-continuation-'))
-    const persistence = await ctx.plugin(JsonlSessionPersistence, { root })
+    const persistence = ctx.use(JsonlSessionPersistence, { root })
+    await persistence
     cleanups.push(async () => {
       await ctx.fiber.dispose()
       await persistence.dispose()
       rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     })
-    await ctx.plugin(AgentLoop, {})
-    await ctx.plugin(TestSessionQuery)
+    await ctx.use(AgentLoop, {})
+    await ctx.use(TestSessionQuery)
     await mountWorkingDirectoryFixture(ctx)
-    if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
-    await createScope(ctx, {}).ctx.plugin(SubagentRuntime, {})
-    await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
+    if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
+    await createScope(ctx, {}).ctx.use(SubagentRuntime, {})
+    await ctx.use(SubagentSpawn, { providerName: 'spawn' })
     ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('answer')]))
     const parent = await createTestAgent(ctx, brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
 
@@ -3909,7 +3912,7 @@ describe('continuable settlement delivery', () => {
 
   it('includes the child answer when messaging is available', async () => {
     const { ctx, parent } = await setup([textResponse('the answer'), textResponse('parent ack')])
-    await ctx.plugin(SubagentControl)
+    await ctx.use(SubagentControl)
     const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
     await waitNoActivation(ctx, started.childId)
 
@@ -4041,7 +4044,7 @@ describe('continuable settlement delivery', () => {
       ]
     }
     const { ctx, parent } = await setup(Array.from({ length: 6 }, () => respond))
-    await ctx.plugin(SubagentControl)
+    await ctx.use(SubagentControl)
     ctx.tools.register(defineTool({
       name: 'noop',
       description: 'does nothing',
@@ -4943,16 +4946,18 @@ describe('continuable errors', () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
     const root = mkdtempSync(join(tmpdir(), 'dsh-subagent-continuation-'))
-    const persistenceFiber = await ctx.plugin(JsonlSessionPersistence, { root })
+    const persistenceFiber = ctx.use(JsonlSessionPersistence, { root })
+    await persistenceFiber
     cleanups.push(async () => {
       await persistenceFiber.dispose()
       rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     })
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(AgentLoop, {})
     await mountWorkingDirectoryFixture(ctx)
-    if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
-    const serviceFiber = await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
+    if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
+    const serviceFiber = ctx.use(SubagentRuntime)
+    await serviceFiber
+    await ctx.use(SubagentSpawn, { providerName: 'spawn' })
     ctx.llm.registerAdapter(['mock'], adapter)
     const parent = await createTestAgent(ctx, brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
     const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })

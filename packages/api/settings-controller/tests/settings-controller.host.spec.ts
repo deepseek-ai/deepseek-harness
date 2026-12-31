@@ -8,7 +8,7 @@ import { configurationFixture } from '../../../settings/settings/tests/configura
 
 async function boot() {
   const fixture = await configurationFixture()
-  await fixture.ctx.plugin(SettingsController)
+  await fixture.ctx.use(SettingsController)
   return { ...fixture, controller: fixture.ctx.settingsController }
 }
 
@@ -24,8 +24,8 @@ describe('settings Remote', () => {
 
   it('publishes the model catalog and login default without a Session controller', async () => {
     const { ctx } = await configurationFixture({ hmr: false })
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SettingsController)
+    await ctx.use(LlmRuntime)
+    await ctx.use(SettingsController)
     const models = ctx.modelController
     expect(models.typertRemote.namespace).toBe('models')
     expect(remoteMethods(models).map(method => method.method).sort()).toEqual(['catalog', 'initializeDefaultModel'])

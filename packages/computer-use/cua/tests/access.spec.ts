@@ -66,8 +66,8 @@ async function setup(choice = 'Allow for this session', options: {
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(SubagentRuntime)
-  if (options.questions !== false) await ctx.plugin(UserQuestions)
+  await ctx.use(SubagentRuntime)
+  if (options.questions !== false) await ctx.use(UserQuestions)
   const owner = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-access-test') })
   const answer = vi.fn<() => Promise<AskUserQuestionAnswer>>(async () => ({ answers: [{ id: 'cua-app-access', selected: [choice] }] }))
   ctx.on('user-questions/request', answer)
@@ -161,7 +161,7 @@ it('waits for native cancellation to finish during dispose', async () => {
 it('fails closed without a human answerer and never offers persistence without its owner', async () => {
   const f = await setup('Always allow', { writable: false, questions: false })
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_APPROVAL_UNAVAILABLE')
-  await f.ctx.plugin(UserQuestions)
+  await f.ctx.use(UserQuestions)
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   expect(f.save).not.toHaveBeenCalled()
   expect((await f.ctx.cuaAccess.applications()).persistentAvailable).toBe(false)
@@ -572,7 +572,7 @@ it('reports preview and animation preferences as applicable only while a plugin 
   const f = await setup()
   expect(f.ctx.cuaAccess.previewAvailable()).toBe(false)
   expect(f.ctx.cuaAccess.animationsAvailable()).toBe(false)
-  const entry = f.ctx.plugin(Cua)
+  const entry = f.ctx.use(Cua)
   await entry
   const preference = f.ctx.get('cuaPreviewPreference')!
   const animation = f.ctx.get('cuaAnimationPreference')!
@@ -605,10 +605,10 @@ it('reports preview and animation preferences as applicable only while a plugin 
 it.each([[{}, 1], [{ enabled: false }, 0], [{ enabled: true }, 1]] as const)('with config %j applies %i runtime row that injects cuaEnabled', async (config, applied) => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  const entry = ctx.plugin(Cua, config)
+  const entry = ctx.use(Cua, config)
   await entry
   const apply = vi.fn()
-  ctx.plugin({ name: 'cua-runtime-row', inject: ['cuaEnabled'], apply })
+  ctx.use({ name: 'cua-runtime-row', inject: ['cuaEnabled'], apply })
   await setImmediate()
   expect(apply).toHaveBeenCalledTimes(applied)
   // A volatile update re-evaluates the activation without reloading a row whose state did not change.

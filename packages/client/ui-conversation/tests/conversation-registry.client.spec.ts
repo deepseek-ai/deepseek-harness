@@ -7,7 +7,7 @@ import { createAssistantMessage } from '@deepseek-ai/dsh-llm/src/message.ts'
 import type { LlmAttemptId } from '@deepseek-ai/dsh-llm/types'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import {
-  createScope, MutableSessionEventSource,
+  createScope, EMPTY_INBOX_DISPLAY, MutableSessionEventSource,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
   ISessions, SessionBinding, SessionEventLike, SessionFace, SessionListState, SessionSnapshot,
@@ -34,7 +34,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 function sessionSnapshot(): SessionSnapshot {
   return {
     sessionId: SESSION_ID,
-    pendingSubmissions: [],
+    inbox: EMPTY_INBOX_DISPLAY,
     running: false,
     subagent: null,
     removed: false,
@@ -961,7 +961,7 @@ describe('Conversation registries', () => {
       featureCtx.uiConversation.events.registerFallback(eventDefinition('unknown'))
       featureCtx.uiConversation.views.register(viewDefinition('chat'))
     })
-    await feature.await()
+    await feature
 
     expect(events.entries()).toHaveLength(1)
     expect(events.fallbackEntry()).toBeDefined()

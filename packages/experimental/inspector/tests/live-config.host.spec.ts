@@ -45,7 +45,7 @@ describe('experimental Inspector live configuration', () => {
     vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const webServer: Pick<WebServer, 'register' | 'registerUpgrade'> = { register: () => () => {}, registerUpgrade: () => () => {} }
     ctx.provide('webServer', webServer as WebServer)
-    await ctx.plugin(Connection).await()
+    await ctx.use(Connection)
     const messages: Message[] = []
     ctx.logger.exporter({ levels: { default: 3 }, export: (message) => { messages.push(message) } })
     await before?.(ctx)
@@ -56,11 +56,11 @@ describe('experimental Inspector live configuration', () => {
       started.resolve({ handle, configureStalls: vi.spyOn(handle, 'configureStalls').mockImplementation(() => undefined) })
       return handle
     })
-    const fiber = ctx.plugin(
+    const fiber = ctx.use(
       { name, inject: [...inject], Config, apply },
       { port: 0, captureFetch: false, profileStalls: false, ...config },
     )
-    await fiber.await()
+    await fiber
     const errors = (text: string): unknown[] => messages
       .filter(message => message.type === 'error' && message.args[0] === text).map((message): unknown => message.args[1])
     return { ctx, fiber, ...await started.promise, errors }
@@ -119,7 +119,7 @@ describe('experimental Inspector live configuration', () => {
   })
 
   it('registers the trace skill only while its switch is on and a skill registry exists', async () => {
-    const { ctx, fiber } = await mount({}, async (root) => { await root.plugin(SkillRegistry).await() })
+    const { ctx, fiber } = await mount({}, async (root) => { await root.use(SkillRegistry) })
     const listed = async (): Promise<boolean> => (await ctx.skills.get('inspector-trace')) !== undefined
     await vi.waitFor(async () => { expect(await listed()).toBe(true) }, ROUND_TRIP)
 
@@ -133,7 +133,7 @@ describe('experimental Inspector live configuration', () => {
   })
 
   it('leaves the trace skill unregistered when the plugin starts with its switch off', async () => {
-    const { ctx, fiber } = await mount({ traceSkill: false }, async (root) => { await root.plugin(SkillRegistry).await() })
+    const { ctx, fiber } = await mount({ traceSkill: false }, async (root) => { await root.use(SkillRegistry) })
     expect(await ctx.skills.get('inspector-trace')).toBeUndefined()
     update(fiber, { traceSkill: true })
     await vi.waitFor(async () => { expect(await ctx.skills.get('inspector-trace')).toBeDefined() }, ROUND_TRIP)
@@ -177,13 +177,13 @@ describe('experimental Inspector live configuration', () => {
 
     // Only this plugin's candidates are judged: another plugin may use the same field names freely.
     const limits = { stallThresholdMs: 1, stallHeartbeatIntervalMs: 9 }
-    const other = ctx.plugin({ name: 'other-limits', apply: (_ctx: Context, _config: typeof limits) => undefined }, limits)
-    await other.await()
+    const other = ctx.use({ name: 'other-limits', apply: (_ctx: Context, _config: typeof limits) => undefined }, limits)
+    await other
     expect(other.resolveConfig(limits)).toBeDefined()
   })
 
   it('applies fetch capture, stall limits, and the trace skill independently and logs each failure', async () => {
-    const { ctx, fiber, handle, configureStalls, errors } = await mount({}, async (root) => { await root.plugin(SkillRegistry).await() })
+    const { ctx, fiber, handle, configureStalls, errors } = await mount({}, async (root) => { await root.use(SkillRegistry) })
     await vi.waitFor(async () => { expect(await ctx.skills.get('inspector-trace')).toBeDefined() }, ROUND_TRIP)
     const fetchFailure = new Error('fixture fetch observer failed')
     const stallFailure = new Error('fixture Worker refused the limits')
@@ -203,7 +203,7 @@ describe('experimental Inspector live configuration', () => {
 
   it('waits for a live step in progress before the Worker closes and applies nothing once disposal began', async () => {
     const { ctx, fiber, handle, configureStalls, errors } = await mount(
-      { traceSkill: false }, async (root) => { await root.plugin(SkillRegistry).await() },
+      { traceSkill: false }, async (root) => { await root.use(SkillRegistry) },
     )
     const pending = Promise.withResolvers<undefined>()
     const setFetchCapture = vi.spyOn(handle, 'setFetchCapture').mockReturnValueOnce(pending.promise)

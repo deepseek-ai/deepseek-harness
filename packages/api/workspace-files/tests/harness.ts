@@ -11,7 +11,10 @@
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
+import type { ExecHostTransport } from '@deepseek-ai/dsh-exec-host'
+import { serveConnection } from '@deepseek-ai/dsh-exec-host/src/daemon.ts'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
@@ -24,6 +27,30 @@ function fileScope(rootDir: string): WorkspaceFileScope {
 }
 
 export const signal = (): AbortSignal => new AbortController().signal
+
+/** In-process exec-host daemon serving real filesystem and optional ripgrep commands over a pair of pipes. */
+export function inProcessTransport(ripgrep?: string): ExecHostTransport {
+  return {
+    open() {
+      const toDaemon = new PassThrough()
+      const toHost = new PassThrough()
+      const ended = serveConnection({
+        input: toDaemon,
+        output: toHost,
+        mechanisms: ['transport'],
+        authTimeoutMs: 5000,
+        ...(ripgrep === undefined ? {} : { ripgrep }),
+      })
+      return Promise.resolve({
+        input: toHost,
+        output: toDaemon,
+        security: { kind: 'authenticated-transport' },
+        ended,
+        close: () => { toDaemon.end() },
+      })
+    },
+  }
+}
 
 /** Per-test service caps; omitted read, list and search fields keep the suite defaults. */
 export type Caps = Partial<Omit<Config, 'search'>> & { readonly search?: Partial<Config['search']> }
@@ -55,7 +82,8 @@ export async function openWorkspace(prefix: string): Promise<Harness> {
   await mkdir(workspace, { recursive: true })
   await mkdir(outside, { recursive: true })
   const ctx = new Context()
-  const fiber = await ctx.plugin(LocalFileSystem, { cwd: workspace })
+  const fiber = ctx.use(LocalFileSystem, { cwd: workspace })
+  await fiber
   ctx.provide('sandboxPolicy', {
     workspaceRoot: workspace,
     resolve: () => ({ mode: 'workspace-write', workspaceRoot: workspace }),

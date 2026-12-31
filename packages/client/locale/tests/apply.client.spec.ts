@@ -20,7 +20,7 @@ afterEach(() => { vi.unstubAllGlobals() })
 
 async function bench(preference?: string) {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   let revision = 0
   const namespace = () => ({
     ns: LOCALE_SETTINGS_NAMESPACE,
@@ -40,7 +40,7 @@ async function bench(preference?: string) {
     return { ok: true as const, value: namespace() }
   })
   const events = new TestRemote(ctx, { settings: { describe, mutate } })
-  await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply })
   return {
     ctx, slots: ctx.get('slots') as SlotRegistry, describe, mutate, events,
     setHostPreference: (next: string | undefined) => { preference = next; revision += 1 },
@@ -72,7 +72,7 @@ describe('locale apply', () => {
     const read = vi.fn(() => ready.promise)
     const onChange = vi.fn()
     vi.stubGlobal('__DSH_LOCALE__', { read, onChange })
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    const fiber = b.ctx.use({ inject: [...inject], apply })
     try {
       await vi.waitFor(() => { expect(read).toHaveBeenCalledOnce() })
       const disposal = fiber.dispose()
@@ -92,11 +92,11 @@ describe('locale apply', () => {
     const ready = Promise.withResolvers<unknown>()
     const onChange = vi.fn()
     vi.stubGlobal('__DSH_LOCALE__', { read: () => ready.promise, onChange })
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    const fiber = b.ctx.use({ inject: [...inject], apply })
     try {
       expect(b.ctx.get('locale')).toBeUndefined()
       ready.resolve({ languages: ['en-US'], preference: 'zh' })
-      await fiber.await()
+      await fiber
       const locale = b.ctx.get('locale') as LocaleRuntime
       expect(locale.getSnapshot().active).toBe('zh')
       expect(onChange).toHaveBeenLastCalledWith('zh')
@@ -124,7 +124,7 @@ describe('locale apply', () => {
   it('provides the service with base + settings dictionaries and registers the row (declaration before or after apply)', async () => {
     const before = await bench()
     declareItems(before.slots)
-    await before.ctx.plugin({ inject: [...inject], apply }).await()
+    await before.ctx.use({ inject: [...inject], apply })
     const locale = before.ctx.get('locale') as LocaleRuntime
     // Base dictionaries are registered: the (ns, locale) seats are occupied.
     expect(() => locale.register('common', 'zh', {})).toThrow('already has locale')
@@ -137,8 +137,8 @@ describe('locale apply', () => {
     expect(entry.options).toMatchObject({ id: 'language', order: 0 })
 
     const after = await bench()
-    const fiber = after.ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = after.ctx.use({ inject: [...inject], apply })
+    await fiber
     expect(after.slots.entries(SLOT)).toHaveLength(0)
     declareItems(after.slots)
     await Promise.resolve()
@@ -148,7 +148,7 @@ describe('locale apply', () => {
   it('projects service snapshots into the row store and routes face writes back', async () => {
     const b = await bench()
     declareItems(b.slots)
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    await b.ctx.use({ inject: [...inject], apply })
     const locale = b.ctx.get('locale') as LocaleRuntime
     // An event ahead of any inject hits the unbound-actions arm.
     locale.setLocale('en')
@@ -171,17 +171,17 @@ describe('locale apply', () => {
   it('projects external locale registration and disposal into the Language row', async () => {
     const b = await bench()
     declareItems(b.slots)
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    await b.ctx.use({ inject: [...inject], apply })
     const { instance } = faceOf(b.slots)
 
-    const languagePack = b.ctx.plugin({
+    const languagePack = b.ctx.use({
       inject: ['locale'],
       apply: packCtx => packCtx.effect(
         () => packCtx.locale.addLanguage({ id: 'it', label: 'Italiano', fallback: 'en' }),
         'test language pack registration',
       ),
     })
-    await languagePack.await()
+    await languagePack
     expect(instance.getSnapshot().options).toEqual([
       { id: 'zh', label: '中文' },
       { id: 'en', label: 'English' },
@@ -209,8 +209,8 @@ describe('locale apply', () => {
     const b = await bench(id)
     onTestFinished(() => b.ctx.fiber.dispose())
     declareItems(b.slots)
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = b.ctx.use({ inject: [...inject], apply })
+    await fiber
     const locale = b.ctx.get('locale') as LocaleRuntime
     const { instance, face } = faceOf(b.slots)
     expect(instance.getSnapshot().active).toBe(id)
@@ -238,7 +238,7 @@ describe('locale apply', () => {
     b.setHostPreference('zh')
     b.events.emit('settings/document-updated', [LOCALE_SETTINGS_NAMESPACE, 0])
     declareItems(b.slots)
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    await b.ctx.use({ inject: [...inject], apply })
     const locale = b.ctx.get('locale') as LocaleRuntime
     await vi.waitFor(() => { expect(locale.getLocale().active).toBe('zh') })
     // Cleared preference falls back to the provisional locale.
@@ -256,7 +256,7 @@ describe('locale apply', () => {
   it('recovers after an HMR collapse of the declaring entry (stale disposer must not block)', async () => {
     const b = await bench()
     const host = declareItems(b.slots)
-    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    await b.ctx.use({ inject: [...inject], apply })
     expect(b.slots.entries(SLOT)).toHaveLength(1)
 
     // Collapse: the declarer dies, the cascade removes our entry while the
@@ -272,16 +272,16 @@ describe('locale apply', () => {
   it('teardown removes the row; teardown without a declaration is quiet', async () => {
     const b = await bench()
     declareItems(b.slots)
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = b.ctx.use({ inject: [...inject], apply })
+    await fiber
     expect(b.slots.entries(SLOT)).toHaveLength(1)
     await fiber.dispose()
     expect(b.slots.entries(SLOT)).toHaveLength(0)
 
     // Never-declared bench: the effect disposer's dispose arm stays undefined.
     const quiet = await bench()
-    const f2 = quiet.ctx.plugin({ inject: [...inject], apply })
-    await f2.await()
+    const f2 = quiet.ctx.use({ inject: [...inject], apply })
+    await f2
     await f2.dispose()
     expect(quiet.slots.entries(SLOT)).toHaveLength(0)
   })

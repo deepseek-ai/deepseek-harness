@@ -7,12 +7,12 @@ import * as DesktopAuthentication from '../src/index.ts'
 it('owns the provider and shared Peer while retaining only an in-memory credential reader in config', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Connection).await()
+  await ctx.use(Connection)
   const secret = 'A'.repeat(43)
   const config = { readSecret: () => secret }
   expect(JSON.stringify(config)).toBe('{}')
-  const plugin = ctx.plugin(DesktopAuthentication, config)
-  await plugin.await()
+  const plugin = ctx.use(DesktopAuthentication, config)
+  await plugin
   const request = { headers: { cookie: `dsh-desktop-session=${secret}` } }
   const first = ctx.connection.authentication.authenticate(request)
   if ('rejection' in first) throw new Error('Desktop provider did not activate')

@@ -252,7 +252,7 @@ export async function mountTestPersistence(ctx: Context): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-session-controller-'))
   ctx.effect(() => () => rm(root, { recursive: true, force: true }), 'test-remote.mountTestPersistence()')
   const sessions = join(root, 'sessions')
-  await ctx.plugin(JsonlSessionPersistence, { root: sessions, compression: 'none' })
+  await ctx.use(JsonlSessionPersistence, { root: sessions, compression: 'none' })
   return sessions
 }
 

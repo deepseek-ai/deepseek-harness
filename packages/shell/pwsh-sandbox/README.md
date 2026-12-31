@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this executor instead of `dsh-pwsh-local` when PowerShell commands must not run with the harness process's full file authority. It registers as `ctx.shell`, inherits `dsh-pwsh-local`'s process mechanics, and requires a `ctx.sandbox` provider plus `ctx.sandboxPolicy`.
+For file confinement, mount this executor as the `ctx.shell` provider for PowerShell. It requires `ctx.subprocess`, `ctx.sandbox` and `ctx.sandboxPolicy`.
 
 ### When to choose it
 
@@ -75,7 +75,9 @@ This section explains the design of the executor and points at the code that rea
 
 ### Design concept
 
-The executor is the pwsh twin of `dsh-bash-sandbox`: it inherits `dsh-pwsh-local`'s process mechanics, consumes its argv-level seam (`argv()`/`executeArgv()`/`onProcessDone()`), and wraps the exact pwsh invocation through `ctx.sandbox.confine()` before spawning. The confinement substance is platform-neutral — the sandbox seam resolves to the platform's runner — while this package owns the pwsh side only: the selected mode, enforcement completeness, and denial classification on results.
+`SandboxPwshExecutor` inherits `argv()` from `dsh-pwsh-local`. It passes the complete PowerShell arguments, including the UTF-8 preamble, to `ctx.sandbox.confine()`. The sandbox provider selects the platform runner.
+
+In [`dsh-shell-local`](../shell-local/src/index.ts), `executeArgv()` rechecks cancellation before spawning with the arguments returned by the sandbox. An optional deadline covers both preparation and execution. Without a deadline, only the caller can cancel preparation. Expiry before spawn carries no enforcement claim. The sandbox executor overrides `onProcessDone()` to record the mode, enforcement level and denial decision at settlement.
 
 ### Source map
 
@@ -106,7 +108,7 @@ Read these pages when the executor contract is not enough. They move from the se
 
 - [shell seam](../shell/README.md) — the executor contract this provider implements, including the request/spec split.
 - [bash-sandbox](../bash-sandbox/README.md) — the bash twin of this executor, with the shared denial and escalation surface.
-- [pwsh-local](../pwsh-local/README.md) — the process mechanics this executor inherits.
+- [pwsh-local](../pwsh-local/README.md) describes the executable and terminal settings. [shell-local](../shell-local/README.md) describes shared deadlines, output reads and process settlement.
 - [sandbox-windows-acl](../../sandbox/sandbox-windows-acl/README.md) — the Windows restricted-token runner chain.
 - [Bash executor subsystem](../../../docs/subsystems/shell.md) — request/spec vocabulary, results, and the service contract in full.
 - [pwsh executor and tool note](../../../.agents/notes/archived/feature/2026-08-01-pwsh-tool-and-executor.md) — the decision behind the pwsh executor and tool pair.

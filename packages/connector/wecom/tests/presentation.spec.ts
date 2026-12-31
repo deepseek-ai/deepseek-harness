@@ -24,7 +24,7 @@ let page: WecomPage
 
 beforeAll(async () => {
   host = await createHost()
-  await host.ctx.plugin(Wecom, { binDir: host.binDir, skillsDir: host.skillsDir })
+  await host.ctx.use(Wecom, { binDir: host.binDir, skillsDir: host.skillsDir })
   page = host.pages[0]!
 })
 

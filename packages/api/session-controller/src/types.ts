@@ -310,9 +310,11 @@ export interface SessionPromptRequest {
   readonly clientTimeZone?: string
 }
 
-/** Receipt after one prompt enters the target Agent inbox. */
+/** Receipt after one prompt enters the target Agent inbox or direct step admission. */
 export interface SessionPromptValue {
   readonly accepted: true
+  /** True when the prompt bypassed the pending queue directly into step admission. */
+  readonly admitted?: boolean
 }
 
 /** Durable image read request. */

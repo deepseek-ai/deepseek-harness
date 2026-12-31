@@ -23,13 +23,13 @@ type LiveAgent = Agent & { cancels: CancelCall[]; setStatus(status: AgentStatus)
 async function harness(options: { sessionQuery?: boolean; runtime?: boolean } = {}): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  if (options.sessionQuery !== false) await ctx.plugin(TestSessionQuery)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  if (options.sessionQuery !== false) await ctx.use(TestSessionQuery)
   await mountWorkingDirectoryFixture(ctx)
-  if (options.runtime !== false) await ctx.plugin(SubagentRuntime)
+  if (options.runtime !== false) await ctx.use(SubagentRuntime)
   return ctx
 }
 
@@ -231,7 +231,7 @@ describe('Subagent archive admission: lifetime', () => {
     const parent = await createLiveSession(ctx, { id: brandString<SessionId>('initializing-parent') })
     await liveAgent(ctx, parent, 'idle')
     await liveAgent(ctx, await childOf(ctx, 'initializing-child', parent.id, 'reviewer'), 'running')
-    const fiber = ctx.plugin(SubagentRuntime)
+    const fiber = ctx.use(SubagentRuntime)
     await entered.promise
     expect(await ask(ctx, parent.id)).toEqual([])
 
@@ -267,12 +267,13 @@ describe('Subagent archive admission: lifetime', () => {
   it('removes archive listeners on disposal and restores them on replacement', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     await mountWorkingDirectoryFixture(ctx)
-    const fiber = await ctx.plugin(SubagentRuntime)
+    const fiber = ctx.use(SubagentRuntime)
+    await fiber
     const parent = await createLiveSession(ctx, { id: brandString<SessionId>('watched') })
     await liveAgent(ctx, parent, 'idle')
     const child = await liveAgent(ctx, await childOf(ctx, 'watched-child', parent.id, 'reviewer'), 'running')
@@ -284,7 +285,7 @@ describe('Subagent archive admission: lifetime', () => {
     await stop(ctx, parent.id)
     expect(child.cancels).toEqual([])
     expect(await proposed(ctx, child)).toEqual({ kind: 'enter', messages: [] })
-    await ctx.plugin(SubagentRuntime)
+    await ctx.use(SubagentRuntime)
     expect(await ask(ctx, parent.id)).toEqual([{ kind: 'subagent', items: [{ id: 'watched-child', label: 'reviewer' }] }])
     expect(await proposed(ctx, child)).toEqual({ kind: 'reject' })
     await stop(ctx, parent.id)

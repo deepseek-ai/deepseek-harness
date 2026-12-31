@@ -31,7 +31,7 @@ describe('jobs-local through a real Loader composition', () => {
 
     context = new Context()
     context.baseUrl = pathToFileURL(root).href + '/'
-    await context.plugin(Loader)
+    await context.use(Loader)
     context.loader.builtins.include = Include
     context.loader.internal = {
       version: 'v2',

@@ -34,9 +34,10 @@ async function loop(persistent = false) {
   if (persistent) {
     const root = await mkdtemp(join(tmpdir(), 'dsh-create-from-data-'))
     roots.push(root)
-    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   }
-  const factory = await ctx.plugin(AgentLoop, {})
+  const factory = ctx.use(AgentLoop, {})
+  await factory
   return { ctx, factory }
 }
 
@@ -225,7 +226,8 @@ describe('Agent startup from Session data', () => {
       return handle
     })
     let ownerCtx = ctx
-    const owner = await ctx.plugin(Object.assign((inner: Context) => { ownerCtx = inner }, { inject: ['agents'] }))
+    const owner = ctx.use(Object.assign((inner: Context) => { ownerCtx = inner }, { inject: ['agents'] }))
+    await owner
     const starting = ownerCtx.agents.create({ sessionId, signal: caller.signal })
     const result = starting.catch((error: unknown) => error)
     try {

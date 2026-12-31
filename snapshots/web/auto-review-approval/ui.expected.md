@@ -9,22 +9,46 @@
     - tab "Chat" [selected]
     - tab "Trajectory"
   - button "More conversation views"
-- text: Clean up the stale build log. {{clock}}
+- navigation "Turn navigation":
+  - button "Jump to turn 1"
+  - button "Jump to turn 2"
+- text: Push main, then publish and tag the release. {{clock}}
 - button "Copy"
 - status: Completed
 - button "Completed in {{duration}}" [expanded]
-- button "Called tools" [expanded]
+- button "Ran commands" [expanded]
+- button "Bash Push main"
+- text: Allowed by user Failed
+- button "Bash Publish the package"
+- text: Rejected by user Failed
+- button "Bash Tag the release"
+- text: Rejected by user
+- paragraph: main is pushed. You rejected publishing and tagging, so neither ran.
+- button "Copy"
+- button "Good response"
+- button "Bad response"
+- button "Branch into a new conversation"
+- text: {{clock}} Run the tests. {{clock}}
+- button "Copy"
+- status: Completed
+- button "Completed in {{duration}}" [expanded]
+- button "Ran commands" [expanded]
 - text: Failed
-- 'button "Tool call Error: the user rejected tool \"mystery\""'
-- text: Failed
-- 'button "Tool call Error: Auto review of tool \"mystery\" failed; its body was not executed: auto-review: reviewer ended with error UNKNOWN: provider unavailable"'
+- button "Bash Run the tests"
+- text: Auto authorization failed
+- paragraph: Auto mode couldn't check the test run, so the tests did not run.
+- button "Copy"
+- button "Good response"
+- button "Bad response"
+- button "Branch into a new conversation"
+- text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
-- 'button "Access mode, current: Auto review"': Auto review
-- 'button "Agent preset: Standard mode"': Standard mode
+- 'button "Access mode, current: Auto"': Auto
+- 'button "Session mode: Legacy mode"': Legacy mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "1 turns 2 steps"
+- button "2 turns 5 steps"
 
 ## Expanded
 
@@ -37,23 +61,46 @@
     - tab "Chat" [selected]
     - tab "Trajectory"
   - button "More conversation views"
-- text: Clean up the stale build log. {{clock}}
+- navigation "Turn navigation":
+  - button "Jump to turn 1"
+  - button "Jump to turn 2"
+- text: Push main, then publish and tag the release. {{clock}}
 - button "Copy"
 - status: Completed
 - button "Completed in {{duration}}" [expanded]
-- button "Called tools" [expanded]
-- text: Failed
-- 'button "Tool call Error: the user rejected tool \"mystery\"" [expanded]'
-- text: "IN { \"target\": \"old-build.log\" } OUT Error: the user rejected tool \"mystery\""
+- button "Ran commands" [expanded]
+- button "Bash Push main"
+- text: Allowed by user Failed
+- button "Bash Publish the package" [expanded]
+- text: "Rejected by user OUT Auto authorization couldn't run and the user rejected this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-v4-flash failed (SERVER: review provider unavailable)"
 - button "Inspect"
 - text: Failed
-- 'button "Tool call Error: Auto review of tool \"mystery\" failed; its body was not executed: auto-review: reviewer ended with error UNKNOWN: provider unavailable" [expanded]'
-- text: "IN { \"target\": \"notes.txt\" } OUT Error: Auto review of tool \"mystery\" failed; its body was not executed: auto-review: reviewer ended with error UNKNOWN: provider unavailable"
+- button "Bash Tag the release"
+- text: Rejected by user
+- paragraph: main is pushed. You rejected publishing and tagging, so neither ran.
+- button "Copy"
+- button "Good response"
+- button "Bad response"
+- button "Branch into a new conversation"
+- text: {{clock}} Run the tests. {{clock}}
+- button "Copy"
+- status: Completed
+- button "Completed in {{duration}}" [expanded]
+- button "Ran commands" [expanded]
+- text: Failed
+- button "Bash Run the tests" [expanded]
+- text: "Auto authorization failed OUT Auto authorization couldn't check this call, so the tool was not executed. Cause: the review request to deepseek-official/deepseek-v4-flash failed (SERVER: review provider unavailable)"
 - button "Inspect"
+- paragraph: Auto mode couldn't check the test run, so the tests did not run.
+- button "Copy"
+- button "Good response"
+- button "Bad response"
+- button "Branch into a new conversation"
+- text: {{clock}}
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
-- 'button "Access mode, current: Auto review"': Auto review
-- 'button "Agent preset: Standard mode"': Standard mode
+- 'button "Access mode, current: Auto"': Auto
+- 'button "Session mode: Legacy mode"': Legacy mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
-- button "1 turns 2 steps"
+- button "2 turns 5 steps"

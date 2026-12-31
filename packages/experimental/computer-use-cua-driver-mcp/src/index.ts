@@ -65,8 +65,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   let child!: Fiber
   ctx.effect(function* () {
     yield ctx.computerUse.register(brandString<ComputerUseProviderName>('cua-driver-mcp'))
-    child = ctx.plugin(McpClient, connection)
+    child = ctx.use(McpClient, connection)
     yield child.dispose
   }, 'computer-use-cua-driver-mcp.connection')
-  await child.await()
+  await child
 }

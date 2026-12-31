@@ -75,7 +75,7 @@ async function bench(options: { recordResult?: unknown; recordCarrier?: unknown 
     using: async (_target: unknown, _options: unknown, operation: (reference: unknown) => Promise<unknown>) =>
       await operation({ binding: { ctx: { remote: { messageFeedback } } } }),
   })
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   ctx.slots.register({
     name: 'root',
     children: {
@@ -91,7 +91,7 @@ async function bench(options: { recordResult?: unknown; recordCarrier?: unknown 
       return () => { decorations.delete(decoration.name) }
     },
   })
-  const fiber = ctx.plugin({ inject: [...inject], apply })
+  const fiber = ctx.use({ inject: [...inject], apply })
   return {
     ctx,
     fiber,
@@ -121,7 +121,7 @@ async function bench(options: { recordResult?: unknown; recordCarrier?: unknown 
 describe('ui-message-feedback browser plugin', () => {
   it('registers the feedback entry with the documented id, order, and locale', async () => {
     const b = await bench()
-    await b.fiber.await()
+    await b.fiber
 
     expect(b.entry()).toMatchObject({ id: 'feedback', order: 10, locale: 'feedback' })
     expect(b.entry()?.inject).toBeTypeOf('function')
@@ -129,7 +129,7 @@ describe('ui-message-feedback browser plugin', () => {
 
   it('exposes the feedback hook plus the ensure/retract/openDialog verbs', async () => {
     const b = await bench()
-    await b.fiber.await()
+    await b.fiber
 
     const face = b.entry()!.inject!(sid('s1'))
     expect(face.hooks.feedback.getSnapshot()).toMatchObject({ status: 'cold' })
@@ -143,7 +143,7 @@ describe('ui-message-feedback browser plugin', () => {
 
   it('registers the dialog entry with the documented id, order, and locale', async () => {
     const b = await bench()
-    await b.fiber.await()
+    await b.fiber
 
     expect(b.dialogEntry()).toMatchObject({ id: 'feedback-dialog', order: 2, locale: 'feedback' })
     const face = b.dialogEntry()!.inject!(sid('s1'))
@@ -153,7 +153,7 @@ describe('ui-message-feedback browser plugin', () => {
 
   it('opens one dialog per Session from the message entry and the decoration', async () => {
     const b = await bench()
-    await b.fiber.await()
+    await b.fiber
 
     const message = b.entry()!.inject!(sid('s1'))
     const dialog = b.dialogEntry()!.inject!(sid('s1'))
@@ -171,7 +171,7 @@ describe('ui-message-feedback browser plugin', () => {
 
   it('opens the shared Session dialog through feedbackUi without recording anything', async () => {
     const b = await bench()
-    await b.fiber.await()
+    await b.fiber
     const dialog = b.dialogEntry()!.inject!(sid('s1'))
     b.ctx.feedbackUi.openSession(sid('s1'))
     expect(dialog.hooks.dialog.getSnapshot().target).toEqual({ kind: 'session' })
@@ -185,7 +185,7 @@ describe('ui-message-feedback browser plugin', () => {
 
   it('records a Session remark through the sessionFeedback Remote and a message judgment through put', async () => {
     const b = await bench()
-    await b.fiber.await()
+    await b.fiber
 
     const message = b.entry()!.inject!(sid('s1'))
     const dialog = b.dialogEntry()!.inject!(sid('s1'))
@@ -211,7 +211,7 @@ describe('ui-message-feedback browser plugin', () => {
 
   it('keeps the dialog open with the carrier code when the record call itself fails', async () => {
     const b = await bench({ recordCarrier: { ok: false as const, error: { code: 'gateway/internal', message: 'socket closed', details: {} } } })
-    await b.fiber.await()
+    await b.fiber
     const dialog = b.dialogEntry()!.inject!(sid('s1'))
     const decoration = b.decorations.get('feedback')
     if (decoration?.ui.kind !== 'action') throw new Error('the /feedback decoration is not an action')
@@ -228,7 +228,7 @@ describe('ui-message-feedback browser plugin', () => {
     const b = await bench({
       recordResult: { ok: false as const, error: { code: 'session-not-found', sessionId: 'gone' } },
     })
-    await b.fiber.await()
+    await b.fiber
     const dialog = b.dialogEntry()!.inject!(sid('gone'))
     const decoration = b.decorations.get('feedback')
     if (decoration?.ui.kind !== 'action') throw new Error('the /feedback decoration is not an action')
@@ -243,7 +243,7 @@ describe('ui-message-feedback browser plugin', () => {
 
   it('shares one controller across every message in the same Session', async () => {
     const b = await bench()
-    await b.fiber.await()
+    await b.fiber
 
     const first = b.entry()!.inject!(sid('s1'))
     const second = b.entry()!.inject!(sid('s1'))
@@ -256,7 +256,7 @@ describe('ui-message-feedback browser plugin', () => {
 
   it('keeps separate Sessions on separate controllers', async () => {
     const b = await bench()
-    await b.fiber.await()
+    await b.fiber
 
     const one = b.entry()!.inject!(sid('s1'))
     const two = b.entry()!.inject!(sid('s2'))
@@ -271,7 +271,7 @@ describe('ui-message-feedback browser plugin', () => {
 
   it('routes only a matching retraction to the Remote', async () => {
     const b = await bench()
-    await b.fiber.await()
+    await b.fiber
 
     const face = b.entry()!.inject!(sid('s1'))
     // A stale or opposite retraction is a no-op; only the matching rating
@@ -287,7 +287,7 @@ describe('ui-message-feedback browser plugin', () => {
 
   it('refreshes only Sessions already read when the connection resets', async () => {
     const b = await bench()
-    await b.fiber.await()
+    await b.fiber
 
     const warm = b.entry()!.inject!(sid('warm'))
     await warm.ensure()
@@ -304,7 +304,7 @@ describe('ui-message-feedback browser plugin', () => {
 
   it('withdraws the registrations and disposes surfaces with the plugin fiber', async () => {
     const b = await bench()
-    await b.fiber.await()
+    await b.fiber
     const face = b.entry()!.inject!(sid('s1'))
     const dialog = b.dialogEntry()!.inject!(sid('s1'))
     await face.ensure()
@@ -324,11 +324,11 @@ describe('ui-message-feedback browser plugin', () => {
 
   it('re-registers cleanly when the plugin is reloaded', async () => {
     const b = await bench()
-    await b.fiber.await()
+    await b.fiber
     await b.fiber.dispose()
 
-    const reloaded = b.ctx.plugin({ inject: [...inject], apply })
-    await reloaded.await()
+    const reloaded = b.ctx.use({ inject: [...inject], apply })
+    await reloaded
 
     expect(b.ctx.slots.entries('conversation.chat.assistant-actions')).toHaveLength(1)
     expect(b.entry()).toMatchObject({ id: 'feedback' })

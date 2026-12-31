@@ -714,8 +714,8 @@ describe('createResourceFetcher', () => {
   it('propagates deadline and caller aborts into satori: internal routes and 3xx redirects before headers arrive', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(Http)
-      await ctx.plugin(Satori)
+      await ctx.use(Http)
+      await ctx.use(Satori)
       class TestBot extends Bot {}
       const bot = new TestBot(ctx, {}, { id: 'lark:1', platform: 'lark' })
       bot.selfId = 'ou_bot'

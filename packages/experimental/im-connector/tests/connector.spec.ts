@@ -51,7 +51,7 @@ interface Harness {
   /** The connector's own plugin fiber. */
   fiber: Fiber
   /** Register a platform from its own plugin; disposing the returned fiber withdraws it. */
-  register(platform: ImConnectorPlatform<FakeOptions>): Promise<Fiber>
+  register(platform: ImConnectorPlatform<FakeOptions>): Promise<{ fiber: Fiber }>
 }
 
 const booted: Harness[] = []
@@ -59,20 +59,21 @@ const booted: Harness[] = []
 async function mount(pool?: MemoryMediaPool): Promise<Harness> {
   const base = await boot({ withoutStart: true, ...pool === undefined ? {} : { pool } })
   const ctx = base.ctx
-  await ctx.plugin(Satori)
-  await ctx.plugin(MemoryCredentials)
+  await ctx.use(Satori)
+  await ctx.use(MemoryCredentials)
   ctx.provide('attachments', { saveImages: async () => [] } as never)
-  await ctx.plugin(ImService, Config({ retryIntervalMs: 60_000 }))
-  const fiber = await ctx.plugin(ImConnector)
+  await ctx.use(ImService, Config({ retryIntervalMs: 60_000 }))
+  const fiber = ctx.use(ImConnector)
+  await fiber
   const harness: Harness = {
     base, ctx, connector: ctx.imConnector, fiber,
     async register(platform) {
-      const fiber = ctx.plugin({
+      const fiber = ctx.use({
         name: 'fake-platform', inject: ['imConnector'],
         apply: (child: Context) => { child.effect(() => child.imConnector.registerPlatform(platform)) },
       })
       await fiber
-      return fiber
+      return { fiber }
     },
   }
   booted.push(harness)
@@ -116,7 +117,7 @@ describe('bots', () => {
     expect(seen.at(-1)).toBe('running')
     const before = seen.length
     // A login of a bot the connector does not run is not its change.
-    await harness.ctx.plugin(FakeAdapter, { id: 'other:1', selfId: 'other', modes: { text: createTextMode() } })
+    await harness.ctx.use(FakeAdapter, { id: 'other:1', selfId: 'other', modes: { text: createTextMode() } })
     expect(seen).toHaveLength(before)
     fakeBot(harness, bot.satoriId)!.status = Status.RECONNECT
     expect(seen).toHaveLength(before + 1)
@@ -129,6 +130,38 @@ describe('bots', () => {
     await harness.connector.update(bot.id, { label: 'Again' })
     expect(warn).toHaveBeenCalledWith('im-connector: an observer failed: %s', 'observer broke')
     failing()
+  })
+
+  it('keeps a bot starting while its adapter waits for a service, then reports the adapter activation', async () => {
+    const harness = await mount()
+    class WaitingAdapter extends FakeAdapter {
+      static override inject = [...FakeAdapter.inject, 'imConnectorWaitingService']
+    }
+    await harness.register({ ...fakePlatform(), adapter: WaitingAdapter })
+    const bot = await harness.connector.create(input())
+    expect(harness.connector.state(bot.id)).toEqual({ kind: 'starting' })
+    const seen: string[] = []
+    const stop = harness.connector.observe(() => { seen.push(harness.connector.state(bot.id).kind) })
+    harness.ctx.provide('imConnectorWaitingService', {})
+    // Observers learn of the activation through the adapter's Satori login, without another connector operation.
+    await vi.waitFor(() => { expect(seen).toContain('running') })
+    stop()
+  })
+
+  it('reports the failure of an adapter that waited for a service', async () => {
+    const harness = await mount()
+    class FailingAdapter extends FakeAdapter {
+      static override inject = [...FakeAdapter.inject, 'imConnectorFailingService']
+      constructor(ctx: Context, config: ConstructorParameters<typeof FakeAdapter>[1]) {
+        super(ctx, config)
+        throw new Error('adapter broke')
+      }
+    }
+    await harness.register({ ...fakePlatform(), adapter: FailingAdapter })
+    const bot = await harness.connector.create(input())
+    expect(harness.connector.state(bot.id)).toEqual({ kind: 'starting' })
+    harness.ctx.provide('imConnectorFailingService', {})
+    await vi.waitFor(() => { expect(harness.connector.state(bot.id)).toEqual({ kind: 'failed', error: 'adapter broke' }) })
   })
 
   it('stores a bot and its secret, runs its adapter and admits its chats through its own dispatcher', async () => {
@@ -253,7 +286,7 @@ describe('platforms', () => {
   it('stops the bots of a withdrawn platform and starts them when it registers again', async () => {
     const harness = await mount()
     const platform = fakePlatform()
-    const fiber = await harness.register(platform)
+    const { fiber } = await harness.register(platform)
     const bot = await harness.connector.create(input())
     expect(harness.connector.platforms()).toEqual(['fake'])
 
@@ -281,7 +314,7 @@ describe('platforms', () => {
 describe('states', () => {
   it('reports a conflict when another plugin already mounts the same Satori id', async () => {
     const harness = await mount()
-    await harness.ctx.plugin(FakeAdapter, { id: 'fake:app1', modes: { text: createTextMode() } })
+    await harness.ctx.use(FakeAdapter, { id: 'fake:app1', modes: { text: createTextMode() } })
     await harness.register(fakePlatform())
     const bot = await harness.connector.create(input())
     expect(harness.connector.state(bot.id)).toEqual({ kind: 'conflict' })
@@ -421,7 +454,7 @@ describe('provisioning', () => {
     const harness = await mount()
     const started = Promise.withResolvers<boolean>()
     let release: (() => void) | undefined
-    const fiber = await harness.register(provisioningPlatform(session => new Promise((resolve, reject) => {
+    const { fiber } = await harness.register(provisioningPlatform(session => new Promise((resolve, reject) => {
       session.signal.addEventListener('abort', () => { reject(session.signal.reason as Error) }, { once: true })
       release = () => { resolve({ appId: 'late', secret: 'scanned' }) }
       started.resolve(true)
@@ -502,7 +535,7 @@ describe('provisioning', () => {
 
   it('refuses to check a bot whose platform is not registered', async () => {
     const harness = await mount()
-    const fiber = await harness.register(provisioningPlatform(() => Promise.reject(new Error('unused'))))
+    const { fiber } = await harness.register(provisioningPlatform(() => Promise.reject(new Error('unused'))))
     const bot = await harness.connector.create(input())
     const controller = new AbortController()
     expect(await harness.connector.check(bot.id, controller.signal)).toMatchObject({ kind: 'incomplete' })
@@ -542,7 +575,7 @@ describe('lifecycle', () => {
     // Another plugin took the rule id of the first bot while the connector was stopped.
     harness.ctx.im.sources.provide({ id: botSourceId(refused.id), bot: 'other:bot' })
     const error = vi.spyOn(harness.ctx.logger, 'error')
-    await harness.ctx.plugin(ImConnector)
+    await harness.ctx.use(ImConnector)
     expect(error).toHaveBeenCalledWith('im-connector: the admission rule of bot %s was refused: %s', refused.id, expect.any(String))
     expect(harness.ctx.im.sources.get(botSourceId(kept.id))).toBeDefined()
     expect(harness.ctx.imConnector.list().map(bot => bot.id)).toEqual([refused.id, kept.id])

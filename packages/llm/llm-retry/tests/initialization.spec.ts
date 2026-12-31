@@ -29,7 +29,7 @@ describe('retry activation', () => {
       await ctx.fiber.dispose()
     })
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(AgentLoop, {})
     const adapter = new RetryAdapter([
       [{ type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', message: 'temporary failure' } } }],
       textResponse('recovered'),
@@ -46,7 +46,7 @@ describe('retry activation', () => {
       return handle
     })
     onTestFinished(() => { spy.mockRestore() })
-    const fiber = ctx.plugin(retry)
+    const fiber = ctx.use(retry)
     await registered.promise
     const recovering = Promise.withResolvers<undefined>()
     ctx.on('agent/request-finish', (_payload, next) => {

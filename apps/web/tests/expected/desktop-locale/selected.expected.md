@@ -3,7 +3,7 @@
   - navigation:
     - button "General"
     - button "Models"
-    - button "Agent presets"
+    - button "Session modes"
   - button "Open configuration file"
   - button "Close"
   - heading "General" [level=2]
@@ -30,13 +30,13 @@
     - button "On completion"
     - text: Replies After Collapse Choose which assistant replies stay visible when work details collapse
     - button "All replies"
-    - text: Show coding view Shows trajectory, code diffs, and all Agent presets
+    - text: Show coding view Shows trajectory and code diffs
     - switch "Show coding view" [checked]
     - text: Performance & usage Choose how much performance and usage information to show
     - button "Detailed"
   - region "Interaction and shortcuts":
     - heading "Interaction and shortcuts" [level=3]
-    - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
+    - text: Send behavior while busy While the agent is running, Send uses this mode, as does Enter when the composer is collapsed. Cmd/Ctrl+Enter uses the other mode.
     - button "Queue"
     - text: Keyboard shortcuts
     - paragraph: View and edit available shortcuts and input actions

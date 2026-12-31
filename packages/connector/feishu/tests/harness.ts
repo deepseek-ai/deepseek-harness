@@ -157,11 +157,11 @@ export interface FeishuHost {
  */
 export async function createHost(): Promise<FeishuHost> {
   const ctx = new Context()
-  await ctx.plugin(SkillRegistry)
-  await ctx.plugin(ScriptedSubprocess)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
+  await ctx.use(SkillRegistry)
+  await ctx.use(ScriptedSubprocess)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
   const host: FeishuHost = { ctx, subprocess: ctx.subprocess as ScriptedSubprocess, binDir: await createBinDir(), pages: [], withdrawn: 0 }
   ctx.provide('connectorAccounts', {
     register: (page: FeishuPage) => {
@@ -169,6 +169,6 @@ export async function createHost(): Promise<FeishuHost> {
       return () => { host.withdrawn += 1 }
     },
   })
-  await ctx.plugin(CliAccounts, { commandTimeoutMs: 5_000 })
+  await ctx.use(CliAccounts, { commandTimeoutMs: 5_000 })
   return host
 }

@@ -8,6 +8,7 @@
 
 import { WebError } from '@deepseek-ai/dsh-web'
 import type {
+  WebImageSearchResult,
   WebSearchProvider,
   WebSearchRequest,
   WebSearchResult,
@@ -201,14 +202,14 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
   readonly id = DEEPSEEK_PROVIDER_ID
   /** Picker description: what this provider suits and what it costs or cannot do. */
   readonly description: NonNullable<WebSearchProvider['description']> = {
-    en: 'No per-search charge, but every search uses extra model tokens. Requires a DeepSeek account or API key.',
-    zh: '搜索不按次收费，每次搜索都会额外消耗模型 token。需要 DeepSeek 账号或 API Key。',
-    ja: '検索ごとの料金はかかりませんが、検索のたびに追加のモデルトークンを消費します。DeepSeek アカウントまたは API キーが必要です。',
-    es: 'Sin cargo por búsqueda, pero cada búsqueda consume tokens adicionales del modelo. Requiere una cuenta de DeepSeek o una clave de API.',
-    fr: 'Sans frais par recherche, mais chaque recherche consomme des jetons de modèle supplémentaires. Nécessite un compte DeepSeek ou une clé API.',
-    de: 'Keine Kosten pro Suche, aber jede Suche verbraucht zusätzliche Modell-Tokens. Erfordert ein DeepSeek-Konto oder einen API-Schlüssel.',
-    ru: 'Плата за каждый поиск не взимается, но каждый поиск расходует дополнительные токены модели. Требуется аккаунт DeepSeek или ключ API.',
-    pt: 'Sem cobrança por pesquisa, mas cada pesquisa consome tokens extras do modelo. Requer uma conta DeepSeek ou uma chave de API.',
+    en: 'No per-search charge, but every search uses extra model tokens. Does not support image search. Requires a DeepSeek account or API key.',
+    zh: '搜索不按次收费，每次搜索都会额外消耗模型 token。不支持图片搜索。需要 DeepSeek 账号或 API Key。',
+    ja: '検索ごとの料金はかかりませんが、検索のたびに追加のモデルトークンを消費します。画像検索には対応していません。DeepSeek アカウントまたは API キーが必要です。',
+    es: 'Sin cargo por búsqueda, pero cada búsqueda consume tokens adicionales del modelo. No admite la búsqueda de imágenes. Requiere una cuenta de DeepSeek o una clave de API.',
+    fr: 'Sans frais par recherche, mais chaque recherche consomme des jetons de modèle supplémentaires. Ne prend pas en charge la recherche d’images. Nécessite un compte DeepSeek ou une clé API.',
+    de: 'Keine Kosten pro Suche, aber jede Suche verbraucht zusätzliche Modell-Tokens. Unterstützt keine Bildersuche. Erfordert ein DeepSeek-Konto oder einen API-Schlüssel.',
+    ru: 'Плата за каждый поиск не взимается, но каждый поиск расходует дополнительные токены модели. Поиск изображений не поддерживается. Требуется аккаунт DeepSeek или ключ API.',
+    pt: 'Sem cobrança por pesquisa, mas cada pesquisa consome tokens extras do modelo. Não oferece pesquisa de imagens. Requer uma conta DeepSeek ou uma chave de API.',
   }
 
   /**
@@ -327,6 +328,19 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
         : `DeepSeek returned an unprocessable response body: ${String(error)}`
       throw searchEndpointError(endpoint, message, error)
     }
+  }
+
+  /**
+   * Refuse an image search: native Messages search returns web pages only.
+   * @throws {@link WebError} `WEB_IMAGE_SEARCH_UNSUPPORTED`, telling the model which provider the user can select.
+   */
+  searchImages(): Promise<WebImageSearchResult> {
+    return Promise.reject(new WebError(
+      'Image search is not available with the selected search provider, DeepSeek server-side search. Guide the user to'
+      + ' Plugins > Built-in plugin settings > Web search and fetch, and select DeepSeek Search API under Search. Only the'
+      + ' user should change the provider.',
+      'WEB_IMAGE_SEARCH_UNSUPPORTED',
+    ))
   }
 
   /**

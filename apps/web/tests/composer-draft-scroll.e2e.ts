@@ -1,11 +1,11 @@
-// Web e2e scenario: a composer draft longer than the 14-line cap scrolls,
+// Web e2e scenario: a composer draft longer than its default cap scrolls,
 // reveals the caret, and holds no second scroll offset.
 //
 // The composer is ONE contenteditable surface (see
 // packages/client/ui-conversation/src/client/skeleton/InputBar.module.css):
 // the Lexical editor's root carries the glyphs, the selection and the caret
 // together, grows with its content, and `[data-input-scroll]` — the
-// composer's single scrolling box — caps it at 14 lines. With one surface
+// composer's single scrolling box — caps it at the default height. With one surface
 // there is no second text layer whose offset could drift from the caret's;
 // what remains to pin is the cap, the wheel gesture, and the caret reveals
 // (typing at a scrolled end, pasting a long block, a trailing-newline end).
@@ -29,15 +29,11 @@ import {
   webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
 import { createChatScrollFixture } from './chat-scroll-fixture.ts'
-import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
+import { connectFreshWorkspace, newEnglishPage, saveFailureShot, settleComposerHeight } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/composer-draft-scroll', import.meta.url))
 /**
- * Committed golden of the composer's scroll geometry. The change alters no
- * accessible name, so the aria goldens the other scenarios commit are
- * byte-identical with and without it; this records the relations instead,
- * which makes a shift in the cap or in the reveal behavior a reviewable diff
- * rather than an assertion someone has to reconstruct.
+ * Committed golden of the collapsed composer's cap and caret reveal geometry.
  */
 const GEOMETRY_EXPECTED = join(SNAPSHOT_DIR, 'geometry.expected.md')
 const MODE = webSnapshotMode()
@@ -45,7 +41,7 @@ const MODE = webSnapshotMode()
 /** Marks the first and last line so the measurement can find their line boxes. */
 const FIRST_MARKER = 'FIRST-LINE-MARKER'
 const LAST_MARKER = 'LAST-LINE-MARKER'
-/** Comfortably past the 14-line cap, so the draft overflows however the lines wrap. */
+/** Comfortably past the default cap, so the draft overflows however the lines wrap. */
 const DRAFT_LINES = 40
 const DRAFT_ROWS = Array.from({ length: DRAFT_LINES }, (_unused, index) => {
   if (index === 0) return FIRST_MARKER
@@ -184,7 +180,7 @@ function renderGeometry(
   top: ComposerMetrics, bottom: ComposerMetrics, trailingNewline: ComposerMetrics, pasted: ComposerMetrics,
 ): string {
   return [
-    '# Composer draft scrolling (14-line cap, one editable surface, one scrollport)',
+    '# Composer draft scrolling (default cap, one editable surface, one scrollport)',
     '',
     '## At the start of the draft',
     '',
@@ -240,7 +236,16 @@ describe('web e2e: composer draft scrolling', () => {
     await scaffold?.close()
   })
 
-  it('caps the draft box at 14 lines with a single scroll offset', async () => {
+  async function openHistory(): Promise<void> {
+    await page.getByRole('button', { name: 'Search sessions' }).click()
+    await page.getByRole('textbox', { name: 'Search sessions', exact: true }).fill(HISTORY.markers.user(1))
+    const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
+    await expect.poll(() => result.count(), { timeout: 60_000 }).toBe(1)
+    await result.click()
+    await page.getByText(HISTORY.markers.assistant(HISTORY.turns), { exact: false }).last().waitFor()
+  }
+
+  it('caps the draft box at its default height with a single scroll offset', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-draft-scroll-top'))
     // Vacuity guard: without an overflowing draft there is nothing to scroll and
     // every assertion below holds trivially.
@@ -252,10 +257,9 @@ describe('web e2e: composer draft scrolling', () => {
     await page.mouse.wheel(0, -2000)
     await expect.poll(async () => (await measureComposer(page)).scrollTop, { timeout: 10_000 }).toBe(0)
     const metrics = await measureComposer(page)
-    // The cap is the composer seat's `--dsh-composer-text-max-height` (336px =
-    // 14 x 24px lines). The count, not the pixels: it is the figma constant and
-    // survives a device-pixel-ratio change.
-    expect(metrics.visibleLines).toBe(14)
+    // The default cap is 230px, or 9 whole 24px lines. The count survives a
+    // device-pixel-ratio change.
+    expect(metrics.visibleLines).toBe(9)
     // One scrolling box: the surface grows with the draft, so it holds no
     // second offset beside the scrollport's.
     expect(metrics.surfaceScrollable).toBe(0)
@@ -329,8 +333,10 @@ describe('web e2e: composer draft scrolling', () => {
     const top = await measureComposer(page)
     await surface(page).hover()
     await page.mouse.wheel(0, 2000)
-    await expect.poll(async () => (await measureComposer(page)).scrollTop, { timeout: 10_000 })
-      .toBeGreaterThan(0)
+    await expect.poll(async () => {
+      const m = await measureComposer(page)
+      return m.scrollTop === m.scrollMax
+    }, { timeout: 10_000 }).toBe(true)
     const bottom = await measureComposer(page)
     await typeDraft(page, [...DRAFT_ROWS, ''])
     await surface(page).hover()
@@ -343,6 +349,10 @@ describe('web e2e: composer draft scrolling', () => {
     // The paste path, measured the way a user meets it: a short draft, the
     // caret at its end, one long block pasted in.
     await typeDraft(page, ['one short line'])
+    // The old and pasted drafts share the same cap. Wait for the short draft to shrink first.
+    const scroll = page.locator('[data-input-scroll]').first()
+    await expect.poll(() => scroll.evaluate(el => el.clientHeight)).toBeLessThan(top.clientHeight)
+    await settleComposerHeight(page)
     await surface(page).evaluate((el, text) => {
       const data = new DataTransfer()
       data.setData('text/plain', text)
@@ -350,8 +360,200 @@ describe('web e2e: composer draft scrolling', () => {
     }, `\n${DRAFT_ROWS.join('\n')}`)
     await expect.poll(async () => (await measureComposer(page)).overflows, { timeout: 10_000 }).toBe(true)
     await expect.poll(async () => (await measureComposer(page)).scrollTop, { timeout: 10_000 }).toBeGreaterThan(0)
+    await expect.poll(async () => (await measureComposer(page)).clientHeight).toBe(top.clientHeight)
+    await settleComposerHeight(page)
     const pasted = await measureComposer(page)
     await compareOrRefreshGolden(GEOMETRY_EXPECTED, renderGeometry(top, bottom, trailingNewline, pasted), MODE)
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('shows Expand only from the third line and keeps Collapse when the draft shrinks', async () => {
+    const expand = page.getByRole('button', { name: 'Expand composer' })
+    const collapse = page.getByRole('button', { name: 'Collapse composer' })
+    await typeDraft(page, LINE_ROWS)
+    await settleComposerHeight(page)
+    expect(await expand.count()).toBe(0)
+    await page.keyboard.press('Shift+Enter')
+    await expect.poll(() => expand.count()).toBe(1)
+    await page.keyboard.press('Backspace')
+    await expect.poll(() => expand.count()).toBe(0)
+    await page.keyboard.press('Shift+Enter')
+    await expand.click()
+    await typeDraft(page, ['short'])
+    await settleComposerHeight(page)
+    expect(await collapse.isVisible()).toBe(true)
+    await collapse.click()
+    await expect.poll(() => collapse.count()).toBe(0)
+    expect(await expand.count()).toBe(0)
+  }, 60_000)
+
+  it('keeps the resize button ten pixels from both card edges without attachments', async () => {
+    await typeDraft(page, [...LINE_ROWS, 'third line'])
+    const inset = await page.getByRole('button', { name: 'Expand composer' }).evaluate((button) => {
+      const card = button.closest('[data-composer-card]')?.getBoundingClientRect()
+      if (!card) throw new Error('Missing composer card')
+      const rect = button.getBoundingClientRect()
+      return { top: rect.top - card.top, right: card.right - rect.right }
+    })
+    expect(inset).toEqual({ top: 10, right: 10 })
+  })
+
+  it('expands the same long draft in a narrow window and keeps Send reachable', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded'))
+    const viewport = page.viewportSize()
+    if (viewport === null) throw new Error('the Composer test needs a fixed viewport')
+    try {
+      await page.setViewportSize({ width: 390, height: 680 })
+      await typeDraft(page, DRAFT_ROWS)
+      const editor = await surface(page).elementHandle()
+      const text = await draftText(page)
+      await settleComposerHeight(page)
+      const collapsed = await measureComposer(page)
+      await surface(page).evaluate((el) => { el.blur() })
+      const scroll = page.locator('[data-input-scroll]').first()
+      await scroll.evaluate((el) => {
+        el.addEventListener('transitionrun', () => { el.setAttribute('data-observed-resize-transition', '') }, { once: true })
+      })
+      await page.getByRole('button', { name: 'Expand composer' }).click()
+      const collapse = page.getByRole('button', { name: 'Collapse composer' })
+      await expect.poll(() => collapse.getAttribute('aria-expanded')).toBe('true')
+      await expect.poll(() => scroll.getAttribute('data-observed-resize-transition')).toBe('')
+      await expect.poll(async () => (await measureComposer(page)).clientHeight).toBeGreaterThan(collapsed.clientHeight)
+      await settleComposerHeight(page)
+      const send = await page.getByRole('button', { name: 'Send message', exact: true }).boundingBox()
+      expect(send).not.toBeNull()
+      expect(send!.y + send!.height).toBeLessThanOrEqual(680)
+      expect(await editor?.evaluate(el => el.isConnected && document.activeElement === el)).toBe(true)
+      expect(await draftText(page)).toBe(text)
+      await collapse.click()
+      await expect.poll(async () => (await measureComposer(page)).clientHeight).toBe(collapsed.clientHeight)
+      expect(await draftText(page)).toBe(text)
+    } finally {
+      await page.setViewportSize(viewport)
+    }
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('animates natural height when text wraps without an explicit expansion', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-wrap-transition'))
+    const viewport = page.viewportSize()
+    if (viewport === null) throw new Error('the Composer test needs a fixed viewport')
+    const scroll = page.locator('[data-input-scroll]').first()
+    try {
+      await page.setViewportSize({ width: 390, height: 680 })
+      await typeDraft(page, ['Starting line'])
+      const height = (): Promise<number> => scroll.evaluate(el => el.clientHeight)
+      await expect.poll(() => scroll.evaluate(el => el.clientHeight === el.firstElementChild?.clientHeight)).toBe(true)
+      const resting = await height()
+      await scroll.evaluate((el) => {
+        el.addEventListener('transitionrun', (event) => {
+          if ('propertyName' in event && event.propertyName === 'height') el.setAttribute('data-observed-wrap-transition', '')
+        }, { once: true })
+      })
+      await page.keyboard.insertText(' more text on the same line'.repeat(6))
+      await expect.poll(() => scroll.getAttribute('data-observed-wrap-transition')).toBe('')
+      await expect.poll(height).toBeGreaterThan(resting)
+      expect(await draftText(page)).not.toContain('\n')
+      expect(await page.getByRole('button', { name: 'Expand composer' }).getAttribute('aria-expanded')).toBe('false')
+      await typeDraft(page, ['Restored line'])
+      await expect.poll(height).toBe(resting)
+    } finally {
+      await page.setViewportSize(viewport)
+    }
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('inserts a newline on Enter while expanded and keeps the expansion', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded-enter'))
+    await typeDraft(page, [...LINE_ROWS, 'third line'])
+    await page.getByRole('button', { name: 'Expand composer' }).click()
+    await typeDraft(page, ['first line'])
+    await page.keyboard.press('Enter')
+    await expect.poll(() => draftText(page)).toContain('first line\n')
+    expect(await page.getByRole('button', { name: 'Collapse composer' }).getAttribute('aria-expanded')).toBe('true')
+    await page.getByRole('button', { name: 'Collapse composer' }).click()
+    await expect.poll(() => page.getByRole('button', { name: 'Expand composer' }).count()).toBe(0)
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('keeps the editor focused when blank space below a short expanded draft is pressed', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded-blank'))
+    await typeDraft(page, [...LINE_ROWS, 'third line'])
+    await page.getByRole('button', { name: 'Expand composer' }).click()
+    await typeDraft(page, ['short line'])
+    const scroll = page.locator('[data-input-scroll]').first()
+    await expect.poll(() => scroll.evaluate(el => el.clientHeight)).toBeGreaterThan(100)
+    const box = await scroll.boundingBox()
+    if (box === null) throw new Error('the expanded draft scrollport has no box')
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 24)
+    await expect.poll(() => surface(page).evaluate(el => document.activeElement === el)).toBe(true)
+    await page.keyboard.insertText('!')
+    await expect.poll(() => draftText(page)).toBe('short line!')
+    await page.getByRole('button', { name: 'Collapse composer' }).click()
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('removes the resize button opacity transition under reduced motion', async () => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    try {
+      await typeDraft(page, [...LINE_ROWS, 'third line'])
+      const button = page.getByRole('button', { name: 'Expand composer' })
+      await expect.poll(() => button.evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s')
+    } finally {
+      await page.emulateMedia({ reducedMotion: 'no-preference' })
+    }
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
+  it('grows a capped draft inside a short Conversation viewport without overflowing', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded-short'))
+    const viewport = page.viewportSize()
+    if (viewport === null) throw new Error('the Composer test needs a fixed viewport')
+    await openHistory()
+    await page.setViewportSize({ width: 900, height: 300 })
+    try {
+      await typeDraft(page, DRAFT_ROWS)
+      const scroll = page.locator('[data-input-scroll]').first()
+      await expect.poll(() => scroll.evaluate(el => el.clientHeight)).toBeGreaterThan(36)
+      const settledHeight = async (): Promise<number> => {
+        await settleComposerHeight(page)
+        return scroll.evaluate(el => el.clientHeight)
+      }
+      const collapsed = await settledHeight()
+      await page.getByRole('button', { name: 'Expand composer' }).click()
+      await expect.poll(() => page.getByRole('button', { name: 'Collapse composer' }).getAttribute('aria-expanded')).toBe('true')
+      const expanded = await settledHeight()
+      expect(expanded).toBeGreaterThan(collapsed)
+      const metrics = await page.evaluate(() => {
+        const content = document.querySelector('[data-conversation-content]')
+        const scroller = content?.querySelector('[data-conversation-scroll]')
+        const card = content?.querySelector('[data-composer-card]')
+        const scrollerBox = scroller?.getBoundingClientRect()
+        const cardBox = card?.getBoundingClientRect()
+        return {
+          scrollerHeight: scroller instanceof HTMLElement ? scroller.clientHeight : 0,
+          cardTop: cardBox?.top ?? 0,
+          cardBottom: cardBox?.bottom ?? 0,
+          scrollerTop: scrollerBox?.top ?? 0,
+          scrollerBottom: scrollerBox?.bottom ?? 0,
+        }
+      })
+      expect(metrics.scrollerHeight).toBeLessThan(400)
+      expect(expanded).toBeLessThan(metrics.scrollerHeight)
+      expect(metrics.cardTop).toBeGreaterThanOrEqual(metrics.scrollerTop)
+      expect(metrics.cardBottom).toBeLessThanOrEqual(metrics.scrollerBottom)
+      const firstFrame = await page.getByRole('button', { name: 'Collapse composer' }).evaluate(async (button: HTMLButtonElement) => {
+        const draft = button.closest('[data-composer-card]')?.querySelector('[data-input-scroll]')
+        if (!draft) throw new Error('Missing draft scrollport')
+        button.click()
+        await new Promise(requestAnimationFrame)
+        return draft.clientHeight
+      })
+      expect(firstFrame).toBeLessThanOrEqual(expanded)
+      expect(await settledHeight()).toBe(collapsed)
+    } finally {
+      await page.setViewportSize(viewport)
+    }
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
@@ -360,12 +562,7 @@ describe('web e2e: composer draft scrolling', () => {
     // macOS key bindings map Home and End to scrolling the document, which in
     // the composer scrolled the conversation instead of moving the caret.
     // Other platforms move the caret natively, so the case holds everywhere.
-    await page.getByRole('button', { name: 'Search sessions' }).click()
-    await page.getByRole('textbox', { name: 'Search sessions', exact: true }).fill(HISTORY.markers.user(1))
-    const result = page.getByRole('tree', { name: 'Search results' }).getByRole('treeitem')
-    await expect.poll(() => result.count(), { timeout: 60_000 }).toBe(1)
-    await result.click()
-    await page.getByText(HISTORY.markers.assistant(HISTORY.turns), { exact: false }).last().waitFor()
+    await openHistory()
     // A line break rather than wrapping keeps both line ends independent of font metrics.
     await typeDraft(page, LINE_ROWS)
     const [first, second] = LINE_ROWS

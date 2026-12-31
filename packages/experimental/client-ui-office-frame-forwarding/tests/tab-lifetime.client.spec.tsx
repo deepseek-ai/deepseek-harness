@@ -53,7 +53,7 @@ function fixture() {
     viewport: async (id: OfficeDocumentId) => ({ ok: true, value: status('viewport', id) }),
     values: async (id: OfficeDocumentId) => ({ ok: true, value: { ...status('values', id), value: '{"rows":[],"columns":[]}' } }),
     pagePreview: async (id: OfficeDocumentId, value: OfficePagePreviewRequest) => ({ ok: true, value: { ...status('pagePreview', id),
-      width: value.pixelWidth, height: value.pixelHeight, rgba: new Uint8Array(value.pixelWidth * value.pixelHeight * 4) } }),
+      width: value.pixelWidth, height: value.pixelHeight, rgba: new Blob([new Uint8Array(value.pixelWidth * value.pixelHeight * 4)]) } }),
   }, $stream: () => ({ [Symbol.asyncIterator]: async function* () {}, dispose: async () => {} }) } as never)
   const office = new OfficePreviewClient(ctx, wire.client)
   vi.spyOn(office.connection, 'frameForwardingSession').mockImplementation(id => sessions.get(id))

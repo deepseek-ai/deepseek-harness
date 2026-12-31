@@ -57,18 +57,18 @@ async function scratch(): Promise<{ base: string; repo: string }> {
 async function mounted(base: string, defaultDirectory?: string) {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(LocalFileSystem, { cwd: base })
-  await ctx.plugin(WorkingDirectoryService, defaultDirectory === undefined ? {} : { defaultDirectory })
-  await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: base })
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(LocalFileSystem, { cwd: base })
+  await ctx.use(WorkingDirectoryService, defaultDirectory === undefined ? {} : { defaultDirectory })
+  await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: base })
   return { ctx }
 }
 
 function agentFor(ctx: Context, session: Session): Agent {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   return {
     id: session.id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(),
     inbox: unsupportedInbox(),

@@ -9,7 +9,7 @@ describe('Cordis Timer', () => {
   beforeEach(async () => {
     vi.useFakeTimers()
     ctx = new Context()
-    await ctx.plugin(Timer)
+    await ctx.use(Timer)
   })
 
   afterEach(async () => {

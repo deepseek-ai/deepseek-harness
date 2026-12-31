@@ -19,16 +19,16 @@ it.skipIf(process.platform === 'win32')('resolves the exact spill verifier, reta
   const disposers: (() => Promise<void>)[] = []
   try {
     for (const fiber of [
-      ctx.plugin(LocalSpillStore, { root, cleanupPeriodDays: 0 }),
-      ctx.plugin(LocalFileSystem, { cwd: root }),
-      ctx.plugin(LocalSubprocessRuntime),
-      ctx.plugin(LocalBashExecutor),
+      ctx.use(LocalSpillStore, { root, cleanupPeriodDays: 0 }),
+      ctx.use(LocalFileSystem, { cwd: root }),
+      ctx.use(LocalSubprocessRuntime),
+      ctx.use(LocalBashExecutor),
     ]) {
       disposers.push(() => fiber.dispose())
       await fiber
     }
     const logical = resolve('/tmp/dsh-acp-snap-query-verifier')
-    const mapping = ctx.plugin(locators, { root, locatorRoot: logical })
+    const mapping = ctx.use(locators, { root, locatorRoot: logical })
     disposers.push(() => mapping.dispose())
     await mapping
     const saved = await ctx.spillStore.saveText({
@@ -36,7 +36,7 @@ it.skipIf(process.platform === 'win32')('resolves the exact spill verifier, reta
       source: { kind: 'tool', toolName: 'session_event_read', callId: brandString<ToolCallId>('query'), label: 'result' },
       suggestedName: 'session_event_read.txt', content: 'request/header session_event_search',
     })
-    const adapter = ctx.plugin(commands)
+    const adapter = ctx.use(commands)
     disposers.push(() => adapter.dispose())
     await adapter
     const command = 'file="' + saved.locator + '"' + "; grep -Fq request/header \"$file\" && grep -Fq session_event_search \"$file\" && printf 'SPILL_CANONICAL_OK\\n'"

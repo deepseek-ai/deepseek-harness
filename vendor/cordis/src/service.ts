@@ -35,7 +35,7 @@ export abstract class Service<out T = never> {
   /**
    * Register this instance as `name` in the current context.
    *
-   * Calls `ctx.reflect.provide(name, this, this[Service.check])`, so the
+   * Calls `ctx[Context.services].provide(name, this, this[Service.check])`, so the
    * service is unregistered automatically when the owning fiber unloads.
    * Services with a `[Service.invoke]` body return a callable instance.
    *
@@ -58,7 +58,7 @@ export abstract class Service<out T = never> {
     self.name = name
     defineProperty(self, symbols.tracker, tracker)
 
-    self.ctx.reflect.provide(name, self, this[symbols.check])
+    self.ctx[Context.services].provide(name, self, this[symbols.check])
     return self
   }
 

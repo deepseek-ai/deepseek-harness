@@ -11,7 +11,7 @@ const fingerprint = () => randomBytes(32).toString('base64url')
 async function fixture() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemoryCredentials)
+  await ctx.use(MemoryCredentials)
   const live = new Set<string>()
   const disconnect = vi.fn(async (id: string) => { live.delete(id) })
   const open = async (directory = 'listener', realm = 'remote-key', hasTransport = (id: string) => live.has(id)) => {

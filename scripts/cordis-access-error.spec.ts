@@ -31,7 +31,7 @@ describe('Cordis access errors', () => {
   it('captures no stack for an access that succeeds', async () => {
     const root = new Context()
     onTestFinished(() => root.fiber.dispose())
-    await root.plugin((ctx: Context) => { ctx.provide('accessErrorService', { value: 1 }) })
+    await root.use((ctx: Context) => { ctx.provide('accessErrorService', { value: 1 }) })
     const carriers: Error[] = []
     root.on('internal/get', (_ctx, _name, error, next) => {
       carriers.push(error)
@@ -53,10 +53,10 @@ describe('Cordis access errors', () => {
     const root = new Context()
     onTestFinished(() => root.fiber.dispose())
     // A sibling provides the service; the root fiber's own provisions are readable without inject.
-    await root.plugin((ctx: Context) => { ctx.provide('accessErrorService', { value: 1 }) })
+    await root.use((ctx: Context) => { ctx.provide('accessErrorService', { value: 1 }) })
 
     const results: { name: string; message: string; native: boolean; frame: string | undefined }[] = []
-    await root.plugin((ctx: Context) => {
+    await root.use((ctx: Context) => {
       for (const [name, callback] of [['getUninjected', getUninjected], ['setUnprovided', setUnprovided]] as const) {
         const error = capture(() => callback(ctx))
         results.push({ name, message: error.message, native: types.isNativeError(error), frame: error.stack?.split('\n')[1] })
@@ -68,9 +68,10 @@ describe('Cordis access errors', () => {
     ])
     for (const { name, frame } of results) expect(frame).toMatch(new RegExp(`^\\s+at ${name} `))
 
-    const fiber = await root.inject(['accessErrorService'], (ctx) => {
+    const fiber = root.inject(['accessErrorService'], (ctx) => {
       expect(ctx.accessErrorService.value).toBe(1)
     })
+    await fiber
     await fiber.dispose()
     function getInactive() {
       return fiber.ctx.accessErrorService

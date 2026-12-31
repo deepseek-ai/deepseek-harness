@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.4.1-alpha.1/cordis-bail-result/guide.md
+/:
+  en: c36c9c18e63be115
+  zh: 1c13df28aaac31b3
+/cordis-bail-dispatch-stops-on-false:
+  en: 8f50e635d3da0204
+  zh: 422ef10b0a271d55
+/cordis-bail-dispatch-stops-on-false/change:
+  en: da3ce2de2c693fde
+  zh: 8e45496e70a4f42e
+/cordis-bail-dispatch-stops-on-false/migration:
+  en: 7c3cfd1468c52b7d
+  zh: 1dac837a0fb568c3

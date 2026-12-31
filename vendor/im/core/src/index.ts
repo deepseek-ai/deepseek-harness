@@ -12,6 +12,10 @@ export * from '@deepseek-ai/cordis'
 export * from '@deepseek-ai/cosmokit'
 
 export * from '@deepseek-ai/satori-element'
+// Cordis `Component` and Satori's JSX component type share a name; keep the Cordis
+// type available from this package and let JSX consumers import the Satori type
+// from `@deepseek-ai/satori-element`.
+export type { Component } from '@deepseek-ai/cordis'
 
 export * from './protocol.ts'
 export * from './mode.ts'
@@ -30,9 +34,10 @@ export * from './internal.ts'
 export * from './session.ts'
 
 // ---------------------------------------------------------------------------------------------------------------
-// Event contract. `bot.receive` awaits every `satori/receive` listener (the intake gate) before it
-// publishes the ordinary observer events below; `internal/session` fires for every envelope, including `internal`
-// ones, which `bot.dispatch` then re-emits as `ctx.emit(internal.type, internal.data, bot)`.
+// Event contract. `bot.receive` resolves the filtered `satori/receive` callbacks, runs every intake listener
+// concurrently itself (an `AggregateError` after all settle when any rejected), and publishes the ordinary
+// observer events below only after intake accepted the event; `internal/session` fires for every envelope, including
+// `internal` ones, which `bot.dispatch` then re-emits as `ctx.emit(internal.type, internal.data, bot)`.
 
 declare module '@deepseek-ai/cordis' {
   export interface Context {
@@ -138,7 +143,7 @@ export class Satori extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'satori')
-    ctx.mixin('satori', ['bots'])
+    ctx[Context.services].mixin('satori', ['bots'])
 
     defineProperty(this.bots, Service.tracker, {})
 

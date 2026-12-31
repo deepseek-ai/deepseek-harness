@@ -121,7 +121,7 @@ export interface WebProviderOption {
   missing: boolean
 }
 
-/** What the Search section shows for its selected provider. */
+/** What the Search section shows for its selected provider; automatic selection shows the DeepSeek Search API's controls. */
 export type WebSearchKind = 'deepseek' | 'legacy' | 'plugin' | 'none'
 /** What the Fetch section shows for its selected provider. */
 export type WebFetchKind = 'local' | 'deepseek' | 'plugin' | 'none'
@@ -164,9 +164,9 @@ export interface WebSearchCardState extends SettingsFormShell {
   search: WebProviderSectionState<WebSearchKind>
   /** The Fetch section. */
   fetch: WebProviderSectionState<WebFetchKind>
-  /** Search API results per search, shown in the Search section while it selects the DeepSeek Search API. */
+  /** Search API results per search, shown in the Search section while it shows the DeepSeek Search API's controls. */
   count: SettingsFieldState
-  /** Search API billing, present only while the Search section selects the DeepSeek Search API. */
+  /** Search API billing, present only while the Search section shows the DeepSeek Search API's controls. */
   searchBilling: WebBillingState | undefined
   /** Fetch API billing, present only while the Fetch section selects the DeepSeek Fetch API. */
   fetchBilling: WebBillingState | undefined
@@ -358,8 +358,19 @@ export class WebSearchCardController {
     return this.providers === undefined || this.providers[capability].some(info => info.id === id)
   }
 
-  private searchKind(): WebSearchKind {
+  /**
+   * The search provider whose controls the section shows: the selected one, or under automatic selection the
+   * DeepSeek Search API, which the Host selects while that provider is usable.
+   */
+  private shownSearchProvider(): string {
     const id = this.selected('searchProvider')
+    if (id !== '' || !this.selection.shell().available) return id
+    const composed = (this.scopes.web.getSnapshot().base as WebProviderSelection | undefined)?.searchProvider
+    return composed === undefined ? PROVIDER_IDS.apiSearch : ''
+  }
+
+  private searchKind(): WebSearchKind {
+    const id = this.shownSearchProvider()
     if (id === '' || !this.registered('search', id)) return 'none'
     if (id === PROVIDER_IDS.apiSearch) return this.api.shell().available ? 'deepseek' : 'none'
     if (id === PROVIDER_IDS.legacySearch) return this.legacy.shell().available ? 'legacy' : 'none'

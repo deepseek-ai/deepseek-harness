@@ -29,13 +29,13 @@ describe('forge registry', () => {
 
   it('rejects a backoff cap shorter than the active poll interval', async () => {
     ctx = new Context()
-    await expect(ctx.plugin(ForgeService, { activeIntervalMs: 30_000, maxBackoffMs: 1_000 }))
+    await expect(ctx.use(ForgeService, { activeIntervalMs: 30_000, maxBackoffMs: 1_000 }))
       .rejects.toThrow('maxBackoffMs must be greater than or equal to activeIntervalMs')
   })
 
   it.each([1_000, 2_000])('accepts backoff cap %s at or above the active interval', async (maxBackoffMs) => {
     ctx = new Context()
-    await ctx.plugin(ForgeService, { activeIntervalMs: 1_000, maxBackoffMs })
+    await ctx.use(ForgeService, { activeIntervalMs: 1_000, maxBackoffMs })
     expect(ctx.forge).toBeDefined()
   })
 
@@ -316,7 +316,7 @@ describe('forge registry', () => {
 
   it('removes a provider when its contributing fiber is disposed', async () => {
     ctx = await forgeContext()
-    const fiber = await provide(ctx, new FakeProvider())
+    const { fiber } = await provide(ctx, new FakeProvider())
     expect(ctx.forge.changeRequestFromUrl('https://fake.test/Octo/Demo/change/1')).toBeDefined()
 
     await fiber.dispose()
@@ -350,6 +350,6 @@ describe('forge registry', () => {
   ])('rejects %s = %s at load', async (key, value) => {
     ctx = new Context()
 
-    await expect(ctx.plugin(ForgeService, { [key]: value })).rejects.toThrow(`forge: ${key} must be a positive integer no greater than 2147483647`)
+    await expect(ctx.use(ForgeService, { [key]: value })).rejects.toThrow(`forge: ${key} must be a positive integer no greater than 2147483647`)
   })
 })

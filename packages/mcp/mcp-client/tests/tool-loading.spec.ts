@@ -23,11 +23,11 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(ctx => ctx.fiber.d
 async function host(): Promise<Context> {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
@@ -35,7 +35,7 @@ async function host(): Promise<Context> {
 async function createAgent(ctx: Context): Promise<{ agent: Agent; scope: Scope; dispose: () => Promise<void> }> {
   const agent = {} as Agent
   let scope!: Scope
-  await ctx.plugin({ inject: ['tools'], apply(inner: Context) { scope = createScope(inner, agent) } })
+  await ctx.use({ inject: ['tools'], apply(inner: Context) { scope = createScope(inner, agent) } })
   return { agent, scope, dispose: async () => {
     await scope.dispose()
     ctx.emit('agent/disposed', { agent })
@@ -61,7 +61,7 @@ const object = { type: 'object' }
 /** One on-demand server in its own plugin context: a loader plus the generation each sync publishes to it. */
 async function onDemand(ctx: Context, maxLength = 160) {
   let owner!: Context
-  await ctx.plugin({ inject: ['tools'], apply(inner: Context) { owner = inner } })
+  await ctx.use({ inject: ['tools'], apply(inner: Context) { owner = inner } })
   const status = new McpStatusCell(() => {})
   const loader = new McpToolLoader(owner, 'srv', maxLength, status)
   const opts: ToolBridgeOptions = { signal: new AbortController().signal, serverName: 'srv', toolCallTimeoutMs: 60_000, loader, registrar: status }
@@ -288,10 +288,11 @@ it('loads and calls an on-demand server\'s tool through the plugin and withdraws
   const { agent } = await createAgent(ctx)
   const fixture = await startHttpMcpFixture()
   onTestFinished(fixture.close)
-  const fiber = await ctx.plugin(McpClient, McpClient.Config({
+  const fiber = ctx.use(McpClient, McpClient.Config({
     transport: 'streamable-http', serverName: 'demo', url: fixture.url,
     toolLoading: 'on-demand', failOnStartupError: true, reconnect: { enabled: false },
   }))
+  await fiber
 
   expect(connectionStatusIn(fiber)!.current()).toMatchObject({ state: 'connected', toolCount: 1 })
   expect(ctx.tools.get('mcp__demo__ping', agent)).toBeUndefined()

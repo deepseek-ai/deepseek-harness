@@ -45,8 +45,8 @@ function turnsUnit(folded: number[]): Omit<TurnsUnit, 'wire'> & { wire: NonNulla
 async function harness(): Promise<{ ctx: Context; folded: number[] }> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   const folded: number[] = []
   await ctx.sessionProjections.register(turnsUnit(folded))
   return { ctx, folded }
@@ -167,7 +167,7 @@ describe('MemorySessionDataService.replayDecodedLog with a checkpoint', () => {
   it('seeds a state registered on sessionData alone, without a projection registry', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const provider = ctx.get('sessionData')
     if (!(provider instanceof MemorySessionDataService)) throw new Error('the Memory provider is mounted')
     const folded: number[] = []

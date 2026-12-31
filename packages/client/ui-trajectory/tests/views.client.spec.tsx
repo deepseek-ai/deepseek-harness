@@ -26,8 +26,13 @@ import type { ChatSnapshot } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
-import type {
-  SessionBinding, SessionListState, SessionProjectionMap, SessionSnapshot, UseProjection,
+import {
+  EMPTY_INBOX_DISPLAY,
+  type SessionBinding,
+  type SessionListState,
+  type SessionProjectionMap,
+  type SessionSnapshot,
+  type UseProjection,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -117,7 +122,7 @@ function historySnapshot(
 function sessionSnapshot(nodes: TrajectorySnapshot['eventNodes']): SessionSnapshot {
   return {
     sessionId: SID,
-    pendingSubmissions: [],
+    inbox: EMPTY_INBOX_DISPLAY,
     running: false,
     subagent: null,
     removed: false,

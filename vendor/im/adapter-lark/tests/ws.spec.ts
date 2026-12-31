@@ -107,8 +107,8 @@ function router(overrides: Record<string, () => Response | Promise<Response>> = 
 async function mount(input: Record<string, unknown> = {}, overrides: Record<string, () => Response | Promise<Response>> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
+  await ctx.use(Http)
+  await ctx.use(Satori)
   const sockets: Socket[] = []
   const routes = router(overrides)
   // The plugin's hook types speak undici's `WebSocket`; this fake implements the surface the protocol touches.
@@ -119,7 +119,7 @@ async function mount(input: Record<string, unknown> = {}, overrides: Record<stri
   }) as never)
   ctx.on('http/fetch', async (url: URL) => await routes.handler(url))
   const config: LarkConfig = Config({ appId: 'cli_lark', appSecret: 'secret', ...input } as LarkConfig)
-  await ctx.plugin(LarkBot, config)
+  await ctx.use(LarkBot, config)
   const bot = ctx.bots[0] as LarkBot
   return {
     ctx,
@@ -327,6 +327,25 @@ describe('Lark event acknowledgement', () => {
     await mounted.bot.disconnect()
     expect(acks(mounted, socket)).toHaveLength(0)
     expect(socket.closed).toBe(true)
+  })
+
+  it('withholds the ACK when a satori/receive listener rejects', async () => {
+    const mounted = await mount()
+    const socket = await dial(mounted)
+    const error = vi.spyOn(mounted.ctx.logger, 'error')
+    vi.spyOn(mounted.bot, 'decodeEvent').mockResolvedValue([
+      mounted.bot.session({ type: 'message', id: 'ev_1' }),
+    ])
+    const seen: string[] = []
+    mounted.ctx.on('satori/receive', () => {
+      seen.push('reject')
+      throw new Error('store down')
+    })
+    socket.receive(eventFrame(mounted, envelope('im.message.receive_v1', {})))
+    await vi.waitFor(() => { expect(seen).toEqual(['reject']) })
+    await vi.waitFor(() => { expect(error).toHaveBeenCalled() })
+    expect(acks(mounted, socket)).toHaveLength(0)
+    await mounted.bot.disconnect()
   })
 
   it('acknowledges an unselected family without admitting it', async () => {

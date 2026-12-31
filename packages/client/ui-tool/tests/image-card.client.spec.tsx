@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // The image render intent on the web side: the pure imageCardModel derivation over
 // a settled call's persisted metadata and raw envelope, and the chat tool row that
-// consumes it — the keyed ReadImageRow composing ToolRow with the image card as its
-// collapsed-by-default expanded body. Also pins the keyed 'read_image' toolview
+// consumes it — the keyed ReadImageRow composing ToolRow with the image as a
+// thumbnail at the end of the collapsed row and as the card body once expanded. Also pins the keyed 'read_image' toolview
 // registration (including its `tool.call.images` child-slot declaration) and the
 // text that stays readable when the attachment slot renders nothing.
 //
@@ -88,25 +88,32 @@ const settled = (over?: Partial<ToolResultNode>): ToolResultNode => {
   }
 }
 
+/** Whether a slot owner is the Tool image gallery's. */
+function isImagesOwner(owner: unknown): owner is ToolImagesOwnerProps {
+  return typeof owner === 'object' && owner !== null && 'images' in owner
+}
+
+/** One marker per image: the attachment id, or the address a preview or a web image displays. */
+function imageMarker(image: ToolImagesOwnerProps['images'][number], index: number) {
+  if ('attachment' in image) return <span key={image.attachment.attachmentId} data-image-id={image.attachment.attachmentId} />
+  return <span key={index} data-preview-url={'preview' in image ? image.preview.url : image.remote.url} />
+}
+
 /**
  * A renderSlot stub standing in for the attachment presentation plugin's
- * `tool.call.images` gallery. The owner is the real `ToolImagesOwnerProps` —
- * `MessageImageSource` is a union of a durable attachment arm and a
- * submission-echo preview arm, so the stub renders both.
+ * `tool.call.images` gallery. The owner is the real `ToolImagesOwnerProps`,
+ * and the stub marks every arm of `MessageImageSource`; `asked` records what
+ * a row asked it to draw.
  */
-const stubRenderSlot = (): PropsRenderSlots<'tool.call.images'>['renderSlot'] => (
-  vi.fn((_key: 'tool.call.images', owner: ToolImagesOwnerProps) => (
-    <div data-images>
-      {owner.images.map((image, index) => (
-        'attachment' in image ? (
-          <span key={image.attachment.attachmentId} data-image-id={image.attachment.attachmentId} />
-        ) : (
-          <span key={index} data-preview-url={image.preview.url} />
-        )
-      ))}
-    </div>
-  )) as unknown as PropsRenderSlots<'tool.call.images'>['renderSlot']
-)
+function stubRenderSlot() {
+  const asked = vi.fn<(key: string, owner: ToolImagesOwnerProps) => void>()
+  const renderSlot: PropsRenderSlots<'tool.call.images'>['renderSlot'] = (key, owner) => {
+    if (!isImagesOwner(owner)) throw new Error('The Tool image slot renders an owner with images')
+    asked(key, owner)
+    return <div data-images>{owner.images.map(imageMarker)}</div>
+  }
+  return Object.assign(renderSlot, { asked })
+}
 
 /** Authenticated loader stand-in; the stub gallery never resolves it. */
 const loadImage: MessageImageLoader = vi.fn(() => Promise.reject(new Error('not used')))
@@ -303,18 +310,34 @@ describe('ReadImageRow keyed toolview', () => {
     expect(openFile).toHaveBeenCalledWith('shots/card.png')
   })
 
-  it('expands to the image, dispatched through the tool-owned image slot', () => {
+  it('previews the image at the end of the collapsed row and expands to the full gallery', () => {
     const renderSlot = stubRenderSlot()
     const view = render(<ReadImageRow {...rowProps(settled(), renderSlot)} />)
-    expect(view.container.querySelector('[data-images]')).toBeNull()
+    const inline = {
+      images: [{ attachment: sampleImage }],
+      loadImage,
+      align: 'start',
+      inline: true,
+    }
+    expect(renderSlot.asked).toHaveBeenLastCalledWith('tool.call.images', inline)
+    expect(view.container.querySelectorAll('[data-images]')).toHaveLength(1)
+    expect(view.container.querySelector(`[data-image-id="${sampleImage.attachmentId}"]`)).not.toBeNull()
+    expect(view.container.textContent).not.toContain('1496x260px')
     toggleRow(view)
-    expect(view.container.querySelector('[data-images]')).not.toBeNull()
-    expect(renderSlot).toHaveBeenLastCalledWith('tool.call.images', {
+    expect(view.container.querySelectorAll('[data-images]')).toHaveLength(1)
+    expect(renderSlot.asked).toHaveBeenLastCalledWith('tool.call.images', {
       images: [{ attachment: sampleImage }],
       loadImage,
       align: 'start',
     })
-    expect(view.container.querySelector(`[data-image-id="${sampleImage.attachmentId}"]`)).not.toBeNull()
+    toggleRow(view)
+    expect(renderSlot.asked).toHaveBeenLastCalledWith('tool.call.images', inline)
+  })
+
+  it('keeps the preview outside the disclosure header, so opening the image does not toggle the row', () => {
+    const view = render(<ReadImageRow {...rowProps(settled(), stubRenderSlot())} />)
+    fireEvent.click(view.container.querySelector('[data-image-id]')!)
+    expect(view.container.querySelector('[data-expandable]')?.getAttribute('aria-expanded')).toBe('false')
   })
 
   it('never prints the raw attachment object under the picture', () => {
@@ -372,7 +395,7 @@ describe('ReadImageRow keyed toolview', () => {
     const renderSlot = stubRenderSlot()
     const view = render(<ReadImageRow {...rowProps(running(), renderSlot)} />)
     expect(view.container.querySelector('[data-images]')).toBeNull()
-    expect(renderSlot).not.toHaveBeenCalled()
+    expect(renderSlot.asked).not.toHaveBeenCalled()
   })
 
   it('a refusal renders its error without an image card', () => {
@@ -385,7 +408,7 @@ describe('ReadImageRow keyed toolview', () => {
       content: [{ type: 'text', text: 'Error: model "x" does not declare image input' }],
     } as never), renderSlot)} />)
     expect(view.container.querySelector('[data-images]')).toBeNull()
-    expect(renderSlot).not.toHaveBeenCalled()
+    expect(renderSlot.asked).not.toHaveBeenCalled()
     expect(view.container.textContent).toContain('does not declare image input')
   })
 

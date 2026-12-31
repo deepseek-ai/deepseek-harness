@@ -46,10 +46,10 @@ describe.skipIf(!built)('built lib real load path (plain node)', () => {
       const { default: LocalFileSystem } = await import('@deepseek-ai/dsh-fs-local')
       const { default: LocalSubprocessRuntime } = await import('@deepseek-ai/dsh-subprocess-local')
       const ctx = new Context()
-      await ctx.plugin(Lsp)
-      await ctx.plugin(LocalSubprocessRuntime)
-      await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-      await ctx.plugin(LspLocal, {
+      await ctx.use(Lsp)
+      await ctx.use(LocalSubprocessRuntime)
+      await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+      await ctx.use(LspLocal, {
         servers: {
           fake: {
             command: ${JSON.stringify(process.execPath)},

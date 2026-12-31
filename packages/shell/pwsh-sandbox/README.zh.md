@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-当 PowerShell 命令不得以 harness 进程的完整文件权限运行时，用本执行器替代 `dsh-pwsh-local`。它注册为 `ctx.shell`，继承 `dsh-pwsh-local` 的进程机制，并要求一个 `ctx.sandbox` 提供方加上 `ctx.sandboxPolicy`。
+需要限制 PowerShell 命令的文件访问权限时，请挂载本执行器作为 `ctx.shell` 提供方。它需要 `ctx.subprocess`、`ctx.sandbox` 和 `ctx.sandboxPolicy`。
 
 ### 何时选择
 
@@ -75,7 +75,9 @@ kind: "package-reference"
 
 ### 设计概念
 
-本执行器是 `dsh-bash-sandbox` 的 pwsh 孪生：它继承 `dsh-pwsh-local` 的进程机制，消费其 argv 级 seam（`argv()`/`executeArgv()`/`onProcessDone()`），并在 spawn 前把精确的 pwsh 调用经 `ctx.sandbox.confine()` 包装。隔离实体本身是平台无关的——沙箱 seam 解析到平台的 runner——而本包只负责 pwsh 侧：所选模式、强制执行完整度，以及结果上的拒绝分类。
+`SandboxPwshExecutor` 继承 `dsh-pwsh-local` 的 `argv()`，将含 UTF-8 前置语句的完整 PowerShell 参数交给 `ctx.sandbox.confine()`。沙箱提供方选择平台对应的 runner。
+
+[`dsh-shell-local`](../shell-local/src/index.ts) 的 `executeArgv()` 在启动进程前再次检查取消状态，再用沙箱返回的参数启动进程。准备和执行共用一个可选的 deadline。未设置 deadline 时，准备阶段只响应调用方取消。启动前超时不会报告已实施隔离。沙箱执行器重写 `onProcessDone()`，在结算时记录模式、强制执行完整度和拒绝判定。
 
 ### 源码地图
 
@@ -106,7 +108,7 @@ kind: "package-reference"
 
 - [shell seam](../shell/README.zh.md) —— 本提供方实现的执行器约定，包括请求/spec 拆分。
 - [bash-sandbox](../bash-sandbox/README.zh.md) —— 本执行器的 bash 孪生，共享拒绝与升权面。
-- [pwsh-local](../pwsh-local/README.zh.md) —— 本执行器继承的进程机制。
+- [pwsh-local](../pwsh-local/README.zh.md) 说明可执行文件和终端设置。[shell-local](../shell-local/README.zh.md) 说明共享的 deadline、输出读取和进程结算。
 - [sandbox-windows-acl](../../sandbox/sandbox-windows-acl/README.zh.md) —— Windows 受限令牌 runner 链。
 - [Bash 执行器子系统](../../../docs/subsystems/shell.zh.md) —— 请求/spec 词汇、结果与完整的服务约定。
 - [pwsh 执行器与工具笔记](../../../.agents/notes/archived/feature/2026-08-01-pwsh-tool-and-executor.md) —— pwsh 执行器与工具这一对背后的决策。

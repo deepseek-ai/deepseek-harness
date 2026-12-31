@@ -9,6 +9,8 @@ import type { SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/cl
 import type { ToolCallBlock, ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { contextMenuHook, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
+import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallOwnerProps, ToolTreeProps } from '../src/client/contract/slots.ts'
 import { ToolCallTree } from '../src/client/tool/ToolCallTree.tsx'
 import { zh } from '@deepseek-ai/dsh-client-ui-conversation/src/client/locales.ts'
@@ -24,6 +26,15 @@ const root = (callId: string, call: ToolResultNode['call']): ToolResultNode => (
   content: [], isError: false, subCalls: [],
 })
 
+/** Read the call identity that the annotation slot's owner props carry. */
+function callIdentity(owner: unknown): { callId: string; toolName: string } {
+  if (typeof owner === 'object' && owner !== null && 'callId' in owner && 'toolName' in owner
+    && typeof owner.callId === 'string' && typeof owner.toolName === 'string') {
+    return { callId: owner.callId, toolName: owner.toolName }
+  }
+  throw new Error('the annotation slot received no call identity')
+}
+
 function props(
   block: ToolCallBlock,
   home?: string,
@@ -31,10 +42,15 @@ function props(
 ): ToolTreeProps {
   const snapshot = {} as SessionSnapshot
   const useSession = ((selector: (value: SessionSnapshot) => unknown) => selector(snapshot)) as ToolTreeProps['useSession']
-  const renderSlot = ((_key: string, owner: ToolCallOwnerProps, options?: { fallback?: React.ReactNode }) => {
+  const renderView = ((_key: string, owner: ToolCallOwnerProps, options?: { fallback?: React.ReactNode }) => {
     owners?.push(owner)
     return options?.fallback ?? null
   }) as unknown as ToolTreeProps['renderSlot']
+  const renderSlot: ToolTreeProps['renderSlot'] = (key, owner, options) => {
+    if (key !== 'tool.call.annotation') return renderView(key, owner, options)
+    const { callId, toolName } = callIdentity(owner)
+    return <span data-testid={`annotation-${callId}`}>{toolName}</span>
+  }
   const fixture: Partial<ToolTreeProps> = {
     useDisclosure,
     useTurnData: () => undefined,
@@ -280,6 +296,119 @@ describe('ToolCallTree', () => {
     expect(view.getByText('~/docs/a.ts')).toBeTruthy()
   })
 
+  it('shows the images nested calls read beside a closed program row, outside its toggle', () => {
+    const image = (name: string) => ({
+      attachmentId: brandString<AttachmentId>(name), mediaType: 'image/png' as const, bytes: 1, width: 1, height: 1, name,
+    })
+    const read = (name: string, over?: Partial<ToolResultNode>): ToolResultNode => ({
+      ...root(name, { name: 'read_image', argsRaw: JSON.stringify({ file_path: name }) }), parentCallId: 'program',
+      content: [
+        { type: 'text', text: `<path>${name}</path>\n<type>image</type>\n<content>\nimage/png image\n</content>` },
+        { type: 'image', attachment: image(name) },
+      ],
+      ...over,
+    })
+    const program = (callId: string, subCalls: ToolCallBlock[]): ToolResultNode => ({
+      ...root(callId, { name: 'run_code', argsRaw: '{"code":"","description":"Read images"}' }), subCalls,
+    })
+    const block = program('program', [
+      root('list', { name: 'bash', argsRaw: '{"command":"ls"}' }), read('a.png'), read('failed.png', { isError: true }),
+      program('inner', [read('b.png')]),
+    ])
+    const renderFactorySlot = vi.fn((_name: string, _input: object) => <i data-testid="images" />)
+    const input = { ...props(block), renderFactorySlot: renderFactorySlot as ToolTreeProps['renderFactorySlot'] }
+    const view = render(<ToolCallTree {...input} />)
+    expect(renderFactorySlot).toHaveBeenCalledExactlyOnceWith('conversation.images.content', {
+      images: [{ attachment: image('a.png') }, { attachment: image('b.png') }],
+      loadImage: input.loadImage, align: 'start', inline: true,
+    })
+    const row = view.container.querySelector('[data-program-call] [data-disclosure-row]')!
+    expect(row.contains(view.getByTestId('images'))).toBe(false)
+    fireEvent.click(view.getByTestId('images'))
+    expect(row.getAttribute('aria-expanded')).toBe('false')
+
+    // Open, the program leaves its images to its own rows; the closed program inside it shows its image.
+    renderFactorySlot.mockClear()
+    fireEvent.click(row)
+    expect(renderFactorySlot.mock.calls.map(([, owner]) => owner)).toEqual([
+      { images: [{ attachment: image('b.png') }], loadImage: input.loadImage, align: 'start', inline: true },
+    ])
+
+    // A program that failed or was interrupted ends its row with that state instead of images.
+    const previews = (over: Partial<ToolResultNode>) =>
+      render(<ToolCallTree {...input} {...{ node: props({ ...block, ...over }).node }} />).container.querySelectorAll('[data-testid="images"]').length
+    expect(previews({})).toBe(1)
+    expect(previews({ isError: true })).toBe(0)
+    expect(previews({ isError: true, error: { name: 'InterruptedError', code: 'interrupted' } })).toBe(0)
+  })
+
+  it('adds the images nested searches found to a closed program row, in call order with the images read', () => {
+    const attachment = { attachmentId: brandString<AttachmentId>('a.png'), mediaType: 'image/png' as const, bytes: 1, width: 1, height: 1, name: 'a.png' }
+    const read: ToolResultNode = {
+      ...root('read', { name: 'read_image', argsRaw: '{"file_path":"a.png"}' }), parentCallId: 'program',
+      content: [{ type: 'text', text: '<path>a.png</path>\n<type>image</type>\n<content>\nimage/png image\n</content>' }, { type: 'image', attachment }],
+    }
+    const search = (callId: string, sources: object[], over?: Partial<ToolResultNode>): ToolResultNode => ({
+      ...root(callId, { name: 'web_search', argsRaw: '{"queries":["bridge"],"type":"image"}' }), parentCallId: 'program',
+      meta: { truncated: false, sources }, ...over,
+    })
+    const bridge = { url: 'https://photos.example/bridge', title: 'Bridge', image: { url: 'https://images.example/bridge.jpg', thumbnailUrl: 'https://images.example/bridge.webp' } }
+    const block: ToolResultNode = {
+      ...root('program', { name: 'run_code', argsRaw: '{"code":"","description":"Find images"}' }),
+      subCalls: [
+        search('found', [bridge, { url: 'https://docs.example/page', title: 'A page' }]), read,
+        search('failed', [bridge], { isError: true }), search('unrecorded', [bridge], { meta: undefined }),
+      ],
+    }
+    const renderFactorySlot = vi.fn((_name: string, _input: object) => <i data-testid="images" />)
+    const input = { ...props(block), renderFactorySlot: renderFactorySlot as ToolTreeProps['renderFactorySlot'] }
+    render(<ToolCallTree {...input} />)
+    expect(renderFactorySlot).toHaveBeenCalledExactlyOnceWith('conversation.images.content', {
+      images: [
+        { remote: { url: 'https://images.example/bridge.webp', name: 'Bridge', href: 'https://photos.example/bridge' } },
+        { attachment },
+      ],
+      loadImage: input.loadImage, align: 'start', inline: true,
+    })
+  })
+
+  it('supplies the annotations of each call to the seat of its row, outside the disclosure target', () => {
+    const block = {
+      ...root('parent', { name: 'custom_parent', argsRaw: '{}' }),
+      content: [{ type: 'text' as const, text: 'Parent output' }],
+      subCalls: [root('child', { name: 'custom_child', argsRaw: '{}' })],
+    }
+    const view = render(<ToolCallTree {...props(block)} />)
+    for (const [callId, toolName] of [['parent', 'custom_parent'], ['child', 'custom_child']] as const) {
+      const annotation = view.getByTestId(`annotation-${callId}`)
+      expect(annotation.textContent).toBe(toolName)
+      const call = annotation.closest('[data-chat-call-id]')
+      expect(call?.getAttribute('data-chat-call-id')).toBe(callId)
+      expect(annotation.closest('[data-expandable]')).toBeNull()
+    }
+    const parent = view.container.querySelector<HTMLElement>('[data-chat-call-id="parent"] [data-expandable]')!
+    fireEvent.click(view.getByTestId('annotation-parent'))
+    expect(parent.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(parent)
+    expect(parent.getAttribute('aria-expanded')).toBe('true')
+    expect(view.getByTestId('annotation-parent')).toBeTruthy()
+  })
+
+  it('shows a program call\'s annotations on its header row and not on the rows it discloses', () => {
+    const block = {
+      ...root('program', { name: 'run_code', argsRaw: '{"code":"await tools.read({})","description":"Read a file"}' }),
+      subCalls: [root('child', { name: 'custom_child', argsRaw: '{}' })],
+    }
+    const view = render(<ToolCallTree {...props(block)} />)
+    const header = view.container.querySelector('[data-program-call] > div > [data-disclosure-header]')!
+    expect(header.contains(view.getByTestId('annotation-program'))).toBe(true)
+    expect(view.queryByTestId('annotation-child')).toBeNull()
+    openProgramCalls(view.container)
+    expect(view.getAllByTestId('annotation-program')).toHaveLength(1)
+    expect(header.contains(view.getByTestId('annotation-program'))).toBe(true)
+    expect(view.getByTestId('annotation-child').closest('[data-chat-call-id]')?.getAttribute('data-chat-call-id')).toBe('child')
+  })
+
   it('renders an Auto denial generically before keyed slot dispatch', () => {
     const block = {
       ...root('denied', { name: 'skill', argsRaw: '{"name":"deploy"}' }),
@@ -290,11 +419,26 @@ describe('ToolCallTree', () => {
         reason: 'not authorized',
       },
     }
-    const renderSlot = vi.fn(() => <div data-testid="keyed-skill" />)
+    const renderSlot = vi.fn((key: string) => key === 'tool.call.toolview' ? <div data-testid="keyed-skill" /> : null)
     const view = render(<ToolCallTree {...props(block)} renderSlot={renderSlot as ToolTreeProps['renderSlot']} />)
 
-    expect(renderSlot).not.toHaveBeenCalled()
+    expect(renderSlot.mock.calls.map(([key]) => key)).toEqual(['tool.call.annotation'])
     expect(view.queryByTestId('keyed-skill')).toBeNull()
-    expect(view.getByText('Auto review 已拒绝')).toBeTruthy()
+    expect(view.container.querySelector('[data-state="error"]')).not.toBeNull()
+    expect(view.getByText('skill · deploy')).toBeTruthy()
+  })
+
+  it('renders a call stopped by Auto mode as stopped and keeps its ordinary summary', () => {
+    const block = {
+      ...root('stopped', { name: 'write', argsRaw: '{"file_path":"/w/a.ts","content":"x"}' }),
+      isError: true,
+      error: { name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_STOPPED', reason: 'Call 1: deletes data' },
+    }
+    const view = render(<ToolCallTree {...props(block)} />)
+
+    expect(view.container.querySelector('[data-state="stopped"]')).not.toBeNull()
+    // Only the row's spoken state names the stop; the summary stays the file.
+    expect(view.getAllByText('已停止')).toHaveLength(1)
+    expect(view.getByText('/w/a.ts')).toBeTruthy()
   })
 })

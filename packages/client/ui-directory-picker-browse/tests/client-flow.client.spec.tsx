@@ -32,7 +32,7 @@ const homeListing: DirectoryListing = {
 /** Raw registry bench: observes contributed definitions without needing a render pass. */
 async function bench() {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const listDirectory = vi.fn(async (): Promise<DirectoryListing> => homeListing)
   const createDirectory = vi.fn(async (path: string, name: string) => `${path}/${name}`)
@@ -79,8 +79,8 @@ describe('directory-picker-browse client half', () => {
 
   it('registers its Factory definition with no hole declared and no backend mounted, and leaves with its fiber', async () => {
     const b = await bench()
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = b.ctx.use({ inject: [...inject], apply })
+    await fiber
     expect(b.slots.snapshot(FACTORY)).toMatchObject([{ type: 'factory', name: 'directory.browser.web', scope: 'root', children: [] }])
     expect(b.slots.snapshot(DIALOG_FACTORY)).toMatchObject([{ type: 'factory', name: 'directory.browser.dialog', scope: 'root', children: [] }])
     // Registry-contribution disposal proof: the fiber going down withdraws the definition.
@@ -92,11 +92,11 @@ describe('directory-picker-browse client half', () => {
 
   it('fails loudly instead of deduplicating a duplicate package row', async () => {
     const b = await bench()
-    const first = b.ctx.plugin({ inject: [...inject], apply })
-    await first.await()
-    const duplicate = b.ctx.plugin({ inject: [...inject], apply })
+    const first = b.ctx.use({ inject: [...inject], apply })
+    await first
+    const duplicate = b.ctx.use({ inject: [...inject], apply })
     // The dictionary namespace is the first contribution a second row collides with.
-    await expect(duplicate.await()).rejects.toThrow(/already has/)
+    await expect(duplicate).rejects.toThrow(/already has/)
     expect(b.slots.snapshot(FACTORY)).toHaveLength(1)
     await first.dispose()
     await b.ctx.fiber.dispose()
@@ -111,8 +111,8 @@ describe('directory-picker-browse client half', () => {
     // cordis re-raises the apply throw as a late rejection (installFailLoud's contract).
     process.on('unhandledRejection', onUnhandled)
     try {
-      const fiber = b.ctx.plugin({ inject: [...inject], apply })
-      await expect(fiber.await()).rejects.toThrow(/already has locale/)
+      const fiber = b.ctx.use({ inject: [...inject], apply })
+      await expect(fiber).rejects.toThrow(/already has locale/)
       expect(b.slots.snapshot(FACTORY)).toEqual([])
       // The dictionary registration lands as one call and leaves nothing
       // behind: once the rival leaves, a fresh registrant owns the namespace.

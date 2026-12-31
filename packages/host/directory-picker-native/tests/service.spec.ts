@@ -7,8 +7,8 @@ import NativeDirectoryPicker from '../src/index.ts'
 describe('NativeDirectoryPicker', () => {
   it('registers ctx.directoryPicker with a stable native capability and leaves with its fiber', async () => {
     const ctx = new Context()
-    const fiber = ctx.plugin(NativeDirectoryPicker)
-    await fiber.await()
+    const fiber = ctx.use(NativeDirectoryPicker)
+    await fiber
     const picker = ctx.get('directoryPicker')
     expect(picker).toBeInstanceOf(NativeDirectoryPicker)
     const capability = picker!.capability()

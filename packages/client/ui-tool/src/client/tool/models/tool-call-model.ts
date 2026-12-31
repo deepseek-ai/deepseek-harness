@@ -19,10 +19,31 @@ export type ToolRowVariant = 'search' | 'read' | 'bash' | 'write' | 'edit' | 'co
 /** Row lifecycle state used by summary styling and accessible status text. */
 export type ToolRowState = 'preparing' | 'running' | 'ok' | 'error' | 'stopped'
 
+/**
+ * Why Auto mode kept a call from running: the reviewer rejected it
+ * (`denied`), rejected a sibling call of the same response (`stopped`), the
+ * user rejected it after the review could not run (`user-rejected`), or the
+ * review could not run while nobody could be asked (`failed`).
+ */
+export type AutoReviewBlockKind = 'denied' | 'stopped' | 'user-rejected' | 'failed'
+
 /** Locale-neutral structured fact consumed only by the user-facing Tool row. */
 export interface AutoReviewDenial {
-  /** Raw persisted reviewer reason; display normalization happens at render time. */
+  kind: AutoReviewBlockKind
+  /**
+   * Raw persisted reason: the call's rationale (`denied`), the rejected
+   * siblings' rationales (`stopped`), or the English failure cause; display
+   * normalization happens at render time.
+   */
   reason: string | null
+}
+
+/** Persisted Auto mode result identity (`name`, `code`) per block kind. */
+const AUTO_REVIEW_BLOCKS: Record<AutoReviewBlockKind, { readonly name: string; readonly code: string }> = {
+  denied: { name: 'AutoReviewDeniedError', code: 'AUTO_REVIEW_DENIED' },
+  stopped: { name: 'AutoReviewStoppedError', code: 'AUTO_REVIEW_STOPPED' },
+  'user-rejected': { name: 'AutoReviewUserRejectedError', code: 'AUTO_REVIEW_USER_REJECTED' },
+  failed: { name: 'AutoReviewFailedError', code: 'AUTO_REVIEW_FAILED' },
 }
 
 type ToolTitleKey = Extract<LocaleKeysOf<'conversation'>, `tool.title.${string}` | 'ask.rowTitle' | 'todo.rowTitle'>
@@ -187,7 +208,7 @@ export interface ToolRowModel {
   output: string | null
   /** First line of the result text on an error row; null for every other state. */
   errorSummary: string | null
-  /** Structured Auto-review denial identity; null for every ordinary result. */
+  /** Structured identity of a call Auto mode kept from running; null for every ordinary result. */
   autoReviewDenial: AutoReviewDenial | null
   state: ToolRowState
 }
@@ -195,10 +216,13 @@ export interface ToolRowModel {
 function deriveAutoReviewDenial(block: ToolCallBlock): AutoReviewDenial | null {
   if (!('kind' in block) || !block.isError) return null
   const error = block.error
-  if (error?.name !== 'AutoReviewDeniedError' || error.code !== 'AUTO_REVIEW_DENIED') return null
+  if (error === undefined) return null
+  const kind = (Object.keys(AUTO_REVIEW_BLOCKS) as AutoReviewBlockKind[])
+    .find(candidate => AUTO_REVIEW_BLOCKS[candidate].name === error.name && AUTO_REVIEW_BLOCKS[candidate].code === error.code)
+  if (kind === undefined) return null
   // A durable record reaches this renderer without a type check on `reason`, so
   // a non-string value degrades to the no-reason copy exactly as a missing one.
-  return { reason: typeof error.reason === 'string' ? error.reason : null }
+  return { kind, reason: typeof error.reason === 'string' ? error.reason : null }
 }
 
 /**
@@ -274,6 +298,32 @@ const SUMMARY_KEYS: Record<ToolRowVariant, readonly string[]> = {
 }
 
 
+/** The image a search call searches by: one on the web, named by its host, or one of the conversation. */
+export type SearchImageSource =
+  | { readonly kind: 'address'; readonly name: string }
+  | { readonly kind: 'conversation' }
+
+/**
+ * Classify the `image.source` of a search call the way the tool does: whitespace around it is ignored, an
+ * http(s) address is an image on the web, and any other text names an image of the conversation.
+ * @param image - the call's `image` argument.
+ * @returns the source, or undefined when the call names no image source.
+ */
+export function searchImageSource(image: unknown): SearchImageSource | undefined {
+  if (typeof image !== 'object' || image === null) return undefined
+  const { source } = image as Record<string, unknown>
+  if (typeof source !== 'string') return undefined
+  const text = source.trim()
+  if (text === '') return undefined
+  if (!/^https?:\/\//iu.test(text)) return { kind: 'conversation' }
+  try {
+    return { kind: 'address', name: new URL(text).hostname }
+  } catch {
+    // An address that does not parse names itself.
+    return { kind: 'address', name: text }
+  }
+}
+
 function deriveSummary(variant: ToolRowVariant, argsRaw: string): string {
   const parsed = parseArgs(argsRaw)
   if (typeof parsed !== 'object' || parsed === null) return firstLine(argsRaw)
@@ -282,6 +332,10 @@ function deriveSummary(variant: ToolRowVariant, argsRaw: string): string {
     const queries = args.queries.filter((query: unknown): query is string => typeof query === 'string' && query !== '')
     if (queries.length > 0) return queries.map(firstLine).join(', ')
   }
+  // A search by image may carry no query text; its image names the call instead. The call names an image of the
+  // conversation by a content id or a read-only path, which is no name for a reader: the search row words that summary.
+  const image = variant === 'search' ? searchImageSource(args.image) : undefined
+  if (image !== undefined) return image.kind === 'address' ? firstLine(image.name) : ''
   const picked = pickString(args, SUMMARY_KEYS[variant])
   if (picked !== undefined) return firstLine(picked)
   for (const v of Object.values(args)) {

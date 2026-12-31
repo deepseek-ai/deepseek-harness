@@ -111,7 +111,7 @@ async function loadComposition(
   context.provide('connection', { allowsRemoteAuthorities: options.remoteAuthorities === true } as never)
   if (options.launchEnvironment !== undefined) context.provide(DSH_LAUNCH_ENVIRONMENT_KEY, options.launchEnvironment)
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-host-webserver', HttpServer],
@@ -274,7 +274,7 @@ describe('real Loader composition', () => {
     backendImportFailures = 1
     const { ctx } = await loadComposition('127.0.0.1', { tolerateLoadFailure: true })
     const chooser = [...ctx.loader.entries()].find(entry => entry.options.name === AUTO)!
-    await expect(chooser.fiber!.await()).rejects.toThrow(/directory-picker-auto: failed to load/)
+    await expect(chooser.fiber!).rejects.toThrow(/directory-picker-auto: failed to load/)
 
     // The Loader reports an import failure and still resolves the id with no
     // fiber. Setup owns the entry it created until it returns its disposer, so
@@ -287,10 +287,10 @@ describe('real Loader composition', () => {
     // A retry of the same chooser entry follows the Loader's reload path:
     // forget the failed fiber, then init again. It samples again and mounts cleanly.
     const failed = chooser.fiber!
-    chooser.ctx.registry.delete(failed.runtime!.callback)
+    chooser.ctx[Context.components].delete(failed.runtime!.callback)
     delete chooser.fiber
     await chooser.refresh()
-    await chooser.fiber!.await()
+    await chooser.fiber!
     expect(entryNames(ctx)).toContain(NATIVE)
     expect(ctx.get('directoryPicker')?.capability().kind).toBe('native')
     expect(indexInjections(ctx)).toEqual([

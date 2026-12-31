@@ -111,4 +111,65 @@ describe('HistoricalImageCache', () => {
     expect(cache.seed('missing' as never, attachment, 'blob:orphan')).toBe(false)
     await runtime.dispose()
   })
+
+  it('adopts a preview URL into an in-flight resolve entry while canonical bytes load', async () => {
+    const read = Promise.withResolvers<Awaited<ReturnType<SessionFace['readAttachment']>>>()
+    const runtime = await SlotTestRuntime.create()
+    const sessionId = await runtime.sessions.add({ id: 's1', session: { readAttachment: () => read.promise } })
+    const reference = runtime.sessions.retain(sessionId)
+    await reference.ready
+    const cache = new HistoricalImageCache(runtime.ctx, runtime.ctx.sessions)
+    const attachment = {
+      attachmentId: brandString<AttachmentId>('image-inflight'), mediaType: 'image/png', bytes: 1, width: 1, height: 1,
+    } as const
+    const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    const created = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:canonical')
+    try {
+      const pending = cache.resolve(sessionId, attachment)
+      expect(cache.peek(sessionId, attachment)).toBeUndefined()
+      expect(cache.seed(sessionId, attachment, 'blob:preview')).toBe(true)
+      expect(cache.peek(sessionId, attachment)).toBe('blob:preview')
+      expect(cache.seed(sessionId, attachment, 'blob:second')).toBe(false)
+      read.resolve({ ok: true, value: { attachment, data: Uint8Array.of(1) } })
+      await expect(pending).resolves.toBe('blob:canonical')
+      expect(cache.peek(sessionId, attachment)).toBe('blob:canonical')
+      expect(revoked).toHaveBeenCalledWith('blob:preview')
+    } finally {
+      reference.release()
+      await runtime.flush()
+      created.mockRestore()
+      revoked.mockRestore()
+      await runtime.dispose()
+    }
+  })
+
+  it('releases an adopted preview URL when the in-flight canonical read fails', async () => {
+    const read = Promise.withResolvers<Awaited<ReturnType<SessionFace['readAttachment']>>>()
+    const runtime = await SlotTestRuntime.create()
+    const sessionId = await runtime.sessions.add({ id: 's1', session: { readAttachment: () => read.promise } })
+    const reference = runtime.sessions.retain(sessionId)
+    await reference.ready
+    const cache = new HistoricalImageCache(runtime.ctx, runtime.ctx.sessions)
+    const attachment = {
+      attachmentId: brandString<AttachmentId>('image-inflight-fail'), mediaType: 'image/png', bytes: 1, width: 1, height: 1,
+    } as const
+    const revoked = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+    try {
+      const pending = cache.resolve(sessionId, attachment)
+      expect(cache.seed(sessionId, attachment, 'blob:preview-fail')).toBe(true)
+      read.resolve({
+        ok: false,
+        error: new RemoteError('session/attachment-invalid', 'missing', { reason: 'missing' }),
+      } as never)
+      await expect(pending).rejects.toThrow('attachment-invalid: missing')
+      await Promise.resolve()
+      expect(cache.peek(sessionId, attachment)).toBeUndefined()
+      expect(revoked).toHaveBeenCalledWith('blob:preview-fail')
+    } finally {
+      reference.release()
+      await runtime.flush()
+      revoked.mockRestore()
+      await runtime.dispose()
+    }
+  })
 })

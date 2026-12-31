@@ -54,8 +54,8 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionStore from '@deepseek-ai/dsh-session-store'
 
 const ctx = new Context()
-await ctx.plugin(PersistedSessionDataService)
-await ctx.plugin(SessionStore)
+await ctx.use(PersistedSessionDataService)
+await ctx.use(SessionStore)
 const id = brandString<SessionId>('example')
 const data = await ctx.sessionData.create(buildSessionHeader(id))
 const session = ctx.sessions.prepare(data, { mode: 'create' })
@@ -67,7 +67,7 @@ const session = ctx.sessions.prepare(data, { mode: 'create' })
 
 | 导出 | 用途 |
 |---|---|
-| `SessionStore`（默认导出） | 组合行或 `ctx.plugin()` 加载的服务，提供 `ctx.sessions` |
+| `SessionStore`（默认导出） | 组合行或 `ctx.use()` 加载的服务，提供 `ctx.sessions` |
 | `Session` | 基于 Session 数据构建的 Session 类；`Session.fromData(data, options)` 是它的独立构造入口 |
 | `SessionPreparation`、`SessionPreparationOptions` | 包装单个未发布的 Session；对它执行 dispose（资源释放）时调用一次其选项中的 `release` 回调 |
 | `appendPluginRecord`、`pluginRecordOf` | [写入与读取实验性插件记录](#write-experimental-plugin-records) |
@@ -117,7 +117,7 @@ export function detached(data: SessionData): SessionInterface {
 
 ### 追加与派生
 
-`session.append(type, data, opts?)` 提交一个类型化事件。它在读取载荷字段前拒绝只读实例，为有效 JSON 创建快照并冻结，再次检查写入权限后提交并通知观察者。`session.deriveMessages()` 把日志投影为模型看到的 `Message[]`，采用增量且有缓存的方式：
+`session.append(type, data, opts?)` 提交一个类型化事件。它在读取载荷字段前拒绝只读实例，为有效 JSON 创建快照并冻结，再次检查写入权限后提交并通知观察者。属于 Store 的 Session 会在写入前通过所有者 carrier 与冻结候选同步派发 `session/before-append` bail：第一个返回的 `Error` 以该值原样拒绝，意外 throw 原样传播，返回 `undefined` 接受。被拒绝的追加不会改变日志、派生状态或事件流。`session.deriveMessages()` 把日志投影为模型看到的 `Message[]`，采用增量且有缓存的方式：
 
 ```text
 session.append('user/message', { role: 'user', content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } },
@@ -127,7 +127,7 @@ session.deriveMessages()         // the derived model history
 
 插件用 `@messageProjection` 声明会改变内容的事件，并通过 `ctx.sessions.registerMessageProjection()` 登记纯定义。Session 在接受事件前调用该定义，并缓存其不可变消息更新。缺失定义会拒绝追加与恢复；卸载已被使用的定义也会阻止缓存读取。`Session.fromData(data, { projections })` 与 `foldSurface(events, projections)` 必须显式传入定义；`ctx.sessions.prepare` 使用已登记集合。重构方把折叠结果的 `projectedMessages` 传给 `deriveEventMessage()`；实时实例方法自动应用相同投影。[插件拥有的消息投影](../../../docs/subsystems/session.zh.md#plugin-owned-message-projections)说明所有权与离线组装。
 
-[日志格式](../session/README.zh.md#event-types-and-the-log-format)规定每种事件类型所需的 `surfaceOp` 与 `sourceEventSeqs`，违反格式的追加会抛出错误。被拒绝的追加不会改变日志、派生状态或事件流。
+[日志格式](../session/README.zh.md#event-types-and-the-log-format)规定每种事件类型所需的 `surfaceOp` 与 `sourceEventSeqs`，违反格式的追加会抛出错误。
 
 ### 读取日志
 
@@ -155,7 +155,7 @@ session.deriveMessages()         // the derived model history
 
 `SessionHeader.isSeeded` 报告是否存在 fork 历史，而不暴露位置整数。`Session.inheritedEventCount` 保留精确校验过的 `SessionLogOffset`；`ownEvents()` 返回该切点及之后的事件，`isOwnSeq(seq)` 只接受实际存在的子级位置。
 
-`session.append(type, data, ...opts)` 追加一个事件并返回该事件。`session.append(inputs)` 接受位置参数元组 `[type, data, ...opts]`（`SessionEventInput`）的只读数组，并按输入顺序返回已提交事件；空数组不追加任何内容。数组准入会在改变日志或surface前验证所有候选和同步分发，因此观察者读取完整的已提交组。持久化监听器保留各自的持久性规则；仅数组准入不保证进程崩溃时整组存储的原子性。
+`session.append(type, data, ...opts)` 追加一个事件并返回该事件。`session.append(inputs)` 接受位置参数元组 `[type, data, ...opts]`（`SessionEventInput`）的只读数组，并按输入顺序返回已提交事件；空数组不追加任何内容。数组准入会在改变日志或 surface 前按顺序用 `session/before-append` 检查每个冻结候选并验证整组，因此观察者读取完整的已提交组。持久化监听器保留各自的持久性规则；仅数组准入不保证进程崩溃时整组存储的原子性。
 
 ### 刷新持久状态
 

@@ -14,6 +14,7 @@ import {
   type DeepSeekSearchApiOptions,
 } from '@deepseek-ai/dsh-web-deepseek-api'
 import * as webApiPlugin from '@deepseek-ai/dsh-web-deepseek-api'
+import { mapImageSearchResponse } from '../src/search.ts'
 import { DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
 import { customGuidance } from './guidance.ts'
 import { keyCandidate } from './sources.ts'
@@ -50,6 +51,18 @@ function searchResponse() {
   ] }
 }
 
+/** One image Search API result with every `image` field the service documents. */
+function imageResult(image: Record<string, unknown>, page: Record<string, unknown> = {}) {
+  return {
+    rerank_score: 3, title: 'Poster', url: 'https://page.test/poster', snippet: 'short', summary: 'long',
+    content: [], site_name: 'Page', site_icon: null, date: '2026-06-01T08:00:00+08:00', authority: 2, image, ...page,
+  }
+}
+
+const HOSTED = 'https://search-image.test/image/k1.full'
+const THUMBNAIL = 'https://search-image.test/image/k1.thumb'
+const ORIGIN = 'https://img.page.test/poster.png'
+
 afterEach(() => { vi.unstubAllGlobals() })
 
 describe('mapSearchResponse', () => {
@@ -73,6 +86,142 @@ describe('mapSearchResponse', () => {
     { results: [{ url: 'https://a.test', title: '', snippet: '', summary: 1, date: null }] },
   ])('rejects malformed remote JSON %j', (body) => {
     expect(() => mapSearchResponse(body)).toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_ERROR' }))
+  })
+})
+
+describe('mapImageSearchResponse', () => {
+  it('maps the page fields and the hosted, thumbnail and origin image addresses in provider order', () => {
+    const response = { type: 'text_to_image', results: [
+      imageResult({ originurl: ORIGIN, image_alt: 'Launch poster', url: HOSTED, thumbnail_url: THUMBNAIL }),
+      imageResult({ originurl: ORIGIN, image_alt: '', url: null, thumbnail_url: null }, { url: 'https://page.test/b', title: '', snippet: '', summary: '', date: null }),
+    ] }
+    expect(mapImageSearchResponse(response)).toEqual({ sources: [
+      {
+        url: 'https://page.test/poster', title: 'Poster', snippet: 'short', summary: 'long', publishedAt: '2026-06-01T08:00:00+08:00',
+        image: { url: HOSTED, thumbnailUrl: THUMBNAIL, originUrl: ORIGIN, alt: 'Launch poster' },
+      },
+      { url: 'https://page.test/b', image: { url: ORIGIN } },
+    ], truncated: false })
+  })
+  it('omits the origin address that equals the address the image loads from', () => {
+    const response = { results: [imageResult({ originurl: HOSTED, url: HOSTED })] }
+    expect(mapImageSearchResponse(response).sources[0]?.image).toEqual({ url: HOSTED })
+  })
+  it('drops a result that names no image address and keeps the others', () => {
+    const response = { results: [imageResult({ image_alt: 'no address', url: null }), imageResult({ url: HOSTED })] }
+    expect(mapImageSearchResponse(response).sources.map(source => source.image)).toEqual([{ url: HOSTED }])
+  })
+  it('accepts an empty search', () => {
+    expect(mapImageSearchResponse({ type: 'image_to_image', results: [] })).toEqual({ sources: [], truncated: false })
+  })
+  it.each([null, { results: {} }, { results: [null] },
+    { results: [{ url: 'https://page.test', title: '', snippet: '', date: null }] },
+    { results: [imageResult({ url: HOSTED }, { title: 1 })] },
+    { results: [imageResult({ url: 1 })] },
+    { results: [imageResult({ url: HOSTED, thumbnail_url: 1 })] },
+    { results: [imageResult({ url: HOSTED, originurl: {} })] },
+    { results: [imageResult({ url: HOSTED, image_alt: 1 })] },
+  ])('rejects malformed remote JSON %j', (body) => {
+    expect(() => mapImageSearchResponse(body)).toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_ERROR' }))
+  })
+})
+
+describe('DeepSeekSearchApiProvider image search', () => {
+  const imageResponse = () => ({ type: 'text_to_image', results: [imageResult({ url: HOSTED })] })
+
+  /** Stub `fetch` and return the parsed JSON body of the first request. */
+  async function sentBody(
+    run: (provider: DeepSeekSearchApiProvider) => Promise<unknown>, providerOptions: DeepSeekSearchApiOptions = options,
+  ): Promise<unknown> {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse(imageResponse()))
+    vi.stubGlobal('fetch', fetchMock)
+    await run(searchProvider(providerOptions))
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe('https://api.deepseek.test/api/v1/tools/search')
+    if (typeof init?.body !== 'string') throw new Error('expected JSON request body')
+    const body: unknown = JSON.parse(init.body)
+    return body
+  }
+
+  it('posts a text-to-image search with the smaller of count and maxResults', async () => {
+    await expect(sentBody(provider => provider.searchImages({ query: 'poster', maxResults: 4 })))
+      .resolves.toEqual({ type: 'text_to_image', query: 'poster', count: 4, need_content: false })
+  })
+
+  it('posts an image-to-image search by URL, without a query when none is given', async () => {
+    await expect(sentBody(provider => provider.searchImages({ image: { kind: 'url', url: 'https://query.test/q.png' } })))
+      .resolves.toEqual({ type: 'image_to_image', image: { url: 'https://query.test/q.png' }, count: 10, need_content: false })
+  })
+
+  it('posts image bytes as standard Base64 with the region and the narrowing query', async () => {
+    // A view into a larger buffer: only the viewed bytes are encoded.
+    const data = new Uint8Array(new Uint8Array([0, 0xfb, 0xff, 0xfe, 0]).buffer, 1, 3)
+    const region = { xMin: 0.2, yMin: 0.1, xMax: 0.8, yMax: 0.9 }
+    await expect(sentBody(provider => provider.searchImages({ query: 'night', image: { kind: 'bytes', data, region } })))
+      .resolves.toEqual({
+        type: 'image_to_image', image: { base64: '+//+', region: { x_min: 0.2, y_min: 0.1, x_max: 0.8, y_max: 0.9 } },
+        query: 'night', count: 10, need_content: false,
+      })
+  })
+
+  it('sends the triggering question and returns the mapped images', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse(imageResponse()))
+    vi.stubGlobal('fetch', fetchMock)
+    const result = await searchProvider({ ...options, originalQuestion: () => 'find a poster' }).searchImages({ query: 'poster' })
+    expect(result.sources).toEqual([expect.objectContaining({ url: 'https://page.test/poster', image: { url: HOSTED } })])
+    const body = fetchMock.mock.calls[0]?.[1]?.body
+    if (typeof body !== 'string') throw new Error('expected JSON request body')
+    expect(JSON.parse(body)).toMatchObject({ ori_question: 'find a poster' })
+  })
+
+  it('shares the request-rate window with text search', async () => {
+    vi.useFakeTimers({ now: 0 })
+    try {
+      const startedAt: number[] = []
+      vi.stubGlobal('fetch', vi.fn(async () => {
+        startedAt.push(performance.now())
+        return jsonResponse(imageResponse())
+      }))
+      const provider = searchProvider({ ...options, requestsPerSecond: 1 })
+      const text = provider.search({ query: 'a' }).catch(() => undefined)
+      const images = provider.searchImages({ query: 'b' })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(startedAt).toEqual([0])
+      await vi.advanceTimersByTimeAsync(1001)
+      expect(startedAt).toEqual([0, 1001])
+      await Promise.all([text, images])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('reports a query image URL the service could not download as WEB_SEARCH_IMAGE_UNREACHABLE, without endpoint guidance', async () => {
+    const detail = "unable to fetch image from 'image.url' (request_id: 8843b53a)"
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ error: { message: detail, type: 'invalid_request_error' } }, { status: 400 })))
+    await expect(searchProvider(options).searchImages({ image: { kind: 'url', url: 'https://query.test/q.png' } })).rejects.toMatchObject({
+      code: 'WEB_SEARCH_IMAGE_UNREACHABLE',
+      message: `DeepSeek API error (HTTP 400): ${detail}\n\nThe search service could not download the query image from its URL.`,
+    })
+  })
+
+  it.each([
+    ['another HTTP 400 of a URL search', 400, { error: { message: 'Content Exists Risk' } }, 'url'],
+    ['HTTP 429 with the same error text', 429, { error: { message: "unable to fetch image from 'image.url'" } }, 'url'],
+    ['HTTP 503 with the same error text', 503, { error: { message: "unable to fetch image from 'image.url'" } }, 'url'],
+    ['HTTP 400 whose body is not JSON', 400, 'unable to fetch image', 'url'],
+    ['HTTP 400 with the same text for a search by bytes', 400, { error: { message: 'unable to fetch image' } }, 'bytes'],
+  ] as const)('keeps %s a WEB_PROVIDER_ERROR', async (_case, status, body, kind) => {
+    vi.stubGlobal('fetch', vi.fn(async () => typeof body === 'string'
+      ? new Response(body, { status })
+      : jsonResponse(body, { status })))
+    const image = kind === 'url' ? { kind, url: 'https://query.test/q.png' } : { kind, data: new Uint8Array([1]) }
+    await expect(searchProvider(options).searchImages({ image })).rejects.toMatchObject({ code: 'WEB_PROVIDER_ERROR' })
+  })
+
+  it('forwards the abort signal', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => jsonResponse(imageResponse()))
+    vi.stubGlobal('fetch', fetchMock)
+    const controller = new AbortController()
+    await searchProvider(options).searchImages({ query: 'q' }, controller.signal)
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBe(controller.signal)
   })
 })
 
@@ -215,13 +364,13 @@ describe('Search API triggering question', () => {
     vi.stubGlobal('fetch', fetchMock)
     const ctx = new Context()
     try {
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(AgentRegistry)
-      await ctx.plugin(WebRuntime, { searchProvider: 'deepseek-search-api' })
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(AgentRegistry)
+      await ctx.use(WebRuntime, { searchProvider: 'deepseek-search-api' })
       ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot([{ source: 'process', values: { DEEPSEEK_API_KEY: 'ds-key' } }]))
-      await ctx.plugin(DeepSeekAuth)
-      await ctx.plugin(webApiPlugin, config)
+      await ctx.use(DeepSeekAuth)
+      await ctx.use(webApiPlugin, config)
       const messages = [
         userMessage('m1', { kind: 'user' }, [{ type: 'text', text: 'Earlier question' }]),
         userMessage('m2', { kind: 'user' }, [
@@ -253,10 +402,10 @@ describe('Search API configuration and failures', () => {
     vi.stubGlobal('fetch', fetchMock)
     const ctx = new Context()
     try {
-      await ctx.plugin(WebRuntime, { searchProvider: 'deepseek-search-api' })
+      await ctx.use(WebRuntime, { searchProvider: 'deepseek-search-api' })
       ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot([{ source: 'process', values: { DEEPSEEK_API_KEY: 'ds-key' } }]))
-      await ctx.plugin(DeepSeekAuth)
-      await ctx.plugin(webApiPlugin, {})
+      await ctx.use(DeepSeekAuth)
+      await ctx.use(webApiPlugin, {})
       await ctx.web.search({ query: 'q' })
       expect(fetchMock.mock.calls[0]?.[0]).toBe(`${DEEPSEEK_WEB_API_BASE_URL}/search`)
       expect(DEEPSEEK_WEB_API_BASE_URL).toBe('https://api.deepseek.com/v1/tools')
@@ -268,10 +417,10 @@ describe('Search API configuration and failures', () => {
     vi.stubGlobal('fetch', fetchMock)
     const ctx = new Context()
     try {
-      await ctx.plugin(WebRuntime, { searchProvider: 'deepseek-search-api' })
+      await ctx.use(WebRuntime, { searchProvider: 'deepseek-search-api' })
       ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot([{ source: 'process', values: { DEEPSEEK_API_KEY: 'ds-key' } }]))
-      await ctx.plugin(DeepSeekAuth)
-      await ctx.plugin(webApiPlugin, { searchBaseURL: 'not a url' })
+      await ctx.use(DeepSeekAuth)
+      await ctx.use(webApiPlugin, { searchBaseURL: 'not a url' })
       await expect(ctx.web.search({ query: 'q' })).rejects.toMatchObject({ code: 'WEB_PROVIDER_CONFIGURED_UNAVAILABLE' })
       expect(fetchMock).not.toHaveBeenCalled()
     } finally { await ctx.fiber.dispose() }

@@ -49,7 +49,7 @@ it('binds the Bearer issuer’s Peer to its sensor and withdraws the binding on 
   // Include persists the issuer's disabled state when its fiber unloads.
   await copyFile(new URL('./fixtures/issuer.cordis.yml', import.meta.url), join(root, 'cordis.yml'))
   ctx.baseUrl = pathToFileURL(root).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   Object.assign(ctx.loader.builtins, { include: Include, webserver: WebServer, connection: Connection, hub: DeviceHub, issuer })
   await ctx.loader.create({ name: 'cordis:include', config: { path: 'cordis.yml' } })
   await ctx.loader.await()

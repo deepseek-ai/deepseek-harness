@@ -21,11 +21,11 @@ const testToolSignal = new AbortController().signal
 /** Mount the registry (with its systemPrompt dependency) on a fresh context. */
 async function mount(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, {})
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
@@ -36,7 +36,7 @@ async function mintAgentScope(ctx: Context, name: string): Promise<{ scope: Scop
   // The scoped context resolves services through the MINTING plugin's
   // dependency chain — the minter must inject what scope holders will reach
   // (in production the agent loop's inject list plays this role).
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) },
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) },
     { inject: ['tools', 'systemPrompt'] }))
   return { scope, key }
 }
@@ -227,7 +227,7 @@ describe('restrict() over an inherited scope layer', () => {
     const key = { id: name as SessionId } as Agent
     bindScopeParent(key, parentKey)
     let scope!: Scope
-    await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, key) },
+    await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, key) },
       { inject: ['tools', 'systemPrompt'] }))
     return { scope, key }
   }

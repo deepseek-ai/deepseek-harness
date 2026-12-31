@@ -75,10 +75,10 @@ import { McpStatusCell } from '@deepseek-ai/dsh-mcp-client/src/status.ts'
 async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
   ctx.tools.setRoot(new NativeToolRegistry())
   return ctx
 }
@@ -273,7 +273,7 @@ describe('connection status surface', () => {
   })
 
   it('records the definitions its current generation registered', async () => {
-    const fiber = ctx.plugin(McpClient, { transport: 'stdio', serverName: 'tracked', command: 'echo' })
+    const fiber = ctx.use(McpClient, { transport: 'stdio', serverName: 'tracked', command: 'echo' })
     await fiber
     const handle = connectionStatusOf(fiber)!
     const first = ctx.tools.get('mcp__tracked__remote')!
@@ -291,10 +291,10 @@ describe('connection status surface', () => {
   })
 
   it('keeps the final status readable when the plugin instance is disposed', async () => {
-    const fiber = ctx.plugin(McpClient, { transport: 'stdio', serverName: 'scoped', command: 'echo' })
-    const actualFiber = await fiber
+    const fiber = ctx.use(McpClient, { transport: 'stdio', serverName: 'scoped', command: 'echo' })
+    await fiber
     const handle = connectionStatusOf(fiber)!
-    expect(connectionStatusOf(actualFiber)).toBe(handle)
+    expect(connectionStatusOf(fiber.ctx.fiber)).toBe(handle)
     expect(handle.current().state).toBe('connected')
     await fiber.dispose()
     expect(connectionStatusOf(fiber)).toBe(handle)
@@ -303,13 +303,13 @@ describe('connection status surface', () => {
 
   it('preserves the status handle and observers across a reload, then detaches observers on disposal', async () => {
     const config = stdioConfig()
-    const wrapper = ctx.plugin(McpClient, config)
-    const fiber = await wrapper
-    const handle = connectionStatusOf(wrapper)!
+    const fiber = ctx.use(McpClient, config)
+    await fiber
+    const handle = connectionStatusOf(fiber)!
     const observed = vi.fn()
     handle.onChange(observed)
     await fiber.update({ ...config, args: ['updated'] })
-    await fiber.await()
+    await fiber
     expect(mockConnect).toHaveBeenCalledTimes(2)
     expect(connectionStatusOf(fiber)).toBe(handle)
     expect(handle.current().state).toBe('connected')
@@ -326,7 +326,8 @@ describe('connection status surface', () => {
     try {
       captureWarns(ctx)
       const config = stdioConfig({ closeTimeoutMs: 100 })
-      const fiber = await ctx.plugin(McpClient, config)
+      const fiber = ctx.use(McpClient, config)
+      await fiber
       const handle = connectionStatusOf(fiber)!
       mockClose.mockImplementation(function (this: { transport?: Transport }) {
         if (mode === 'unconfirmed') return Promise.resolve()
@@ -350,7 +351,8 @@ describe('connection status surface', () => {
 
   it('closes a reload when its retained status observer disposes the Fiber', async () => {
     captureWarns(ctx)
-    const fiber = await ctx.plugin(McpClient, stdioConfig({ reconnect: { enabled: false } }))
+    const fiber = ctx.use(McpClient, stdioConfig({ reconnect: { enabled: false } }))
+    await fiber
     const handle = connectionStatusOf(fiber)!
     const connect: PromiseWithResolvers<void> = Promise.withResolvers()
     mockConnect.mockImplementation(() => connect.promise)
@@ -359,11 +361,15 @@ describe('connection status surface', () => {
       if (status.state === 'connecting') disposing = fiber.dispose()
     })
     try {
-      await fiber.restart()
+      const restarting = fiber.restart()
+      await vi.waitFor(() => { expect(disposing).toBeDefined() })
+      // The disposal waits for the in-flight reload; the fiber signal only aborts once unloading starts.
+      connect.resolve()
+      await restarting
       await disposing
       expect(fiber.isDisposed).toBe(true)
       expect(handle.current()).toEqual({ state: 'closed', result: { closeConfirmed: true } })
-      expect(mockConnect).toHaveBeenCalledTimes(1)
+      expect(mockConnect).toHaveBeenCalledTimes(2)
       expect(ctx.tools.getAll()).toEqual([])
     } finally {
       connect.resolve()
@@ -377,8 +383,8 @@ describe('connection status surface', () => {
   })
 
   it('tracks two instances independently under one registration scope', async () => {
-    const first = ctx.plugin(McpClient, stdioConfig({ serverName: 'first' }))
-    const second = ctx.plugin(McpClient, stdioConfig({ serverName: 'second' }))
+    const first = ctx.use(McpClient, stdioConfig({ serverName: 'first' }))
+    const second = ctx.use(McpClient, stdioConfig({ serverName: 'second' }))
     await Promise.all([first, second])
     expect(connectionStatusOf(first)!.current().state).toBe('connected')
     expect(connectionStatusOf(second)!.current().state).toBe('connected')

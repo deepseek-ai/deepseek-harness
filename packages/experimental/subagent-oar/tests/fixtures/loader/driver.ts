@@ -3,13 +3,14 @@
 import { fileURLToPath } from 'node:url'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-tools'
-import { bootProductionProfile } from '../../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
+import { bootProductionProfile, NATIVE_TOOLS_PATCH } from '../../../../../test-support/loader-smoke/tests/fixtures/production-profile.ts'
 
 let starts = 0
 const ctx = await bootProductionProfile({
   binName: 'subagent-oar-loader',
   profile: 'headless',
   overlayPaths: [
+    NATIVE_TOOLS_PATCH,
     fileURLToPath(new URL('./composition.patch.yml', import.meta.url)),
   ],
   prepare: (host) => {

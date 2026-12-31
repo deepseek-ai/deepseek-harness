@@ -26,5 +26,5 @@ export async function apply(ctx) {
     process.send('startup-blocked')
     if (!await released.promise) return
   }
-  ctx.reflect.provide('webRestartReady', {})
+  ctx.provide('webRestartReady', {})
 }

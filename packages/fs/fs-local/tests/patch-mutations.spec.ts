@@ -21,7 +21,7 @@ async function setup(diffBasisMaxBytes = 1024) {
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LocalFileSystem, { cwd: root, diffBasisMaxBytes })
+  await ctx.use(LocalFileSystem, { cwd: root, diffBasisMaxBytes })
   const fs = ctx.fs as LocalFileSystem
   const file = async (name: string, content?: string) => {
     if (content !== undefined) await writeFile(join(root, name), content)
@@ -192,7 +192,7 @@ describe('moveFile', () => {
     expect(await bytes('a')).toBe('old\n')
     expect(await bytes('b')).toBe('previous')
     delete fs.internals.inspectTemp
-    await Promise.all([fs.writeText(source, 'left'), fs.writeText(destination, 'right')])
+    await Promise.all([fs.writeText(source, 'left', { createMode: 0o644 }), fs.writeText(destination, 'right', { createMode: 0o644 })])
     expect(await bytes('a')).toBe('left')
     expect(await bytes('b')).toBe('right')
   })

@@ -1,0 +1,58 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/util/file-lock/README.md
+/:
+  en: 1450338eb802c447
+  zh: 5c4bd7330680f634
+/deepseek-ai-dsh-file-lock:
+  en: 96ef55f3afd0f761
+  zh: 795e5c58b45b20a6
+/deepseek-ai-dsh-file-lock/summary:
+  en: 85d8e331038c5c92
+  zh: adcb98824d87dff3
+/deepseek-ai-dsh-file-lock/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 01e3cf191d4bd47d
+/deepseek-ai-dsh-file-lock/use-this-package:
+  en: bbff250eba0f1b89
+  zh: 0a618f05cc88ee2b
+/deepseek-ai-dsh-file-lock/use-this-package/when-to-use-it:
+  en: 0bec9d9c9a512f1e
+  zh: e66e8094d6bfb077
+/deepseek-ai-dsh-file-lock/use-this-package/taking-a-lock:
+  en: 6eb4a39a417232d5
+  zh: 20c15665a66a5993
+/deepseek-ai-dsh-file-lock/use-this-package/choosing-between-this-lock-and-withfilelock:
+  en: 2d457ef29f03734b
+  zh: 70137c7becde3f5f
+/deepseek-ai-dsh-file-lock/use-this-package/failures-to-plan-for:
+  en: 1ba7ff355e532ea0
+  zh: 75583c3ab353b9b9
+/deepseek-ai-dsh-file-lock/understand-the-implementation:
+  en: 4b963208bc3eae97
+  zh: efe99013c89f5a3a
+/deepseek-ai-dsh-file-lock/understand-the-implementation/source-map:
+  en: c4f67f7a5f06bba5
+  zh: 7401ddc14927df72
+/deepseek-ai-dsh-file-lock/understand-the-implementation/posix-acquisition:
+  en: 8b921e311994f046
+  zh: ce665fb213e81256
+/deepseek-ai-dsh-file-lock/understand-the-implementation/windows-acquisition:
+  en: 7c9bb1ea288e1c48
+  zh: 10ba62d19cd551b6
+/deepseek-ai-dsh-file-lock/further-exploration:
+  en: c57992e68ce73476
+  zh: e7aa9ad0beef8a54
+/deepseek-ai-dsh-file-lock/model-experience:
+  en: 9417c3d8fc1f8808
+  zh: c51dff0654b99239
+/deepseek-ai-dsh-file-lock/model-experience/kv-cache-effect:
+  en: 815e93723a98919c
+  zh: 44880f79afe95ed5
+/deepseek-ai-dsh-file-lock/known-limitations-and-deferred-work:
+  en: 5fd75796f4915a3c
+  zh: e35c91b9eacf9dd9
+/deepseek-ai-dsh-file-lock/known-limitations-and-deferred-work/dev-note:
+  en: 63067e3d16836196
+  zh: aaa5946f04858b3b

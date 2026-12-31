@@ -19,7 +19,7 @@ async function bench() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const collapseHeader = ctx.slots.register({
     name: 'root',
     children: {
@@ -28,8 +28,8 @@ async function bench() {
       'shell.overlay': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
-  const fiber = ctx.plugin({ inject: [...inject], apply })
-  await fiber.await()
+  const fiber = ctx.use({ inject: [...inject], apply })
+  await fiber
   const contentSlot = () => ctx.slots.entries('conversation.session.panel.activity.item.content')
     .find(candidate => candidate.component === TeamTaskContent)
   return { ctx, fiber, contentSlot, collapseHeader }

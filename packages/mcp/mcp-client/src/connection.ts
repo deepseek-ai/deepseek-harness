@@ -7,6 +7,7 @@
 
 import { Client } from '@modelcontextprotocol/client'
 import type { Context } from '@deepseek-ai/cordis'
+import { TextRetainer } from '@deepseek-ai/dsh-output-retention'
 import { assertNever, deepEqualJson, type JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { ServerContext } from './server-context.ts'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
@@ -47,6 +48,24 @@ export const RECONNECT_DEFAULTS: Required<ReconnectConfig> = Object.freeze({
 
 /** Default UTF-8 byte limit for attributed server instructions. */
 export const DEFAULT_MAX_INSTRUCTION_BYTES = 32_768
+
+/** Ends a server's instructions cut at `maxInstructionBytes`; the model reads it in that server's prompt section. */
+const INSTRUCTIONS_CUT = '...'
+
+/**
+ * Cut labeled server instructions that exceed the byte limit.
+ * @param header - server label that opens the prompt section.
+ * @param text - nonblank instructions whose labeled form exceeds `maxBytes`.
+ * @param maxBytes - UTF-8 byte limit of the complete section.
+ * @returns the label, the longest prefix of whole characters that fits, and {@link INSTRUCTIONS_CUT}; empty when no character fits.
+ */
+function cutInstructions(header: string, text: string, maxBytes: number): string {
+  const kept = new TextRetainer({ kind: 'head', maxBytes: Math.max(0, maxBytes - Buffer.byteLength(header + INSTRUCTIONS_CUT)) })
+  kept.push(text)
+  const body = kept.finish().text.trimEnd()
+  if (body === '') return ''
+  return header + body + INSTRUCTIONS_CUT
+}
 
 /**
  * What requests still awaiting an answer report when the client closes a connection whose session the server no
@@ -445,9 +464,14 @@ export function startConnection(
       })
       if (!isCurrent(record)) return
       const text = client.getInstructions()?.trimEnd() ?? ''
-      const instructions = text ? `### MCP server: ${config.serverName}\n\n${text}` : ''
+      const header = `### MCP server: ${config.serverName}\n\n`
+      let instructions = text ? header + text : ''
       const maxInstructionBytes = config.maxInstructionBytes ?? DEFAULT_MAX_INSTRUCTION_BYTES
-      if (Buffer.byteLength(instructions) > maxInstructionBytes) throw new McpLocalError(`${label}: server instructions exceed maxInstructionBytes (${maxInstructionBytes})`, 'MCP_INSTRUCTIONS_TOO_LARGE')
+      const instructionBytes = Buffer.byteLength(instructions)
+      if (instructionBytes > maxInstructionBytes) {
+        instructions = cutInstructions(header, text, maxInstructionBytes)
+        ctx.logger.warn(`${label}: server instructions (${instructionBytes} bytes) exceed maxInstructionBytes (${maxInstructionBytes}); the text past the limit was cut off`)
+      }
       const sync = enqueueSync(record)
       const budget = remaining()
       await (budget === undefined ? sync : withDeadline(sync, budget, `${label}: startup timed out`))

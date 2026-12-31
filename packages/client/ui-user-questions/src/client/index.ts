@@ -3,8 +3,8 @@
  * pending request and use the same answer channel.
  * @see [The plan-review card](../../README.md#the-plan-review-card)
  */
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import type { InboxWireState } from '@deepseek-ai/dsh-agent/types'
+import { Context as ClientContext } from '@deepseek-ai/cordis'
+import type { AdmittingWireState, InboxWireState } from '@deepseek-ai/dsh-agent/types'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
@@ -363,15 +363,17 @@ function publishContinuedQuestions(ctx: ClientContext, cards: QuestionCards): ()
       if (stopProjections.has(sessionId)) continue
       const stopQuestions = binding.session.projections.faceOf('userQuestions').subscribe(reconcile)
       const stopInbox = binding.session.projections.faceOf('inbox').subscribe(reconcile)
-      stopProjections.set(sessionId, () => { stopQuestions(); stopInbox() })
+      const stopAdmitting = binding.session.projections.faceOf('admitting').subscribe(reconcile)
+      stopProjections.set(sessionId, () => { stopQuestions(); stopInbox(); stopAdmitting() })
     }
     const rows = new Map<string, { sessionId: SessionId; row: PendingUserQuestion }>()
     for (const [sessionId, binding] of bound) {
       const projected = binding.session.projections.faceOf('userQuestions').getSnapshot() as
         UserQuestionProjectionView | undefined
       const inbox = binding.session.projections.faceOf('inbox').getSnapshot() as InboxWireState | undefined
+      const admitting = binding.session.projections.faceOf('admitting').getSnapshot() as AdmittingWireState | undefined
       const queued = new Set<string>()
-      for (const message of [...(inbox?.['next-step'] ?? []), ...(inbox?.['next-turn'] ?? [])]) {
+      for (const message of [...(inbox?.['next-step'] ?? []), ...(inbox?.['next-turn'] ?? []), ...(admitting?.admitting ?? [])]) {
         if (typeof message !== 'object' || message === null || Array.isArray(message)) continue
         const source = message.source
         if (typeof source !== 'object' || source === null || Array.isArray(source)) continue
@@ -426,7 +428,7 @@ export function apply(ctx: ClientContext): void {
   )
   const cards = new QuestionCards(registerPendingInteraction)
   ctx.effect(() => () => { cards.dispose() }, 'ui-user-questions: cards')
-  const disposePanels = ctx.reflect.provide('userQuestionPanels', {
+  const disposePanels = ctx[ClientContext.services].provide('userQuestionPanels', {
     reveal: (sessionId, callId) => cards.reveal(sessionId, callId),
     review: (sessionId, callId, record) => cards.review(sessionId, callId, record),
   } satisfies UserQuestionPanels)

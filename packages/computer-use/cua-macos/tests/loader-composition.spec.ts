@@ -98,11 +98,11 @@ it.skipIf(process.platform === 'win32')('shares one application between retained
     ...name === 'cua' ? ['  config:', '    agentPreset: false', '    simulateUserInput: true', `    helperPath: ${JSON.stringify(helperPath)}`, '    allowedApps: [{"id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "name": "Fixture", "executablePath": "/fixture/app"}]'] : [],
   ]).join('\n') + '\n')
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   Object.assign(context.loader.builtins, modules, { include: Include })
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await context.loader.await()
-  for (const entry of context.loader.entries()) await entry.fiber?.await()
+  for (const entry of context.loader.entries()) await entry.fiber
   const model = new VisualModel()
   context.llm.registerAdapter(['native-fixture'], model)
   const handle = await context.agents.create({ sessionId: brandString<SessionId>('native-loader'), agentOptions: { provider: 'native-fixture', model: 'vision' } })

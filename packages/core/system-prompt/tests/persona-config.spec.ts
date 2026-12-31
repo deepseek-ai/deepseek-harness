@@ -11,8 +11,8 @@ import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 async function boot(config: { personaPrefix?: string; personaSuffix?: string }) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   const live = await liveConfig(ctx, SystemPrompt, { includeHarnessIdentity: false, ...config })
   return { ctx, live }
 }

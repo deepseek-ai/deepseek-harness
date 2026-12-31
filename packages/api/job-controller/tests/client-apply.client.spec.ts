@@ -46,12 +46,12 @@ async function mount(): Promise<{ ctx: Context; observeCalls: unknown[]; rowsCal
       return { ok: true as const, value: { outcome: 'requested' as const } }
     },
   }
-  ctx.reflect.provide('remote', {
+  ctx[Context.services].provide('remote', {
     $stream: <Item>(options: RemoteStreamOptions<Item>) => new RemoteStream(connection, options),
     job,
   })
-  ctx.reflect.provide('remote:job', job)
-  await ctx.plugin(JobClient)
+  ctx[Context.services].provide('remote:job', job)
+  await ctx.use(JobClient)
   return { ctx, observeCalls, rowsCalls, killCalls }
 }
 

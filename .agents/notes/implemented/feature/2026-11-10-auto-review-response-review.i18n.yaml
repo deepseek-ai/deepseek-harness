@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for 2026-11-10-auto-review-response-review.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-11-10-auto-review-response-review.md
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation:
+  en: 81fa59c91a8b45b0
+  zh: 31cea49319cc9988
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/problem:
+  en: e84d4b54a3119115
+  zh: eefb4d1a917f32d0
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision:
+  en: 1c8c6c0be79d0462
+  zh: fd01aedabd0ddf68
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/one-review-per-response-from-the-whole-conversation:
+  en: ffe19dec62ff6534
+  zh: c2c9efbe522da95e
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/two-fixed-judging-policies:
+  en: ffced87d9ac7a8ab
+  zh: df4c9cb5be428aa3
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/strict-judging-rules-for-deepseek-models:
+  en: ea25bfd68109f161
+  zh: d355e0629b94dbc1
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/reviews-omit-tool-results:
+  en: 5cc007a7c9672943
+  zh: a4a8e6c92bfbdaf2
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/verdict:
+  en: 542981f6a5a1a49c
+  zh: 04ffd47a01bdd633
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/technical-failures-ask-the-user:
+  en: 60d95148b51027dd
+  zh: 62266ac422161796
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/safe-calls:
+  en: 0c118e7b13d2be43
+  zh: e6f81929b735a273
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/records-output-budget-and-lifecycle:
+  en: cd3c45327a8294a1
+  zh: 23ac53766ae14e83
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/decision/selection-catalog-and-children:
+  en: 0703f1120f50c0f0
+  zh: ba6f196d99abe7ab
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/alternatives-considered:
+  en: e9fd7d677d46289f
+  zh: 17c29e559e63b966
+/agent-note-auto-mode-judges-each-response-from-the-whole-conversation/consequences:
+  en: 029298be69bf89ca
+  zh: 023a0d4f656ea2ce

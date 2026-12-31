@@ -30,5 +30,5 @@ export class FixtureWorkingDirectory extends Service {
 
 /** Mount the directory collaborator without filesystem or model-context behavior unrelated to an orchestration test. */
 export async function mountWorkingDirectoryFixture(ctx: Context): Promise<void> {
-  if (ctx.get('workingDirectory') === undefined) await ctx.plugin(FixtureWorkingDirectory)
+  if (ctx.get('workingDirectory') === undefined) await ctx.use(FixtureWorkingDirectory)
 }

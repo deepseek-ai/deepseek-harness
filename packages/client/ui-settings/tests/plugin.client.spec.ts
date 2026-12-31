@@ -28,13 +28,13 @@ function bench() {
   onTestFinished(() => ctx.fiber.dispose())
   const remote = new TestRemote(ctx, { settings: { describe: describeCall } })
   remote.$host = { home: undefined, isLoopback: false }
-  return { ctx, describeCall, remote, fiber: ctx.plugin({ inject: [...inject], apply }) }
+  return { ctx, describeCall, remote, fiber: ctx.use({ inject: [...inject], apply }) }
 }
 
 describe('settings domain base plugin', () => {
   it('mounts the scope service under configForms and reads once eagerly', async () => {
     const { ctx, describeCall, fiber } = bench()
-    await fiber.await()
+    await fiber
     expect(ctx.get('configForms')).toBeInstanceOf(ConfigForms)
     expect(ctx.get('settingsSchema')).toBeInstanceOf(SettingsSchemaService)
     await vi.waitFor(() => { expect(describeCall).toHaveBeenCalledTimes(1) })
@@ -42,7 +42,7 @@ describe('settings domain base plugin', () => {
 
   it('refreshes remote ConfigForm values and revisions on document commits and connection resets', async () => {
     const { ctx, describeCall, remote, fiber } = bench()
-    await fiber.await()
+    await fiber
     await ctx.configForms.describe().ensure()
     const scope = ctx.configForms.get<{ preference: string }>('ui-test')
     expect(scope.getSnapshot()).toMatchObject({
@@ -62,7 +62,7 @@ describe('settings domain base plugin', () => {
 
   it('fiber disposal retires the service and its invalidation subscriptions', async () => {
     const { ctx, describeCall, remote, fiber } = bench()
-    await fiber.await()
+    await fiber
     await vi.waitFor(() => { expect(describeCall).toHaveBeenCalledTimes(1) })
     await fiber.dispose()
     expect(ctx.get('configForms')).toBeUndefined()

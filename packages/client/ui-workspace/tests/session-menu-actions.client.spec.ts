@@ -35,7 +35,7 @@ function bench() {
   const actions = { pinSession: vi.fn(), unpinSession: vi.fn(), archiveSession: vi.fn(), unarchiveSession: vi.fn(),
     forkSession: vi.fn(), requestSessionRename: vi.fn(), copySessionId: vi.fn(async () => {}), markSession: vi.fn(),
     requestSessionDelete: vi.fn() }
-  const fiber = ctx.plugin({ apply: (plugin: Context) => { registerSessionMenus(plugin, actions) } })
+  const fiber = ctx.use({ apply: (plugin: Context) => { registerSessionMenus(plugin, actions) } })
   const target = { kind: 'session' as const, value: { sessionId: brandString<SessionId>('background'), displayTitle: 'Background' } }
   const open = () => registry.resolve(target)
   return { ctx, fiber, registry, locale, list, status, access, actions, target, open }
@@ -43,7 +43,7 @@ function bench() {
 
 it('preserves built-in order, groups, icons, command identities, and captured action targets', async () => {
   const b = bench()
-  await b.fiber.await()
+  await b.fiber
   const menu = b.open()
   const views = menu.source.getSnapshot()
   expect(views.map(({ id, label, icon, commandId, separatorBefore, afterContent }) =>
@@ -82,7 +82,7 @@ it('preserves built-in order, groups, icons, command identities, and captured ac
 
 it('reacts to permission and locale updates, prevents withdrawn actions, and disposes subscriptions', async () => {
   const b = bench()
-  await b.fiber.await()
+  await b.fiber
   const menu = b.open()
   b.access('session/rename').set(false)
   b.access('session/fork').set(false)
@@ -109,7 +109,7 @@ it('reacts to permission and locale updates, prevents withdrawn actions, and dis
 
 it('offers deletion as a danger action after archive only while the Host supports it', async () => {
   const b = bench()
-  await b.fiber.await()
+  await b.fiber
   const menu = b.open()
   const action = () => menu.source.getSnapshot().find(item => item.id === 'session.delete/delete')
   expect(action()).toMatchObject({ label: 'Delete', danger: true, icon: { key: 'workspace.delete' } })
@@ -131,7 +131,7 @@ it('offers deletion as a danger action after archive only while the Host support
 
 it('updates reading labels and availability while retaining the captured Session', async () => {
   const b = bench()
-  await b.fiber.await()
+  await b.fiber
   const menu = b.open()
   const action = () => menu.source.getSnapshot().find(item => item.id === 'session.read-state/mark')
   b.status.readingReady.set(false)
@@ -164,7 +164,7 @@ it('updates reading labels and availability while retaining the captured Session
 
 it('offers Copy Session ID in the Session Header menu for the captured Session', async () => {
   const b = bench()
-  await b.fiber.await()
+  await b.fiber
   const open = () => b.registry.resolve({ kind: 'sessionHeader', value: { sessionId: brandString<SessionId>('header') } })
   const menu = open()
   expect(menu.source.getSnapshot().map(({ id, label, separatorBefore }) => [id, label, separatorBefore]))

@@ -7,7 +7,7 @@ import * as hostEntry from '../src/index.ts'
 it('does not provide a Host deviceInfo service when loaded on the Host', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(hostEntry)
+  await ctx.use(hostEntry)
   expect(Reflect.get(ctx, 'deviceInfo')).toBeUndefined()
 })
 

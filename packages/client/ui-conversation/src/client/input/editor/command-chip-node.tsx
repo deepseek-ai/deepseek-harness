@@ -61,7 +61,6 @@ export class CommandChipNode extends DecoratorNode<JSX.Element> {
     return {
       ...super.exportJSON(),
       type: 'command-chip',
-      version: 1,
       text: this.getTextContent(),
     }
   }

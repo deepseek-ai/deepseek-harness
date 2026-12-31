@@ -76,7 +76,7 @@ async function bench() {
   ctx.provide('remote:connectorAccounts', { watch: vi.fn(), start, cancel })
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'plugins.bundle.activation': { kind: 'keyed', scope: 'root' },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
@@ -87,7 +87,7 @@ async function bench() {
     ctx.slots.entries(slot).map(item => [item.options.key, bundleFaceOf(item).account])
   return {
     ctx, locale, start, cancel, closeStream, bundles,
-    mount: () => ctx.plugin({ inject: [...inject], apply }),
+    mount: () => ctx.use({ inject: [...inject], apply }),
     async publish(...entries: ConnectorAccountEntry[]) {
       const target = accepted + 1
       queue.push({ accounts: entries })

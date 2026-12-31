@@ -4,7 +4,7 @@ import NodeModule, { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Context, FiberState, type Plugin } from '@deepseek-ai/cordis'
+import { Context, FiberState, type Component } from '@deepseek-ai/cordis'
 import Loader, { ModuleLoader, type Entry } from '@deepseek-ai/cordis-plugin-loader'
 import {
   boot, initProfile, ProfileRuntimeResolution, readProfileManifest, readProfilePatches, reconcileProfilePatches, ResolutionRestartRequired,
@@ -218,7 +218,7 @@ it('leaves a changed plugin that no Loader entry owns for a restart', async () =
   const warn = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
   onTestFinished(() => { warn.mockRestore() })
   const url = pathToFileURL(join(f.dir, 'node_modules', 'addon', 'index.mjs')).href
-  await f.ctx.plugin(f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Plugin)
+  await f.ctx.use(f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Component)
   expect(f.trace).toEqual(['start:1:1:-'])
   addon(f.dir, '2')
   await expect(f.reconcile()).resolves.toEqual({ warnings: [], pending: [{ url, reason: 'unmanaged-plugin' }] })
@@ -263,6 +263,164 @@ function resolution(
   } as Pick<PluginPackages, 'packageOf' | 'resolution' | 'replace'> as PluginPackages)
   return calls
 }
+
+it('does not publish or update Include if root teardown starts while computing the next resolution', async () => {
+  const f = await fixture()
+  const calls = resolution(f.ctx, table('/packages/addon-2'))
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  vi.spyOn(ProfileRuntimeResolution.prototype, 'computeLatestResolution').mockImplementationOnce(async () => {
+    entered.resolve(undefined)
+    await release.promise
+    return new ProfileRuntimeResolution({ installAnchor: '', home: '', profileDir: undefined }, table('/packages/addon-2'))
+  })
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = vi.spyOn(include, 'update')
+  const dispose = vi.fn()
+  const other = [...f.ctx.loader.entries()].find(entry => entry.id === 'include:other')!
+  other.fiber!.ctx.effect(() => dispose)
+  const operation = f.reconcile()
+  await entered.promise
+  const shutdown = f.ctx.fiber.dispose()
+  release.resolve(undefined)
+  await expect(operation).rejects.toMatchObject({ code: 'NOT_LIVE' })
+  await shutdown
+  expect(calls).toEqual([])
+  expect(update).not.toHaveBeenCalled()
+  expect(dispose).toHaveBeenCalledOnce()
+})
+
+it('does not judge entries when root teardown starts during the final Loader wait', async () => {
+  const f = await fixture()
+  addon(f.dir, '2')
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = include.update.bind(include)
+  let waits: number | undefined
+  vi.spyOn(include, 'update').mockImplementationOnce(async (...args) => {
+    await update(...args)
+    waits = 0
+  })
+  let shutdown: Promise<void> | undefined
+  const settle = f.ctx.loader.await.bind(f.ctx.loader)
+  const wait = vi.spyOn(f.ctx.loader, 'await').mockImplementation(async () => {
+    // The retry pass waits once after the update; the next wait is the one before the activation judgment.
+    if (waits !== undefined && ++waits === 2) shutdown = f.ctx.fiber.dispose()
+    await settle()
+  })
+  onTestFinished(() => { wait.mockRestore() })
+  await expect(f.reconcile()).rejects.toMatchObject({ code: 'NOT_LIVE' })
+  expect(shutdown).toBeDefined()
+  await shutdown
+})
+
+it('stops reading failures without judging activation when root teardown starts during a re-import', async () => {
+  const f = await fixture()
+  quiet(f.ctx)
+  // An entry whose import fails keeps the judgment importing it again.
+  await f.ctx.loader.create({ name: 'late-plugin' })
+  await f.ctx.loader.await()
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = include.update.bind(include)
+  let waits: number | undefined
+  vi.spyOn(include, 'update').mockImplementationOnce(async (...args) => {
+    await update(...args)
+    waits = 0
+  })
+  const settle = f.ctx.loader.await.bind(f.ctx.loader)
+  const wait = vi.spyOn(f.ctx.loader, 'await').mockImplementation(async () => {
+    if (waits !== undefined) waits++
+    await settle()
+  })
+  onTestFinished(() => { wait.mockRestore() })
+  let shutdown: Promise<void> | undefined
+  const tree = f.ctx.loader
+  const load = tree.import.bind(tree)
+  const gate = Promise.withResolvers<undefined>()
+  const importing = vi.spyOn(tree, 'import').mockImplementation(async (...args): Promise<unknown> => {
+    // The judgment re-imports the failed entry after the final Loader wait; this import is still running when teardown starts.
+    if (waits === 2 && shutdown === undefined) {
+      shutdown = f.ctx.fiber.dispose()
+      await gate.promise
+    }
+    const loaded: unknown = await load(...args)
+    return loaded
+  })
+  onTestFinished(() => { importing.mockRestore() })
+  const reloaded = vi.fn()
+  f.ctx.on('app-boot/config-reload', reloaded)
+  addon(f.dir, '2')
+  try {
+    await expect(f.reconcile()).rejects.toMatchObject({ code: 'NOT_LIVE' })
+    expect(shutdown).toBeDefined()
+  } finally {
+    gate.resolve(undefined)
+    await shutdown
+  }
+  expect(reloaded).not.toHaveBeenCalled()
+})
+
+it('does not judge activation when root teardown starts as a re-import settles', async () => {
+  const f = await fixture()
+  quiet(f.ctx)
+  // An entry whose import fails keeps the judgment importing it again.
+  await f.ctx.loader.create({ name: 'late-plugin' })
+  await f.ctx.loader.await()
+  const include = [...f.ctx.loader.entries()].find(entry => entry.id === 'include')!
+  const update = include.update.bind(include)
+  let waits: number | undefined
+  vi.spyOn(include, 'update').mockImplementationOnce(async (...args) => {
+    await update(...args)
+    waits = 0
+  })
+  const settle = f.ctx.loader.await.bind(f.ctx.loader)
+  const wait = vi.spyOn(f.ctx.loader, 'await').mockImplementation(async () => {
+    if (waits !== undefined) waits++
+    await settle()
+  })
+  onTestFinished(() => { wait.mockRestore() })
+  let shutdown: Promise<void> | undefined
+  const tree = f.ctx.loader
+  const load = tree.import.bind(tree)
+  const importing = vi.spyOn(tree, 'import').mockImplementation(async (...args): Promise<unknown> => {
+    try {
+      const loaded: unknown = await load(...args)
+      return loaded
+    } finally {
+      // Teardown starts in the turn the re-import after the final Loader wait settles.
+      if (waits === 2 && shutdown === undefined) queueMicrotask(() => { shutdown = f.ctx.fiber.dispose() })
+    }
+  })
+  onTestFinished(() => { importing.mockRestore() })
+  const reloaded = vi.fn()
+  f.ctx.on('app-boot/config-reload', reloaded)
+  addon(f.dir, '2')
+  try {
+    await expect(f.reconcile()).rejects.toMatchObject({ code: 'NOT_LIVE' })
+    expect(shutdown).toBeDefined()
+  } finally {
+    await shutdown
+  }
+  expect(reloaded).not.toHaveBeenCalled()
+})
+
+it('abandons restoring stopped rows without a warning when root teardown starts during the restore', async () => {
+  const f = await fixture()
+  const warn = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
+  onTestFinished(() => { warn.mockRestore() })
+  resolution(f.ctx, table('/packages/addon-2'), () => { throw new ResolutionRestartRequired('installation mapping changed') })
+  const include = [...f.ctx.loader.entries()].find(entry => entry.options.id === 'include') as Entry
+  const create = include.subgroup!.create.bind(include.subgroup!)
+  let shutdown: Promise<void> | undefined
+  const restoring = vi.spyOn(include.subgroup!, 'create').mockImplementationOnce(async (options) => {
+    shutdown = f.ctx.fiber.dispose()
+    return create(options)
+  })
+  onTestFinished(() => { restoring.mockRestore() })
+  f.select(['addon'])
+  await expect(f.reconcile()).resolves.toEqual({ warnings: [], pending: [], restartReason: 'package-moved' })
+  await shutdown
+  expect(warn).not.toHaveBeenCalled()
+})
 
 it('stops the rows a generation drops before publishing its resolution, then applies it', async () => {
   const f = await fixture()
@@ -343,10 +501,10 @@ it('logs a stopped plugin that does not start again after the publication fails'
 it('reports a stopped entry that no recomposition started again by its fiber state', async () => {
   const f = await fixture()
   const url = pathToFileURL(join(f.dir, 'node_modules', 'addon', 'index.mjs')).href
-  const plugin = f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Plugin
-  const fibers = [...f.ctx.registry.get(plugin)?.fibers ?? []]
-  f.ctx.registry.delete(plugin)
-  await Promise.all(fibers.map(fiber => fiber.await()))
+  const plugin = f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Component
+  const fibers = [...f.ctx[Context.components].get(plugin)?.fibers ?? []]
+  f.ctx[Context.components].delete(plugin)
+  await Promise.all(fibers.map(fiber => fiber.settle()))
   // Applying the same patches leaves the unchanged Include's rows alone.
   const warnings = await f.ctx.hmr.runExclusive(() => reconcileProfilePatches(f.ctx[Context.root], readProfilePatches('test', f.profile), 'test'))
   expect(warnings).toEqual([expect.stringMatching(/^addon \(addon\): fiber state 4/u)])
@@ -604,7 +762,7 @@ it('leaves a CommonJS plugin registered outside a Loader entry, and its cache, f
   const f = await fixture([])
   const require = createRequire(import.meta.url)
   const root = join(f.dir, 'node_modules', 'cjs-addon')
-  await f.ctx.plugin(f.ctx.loader.unwrapExports(require(join(root, 'index.cjs'))) as Plugin)
+  await f.ctx.use(f.ctx.loader.unwrapExports(require(join(root, 'index.cjs'))) as Component)
   expect(f.trace).toEqual(['start:cjs:1'])
   const cached = require.cache[join(root, 'helper.cjs')]
   commonjs(f.dir, 2)
@@ -666,7 +824,7 @@ it('replaces other changed plugins when one changed plugin cannot be replaced', 
   const warn = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
   onTestFinished(() => { warn.mockRestore() })
   const url = pathToFileURL(join(f.dir, 'node_modules', 'addon', 'index.mjs')).href
-  await f.ctx.plugin(f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Plugin)
+  await f.ctx.use(f.ctx.loader.unwrapExports(await f.ctx.loader.import(url)) as Component)
   f.trace.length = 0
   addon(f.dir, '2')
   other(f.dir)
@@ -810,7 +968,7 @@ it('keeps a module first loaded after the last observation when its file predate
   const url = pathToFileURL(late).href
   const first = await f.ctx.loader.import(url) as { loaded: symbol }
   // A running plugin keeps its package loaded.
-  await f.ctx.plugin(f.ctx.loader.unwrapExports(first) as Plugin)
+  await f.ctx.use(f.ctx.loader.unwrapExports(first) as Component)
   await f.reconcile()
   expect((await f.ctx.loader.import(url) as { loaded: symbol }).loaded).toBe(first.loaded)
 })
@@ -944,9 +1102,9 @@ it('reconciles only inside an HMR transaction of a profile application', async (
   const ctx = new Context()
   ctx.baseUrl = pathToFileURL(f.dir + '/').href
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Loader)
-  await ctx.plugin(Timer)
-  await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
+  await ctx.use(Loader)
+  await ctx.use(Timer)
+  await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
   await expect(ctx.hmr.runExclusive(() => ctx.hmr.reconcileProfile())).rejects.toThrow('requires profileContext')
 })
 
@@ -1175,7 +1333,7 @@ it('leaves a changed plugin that an unchanged plugin registered dynamically for 
   const f = await fixture(['other'], async (_home, dir) => {
     const root = join(dir, 'node_modules', 'other')
     file(join(root, 'child.mjs'), "export function apply(ctx) { ctx.get('reloadTrace').push('start:child:1') }\n")
-    file(join(root, 'index.mjs'), "const child = await import('./child.mjs')\nexport function apply(ctx) { ctx.plugin(child) }\n")
+    file(join(root, 'index.mjs'), "const child = await import('./child.mjs')\nexport function apply(ctx) { ctx.use(child) }\n")
   })
   f.trace.length = 0
   const child = join(f.dir, 'node_modules', 'other', 'child.mjs')

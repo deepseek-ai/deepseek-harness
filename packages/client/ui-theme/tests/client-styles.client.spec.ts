@@ -26,15 +26,15 @@ afterEach(async () => {
 async function mountStyles() {
   const ctx = new Context()
   contexts.add(ctx)
-  const fiber = ctx.plugin({ apply(scope) { installThemeStyles(scope) } })
-  await fiber.await()
-  return fiber
+  const fiber = ctx.use({ apply(scope) { installThemeStyles(scope) } })
+  await fiber
+  return { fiber }
 }
 
 describe('ui-theme client styles', () => {
   it('leaves stylesheet installation to module resources and restores DPR on plugin disposal', async () => {
     const before = document.querySelectorAll('style, link[rel="stylesheet"]').length
-    const fiber = await mountStyles()
+    const { fiber } = await mountStyles()
     expect(document.querySelectorAll('style, link[rel="stylesheet"]')).toHaveLength(before)
     expect(document.documentElement.style.getPropertyValue(HAIRLINE_WIDTH)).not.toBe('')
     await fiber.dispose()
@@ -52,7 +52,7 @@ describe('ui-theme client styles', () => {
     const detached = document.implementation.createHTMLDocument('')
     vi.stubGlobal('document', detached)
     try {
-      const fiber = await mountStyles()
+      const { fiber } = await mountStyles()
       expect(detached.defaultView).toBeNull()
       expect(detached.querySelectorAll('style, link[rel="stylesheet"]')).toHaveLength(0)
       expect(detached.documentElement.style.getPropertyValue(HAIRLINE_WIDTH)).toBe('')
@@ -124,7 +124,7 @@ describe('ui-theme client styles', () => {
     it('restores the prior declaration and releases its listener before reinstalling', async () => {
       const root = document.documentElement
       root.style.setProperty(HAIRLINE_WIDTH, '0.75px', 'important')
-      const first = await mountStyles()
+      const { fiber: first } = await mountStyles()
       expect(root.style.getPropertyPriority(HAIRLINE_WIDTH)).toBe('')
       await first.dispose()
       expect(root.style.getPropertyValue(HAIRLINE_WIDTH)).toBe('0.75px')
@@ -132,7 +132,7 @@ describe('ui-theme client styles', () => {
       queries[0]!.dispatchEvent(new Event('change'))
       expect(queries).toHaveLength(1)
       vi.stubGlobal('devicePixelRatio', 2)
-      const second = await mountStyles()
+      const { fiber: second } = await mountStyles()
       expect(root.style.getPropertyValue(HAIRLINE_WIDTH)).toBe('0.5px')
       await second.dispose()
       queries[1]!.dispatchEvent(new Event('change'))

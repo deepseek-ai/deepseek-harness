@@ -122,11 +122,11 @@ interface RealRuntime {
 async function realRuntime(): Promise<RealRuntime> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(SubagentRuntime)
+  await ctx.use(LocalSubprocessRuntime)
   const handles: SubprocessHandle[] = []
   const spawnSpecs: SubprocessSpawnSpec[] = []
   const spawn = ctx.subprocess.spawn.bind(ctx.subprocess)
@@ -148,7 +148,7 @@ async function realHarness(
 }> {
   const instance = await realInstanceFixture(script)
   const { ctx, handles, spawnSpecs } = await realRuntime()
-  await ctx.plugin(codex, {
+  await ctx.use(codex, {
     env: instance.env,
     ...permissionMode === undefined ? {} : { permissionMode },
     disposeGraceMs: 2_000,
@@ -300,20 +300,22 @@ describe('real @openai/codex 0.153.4 product', () => {
       text: 'NAMED_CODEX_BYPASS_RESULT',
     }])
     const { ctx, handles, spawnSpecs } = await realRuntime()
-    const safeFiber = await ctx.plugin(codex, {
+    const safeFiber = ctx.use(codex, {
       providerName: 'codex-safe',
       model: 'codex-safe-model',
       env: safeInstance.env,
       permissionMode: 'never',
       disposeGraceMs: 2_000,
     })
-    const bypassFiber = await ctx.plugin(codex, {
+    await safeFiber
+    const bypassFiber = ctx.use(codex, {
       providerName: 'codex-bypass',
       model: 'codex-bypass-model',
       env: bypassInstance.env,
       permissionMode: 'dangerously-bypass-approvals-and-sandbox',
       disposeGraceMs: 2_000,
     })
+    await bypassFiber
     const safeParent = {
       id: 'safe-parent',
       session: { header: { cwd: safeInstance.workspace } },

@@ -45,7 +45,8 @@ describe.skipIf(process.platform === 'win32')('SSH collected output', () => {
     const helper = await createHelperHarness()
     const ctx = new Context()
     ctx.provide('ssh', helper.connection as never)
-    const fiber = await ctx.plugin(SshSubprocessRuntime)
+    const fiber = ctx.use(SshSubprocessRuntime)
+    await fiber
     let spill: string | undefined
     try {
       const bytes = Buffer.from([0x61, 0x62, 0x63, 0x64, 0xff, 0x65, 0x66, 0x67])

@@ -95,6 +95,103 @@
   font: var(--dsw-font-xs-13);
 }
 
+/* Image sources draw as thumbnail tiles. Columns fill the card from a 132px
+   minimum, which keeps two columns in a card at the 390px viewport and never
+   overflows a narrower one. Like the citation list, the grid caps its height
+   and scrolls in place: the cap is the same card-geometry constant.
+
+   A scroll container clips at its padding edge, so the padding holds a tile's
+   keyboard focus ring and the equal negative margin keeps the tiles on the
+   card's content edge. */
+.tiles {
+  margin: calc(-1 * var(--dsw-focus-ring-width));
+  padding: var(--dsw-focus-ring-width);
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(132px, 100%), 1fr));
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+/* A result that mixes both kinds draws its citation list under the grid. */
+.tiles + .sources {
+  margin-top: 10px;
+}
+
+.tile {
+  min-width: 0;
+}
+
+.tileLink {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--dsw-alias-link);
+  text-decoration: none;
+}
+
+/* The thumbnail box keeps one aspect ratio whatever the image, so a pending
+   or failed load never moves the tiles around it. */
+.tileFrame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-base);
+}
+
+/* Out of flow, so the image's own size never sizes the box it fills. */
+.tileImage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The alt text a thumbnail that did not load leaves in its box. */
+.tileAlt {
+  display: -webkit-box;
+  padding: 0 8px;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+/* The caption is the tile's link text; its full text stays in the title
+   attribute when two lines cut it. */
+.tileCaption {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 19px;
+  word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.tileLink:focus-visible .tileCaption {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .tileLink:hover .tileCaption {
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+  }
+}
+
 .truncated {
   margin-top: 8px;
   color: var(--dsw-alias-label-tertiary);

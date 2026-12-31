@@ -188,7 +188,21 @@ Outside CI (`CI` other than `true`), default worker counts follow the [local wor
 
 The keyless [CI workflow](../.github/workflows/ci.yml) groups independent gates into broad lanes and runs a smaller compatibility signal across supported Node versions. Artifact consumers wait for one build within their lane. Coverage partitions reuse file timings scoped to their platform and runner pool to balance work within the configured worker limit. On pull requests, [CI Windows](../.github/workflows/ci-windows.yml) and [CI Python](../.github/workflows/ci-python.yml) run as separate workflows so you can re-run each independently. Required benchmarks run separately on standard GitHub-hosted Linux; the [benchmark runner reference](../benchmarks/AGENTS.md) owns routing and the job timeout. The separate real-API workflow runs `pnpm run test:e2e` with its configured worker bound. See [scripts/run-gates.ts](../scripts/run-gates.ts) and the workflow files for the current gate and job inventory.
 
+Opening, updating or reopening a draft pull request defers Linux and Windows coverage, web snapshots and Windows observational checks on the first attempt of each run. The main builds, benchmarks and Python checks still run. Select **Re-run all jobs** on the latest **CI** or **CI Windows** run to check that platform early. A partial retry can run deferred work downstream of a retried job and leave other jobs skipped.
+
+Drafts report `draft Linux checks` and `draft Windows checks`. Marking a pull request ready for review triggers both full workflows without a new push. Resolve merge conflicts first so GitHub can start the workflows. Only full checks on a ready pull request can supply the required Linux and Windows verdicts.
+
+The separate [native add-on workflow](../native/system/README.md#development) defers its macOS builds on drafts.
+
+Hosted Linux web snapshot jobs reuse Chromium and WebKit binaries for the Playwright version installed in `apps/web`. Only the first shard on a master push fills a missing cache. Playwright still installs system dependencies and any missing browsers.
+
+On hosted runners, Linux and Windows jobs that install the workspace dependencies restore the pnpm store from a lockfile-keyed cache. A master push fills a missing shared entry once, from `node-24` on Linux and `windows-build` on Windows; pull requests only read it. Hosted Windows jobs keep the store under runner temp on the workspace volume, while the persistent self-hosted pools keep their own store.
+
 On each master push, [CI master](../.github/workflows/ci-master.yml) runs Wine and calls the same Linux, Windows, and Python workflows as pull requests. [Python runtime CI](../.github/workflows/build-exe-for-python-sdk.yml) checks only Linux x64 and Windows x64 on pull requests, using `build:artifacts`. Master pushes use the same build for those two targets and full builds for the other three: Linux ARM64 and both macOS architectures.
+
+[Sandbox](../.github/workflows/sandbox.yml) runs the full unit suite and Seatbelt tests in separate jobs on Apple silicon and Intel Macs. On Linux it checks bubblewrap and Landlock confinement. Both Landlock jobs also test installation from packed tarballs.
+
+Sandbox runs on every master push and on pull requests that change the workflow file. You can also run it manually. A new manual run supersedes earlier manual runs on the same ref.
 
 If attempt 1 or 2 of a master push fails or times out, [CI master retry](../.github/workflows/ci-master-retry.yml) asks GitHub to rerun failed or timed-out jobs and their dependents in the same run. Manual reruns count toward this limit. To check whether a job recovered, compare the same job and shard across attempts of that run.
 
@@ -216,7 +230,7 @@ The one-shot Headless coding agent needs `DEEPSEEK_API_KEY` in the environment o
 pnpm dsh --profile headless "summarize this workspace"
 ```
 
-The PTC mode demo runs the same headless profile with code presentation enabled:
+The PTC demo uses the default Headless `run_code` interface. For direct tool calls, pass [the native overlay](user/develop/basic/tool.md#headless) to `dsh headless`.
 
 ```sh
 pnpm run demo:ptc -- "summarize this workspace"

@@ -581,7 +581,11 @@ export class LocalSandboxProvider extends SandboxProvider {
 
   /** The Landlock launcher to probe and exec (test hook over the resolved one). */
   private landlockLauncher(): string {
-    return this.internals.landlockLauncher ?? landlockLauncherPath()
+    if (this.internals.landlockLauncher !== undefined) return this.internals.landlockLauncher
+    // A single-file runtime cannot exec a path inside its virtual filesystem.
+    const sidecar = `${process.execPath}-${LAUNCHER_BIN}`
+    if ('pkg' in process && existsSync(sidecar)) return sidecar
+    return landlockLauncherPath()
   }
 
   /** The `sandbox-exec` executable to probe and exec (test hook over the system one). */

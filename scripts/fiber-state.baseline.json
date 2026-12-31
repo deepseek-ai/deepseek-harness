@@ -11,6 +11,9 @@
     "dbe02ecb0d3900364577abcef094a8066037aafce191de7778540179127bb626": 1,
     "de9e8b9373e04fce1536bdb1e393a386b872b23212f3b7e6ab415a6aaa1af102": 1
   },
+  "packages/boot/hmr/src/index.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
   "packages/client/modules/src/client/entries.ts": {
     "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1,
     "de9e8b9373e04fce1536bdb1e393a386b872b23212f3b7e6ab415a6aaa1af102": 1
@@ -27,6 +30,55 @@
     "f55f433a292097882cc4fb2a570bd9ff6e3893d2e7fae313e9ee30b212bc0cb7": 1,
     "f623adc260d0f26fbeacbf74c25dd4931099d76f90ba784fc8ca445cc3c4b439": 1
   },
+  "packages/client/web/src/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/computer-use/app-cast/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/computer-use/cua/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/computer-use/cua/src/tool-registration.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/context/file-reference-local/src/index.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/experimental/client-ui-claude-code-mods/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/experimental/client-ui-cot-translation/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/experimental/client-ui-exec-host/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/experimental/client-ui-forge/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/experimental/client-ui-im-connector/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/experimental/client-ui-office-frame-forwarding/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/experimental/client-ui-read-aloud/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/experimental/client-ui-sidechat/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/experimental/client-ui-voice-input/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/experimental/client-ui-worktree/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/experimental/im-connector/src/index.ts": {
+    "f55f433a292097882cc4fb2a570bd9ff6e3893d2e7fae313e9ee30b212bc0cb7": 1,
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
   "packages/host/plugin-inventory/src/index.ts": {
     "28aa923b78fc9a7ba9f4aba5a9b7144a3a0f771bfa24a39a565979f5e0dfffb3": 1,
     "2f3bad1132d80bb3110ea518c4b0e71fa9d3ee2c8a27edb8df9685fc9b95b3d1": 1,
@@ -37,6 +89,9 @@
     "f55f433a292097882cc4fb2a570bd9ff6e3893d2e7fae313e9ee30b212bc0cb7": 1,
     "f623adc260d0f26fbeacbf74c25dd4931099d76f90ba784fc8ca445cc3c4b439": 1
   },
+  "packages/interaction/user-approval/src/index.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
   "packages/preset/agent-preset-registry/src/composition-inventory.ts": {
     "28aa923b78fc9a7ba9f4aba5a9b7144a3a0f771bfa24a39a565979f5e0dfffb3": 1,
     "de9e8b9373e04fce1536bdb1e393a386b872b23212f3b7e6ab415a6aaa1af102": 1
@@ -44,5 +99,11 @@
   "packages/sdk/server/src/server.ts": {
     "553568c1f1283e5819ec1d2f8cdd3d6394c06f3b4b13b4e6a960430af067e4e2": 1,
     "937123002b2dbdaba833e16cefe3d317ab030081104379f939b314d6bcab1a7a": 2
+  },
+  "packages/shared-texture/frame-forwarding/src/client/mount.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
+  },
+  "packages/storage/storage-domain/src/index.ts": {
+    "aeafb44f24a86f3f1177a4654e0b132f83bc58e28d9d2b7083df7d7ef5717f7c": 1
   }
 }

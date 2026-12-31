@@ -214,11 +214,7 @@ it.skipIf(webSnapshotMode() === 'record')('searches, pages, selects, and restore
       }) - scrollTop)).toBeLessThanOrEqual(1)
       await expectCopiedPrefix(LINES.length)
       await page.screenshot({ path: join(SHOT_DIR, `restored-scroll-${process.pid}.png`), fullPage: true })
-      const viewer = preview.locator('[data-document-viewer-menu]')
-      expect(await viewer.innerText()).toBe('Code')
-      await viewer.click()
-      expect(await page.getByRole('menuitem').allInnerTexts()).toEqual(['Code', 'Plain text'])
-      await page.keyboard.press('Escape')
+      expect(await preview.locator('[data-document-viewer-menu]').count()).toBe(0)
 
       await filesTab.click()
       await column.getByRole('button', { name: 'start.zsh', exact: true }).click()

@@ -84,7 +84,7 @@ describe('session-telemetry-otel egress', () => {
       captures.length = 0
       const disposeProxy = await installProxyFromEnvironment(proxyEnv(), () => undefined)
       const ctx = new Context()
-      ctx.plugin(OTel)
+      ctx.use(OTel)
       try {
         // The positive control proves a fetch-based exporter would reach the proxy.
         const response = await fetch(collectorUrl)
@@ -93,9 +93,9 @@ describe('session-telemetry-otel egress', () => {
         expect(seen.length).toBeGreaterThan(0)
         seen.length = 0
 
-        await ctx.plugin(SessionStore)
-        await ctx.plugin(MemorySessionDataService)
-        const fiber = await ctx.plugin(OpenTelemetrySessionBackend, {
+        await ctx.use(SessionStore)
+        await ctx.use(MemorySessionDataService)
+        const fiber = ctx.use(OpenTelemetrySessionBackend, {
           mode: SessionTelemetryMode.FEEDBACK_ONLY,
           exporter: {
             url: `${collectorUrl}/v1/logs`,
@@ -110,6 +110,7 @@ describe('session-telemetry-otel egress', () => {
           },
           processor: { scheduledDelayMillis: 60_000 },
         })
+        await fiber
         const session = await createLiveSession(ctx, { id: brandString<SessionId>('egress'), meta: { cwd: home } })
         if (provider !== undefined) {
           session.append('request/header', { header: { config: { provider, model: 'm' } }, reason: 'initial' })

@@ -125,6 +125,16 @@ describe('web-deepseek-api over the real model routes', () => {
     ])
   })
 
+  it('serves an image search through the seam with the credential and endpoint of text search', async () => {
+    const { ctx, sent } = await bootComposition({}, {
+      DEEPSEEK_API_KEY: 'chat-key', DEEPSEEK_BASE_URL: 'https://internal.deepseek.test/anthropic',
+    })
+    await expect(ctx.web.searchImages({ query: 'q' })).resolves.toEqual({ sources: [], truncated: false })
+    expect(sent()).toEqual([
+      { endpoint: 'https://internal.deepseek.test/v1/tools/search', authorization: 'Bearer chat-key', token: null },
+    ])
+  })
+
   it('sends Fetch to its own YAML endpoint while Search follows the route', async () => {
     const { ctx, sent } = await bootComposition(
       { fetchBaseURL: 'https://own.deepseek.test/v1/tools', fetchApiKeyEnv: 'OWN_FETCH_KEY' },

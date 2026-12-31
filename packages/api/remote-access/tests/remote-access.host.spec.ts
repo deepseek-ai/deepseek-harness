@@ -105,11 +105,11 @@ afterEach(async () => {
 async function setup(): Promise<{ readonly ctx: Context; readonly access: RemoteAccessService }> {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
-  await ctx.plugin(TypertGatewayService)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
+  await ctx.use(TypertGatewayService)
   ctx.typert.resources.register('test-shelf', { field: 'shelfId' })
-  await ctx.plugin(Notes)
+  await ctx.use(Notes)
   return { ctx, access: ctx.remoteAccess }
 }
 
@@ -179,7 +179,7 @@ describe('RemoteAccessService registrations', () => {
     await expect(call(ctx, GUEST, 'read')).resolves.toBe('read')
     dispose()
     await expect(call(ctx, GUEST, 'read')).rejects.toMatchObject({ code: 'remote-access/denied', details: { reason: 'no-allow' } })
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       inject: ['remoteAccess'],
       apply: (pluginCtx: Context) => { pluginCtx.remoteAccess.registerPolicy('test-guest', policy) },
     })
@@ -574,11 +574,11 @@ describe('remoteAccess/follow', () => {
   it('ends every open generation when the service unloads, so a reloaded service starts from a fresh baseline', async () => {
     const ctx = new Context()
     roots.push(ctx)
-    await ctx.plugin(TypertRegistry)
-    const service = ctx.plugin(RemoteAccessService)
+    await ctx.use(TypertRegistry)
+    const service = ctx.use(RemoteAccessService)
     await service
-    await ctx.plugin(TypertGatewayService)
-    await ctx.plugin(Notes)
+    await ctx.use(TypertGatewayService)
+    await ctx.use(Notes)
     const policy = new GuestPolicy()
     policy.hold(GUEST, { role: READER, resource: GLOBAL })
     ctx.remoteAccess.registerPolicy('test-guest', policy)
@@ -597,7 +597,7 @@ describe('remoteAccess/follow', () => {
     await expect(guestEnd).resolves.toEqual({ done: true, value: undefined })
     await expect(owner.next()).resolves.toEqual({ done: true, value: undefined })
 
-    await ctx.plugin(RemoteAccessService)
+    await ctx.use(RemoteAccessService)
     await vi.waitFor(() => { expect(ctx.get('typertGateway')).toBeDefined() })
     const reopened = await follow(ctx, GUEST)
     await expect(reopened.next()).resolves.toEqual({ type: 'baseline', owner: false, grants: [] })

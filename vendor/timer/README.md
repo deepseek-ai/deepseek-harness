@@ -9,7 +9,7 @@ import { Context } from 'cordis'
 import Timer from '@cordisjs/plugin-timer'
 
 const root = new Context()
-await root.plugin(Timer)
+await root.use(Timer)
 
 const dispose = root.timeout(() => {
   root.logger.info('done')

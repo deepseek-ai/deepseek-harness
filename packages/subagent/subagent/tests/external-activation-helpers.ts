@@ -21,10 +21,10 @@ function parentStore(ctx: Context): Promise<WeakMap<Agent, Agent>> {
   if (existing !== undefined) return existing
   onTestFinished(() => ctx.fiber.dispose())
   const ready = (async () => {
-    if (ctx.get('sessions') === undefined) await ctx.plugin(SessionStore)
-    if (ctx.get('sessionData') === undefined) await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
-    if (ctx.get('agents') === undefined) await ctx.plugin(AgentRegistry)
+    if (ctx.get('sessions') === undefined) await ctx.use(SessionStore)
+    if (ctx.get('sessionData') === undefined) await ctx.use(PersistedSessionDataService)
+    if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
+    if (ctx.get('agents') === undefined) await ctx.use(AgentRegistry)
     return new WeakMap<Agent, Agent>()
   })()
   parents.set(ctx, ready)

@@ -1,11 +1,13 @@
 /**
- * Tech and Product Approval share one Git diff. Only Product Approval exempts comment-only
- * and whitespace-only in-place edits to non-JSX JS/TS files. PR blobs are never executed.
+ * Tech and Product Approval share one Git diff. Product checks script comments and plugin
+ * manifest fields in Git blobs without executing pull-request code.
  */
+import { isUtf8 } from 'node:buffer'
 import { spawn } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 
 import { gitFetchEnvironment, SHA, withoutCredentials } from './blame-ownership.mjs'
 
@@ -308,6 +310,42 @@ export function isCommentOrWhitespaceOnlyScriptChange(beforeBytes, afterBytes) {
   return normalizedBefore === normalizedAfter
 }
 
+function isObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isNonemptyStringList(value) {
+  return Array.isArray(value) && value.length > 0 && value.every(item => typeof item === 'string' && item.length > 0)
+}
+
+// Missing listing flags default to true only for packages that declare a bundle patch.
+function productManifestFields(bytes) {
+  if (!isUtf8(bytes)) return null
+  let manifest
+  try {
+    manifest = JSON.parse(bytes.toString('utf8'))
+  } catch {
+    return null
+  }
+  if (!isObject(manifest)) return null
+  const { name, description, icon, dsh } = manifest
+  if ([name, description, icon].some(value => value !== undefined && typeof value !== 'string')) return null
+  if (dsh !== undefined && !isObject(dsh)) return null
+  const bundle = dsh?.bundle
+  if (bundle === undefined) return { name, description, icon, bundle: null }
+  if (!isObject(bundle)) return null
+  const { patch, listedByDefault = true, platforms } = bundle
+  const patches = typeof patch === 'string' ? [patch] : patch
+  if (!isNonemptyStringList(patches) || typeof listedByDefault !== 'boolean') return null
+  if (platforms !== undefined && !isNonemptyStringList(platforms)) return null
+  return { name, description, icon, bundle: { patches, listedByDefault, platforms } }
+}
+
+function hasSameProductManifestFields(beforeBytes, afterBytes) {
+  const before = productManifestFields(beforeBytes)
+  return before !== null && isDeepStrictEqual(before, productManifestFields(afterBytes))
+}
+
 function normalizeScript(source) {
   const segments = scanScript(source)
   if (segments === null) return null
@@ -449,7 +487,7 @@ export async function inspectApprovalDiff(repoPath, baseRef, headRef, options) {
   const fields = diffResult.stdout.toString('utf8').split('\0')
   const productFiles = []
   const techFiles = []
-  const scriptCandidates = []
+  const candidates = []
   for (let index = 0; index + 1 < fields.length; index += 2) {
     const metadata = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([ADMT])$/u.exec(fields[index] ?? '')
     const path = fields[index + 1]
@@ -459,28 +497,28 @@ export async function inspectApprovalDiff(repoPath, baseRef, headRef, options) {
     if (techRules && isApprovalPath(path, techRules)) techFiles.push(path)
     if (!productRules || !isApprovalPath(path, productRules)) continue
     const [, oldMode, newMode, oldOid, newOid, status] = metadata
+    // Files named package.json under locale or Desktop sources keep their ordinary Product rules.
+    const manifest = /^packages\/[^/]+\/[^/]+\/package\.json$/u.test(path)
     const regularInPlaceEdit = status === 'M'
       && oldMode === newMode
       && REGULAR_FILE_MODES.has(oldMode)
-      && isCommentExemptScriptPath(path)
-    if (!regularInPlaceEdit) {
+    if (!regularInPlaceEdit || (!manifest && !isCommentExemptScriptPath(path))) {
       productFiles.push(path)
     } else if (oldOid !== newOid) {
-      scriptCandidates.push({ path, oldOid, newOid })
+      candidates.push({ path, oldOid, newOid, manifest })
     }
   }
 
-  if (scriptCandidates.length > 0) {
-    const uniqueOids = [...new Set(scriptCandidates.flatMap(entry => [entry.oldOid, entry.newOid]))]
+  if (candidates.length > 0) {
+    const uniqueOids = [...new Set(candidates.flatMap(entry => [entry.oldOid, entry.newOid]))]
     await prefetchMissingBlobs(repoPath, uniqueOids, { childEnvironment, gitEnvironment, git })
-    for (const candidate of scriptCandidates) {
+    for (const { path, oldOid, newOid, manifest } of candidates) {
       const [before, after] = await Promise.all([
-        git(repoPath, ['cat-file', 'blob', candidate.oldOid], { env: noLazyEnv }),
-        git(repoPath, ['cat-file', 'blob', candidate.newOid], { env: noLazyEnv }),
+        git(repoPath, ['cat-file', 'blob', oldOid], { env: noLazyEnv }),
+        git(repoPath, ['cat-file', 'blob', newOid], { env: noLazyEnv }),
       ])
-      if (!isCommentOrWhitespaceOnlyScriptChange(before.stdout, after.stdout)) {
-        productFiles.push(candidate.path)
-      }
+      const exemptionCheck = manifest ? hasSameProductManifestFields : isCommentOrWhitespaceOnlyScriptChange
+      if (!exemptionCheck(before.stdout, after.stdout)) productFiles.push(path)
     }
   }
 

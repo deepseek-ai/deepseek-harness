@@ -7,7 +7,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 async function fixture() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.group = Group
   ctx.loader.builtins.example = () => {}
   const changes: EntryChange[] = []
@@ -53,7 +53,7 @@ describe('Loader tree mutation reports', () => {
     expect(changes).toHaveLength(1)
     expect(changes[0]).toMatchObject({ legacy: { config: { value: 1 } }, options: { config: { value: 2 } } })
     changes.length = 0
-    const child = fiber.ctx.plugin(() => {})
+    const child = fiber.ctx.use(() => {})
     await child
     await child.dispose()
     expect(changes).toEqual([])

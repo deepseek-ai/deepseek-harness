@@ -85,8 +85,8 @@ async function host(options: HostOptions = {}) {
   }] }))
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(RemoteAccessService)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(RemoteAccessService)
   const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('source'), seed: [], header: {
     version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('source'), cwd: root, createdAt: 0, isSeeded: false,
   } })

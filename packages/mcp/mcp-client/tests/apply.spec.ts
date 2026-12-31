@@ -5,7 +5,6 @@
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import assert from 'node:assert/strict'
 import { describe, expect, it, vi, beforeEach, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Transport } from '@modelcontextprotocol/client'
@@ -80,11 +79,11 @@ import { apply, name, inject, Config as ConfigSchema } from '@deepseek-ai/dsh-mc
 async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
@@ -95,6 +94,21 @@ function sleep(ms: number): Promise<void> {
   const gate: PromiseWithResolvers<void> = Promise.withResolvers()
   setTimeout(gate.resolve, ms)
   return gate.promise
+}
+
+/** Reset the SDK mocks to a server that connects and lists one tool named `remote`. */
+function resetSdkMocks(): void {
+  vi.clearAllMocks()
+  mockConnect.mockResolvedValue(undefined)
+  mockClose.mockImplementation(function (this: { transport?: Transport }) {
+    this.transport?.onclose?.()
+    return Promise.resolve()
+  })
+  mockListTools.mockResolvedValue({
+    tools: [{ name: 'remote', description: 'A remote tool', inputSchema: { type: 'object' } }],
+    nextCursor: undefined,
+  })
+  mockCallTool.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] })
 }
 
 const stdioConfig = ConfigSchema({
@@ -184,17 +198,7 @@ describe('apply (plugin lifecycle)', () => {
   let ctx: Context
 
   beforeEach(async () => {
-    vi.clearAllMocks()
-    mockConnect.mockResolvedValue(undefined)
-    mockClose.mockImplementation(function (this: { transport?: Transport }) {
-      this.transport?.onclose?.()
-      return Promise.resolve()
-    })
-    mockListTools.mockResolvedValue({
-      tools: [{ name: 'remote', description: 'A remote tool', inputSchema: { type: 'object' } }],
-      nextCursor: undefined,
-    })
-    mockCallTool.mockResolvedValue({ content: [{ type: 'text', text: 'ok' }] })
+    resetSdkMocks()
     ctx = await mountRegistry()
   })
 
@@ -229,7 +233,7 @@ describe('apply (plugin lifecycle)', () => {
     mockConnect.mockImplementation(async () => {
       await connection.promise
     })
-    const fiber = ctx.plugin({ name: 'mcp-client-lifecycle', inject, apply }, stdioConfig)
+    const fiber = ctx.use({ name: 'mcp-client-lifecycle', inject, apply }, stdioConfig)
     let activated = false
     const activation = Promise.resolve(fiber).then(() => { activated = true })
 
@@ -259,14 +263,16 @@ describe('apply (plugin lifecycle)', () => {
       connecting.resolve()
       return Promise.resolve()
     })
-    const fiber = ctx.plugin({ name: 'mcp-pending-startup', inject, apply }, { ...stdioConfig, reconnect: { enabled: false } })
+    const fiber = ctx.use({ name: 'mcp-pending-startup', inject, apply }, { ...stdioConfig, reconnect: { enabled: false } })
     const activation = Promise.resolve(fiber).catch((error: unknown) => error)
     try {
       await vi.waitFor(() => { expect(mockConnect).toHaveBeenCalledTimes(1) })
-      await fiber.dispose()
+      const disposing = fiber.dispose()
+      // The disposal waits for the in-flight connection; the fiber signal only aborts once unloading starts.
+      connecting.resolve()
+      await disposing
       await activation
       expect(mockClose).toHaveBeenCalledTimes(1)
-      expect(mockListTools).not.toHaveBeenCalled()
       expect(ctx.tools.getAll()).toEqual([])
     } finally {
       connecting.resolve()
@@ -286,11 +292,11 @@ describe('apply (plugin lifecycle)', () => {
 
   it('releases the serverName reservation on dispose', async () => {
     const first = new Context()
-    await first.plugin(PersistedSessionDataService)
-    await first.plugin(SessionProjectionRegistry)
-    await first.plugin(SystemPrompt)
-    await first.plugin(ToolRuntime)
-    await first.plugin(NativeToolRegistry)
+    await first.use(PersistedSessionDataService)
+    await first.use(SessionProjectionRegistry)
+    await first.use(SystemPrompt)
+    await first.use(ToolRuntime)
+    await first.use(NativeToolRegistry)
     await apply(first, stdioConfig)
 
     await first.fiber.dispose()
@@ -299,11 +305,11 @@ describe('apply (plugin lifecycle)', () => {
     // Same root would conflict; a fresh app root reuses the name freely,
     // and the disposed instance no longer holds the reservation on its root.
     const second = new Context()
-    await second.plugin(PersistedSessionDataService)
-    await second.plugin(SessionProjectionRegistry)
-    await second.plugin(SystemPrompt)
-    await second.plugin(ToolRuntime)
-    await second.plugin(NativeToolRegistry)
+    await second.use(PersistedSessionDataService)
+    await second.use(SessionProjectionRegistry)
+    await second.use(SystemPrompt)
+    await second.use(ToolRuntime)
+    await second.use(NativeToolRegistry)
     await expect(apply(second, stdioConfig)).resolves.toBeUndefined()
     await second.fiber.dispose()
   })
@@ -430,9 +436,9 @@ describe('apply (plugin lifecycle)', () => {
   })
 
   it('effect disposer unregisters the CURRENT generation and closes client', async () => {
-    // Load through ctx.plugin so ONLY the plugin's fiber is disposed — the
+    // Load through ctx.use so ONLY the plugin's fiber is disposed — the
     // registry must survive to observe the unregistration.
-    const fiber = ctx.plugin({ name: 'mcp-client', inject: ['tools'], apply }, stdioConfig)
+    const fiber = ctx.use({ name: 'mcp-client', inject: ['tools'], apply }, stdioConfig)
     await fiber
 
     // Advance to a second generation first.
@@ -487,35 +493,65 @@ describe('apply (plugin lifecycle)', () => {
 
 
 describe('server instruction limits', () => {
-  it('counts the complete attributed UTF-8 text before publishing tools', async () => {
+  const header = '### MCP server: srv\n\n'
+  const cutNotice = '...'
+  const fixedBytes = Buffer.byteLength(header + cutNotice)
+  const longText = '服务器指南'.repeat(10)
+
+  beforeEach(resetSdkMocks)
+
+  async function connect(instructions: string, maxInstructionBytes: number): Promise<{ ctx: Context; prompt: string; warnings: string[] }> {
     const ctx = await mountRegistry()
+    const spy = vi.spyOn(MockClient.prototype, 'getInstructions').mockReturnValue(instructions)
+    onTestFinished(() => { spy.mockRestore() })
+    const warn = vi.spyOn(ctx.logger, 'warn')
+    await apply(ctx, { ...stdioConfig, failOnStartupError: true, reconnect: { enabled: false }, maxInstructionBytes })
+    return {
+      ctx,
+      prompt: renderPrompt(await ctx.systemPrompt.assemble()),
+      warnings: warn.mock.calls.map(([message]) => String(message)),
+    }
+  }
+
+  it('publishes attributed instructions that fill the limit exactly, uncut', async () => {
     const text = '服务器指南'
-    const spy = vi.spyOn(MockClient.prototype, 'getInstructions').mockReturnValue(text)
-    const exactBytes = Buffer.byteLength(`### MCP server: srv\n\n${text}`)
-    try {
-      const failure: unknown = await apply(ctx, {
-        ...stdioConfig, failOnStartupError: true, reconnect: { enabled: false },
-        maxInstructionBytes: exactBytes - 1,
-      }).catch((error: unknown) => error)
-      assert(failure instanceof Error)
-      assert(failure.cause instanceof Error)
-      expect(failure.cause.message).toContain('server instructions exceed maxInstructionBytes')
-      expect(failure.cause).toMatchObject({ name: 'McpLocalError', code: 'MCP_INSTRUCTIONS_TOO_LARGE' })
-      expect(ctx.tools.getAll()).toEqual([])
-    } finally {
-      spy.mockRestore()
-      await ctx.fiber.dispose()
-    }
-    const valid = await mountRegistry()
-    const validSpy = vi.spyOn(MockClient.prototype, 'getInstructions').mockReturnValue(text)
-    try {
-      await apply(valid, {
-        ...stdioConfig, failOnStartupError: true, reconnect: { enabled: false },
-        maxInstructionBytes: exactBytes,
-      })
-    } finally {
-      validSpy.mockRestore()
-      await valid.fiber.dispose()
-    }
+    const { ctx, prompt, warnings } = await connect(text, Buffer.byteLength(header + text))
+
+    expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+    expect(prompt).toContain(header + text)
+    expect(prompt).not.toContain(text + cutNotice)
+    expect(warnings.filter(message => message.includes('maxInstructionBytes'))).toEqual([])
   })
+
+  it.each([9, 10, 11])(
+    'connects and cuts oversized instructions to whole characters when %i bytes remain for them', async (room) => {
+      const limit = fixedBytes + room
+      const { ctx, prompt, warnings } = await connect(longText, limit)
+      const section = `${header}服务器${cutNotice}`
+
+      expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+      expect(prompt).toContain(section)
+      expect(prompt).not.toContain('服务器指')
+      expect(Buffer.byteLength(section)).toBeLessThanOrEqual(limit)
+      expect(warnings).toContainEqual(expect.stringContaining(
+        `server instructions (${Buffer.byteLength(header + longText)} bytes) exceed maxInstructionBytes (${limit})`,
+      ))
+    },
+  )
+
+  it('ends the kept instructions before whitespace left at the cut', async () => {
+    const { prompt } = await connect(`ab   ${'c'.repeat(100)}`, fixedBytes + 4)
+
+    expect(prompt).toContain(`${header}ab${cutNotice}`)
+  })
+
+  it.each([1, fixedBytes, fixedBytes + 2])(
+    'connects without the instructions when a limit of %i bytes holds no whole character of them', async (limit) => {
+      const { ctx, prompt, warnings } = await connect(longText, limit)
+
+      expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+      expect(prompt).not.toContain('### MCP server:')
+      expect(warnings).toContainEqual(expect.stringContaining(`exceed maxInstructionBytes (${limit})`))
+    },
+  )
 })

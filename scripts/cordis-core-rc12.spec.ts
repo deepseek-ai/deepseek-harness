@@ -36,7 +36,7 @@ describe('Cordis rc.12 core', () => {
   it('exposes the root context through Context.root only', async () => {
     const ctx = root()
     const seen: unknown[] = []
-    await ctx.plugin((child: Context) => {
+    await ctx.use((child: Context) => {
       seen.push(child[Context.root])
       seen.push(child[Symbol.for('cordis.root') as typeof Context.root])
       expect(() => { Reflect.get(child, 'root') }).toThrow('cannot get property "root" without inject')
@@ -46,7 +46,7 @@ describe('Cordis rc.12 core', () => {
 
   it('merges injected metadata under context intercepts', async () => {
     const ctx = root()
-    await ctx.plugin(MetadataService)
+    await ctx.use(MetadataService)
     let metadata!: Metadata
     await ctx.intercept('rc12Meta', { b: 2 }).inject({ rc12Meta: { a: 1, b: 1 } }, (child) => {
       metadata = child.intercept('rc12Meta', { c: 3 }).rc12Meta.read()
@@ -61,7 +61,7 @@ describe('Cordis rc.12 core', () => {
       }
     }
     const ctx = root()
-    await ctx.plugin(Tagged)
+    await ctx.use(Tagged)
     let metadata!: Metadata
     await ctx.intercept('rc12Meta', { tags: ['outer'] }).inject({ rc12Meta: { tags: ['inject'] } }, (child) => {
       metadata = child.intercept('rc12Meta', { tags: ['inner'] }).rc12Meta.read()
@@ -81,8 +81,8 @@ describe('Cordis rc.12 core', () => {
       }
     }
     await ctx.inject(['rc12View'], async (owner) => {
-      await owner.plugin((child) => { results.push(read(child)) })
-      await owner.isolate('rc12View').plugin((child) => { results.push(read(child)) })
+      await owner.use((child) => { results.push(read(child)) })
+      await owner.isolate('rc12View').use((child) => { results.push(read(child)) })
     })
     expect(results).toEqual(['outer', 'cannot get property "rc12View" without inject'])
   })
@@ -94,7 +94,7 @@ describe('Cordis rc.12 core', () => {
     await ctx.inject(['rc12View'], async (owner) => {
       const pinned = owner.isolate('rc12View', owner[Context.isolate].rc12View)
       expect(() => pinned.rc12View).toThrow('cannot get property "rc12View" without inject')
-      await pinned.plugin((child) => {
+      await pinned.use((child) => {
         try {
           void child.rc12View
         } catch (error) {
@@ -112,8 +112,8 @@ describe('Cordis rc.12 core', () => {
     await pending.dispose()
     expect(pending.state).toBe(FiberState.DISPOSED)
 
-    const failed = ctx.plugin(() => { throw new Error('rc12 boom') })
-    await expect(failed.await()).rejects.toThrow('rc12 boom')
+    const failed = ctx.use(() => { throw new Error('rc12 boom') })
+    await expect(failed).rejects.toThrow('rc12 boom')
     expect(ctx.logger.buffer.some(message => message.type === 'error' && message.args[0] instanceof Error && message.args[0].message === 'rc12 boom')).toBe(true)
     expect(failed.state).toBe(FiberState.FAILED)
     await failed.dispose()

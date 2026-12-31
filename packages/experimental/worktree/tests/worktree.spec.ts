@@ -4,7 +4,7 @@ import { basename, join, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import WorktreeService from '../src/index.ts'
@@ -403,7 +403,7 @@ describe('creating and entering retained worktrees', () => {
     const root = await repo()
     ctx = await harness(root)
     const service = ctx.worktrees
-    const [fiber] = [...ctx.registry.get(WorktreeService)!.fibers]
+    const [fiber] = [...ctx[Context.components].get(WorktreeService)!.fibers]
     const entered = Promise.withResolvers<AbortSignal>()
     const aborted = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
@@ -745,7 +745,7 @@ describe('keeping the tool calls of a Session in a worktree on this machine', ()
     const agent = await testAgent(ctx, root)
     const created = await ctx.worktrees.create(agent, { name: 'topic' })
     await expect(ctx.workingDirectory.setHost(agent, host)).rejects.toMatchObject({ code: 'WORKTREE_HOST_UNSUPPORTED' })
-    const [fiber] = [...ctx.registry.get(WorktreeService)!.fibers]
+    const [fiber] = [...ctx[Context.components].get(WorktreeService)!.fibers]
     await fiber!.dispose()
     await ctx.workingDirectory.setHost(agent, host)
     expect(changes(agent).at(-1)).toEqual({ cwd: created.path, host })
@@ -982,7 +982,7 @@ describe('restoring removed worktrees', () => {
       path: join(root, '.agents/worktrees/topic'), branch: 'topic', baseCommit: await git(root, 'rev-parse', 'HEAD'), repositoryRoot: root,
     }
     const service = ctx.worktrees
-    const [fiber] = [...ctx.registry.get(WorktreeService)!.fibers]
+    const [fiber] = [...ctx[Context.components].get(WorktreeService)!.fibers]
     const spawn = vi.spyOn(ctx.subprocess, 'spawn')
 
     await expect(service.restore(agent, request, AbortSignal.abort(new Error('cancelled')))).rejects.toThrow('cancelled')

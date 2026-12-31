@@ -13,17 +13,37 @@ import {
 import type { SettingsDescribeFace } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { PermissionCatalog } from '@deepseek-ai/dsh-permission-presets/client'
 import type { PermissionCatalogDirectory } from './catalog.ts'
-import { displayPermissionPreset } from './presentation.ts'
+import type { PermissionModeOption } from './registry.ts'
 
 /** Permission's settings namespace on the host wire. */
 export const PERMISSION_SETTINGS_NS = 'permission'
 
-/** One selectable new-session default. */
-export interface PermissionDefaultOption {
-  /** Preset key written to Settings. */
-  id: string
-  /** Host-supplied label or a title-cased preset key. */
-  label: string
+/**
+ * Read a normalized string list from a settings view's `skipConfirmations` field.
+ * @param value - raw `permission` namespace value from host settings.
+ * @returns non-empty preset ids whose confirmation prompts are skipped.
+ */
+export function readSkipConfirmations(value: unknown): string[] {
+  if (typeof value !== 'object' || value === null) return []
+  const raw = (value as { readonly skipConfirmations?: unknown }).skipConfirmations
+  if (!Array.isArray(raw)) return []
+  return raw.filter((item): item is string => typeof item === 'string' && item.length > 0)
+}
+
+/**
+ * Build a `skipConfirmations` settings edit appending `preset`, or undefined
+ * when `preset` is already listed.
+ * @param viewValue - raw `permission` namespace value from host settings.
+ * @param preset - machine preset id to opt out of future confirmations.
+ * @returns path edit to append `preset`, or undefined when already skipped.
+ */
+export function skipConfirmationEdit(
+  viewValue: unknown,
+  preset: string,
+): { readonly op: 'set'; readonly path: string[]; readonly value: string[] } | undefined {
+  const current = readSkipConfirmations(viewValue)
+  if (current.includes(preset)) return undefined
+  return { op: 'set', path: ['skipConfirmations'], value: [...current, preset] }
 }
 
 /** Permission settings-row snapshot. */
@@ -31,26 +51,32 @@ export interface PermissionSettingsState {
   status: 'idle' | 'loading' | 'ready' | 'saving' | 'unavailable' | 'error'
   error: string | null
   writable: boolean
+  /** Effective default: the saved preset while the catalog offers it, otherwise the catalog's own default. */
   currentValue: string
-  options: readonly PermissionDefaultOption[]
+  /** `defaultPreset` saved in Settings; it differs from `currentValue` while the catalog does not offer it. */
+  savedValue: string | undefined
+  /** Host catalog options eligible as the default. */
+  options: readonly PermissionModeOption[]
   revision: number
 }
 
 /** Resolve the new-session choices from the permission domain's catalog.
  * @param view Live configuration descriptor.
  * @param catalog Configured permission options and effective default.
- * @returns Current choice and labels for its allowed options.
+ * @returns Effective and saved choices and the allowed options.
  */
 export function permissionDefaultOf(view: SettingsNamespaceView, catalog: PermissionCatalog): {
   currentValue: string
-  options: PermissionDefaultOption[]
+  savedValue: string | undefined
+  options: readonly PermissionModeOption[]
 } {
-  const currentValue = (view.value as { defaultPreset?: string }).defaultPreset ?? catalog.defaultPreset
-  const options = catalog.defaultOptions.map(option => ({
-    id: option.value, label: displayPermissionPreset(option.value, option.name),
-  }))
-  if (!options.some(option => option.id === currentValue)) throw new Error('permission catalog does not advertise its current default')
-  return { currentValue, options }
+  const savedValue = (view.value as { defaultPreset?: string }).defaultPreset
+  const options = catalog.defaultOptions
+  const currentValue = savedValue !== undefined && options.some(option => option.value === savedValue)
+    ? savedValue
+    : catalog.defaultPreset
+  if (!options.some(option => option.value === currentValue)) throw new Error('permission catalog does not advertise its current default')
+  return { currentValue, savedValue, options }
 }
 
 /** Controller deriving the row from the shared mirror and writing the default through it. */
@@ -61,6 +87,7 @@ export class PermissionPresetSettingsController {
     error: null,
     writable: false,
     currentValue: '',
+    savedValue: undefined,
     options: [],
     revision: 0,
   })
@@ -100,14 +127,17 @@ export class PermissionPresetSettingsController {
   }
 
   /**
-   * Persist one preset as the default for subsequently created sessions.
+   * Persist one preset as the default for subsequently created sessions,
+   * optionally appending it to `skipConfirmations` in the same settings
+   * mutation so both fields share one optimistic-concurrency revision.
    * A selection made while one is already saving is ignored — the row's
    * control is disabled during the save, so this only drops programmatic
    * double-submits rather than user intent.
    * @param preset - advertised preset key.
+   * @param options - optional `rememberSkip` flag to also persist `skipConfirmations`.
    * @returns nothing; {@link store} carries success or failure.
    */
-  async select(preset: string): Promise<void> {
+  async select(preset: string, options?: { readonly rememberSkip?: boolean }): Promise<void> {
     const state = this.store.getSnapshot()
     const view = this.describeFace.getSnapshot().view?.namespaces
       .find(entry => entry.ns === PERMISSION_SETTINGS_NS)
@@ -117,11 +147,18 @@ export class PermissionPresetSettingsController {
       draft.status = 'saving'
       draft.error = null
     })
+    const edits: Array<{ op: 'set'; path: string[]; value: string | string[] }> = [
+      { op: 'set', path: ['defaultPreset'], value: preset },
+    ]
+    if (options?.rememberSkip === true) {
+      const skipEdit = skipConfirmationEdit(view.value, preset)
+      if (skipEdit !== undefined) edits.push(skipEdit)
+    }
     let response
     try {
       response = await this.ctx.remote.settings.mutate(
         PERMISSION_SETTINGS_NS,
-        [{ op: 'set', path: ['defaultPreset'], value: preset }],
+        edits,
         view.revision,
       )
     } finally {
@@ -163,6 +200,7 @@ export class PermissionPresetSettingsController {
         state.status = 'unavailable'
         state.writable = false
         state.currentValue = ''
+        state.savedValue = undefined
         state.options = []
       })
       return
@@ -177,6 +215,7 @@ export class PermissionPresetSettingsController {
         state.error = null
         state.writable = writable
         state.currentValue = resolved.currentValue
+        state.savedValue = resolved.savedValue
         state.options = resolved.options
         state.revision = view.revision
       })

@@ -42,11 +42,11 @@ describe.skipIf(!built)('built lib real load path (plain node)', () => {
       const ctx = new Context()
       for (const name of ['session-data-persisted', 'session-projection', 'fs-local', 'subprocess-local', 'sandbox-local']) {
         const plugin = await import('@deepseek-ai/dsh-' + name)
-        await ctx.plugin(plugin.default, {})
+        await ctx.use(plugin.default, {})
       }
       const { default: SandboxPolicy } = await import('@deepseek-ai/dsh-sandbox-policy')
-      await ctx.plugin(SandboxPolicy, { mode: 'read-only' })
-      await ctx.plugin(NodePtcRuntime, {})
+      await ctx.use(SandboxPolicy, { mode: 'read-only' })
+      await ctx.use(NodePtcRuntime, {})
       const result = await ctx.ptcRuntime.run(ctx.ptcRuntime.resolve({
         program: ${JSON.stringify(program)},
         bindings: [{

@@ -56,9 +56,9 @@ interface Answer {
 async function mount(answer?: (call: Call, index: number) => Answer | undefined, input: Record<string, unknown> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
-  await ctx.plugin(Markdown)
+  await ctx.use(Http)
+  await ctx.use(Satori)
+  await ctx.use(Markdown)
   const calls: Call[] = []
   ctx.on('http/fetch', async (url: URL, init: any) => {
     if (url.pathname === '/open-apis/auth/v3/tenant_access_token/internal') {

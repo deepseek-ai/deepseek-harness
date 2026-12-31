@@ -20,8 +20,8 @@ class CollectorSpawner extends Service {
     super(ctx, 'collectorSpawner')
   }
 
-  spawn(): Fiber & PromiseLike<Fiber> {
-    return this.ctx.plugin(childPlugin)
+  spawn(): Fiber {
+    return this.ctx.use(childPlugin)
   }
 }
 
@@ -41,17 +41,20 @@ function* walk(node: CordisTreeNode): Generator<CordisTreeNode> {
 describe('Cordis collector live object identities', () => {
   it('retains a service-created Fiber with its canonical Context', async (test) => {
     const { root, collector } = setup(test)
-    const provider = await root.plugin(CollectorSpawner)
+    const provider = root.use(CollectorSpawner)
+    await provider
     let spawned: Fiber | undefined
-    const consumer = await root.plugin({
+    const consumer = root.use({
       name: 'collector-consumer',
       inject: ['collectorSpawner'],
       apply(ctx: Context) {
         spawned = ctx.collectorSpawner.spawn()
       },
     })
+    await consumer
     assert(spawned, 'Service consumer did not create a Fiber')
-    const fiber = await spawned.await()
+    const fiber = spawned
+    await fiber
     const canonical: unknown = fiber.ctx
     assert(Context.is(canonical))
     expect(Object.hasOwn(fiber.ctx, SHADOW)).toBe(false)
@@ -91,7 +94,8 @@ describe('Cordis collector live object identities', () => {
     const extended = root.extend()
     const isolated = extended.isolate('collectorValue')
     const intercepted = isolated.intercept('collectorValue', { enabled: true })
-    const fiber = await intercepted.plugin(childPlugin)
+    const fiber = intercepted.use(childPlugin)
+    await fiber
     const derived = fiber.ctx.extend()
     derived.on('internal/status', () => {})
 

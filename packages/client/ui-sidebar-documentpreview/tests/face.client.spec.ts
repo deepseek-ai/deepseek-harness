@@ -29,7 +29,7 @@ interface PendingRead {
 function complete(version = 'v1', data = new Uint8Array([0, 1, 255])) {
   return {
     ok: true as const,
-    value: { absolutePath: ABSOLUTE_PATH, version, offset: 0, data, eof: true, bytes: data.byteLength },
+    value: { absolutePath: ABSOLUTE_PATH, version, offset: 0, data: new Blob([data]), eof: true, bytes: data.byteLength },
   }
 }
 

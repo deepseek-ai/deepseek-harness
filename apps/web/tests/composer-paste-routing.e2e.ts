@@ -143,6 +143,49 @@ describe('web e2e: composer paste routing', () => {
     if (sidecarRoot !== undefined) await rm(sidecarRoot, { recursive: true, force: true })
   })
 
+  it('shares the expanded height with pasted images and keeps the resize button clear of the rail', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-expanded-image'))
+    const input = page.locator(MAIN_INPUT)
+    const card = page.locator('[data-composer-card]:not([data-sidebar-chat] *)')
+    const sizes = () => card.evaluate(async (el) => {
+      const scroll = el.querySelector('[data-input-scroll]')!
+      await Promise.all(scroll.getAnimations().map(animation => animation.finished))
+      const draft = scroll.getBoundingClientRect()
+      const box = el.getBoundingClientRect()
+      return { card: box.height, draft: draft.height, offset: draft.top - box.top }
+    })
+    await input.fill('first\nsecond\nthird')
+    await card.getByRole('button', { name: 'Expand composer' }).click()
+    await card.getByRole('button', { name: 'Collapse composer' }).waitFor()
+    const before = await sizes()
+    await pasteImage(page)
+    const image = card.locator('img')
+    await image.waitFor()
+    const placement = () => card.getByRole('button', { name: /^(Expand|Collapse) composer$/ }).evaluate((button) => {
+      const box = button.closest('[data-composer-card]')!
+      const rail = box.querySelector('img')!.closest('[role="group"]')!.getBoundingClientRect()
+      const rect = button.getBoundingClientRect()
+      return { top: rect.top - rail.top, right: box.getBoundingClientRect().right - rect.right, gap: rect.left - rail.right }
+    })
+    expect(await placement()).toEqual({ top: 0, right: 10, gap: 8 })
+    const after = await sizes()
+    expect(after.card).toBe(before.card)
+    expect(after.draft).toBeLessThan(before.draft)
+    expect(after.draft + after.offset).toBe(before.draft + before.offset)
+    await card.getByRole('button', { name: 'Collapse composer' }).click()
+    await card.getByRole('button', { name: 'Expand composer' }).waitFor()
+    expect((await sizes()).card).toBeLessThan(after.card)
+    expect(await placement()).toEqual({ top: 0, right: 10, gap: 8 })
+    await card.getByRole('button', { name: 'Expand composer' }).click()
+    expect(await sizes()).toEqual(after)
+    await image.hover()
+    await card.getByRole('button', { name: /^Remove image/ }).click()
+    await image.waitFor({ state: 'detached' })
+    expect(await sizes()).toEqual(before)
+    await card.getByRole('button', { name: 'Collapse composer' }).click()
+    await input.fill('')
+  })
+
   it('pastes into the focused editor once and an unfocused paste into the last focused composer', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-composer-paste'))
     const before = await railImages(page)

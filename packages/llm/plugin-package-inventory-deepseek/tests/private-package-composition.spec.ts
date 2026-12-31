@@ -56,7 +56,7 @@ it.each([true, false])('reports an unversioned package by name alongside a versi
   const ctx = new Context()
   context = ctx
   ctx.baseUrl = pathToFileURL(configPath).href
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   ctx.loader.builtins['session-data'] = PersistedSessionDataService
   ctx.loader.builtins['session-projections'] = SessionProjectionRegistry

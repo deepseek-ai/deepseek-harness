@@ -18,12 +18,12 @@ afterEach(async () => { await Promise.all(roots.splice(0).map(ctx => ctx.fiber.d
 async function setup() {
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(McpResources)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(McpResources)
   return ctx
 }
 
@@ -31,12 +31,13 @@ describe('MCP server context', () => {
   it('publishes literal instructions and withdraws the prompt and resource provider together', async () => {
     const ctx = await setup()
     let instructions = 'MCP server: docs\nKeep {{server.template}} literal.'
-    const fiber = await ctx.plugin({ apply(inner: Context) {
+    const fiber = ctx.use({ apply(inner: Context) {
       registerServerContext(inner, 'docs', {
         resources: { request: async () => ({ resources: [] }) },
         instructions: () => instructions,
       })
     } })
+    await fiber
     expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain(instructions)
     instructions = 'MCP server: docs\nUpdated instructions.'
     expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain(instructions)
@@ -52,7 +53,7 @@ describe('MCP server context', () => {
   it('shows scoped server instructions only to the owning scope', async () => {
     const ctx = await setup()
     const scopeKey = {}
-    await ctx.plugin({ apply(inner: Context) {
+    await ctx.use({ apply(inner: Context) {
       const scoped = createScope(inner, scopeKey)
       registerServerContext(scoped.ctx, 'private', {
         resources: { request: async () => ({ resources: [] }) },

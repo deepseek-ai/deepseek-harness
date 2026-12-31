@@ -59,10 +59,11 @@ export async function fixture(profile = 'web') {
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(RemoteAccess)
-  await ctx.plugin(Skills)
-  await ctx.plugin(SkillTool)
-  const cards = await ctx.plugin(ActionCards)
+  await ctx.use(RemoteAccess)
+  await ctx.use(Skills)
+  await ctx.use(SkillTool)
+  const cards = ctx.use(ActionCards)
+  await cards
   // Every listing request, so a test can assert what a lookup asked for without reading an untyped mock record.
   const listingRequests: (ListBundlesOptions | undefined)[] = []
   const manager = {
@@ -76,7 +77,8 @@ export async function fixture(profile = 'web') {
   }
   ctx.provide('pluginManager', manager)
   ctx.provide('profileContext', { name: profile })
-  const fiber = await ctx.plugin(PluginRecommendations)
+  const fiber = ctx.use(PluginRecommendations)
+  await fiber
   const handle = await ctx.agents.create({ sessionId: brandString<SessionId>('recommendations') })
   const agent = handle.agent
   const events: SessionEvent[] = []

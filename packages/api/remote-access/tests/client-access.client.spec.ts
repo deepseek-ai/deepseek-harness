@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberError } from '@deepseek-ai/cordis'
 import type { HostObservable, RootStandardSourceContribution } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TypertRemoteContribution, TypertResource } from '@deepseek-ai/dsh-typert-protocol'
 import type { RemoteAccessFrame, RemoteAccessGrant } from '../src/types.ts'
@@ -223,7 +223,7 @@ async function mounted(initial?: Baseline): Promise<{
   } as never)
   const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-api-remote-access', descriptors: [] }
   let dispose: (() => Promise<void>) | undefined
-  await ctx.plugin({
+  await ctx.use({
     inject: ['remote', 'slots'],
     apply: async (pluginCtx: Context) => { dispose = await mountAccess(pluginCtx, contribution, initial) },
   })
@@ -304,7 +304,7 @@ describe('remote-access whenAccess', () => {
   it('installs the effects while the global resource allows the action, disposes them in reverse order on loss, and reinstalls on the next grant', async () => {
     const access = await mounted()
     const log: string[] = []
-    const guarded = access.ctx.plugin({
+    const guarded = access.ctx.use({
       inject: ['remoteAccess'],
       apply: (ctx: Context) => {
         ctx.remoteAccess.whenAccess('test/guarded', function* () {
@@ -314,7 +314,7 @@ describe('remote-access whenAccess', () => {
         })
       },
     })
-    await guarded.await()
+    await guarded
     expect(log).toEqual([])
 
     access.stream().push(followOn({ kind: 'global' }))
@@ -424,14 +424,14 @@ describe('remote-access whenAccess', () => {
     let release = (): void => {}
     const blocked = new Promise<void>((resolve) => { release = resolve })
     const pauseUnload = vi.fn(async () => { await blocked })
-    const caller = access.ctx.plugin({
+    const caller = access.ctx.use({
       inject: ['remoteAccess'],
       apply: (ctx: Context) => {
         ctx.remoteAccess.whenAccess('test/guarded', callback)
         ctx.effect(() => pauseUnload, 'pause caller unload')
       },
     })
-    await caller.await()
+    await caller
     const disposing = caller.dispose()
     await vi.waitFor(() => { expect(pauseUnload).toHaveBeenCalledOnce() })
     access.stream().push(followOn({ kind: 'global' }))
@@ -467,14 +467,14 @@ describe('whenAllowed', () => {
     const root = new Context()
     const driven = drivenAnswer()
     const callback = vi.fn(() => () => {})
-    const caller = root.plugin({
+    const caller = root.use({
       apply: (ctx: Context) => {
         whenAllowed(ctx, driven.answer, callback, 'test')
         // Disposed before the controller: it turns the answer true mid-unload.
         ctx.effect(() => () => { driven.set(true) }, 'grant during unload')
       },
     })
-    await caller.await()
+    await caller
     await caller.dispose()
     expect(callback).not.toHaveBeenCalled()
     await root.fiber.dispose()
@@ -508,6 +508,31 @@ describe('whenAllowed', () => {
       for (const listener of listeners) listener()
       await vi.waitFor(() => { expect(failures).toHaveLength(2) })
       expect(String(failures[1])).toBe('Error: unreadable answer')
+    } finally {
+      process.off('uncaughtException', onLoud)
+    }
+    await root.fiber.dispose()
+  })
+
+  it('ignores only FiberError lifecycle failures from a delayed callback', async () => {
+    const root = new Context()
+    const lifecycle = drivenAnswer()
+    const failures: unknown[] = []
+    const onLoud = (error: unknown): void => { failures.push(error) }
+    process.on('uncaughtException', onLoud)
+    try {
+      whenAllowed(root, lifecycle.answer, () => { throw new FiberError('NOT_LIVE') }, 'test')
+      lifecycle.set(true)
+      await Promise.resolve()
+      expect(failures).toEqual([])
+
+      const unrelated = drivenAnswer()
+      whenAllowed(root, unrelated.answer, () => {
+        throw Object.assign(new Error('unrelated lifecycle code'), { code: 'NOT_LIVE' })
+      }, 'test')
+      unrelated.set(true)
+      await vi.waitFor(() => { expect(failures).toHaveLength(1) })
+      expect(failures[0]).toMatchObject({ message: 'unrelated lifecycle code', code: 'NOT_LIVE' })
     } finally {
       process.off('uncaughtException', onLoud)
     }

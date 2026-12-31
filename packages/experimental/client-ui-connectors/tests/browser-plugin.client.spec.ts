@@ -38,7 +38,7 @@ async function bench(
 ) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
   const sectionLedger = createSectionLedger()
@@ -54,8 +54,8 @@ async function bench(
       'shell.overlay': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
-  const fiber = ctx.plugin({ inject: [...inject], apply: (child: Context) => mountConnectors(child, contribution) })
-  await fiber.await()
+  const fiber = ctx.use({ inject: [...inject], apply: (child: Context) => mountConnectors(child, contribution) })
+  await fiber
   return { ctx, locale, remote, slots, fiber, sectionLedger, navigation }
 }
 
@@ -237,11 +237,11 @@ it('loads the browser entry through its generated Remote contribution', async ()
   expect(browser.inject).toEqual(inject)
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const remote = new MountingRemote(ctx, { pluginManager: { listBundles: vi.fn() } })
-  const fiber = ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
-  await fiber.await()
+  const fiber = ctx.use({ inject: [...browser.inject], apply: browser.apply })
+  await fiber
   expect(remote.mounted).toHaveBeenCalledWith(contribution)
   await fiber.dispose()
   expect(remote.unmounted).toHaveBeenCalledOnce()

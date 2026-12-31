@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { createTestAgent, createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -62,13 +62,14 @@ async function setup(
   await mountWorkingDirectoryFixture(ctx)
   const storageRoot = mkdtempSync(join(tmpdir(), 'dsh-team-'))
   roots.push(storageRoot)
-  await ctx.plugin(JsonlSessionPersistence, { root: storageRoot })
-  await ctx.plugin(TestSessionQuery)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(SubagentService)
-  await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
-  await ctx.plugin(SubagentFork, { providerName: 'fork' })
-  const teamFiber = await ctx.plugin(TeamService, config)
+  await ctx.use(JsonlSessionPersistence, { root: storageRoot })
+  await ctx.use(TestSessionQuery)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(SubagentService)
+  await ctx.use(SubagentSpawn, { providerName: 'spawn' })
+  await ctx.use(SubagentFork, { providerName: 'fork' })
+  const teamFiber = ctx.use(TeamService, config)
+  await teamFiber
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
   const lead = await createTestAgent(ctx, brandString<SessionId>('team-root'), { provider: 'mock', model: 'mock' })
@@ -176,7 +177,7 @@ describe('Tree-owned task boards', () => {
 
   it('does not register a Team slash command', async () => {
     const { ctx, lead } = await setup([], {}, false)
-    await ctx.plugin(Commands)
+    await ctx.use(Commands)
     expect(ctx.commands.list(lead).some(command => command.name === 'team')).toBe(false)
   })
 
@@ -261,12 +262,12 @@ describe('Tree-owned task boards', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-    await ctx.plugin(SubagentService)
+    await ctx.use(SubagentService)
     if (hasFlushObserver) ctx.on('session/flush', () => undefined)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('team-flush-observer') })
     expect(await ctx.sessions.flush(session)).toBe(hasFlushObserver)
 
-    await ctx.plugin(TeamService)
+    expect(await ctx.use(TeamService).settle()).toEqual({ state: FiberState.PENDING, inject: ['sessionPersistence'] })
 
     expect(ctx.get('sessionPersistence')).toBeUndefined()
     expect(ctx.get('agentTeams') === undefined).toBe(true)

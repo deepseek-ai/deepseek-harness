@@ -35,7 +35,9 @@ Pick [`fs-local`](../fs-local/README.md) for ordinary host files or [`fs-sandbox
 
 Through `ctx.fs`, resolve paths, read text or bounded bytes, list direct children, and perform guarded mutations. `writeText` stores UTF-8 text and keeps a LF-normalized diff basis; `writeBytes` stores exact bytes with no decoding, no newline normalization, and no diff basis, which is how a consumer materializes content it already holds inside the execution world. `patchText` applies parsed hunks under the same lock as its version check. `deleteFile` removes a regular file. `moveFile` locks both targets, optionally patches the source text, publishes the destination, then removes the source. Guards are optional: omission mutates the current state unconditionally. Failures carry stable `FsError` codes from the runtime `FS_ERROR_CODES` list, which transport validators reuse. Host-backed providers, currently `dsh-fs-local` and the `dsh-fs-sandbox` containment check, classify errno failures with `fsErrorFromErrno`: `ENOENT` and `ENOTDIR` become `FS_NOT_FOUND`, `EACCES` and `EPERM` become `FS_PERMISSION_DENIED`, `EISDIR` where a file is required becomes `FS_NOT_REGULAR_FILE`, and other errno values become `FS_IO_ERROR`, with the original error as `cause`.
 
-On POSIX, `writeText` requests `0644` for new files, subject to the writing host's umask. New files from `writeBytes` use `0600`. Replacements preserve the target's read, write, and execute bits. Moves preserve the source's bits.
+Pass `FsWriteOptions` as the third argument to `writeText` and `writeBytes`. Set `options.createMode` to an integer from `0o000` through `0o777` (`FsCreateMode`). Use `isFsCreateMode(value)` to validate external input. Put any write guard in `options.expected`.
+
+For example, use `{ createMode: 0o644 }` for shared workspace files or `{ createMode: 0o600 }` for private files. On POSIX, the writing host's umask can restrict the requested permissions. New files on Windows inherit directory permissions. Replacements keep the target's read, write, and execute bits. Moves keep the source's bits.
 
 `watch(target, changed, signal)` reports invalidations for one file or a directory's direct entries. It resolves once observation is ready with an asynchronous close function that the caller must await. The signal cancels initialization; unsupported providers reject without polling.
 
@@ -64,6 +66,8 @@ The contract is built on one separation and three commitments:
 |---|---|
 | [`src/index.ts`](src/index.ts) | Service definition: the abstract `FileSystem` class, the `ctx.fs` declaration, and the `fs/*` event vocabulary |
 | [`src/types.ts`](src/types.ts) | Vocabulary: `FsTarget`/`FsTargetKey`, `FsVersion`, `FsObservation`, `FsWriteIntent`, `FsError` and its codes |
+| [`src/create-mode.ts`](src/create-mode.ts) | The 512 permission modes in `FsCreateMode` |
+| [`src/write-options.ts`](src/write-options.ts) | `FsWriteOptions` and the `isFsCreateMode` validator |
 | [`src/errno.ts`](src/errno.ts) | `fsErrorFromErrno`: errno classification into `FsError` codes |
 
 ### How a call flows

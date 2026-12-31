@@ -43,12 +43,12 @@ async function setupWalled(script: Script): Promise<{ ctx: Context; parent: Agen
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx)
   await mountLocalActivations(ctx)
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
-  await ctx.plugin(SandboxedFileSystem, { cwd: workspace })
-  await ctx.plugin(ToolFs)
-  await ctx.plugin(ApprovalService)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(SubagentRuntime)
+  await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
+  await ctx.use(SandboxedFileSystem, { cwd: workspace })
+  await ctx.use(ToolFs)
+  await ctx.use(ApprovalService)
+  await ctx.use(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], new MockAdapter(script))
   const parent = await createTestAgent(ctx,
     brandString<SessionId>('parent'),

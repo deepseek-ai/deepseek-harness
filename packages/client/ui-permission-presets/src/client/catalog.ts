@@ -42,7 +42,7 @@ export class PermissionCatalogDirectory {
    * @param ctx - root Client context carrying Remote and Connection.
    */
   constructor(private readonly ctx: ClientContext) {
-    this.connection = ctx.get('connection') as ConnectionHandle
+    this.connection = ctx.connection
     this.stopCatalog = ctx.remote.$on('permission-presets/catalog-changed', () => {
       this.invalidate()
       this.refresh()

@@ -1,5 +1,5 @@
 /** Optional Remote contribution and reasoning-slot registration lifecycle. */
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, Fiber, FiberState } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -16,14 +16,17 @@ import { TranslationSettings } from './TranslationSettings.tsx'
 import { TranslationPreferencesForm } from './preferences-form.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh } from './locales.ts'
 
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
+
 /** Services required to mount the optional Remote and UI contributions. */
 export const inject = ['remote', 'slots', 'locale', 'configForms']
 
-async function registerUi(ctx: Context, lifetime: AbortController): Promise<void> {
+async function registerUi(ctx: Context, lifetime: AbortController, owner: Fiber): Promise<void> {
   let readTask: Promise<RemoteResult<CotTranslationSnapshot>> | undefined
   let updating: Promise<void> | undefined
   let revision = 0, lastReadRevision = -1, acceptedRevision = -1
-  const isDisposed = (): boolean => lifetime.signal.aborted || ctx.fiber.isDisposed
+  const isDisposed = (): boolean => lifetime.signal.aborted || ctx.fiber.isDisposed || owner.isDisposed
   ctx.effect(() => async () => {
     lifetime.abort()
     await Promise.allSettled([readTask, updating])
@@ -115,11 +118,13 @@ async function registerUi(ctx: Context, lifetime: AbortController): Promise<void
  */
 export async function mountTranslation(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const lifetime = new AbortController()
-  // Effect cleanup waits for pending setup; uid clearance cancels its query first.
-  ctx.on('internal/plugin', (fiber) => { if (fiber === ctx.fiber && fiber.isDisposed) lifetime.abort() })
+  // Effect cleanup waits for pending setup; the fiber signal aborts when the fiber enters unloading, before cleanup runs.
+  ctx.fiber.signal.addEventListener('abort', () => { lifetime.abort() }, { once: true })
   ctx.effect(() => () => { lifetime.abort() }, 'cot-translation: query cancellation')
   const unmountRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote:cotTranslation', ...inject.slice(1)], child => registerUi(child, lifetime))
-  try { await ui } catch (error) { await ui.dispose(); await unmountRemote(); throw error }
+  const owner = ctx.fiber
+  const ui = ctx.inject(['remote:cotTranslation', ...inject.slice(1)], child => registerUi(child, lifetime, owner))
+  const settled = await ui.settle()
+  if (settled.state === FIBER_FAILED) { await ui.dispose(); await unmountRemote(); throw settled.reason }
   return async () => { await ui.dispose(); await unmountRemote() }
 }

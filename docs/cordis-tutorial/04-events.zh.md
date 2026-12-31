@@ -37,7 +37,7 @@ export class StatsService extends Service {
 export const name = 'stats'
 
 export function apply(ctx: Context) {
-  ctx.plugin(StatsService)
+  ctx.use(StatsService)
 }
 ```
 
@@ -85,7 +85,7 @@ export function apply(ctx: Context) {
 |---|---|---|
 | emit | `ctx.emit(name, ...args)` | 同步广播；不会等待或收集返回的 promise 与值。 |
 | parallel | `await ctx.parallel(name, ...args)` | 所有监听器并发运行，并一同等待。 |
-| serial | `await ctx.serial(name, ...args)` | 监听器按顺序运行并等待；第一个非 `null`/`false`/`undefined` 返回值胜出，并停止后续监听器。 |
+| serial | `await ctx.serial(name, ...args)` | 监听器按顺序运行并等待；第一个非 `null`/`undefined` 返回值胜出，并停止后续监听器。 |
 | bail | `ctx.bail(name, ...args)` | serial 的同步版本。 |
 | waterfall（瀑布式事件） | `ctx.waterfall(name, ...args, next)` | 环绕中间件，见下文。 |
 

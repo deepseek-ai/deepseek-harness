@@ -60,9 +60,9 @@ export function apply(ctx: Context): void {
   if (modules?.version !== 'client') {
     throw new Error('client-modules: the Loader has no client module system')
   }
-  ctx.reflect.provide('modules', modules)
+  ctx[Symbol.for('cordis.services') as typeof Context.services].provide('modules', modules)
   const config: SyncedConfigService = {
     resolveConfigByPackage: <C>(packageName: string) => modules.entries.resolveConfigByPackage(packageName) as SyncedConfig<C> | undefined,
   }
-  ctx.reflect.provide('config', config)
+  ctx[Symbol.for('cordis.services') as typeof Context.services].provide('config', config)
 }

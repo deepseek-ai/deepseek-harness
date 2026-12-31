@@ -42,10 +42,10 @@ function llmRuntime(overrides: Partial<LlmRuntime> = {}): LlmRuntime {
 async function createControl(runtime: LlmRuntime, initial?: ModelSelection) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('model-control') })
   const options = initial ?? {}
   const projection = await ctx.sessionProjections.register(modelSelectionProjectionDefinition)

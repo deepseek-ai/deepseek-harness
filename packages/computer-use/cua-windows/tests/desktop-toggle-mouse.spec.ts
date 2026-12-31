@@ -95,7 +95,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     expect(focused.foreground, 'Windows denied foreground to the private fixture').toBe(focused.window)
     expect(focused.buttons).toBe('None')
 
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     const nativeRuntime = new WindowsNativeRuntime(ctx, 25, 'pipe')
     cleanups.push(() => nativeRuntime.dispose())
     const native = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
@@ -255,7 +255,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     await expect.poll(async () => (await fixture.command('focus', FixtureState)).foreground,
       { timeout: 30_000 }).toBe(initial.state.window)
     const { cursor } = await fixture.command('pointer', FixtureState)
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     const runtime = new WindowsNativeRuntime(ctx, 25, 'pipe')
     onTestFinished(() => runtime.dispose())
     const connect = (history: number | 'off' = 30_000, inputGap = Config({}).inputGap,

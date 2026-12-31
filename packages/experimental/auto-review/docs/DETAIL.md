@@ -1,1 +1,1 @@
-![Auto review chosen in the access mode menu, and an approval request for a call it denied](preview.svg)
+![Auto picked in the access mode menu, and a response whose rejected call stopped another call](preview.svg)

@@ -54,7 +54,7 @@ export const CORDIS_CORE_API_PAGES: CordisCoreApiPage[] = [
       { kind: 'decl', file: 'vendor/cordis/src/fiber.ts', symbol: 'Effect' },
       { kind: 'decl', file: 'vendor/cordis/src/fiber.ts', symbol: 'Disposable' },
       { kind: 'decl', file: 'vendor/cordis/src/fiber.ts', symbol: 'EffectMeta' },
-      { kind: 'decl', file: 'vendor/cordis/src/fiber.ts', symbol: 'CordisError' },
+      { kind: 'decl', file: 'vendor/cordis/src/fiber.ts', symbol: 'FiberError' },
       { kind: 'decl', file: 'vendor/cordis/src/fiber.ts', symbol: 'ValidationError' },
     ],
   },
@@ -64,7 +64,7 @@ export const CORDIS_CORE_API_PAGES: CordisCoreApiPage[] = [
     intro: 'Plugin loading and dependency injection.',
     sections: [
       { kind: 'context-merge', file: 'vendor/cordis/src/registry.ts' },
-      { kind: 'decl', file: 'vendor/cordis/src/registry.ts', symbol: 'Plugin' },
+      { kind: 'decl', file: 'vendor/cordis/src/registry.ts', symbol: 'Component' },
       { kind: 'decl', file: 'vendor/cordis/src/registry.ts', symbol: 'Inject' },
     ],
   },

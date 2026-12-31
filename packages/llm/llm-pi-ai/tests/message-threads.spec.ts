@@ -22,8 +22,8 @@ async function route(url: string, compat?: Record<string, unknown>): Promise<Con
   vi.stubEnv('THREAD_GATEWAY_KEY', 'thread-key')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(PiAi, { providers: { 'thread-gateway': {
+  await ctx.use(LlmRuntime)
+  await ctx.use(PiAi, { providers: { 'thread-gateway': {
     apiKeyEnv: 'THREAD_GATEWAY_KEY',
     api: 'anthropic-messages',
     baseURL: url,

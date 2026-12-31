@@ -30,7 +30,7 @@ async function fixture(storage: 'sqlite' | 'jsonl' = 'sqlite') {
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(storage === 'sqlite' ? sqlitePersistence : plugin, { root, compression: 'none' })
+  await ctx.use(storage === 'sqlite' ? sqlitePersistence : plugin, { root, compression: 'none' })
   const writer = await ctx.sessionPersistence.create(header(parentId)); await writer.append([first]); await writer.close()
   return { ctx, root, storage: ctx.sessionPersistence }
 }

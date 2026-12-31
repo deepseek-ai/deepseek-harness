@@ -127,7 +127,7 @@ export class LarkBot extends Adapter<LarkConfig, LarkModes> {
       return await this.api.getImageStream(request.params.imageKey, request.signal)
     })
 
-    ctx.plugin(WsClient, this)
+    ctx.use(WsClient, this)
   }
 
   /** The two modes, built on first use so a bot that never sends needs no mode. */

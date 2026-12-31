@@ -48,14 +48,14 @@ async function mount(answer: (request: Request) => unknown) {
   const base = await boot({ withoutStart: true, config: {} })
   const ctx = base.ctx
   contexts.push(ctx)
-  await ctx.plugin(Satori)
-  await ctx.plugin(MemoryCredentials)
+  await ctx.use(Satori)
+  await ctx.use(MemoryCredentials)
   ctx.provide('attachments', { saveImages: async () => [] } as never)
-  await ctx.plugin(ImService, Config({ retryIntervalMs: 60_000 }))
-  await ctx.plugin(ImConnector)
+  await ctx.use(ImService, Config({ retryIntervalMs: 60_000 }))
+  await ctx.use(ImConnector)
   const fake = fakeHttp(answer)
   ctx.provide('http', fake.http as never)
-  const fiber = ctx.plugin(plugin)
+  const fiber = ctx.use(plugin)
   await fiber
   return { ctx, fiber, requests: fake.requests }
 }

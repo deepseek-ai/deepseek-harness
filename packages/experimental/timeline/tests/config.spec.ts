@@ -29,7 +29,8 @@ describe('fixed report limits', () => {
       ] } as never)
       let value: unknown
       f.ctx.provide('settings', { describe: () => [{ ns: 'other' }, { ns: 'locale', value }] } as never)
-      const integrated = await f.ctx.plugin(Timeline, {})
+      const integrated = f.ctx.use(Timeline, {})
+      await integrated
       for (const invalid of [undefined, null, {}, { preference: 1 }]) {
         value = invalid
         const prompt = await f.ctx.systemPrompt.assemble({ agent: f.agent, scope: f.agent })
@@ -42,7 +43,7 @@ describe('fixed report limits', () => {
       expect(prompt.sections.find(section => section.name === 'timeline:planning')?.text).toContain('简体中文')
       await integrated.dispose()
       standalone.disabled = false
-      await expect(f.ctx.plugin(Timeline, {})).rejects.toThrow('Disable the standalone Timeline')
+      await expect(f.ctx.use(Timeline, {})).rejects.toThrow('Disable the standalone Timeline')
     } finally {
       await f.close()
     }

@@ -829,7 +829,7 @@ describe('lifecycle', () => {
       },
     })
 
-    const mounting = ctx.plugin(sessionCommandsPlugin, Config({}))
+    const mounting = ctx.use(sessionCommandsPlugin, Config({}))
     await openEntered
     const earlyEvent: ImMessageEvent = {
       message: {
@@ -881,14 +881,15 @@ describe('lifecycle', () => {
       return opened
     })
 
-    const sub = ctx.plugin(sessionCommandsPlugin, Config({}))
+    const sub = ctx.use(sessionCommandsPlugin, Config({}))
     await openEntered
     const disposing = sub.dispose()
     releaseOpen()
     await disposing
 
     // The domain opened during the cancelled startup was closed, so mounting again succeeds without `already-open`.
-    const remounted = await ctx.plugin(sessionCommandsPlugin, Config({}))
+    const remounted = ctx.use(sessionCommandsPlugin, Config({}))
+    await remounted
     await remounted.dispose()
     await ctx.fiber.dispose()
   })
@@ -920,7 +921,7 @@ describe('lifecycle', () => {
       return domain
     })
 
-    const sub = ctx.plugin(sessionCommandsPlugin, Config({}))
+    const sub = ctx.use(sessionCommandsPlugin, Config({}))
     await pruneEntered
     const earlyEvent: ImMessageEvent = {
       message: {

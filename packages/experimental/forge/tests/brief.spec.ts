@@ -274,7 +274,7 @@ describe('forge brief watch', () => {
   it('fails the watches of a withdrawn provider at the level each is read at', async () => {
     const provider = briefProvider(1, 2)
     ctx = await forgeContext(config)
-    const fiber = await provide(ctx, provider)
+    const { fiber } = await provide(ctx, provider)
     const list = briefs(ctx, ref(1))
     const panel = snapshots(ctx, ref(2))
     await vi.advanceTimersByTimeAsync(0)
@@ -320,7 +320,7 @@ describe('forge brief watch', () => {
   it('stops a brief watch when the fiber that started it is disposed', async () => {
     const provider = briefProvider(1)
     const context = await setup(provider)
-    const fiber = context.plugin({
+    const fiber = context.use({
       inject: ['forge', 'forge:status'],
       apply(child: Context) {
         child.forge.status.watchBrief(ref(1), () => {})

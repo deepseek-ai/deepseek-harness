@@ -12,6 +12,7 @@ This is a focused semantic review of Cordis ownership and lifecycle. Start a rep
 - [Repository conventions](../../../AGENTS.md): Cordis ownership requirements.
 - [Lifecycle and effects](../../../docs/cordis-tutorial/02-lifecycle-and-effects.md): effect acquisition and disposal.
 - [Services](../../../docs/cordis-tutorial/03-services.md): dependency tracking and service availability.
+- [Cordis service access](../../../docs/core-guidelines/backend.md#b3): check the binding scope and distinguish an optional lookup from permission to start work.
 - [Defensive patterns](../../../docs/defensive-patterns/general.md): quiescent teardown and required completion listeners.
 
 ## Review workflow
@@ -32,7 +33,7 @@ Exclude immutable scalar constants, pure frozen tables, stateless functions, and
 
 Flag an owner that leaves a live effect behind after disposal: listeners, registrations, timers, watchers, child fibers, processes, connections, temporary files, subscriptions, ambient patches, or asynchronous work. Aborting or killing without awaiting settlement is a violation when cleanup can return before owned work stops.
 
-Correctly owned `ctx.on()`, `ctx.plugin()`, and `ctx.effect()` registrations already provide reversal; callers need not retain their early disposers. Unmanaged resources need an owned effect or explicit awaited cleanup. Do not demand rollback of intentional durable writes or remote mutations; temporary and live resources used by those operations still need owners.
+Correctly owned `ctx.on()`, `ctx.use()`, and `ctx.effect()` registrations already provide reversal; callers need not retain their early disposers. Unmanaged resources need an owned effect or explicit awaited cleanup. Do not demand rollback of intentional durable writes or remote mutations; temporary and live resources used by those operations still need owners.
 
 ## P0: cleanup dependency released before consumer completion
 

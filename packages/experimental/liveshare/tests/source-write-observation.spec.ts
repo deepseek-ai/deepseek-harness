@@ -102,18 +102,18 @@ beforeEach(async () => {
 
   ctx = new Context()
   provideWorkingDirectoryFixture(ctx, root)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  await ctx.plugin(FsPolicy)
-  await ctx.plugin(ToolFs)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(LocalFileSystem, { cwd: root })
+  await ctx.use(FsPolicy)
+  await ctx.use(ToolFs)
 
   const key = await standInAgent(brandString<SessionId>(session), root)
   let minted: Scope | undefined
-  await ctx.plugin(Object.assign(
+  await ctx.use(Object.assign(
     (inner: Context) => { minted = createScope(inner, key) },
     { inject: ['tools', 'fs', 'systemPrompt'] },
   ))
@@ -228,7 +228,7 @@ describe('bounded write under the observation policy', () => {
     expect(read.isError).toBe(false)
     // Another writer changes the file directly, as a concurrent owner write would.
     const target = await ctx.fs.resolve(join(root, 'file.txt'))
-    await ctx.fs.writeText(target, 'someone else\n')
+    await ctx.fs.writeText(target, 'someone else\n', { createMode: 0o644 })
 
     const result = await call('write', { file_path: join(root, 'file.txt'), content: 'viewer\n' })
 

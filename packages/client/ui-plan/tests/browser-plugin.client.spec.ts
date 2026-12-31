@@ -51,7 +51,7 @@ const SID = 's-plan' as SessionId
 async function bench() {
   const ctx = new Context()
   const preview = providePreview(ctx)
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const slots = ctx.get('slots') as SlotRegistry
   slots.register({
     name: 'root',
@@ -83,9 +83,9 @@ describe('ui-plan browser apply', () => {
         return EMPTY_CHAT_SNAPSHOT.nodes.turnDataSource(turn, kind)
       },
     } })
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    const fiber = b.ctx.use({ inject: [...inject], apply })
     try {
-      await fiber.await()
+      await fiber
       const entry = b.slots.entries('conversation.chat.turnTail')[0]!
       const resolve = entry.inject as NonNullable<typeof entry.inject> & ((sessionId: SessionId) => PlanCardsInjected)
       const injected = resolve(SID)
@@ -120,9 +120,9 @@ describe('ui-plan browser apply', () => {
     b.openResource.mockImplementation(controller.openResource.bind(controller))
     b.openResourceIn.mockImplementation(controller.openResourceIn.bind(controller))
     b.subagentAddress.mockReturnValue({ parentSessionId: parent, childSessionId: child, mode: 'continuable' })
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    const fiber = b.ctx.use({ inject: [...inject], apply })
     try {
-      await fiber.await()
+      await fiber
       const card = b.slots.entries('conversation.chat.turnTail')[0]!
       const opener = (card.inject as unknown as (sessionId: SessionId) => PlanOpenInjected)(child)
       const plan = submittedPlan({ type: 'tool/call', data: { callId: 'child-plan', name: 'exit_plan_mode', arguments: '{"plan":"# Child plan"}' } })!
@@ -154,12 +154,12 @@ describe('ui-plan browser apply', () => {
   it('waits until conversation declares the plan seat', async () => {
     const ctx = new Context()
     providePreview(ctx)
-    await ctx.plugin(SlotRegistry).await()
+    await ctx.use(SlotRegistry)
     ctx.provide('remote', { commands: {} })
     ctx.provide('remote:commands', {})
     ctx.provide('locale', new LocaleRuntime(ctx))
-    const fiber = ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = ctx.use({ inject: [...inject], apply })
+    await fiber
     expect(ctx.slots.entries('conversation.input.plan')).toHaveLength(0)
     ctx.slots.register({
       name: 'root', children: { 'conversation.input.plan': { kind: 'single', scope: 'session' } },
@@ -170,8 +170,8 @@ describe('ui-plan browser apply', () => {
 
   it('registers the chip, executes /plan off, and unregisters on teardown', async () => {
     const b = await bench()
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = b.ctx.use({ inject: [...inject], apply })
+    await fiber
     const entry = b.slots.entries('conversation.input.plan')[0]!
     expect(entry.component).toBe(PlanChip)
     const injected = (entry.inject as unknown as (id: SessionId) => PlanChipInjected)(SID)
@@ -200,9 +200,9 @@ describe('ui-plan browser apply', () => {
   })
   it('binds both entry points to the same Session resource and removes the sidebar seats', async () => {
     const b = await bench()
-    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    const fiber = b.ctx.use({ inject: [...inject], apply })
     try {
-      await fiber.await()
+      await fiber
       const removeFileEntry = b.slots.register({ name: 'conversation.chat.turnTail', id: 'test-file-deliveries' }, () => null)
       expect(b.slots.entries('conversation.chat.turnTail')).toHaveLength(2)
       removeFileEntry()

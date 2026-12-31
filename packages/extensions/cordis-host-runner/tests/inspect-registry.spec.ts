@@ -40,7 +40,7 @@ beforeEach(async () => {
   results = []
   disposers = []
   ctx = new Context()
-  const mounted = ctx.plugin(CordisInspectRegistryService, 100)
+  const mounted = ctx.use(CordisInspectRegistryService, 100)
   fiber = mounted
   await mounted
   registry = ctx.cordisInspect
@@ -82,9 +82,9 @@ function answer(query: ReturnType<typeof start>) {
 }
 
 async function connectGatewayClient(): Promise<AbortController> {
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
-  await ctx.plugin(TypertGateway)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
+  await ctx.use(TypertGateway)
   ctx.effect(() => ctx.typertGateway.registerRemoteEvents(async function* (signal) {
     await new Promise<void>((resolve) => { signal.addEventListener('abort', () => { resolve() }, { once: true }) })
   }, { home: '/fixture' }))
@@ -113,9 +113,9 @@ describe('Client inspect completion', () => {
   })
 
   it('does not dispatch a query when the Gateway has no connected Client', async () => {
-    await ctx.plugin(TypertRegistry)
-    await ctx.plugin(RemoteAccessService)
-    await ctx.plugin(TypertGateway)
+    await ctx.use(TypertRegistry)
+    await ctx.use(RemoteAccessService)
+    await ctx.use(TypertGateway)
     const query = start()
     expect(requests).toEqual([])
     expect(vi.getTimerCount()).toBe(0)

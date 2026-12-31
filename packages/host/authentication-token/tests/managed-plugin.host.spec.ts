@@ -30,10 +30,10 @@ async function host() {
   })
   const credentials = new RecordCredentials()
   ctx.provide('credentials', credentials)
-  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
-  await ctx.plugin(Connection)
+  await ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
+  await ctx.use(Connection)
   const origin = () => ctx.webServer.getOrigin()
-  const mount = () => ctx.plugin(Token, { logoutCloseTimeoutMs: 40 })
+  const mount = () => ctx.use(Token, { logoutCloseTimeoutMs: 40 })
   const exchange = async () => {
     const auth = await BrowserAuth.create(ctx, ctx.credentials, 30)
     return fetch(auth.authenticatedUrl(origin()), { redirect: 'manual' })
@@ -112,9 +112,9 @@ function management(ctx: Context, peer: PeerScope, method = 'requestLogout') {
 }
 
 async function mountGateway(ctx: Context) {
-  await ctx.plugin(Registry)
-  await ctx.plugin(RemoteAccess)
-  await ctx.plugin(Gateway)
+  await ctx.use(Registry)
+  await ctx.use(RemoteAccess)
+  await ctx.use(Gateway)
 }
 
 async function gatewayLogins(legacyTarget = false) {
@@ -123,7 +123,7 @@ async function gatewayLogins(legacyTarget = false) {
   const token = mount()
   await token
   await mountGateway(ctx)
-  const hub = ctx.plugin(DeviceHub)
+  const hub = ctx.use(DeviceHub)
   await hub
   const actorCookie = await login()
   const targetCookie = legacyTarget ? previousCookie(fixture.credentials, new URL(fixture.origin()).host) : await login()
@@ -145,7 +145,7 @@ async function gatewayLogins(legacyTarget = false) {
 it('releases an unregistered Peer and preserves accepted carriers when a later device registration fails', async () => {
   const { ctx, mount, login, socket, admit } = await host()
   await mount()
-  const hub = ctx.plugin(DeviceHub)
+  const hub = ctx.use(DeviceHub)
   await hub
   const cookie = await login()
   const bind = vi.spyOn(DeviceHub.prototype, 'bindLogin')
@@ -184,7 +184,7 @@ it('releases an unregistered Peer and preserves accepted carriers when a later d
 it('adds a reported browser name to a released login with an unknown login time and platform', async () => {
   const { ctx, credentials, origin, mount, socket, admit } = await host()
   await mount()
-  await ctx.plugin(DeviceHub)
+  await ctx.use(DeviceHub)
   const cookie = previousCookie(credentials, new URL(origin()).host)
   const carrier = socket()
   const accepted = admit(cookie, carrier)
@@ -200,7 +200,7 @@ it('adds a reported browser name to a released login with an unknown login time 
 it('lists one device when an identified Token login reconnects before reporting its profile', async () => {
   const { ctx, mount, login, socket, admit } = await host()
   await mount()
-  await ctx.plugin(DeviceHub)
+  await ctx.use(DeviceHub)
   const cookie = await login()
   const carrier = socket()
   const original = admit(cookie, carrier)
@@ -228,7 +228,7 @@ it('lists one device when an identified Token login reconnects before reporting 
 it('restores each live Token login’s last recognized device when only the Hub reloads', async () => {
   const { ctx, mount, login, socket, admit } = await host()
   await mount()
-  const hub = ctx.plugin(DeviceHub)
+  const hub = ctx.use(DeviceHub)
   await hub
   const first = admit(await login(), socket())
   const second = admit(await login(), socket())
@@ -275,7 +275,7 @@ it('registers existing browser Peers when Hub mounts and signs out the target on
   if (!actor || !target) throw new Error('Missing authenticated browser Peer')
   expect(actor.id).not.toBe(target.id)
 
-  await ctx.plugin(DeviceHub)
+  await ctx.use(DeviceHub)
   expect(ctx.deviceHub.lookup(actor)).toBeDefined()
   expect(ctx.deviceHub.lookup(target)).toBeDefined()
   const actorProfile = randomUUID(), targetProfile = randomUUID()
@@ -334,7 +334,7 @@ it('keeps ordinary Token admission available when saving the first device bindin
   const { ctx, credentials, mount, login, admit, socket, tab } = await host()
   await mount()
   await mountGateway(ctx)
-  await ctx.plugin(DeviceHub)
+  await ctx.use(DeviceHub)
   const cookie = await login()
   const first = await tab(cookie)
   const original = credentials.modifyRecord.bind(credentials)

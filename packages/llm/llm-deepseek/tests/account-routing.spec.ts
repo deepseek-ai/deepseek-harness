@@ -41,12 +41,12 @@ async function harness() {
     LlmRuntime, SessionStore, PersistedSessionDataService, SessionProjectionRegistry, SystemPrompt, ToolRuntime, NativeToolRegistry,
     AgentRegistry,
   ]) {
-    await ctx.plugin(plugin)
+    await ctx.use(plugin)
   }
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(DeepSeek, {})
-  await ctx.plugin(AccountProvider, {})
+  await ctx.use(AgentLoop, {})
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(DeepSeek, {})
+  await ctx.use(AccountProvider, {})
   return ctx
 }
 
@@ -63,10 +63,10 @@ it('never falls back to an API key while signed out', async () => {
   vi.stubEnv('DEEPSEEK_API_KEY', 'fixture-api-key')
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(DeepSeek, {})
-  await ctx.plugin(AccountProvider, {})
+  await ctx.use(LlmRuntime)
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(DeepSeek, {})
+  await ctx.use(AccountProvider, {})
   const fetch = vi.spyOn(globalThis, 'fetch')
   const result = await assemble(ctx, { provider: 'deepseek-account', model: 'deepseek-v4-flash', messages: [] })
   expect(result.finish).toMatchObject({ kind: 'error', failure: { code: 'ACCOUNT_SIGN_IN_REQUIRED' } })
@@ -194,10 +194,10 @@ it('never borrows an account token for a missing API key', async () => {
   contexts.push(ctx)
   const resolveToken = vi.fn(async (_url: string) => 'fixture-account-token')
   registerAccountSource(ctx, { token: url => resolveToken(url) })
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(DeepSeek, {})
-  await ctx.plugin(AccountProvider, {})
+  await ctx.use(LlmRuntime)
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(DeepSeek, {})
+  await ctx.use(AccountProvider, {})
   const fetch = vi.spyOn(globalThis, 'fetch')
   const result = await assemble(ctx, { provider: 'deepseek-official', model: 'deepseek-v4-flash', messages: [] })
   expect(result.finish).toMatchObject({ kind: 'error', failure: { code: 'MISSING_CREDENTIAL' } })
