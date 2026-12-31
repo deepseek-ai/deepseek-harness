@@ -101,7 +101,6 @@ export class ReferenceChipNode extends DecoratorNode<ReferenceChipData> {
     return {
       ...super.exportJSON(),
       type: 'reference-chip',
-      version: 1,
       source: this.__source,
       ref: this.__ref,
       label: this.__label,
