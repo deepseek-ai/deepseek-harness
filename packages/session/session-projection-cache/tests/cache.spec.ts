@@ -172,15 +172,16 @@ async function harness(options: HarnessOptions = {}) {
   contexts.push(ctx)
   // The cache opens its domain through the storage stack; the json backend
   // lands the per-record tree under this tmp root.
-  await ctx.plugin(Storage)
-  await ctx.plugin({ name: storageJsonName, inject: storageJsonInject, apply: storageJsonApply, Config: storageJsonConfig }, { root })
-  await ctx.plugin({ name: storageDomainName, inject: storageDomainInject, apply: storageDomainApply, Config: storageDomainConfig }, { backend: 'json' })
-  await ctx.plugin(SessionStore)
-  if (options.persistence === true) await ctx.plugin(JsonlPersistence, { root: join(root, 'sessions'), compression: 'none' })
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(Storage)
+  await ctx.use({ name: storageJsonName, inject: storageJsonInject, apply: storageJsonApply, Config: storageJsonConfig }, { root })
+  await ctx.use({ name: storageDomainName, inject: storageDomainInject, apply: storageDomainApply, Config: storageDomainConfig }, { backend: 'json' })
+  await ctx.use(SessionStore)
+  if (options.persistence === true) await ctx.use(JsonlPersistence, { root: join(root, 'sessions'), compression: 'none' })
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
   await ctx.sessionProjections.register(marksUnit(options.stateVersion))
-  const fiber = await ctx.plugin(SessionProjectionCache, options.config ?? { writeEveryEvents: 100, writeIntervalMs: 60_000 })
+  const fiber = ctx.use(SessionProjectionCache, options.config ?? { writeEveryEvents: 100, writeIntervalMs: 60_000 })
+  await fiber
   return { ctx, root, fiber, cache: ctx.sessionProjectionCache }
 }
 
@@ -204,7 +205,7 @@ function whenWritten(ctx: Context, id: SessionId): Promise<void> {
 
 /** Register the secondary unit on its own fiber, so a test can release it before a Session detaches. */
 function releasableSecondaryUnit(ctx: Context) {
-  return ctx.plugin(Object.assign(async (inner: Context) => {
+  return ctx.use(Object.assign(async (inner: Context) => {
     await inner.sessionProjections.register(secondaryMarksUnit)
   }, { inject: ['sessionProjections'] }))
 }
@@ -212,9 +213,10 @@ function releasableSecondaryUnit(ctx: Context) {
 /** Create a Session owned by its own fiber; disposing `owner` detaches it. */
 async function ownedSession(ctx: Context, id: SessionId) {
   let session: SessionInterface | undefined
-  const owner = await ctx.plugin(Object.assign(async (inner: Context) => {
+  const owner = ctx.use(Object.assign(async (inner: Context) => {
     session = await createLiveSession(inner, { id })
   }, { inject: ['sessions'] }))
+  await owner
   if (session === undefined) throw new Error('session was not created')
   return { session, owner }
 }
@@ -299,9 +301,10 @@ describe('SessionProjectionCache write policy', () => {
     const created = whenWritten(ctx, id)
     // Sessions dispose with their owning fiber: create in a child plugin.
     let session: SessionInterface | undefined
-    const owner = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const owner = ctx.use(Object.assign(async (inner: Context) => {
       session = await createLiveSession(inner, { id })
     }, { inject: ['sessions'] }))
+    await owner
     if (session === undefined) throw new Error('session was not created')
     await created
     mark(session, ['live'])
@@ -313,7 +316,8 @@ describe('SessionProjectionCache write policy', () => {
 
   it('writes the last state of a unit released before the detach write', async () => {
     const { ctx, root } = await harness()
-    const unitOwner = await releasableSecondaryUnit(ctx)
+    const unitOwner = releasableSecondaryUnit(ctx)
+    await unitOwner
     const id = brandString<SessionId>('released-exact')
     const created = whenWritten(ctx, id)
     const { session, owner } = await ownedSession(ctx, id)
@@ -335,7 +339,8 @@ describe('SessionProjectionCache write policy', () => {
 
   it('keeps a released unit at the event it reached while later events advance the live units', async () => {
     const { ctx, root } = await harness()
-    const unitOwner = await releasableSecondaryUnit(ctx)
+    const unitOwner = releasableSecondaryUnit(ctx)
+    await unitOwner
     const id = brandString<SessionId>('released-behind')
     const created = whenWritten(ctx, id)
     const { session, owner } = await ownedSession(ctx, id)
@@ -469,14 +474,14 @@ describe('SessionProjectionCache write policy', () => {
     roots.push(root)
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin(Storage)
-    await ctx.plugin({ name: storageJsonName, inject: storageJsonInject, apply: storageJsonApply, Config: storageJsonConfig }, { root })
-    await ctx.plugin({ name: storageDomainName, inject: storageDomainInject, apply: storageDomainApply, Config: storageDomainConfig }, { backend: 'json' })
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.use(Storage)
+    await ctx.use({ name: storageJsonName, inject: storageJsonInject, apply: storageJsonApply, Config: storageJsonConfig }, { root })
+    await ctx.use({ name: storageDomainName, inject: storageDomainInject, apply: storageDomainApply, Config: storageDomainConfig }, { backend: 'json' })
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
     await ctx.sessionProjections.register(marksUnit())
-    await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 100, writeIntervalMs: 60_000 })
+    await ctx.use(SessionProjectionCache, { writeEveryEvents: 100, writeIntervalMs: 60_000 })
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     // A directory where the record document must land makes the atomic
     // rename fail — including the creation write, so no row ever lands.

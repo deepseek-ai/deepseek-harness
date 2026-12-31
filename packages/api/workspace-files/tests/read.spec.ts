@@ -304,7 +304,8 @@ it('preserves filesystem IO errors when a connected host fails to run the operat
     sessionId: harness.scope.sessionId,
     roots: [{ host: { kind: 'exec-host' as const, id: 'build' }, rootDir: '/remote' }],
   }
-  const plugin = await harness.ctx.plugin(() => { endpoint() })
+  const plugin = harness.ctx.use(() => { endpoint() })
+  await plugin
   try {
     await expect(endpoint().stat(remote, { hostId: 'build', path: '/remote/a' }, signal())).rejects.toMatchObject({ code: 'FS_IO_ERROR' })
   } finally {

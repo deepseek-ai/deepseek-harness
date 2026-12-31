@@ -1,6 +1,6 @@
 /** Shared Session fixtures: independent writable logs, Store-published live Sessions, and decoded-log replay. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 import {
   buildSessionHeader,
@@ -103,13 +103,13 @@ function track(ctx: Context): Context {
 
 beforeEach(async () => {
   memory = track(new Context())
-  await memory.plugin(MemorySessionDataService)
+  await memory.use(MemorySessionDataService)
 })
 
 async function storeContext(): Promise<Context> {
   const ctx = track(new Context())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
   return ctx
 }
 
@@ -331,13 +331,13 @@ describe('createUnpublishedSession', () => {
     expect(bare.get('sessionData')).toBeUndefined()
 
     const persisted = track(new Context())
-    await persisted.plugin(PersistedSessionDataService)
+    await persisted.use(PersistedSessionDataService)
     await expect(createUnpublishedSession(persisted, { id: id('unpublished-wrong-provider') })).rejects.toThrow(message)
   })
 
   it('uses the provider of each calling Context and releases no resources the returned logs need', async () => {
     const other = track(new Context())
-    await other.plugin(MemorySessionDataService)
+    await other.use(MemorySessionDataService)
     expect(Object.is(memory.get('sessionData'), other.get('sessionData'))).toBe(false)
     const [first, second] = await Promise.all([
       createUnpublishedSession(memory, { id: id('unpublished-owner-a') }),
@@ -354,12 +354,12 @@ describe('createUnpublishedSession', () => {
 describe('createDetachedSession', () => {
   it('creates an unentered Session over the persisted provider without a backend and closes its data on unload', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
     const created = vi.fn()
     ctx.on('session/created', created)
     const closes: string[] = []
-    const owner = await ctx.plugin({
+    const owner = ctx.use({
       inject: ['sessionData'],
       async apply(owner: Context) {
         const session = await createDetachedSession(owner, { id: id('detached-persisted'), seed: completedTurn(), meta: { cwd: '/work' } })
@@ -374,6 +374,7 @@ describe('createDetachedSession', () => {
         expect(close).not.toHaveBeenCalled()
       },
     })
+    await owner
     expect(created).not.toHaveBeenCalled()
     await owner.dispose()
     expect(closes).toEqual([id('detached-persisted')])
@@ -384,7 +385,7 @@ describe('createDetachedSession', () => {
     const ctx = new Context()
     await expect(createDetachedSession(ctx, { id: id('detached-missing') }))
       .rejects.toThrow('createDetachedSession requires ctx.sessionData mounted in the calling test setup')
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     await expect(createDetachedSession(ctx, { id: id('detached-other'), header: buildSessionHeader(id('detached-header')) }))
       .rejects.toThrow('session header id "detached-header" does not match session id "detached-other"')
     const projected = await createDetachedSession(ctx, { id: id('detached-projected'), projections: [editProjection] })
@@ -477,15 +478,15 @@ describe('createLiveSession', () => {
 
   it('keeps a Memory provider the test already mounted', async () => {
     const ctx = track(new Context())
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
-    const mountedFibers = ctx.registry.get(MemorySessionDataService)?.fibers.size
+    await ctx.use(SessionStore)
+    await ctx.use(MemorySessionDataService)
+    const mountedFibers = ctx[Context.components].get(MemorySessionDataService)?.fibers.size
     expect(mountedFibers).toBe(1)
 
     const session = await createLiveSession(ctx, { id: id('live-existing-provider') })
 
     expect(Object.getPrototypeOf(ctx.get('sessionData'))).toBe(MemorySessionDataService.prototype)
-    expect(ctx.registry.get(MemorySessionDataService)?.fibers.size).toBe(mountedFibers)
+    expect(ctx[Context.components].get(MemorySessionDataService)?.fibers.size).toBe(mountedFibers)
     expect(ctx.sessions.get(session.id)).toBe(session)
   })
 
@@ -513,14 +514,14 @@ describe('createLiveSession', () => {
 
   it('rejects a calling Context without a mounted sessionData provider and leaves it unchanged', async () => {
     const ctx = track(new Context())
-    await ctx.plugin(SessionStore)
+    await ctx.use(SessionStore)
     expect(ctx.get('sessionData')).toBeUndefined()
 
     await expect(createLiveSession(ctx, { id: id('live-no-data-service') }))
       .rejects.toThrow('createLiveSession requires ctx.sessionData; mount MemorySessionDataService in the calling test setup')
 
     expect(ctx.get('sessionData')).toBeUndefined()
-    expect(ctx.registry.get(MemorySessionDataService)?.fibers.size ?? 0).toBe(0)
+    expect(ctx[Context.components].get(MemorySessionDataService)?.fibers.size ?? 0).toBe(0)
     expect(ctx.sessions.list()).toEqual([])
   })
 
@@ -554,10 +555,11 @@ describe('createLiveSession', () => {
 
     const sessionId = id('live-owned')
     const owned: { session?: SessionInterface } = {}
-    const owner = await ctx.plugin({
+    const owner = ctx.use({
       inject: ['sessions'],
       async apply(owner: Context) { owned.session = await createLiveSession(owner, { id: sessionId, seed: completedTurn() }) },
     })
+    await owner
     const session = owned.session
     if (session === undefined) throw new Error('the owning plugin did not create a Session')
 
@@ -587,10 +589,11 @@ describe('createLiveSession', () => {
     const disposed: SessionInterface[] = []
     ctx.on('session/created', session => created.push(session))
     ctx.on('session/disposed', session => disposed.push(session))
-    const owner = await ctx.plugin({
+    const owner = ctx.use({
       inject: ['sessions'],
       async apply(owner: Context) { await createLiveSession(owner, { id: sessionId }) },
     })
+    await owner
     expect(ctx.sessions.get(sessionId)).toBe(created[0])
     vi.spyOn(ArraySessionData.prototype, 'close').mockRejectedValueOnce(new Error('provider close failed'))
 
@@ -666,7 +669,7 @@ describe('createLiveSession', () => {
     const ownerStarted = Promise.withResolvers<Context>()
     const published = Promise.withResolvers<undefined>()
 
-    const loading = ctx.plugin({
+    const loading = ctx.use({
       name: 'pending-live-fixture-owner',
       inject: ['sessions'],
       async apply(owner: Context) {
@@ -689,7 +692,7 @@ describe('createLiveSession', () => {
     // A disposal requested during loading leaves the owner live until loading finishes, so publication proceeds.
     await published.promise
     await disposing
-    await loading
+    expect(await loading.settle()).toMatchObject({ state: FiberState.DISPOSED })
     expect(create).toHaveBeenCalledTimes(1)
     expect(close).toHaveBeenCalledTimes(1)
     expect(events).toEqual([`created:${sessionId}`])

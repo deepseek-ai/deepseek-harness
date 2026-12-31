@@ -505,16 +505,16 @@ describe('ConfigForms.get', () => {
     let theme!: ConfigForm<UiTestSettings>
     let locale!: ConfigForm<UiTestSettings>
     new TestRemote(ctx, { settings: { describe: describeCall } })
-    await ctx.plugin(ConfigForms, { mirror, schema: settingsSchema }).await()
+    await ctx.use(ConfigForms, { mirror, schema: settingsSchema })
     expect(ctx.configForms.describe()).toBe(mirror)
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       inject: ['remote', 'configForms'],
       apply: (plugin: Context) => {
         theme = plugin.configForms.get<UiTestSettings>('ui-test')
         locale = plugin.configForms.get<UiTestSettings>('ui-test')
       },
     })
-    await fiber.await()
+    await fiber
     await vi.waitFor(() => {
       expect(theme.getSnapshot()).toMatchObject({ status: 'ready', value: { preference: 'dark' } })
       expect(locale.getSnapshot()).toMatchObject({ status: 'ready', value: { preference: 'dark' } })

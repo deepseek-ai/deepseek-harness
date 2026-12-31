@@ -72,8 +72,8 @@
       config:
         pythonEnvironment: !!js "process.env.DSH_PRIMARY_RUNTIME ? 'workspace-dependencies' : 'user'"
 
-# The skill catalog lists dsh-doc, as the Desktop standard, PTC, and Creator
-# presets do; its instructions load only when the model calls `skill`. The
+# The skill catalog lists dsh-doc, as Agent Mode and Legacy mode do on Desktop.
+# Its instructions load only when the model calls `skill`. The
 # path resolves through this package's `@deepseek-ai/dsh-agent-preset`
 # dependency, which no plugin row names.
 - id: skill-filesystem
@@ -114,7 +114,7 @@
     - id: deliverable-file-references
       name: '@deepseek-ai/dsh-deliverable-file-references'
 
-# Runtime inspection, as the Desktop standard and Creator presets expose it.
+# Runtime inspection, as Agent Mode and Legacy mode expose it on Desktop.
 # The runner mounts the registry and its Host providers once per process; the
 # directory lists no Client providers because the SDK serves no browser.
 - insert:

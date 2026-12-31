@@ -120,13 +120,18 @@ export interface Session {
   readonly currentBatchPublication: SessionEvent | undefined
 
   /**
-   * Append consecutive events together after validating every candidate and dispatch.
+   * Append consecutive events together after validating every candidate.
    * Observers read the complete committed log and final message surface.
    * Listener registration changes during publication take effect on the next append.
    * Persistence listeners retain their own durability rules.
    * @param inputs - event payloads and surface intents in commit order. An empty array records no events.
    * @returns immutable committed events in the same order.
-   * @throws if the Session cannot accept writes, including an empty append, or any candidate or synchronous dispatch validation fails.
+   * @throws if the Session cannot accept writes, including an empty append, or
+   *   any candidate fails validation. For a store-owned, announced Session,
+   *   every frozen candidate is checked synchronously through the owner
+   *   carrier's `session/before-append` bail before any member is written: the
+   *   first returned `Error` rejects the whole group, and an unexpected throw
+   *   propagates unchanged without changing the log.
    */
   append(inputs: readonly SessionEventInput[]): readonly SessionEvent[]
 
@@ -168,9 +173,13 @@ export interface Session {
    *   copies each nested value once, so a stateful getter cannot supply one value
    *   to validation and another to storage. The event log is the durable source
    *   of truth, so a bad event fails at the append site rather than later during
-   *   a backend flush. A synchronous internal dispatch validation failure or an
-   *   append reentered while this acceptance/publication boundary is open also
-   *   rejects before the log changes.
+   *   a backend flush. For a store-owned, announced Session, the frozen
+   *   candidate is checked synchronously through the owner carrier's
+   *   `session/before-append` bail before the log changes: the first returned
+   *   `Error` rejects the append, and an unexpected throw propagates unchanged.
+   *   An append reentered while this acceptance/publication boundary is open
+   *   also rejects before the log changes. An array append checks every frozen
+   *   candidate first, so one rejection rejects the whole batch.
    */
   append<T extends SessionEventType>(
     type: T,

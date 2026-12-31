@@ -55,6 +55,8 @@ interface RowEnvironment {
   settled?: Readonly<Record<string, readonly unknown[]>>
   /** Pending steers mirrored by the durable Inbox projection. */
   inbox?: { readonly 'next-turn': readonly unknown[]; readonly 'next-step': readonly unknown[] }
+  /** Step-admitting messages mirrored by the admitting projection. */
+  admitting?: { readonly admitting: readonly unknown[]; readonly settled?: readonly unknown[] }
   /** The injected reopen verb; absent = a panel is always there to show. */
   revealPanel?: (callId: string) => boolean
   /** The injected read-only verb; absent = a provider is always there. */
@@ -66,8 +68,11 @@ function rowProps(block: ToolCallBlock, env: RowEnvironment = {}): Parameters<ty
     active: (env.answerable ?? []).map(callId => ({ callId })),
     settled: Object.entries(env.settled ?? {}).map(([callId, answers]) => ({ callId, answers })),
   }
-  const useProjection = (key: string, select: (value: unknown) => unknown) =>
-    select(key === 'inbox' ? env.inbox : view)
+  const useProjection = (key: string, select: (value: unknown) => unknown) => {
+    if (key === 'inbox') return select(env.inbox)
+    if (key === 'admitting') return select(env.admitting)
+    return select(view)
+  }
   const props = {
     useDisclosure, callId: 'c1', toolName: 'ask_user_question', t,
     ...('kind' in block ? { phase: 'result', block } : { phase: block.phase, block }),

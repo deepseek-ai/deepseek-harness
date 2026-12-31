@@ -27,7 +27,7 @@ let page: FeishuPage
 
 beforeAll(async () => {
   host = await createHost()
-  await host.ctx.plugin(Feishu, { binDir: host.binDir })
+  await host.ctx.use(Feishu, { binDir: host.binDir })
   page = host.pages[0]!
 })
 

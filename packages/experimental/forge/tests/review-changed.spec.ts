@@ -87,7 +87,7 @@ describe('forge/review-changed', () => {
     provider.review = { write: async () => ({ ok: true }) }
     await provide(ctx, provider)
     const listener = vi.fn()
-    const fiber = ctx.plugin({ inject: ['forge'], apply(child: Context) { child.on('forge/review-changed', listener) } })
+    const fiber = ctx.use({ inject: ['forge'], apply(child: Context) { child.on('forge/review-changed', listener) } })
     await fiber
     await ctx.forge.review.write(ref(3), resolve, new AbortController().signal)
     await vi.waitFor(() => { expect(listener).toHaveBeenCalledTimes(1) })

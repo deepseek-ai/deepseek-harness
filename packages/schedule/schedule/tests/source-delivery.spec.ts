@@ -1,6 +1,6 @@
 /** Source delivery shares task admission, durable acknowledgement, and disposal with Schedule management. */
 import { afterEach, assert, beforeEach, expect, it, vi } from 'vitest'
-import { FiberState, type Context, type Fiber } from '@deepseek-ai/cordis'
+import { FiberState, Context, type Fiber } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import { createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { AutomationCandidate } from '../src/source-types.ts'
@@ -139,7 +139,7 @@ it('admits an earlier declared consumer only after Schedule becomes ready', asyn
   let consumer: Fiber | undefined
   const test = await harness({
     onContext: (ctx) => {
-      consumer = ctx.plugin({
+      consumer = ctx.use({
         name: 'source-consumer-ordering',
         inject: ['schedule'],
         apply(ctx: Context) { submit = candidate => ctx.schedule.submit(ID, candidate) },
@@ -152,7 +152,8 @@ it('admits an earlier declared consumer only after Schedule becomes ready', asyn
   active.push(test)
   const agent = await agentFor(test.ctx, TARGET)
   test.resolve.mockResolvedValue({ agent })
-  await expect(consumer!.await()).resolves.toMatchObject({ state: FiberState.ACTIVE })
+  await consumer!
+  expect(consumer!.state).toBe(FiberState.ACTIVE)
   await submit!({ text: INPUT })
   expect(agent.followup).toHaveBeenCalledOnce()
   expect(taskTable(test.ctx).get(ID)?.lastDelivery).toBeDefined()
@@ -358,7 +359,7 @@ it('recovers the last queued identity without delivering the newly refused sourc
   test.resolve.mockResolvedValue({ agent: { ...test.agent, inbox, followup, whenIdle: () => idle.promise } })
   vi.setSystemTime(Date.now() + 60_000)
   try {
-    await test.ctx.plugin(ScheduleService)
+    await test.ctx.use(ScheduleService)
     await expect(test.ctx.schedule.submit(ID, { text: 'current candidate must not be delivered' })).rejects.toMatchObject(
       rejected('SOURCE_TASK_BUSY'),
     )
@@ -521,10 +522,11 @@ it('deletes a task only after an accepted source delivery commits its receipt', 
 it('refuses an unloaded caller while its accepted submission still completes in the runtime FIFO', async () => {
   const test = await setup()
   let scoped: ScheduleService | undefined
-  const consumer = await test.ctx.plugin({
+  const consumer = test.ctx.use({
     inject: ['schedule'],
     apply(ctx: Context) { scoped = ctx.schedule },
   })
+  await consumer
   const entered = Promise.withResolvers<undefined>()
   const release = releaseGate()
   test.flush.mockImplementationOnce(async () => { entered.resolve(undefined); await release.promise })
@@ -534,7 +536,7 @@ it('refuses an unloaded caller while its accepted submission still completes in 
     await entered.promise
     closing = Promise.resolve(consumer.dispose())
     await closing
-    await expect(scoped!.submit(ID, { text: 'After caller unload' })).rejects.toMatchObject({ code: 'INACTIVE_EFFECT' })
+    await expect(scoped!.submit(ID, { text: 'After caller unload' })).rejects.toMatchObject({ code: 'DISPOSED' })
     expect(taskTable(test.ctx).get(ID)?.lastDelivery).toBeUndefined()
     release.resolve(undefined)
     await work
@@ -551,13 +553,14 @@ it('delivers an observation while the caller is unloading during restart', async
   const entered = Promise.withResolvers<undefined>()
   const release = releaseGate()
   let scoped: ScheduleService | undefined
-  const consumer = await test.ctx.plugin({
+  const consumer = test.ctx.use({
     inject: ['schedule'],
     apply(ctx: Context) {
       scoped = ctx.schedule
       ctx.effect(() => async () => { entered.resolve(undefined); await release.promise })
     },
   })
+  await consumer
   const restarting = consumer.restart()
   try {
     await entered.promise
@@ -578,7 +581,7 @@ it.each(['restart', 'replace'])('refuses a captured stopped service after %s', a
   const immediate = test.submit(INPUT)
   await expect(immediate).rejects.toMatchObject({ code: 'SOURCE_TASK_RECEIVER_UNAVAILABLE' })
   await stopping
-  if (mode === 'replace') await test.ctx.plugin(ScheduleService)
+  if (mode === 'replace') await test.ctx.use(ScheduleService)
   await expect(test.submit(INPUT)).rejects.toMatchObject({ code: 'SOURCE_TASK_RECEIVER_UNAVAILABLE' })
   expect(test.agent.followup).not.toHaveBeenCalled()
   await test.ctx.schedule.submit(ID, { text: INPUT })
@@ -602,9 +605,10 @@ it('unloads an unused provider before releasing an unrelated FIFO write or its q
       if (blocking) { entered.resolve(undefined); await release.promise }
     } }),
   })
-  const provider = await test.ctx.plugin({
+  const provider = test.ctx.use({
     apply(ctx: Context) { ctx.provide('sessionController', { resolveAgent: test.resolve, create: test.createSession } as never) },
   })
+  await provider
   blocking = true
   const editing = test.service.edit({ id: ID, action: 'update', patch: { title: 'Pending edit' } })
   pending.push(editing)
@@ -639,16 +643,16 @@ it.each([false, true])('settles Source activation with the controller binding jo
   })
   const child = fibers.find(fiber => fiber.parent.fiber === test.fiber && Object.hasOwn(fiber.inject, 'sessionController'))
   assert(child, 'Schedule must own its controller injection')
-  await child.await()
+  await child
   const entered = Promise.withResolvers<undefined>()
   const release = releaseGate()
   child.ctx.effect(() => async () => { entered.resolve(undefined); await release.promise })
   const restarting = child.restart()
   const joined = Promise.withResolvers<undefined>()
-  const awaitChild = child.await.bind(child)
-  const joining = vi.spyOn(child, 'await').mockImplementation(() => {
+  const settleChild = child.settle.bind(child)
+  const joining = vi.spyOn(child, 'settle').mockImplementation(() => {
     joined.resolve(undefined)
-    return bypassJoin ? Promise.resolve(child) : awaitChild()
+    return bypassJoin ? Promise.resolve({ state: FiberState.ACTIVE, value: undefined }) : settleChild()
   })
   let work: Promise<object> | undefined
   try {
@@ -740,7 +744,7 @@ it.each([
       return { agent }
     })
     test.flush.mockImplementation(async () => { await pause('flush'); receiptReady = true })
-    const provider = await test.ctx.plugin({
+    const provider = test.ctx.use({
       apply(ctx: Context) {
         ctx.effect(function* () {
           yield () => { providerClosed = true; receiptAtClose = taskTable(test.ctx).get(ID)?.lastDelivery !== undefined }
@@ -748,6 +752,7 @@ it.each([
         })
       },
     })
+    await provider
     expect(taskTable(test.ctx).get(ID)?.pendingDelivery).toBeUndefined()
     const work = test.submit(INPUT)
     pending.push(work)
@@ -830,10 +835,11 @@ it.each([false, true])('retires the native controller child after accepted work 
   if (child === undefined || child.runtime === null) throw new Error('Schedule did not own its controller child')
   const callback = child.runtime.callback
   const nativeDispose = child.dispose
-  const provider = await test.ctx.plugin({
+  const provider = test.ctx.use({
     apply(ctx: Context) { ctx.provide('sessionController', { resolveAgent: test.resolve, create: test.createSession } as never) },
   })
-  await child.await()
+  await provider
+  await child
   const retired = vi.fn<() => void>()
   child.ctx.effect(() => retired)
   const reported = vi.spyOn(test.fiber.ctx.logger, 'error').mockImplementation(() => {})
@@ -863,12 +869,11 @@ it.each([false, true])('retires the native controller child after accepted work 
     expect(child.dispose).toBe(nativeDispose)
     expect(child.isDisposed).toBe(true)
     expect(child.state).toBe(FiberState.DISPOSED)
-    expect(test.ctx.registry.get(callback)?.fibers ?? []).not.toContain(child)
+    expect(test.ctx[Context.components].get(callback)?.fibers ?? []).not.toContain(child)
     if (fails) expect(reported).toHaveBeenCalledWith(failure)
     else expect(reported).not.toHaveBeenCalled()
     await provider.restart()
-    await child.await()
-    expect(child.state).toBe(FiberState.DISPOSED)
+    expect(await child.settle()).toMatchObject({ state: FiberState.DISPOSED })
     expect(retired).toHaveBeenCalledOnce()
   } finally {
     release.resolve(undefined)

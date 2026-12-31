@@ -23,7 +23,7 @@ import { toolRowModel } from '../src/client/tool/models/tool-call-model.ts'
 afterEach(cleanup)
 
 type Props = Parameters<typeof GenericToolCard>[0] & Parameters<typeof TodoRow>[0]
-  & Parameters<typeof ReadImageRow>[0] & Parameters<typeof AskQuestionRow>[0]
+  & Parameters<typeof ReadImageRow>[0] & Parameters<typeof AskQuestionRow>[0] & Parameters<typeof WebRow>[0]
 
 function preparation(name: string, args = new PartialArguments()): Extract<Props, { phase: 'preparing' }> {
   return {
@@ -32,7 +32,7 @@ function preparation(name: string, args = new PartialArguments()): Extract<Props
     phase: 'preparing', callId: 'call', toolName: name,
     block: { phase: 'preparing', args, callId: 'call', name, turn: 1, step: 1, time: 1, subCalls: [] },
     cwd: '/workspace', t: makeTranslate(en, common), useDisclosure, openFile: vi.fn(), loadImage: vi.fn(),
-    useTodoHistory: vi.fn(), useSession: vi.fn(() => false), renderSlot: vi.fn(() => null),
+    useTodoHistory: vi.fn(), useSession: vi.fn(() => false), renderSlot: vi.fn(() => null), renderFactorySlot: vi.fn(() => null),
     useProjection: vi.fn(() => undefined), revealPanel: vi.fn(() => false), reviewPanel: vi.fn(() => false),
   } as Extract<Props, { phase: 'preparing' }>
 }

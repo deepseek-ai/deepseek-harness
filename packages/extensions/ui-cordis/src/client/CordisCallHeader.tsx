@@ -21,12 +21,24 @@ interface CordisCallHeaderProps {
 
 /**
  * Render a card header that never expands: the card shows its content below the header at all times.
- * The inspect button ends the header line. The line never runs, because a running `DisclosureRow`
- * also renders its content in an inert decorative copy, which must not contain a control.
+ * The state readout and the inspect button are the header's accessory at its trailing edge, so
+ * accessory content of the call, such as an annotation, follows the summary and precedes them.
  * @param props - Localized header text, error tone, and the optional inspection action.
  * @returns the header line.
  */
 export function CordisCallHeader({ icon, title, summary, failed, status, inspect, inspectLabel }: CordisCallHeaderProps) {
+  const trailing = status === undefined && inspect === undefined
+    ? undefined
+    : (
+      <span className={css.trailing}>
+        {status !== undefined && <span className={css.status}>{status}</span>}
+        {inspect !== undefined && (
+          <button type="button" className={css.inspect} aria-label={inspectLabel} onClick={inspect}>
+            <IconInspectOutlineRegular />
+          </button>
+        )}
+      </span>
+    )
   return (
     <DisclosureRow
       icon={icon}
@@ -42,14 +54,9 @@ export function CordisCallHeader({ icon, title, summary, failed, status, inspect
         <>
           <span className={css.separator} aria-hidden />
           <span className={failed ? css.error : css.summary}>{summary}</span>
-          {status !== undefined && <span className={css.status}>{status}</span>}
-          {inspect !== undefined && (
-            <button type="button" className={css.inspect} aria-label={inspectLabel} onClick={inspect}>
-              <IconInspectOutlineRegular />
-            </button>
-          )}
         </>
       )}
+      headerAccessory={trailing}
     />
   )
 }

@@ -49,10 +49,10 @@ async function mount(
   configureSubprocess?: (ctx: Context) => void,
 ): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(Lsp)
-  await ctx.plugin(LocalSubprocessRuntime)
+  await ctx.use(Lsp)
+  await ctx.use(LocalSubprocessRuntime)
   configureSubprocess?.(ctx)
-  await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
+  await ctx.use(LocalFileSystem, { cwd: process.cwd() })
   const register = ctx.lsp.registerProvider.bind(ctx.lsp)
   const registrationSpy = captureProvider === undefined
     ? undefined
@@ -61,7 +61,7 @@ async function mount(
       return register(provider)
     })
   try {
-    await ctx.plugin(LspLocal, {
+    await ctx.use(LspLocal, {
       servers: { fake: fakeServer(fakeEnv, overrides) },
     })
   } finally {
@@ -83,10 +83,10 @@ describe('lsp-stdio end to end over a fake server', () => {
   it('routes different extensions to independent configured servers', async () => {
     await writeFile(join(ws, 'a.py'), 'x = 1\n')
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await ctx.plugin(LspLocal, {
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await ctx.use(LspLocal, {
       servers: {
         typescript: fakeServer({ LSP_FAKE_HOVER: JSON.stringify({ contents: 'ts' }) }),
         python: fakeServer(
@@ -585,21 +585,22 @@ describe('lsp-stdio end to end over a fake server', () => {
     const ctx = new Context()
     const disposalErrors: unknown[] = []
     ctx.logger.error = ((error: unknown) => { disposalErrors.push(error) }) as typeof ctx.logger.error
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
     const providers: LspProvider[] = []
     const register = ctx.lsp.registerProvider.bind(ctx.lsp)
     const registrationSpy = vi.spyOn(ctx.lsp, 'registerProvider').mockImplementation((provider) => {
       providers.push(provider)
       return register(provider)
     })
-    const fiber = await ctx.plugin(LspLocal, {
+    const fiber = ctx.use(LspLocal, {
       servers: {
         first: fakeServer(),
         second: fakeServer({}, { extensionToLanguage: { '.js': 'javascript' } }),
       },
     })
+    await fiber
     registrationSpy.mockRestore()
     expect(providers).toHaveLength(2)
     const failure = new Error('provider cleanup failed')
@@ -642,10 +643,10 @@ describe('lsp-stdio end to end over a fake server', () => {
 
   it('rejects at load when the command is not found', async () => {
     const ctx = new Context()
-    await ctx.plugin(Lsp)
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(LocalFileSystem, { cwd: process.cwd() })
-    await expect(ctx.plugin(LspLocal, {
+    await ctx.use(Lsp)
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(LocalFileSystem, { cwd: process.cwd() })
+    await expect(ctx.use(LspLocal, {
       servers: {
         missing: {
           command: 'definitely-not-a-real-lsp-binary-xyz',

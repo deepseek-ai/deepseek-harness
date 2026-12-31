@@ -5,7 +5,7 @@ import { mountClient } from '../src/mount.ts'
 
 /** Provide a fake `uiRenderer` from its own plugin fiber so it can be replaced. */
 function provideRenderer(ctx: Context, mount: (container: HTMLElement) => () => void) {
-  return ctx.plugin({ apply: (scope: Context) => { scope.reflect.provide('uiRenderer', { mount }) } })
+  return ctx.use({ apply: (scope: Context) => { scope[Context.services].provide('uiRenderer', { mount }) } })
 }
 
 describe('mountClient', () => {
@@ -13,7 +13,7 @@ describe('mountClient', () => {
     const ctx = new Context()
     const unmount = vi.fn()
     const mount = vi.fn((_container: HTMLElement) => unmount)
-    provideRenderer(ctx, mount)
+    await provideRenderer(ctx, mount)
     const container = document.createElement('div')
 
     await mountClient(ctx, container)

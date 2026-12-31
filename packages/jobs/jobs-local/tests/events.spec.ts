@@ -12,7 +12,7 @@ import { JobEventHub, JobLayer } from '../src/events.ts'
 
 async function agentIn(ctx: Context, rawId: string, presetScope?: ScopeKey): Promise<Agent> {
   const id = brandString<SessionId>(rawId)
-  let agentCtx = ctx.plugin(() => {}).ctx
+  let agentCtx = ctx.use(() => {}).ctx
   if (presetScope !== undefined) {
     const key = {}
     bindScopeParent(key, presetScope)
@@ -52,7 +52,7 @@ function view(owner: Agent | undefined): JobView {
 
 async function bench() {
   const ctx = new Context()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   const warnings: string[] = []
   const layers = new ScopedLayers<JobLayer>(() => new JobLayer(), () => {})
   const hub = new JobEventHub(layers, message => warnings.push(message))
@@ -85,7 +85,7 @@ describe('JobEventHub', () => {
     const all: string[] = []
     hub.subscribe(ctx, { owners: 'all' }, (event) => { all.push(event.type === 'output' ? String(event.owner) : String(event.job.owner)) })
     const scoped: string[] = []
-    await mount.ctx.plugin((pluginCtx: Context) => {
+    await mount.ctx.use((pluginCtx: Context) => {
       hub.subscribe(pluginCtx, { owners: 'scope' }, (event) => { scoped.push(event.type === 'output' ? String(event.owner) : String(event.job.owner)) })
     })
     const unscoped: string[] = []
@@ -115,10 +115,11 @@ describe('JobEventHub', () => {
     const { ctx, hub } = await bench()
     const seen: number[] = []
     const detach = hub.subscribe(ctx, { owners: 'all' }, () => { seen.push(1) })
-    const fiber = await ctx.plugin((pluginCtx: Context) => {
+    const fiber = ctx.use((pluginCtx: Context) => {
       hub.subscribe(pluginCtx, { owners: 'scope' }, () => { seen.push(2) })
       hub.subscribe(pluginCtx, { owner: brandString<SessionId>('nobody') }, () => { seen.push(3) })
     })
+    await fiber
 
     // Filter-kind order is not a contract; the assertion only fixes it for determinism.
     hub.emit({ type: 'registered', job: view(undefined) }, undefined)
@@ -136,9 +137,10 @@ describe('JobEventHub', () => {
     const { ctx, hub } = await bench()
     const mount = createScope(ctx, {})
     const spy = vi.fn()
-    const fiber = await mount.ctx.plugin((pluginCtx: Context) => {
+    const fiber = mount.ctx.use((pluginCtx: Context) => {
       hub.subscribe(pluginCtx, { owners: 'scope' }, spy)
     })
+    await fiber
     const alice = await agentIn(ctx, 'alice', scopeOf(mount.ctx))
     hub.emit({ type: 'registered', job: view(alice) }, alice)
     expect(spy).toHaveBeenCalledTimes(1)

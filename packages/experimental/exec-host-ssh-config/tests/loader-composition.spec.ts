@@ -7,7 +7,7 @@ import { format } from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
-import { Context, type Fiber } from '@deepseek-ai/cordis'
+import { Context, FiberState, type Fiber } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import ExecHostRegistry, { type ExecHostHandle } from '@deepseek-ai/dsh-exec-host'
@@ -64,7 +64,7 @@ async function boot(): Promise<{ ctx: Context; file: string; directory: string }
   ].join('\n') + '\n')
   ctx = new Context()
   ctx.baseUrl = pathToFileURL(directory).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   Object.assign(ctx.loader.builtins, {
     registry: ExecHostRegistry, subprocess: LocalSubprocess, sandbox: LocalSandbox,
@@ -84,7 +84,7 @@ const ping = (ctx: Context, handle: ExecHostHandle): Promise<null> =>
 async function contribute(ctx: Context, config: Record<string, unknown>): Promise<string> {
   const id = await ctx.loader.create({ name: 'cordis:discovery', config })
   await ctx.loader.await()
-  await ctx.loader.resolve(id).fiber!.await()
+  await ctx.loader.resolve(id).fiber!
   return id
 }
 
@@ -92,7 +92,7 @@ async function contribute(ctx: Context, config: Record<string, unknown>): Promis
 async function remove(ctx: Context, id: string): Promise<void> {
   const fiber = ctx.loader.resolve(id).fiber!
   ctx.loader.remove(id)
-  await fiber.await()
+  expect(await fiber.settle()).toEqual({ state: FiberState.DISPOSED })
 }
 
 const handles = (ctx: Context): string[] => ctx.execHosts.list().map(({ handle }) => handle)
@@ -153,7 +153,7 @@ async function remote(directory: string): Promise<Record<string, unknown>> {
   const node = process.execPath
   const fake = fileURLToPath(new URL('../../exec-host-ssh/tests/fixtures/fake-openssh.ts', import.meta.url))
   const entry = fileURLToPath(new URL('../../exec-host/src/daemon-entry.ts', import.meta.url))
-  const metadata = { version: '1.0.0-test-source', protocol: { major: 1, minor: 0 }, capabilities: [], node: '^24.22.3 || >=26.13.1' }
+  const metadata = { version: '1.0.0-test-source', protocol: { major: 2, minor: 0 }, capabilities: [], node: '^24.22.3 || >=26.13.1' }
   // A source daemon imports the tsx hook first, so its workspace imports resolve to `src/` without a built `lib/`.
   const hook = daemonSourceHook(entry)
   const source = `// dsh-exec-host-daemon ${JSON.stringify(metadata)}\n`
@@ -188,7 +188,7 @@ describe('SSH configuration provider through Loader', () => {
     await expect(ping(ctx, ctx.execHosts.handle('ssh-build'))).rejects.toThrow('configured-ssh')
     const fiber = ctx.loader.resolve(id).fiber!
     ctx.loader.remove(id)
-    await fiber.await()
+    expect(await fiber.settle()).toEqual({ state: FiberState.DISPOSED })
     expect(ctx.execHosts.list()).toEqual([])
   })
 
@@ -203,9 +203,10 @@ describe('SSH configuration provider through Loader', () => {
 
   it('skips registered handles and reconsiders them only when discovery reloads', async () => {
     const { ctx, file } = await boot()
-    const explicit = await ctx.plugin(SshExecHost, SshExecHost.Config({
+    const explicit = ctx.use(SshExecHost, SshExecHost.Config({
       host: 'build', displayName: 'Explicit build', ssh: ['/nonexistent/explicit-ssh'],
     }))
+    await explicit
     const discovery = await contribute(ctx, { file, ssh: shared })
     const handle = ctx.execHosts.handle('ssh-build')
     expect(ctx.execHosts.list()).toEqual([
@@ -223,19 +224,19 @@ describe('SSH configuration provider through Loader', () => {
 
   it('preserves registered execution hosts when discovery unloads and matches by handle', async () => {
     const { ctx, file } = await boot()
-    await ctx.plugin(SshExecHost, SshExecHost.Config({ host: 'build', displayName: 'Explicit' }))
+    await ctx.use(SshExecHost, SshExecHost.Config({ host: 'build', displayName: 'Explicit' }))
     const discovery = await contribute(ctx, { file, handlePrefix: 'work-', ssh: shared })
     expect(ctx.execHosts.list().map(execHost => execHost.handle)).toEqual(['ssh-build', 'work-build', 'work-test'])
     const fiber = ctx.loader.resolve(discovery).fiber!
     ctx.loader.remove(discovery)
-    await fiber.await()
+    expect(await fiber.settle()).toEqual({ state: FiberState.DISPOSED })
     expect(ctx.execHosts.list()).toEqual([{ handle: 'ssh-build', displayName: 'Explicit' }])
   })
 
   it('leaves collisions introduced after discovery to the registry', async () => {
     const { ctx, file } = await boot()
     await contribute(ctx, { file, ssh: shared })
-    await expect(ctx.plugin(SshExecHost, SshExecHost.Config({ host: 'build' }))).rejects.toThrow('already registered')
+    await expect(ctx.use(SshExecHost, SshExecHost.Config({ host: 'build' }))).rejects.toThrow('already registered')
     expect(ctx.execHosts.get(ctx.execHosts.handle('ssh-build')).displayName).toBe('build')
   })
 
@@ -363,7 +364,8 @@ describe('SSH configuration changes through Loader', () => {
 
   it('leaves handles registered by other providers across changes, and takes over a released one at the next change', async () => {
     const { ctx, file } = await boot()
-    const explicit = await ctx.plugin(SshExecHost, SshExecHost.Config({ host: 'build', displayName: 'Explicit build' }))
+    const explicit = ctx.use(SshExecHost, SshExecHost.Config({ host: 'build', displayName: 'Explicit build' }))
+    await explicit
     await contribute(ctx, { file, debounceMs: 10, ssh: shared })
     await change(file, 'Host build test extra\n', listed(ctx, ['ssh-build', 'ssh-test', 'ssh-extra']))
     expect(ctx.execHosts.get(ctx.execHosts.handle('ssh-build')).displayName).toBe('Explicit build')

@@ -82,7 +82,7 @@ interface BoundClaim {
 }
 async function service(timeoutMs = TIMEOUT_MS): Promise<BoundClaim> {
   const textures = new plugin.SharedTexture(ctx, loadHop)
-  await ctx.plugin(() => {}).await()
+  await ctx.use(() => {})
   const claim = textures.claim()
   return {
     capabilities: () => claim.capabilities(timeoutMs),
@@ -228,7 +228,7 @@ describe('native sink', () => {
 
   it('keeps a connection whose sink no claim took, and the next claim reuses it', async () => {
     new plugin.SharedTexture(ctx, loadHop)
-    await ctx.plugin(() => {}).await()
+    await ctx.use(() => {})
     const textures = ctx.get('sharedTexture')!
     const first = textures.claim()
     // The claim ends while its request connects, so the connection opens without the claim taking its sink.
@@ -246,7 +246,7 @@ describe('native sink', () => {
 
   it('leaves a newer connection open when the connection whose sink the claim took is already lost', async () => {
     new plugin.SharedTexture(ctx, loadHop)
-    await ctx.plugin(() => {}).await()
+    await ctx.use(() => {})
     const textures = ctx.get('sharedTexture')!
     const first = textures.claim()
     const sinking = first.nativeSink(TIMEOUT_MS)
@@ -393,7 +393,7 @@ describe('channel loss', () => {
 describe('claim', () => {
   it('grants one claim at a time; a released claim rejects its operations', async () => {
     new plugin.SharedTexture(ctx, loadHop)
-    await ctx.plugin(() => {}).await()
+    await ctx.use(() => {})
     const textures = ctx.get('sharedTexture')!
     const first = textures.claim()
     expect(() => textures.claim()).toThrow('already claimed')
@@ -411,12 +411,12 @@ describe('claim', () => {
 
   it('ends a claim with the scope that took it, including a claim taken inside an effect of that scope', async () => {
     new plugin.SharedTexture(ctx, loadHop)
-    await ctx.plugin(() => {}).await()
+    await ctx.use(() => {})
     const textures = ctx.get('sharedTexture')!
     // A plugin that claims and never releases loses the claim when it is unloaded.
     let direct: Claim | undefined
-    const owner = ctx.plugin({ inject: ['sharedTexture'], apply: (scope: Context) => { direct = scope.sharedTexture.claim() } })
-    await owner.await()
+    const owner = ctx.use({ inject: ['sharedTexture'], apply: (scope: Context) => { direct = scope.sharedTexture.claim() } })
+    await owner
     expect(() => textures.claim()).toThrow('already claimed')
     await owner.dispose()
     await expect(direct!.capabilities(TIMEOUT_MS)).rejects.toThrow('claim was released')
@@ -425,7 +425,7 @@ describe('claim', () => {
     const forwarding = ctx.inject(['sharedTexture'], (scope) => {
       scope.effect(() => { nested = scope.sharedTexture.claim(); return () => {} })
     })
-    await forwarding.await()
+    await forwarding
     expect(() => textures.claim()).toThrow('already claimed')
     await forwarding.dispose()
     await expect(nested!.adapterLuid(TIMEOUT_MS)).rejects.toThrow('claim was released')
@@ -434,11 +434,11 @@ describe('claim', () => {
 
   it('releasing a claim before its scope is disposed does not end the next holder\'s claim', async () => {
     new plugin.SharedTexture(ctx, loadHop)
-    await ctx.plugin(() => {}).await()
+    await ctx.use(() => {})
     const textures = ctx.get('sharedTexture')!
     let first: Claim | undefined
-    const owner = ctx.plugin({ inject: ['sharedTexture'], apply: (scope: Context) => { first = scope.sharedTexture.claim() } })
-    await owner.await()
+    const owner = ctx.use({ inject: ['sharedTexture'], apply: (scope: Context) => { first = scope.sharedTexture.claim() } })
+    await owner
     first!.release()
     const second = textures.claim()
     await owner.dispose()
@@ -450,10 +450,10 @@ describe('claim', () => {
 
   it('a claim cannot be taken for a disposed scope', async () => {
     new plugin.SharedTexture(ctx, loadHop)
-    await ctx.plugin(() => {}).await()
+    await ctx.use(() => {})
     let stale: Context['sharedTexture'] | undefined
-    const owner = ctx.plugin({ inject: ['sharedTexture'], apply: (scope: Context) => { stale = scope.sharedTexture } })
-    await owner.await()
+    const owner = ctx.use({ inject: ['sharedTexture'], apply: (scope: Context) => { stale = scope.sharedTexture } })
+    await owner
     await owner.dispose()
     expect(() => stale!.claim()).toThrow()
     ctx.get('sharedTexture')!.claim().release()
@@ -462,7 +462,7 @@ describe('claim', () => {
 
 describe('hop addon', () => {
   it('registers the service through the plugin entry and loads the hop only from the path Main names', async () => {
-    await ctx.plugin(plugin).await()
+    await ctx.use(plugin)
     expect(ctx.get('sharedTexture')).toBeDefined()
     expect(() => plugin.loadSharedTextureHop(join(fixtureDirectory, 'missing.node'))).toThrow()
     expect(() => plugin.loadSharedTextureHop(undefined)).toThrow('no shared-texture hop addon')

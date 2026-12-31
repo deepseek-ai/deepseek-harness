@@ -53,7 +53,7 @@ export class Session {
     this.event = { type: '', timestamp: Date.now(), ...event }
     this.sn = ++bot.ctx.satori._sessionSeq
     // Deliberately NOT `[Service.tracker]`: cordis' tracer wraps tracked objects for event listeners
-    // (`ctx.reflect.bind` traces every argument), so `session.bot` inside a listener would be a proxy of the bot and
+    // (`ctx[Context.services].bind` traces every argument), so `session.bot` inside a listener would be a proxy of the bot and
     // every `session.bot === bot` identity check would fail. The envelope is a plain value object; `ctx`/`app` are
     // defined here so callers still reach the context.
     defineProperty(this, 'bot', bot)

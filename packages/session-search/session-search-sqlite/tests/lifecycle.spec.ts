@@ -173,26 +173,26 @@ describe('index lifecycle', () => {
   it('paces warmup slices, and a query preempts a pending warmup delay', async () => {
     const s = await jsonlStore()
     for (let index = 0; index < 4; index += 1) await s.store(`s${index}`, turns(0, `ember ${index}`), { createdAt: 1000 + index })
-    // Multi-slice warmup with a proportional cooldown.
+    // A proportional cooldown can exceed one second per slice. Use the lane's polling budget.
     const paced = await s.mount({
       indexPath: join(s.root, 'paced.sqlite'), warmup: true, warmupDelayMs: 5, backgroundPauseMs: 5, warmupCooldownMultiplier: 3, buildSessions: 1,
     })
-    await vi.waitFor(() => { expect(indexedSessions(join(s.root, 'paced.sqlite'))).toBe(4) })
+    await expect.poll(() => indexedSessions(join(s.root, 'paced.sqlite'))).toBe(4)
     await paced.close()
 
     // Zero cooldown multiplier uses backgroundPauseMs directly during warmup.
     const unscaled = await s.mount({
       indexPath: join(s.root, 'unscaled.sqlite'), warmup: true, warmupDelayMs: 0, backgroundPauseMs: 5, warmupCooldownMultiplier: 0, buildSessions: 1,
     })
-    await vi.waitFor(() => { expect(indexedSessions(join(s.root, 'unscaled.sqlite'))).toBe(4) })
+    await expect.poll(() => indexedSessions(join(s.root, 'unscaled.sqlite'))).toBe(4)
     await unscaled.close()
 
-    // A query arrives while warmupDelayMs is still pending and takes over the build.
+    // Keep the startup delay longer than the test budget so only the query can start the build.
     const flat = await s.mount({
-      indexPath: join(s.root, 'flat.sqlite'), warmup: true, warmupDelayMs: 60_000, backgroundPauseMs: 5, warmupCooldownMultiplier: 0, buildSessions: 1, queryWaitMs: 0,
+      indexPath: join(s.root, 'flat.sqlite'), warmup: true, warmupDelayMs: 300_000, backgroundPauseMs: 5, warmupCooldownMultiplier: 0, buildSessions: 1, queryWaitMs: 0,
     })
     await flat.search({ query: 'ember' })
-    await vi.waitFor(async () => { expect(await flat.search({ query: 'ember' })).toMatchObject({ items: [{}, {}, {}, {}], complete: true }) })
+    await expect.poll(() => flat.search({ query: 'ember' })).toMatchObject({ items: [{}, {}, {}, {}], complete: true })
     await flat.close()
   })
 
@@ -216,7 +216,7 @@ describe('configuration and request validation', () => {
     await expect(s.mount({ defaultFields: ['tool-result'] })).rejects.toMatchObject({ code: 'SESSION_SEARCH_INVALID_CONFIG' })
     await expect(s.mount({ defaultLimit: 50, maxLimit: 10 })).rejects.toMatchObject({ code: 'SESSION_SEARCH_INVALID_CONFIG' })
     await expect(s.mount({ candidateLimit: 10, candidateDepth: 5 })).rejects.toMatchObject({ code: 'SESSION_SEARCH_INVALID_CONFIG' })
-    await expect(new Context().plugin(SqliteSessionSearch, { maxLimit: 0 })).rejects.toThrow()
+    await expect(new Context().use(SqliteSessionSearch, { maxLimit: 0 })).rejects.toThrow()
   })
 
   it('rejects malformed requests before touching the index', async () => {

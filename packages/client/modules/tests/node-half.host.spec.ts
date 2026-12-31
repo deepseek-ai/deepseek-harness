@@ -84,7 +84,7 @@ it.each([false, true])('tracks the Web carrier lifetime when server-first is %s'
   contexts.push({ ctx })
   ctx.provide('loader', { entries: () => [] })
   const routes = new Set<WebRoute>()
-  const mountServer = () => ctx.plugin((serverCtx) => {
+  const mountServer = () => ctx.use((serverCtx) => {
     serverCtx.provide('webServer', {
       register: (route: WebRoute) => {
         routes.add(route)
@@ -92,14 +92,17 @@ it.each([false, true])('tracks the Web carrier lifetime when server-first is %s'
       },
     } as WebServer)
   })
-  let server = serverFirst ? await mountServer() : undefined
-  const modules = await ctx.plugin(ClientModuleRegistry)
+  let server = serverFirst ? mountServer() : undefined
+  await server
+  const modules = ctx.use(ClientModuleRegistry)
+  await modules
   const service = ctx.get('clientModules')!
   expect(service.graph().entries).toEqual([])
   expect((await service.fetchBundle(new Request('http://localhost/plugins/missing'))).status).toBe(404)
   if (!serverFirst) {
     expect(routes.size).toBe(0)
-    server = await mountServer()
+    server = mountServer()
+    await server
   }
   await expect.poll(() => routes.size).toBe(1)
   await server!.dispose()
@@ -119,7 +122,7 @@ it('publishes this package version and the build commit as the Host release in e
     const ctx = new Context()
     contexts.push({ ctx })
     ctx.provide('loader', { entries: () => [] })
-    await ctx.plugin(ClientModuleRegistry)
+    await ctx.use(ClientModuleRegistry)
     vi.unstubAllEnvs()
     return ctx.get('clientModules')!.graph()
   }

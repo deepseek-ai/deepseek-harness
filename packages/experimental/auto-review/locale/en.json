@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Auto authorization review",
-    "description": "Adds an Auto review access mode: before each tool call, a model checks it against what you asked for, runs allowed calls at once, and holds denied calls for your approval.",
+    "title": "Auto permission mode",
+    "description": "Adds Auto mode, which uses a model to automatically judge whether the agent’s actions are dangerous before they run.",
     "detail": "docs/DETAIL.md"
   }
 }

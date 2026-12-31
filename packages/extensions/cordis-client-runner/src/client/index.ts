@@ -10,8 +10,8 @@ import type {
   ApprovalRequestId, CordisDynamicPluginId, DynamicCordisInvokeResult,
   DynamicCordisInventoryRow,
 } from '@deepseek-ai/dsh-api-remotes/client'
-import type { ClientModuleSystem } from '@deepseek-ai/dsh-client-modules/client'
-import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type {} from '@deepseek-ai/dsh-client-modules/client'
+import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 // The Client Remote assembly is the one place the two planes meet: it mounts the
 // `dynamicCordisRunner` namespace and re-exports its payload vocabulary, so this
@@ -199,8 +199,8 @@ export function apply(ctx: Context): void {
   const runner = new DynamicCordisPackageRunner({
     ctx,
     loader: ctx.loader,
-    modules: ctx.get('modules') as ClientModuleSystem,
-    slots: ctx.get('slots') as SlotRegistry,
+    modules: ctx.modules,
+    slots: ctx.slots,
     invoke: async (pluginId, pluginRunId, method, args) => {
       // Model-authored arguments reach this boundary untyped; the namespace's
       // generated codec is what validates them as JSON, and its rejection is a

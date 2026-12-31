@@ -42,7 +42,7 @@ describe('source access lifetime', () => {
     }] }))
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const routes = new Map<string, (request: Request) => Promise<Response>>()
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('source'), seed: [], header: {
       version: SESSION_FORMAT_VERSION, id: brandString<SessionId>('source'), cwd: root, createdAt: 0, isSeeded: false,

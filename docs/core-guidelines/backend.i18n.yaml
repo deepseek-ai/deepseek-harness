@@ -51,5 +51,26 @@
   en: 03f00af1f00b6d37
   zh: b65befe60ed184cc
 /b-backend/b-2-register-independent-entries-through-a-registry-instead-of-listing-them-in-one-plugin-s-config/enforcement:
-  en: 3dc281ce28609b07
-  zh: fa791c60e1efa396
+  en: 251b1b98588f76ea
+  zh: 1486fc83fd30329e
+/b-backend/b-3-read-injected-cordis-services-as-properties-and-check-shutdown-separately:
+  en: 7978d9c5d1926cfc
+  zh: 4a91200ad6ced5f4
+/b-backend/b-3-read-injected-cordis-services-as-properties-and-check-shutdown-separately/reason:
+  en: f336fdac6d203833
+  zh: cf042c45ea6a509f
+/b-backend/b-3-read-injected-cordis-services-as-properties-and-check-shutdown-separately/example-bad:
+  en: 50ebfbbfc2dd77ba
+  zh: 4e8919e521c0cd5e
+/b-backend/b-3-read-injected-cordis-services-as-properties-and-check-shutdown-separately/example:
+  en: c920df7d620fbaec
+  zh: 93f21c90133768bc
+/b-backend/b-3-read-injected-cordis-services-as-properties-and-check-shutdown-separately/alternative:
+  en: 84d6984ac1ace773
+  zh: 5cfd47ebda5c7c89
+/b-backend/b-3-read-injected-cordis-services-as-properties-and-check-shutdown-separately/exception:
+  en: 2fb7b05e92c3e1c2
+  zh: 21f62cee7c2ef2e9
+/b-backend/b-3-read-injected-cordis-services-as-properties-and-check-shutdown-separately/enforcement:
+  en: 32acfa5ea8bc09d8
+  zh: 976988785a3b76de

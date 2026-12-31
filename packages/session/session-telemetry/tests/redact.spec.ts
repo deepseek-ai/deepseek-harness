@@ -30,13 +30,14 @@ class CollectingBackend implements SessionTelemetrySink {
 async function setup() {
   const backend = new CollectingBackend()
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  const fiber = await ctx.plugin({
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  const fiber = ctx.use({
     name: 'fake-telemetry',
     inject: ['sessions'],
     apply: (inner: Context) => void new SessionTelemetryCoordinator(inner, backend),
   })
+  await fiber
   return { ctx, backend, fiber }
 }
 

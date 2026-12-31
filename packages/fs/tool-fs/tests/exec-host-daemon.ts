@@ -15,12 +15,13 @@ export const buildHost = brandString<ToolHostId>('build-host')
  * Load `ctx.execHosts` and register {@link buildHost}, whose daemon runs in this process with its working directory.
  * @param ctx - the test context.
  * @param maxMessageBytes - the connection's message limit.
- * @returns the registry's fiber; disposing it unloads the service.
+ * @returns the registry's fiber, wrapped so the async return does not adopt it; disposing it unloads the service.
  */
-export async function mountExecHost(ctx: Context, maxMessageBytes = 1024 * 1024): Promise<Fiber> {
-  const fiber = await ctx.plugin(ExecHostRegistry, {
+export async function mountExecHost(ctx: Context, maxMessageBytes = 1024 * 1024): Promise<{ fiber: Fiber }> {
+  const fiber = ctx.use(ExecHostRegistry, {
     maxFrameBytes: 64 * 1024, maxMessageBytes, maxPending: 8, cancelGraceMs: 2000, killGraceMs: 500, connectTimeoutMs: 10_000,
   })
+  await fiber
   const execHosts = ctx.get('execHosts')!
   ctx.effect(() => execHosts.register({ handle: execHosts.handle(buildHost), displayName: 'Build host' }, {
     async open() {
@@ -30,7 +31,7 @@ export async function mountExecHost(ctx: Context, maxMessageBytes = 1024 * 1024)
       return { input: toHost, output: toDaemon, security: { kind: 'authenticated-transport' }, ended, close: () => { toDaemon.end() } }
     },
   }))
-  return fiber
+  return { fiber }
 }
 
 let callCounter = 0

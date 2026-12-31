@@ -62,11 +62,11 @@ function createMockClient(tools: MockTool[], callResult: MockCallResult = { cont
 
 async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
@@ -124,8 +124,8 @@ class ImageCatalogAdapter extends LlmAdapter {
 
 async function mountRichRegistry(): Promise<{ ctx: Context; attachments: RecordingAttachmentStore }> {
   const ctx = await mountRegistry()
-  await ctx.plugin(RecordingAttachmentStore)
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(RecordingAttachmentStore)
+  await ctx.use(LlmRuntime)
   ctx.llm.registerAdapter(['visual'], new ImageCatalogAdapter())
   return { ctx, attachments: ctx.attachments as RecordingAttachmentStore }
 }
@@ -599,7 +599,7 @@ describe('tool execution', () => {
     expect(textAt(noModel.content)).toContain('route could not be resolved')
 
     const noLlmCtx = await mountRegistry()
-    await noLlmCtx.plugin(RecordingAttachmentStore)
+    await noLlmCtx.use(RecordingAttachmentStore)
     await syncTools(client as never, noLlmCtx, defaultOpts, new Map())
     const noLlm = await executeToolFixture(noLlmCtx, {
       signal: testToolSignal,

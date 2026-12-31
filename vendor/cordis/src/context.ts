@@ -1,8 +1,8 @@
 import type { Dict } from '@deepseek-ai/cosmokit'
 import { EventsService } from './events.ts'
 import { LoggerService } from './logger.ts'
-import { ReflectService } from './reflect.ts'
-import { RegistryService, type InjectKey } from './registry.ts'
+import { ServiceRegistry, type Property } from './reflect.ts'
+import { ComponentRegistry, type InjectKey } from './registry.ts'
 import { getTraceable, normalizeServiceName, symbols } from './utils.ts'
 import { Fiber } from './fiber.ts'
 
@@ -28,16 +28,16 @@ export interface Context {
   [symbols.isolate]: Dict<symbol>
   /** Intercept map: service name → intercept metadata merged into that service's resolved metadata. */
   [symbols.intercept]: Dict
+  /** Service registry backing the context proxy. */
+  [symbols.services]: ServiceRegistry
+  /** Component registry. */
+  [symbols.components]: ComponentRegistry
   /** Base URL used to resolve relative plugin/module specifiers, if the runtime sets one. */
   baseUrl?: string | undefined
   /** The event bus. Its methods are also mixed onto `ctx` (`ctx.on`, `ctx.emit`, ...). */
   events: EventsService
   /** The logging service. Call `ctx.logger(name)` for a named logger. */
   logger: LoggerService
-  /** The reflection layer backing the context proxy (`ctx.get`, `ctx.provide`, ...). */
-  reflect: ReflectService
-  /** The plugin registry. Its methods are mixed onto `ctx` (`ctx.plugin`, `ctx.inject`). */
-  registry: RegistryService
   /** Namespace accessor exposing `std:*` services as `ctx.std.*`. */
   std: Namespace<this, 'std'>
 }
@@ -60,6 +60,10 @@ export class Context {
   static readonly isolate: unique symbol = symbols.isolate
   /** Symbol key of the intercept map: `ctx[Context.intercept]` maps each service name to its intercept metadata. */
   static readonly intercept: unique symbol = symbols.intercept
+  /** Symbol key for the service registry (`ctx[Context.services]`). */
+  static readonly services: unique symbol = symbols.services
+  /** Symbol key for the component registry (`ctx[Context.components]`). */
+  static readonly components: unique symbol = symbols.components
 
   /**
    * Returns true for Cordis context proxies and context prototypes.
@@ -83,21 +87,73 @@ export class Context {
   constructor() {
     this[symbols.isolate] = Object.create(null)
     this[symbols.intercept] = Object.create(null)
-    const self = new Proxy<this>(this, ReflectService.handler)
+    const self = new Proxy<this>(this, ServiceRegistry.handler)
     this[symbols.root] = self
     this.baseUrl = undefined
     this.fiber = new Fiber(self, {}, Object.create(null), null, () => [])
-    this.reflect = new ReflectService(self)
-    this.registry = new RegistryService(self)
+    this[symbols.services] = new ServiceRegistry(self)
+    this[symbols.components] = new ComponentRegistry(self)
     this.events = new EventsService(self)
     this.logger = new LoggerService(self)
-    this.reflect.namespace('std')
+    this[symbols.services].namespace('std')
     this.fiber._disposables.clear()
     return self
   }
 
   [Symbol.for('nodejs.util.inspect.custom')]() {
     return `Context <${this.fiber.name}>`
+  }
+
+  /**
+   * The service registry.
+   *
+   * @deprecated Use `ctx[Context.services]` instead.
+   * @returns the service registry.
+   */
+  get reflect(): ServiceRegistry {
+    return this[symbols.services]
+  }
+
+  /**
+   * The component registry.
+   *
+   * @deprecated Use `ctx[Context.components]` instead.
+   * @returns the component registry.
+   */
+  get registry(): ComponentRegistry {
+    return this[symbols.components]
+  }
+
+  /**
+   * Define a computed context property backed by get/set hooks.
+   *
+   * The accessor is removed when the current fiber unloads. Throws if the name is already declared.
+   *
+   * @deprecated Use `ctx[Context.services].accessor(name, options)` instead.
+   * @param name — the context property name.
+   * @param options — the `get` hook and optional `set` hook.
+   * @returns a disposer that removes the accessor.
+   */
+  get accessor(): (name: string, options: Omit<Property.Accessor, 'type'>) => () => void {
+    const services = this[symbols.services]
+    return services.accessor.bind(services)
+  }
+
+  /**
+   * Expose selected members of a service directly on `ctx`.
+   *
+   * Each mixed-in key becomes an accessor that forwards to the service
+   * (binding methods to it), so e.g. `ctx.on` forwards to `ctx.events.on`.
+   * Mixins are removed when the current fiber unloads.
+   *
+   * @deprecated Use `ctx[Context.services].mixin(name, mixins)` instead.
+   * @param source — the context property holding the source service, or a source object.
+   * @param mixins — keys to forward, or a source-key → ctx-key map.
+   * @returns a disposer that removes all created accessors.
+   */
+  get mixin(): (source: any, mixins: string[] | Dict<string>) => () => void {
+    const services = this[symbols.services]
+    return services.mixin.bind(services)
   }
 
   /**

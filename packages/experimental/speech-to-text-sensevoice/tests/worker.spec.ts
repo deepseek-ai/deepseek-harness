@@ -21,7 +21,7 @@ async function fixture(overrides: Partial<Config> = {}) {
   cleanup.push(async () => { await rm(root, { recursive: true, force: true }) })
   const ctx = new Context()
   cleanup.push(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(LocalSubprocess)
+  await ctx.use(LocalSubprocess)
   const spawn = vi.spyOn(ctx.get('subprocess')!, 'spawn')
   const config = Config({ dataRoot: root, idleTimeoutMs: 0, ...overrides })
   vi.mocked(prepareRuntime).mockImplementation(async () => ({ tokens: root,

@@ -111,8 +111,8 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)(
       await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
       const harness = await mountAgentLoopTestHarness(ctx)
       await mountWorkingDirectoryFixture(ctx)
-      await ctx.plugin(SubagentRuntime)
-      await ctx.plugin(LocalSubprocessRuntime)
+      await ctx.use(SubagentRuntime)
+      await ctx.use(LocalSubprocessRuntime)
       const handles: SubprocessHandle[] = []
       const spawn = ctx.subprocess.spawn.bind(ctx.subprocess)
       vi.spyOn(ctx.subprocess, 'spawn').mockImplementation((spec) => {
@@ -120,7 +120,7 @@ describe.skipIf(!process.env.DEEPSEEK_API_KEY)(
         handles.push(handle)
         return handle
       })
-      await ctx.plugin(claudeCode, { env, disposeGraceMs: 3_000 })
+      await ctx.use(claudeCode, { env, disposeGraceMs: 3_000 })
 
       expect(sdkPackage.version).toBe('0.3.263')
       expect(sdkPackage.claudeCodeVersion).toBe('2.1.263')

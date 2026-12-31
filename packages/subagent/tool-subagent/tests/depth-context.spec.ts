@@ -63,7 +63,7 @@ describe('delegation depth context', () => {
   it('omits unknown provider-managed limits and agentless diagnostics', async () => {
     const ctx = await setup({ provider: 'mock', maxDepth: 'provider-managed' })
     expect(await depthContext(ctx, modelSelectionSetupAgent(ctx))).toEqual([])
-    await ctx.plugin(tool, { provider: 'mock', toolName: 'bounded', maxDepth: 0 })
+    await ctx.use(tool, { provider: 'mock', toolName: 'bounded', maxDepth: 0 })
     expect(await depthContext(ctx)).toEqual([])
     expect(await depthContext(ctx, modelSelectionSetupAgent(ctx))).toEqual([
       'Delegation depth for `bounded`: current 0, maximum 0, remaining levels 0. Do not call `bounded` at this depth; carry out the work directly.',
@@ -78,7 +78,7 @@ describe('delegation depth context', () => {
       meta: { delegationDepth: 1 },
       setup: async (agentCtx) => {
         agentCtx.tools.restrict({ deny: ['subagent'] })
-        await agentCtx.plugin(tool, { provider: 'mock', toolName: 'scoped_subagent', maxDepth: 1 })
+        await agentCtx.use(tool, { provider: 'mock', toolName: 'scoped_subagent', maxDepth: 1 })
       },
     })
     const rootContext = 'Delegation depth for `subagent`: current 0, maximum 0, remaining levels 0. Do not call `subagent` at this depth; carry out the work directly.'
@@ -101,7 +101,8 @@ describe('delegation depth context', () => {
   it('disposes its depth contribution with the tool plugin', async () => {
     const ctx = await setup({ provider: 'mock', maxDepth: 0 })
     const agent = modelSelectionSetupAgent(ctx)
-    const fiber = await ctx.plugin(tool, { provider: 'mock', toolName: 'extra', maxDepth: 0 })
+    const fiber = ctx.use(tool, { provider: 'mock', toolName: 'extra', maxDepth: 0 })
+    await fiber
     expect(await depthContext(ctx, agent)).toHaveLength(2)
     await fiber.dispose()
     expect(await depthContext(ctx, agent)).toHaveLength(1)

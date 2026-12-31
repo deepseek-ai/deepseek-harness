@@ -13,18 +13,18 @@ export const inject = ['systemPrompt']
  * @param ctx - scenario plugin context.
  */
 export async function apply(ctx: Context): Promise<void> {
-  const parent = ctx.plugin(Persona, {
+  const parent = ctx.use(Persona, {
     prefix: 'Persona instructions: read task.txt.', suffix: 'Persona suffix.',
   })
   await parent
-  let child: ReturnType<Context['plugin']> | undefined
+  let child: ReturnType<Context['use']> | undefined
   let reads = 0
   ctx.on('tools/post-execute', async (exec, result, next) => {
     const downstream = await next()
     if (result.isError || exec.name !== 'read') return downstream
     reads++
     if (reads === 1) {
-      child = ctx.plugin(Persona, {
+      child = ctx.use(Persona, {
         prefix: 'Complete persona instructions: read task.txt again.',
         suffix: 'Hidden complete persona suffix.', complete: true,
       })

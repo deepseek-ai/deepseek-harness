@@ -1,7 +1,7 @@
 /** Execute one controlled Source creation through real Loader-owned services and inspect durable state. */
 import assert from 'node:assert/strict'
 import { glob, writeFile } from 'node:fs/promises'
-import { Fiber } from '@deepseek-ai/cordis'
+import { Context, Fiber } from '@deepseek-ai/cordis'
 import { boot, resolveConfigPath } from '@deepseek-ai/dsh-app-boot'
 import { LlmAdapter, type GenerateOptions, type LlmResolvedModelInfo, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import ScheduleService, { scheduleDomain, type AutomationCandidate } from '@deepseek-ai/dsh-schedule'
@@ -84,7 +84,7 @@ try {
     try {
       const inspect = (fiber: Fiber | undefined) => fiber === undefined ? null : {
         id: fiber.id, isDisposed: fiber.isDisposed, state: fiber.state, transitionPending: fiber.inertia !== undefined,
-        registered: [...ctx.registry.values()].some(runtime => runtime.fibers.has(fiber)),
+        registered: [...ctx[Context.components].values()].some(runtime => runtime.fibers.has(fiber)),
       }
       const webController: unknown = Reflect.get(schedule, 'webController')
       return {
@@ -230,7 +230,7 @@ try {
     const replacementFiber = controller.fiber
     assert.ok(replacementFiber)
     assert.notEqual(replacementFiber, originalFiber)
-    await replacementFiber.await()
+    await replacementFiber
     await ctx.loader.await()
     assert.equal(replacementFiber.state, ctx.fiber.state)
     assert.equal(typeof replacementFiber.id, 'number')

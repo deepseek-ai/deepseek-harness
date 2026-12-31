@@ -53,13 +53,13 @@ export async function scratch(...names: string[]): Promise<string> {
 export async function compose(base: string, mode: SandboxMode = 'workspace-write'): Promise<Context> {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(LocalFileSystem, { cwd: base })
-  await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: base })
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(LocalFileSystem, { cwd: base })
+  await ctx.use(SandboxPolicyService, { mode, workspaceRoot: base })
   return ctx
 }
 
@@ -68,13 +68,13 @@ export async function compose(base: string, mode: SandboxMode = 'workspace-write
  * @param ctx - composition that receives `ctx.workspaceRegistry`.
  */
 export async function mountRegistry(ctx: Context): Promise<void> {
-  await ctx.plugin(Storage)
+  await ctx.use(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend())
   const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', facility)
   ctx.provide('storageDomain', facility)
   ctx.provide('sessionPersistence', { list: async (): Promise<SessionPersistenceSnapshot[]> => [] } as never)
-  await ctx.plugin(WorkspaceRegistry)
+  await ctx.use(WorkspaceRegistry)
 }
 
 /**
@@ -161,7 +161,7 @@ export async function announced(
   ctx: Context, cwd: string | undefined, name: string, environment?: string,
   lineage: Pick<SessionHeaderMeta, 'origin' | 'parentSession'> = {},
 ): Promise<{ agent: Agent; dispose: () => Promise<void> }> {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const id = brandString<SessionId>(name)
   const session = await createLiveSession(ctx, { id, meta: { ...cwd === undefined ? {} : { cwd }, ...lineage } })
   if (environment !== undefined) session.append('environment/change', { id: environment })

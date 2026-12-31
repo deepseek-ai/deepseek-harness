@@ -1,5 +1,5 @@
 /** Browser half: `/side` forks the conversation at its latest event into the right Sidebar through the `sidechat` Remote. */
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, FiberState } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remote-access/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
@@ -30,6 +30,9 @@ import {
   type SidechatInsertInjected, type SidechatNoticeInjected, type SidechatSelectionInjected,
 } from './views.tsx'
 
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
+
 /** Services used by the side conversation plugin; the UI also waits for the `sidechat` and `session` Remotes. */
 export const inject = [
   'remote', 'slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'remoteAccess',
@@ -47,7 +50,8 @@ export const inject = [
 export async function mountSidechat(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const disposeRemote = await ctx.remote.$mount(contribution)
   const ui = ctx.inject(['remote:sidechat', 'remote:session', ...inject.slice(1)], registerUi)
-  try { await ui } catch (error) { await ui.dispose(); await disposeRemote(); throw error }
+  const settled = await ui.settle()
+  if (settled.state === FIBER_FAILED) { await ui.dispose(); await disposeRemote(); throw settled.reason }
   return async () => { await ui.dispose(); await disposeRemote() }
 }
 

@@ -16,6 +16,7 @@ interface Case {
   line: number | null
   status: string
   retryCount: number | null
+  firstFailure?: unknown
   measurements?: unknown
   attempts?: unknown[]
 }
@@ -67,6 +68,98 @@ function brief(document: Document | undefined): string[] {
   return (document?.tests ?? []).map(test => `${test.status} ${test.file?.slice(fixtures.length + 1) ?? '-'}:${test.line ?? '-'} ${test.name}`)
 }
 
+describe('CI case retries', () => {
+  it.each(['true', 'false'])('preserves explicit budgets in both spec projects with CI=%s', { timeout: CHILD_TIMEOUT_MS }, (ci) => {
+    const config = join(temporary, 'vitest.config.ts')
+    const path = (file: string): string => JSON.stringify(resolve(root, file).replaceAll('\\', '/'))
+    writeFileSync(join(temporary, 'package.json'), '{ "type": "module" }\n')
+    writeFileSync(config, [
+      `import base from ${path('vitest.config.ts')}`,
+      `export default { ...base, root: ${path('.')}, test: { ...base.test, projects: base.test.projects.map(p => ({ ...p,`,
+      `  test: { ...p.test, include: ['${fixtures}/unit-retry.fixture.ts'] } })) } }`,
+    ].join('\n'))
+    expect(run([resolve(root, 'node_modules/vitest/vitest.mjs'), 'run', '--config', config], { CI: ci }).status).toBe(1)
+    const cases = documents()[0]?.tests ?? []
+    const negatives = cases.filter(test => test.name === 'expects failure only on the first call')
+    expect(negatives.map(test => test.status)).toEqual(['passed', 'passed'])
+    for (const test of negatives) expect(test.firstFailure).toBeUndefined()
+    const budget = ci === 'true' ? 1 : 0
+    for (const [name, status, retries] of [
+      ['recovers', budget ? 'passed' : 'failed', budget],
+      ['fails twice', 'failed', budget],
+      ['opts out', 'failed', 0],
+      ['skips initially', 'skipped', null],
+      ['fails then skips', 'failed', budget],
+      ['fails then skips with a cleanup error', 'failed', budget],
+      ['uses two explicit retries', 'passed', 2],
+    ] as const) {
+      const selected = cases.filter(test => test.name === name)
+      expect(selected).toHaveLength(2)
+      for (const test of selected) {
+        expect(test.retryCount).toBe(retries)
+        expect(test.status).toBe(status)
+        if (retries) {
+          expect(test.firstFailure).toMatchObject({ errorType: 'AssertionError', assertion: 'toBe' })
+        } else {
+          expect(test.firstFailure).toBeUndefined()
+        }
+      }
+    }
+  })
+
+  it.each([
+    'recover', 'permanent', 'skip', 'setup', 'opt-out', 'retry-setup', 'retry-cleanup', 'suite-cleanup',
+    'new-failure', 'missing-step', 'expected', 'explicit',
+  ])('replays the failed web file in its project and shard (%s)', { timeout: CHILD_TIMEOUT_MS }, (scenario) => {
+    const file = `${fixtures}/web-retry.e2e.ts`
+    const mixed = scenario === 'expected' || scenario === 'explicit'
+    const files = [file, `${fixtures}/${mixed ? 'web-no-replay.e2e' : 'unloadable.fixture'}.ts`]
+    const config = join(temporary, 'vitest.config.ts')
+    const sequencer = resolve(root, 'scripts/web-snapshot-sequencer.ts').replaceAll('\\', '/')
+    writeFileSync(join(temporary, 'package.json'), '{ "type": "module" }\n')
+    writeFileSync(config, [
+      `import sequencer from ${JSON.stringify(sequencer)}`,
+      'export default { test: { sequence: { sequencer }, projects: [{ extends: true, test: { name: "web",',
+      `  include: ${JSON.stringify(files)} } }] } }`,
+    ].join('\n'))
+    const args = ['--import', 'tsx/esm', 'scripts/run-web-vitest.ts', '--config', config, '--project=web']
+    const child = run(mixed ? args : [...args, '--shard=1/2'], {
+      RETRY_FIXTURE_DIR: temporary, RETRY_CASE: scenario, CI: 'true', DSH_WEB_SNAPSHOT_SHARD_SHARES: '0.54,0.46',
+    })
+    const passed = scenario === 'recover'
+    expect(child.status, child.stderr).toBe(passed ? 0 : 1)
+    const workers = readFileSync(join(temporary, 'workers'), 'utf8').trim().split('\n')
+    expect(workers).toHaveLength(scenario === 'setup' || scenario === 'opt-out' ? 1 : 2)
+    expect(new Set(workers).size).toBe(workers.length)
+    const [report, ...rest] = documents()
+    expect(rest).toEqual([])
+    expect(report?.outcome).toBe(passed ? 'passed' : 'failed')
+    if (mixed) {
+      expect(readFileSync(join(temporary, 'excluded'), 'utf8')).toBe('attempt\n')
+      expect(report?.tests).toContainEqual(expect.objectContaining({ name: 'independent failure', status: 'failed', retryCount: 0 }))
+    }
+    const rows = report?.tests?.filter(test => test.file === file) ?? []
+    if (scenario === 'setup' || scenario === 'retry-setup' || scenario === 'retry-cleanup') {
+      expect(rows.pop()).toMatchObject({ name: '(file)', status: 'failed', retryCount: null })
+    }
+    if (scenario === 'setup') return
+    if (scenario === 'suite-cleanup') {
+      expect(rows.pop()).toMatchObject({ name: 'shared page > (suite)', status: 'failed', retryCount: null })
+    }
+    const retried = !['opt-out', 'skip', 'retry-setup', 'missing-step'].includes(scenario)
+    expect(rows.map(test => [test.status, test.retryCount])).toEqual([
+      [scenario === 'new-failure' ? 'failed' : 'passed', 0],
+      [retried && scenario !== 'permanent' ? 'passed' : 'failed', retried ? 1 : 0],
+      ['skipped', null],
+    ])
+    if (retried) {
+      expect(rows[1]).toMatchObject({
+        line: 28, firstFailure: { errorType: 'AssertionError', assertion: 'toEqual', file, line: 32 },
+      })
+    }
+  })
+})
+
 describe('Vitest reporter', () => {
   it('records every case, a retry, a measurement, and a file that cannot load', { timeout: CHILD_TIMEOUT_MS }, () => {
     expect(runVitest(['cases', 'unloadable']).status).toBe(1)
@@ -82,8 +175,34 @@ describe('Vitest reporter', () => {
       'passed cases.fixture.ts:8 suite > recovers',
       'skipped cases.fixture.ts:9 suite > skipped',
     ])
-    expect(document?.tests?.find(test => test.name === 'suite > recovers')).toMatchObject({ retryCount: 1 })
+    expect(document?.tests?.find(test => test.name === 'suite > recovers')).toMatchObject({
+      retryCount: 1,
+      firstFailure: { errorType: 'AssertionError', assertion: 'toBe', file: `${fixtures}/cases.fixture.ts`, line: 8, column: 55 },
+    })
+    expect(document?.tests?.filter(test => 'firstFailure' in test)).toHaveLength(1)
     expect(document?.tests?.find(test => test.name === 'suite > measures')?.measurements).toMatchObject([{ metric: 'openMs', ms: 900, budgetMs: 550 }])
+  })
+
+  it('packs the first failure of each retried case, including identical names', { timeout: 2 * CHILD_TIMEOUT_MS }, () => {
+    expect(runVitest(['retries']).status).toBe(1)
+    expect(run(['scripts/ci-results/pack.mjs'], { GITHUB_OUTPUT: join(temporary, 'output') }).status).toBe(0)
+    const text = readFileSync(join(results, 'packed/ci-results.json'), 'utf8')
+    const packed = JSON.parse(text) as { documents: Document[] }
+    expect(JSON.stringify(packed.documents)).not.toContain('private')
+    const cases = packed.documents[0]?.tests ?? []
+    const file = `${fixtures}/retries.fixture.ts`
+    expect(cases.map(({ name, status, retryCount, firstFailure }) => [name, status, retryCount, firstFailure])).toEqual([
+      ['same name', 'passed', 2, { errorType: 'TypeError', file, line: 6, column: 28 }],
+      ['same name', 'failed', 2, { errorType: 'AssertionError', assertion: 'toEqual', file, line: 7, column: 32 }],
+      ['unrecognized error', 'failed', 1, { errorType: 'Other' }],
+      ['expected failure', 'passed', null, undefined],
+      ['unexpected pass', 'failed', null, undefined],
+      ['no retry needed', 'passed', 0, undefined],
+      ['test timeout', 'failed', 1, { errorType: 'TimeoutError', assertion: 'testTimeout', file, line: 26, column: 1 }],
+      ['setup > hook timeout', 'failed', 1, { errorType: 'TimeoutError', assertion: 'hookTimeout', file, line: 28, column: 3 }],
+      ['different matcher', 'failed', 1, { errorType: 'AssertionError', file, line: 33, column: 13 }],
+      ['invalid position', 'failed', 1, { errorType: 'Error' }],
+    ])
   })
 
   it('records a failed suite hook, which fails no case', { timeout: CHILD_TIMEOUT_MS }, () => {

@@ -1,0 +1,72 @@
+[
+  {
+    "file": "packages/api/gateway/src/index.ts",
+    "event": "internal/service",
+    "reason": "typertGateway clears its srcClaims cache whenever a service binding is refreshed, since claims depend on service availability."
+  },
+  {
+    "file": "packages/client/modules/src/client/entries.ts",
+    "event": "internal/config",
+    "reason": "clientModules injects synced Client configuration into a Loader entry's candidate config before the Loader publishes it."
+  },
+  {
+    "file": "packages/client/modules/src/config-sync.ts",
+    "event": "internal/plugin",
+    "reason": "client modules sync configuration watches when a Loader entry's fiber appears or disappears."
+  },
+  {
+    "file": "packages/client/modules/src/config-sync.ts",
+    "event": "internal/status",
+    "reason": "client modules sync configuration watches from the lifecycle state of a Loader entry's fiber."
+  },
+  {
+    "file": "packages/client/modules/src/index.ts",
+    "event": "internal/plugin",
+    "reason": "clientModules reconciles its module list after every Loader entry fiber change."
+  },
+  {
+    "file": "packages/client/web/src/boot-client.ts",
+    "event": "internal/status",
+    "reason": "the boot page reports every Loader entry's state to onEntryState."
+  },
+  {
+    "file": "packages/experimental/inspector/src/host/plugin.ts",
+    "event": "internal/config",
+    "reason": "legacy: Inspector parses its own candidate config from the shared internal/config stream, filtering by its own fiber."
+  },
+  {
+    "file": "packages/experimental/inspector/src/shared/cordis/observer.ts",
+    "event": "internal/plugin",
+    "reason": "Inspector schedules a Cordis tree snapshot refresh after every fiber lifecycle change."
+  },
+  {
+    "file": "packages/experimental/inspector/src/shared/cordis/observer.ts",
+    "event": "internal/status",
+    "reason": "Inspector schedules a Cordis tree snapshot refresh after every fiber state change."
+  },
+  {
+    "file": "packages/llm/llm-pi-ai/src/index.ts",
+    "event": "internal/config",
+    "reason": "legacy: llm-pi-ai validates its own candidate provider config from the shared internal/config stream, filtering by its own fiber."
+  },
+  {
+    "file": "packages/llm/llm-pi-ai/src/provider-row.ts",
+    "event": "internal/config",
+    "reason": "legacy: an llm-pi-ai provider row updates its profiles from its own candidate config in the shared internal/config stream, filtering by its own fiber."
+  },
+  {
+    "file": "packages/mcp/mcp-manager/src/index.ts",
+    "event": "internal/config",
+    "reason": "legacy: mcp-manager validates its own candidate server config in the shared internal/config stream, filtering by its own fiber."
+  },
+  {
+    "file": "packages/sdk/server/src/server.ts",
+    "event": "internal/status",
+    "reason": "the SDK server tracks unloading fibers to attribute the disposal origin."
+  },
+  {
+    "file": "packages/typert/loader/src/index.ts",
+    "event": "internal/plugin",
+    "reason": "the typert loader reconciles its contributions after every Loader entry fiber change."
+  }
+]

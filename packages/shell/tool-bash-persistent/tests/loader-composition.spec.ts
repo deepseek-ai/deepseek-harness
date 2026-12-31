@@ -33,7 +33,7 @@ let context: Context | undefined
 async function memoryFixtureContext(): Promise<Context> {
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   return fixtureCtx
 }
 
@@ -52,7 +52,7 @@ class PassthroughSandbox extends SandboxProvider {
 
 async function agent(ctx: Context, cwd: string): Promise<Agent> {
   const id = brandString<SessionId>('persistent-bash-loader-agent')
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const session = await createUnpublishedSession(await memoryFixtureContext(), {
     id, seed: [], header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false },
   })
@@ -123,7 +123,7 @@ suite('persistent Bash through a real cordis.yml Loader composition', () => {
 
     provideWorkingDirectoryFixture(context)
     context.baseUrl = pathToFileURL(root).href + '/'
-    await context.plugin(Loader)
+    await context.use(Loader)
     context.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
       ['@deepseek-ai/dsh-agent', AgentRegistry],

@@ -193,7 +193,21 @@ pi-ai 检查会在内存中重新生成预期元数据。数据过期时，检�
 
 keyless [CI 工作流](../.github/workflows/ci.yml) 将独立门禁分组到若干宽粒度 lane，并在受支持的 Node 版本上运行一组较小的兼容性检查。产物消费方在各自 lane 内等待一次 build。覆盖率分区复用按平台和运行器池隔离的文件耗时，在配置的 worker 上限内均衡工作量。在拉取请求上，[CI Windows](../.github/workflows/ci-windows.yml) 和 [CI Python](../.github/workflows/ci-python.yml) 是独立的工作流，你可以分别重新运行。必需 benchmark 在标准 GitHub 托管 Linux 上独立运行；[benchmark 运行器说明](../benchmarks/AGENTS.md)拥有路由及 job 超时。单独的真实 API 工作流按其配置的 worker 上限运行 `pnpm run test:e2e`。当前门禁和 job 清单以 [scripts/run-gates.ts](../scripts/run-gates.ts) 和工作流文件为准。
 
+创建、推送更新或重新打开草稿拉取请求时，每次运行的首次尝试都会推迟 Linux 和 Windows 覆盖率检查、Web 快照测试以及 Windows 观察性检查。主构建、基准测试和 Python 检查照常运行。若要提前检查某个平台，请在该平台最近一次 **CI** 或 **CI Windows** 运行中选择 **Re-run all jobs**。仅重跑部分任务时，依赖这些任务的推迟项可能会运行，其他推迟项仍可跳过。
+
+草稿的汇总检查名为 `draft Linux checks` 和 `draft Windows checks`。将拉取请求标记为可供评审时，会触发两个完整工作流，无需再次推送。若有合并冲突，请先解决冲突，GitHub 才能启动工作流。只有可供评审的拉取请求上的完整检查才能提供必需的 Linux 和 Windows 检查结果。
+
+独立的[原生扩展工作流](../native/system/README.zh.md#development)会推迟草稿拉取请求的 macOS 构建。
+
+托管 Linux 运行器上的 Web 快照任务会复用与 `apps/web` 中安装的 Playwright 版本对应的 Chromium 和 WebKit 二进制文件。缓存缺失时，只有推送到 master 触发的第一个分片会写入缓存。Playwright 仍会安装系统依赖和缺失的浏览器。
+
+在托管运行器上，安装工作区依赖的 Linux 和 Windows 作业会按 lockfile 对应的 key 复用 pnpm store 缓存。共享缓存缺失时，推送 master 只会分别由 Linux 的 `node-24` 和 Windows 的 `windows-build` 写入一次；拉取请求只读取该缓存。托管 Windows 作业把 store 放在工作区卷上的 runner temp 中，持久的自托管池则继续使用自己的 store。
+
 每次推送到 master 时，[CI master](../.github/workflows/ci-master.yml) 都会运行 Wine，并调用与拉取请求相同的 Linux、Windows 和 Python 工作流。[Python 运行时 CI](../.github/workflows/build-exe-for-python-sdk.yml) 在拉取请求上只检查 Linux x64 和 Windows x64，使用 `build:artifacts` 构建。推送到 master 时，这两个目标采用相同的构建方式，其余三个目标（Linux ARM64 和两种 macOS 架构）执行完整构建。
+
+[Sandbox](../.github/workflows/sandbox.yml) 在搭载 Apple 芯片和 Intel 处理器的 Mac 上分别用独立任务运行全套单元测试和 Seatbelt 测试。在 Linux 上，它验证 bubblewrap 和 Landlock 的隔离效果。两个 Landlock 任务还会测试从打包生成的 tarball 安装。
+
+每次推送到 master 或拉取请求修改 Sandbox 工作流文件时，都会触发该工作流。你也可以手动运行。同一 Git 引用上的新手动运行会取代之前的手动运行。
 
 如果推送到 master 后的第 1 或第 2 次尝试失败或超时，[CI master retry](../.github/workflows/ci-master-retry.yml) 会请求 GitHub 在同一次运行中重跑失败或超时的任务及依赖它们的任务。手动重跑也计入尝试次数。判断某个任务是否恢复时，比较这次运行中同一任务、同一分片在各次尝试中的结果。
 
@@ -221,7 +235,7 @@ pnpm run build
 pnpm dsh --profile headless "summarize this workspace"
 ```
 
-PTC mode 演示启用代码式工具展示，并运行同一个 headless profile：
+PTC 演示使用 Headless 默认的 `run_code` 接口。需要直接调用工具时，请给 `dsh headless` 传入[原生工具补丁](user/develop/basic/tool.zh.md#headless)。
 
 ```sh
 pnpm run demo:ptc -- "summarize this workspace"

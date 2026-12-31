@@ -20,13 +20,10 @@
       "path": "../../../vendor/schemastery"
     },
     {
-      "path": "../../fs/fs"
+      "path": "../../util/workspace-path"
     },
     {
       "path": "../../core/session"
-    },
-    {
-      "path": "../../sandbox/sandbox-policy"
     },
     {
       "path": "../../host/webserver/tsconfig.host.json"

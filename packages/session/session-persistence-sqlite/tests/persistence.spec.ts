@@ -69,7 +69,7 @@ describe('SQLite persistence plugin', () => {
   it('drains live Session events before provider disposal', async () => {
     const fixture = await persistenceFixture()
     const { persistence, context } = await fixture.mount('sqlite')
-    await context.plugin(MemorySessionDataService)
+    await context.use(MemorySessionDataService)
     const session = await createLiveSession(context, { id: meta('shutdown-drain').id })
     await persistence.create(session.header)
     const events = [
@@ -86,7 +86,7 @@ describe('SQLite persistence plugin', () => {
   it('reports the final write of buffered live events after provider disposal closes handles', async () => {
     const fixture = await persistenceFixture()
     const { persistence, context, provider } = await fixture.mount('sqlite')
-    await context.plugin(MemorySessionDataService)
+    await context.use(MemorySessionDataService)
     const batches: (readonly SessionId[])[] = []
     context.on('session-persistence/flush', (ids) => { batches.push(ids) })
     const session = await createLiveSession(context, { id: meta('shutdown-notified').id })

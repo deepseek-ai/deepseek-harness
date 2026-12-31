@@ -53,9 +53,9 @@ describe('PDF registration', () => {
     ctx.provide('slots', {
       inject: (_name: string, callback: () => () => void) => callback(), register,
     } as never)
-    const fiber = ctx.plugin({ apply })
+    const fiber = ctx.use({ apply })
     try {
-      await fiber.await()
+      await fiber
       expect(previews.candidates('REPORT.PDF')).toMatchObject([
         { id: PDF_BODY_ID, extensions: ['pdf'], priority: 'builtin', loading: 'bytes-complete', wrap: false },
       ])

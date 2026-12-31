@@ -10,11 +10,41 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls the ctx.remote merge into this program.
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { AgentPresetRoster } from '@deepseek-ai/dsh-agent-preset-registry/types'
+import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { isBuiltInPreset } from './locales.ts'
+import type { AgentPresetRoster } from '@deepseek-ai/dsh-agent-preset-registry/types'
 
 /** The agent-preset settings namespace on the host wire. */
 export const AGENT_PRESET_SETTINGS_NS = 'agent-preset-registry'
+
+/** Read and update Chat visibility through the profile settings form.
+ * @param ctx Client settings service.
+ * @returns The profile preference for showing built-in Chat in this UI.
+ */
+export function chatSettings(ctx: ClientContext): ConfigForm<{ chatEnabled?: boolean }> {
+  return ctx.configForms.get('ui-agent-preset')
+}
+
+/** Limit the Chat preference to new choices. Existing sessions retain their labels.
+ * @param ctx Client settings service.
+ * @param presets Host selection roster.
+ * @returns The rows to display and the state of the optional Chat switch.
+ */
+export function visibleModes(ctx: ClientContext, presets: AgentPresetRoster['presets']): {
+  rows: AgentPresetRoster['presets']
+  chatEnabled: boolean | undefined
+  chatWritable: boolean
+} {
+  const chat = presets.find(row => row.id === 'chat' && isBuiltInPreset(row))
+  if (!chat) return { rows: presets, chatEnabled: undefined, chatWritable: false }
+  const settings = chatSettings(ctx).getSnapshot()
+  const chatEnabled = chat.isDefault || settings.value?.chatEnabled === true
+  return {
+    rows: chatEnabled ? presets : presets.filter(row => row !== chat),
+    chatEnabled,
+    chatWritable: settings.status === 'ready' && settings.writable,
+  }
+}
 
 /**
  * Persist one preset as the default for sessions created later.
@@ -46,12 +76,32 @@ export interface AgentPresetOption {
   description?: string
 }
 
-/** Whether a shipped preset requires the Coding Tools preference.
- * @param preset Roster entry; named custom overrides keep their own behavior.
- * @returns True only for the built-in PTC and Minimal presets.
+/** Choice metadata for the menus and the labels of existing Sessions. */
+export interface PresetDisplayRoster {
+  /** The only presets offered in the picker. */
+  options: readonly AgentPresetOption[]
+  /** Label metadata for presets the Host does not offer to new Sessions. */
+  unavailable?: AgentPresetRoster['unavailable']
+}
+
+/** Look up the Host's display metadata for an offered or recorded selection.
+ * @param roster Available and historical display metadata from the Host.
+ * @param id Recorded preset id.
+ * @returns The declared metadata, or undefined when the roster does not know the id.
  */
-export function requiresCodingTools(preset: AgentPresetOption | undefined): boolean {
-  return preset !== undefined && isBuiltInPreset(preset) && (preset.id === 'ptc' || preset.id === 'minimal')
+export function presetMetadata(roster: PresetDisplayRoster, id: string): AgentPresetOption | undefined {
+  const { options, unavailable } = roster
+  return options.find(option => option.id === id)
+    ?? (unavailable !== undefined && Object.hasOwn(unavailable, id) ? unavailable[id] : undefined)
+}
+
+/** Name the current selection without adding it to the menu.
+ * @param roster Host metadata for this picker.
+ * @param id Recorded or staged id.
+ * @returns Available metadata or the id itself.
+ */
+export function currentPreset(roster: PresetDisplayRoster, id: string): AgentPresetOption {
+  return presetMetadata(roster, id) ?? { id }
 }
 
 /** One roster entry exactly as the host reports it. */
@@ -127,10 +177,9 @@ export function presetOptions(
 }
 
 /** Agent-preset roster snapshot for the display surfaces. */
-export interface AgentPresetSettingsState {
+export interface AgentPresetSettingsState extends PresetDisplayRoster {
   status: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
   error: string | null
-  options: readonly AgentPresetOption[]
 }
 
 const INITIAL: AgentPresetSettingsState = {
@@ -164,13 +213,10 @@ export class AgentPresetSettingsController {
   async load(): Promise<void> {
     const roster = await beginRosterRead(this.ctx, this.store)
     if (roster === undefined) return
-    const { presets } = roster
-    if (presets.length === 0) {
-      this.set({ status: 'unavailable', options: [] })
-      return
-    }
+    const { presets, unavailable } = roster
     this.set({
-      status: 'ready',
+      status: presets.length === 0 ? 'unavailable' : 'ready',
+      unavailable,
       error: null,
       options: presetOptions(presets),
     })

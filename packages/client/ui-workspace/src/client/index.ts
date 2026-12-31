@@ -11,9 +11,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SyncedConfig } from '@deepseek-ai/dsh-client-config/types'
 import type { WorkspaceNavigationConfig } from '../types.ts'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
-import type { ISessions, SessionForkError } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionForkError } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
-  IWorkspaces, SessionActivity, WorkspaceArchiveError, WorkspaceId, WorkspaceSessionDeleteError, WorkspaceSnapshot,
+  SessionActivity, WorkspaceArchiveError, WorkspaceId, WorkspaceSessionDeleteError, WorkspaceSnapshot,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { RemoteEndpoint } from '@deepseek-ai/dsh-api-remote-access/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -152,8 +152,8 @@ export const inject = ['contextMenus',
  * @param config - Host-synced navigation configuration.
  */
 export function apply(ctx: Context, config: SyncedConfig<WorkspaceNavigationConfig>): void {
-  const sessions = ctx.get('sessions') as ISessions
-  const workspaces = ctx.get('workspaces') as IWorkspaces
+  const sessions = ctx.sessions
+  const workspaces = ctx.workspaces
   // One viewing-store instance, created here as ui-layout does for its layout
   // store: the browser declares the handle, and the UiWorkspace service writes
   // view order through the same instance the renderer hands the browser.

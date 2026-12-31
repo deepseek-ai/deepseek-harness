@@ -39,7 +39,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
 
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(LocalSubprocessRuntime)
+    await ctx.use(LocalSubprocessRuntime)
     const config = { ...Config({}), helperPath: helperPath!, cwd: process.cwd() }
     const runtime = new WindowsNativeRuntime(ctx, 25, 'pipe')
     onTestFinished(() => runtime.dispose())

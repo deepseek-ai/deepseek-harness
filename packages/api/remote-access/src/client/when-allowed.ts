@@ -4,6 +4,7 @@
  * @module @deepseek-ai/dsh-api-remote-access/src/client/when-allowed
  */
 
+import { FiberError } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 
@@ -67,7 +68,16 @@ export function whenAllowed(
         reconcile()
       } catch (error) {
         stop()
-        if ((error as { code?: unknown } | null)?.code === 'INACTIVE_EFFECT') return
+        if (FiberError.is(error)) {
+          switch (error.code) {
+            case 'NOT_LIVE':
+            case 'DISPOSED':
+              return
+            /* v8 ignore next 2 -- only awaiting a fiber rejects with PENDING; a reconcile cannot throw it */
+            case 'PENDING':
+              break
+          }
+        }
         const failure = error instanceof Error ? error : new Error(String(error))
         queueMicrotask(() => { throw failure })
       }

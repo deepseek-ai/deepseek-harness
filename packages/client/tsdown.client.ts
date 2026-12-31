@@ -276,7 +276,8 @@ interface ClientBundleOptions {
    * Module ids this package provides to every other bundle of the page, such as `react`, each with the source file
    * that re-exports it. The file becomes a package-local chunk named after itself, beside `client.js`. The package
    * must declare `dsh.client.immediately: true`: a consumer requires a provided id synchronously and names no
-   * supplier, so only the stage-one tier registers in time.
+   * supplier, so only the stage-one tier registers in time. Each source and compiled input must belong to one id,
+   * including when the paths traverse symbolic links.
    */
   readonly provides?: Readonly<Record<string, string>>
 }
@@ -705,7 +706,7 @@ interface ProvidedModule {
  * @returns each provided id with its source file, build input and chunk, in option order; undefined when the package
  * provides no module id.
  * @throws {Error} when the package does not declare `dsh.client.immediately: true`, an id names the package itself,
- * a source file is missing, or two ids name one file.
+ * or a source file is missing.
  */
 function providedModules(
   manifest: PackageManifest,
@@ -723,15 +724,10 @@ function providedModules(
     )
   }
   const modules: ProvidedModule[] = []
-  const files = new Set<string>()
   for (const [id, file] of ids) {
     if (stripClientSuffix(id) === manifest.name) {
       throw new Error(`tsdown: ${manifest.name}: provides lists the package itself (${JSON.stringify(id)}), which its entry already answers`)
     }
-    if (files.has(file)) {
-      throw new Error(`tsdown: ${manifest.name}: provided id ${JSON.stringify(id)} reuses the file of an earlier id (${file})`)
-    }
-    files.add(file)
     if (!existsSync(resolvePath(packageDir, file))) {
       throw new Error(`tsdown: ${manifest.name}: provided id ${JSON.stringify(id)} names a source file the package does not have (${file})`)
     }
@@ -794,26 +790,44 @@ function carriedChunks(
 }
 
 /**
+ * Match Rolldown's module ids even when a package directory is a symbolic link.
+ * @param parts - Path segments of a provided file or its importer.
+ * @returns The real path for files and the resolved path for virtual or missing inputs.
+ */
+function realModulePath(...parts: string[]): string {
+  const file = resolvePath(...parts)
+  return existsSync(file) ? realpathSync(file) : file
+}
+
+/**
  * Resolve every import of a provided module id to the chunk of the file that re-exports it, and record which modules
  * require it. The file that provides the id keeps its own import, which Rolldown bundles into that chunk; every other
  * importer requires the chunk instead of a second copy of the module. The `paths` output option renders the id as
  * that chunk file.
+ * @param packageName - Package name for duplicate provider diagnostics.
  * @param provided - Provided module ids with their source files and chunks.
  * @param packageDir - the package's own directory, the base of every provided file.
  * @returns The resolving plugin, and the record of the provided ids each module imports.
+ * @throws {Error} when two ids share a source file or compiled input.
  */
 function providedExternalPlugin(
+  packageName: string,
   provided: readonly ProvidedModule[] | undefined,
   packageDir: string,
 ): { plugin: TsdownPlugin; imported: ReadonlyMap<string, ReadonlySet<string>> } {
   const ids = new Set(provided?.map(module => module.id) ?? [])
   const owners = new Map<string, string>()
   if (provided !== undefined) {
-    // Either half of the same file provides: the source the entry names, or its `lib/types` counterpart, which the
-    // artifact pass bundles and every importer sees.
+    // Both the source and its `lib/types` counterpart can supply the same module.
     for (const { id: provide, input, file } of provided) {
-      owners.set(resolvePath(packageDir, file), provide)
-      owners.set(resolvePath(packageDir, input), provide)
+      for (const path of [file, input]) {
+        const key = realModulePath(packageDir, path)
+        const owner = owners.get(key)
+        if (owner !== undefined && owner !== provide) {
+          throw new Error(`tsdown: ${packageName}: provided id ${JSON.stringify(provide)} reuses the file of an earlier id (${file})`)
+        }
+        owners.set(key, provide)
+      }
     }
   }
   /** Provided ids each module imports, keyed by module id. */
@@ -828,7 +842,7 @@ function providedExternalPlugin(
         order: 'pre',
         handler(source: string, importer: string | undefined) {
           if (!ids.has(source)) return null
-          if (importer !== undefined && owners.get(resolvePath(importer)) === source) return null
+          if (importer !== undefined && owners.get(realModulePath(importer)) === source) return null
           if (importer !== undefined) imported.set(importer, new Set(imported.get(importer)).add(source))
           return { id: source, external: true }
         },
@@ -1334,7 +1348,7 @@ function clientConfig(
     })
     return { code: code.toString(), exports, references: stylesheetAssets.references }
   }
-  const providedExternal = providedExternalPlugin(provided, packageDir)
+  const providedExternal = providedExternalPlugin(id, provided, packageDir)
   // Each provided file is one more entry, so its chunk value is what that file exports.
   const entries: Record<string, string> = { client: entry }
   if (provided !== undefined) {

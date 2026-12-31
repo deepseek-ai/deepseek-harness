@@ -60,7 +60,7 @@ afterEach(async () => {
 })
 
 function agentFor(ctx: Context, session: Session): Agent {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const agent: Agent = {
     id: session.id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(),
     inbox: unsupportedInbox(),
@@ -83,32 +83,32 @@ async function fixture(options: {
   const root = await repository(temporary)
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(LocalFileSystem, { cwd: root })
-  await ctx.plugin(LocalSubprocessRuntime)
-  await ctx.plugin(UnusedSandbox)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(LocalFileSystem, { cwd: root })
+  await ctx.use(LocalSubprocessRuntime)
+  await ctx.use(UnusedSandbox)
   // A confined default records each policy and runs the command unconfined.
   const confine = vi.spyOn(ctx.sandbox, 'confine')
   if (options.mode !== undefined) confine.mockImplementation(async argv => ({ argv: [...argv] }) as ConfinedArgv)
-  await ctx.plugin(SandboxPolicyService, { mode: options.mode ?? 'danger-full-access', workspaceRoot: root })
-  await ctx.plugin(WorkingDirectoryService, options.defaultInWorktree === true
+  await ctx.use(SandboxPolicyService, { mode: options.mode ?? 'danger-full-access', workspaceRoot: root })
+  await ctx.use(WorkingDirectoryService, options.defaultInWorktree === true
     ? { defaultDirectory: join(root, '.agents', 'worktrees', 'archive-me') }
     : {})
-  await ctx.plugin(SessionPersistence, { root: join(temporary, 'sessions'), compression: 'none' })
-  await ctx.plugin(ArchiveQueries)
-  await ctx.plugin(Storage)
+  await ctx.use(SessionPersistence, { root: join(temporary, 'sessions'), compression: 'none' })
+  await ctx.use(ArchiveQueries)
+  await ctx.use(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend(new MemoryMediaPool()))
   const domain = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', domain)
   ctx.provide('storageDomain', domain)
-  if (options.cache === true) await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 1_000, writeIntervalMs: 60_000 })
-  await ctx.plugin(WorkspaceRegistry)
+  if (options.cache === true) await ctx.use(SessionProjectionCache, { writeEveryEvents: 1_000, writeIntervalMs: 60_000 })
+  await ctx.use(WorkspaceRegistry)
   const { cache: _cache, mode: _mode, defaultInWorktree: _defaultInWorktree, ...config } = options
-  const worktrees = ctx.plugin(WorktreeService, config)
+  const worktrees = ctx.use(WorktreeService, config)
   await worktrees
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('archive-owner'), meta: { cwd: root } })
   const agent = agentFor(ctx, session)
@@ -123,6 +123,17 @@ type Fixture = Awaited<ReturnType<typeof fixture>>
 async function settled(f: Fixture, session: Session = f.session): Promise<WorktreeCleanup | null> {
   const scheduled = await f.ctx.worktrees.cleanupOf(session.id, null)
   return scheduled === null ? null : await f.ctx.worktrees.cleanupOf(session.id, scheduled.revision)
+}
+
+/** Resolves with the final state of the next attempt of `session` to settle; call it before the operation that registers one. */
+function nextSettlement(f: Fixture, session: Session): Promise<WorktreeCleanup> {
+  return new Promise((resolve) => {
+    const off = f.ctx.on('worktree/cleanup', ({ sessionId, cleanup }) => {
+      if (sessionId !== session.id || cleanup.status === 'scheduled') return
+      off()
+      resolve(cleanup)
+    })
+  })
 }
 
 /**
@@ -594,8 +605,10 @@ describe('deletion-triggered worktree cleanup', () => {
     const cold = await coldCreator(f, 'cold-deleted')
     const statuses: WorktreeCleanup['status'][] = []
     f.ctx.on('worktree/cleanup', ({ cleanup }) => { statuses.push(cleanup.status) })
+    const settlement = nextSettlement(f, cold.session)
     await expect(f.ctx.workspaceRegistry.deleteSession(cold.session.id)).resolves.toEqual([cold.session.id])
-    await vi.waitFor(() => { expect(statuses).toEqual(['scheduled', 'removed']) })
+    await settlement
+    expect(statuses).toEqual(['scheduled', 'removed'])
     expect(await settled(f, cold.session)).toMatchObject({ status: 'removed' })
     await expect(access(cold.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
     await git(f.root, 'rev-parse', cold.worktree.branch)
@@ -613,8 +626,9 @@ describe('deletion-triggered worktree cleanup', () => {
     const f = await fixture()
     const cold = await coldCreator(f, 'cold-deleted')
     await createLiveSession(f.ctx, { id: brandString<SessionId>('outside'), meta: { cwd: cold.worktree.path } })
+    const settlement = nextSettlement(f, cold.session)
     await f.ctx.workspaceRegistry.deleteSession(cold.session.id)
-    await vi.waitFor(async () => { expect(await settled(f, cold.session)).toMatchObject({ status: 'retained' }) })
+    expect(await settlement).toMatchObject({ status: 'retained' })
     await access(cold.worktree.path)
   })
 
@@ -656,8 +670,9 @@ describe('deletion-triggered worktree cleanup', () => {
     expect(await f.ctx.worktrees.cleanupOf(plain.id, null)).toBeNull()
     const cold = await coldCreator(f, 'cold-deleted')
     removeCheckout.mockRejectedValueOnce(new Error('checkout removal denied'))
+    const settlement = nextSettlement(f, cold.session)
     await f.ctx.workspaceRegistry.deleteSession(cold.session.id)
-    await vi.waitFor(async () => { expect(await settled(f, cold.session)).toMatchObject({ status: 'failed' }) })
+    expect(await settlement).toMatchObject({ status: 'failed' })
     expect(warning).toHaveBeenCalledOnce()
     expect(warning.mock.calls[0]?.[2]).toBe(cold.worktree.path)
     await access(cold.worktree.path)

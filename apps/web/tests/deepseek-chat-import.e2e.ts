@@ -131,6 +131,8 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
     // The import stores each conversation through a short-lived Agent. No preset composes that Agent
     // and none is recorded, so the imported Session keeps its preset choice for the composer.
     const presets = scaffold.ctx.agentPresets
+    const preferences = () => scaffold.ctx.settings.describe().find(row => row.ns === 'ui-agent-preset')?.value
+    expect(preferences()).not.toHaveProperty('chatEnabled')
     const importAgents: Array<{ composed: string | null; recorded: string | null }> = []
     const stopWatching = scaffold.ctx.on('agent/created', ({ agent }) => {
       importAgents.push({ composed: presets.composedPreset(agent.ctx) ?? null, recorded: presets.presetForSession(agent.session) })
@@ -148,15 +150,20 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
     const tripwire = watchConsole(page)
     onTestFailed(() => saveFailureShot(page, 'web-e2e-deepseek-chat-import'))
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-    await page.getByRole('treeitem').filter({ has: page.getByText(RESUMED_TITLE, { exact: true }) }).click({ timeout: 20_000 })
+    const row = page.getByRole('treeitem').filter({ has: page.getByText(RESUMED_TITLE, { exact: true }) })
+    await row.waitFor({ timeout: 20_000 })
+    expect(preferences()).not.toHaveProperty('chatEnabled')
+    await row.click()
     await page.getByText(FIRST_QUESTION, { exact: true }).first().waitFor({ timeout: 20_000 })
+    await expect.poll(preferences).toMatchObject({ chatEnabled: true })
+    expect(presets.defaultId).toBe('standard')
     const input = page.locator('[data-composer-input][contenteditable="true"]').first()
     await input.waitFor({ timeout: 15_000 })
     // The composer names the preset the Agent was composed under, which the imported log does not record.
-    await page.getByRole('button', { name: 'Agent preset: Standard mode', exact: true }).waitFor({ timeout: 15_000 })
+    await page.getByRole('button', { name: 'Session mode: Legacy mode', exact: true }).waitFor({ timeout: 15_000 })
     const notice = page.getByRole('note', { name: 'You can switch modes before starting the conversation', exact: true })
     await notice.waitFor({ timeout: 15_000 })
-    expect(await notice.textContent()).toContain('Use Standard mode to carry out tasks, or Chat mode for conversation and everyday search.')
+    expect(await notice.textContent()).toContain('Choose Agent Mode to write code, draft documents, or analyze data. Use Chat mode for questions and web searches.')
     const settled = scaffold.whenTurnSettled()
     await input.fill(PROMPT)
     await input.press('Enter')
@@ -173,8 +180,8 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
     expect(events[turnStart - 1], 'the composition is recorded immediately before the continued turn')
       .toMatchObject({ type: 'agent-preset/selected', data: { agentPreset: 'standard' } })
     // The turn fixes the preset: the header names it and the composer stops offering the choice.
-    await page.locator('[class*="titleRow"]').getByText('Standard mode', { exact: true }).waitFor({ timeout: 15_000 })
-    expect(await page.getByRole('button', { name: /^Agent preset: / }).count()).toBe(0)
+    await page.locator('[class*="titleRow"]').getByText('Legacy mode', { exact: true }).waitFor({ timeout: 15_000 })
+    expect(await page.getByRole('button', { name: /^Session mode: / }).count()).toBe(0)
     // The notice leaves with the chip, and it was not dismissed: the next imported conversation shows it again.
     expect(await notice.count()).toBe(0)
     expect(await page.evaluate(key => localStorage.getItem(key), COMPOSER_PRESET_NOTICE_DISMISSED_KEY)).toBeNull()

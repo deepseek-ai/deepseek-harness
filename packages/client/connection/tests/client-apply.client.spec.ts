@@ -68,7 +68,7 @@ function installGeneration(handle: ConnectionHandle): GenerationProbe {
 
 async function mount(recovery?: ConnectionRecoveryConfig): Promise<ConnectionHandle> {
   const ctx = new Context()
-  await ctx.plugin({ apply, inject: [] }, synced(recovery))
+  await ctx.use({ apply, inject: [] }, synced(recovery))
   const handle = ctx.get('connection')
   if (handle === undefined) throw new Error('ctx.connection not provided')
   return handle

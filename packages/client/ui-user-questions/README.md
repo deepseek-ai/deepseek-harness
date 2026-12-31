@@ -59,7 +59,7 @@ Each Session and pending request has an independent draft in browser storage. A 
 
 A browser that reconnects while the tool call is open receives the pending request again and can still complete it with the remaining time. A Session reopened after the agent or process ended shows the card as continued; submitting resumes the Session's root agent and enters the answer as a new user turn.
 
-The settled bubble is fully visible and has no disclosure control. Question and answer text renders as plain text; question detail and unselected options are omitted. Its copy action writes each question with the answer the user gave, without reopening the tool call or submitting another answer.
+The settled bubble shows the full reply and fits its widest visible line. Questions and answers preserve indentation, tabs, and repeated spaces. The bubble omits question details and unselected options. Its copy action writes each question with the answer the user gave, without reopening the tool call or submitting another answer.
 
 -----
 

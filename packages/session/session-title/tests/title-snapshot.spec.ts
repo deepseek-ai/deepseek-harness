@@ -21,11 +21,11 @@ const CONFIG = { fallbackMaxWords: 8, fallbackMaxBytes: 64, maxTitleBytes: 256 }
 async function setup(): Promise<{ ctx: Context; session: Session }> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SessionTitleService, CONFIG)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SessionTitleService, CONFIG)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('title-snapshot') })
   return { ctx, session }
 }

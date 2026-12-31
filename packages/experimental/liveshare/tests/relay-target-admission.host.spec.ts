@@ -62,9 +62,9 @@ async function harness(empty = false, mode: Mode = 'write', options: { readonly 
     fetch: { register: () => () => {} },
     createPeer: (peer: ConstructorParameters<typeof Peer>[1]) => new Peer(ctx, peer),
   } as never)
-  await ctx.plugin(TypertRegistry)
-  await ctx.plugin(RemoteAccessService)
-  if (options.gateway === true) await ctx.plugin(TypertGateway)
+  await ctx.use(TypertRegistry)
+  await ctx.use(RemoteAccessService)
+  if (options.gateway === true) await ctx.use(TypertGateway)
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init)
     expect(new URL(request.url).origin).toBe('https://relay.test')
@@ -195,7 +195,7 @@ describe('share-bound receiving Session admission', () => {
   it('rejects a deleted share from recovered durable Inbox without process-local share history', async () => {
     const fixture = await harness(true)
     await mountAgentLoopTestDependencies(fixture.ctx)
-    await fixture.ctx.plugin(JsonlSessionPersistence, { root: join(dirname(fixture.file), 'sessions'), compression: 'none' })
+    await fixture.ctx.use(JsonlSessionPersistence, { root: join(dirname(fixture.file), 'sessions'), compression: 'none' })
     await mountAgentLoopTestHarness(fixture.ctx)
     const reached = Promise.withResolvers<PreStepDecision>()
     fixture.ctx.on('agent/pre-step', async (_input, next) => {
@@ -213,7 +213,7 @@ describe('share-bound receiving Session admission', () => {
     // written through the persistence seam and the resumed Agent recovers it from the stored log.
     const memoryCtx = new Context()
     onTestFinished(() => memoryCtx.fiber.dispose())
-    await memoryCtx.plugin(MemorySessionDataService)
+    await memoryCtx.use(MemorySessionDataService)
     const stored = await createUnpublishedSession(memoryCtx, { id: brandString<SessionId>('source') })
     const writer = await fixture.ctx.sessionPersistence.create(stored.header)
     try {

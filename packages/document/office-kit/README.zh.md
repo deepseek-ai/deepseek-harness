@@ -48,12 +48,12 @@ Poppler 渲染 PDF 页面时不占用 LibreOffice 转换器槽位，但仍共用
 
 Kit 缺失时提供方照常注册，例如未下载 Office sidecar 就启动的 Python SDK 可执行程序。此时需要新转换器的转换以代码为 `unavailable` 的 `OfficeKitError` 拒绝，提供方通过 `ctx.logger` 对每种不同的失败只报告一次。Kit 入口导入失败时行为相同。提供方只保留成功的导入，因此之后的转换会重新定位并导入 Kit。Office 预览对 `document-render/failed` 原因显示本地化的 `unavailable` 提示。
 
-浏览器通过 `officeKit.render` Remote 方法请求 PDF，参数为 Session 标识、Office 路径和优先级。此入口使用 `workspaceFiles` 完成授权和源版本检查，再通过 `fs.readBytes` 在转换预留容量内读取原始字节。进程内 `convert()` 不要求这些服务。响应保留源文件路径与版本，通过二进制 Remote 的 multipart 传输携带原生 PDF 字节，并携带缺失字体和转换 generation。`officeKit.generation` Remote 方法返回当前提供方 generation；`api/remotes` 负责挂载生成的 Client 描述符。
+浏览器通过 `officeKit.render` Remote 方法请求 PDF，参数为 `SessionId`、`WorkspaceLocation`（`{ path, hostId? }`）和优先级；非绝对路径以 `gateway/bad-request` 拒绝。此入口通过 `workspaceFiles` 完成授权、源版本检查与转换预留容量内的完整文件读取（`workspaceFiles.readFileBytes`，对远端 `exec-host` 分块传输），并以 `[sessionId, hostKey, absolutePath]`（本地主机为 `null`，远端主机为执行主机 ID）构造 `OfficeSourceKey`。进程内 `convert()` 不要求 `workspaceFiles`。响应保留源文件路径与版本，通过二进制 Remote 的 multipart 传输携带原生 PDF 字节，并携带缺失字体和转换 generation。`officeKit.generation` Remote 方法返回当前提供方 generation；`api/remotes` 负责挂载生成的 Client 描述符。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `maxConcurrentConversions` | `2` | 最大活跃转换器数量；排队调用仍可取消。 |
-| `timeoutMs` | `60000` | 获取转换器后的转换期限；对 Poppler 是一次渲染全部进程的期限。 |
+| `timeoutMs` | `60000` | 每次远端授权、已准入远端源读取及获取转换器后的转换期限（毫秒）；对 Poppler 是一次渲染全部进程的期限。 |
 | `maxInputBytes` | `52428800` | 最大源字节数。 |
 | `maxOutputBytes` | `104857600` | 最大完整 PDF、转换或重算文件字节数。 |
 | `outputDirectory` | `$DSH_HOME/office-kit/outputs` | 转换和重算文件的绝对目录。 |
@@ -92,7 +92,7 @@ Kit 缺失时提供方照常注册，例如未下载 Office sidecar 就启动的
 
 每个并发槽按需创建并复用一个 kit 转换器。提供方将已授权输入写入私有临时目录，从中读取有大小上限的普通输出文件，拒绝位于图片目录之外的图片路径，并在完成前删除目录。取消已准入的读取方不会阻塞后续排队工作。读取方取消只会释放该读取方；最后一个读取方和提供方卸载会取消共享工作。卸载向未完成读取方报告 `unavailable`，并等待转换及转换器清理结束。
 
-Remote 文件读取在查询转换缓存前重新检查内容读取授权和源版本。延迟读取在取得转换容量后执行，并在读取后验证源版本。源读取失败直接传递；转换失败返回 `document-render/failed` 及分类原因，不暴露引擎诊断。卸载会取消并等待授权读取、Remote 请求和转换工作全部结束。
+Remote 文件读取先校验绝对路径，并在查询转换缓存前重新检查内容读取授权和源版本（远端主机受 `timeoutMs` 约束）。延迟读取在取得转换容量后通过 `workspaceFiles.readFileBytes` 执行（远端 `exec-host` 在 `timeoutMs` 约束下分块传输，读取中途变更时拒绝并返回 `workspace-file/changed`），并在读取后验证源版本。源读取失败直接传递；超限、版本变更、超时与转换失败返回 `document-render/failed` 及分类原因，不暴露引擎诊断。取消会清理读取定时器并立即释放调用方，同时由最后一个读取方取消共享工作并删除临时目录；提供方卸载会清理定时器、删除临时目录，并等待未完成的授权读取、Remote 请求和转换工作全部结束。
 
 Poppler 进程通过 `subprocess` 服务以 argv 启动，从不经过 shell 命令，也不带调用方给出的路径；工作目录是解析出的可执行文件所在目录，提供方在哪里找到可执行文件，该目录就在哪里存在。提供方写入 stdin 时处理背压；EPIPE 等写入错误会结束输入，结果以进程的退出状态为准。其 stderr 以有上限的尾部保存在失败原因中。取消、超过期限和提供方卸载都会终止正在运行的进程；每次调用都等进程退出后才结束。
 
@@ -123,7 +123,7 @@ Poppler 进程通过 `subprocess` 服务以 argv 启动，从不经过 shell 命
 <a id="known-limitations-and-deferred-work"></a>
 
 - 转换保真度和已安装的原生/WASM 资产由 `@deepseek-ai/libreoffice-kit` 负责；此提供方不查找系统 LibreOffice，也不在运行时下载引擎。
-- `timeoutMs` 仅在 kit 开始转换时计时，不限制队列等待时间。
+- 队列等待时间不受 `timeoutMs` 限制；`timeoutMs` 分别约束远端授权、已准入远端源读取和转换阶段。
 - 提供方只定位自身解析到的 Kit 安装；不搜索其他位置，也不安装 Kit 或引擎。
 - 渲染的图片以字节返回。转换和重算后的文件存放在提供方的输出目录中，不写入工作区；由调用方把每个文件复制到目标位置。
 - 映射原生路径时不验证解包副本是否存在。Kit 会拒绝缺失的清单或资源，而不会将其视为原生包缺失。

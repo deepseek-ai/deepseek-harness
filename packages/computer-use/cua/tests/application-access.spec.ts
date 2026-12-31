@@ -61,8 +61,8 @@ async function setup(
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await mountAgentLoopTestHarness(ctx)
-  await ctx.plugin(SubagentRuntime)
-  if (options.questions !== false) await ctx.plugin(UserQuestions)
+  await ctx.use(SubagentRuntime)
+  if (options.questions !== false) await ctx.use(UserQuestions)
   const owner = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-access-test') })
   const answer = vi.fn<(request: AskUserQuestionRequestEvent) => Promise<AskUserQuestionAnswer>>(async () => ({ answers: [{ id: 'cua-app-access', selected: [choice] }] }))
   ctx.on('user-questions/request', answer)
@@ -682,7 +682,7 @@ it('keeps in-flight native work running on revoke and cancels it when another se
 it('fails closed without a human answerer and never offers persistence without its owner', async () => {
   const f = await setup('Always allow', { writable: false, questions: false })
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_APPROVAL_UNAVAILABLE')
-  await f.ctx.plugin(UserQuestions)
+  await f.ctx.use(UserQuestions)
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   expect(f.save).not.toHaveBeenCalled()
 })
@@ -808,9 +808,9 @@ it.each([
     const f = await setup(scenario.choice)
     contexts.push(f.ctx)
     f.ctx.provide('profileContext', { dir: directory })
-    await f.ctx.plugin(Storage)
-    await f.ctx.plugin(JsonStorage, { root: join(root, 'storages') })
-    await f.ctx.plugin(Domains, { backend: 'json' })
+    await f.ctx.use(Storage)
+    await f.ctx.use(JsonStorage, { root: join(root, 'storages') })
+    await f.ctx.use(Domains, { backend: 'json' })
     const access = new ApplicationAccess(f.ctx, { store: new CuaPermissionStore(f.ctx, [], 1000) })
     return { ...f, access }
   }
@@ -849,9 +849,9 @@ it('restores Always deny after a complete context restart and clears it via retr
     const f = await setup(choice)
     contexts.push(f.ctx)
     f.ctx.provide('profileContext', { dir: directory })
-    await f.ctx.plugin(Storage)
-    await f.ctx.plugin(JsonStorage, { root: join(root, 'storages') })
-    await f.ctx.plugin(Domains, { backend: 'json' })
+    await f.ctx.use(Storage)
+    await f.ctx.use(JsonStorage, { root: join(root, 'storages') })
+    await f.ctx.use(Domains, { backend: 'json' })
     const access = new ApplicationAccess(f.ctx, { store: new CuaPermissionStore(f.ctx, [], 1000) })
     return { ...f, access }
   }

@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-27-session-mode-availability.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-27-session-mode-availability.md
+/agent-note-offer-session-modes-independently-of-recorded-preset-ids:
+  en: dd258ebdf21fc568
+  zh: ab9a9bcd4eea3f9b
+/agent-note-offer-session-modes-independently-of-recorded-preset-ids/problem:
+  en: c5f3189bceb2b7c2
+  zh: 35b5854a07a73048
+/agent-note-offer-session-modes-independently-of-recorded-preset-ids/decision:
+  en: b83cdfcfd6f132ef
+  zh: 63a302aa42d18e6c
+/agent-note-offer-session-modes-independently-of-recorded-preset-ids/alternatives-considered:
+  en: dd80a52328876a7a
+  zh: 256ce219e40f11df
+/agent-note-offer-session-modes-independently-of-recorded-preset-ids/consequences:
+  en: 3e1daf490ad46c54
+  zh: aef22ce969f0ff46

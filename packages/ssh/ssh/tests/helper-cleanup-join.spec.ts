@@ -19,8 +19,10 @@ describe.skipIf(process.platform === 'win32')('SSH completed-process cleanup own
   it.each(['success', 'failure'] as const)('joins finalization after native %s while retaining the direct result', async (kind) => {
     const root = await mkdtemp('/tmp/dsh-ssh-final-')
     const ctx = new Context()
-    const filesystem = await ctx.plugin(LocalFileSystem, { cwd: root })
-    const subprocess = await ctx.plugin(LocalSubprocessRuntime)
+    const filesystem = ctx.use(LocalFileSystem, { cwd: root })
+    await filesystem
+    const subprocess = ctx.use(LocalSubprocessRuntime)
+    await subprocess
     const owner = new RemoteProcesses(ctx, root, 1, 5000)
     const sockets: Socket[] = []
     const removing = Promise.withResolvers<undefined>()

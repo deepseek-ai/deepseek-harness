@@ -7,7 +7,7 @@
  * @module @deepseek-ai/dsh-storage-domain
  */
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, FiberState } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { storageBackendServiceKey } from '@deepseek-ai/dsh-storage'
 import { DomainError } from './error.ts'
@@ -15,6 +15,9 @@ import { descriptorOf } from './spec.ts'
 import type { DomainSpec } from './spec.ts'
 import { DomainImpl } from './domain.ts'
 import type { Domain } from './domain.ts'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 export { DomainError } from './error.ts'
 export type { DomainErrorCode, DomainErrorOptions, InvalidRecordDetail } from './error.ts'
@@ -233,5 +236,8 @@ export function apply(ctx: Context, config: Config): Promise<void> {
     })
     domainCtx.provide('storageDomain', facility)
   })
-  return Promise.resolve(fiber).then(() => {})
+  // A missing backend leaves the form pending until it appears; only a failed activation rejects.
+  return fiber.settle().then((settled) => {
+    if (settled.state === FIBER_FAILED) throw settled.reason
+  })
 }

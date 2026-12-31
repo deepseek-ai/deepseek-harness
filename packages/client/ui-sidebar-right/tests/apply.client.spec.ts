@@ -91,8 +91,8 @@ async function boot(shortcuts: Partial<Shortcuts> = {}, frame?: ILayout) {
   ctx.provide('sessions', sessions as never)
   ctx.provide('uiSession', { adapter: { current } } as never)
   ctx.provide('uiResponsive', {} as never)
-  const fiber = ctx.plugin({ inject: [...inject], apply })
-  await fiber.await()
+  const fiber = ctx.use({ inject: [...inject], apply })
+  await fiber
   const seat = (name: string): Recorded => {
     const entry = registered.find(candidate => candidate.name === name)
     if (entry === undefined) throw new Error(`expected a registration into ${name}`)
@@ -487,7 +487,7 @@ describe('ui-sidebar-right apply', () => {
     expect(ctx.get('sidebarRightTabs')).toBeUndefined()
     expect(registered).toEqual([])
     expect(dictionaries.size).toBe(0)
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     expect(ctx.sidebarRightTabs.get('guide')?.id).toBe(GUIDE_ID)
     expect(registered).toHaveLength(7)
   })

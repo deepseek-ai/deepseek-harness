@@ -30,9 +30,9 @@ async function bench(beforeApply?: (modules: ClientModuleLoader) => void) {
   }
   const modules = target.create({ boot: { rev: '0', entries: [], batches: [] }, staticModules: [] })
   beforeApply?.(modules)
-  ctx.reflect.provide('modules', modules)
-  const fiber = ctx.plugin({ inject: [...UiRenderer.inject], apply: UiRenderer.apply })
-  await fiber.await()
+  ctx[Context.services].provide('modules', modules)
+  const fiber = ctx.use({ inject: [...UiRenderer.inject], apply: UiRenderer.apply })
+  await fiber
   const slots = ctx.get('slots') as SlotRegistry
   const absentBinding: StandardSourceBinding = {
     key: undefined,

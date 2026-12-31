@@ -33,7 +33,8 @@ H means designed outer height in CSS pixels, including borders. R means the ordi
 | Compact control | H20–28; small buttons, compact icon buttons, compact menu items | R6 | `--dsw-radius-sm` |
 | Standard control or single-line cell | H32–40; buttons, inputs, selects, navigation rows | R9 | `--dsw-radius-md` |
 | Large control or grouped content | Large buttons, deliberately multiline cells, nested form groups | R12 | `--dsw-radius-lg` |
-| Independent content card | Settings cards, message bubbles, guide entry cards | R14 | `--dsw-radius-xl` |
+| Independent content card | Settings cards, guide entry cards | R14 | `--dsw-radius-xl` |
+| User message bubble | Text bubbles in the transcript | R19 | `--dsw-radius-panel` minus 1px |
 | Main enclosing surface | Composer, dialogs, main or floating panels | R20 | `--dsw-radius-panel` |
 
 Prefer an existing shared size variant when a proposed control falls between these bands. A taller card remains a card: do not promote it to R20 merely because it exceeds a button's height. A multiline cell intentionally designed for multiple lines uses R12; an ordinary button whose label wraps retains its button variant.

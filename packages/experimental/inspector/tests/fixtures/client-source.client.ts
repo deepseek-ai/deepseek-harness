@@ -51,8 +51,8 @@ globalThis.WebSocket = WebSocket as unknown as typeof globalThis.WebSocket
 console.log = () => {}
 
 const context = new Context()
-const childFiber = context.plugin({ name: 'client-child', apply() {} })
-await childFiber.await()
+const childFiber = context.use({ name: 'client-child', apply() {} })
+await childFiber
 Reflect.set(globalThis, '__cordisClientProbe', context)
 Reflect.set(globalThis, '__cordisClientFiberProbe', childFiber)
 
@@ -125,8 +125,8 @@ async function dispatch(message: ClientFixtureRequest): Promise<unknown> {
       context.emit('internal/status', childFiber.ctx.fiber, childFiber.ctx.fiber.state)
       return undefined
     case 'add-fiber':
-      addedFiber = context.plugin({ name: 'dynamic-client-child', apply() {} }).ctx.fiber
-      await addedFiber.await()
+      addedFiber = context.use({ name: 'dynamic-client-child', apply() {} }).ctx.fiber
+      await addedFiber
       return addedFiber.id
     case 'remove-fiber':
       await addedFiber?.dispose()

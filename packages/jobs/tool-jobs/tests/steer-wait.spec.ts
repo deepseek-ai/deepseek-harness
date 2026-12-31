@@ -45,17 +45,17 @@ function toolCallChunks(callId: string, name: string, args: object): StreamChunk
 
 async function setup(build?: (id: JobId) => ScriptedCall[]) {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(LocalJobRegistry)
-  await ctx.plugin(ToolJobs, { completionDelivery: 'quiet' })
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(LocalJobRegistry)
+  await ctx.use(ToolJobs, { completionDelivery: 'quiet' })
   // The job's id is opaque, and the scripted model call must name it, so the
   // script is appended once the registry has issued it.
   const adapter = new ScriptedAdapter([])

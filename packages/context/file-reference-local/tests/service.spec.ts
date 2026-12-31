@@ -9,7 +9,7 @@ import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState, type Fiber } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -27,6 +27,9 @@ import { createLiveSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loo
 
 const roots: string[] = []
 
+/** `settle()` of a faked prompt fiber: the installation succeeded. */
+const settledActive = (): Promise<Fiber.Settled> => Promise.resolve({ state: FiberState.ACTIVE, value: undefined })
+
 afterEach(async () => {
   vi.restoreAllMocks()
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
@@ -34,15 +37,15 @@ afterEach(async () => {
 
 async function harness(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-  await ctx.plugin(ToolRegistry)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(LocalFileSystem)
-  await ctx.plugin(WorkingDirectory)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt, { personaPrefix: '' })
+  await ctx.use(ToolRegistry)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(LocalFileSystem)
+  await ctx.use(WorkingDirectory)
   return ctx
 }
 
@@ -76,19 +79,19 @@ async function stubAgent(
 describe('LocalFileReferenceService', () => {
   it('defers guidance until optional prompt and tool services become available', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     ctx.provide('workingDirectory', { ensure: vi.fn<WorkingDirectory['ensure']>() })
-    await ctx.plugin(LocalFileReferenceService)
+    await ctx.use(LocalFileReferenceService)
     try {
       expect(ctx.fileReferences).toBeInstanceOf(LocalFileReferenceService)
       const { agent } = await stubAgent(ctx, 'deferred-prompt')
       expect(ctx.agents.get(agent.id)).toBe(agent)
-      await ctx.plugin(SystemPrompt, { personaPrefix: '' })
-      await ctx.plugin(ToolRegistry)
-      await ctx.plugin(NativeToolRegistry)
+      await ctx.use(SystemPrompt, { personaPrefix: '' })
+      await ctx.use(ToolRegistry)
+      await ctx.use(NativeToolRegistry)
       ctx.tools.register(defineContentToolFixture({
         name: 'read', description: 'read a file', parameters: {}, execute: () => Promise.resolve([]),
       }))
@@ -101,7 +104,7 @@ describe('LocalFileReferenceService', () => {
   it('serves the addressed workspace and installs file-reference guidance for existing agents', async () => {
     const ctx = await harness()
     const { agent } = await stubAgent(ctx)
-    const fiber = ctx.plugin(LocalFileReferenceService, {
+    const fiber = ctx.use(LocalFileReferenceService, {
       maxResults: 5,
       maxEntries: 100,
       excludedDirectories: ['.git'],
@@ -123,7 +126,7 @@ describe('LocalFileReferenceService', () => {
       const nextRoot = await mkdtemp(join(tmpdir(), 'dsh-file-reference-next-'))
       roots.push(nextRoot)
       await writeFile(join(nextRoot, 'NEXT.md'), 'next')
-      await ctx.plugin(LocalFileReferenceService)
+      await ctx.use(LocalFileReferenceService)
       const signal = new AbortController().signal
       expect(await ctx.fileReferences.list(agent, '', signal)).toEqual([{ path: 'README.md', kind: 'file' }])
       const original = agent.session.header.cwd
@@ -139,7 +142,7 @@ describe('LocalFileReferenceService', () => {
     const ctx = await harness()
     try {
       const { agent } = await stubAgent(ctx)
-      const plugin = ctx.plugin(LocalFileReferenceService)
+      const plugin = ctx.use(LocalFileReferenceService)
       await plugin
       const directory = Promise.withResolvers<string>()
       vi.spyOn(WorkingDirectory.prototype, 'ensure').mockReturnValue(directory.promise)
@@ -159,7 +162,7 @@ describe('LocalFileReferenceService', () => {
     const { agent, dispose } = await stubAgent(ctx)
     const invalidate = vi.spyOn(WorkspaceFileSearch.prototype, 'invalidate')
     const close = vi.spyOn(WorkspaceFileSearch.prototype, 'dispose')
-    await ctx.plugin(LocalFileReferenceService)
+    await ctx.use(LocalFileReferenceService)
     await ctx.fileReferences.list(agent, 'README', new AbortController().signal)
 
     ctx.emit('session/event', agent.session, { type: 'tool/result', seq: 0, data: {} } as never)
@@ -177,7 +180,7 @@ describe('LocalFileReferenceService', () => {
 
   it('installs guidance for agents announced after the service and validates deployment tunables', async () => {
     const ctx = await harness()
-    await ctx.plugin(LocalFileReferenceService)
+    await ctx.use(LocalFileReferenceService)
     const { agent } = await stubAgent(ctx)
     await expect(ctx.fileReferences.list(agent, '', new AbortController().signal))
       .resolves.toEqual([{ path: 'README.md', kind: 'file' }])
@@ -203,7 +206,7 @@ describe('LocalFileReferenceService', () => {
 
   it('deduplicates lifecycle announcements and falls back to the process cwd', async () => {
     const ctx = await harness()
-    const fiber = ctx.plugin(LocalFileReferenceService)
+    const fiber = ctx.use(LocalFileReferenceService)
     await fiber
     const { agent } = await stubAgent(ctx, 'cwd-fallback', false)
     await ctx.serial('agent/created', { agent, source: 'startup' })
@@ -215,14 +218,14 @@ describe('LocalFileReferenceService', () => {
 
   it('logs rejected prompt cleanup without failing service teardown', async () => {
     const ctx = await harness()
-    const fiber = ctx.plugin(LocalFileReferenceService)
+    const fiber = ctx.use(LocalFileReferenceService)
     await fiber
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const inject = vi.spyOn(ctx, 'inject')
-      .mockReturnValueOnce({ dispose: () => Promise.reject(new Error('error cleanup')) } as never)
+      .mockReturnValueOnce({ settle: settledActive, dispose: () => Promise.reject(new Error('error cleanup')) } as never)
       // Deliberately proves cleanup tolerates JavaScript callers rejecting non-Error values.
       // oxlint-disable-next-line typescript/prefer-promise-reject-errors
-      .mockReturnValueOnce({ dispose: () => Promise.reject('string cleanup') } as never)
+      .mockReturnValueOnce({ settle: settledActive, dispose: () => Promise.reject('string cleanup') } as never)
     const first = await stubAgent(ctx, 'cleanup-one')
     const second = await stubAgent(ctx, 'cleanup-two')
     expect(inject).toHaveBeenCalledTimes(2)
@@ -251,8 +254,8 @@ const inProcess: ExecHostTransport = {
 /** Load the execution-host registry with one execution host for each named transport; `maxMessageBytes` bounds each message. */
 async function mountExecHosts(
   ctx: Context, transports: Readonly<Record<string, ExecHostTransport>>, maxMessageBytes = 1024 * 1024,
-): Promise<ReturnType<Context['plugin']>> {
-  const fiber = ctx.plugin(ExecHostRegistry, {
+): Promise<{ fiber: ReturnType<Context['use']> }> {
+  const fiber = ctx.use(ExecHostRegistry, {
     maxFrameBytes: Math.min(64 * 1024, maxMessageBytes), maxMessageBytes, maxPending: 8,
     cancelGraceMs: 2000, killGraceMs: 500, connectTimeoutMs: 10_000,
   })
@@ -261,7 +264,7 @@ async function mountExecHosts(
   for (const [handle, transport] of Object.entries(transports)) {
     ctx.effect(() => execHosts.register({ handle: execHosts.handle(handle), displayName: handle }, transport))
   }
-  return fiber
+  return { fiber }
 }
 
 /** A checkout an execution host serves, holding one top-level file, one nested file, and hidden and excluded entries. */
@@ -286,7 +289,7 @@ describe('LocalFileReferenceService on an execution host', () => {
       const { agent } = await stubAgent(ctx)
       const local = agent.session.header.cwd!
       const remote = await checkout('remote')
-      await ctx.plugin(LocalFileReferenceService)
+      await ctx.use(LocalFileReferenceService)
       const ensure = vi.spyOn(ctx.workingDirectory, 'ensure')
       const list = (query: string) => ctx.fileReferences.list(agent, query, new AbortController().signal)
       expect(await list('')).toEqual([{ path: 'README.md', kind: 'file' }])
@@ -326,7 +329,7 @@ describe('LocalFileReferenceService on an execution host', () => {
       const local = agent.session.header.cwd!
       const first = await checkout('first')
       const second = await checkout('second')
-      await ctx.plugin(LocalFileReferenceService)
+      await ctx.use(LocalFileReferenceService)
       const list = (query: string) => ctx.fileReferences.list(agent, query, new AbortController().signal)
 
       agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: first } })
@@ -359,7 +362,7 @@ describe('LocalFileReferenceService on an execution host', () => {
       } as never)
       const { agent } = await stubAgent(ctx)
       const local = agent.session.header.cwd!
-      await ctx.plugin(LocalFileReferenceService)
+      await ctx.use(LocalFileReferenceService)
       const list = (query: string) => ctx.fileReferences.list(agent, query, new AbortController().signal)
 
       agent.session.append('workspace-root/change', { cwd: local, host: { id: 'host-a', cwd: '/srv/a' } })
@@ -397,7 +400,7 @@ describe('LocalFileReferenceService on an execution host', () => {
       const names = Array.from({ length: 300 }, (_, index) => `文件引用候选-${String(index).padStart(4, '0')}.md`)
       await mkdir(join(remote, 'many'))
       await Promise.all(names.map(name => writeFile(join(remote, 'many', name), '')))
-      await ctx.plugin(LocalFileReferenceService, { maxResults: 1000 })
+      await ctx.use(LocalFileReferenceService, { maxResults: 1000 })
       agent.session.append('workspace-root/change', { cwd: agent.session.header.cwd!, host: { id: 'build', cwd: remote } })
       const list = (query: string) => ctx.fileReferences.list(agent, query, new AbortController().signal)
 
@@ -416,10 +419,10 @@ describe('LocalFileReferenceService on an execution host', () => {
   it('keeps answering bare queries from the index, and fails directory queries, once the registry unloads', async () => {
     const ctx = await harness()
     try {
-      const registry = await mountExecHosts(ctx, { build: inProcess })
+      const { fiber: registry } = await mountExecHosts(ctx, { build: inProcess })
       const { agent } = await stubAgent(ctx)
       const remote = await checkout('remote')
-      await ctx.plugin(LocalFileReferenceService)
+      await ctx.use(LocalFileReferenceService)
       agent.session.append('workspace-root/change', { cwd: agent.session.header.cwd!, host: { id: 'build', cwd: remote } })
       const list = (query: string) => ctx.fileReferences.list(agent, query, new AbortController().signal)
       const indexed = [{ path: 'remote.md', kind: 'file' }, { path: 'src/remote-view.ts', kind: 'file' }]
@@ -441,7 +444,7 @@ describe('LocalFileReferenceService on an execution host', () => {
     try {
       const { agent } = await stubAgent(ctx)
       const remote = await checkout('remote')
-      await ctx.plugin(LocalFileReferenceService)
+      await ctx.use(LocalFileReferenceService)
       const list = (query: string) => ctx.fileReferences.list(agent, query, new AbortController().signal)
       const unavailable = {
         name: 'HarnessError',
@@ -453,7 +456,7 @@ describe('LocalFileReferenceService on an execution host', () => {
       await expect(list('remote')).rejects.toMatchObject(unavailable)
 
       // The registry may load after the provider and unload before it.
-      const registry = await mountExecHosts(ctx, { build: inProcess })
+      const { fiber: registry } = await mountExecHosts(ctx, { build: inProcess })
       expect(await list('remote')).toEqual([
         { path: 'remote.md', kind: 'file' },
         { path: 'src/remote-view.ts', kind: 'file' },
@@ -483,10 +486,10 @@ describe('LocalFileReferenceService on an execution host', () => {
         },
         handle: (value: string) => value,
       } as never)
-      const plugin = ctx.plugin(LocalFileReferenceService)
+      const plugin = ctx.use(LocalFileReferenceService)
       await plugin
       if (cleanupFails) {
-        vi.spyOn(ctx, 'inject').mockReturnValueOnce({ dispose: () => Promise.reject(new Error('cleanup failed')) } as never)
+        vi.spyOn(ctx, 'inject').mockReturnValueOnce({ settle: settledActive, dispose: () => Promise.reject(new Error('cleanup failed')) } as never)
       }
       const { agent } = await stubAgent(ctx)
       agent.session.append('workspace-root/change', { cwd: agent.session.header.cwd!, host: { id: 'build', cwd: '/srv/project' } })
@@ -526,7 +529,7 @@ describe('LocalFileReferenceService on an execution host', () => {
         },
       })
       const { agent } = await stubAgent(ctx)
-      await ctx.plugin(LocalFileReferenceService)
+      await ctx.use(LocalFileReferenceService)
       agent.session.append('workspace-root/change', { cwd: agent.session.header.cwd!, host: { id: 'build', cwd: '/srv/project' } })
       const controller = new AbortController()
       const pending = ctx.fileReferences.list(agent, 'src/', controller.signal)
@@ -566,7 +569,7 @@ describe('LocalFileReferenceService on an execution host', () => {
       const { agent } = await stubAgent(ctx)
       const local = agent.session.header.cwd!
       const remote = await checkout('remote')
-      await ctx.plugin(LocalFileReferenceService)
+      await ctx.use(LocalFileReferenceService)
 
       // Pause the first local ensure() inside fs.stat so a host switch and remote lookup overtake it.
       const realStat = ctx.fs.stat.bind(ctx.fs)
@@ -623,7 +626,7 @@ describe('LocalFileReferenceService on an execution host', () => {
       const { agent } = await stubAgent(ctx)
       const local = agent.session.header.cwd!
       const remote = await checkout('remote')
-      await ctx.plugin(LocalFileReferenceService)
+      await ctx.use(LocalFileReferenceService)
 
       agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
       await expect(ctx.fileReferences.list(agent, 'remote', new AbortController().signal)).resolves.toEqual([
@@ -656,7 +659,7 @@ describe('LocalFileReferenceService on an execution host', () => {
       const nextRoot = await mkdtemp(join(tmpdir(), 'dsh-file-reference-concurrent-local-'))
       roots.push(nextRoot)
       await writeFile(join(nextRoot, 'MOVED.md'), 'moved')
-      await ctx.plugin(LocalFileReferenceService)
+      await ctx.use(LocalFileReferenceService)
 
       const realStat = ctx.fs.stat.bind(ctx.fs)
       vi.spyOn(ctx.fs, 'stat').mockImplementationOnce(async (target, statSignal) => {

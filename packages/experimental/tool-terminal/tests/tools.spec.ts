@@ -21,7 +21,7 @@ import * as ToolPty from '@deepseek-ai/dsh-tool-terminal'
 import { sendSource } from '../src/background.ts'
 
 async function fakeAgent(ctx: Context, rawId: string): Promise<Agent> {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const id = brandString<SessionId>(rawId)
   const session = await createUnpublishedSession(ctx, { id })
   const agent: Agent = {
@@ -112,25 +112,25 @@ function stubBackend() {
 
 async function setup(jobs: boolean, config: ToolPty.Config = {}) {
   const base = await setupBase(jobs)
-  await base.ctx.plugin(ToolPty, config)
+  await base.ctx.use(ToolPty, config)
   return base
 }
 
 async function setupBase(jobs: boolean) {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(TerminalSessionService)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(TerminalSessionService)
   const stub = stubBackend()
   ctx.terminals.registerBackend(stub.backend)
   if (jobs) {
-    await ctx.plugin(LocalJobRegistry)
-    await ctx.plugin(ToolJobs)
+    await ctx.use(LocalJobRegistry)
+    await ctx.use(ToolJobs)
   }
   return { ctx, stub, agent: await fakeAgent(ctx, jobs ? 'with-tasks' : 'foreground') }
 }

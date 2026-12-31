@@ -19,9 +19,9 @@ it('registers CSV/TSV reads and the Office spreadsheet fallback slot', async () 
   ctx.provide('locale', { register: registerLocale, bind: () => makeTranslate(en) } as never)
   ctx.provide('slots', { inject: (_name: string, callback: () => () => void) => callback(), register } as never)
   const limits = EXCEL_DEFAULTS
-  const fiber = ctx.plugin({ apply: (scope) => { apply(scope, limits) } })
+  const fiber = ctx.use({ apply: (scope) => { apply(scope, limits) } })
   try {
-    await fiber.await()
+    await fiber
     for (const path of ['table.CSV', 'table.tsv']) {
       const candidate = registry.candidates(path)[0]!
       expect(candidate).toMatchObject({ loading: 'bytes-complete', wrap: false, binaryExtensions: [] })

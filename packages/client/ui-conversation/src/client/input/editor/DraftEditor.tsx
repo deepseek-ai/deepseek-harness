@@ -1,6 +1,6 @@
 /** Text-area presentation over the InputBar's borrowed editor. */
 import { useId } from 'react'
-import type { CSSProperties, KeyboardEventHandler, ReactNode, Ref } from 'react'
+import type { CSSProperties, KeyboardEventHandler, ReactNode } from 'react'
 import type { LexicalEditor } from 'lexical'
 import clsx from 'clsx'
 import { HoverCardGroup } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -10,11 +10,11 @@ import type { InputState } from '../../contract/input.ts'
 import { ComposerContentEditable } from './ComposerContentEditable.tsx'
 import { DecoratorPortals } from './DecoratorPortals.tsx'
 
-/** Text-area values and the scrollport reference retained by InputBar. */
+/** Presentation values for the draft inside the InputBar scrollport. */
 export interface DraftEditorProps {
   readonly classNames: Readonly<Record<string, string>>
   readonly editor: LexicalEditor | null
-  readonly scrollRef: Ref<HTMLDivElement>
+  readonly expanded: boolean
   readonly editable: boolean
   readonly editorDisabled: boolean
   readonly phase: InputState['phase'] | 'inert'
@@ -32,42 +32,41 @@ export interface DraftEditorProps {
 }
 
 /**
- * Render the existing scrollport, editable surface, placeholder, and chip portals.
+ * Render the editable surface, placeholder, and chip portals.
  * @param props - borrowed editor, presentation values and placeholder slot renderer.
- * @returns the existing text-area DOM without an additional wrapper.
+ * @returns the draft content that grows with the text.
  */
 export function DraftEditor({
-  classNames: css, editor, scrollRef, editable, editorDisabled, phase, placeholderText, ariaLabel,
+  classNames: css, editor, expanded, editable, editorDisabled, phase, placeholderText, ariaLabel,
   workspaceTrigger, workspacePickerOpen, onWorkspaceKeyDown, hint, showPlaceholder, placeholderSessionId, renderSlot, renderSlotChain,
 }: DraftEditorProps): ReactNode {
   const placeholderId = useId()
   return (
-    <div ref={scrollRef} className={css.scroll} data-input-scroll>
-      <HoverCardGroup className={css.grow}>
-        <ComposerContentEditable
-          editor={workspaceTrigger ? null : editor}
-          editable={editable}
-          className={clsx(css.input, editorDisabled && css.inputDisabled)}
-          data-phase={phase}
-          aria-disabled={editorDisabled || undefined}
-          data-placeholder={placeholderText}
-          aria-label={ariaLabel}
-          aria-labelledby={showPlaceholder && placeholderSessionId !== undefined ? placeholderId : undefined}
-          aria-haspopup={workspaceTrigger ? 'menu' : undefined}
-          aria-expanded={workspaceTrigger ? workspacePickerOpen : undefined}
-          tabIndex={workspaceTrigger ? 0 : undefined}
-          onKeyDown={workspaceTrigger ? onWorkspaceKeyDown : undefined}
-          style={hint === null ? undefined : { '--dsh-composer-hint': JSON.stringify(hint) } as CSSProperties}
-        />
-        {showPlaceholder && (
-          <div id={placeholderId} aria-hidden className={css.placeholder} data-composer-placeholder>
-            {placeholderSessionId === undefined
-              ? placeholderText
-              : renderSlotChain('conversation.input.placeholder', { sessionId: placeholderSessionId }, { fallback: placeholderText })}
-          </div>
-        )}
-        <DecoratorPortals editor={workspaceTrigger ? null : editor} renderSlot={renderSlot} />
-      </HoverCardGroup>
-    </div>
+    <HoverCardGroup className={css.grow}>
+      <ComposerContentEditable
+        editor={workspaceTrigger ? null : editor}
+        editable={editable}
+        enterKeyHint={expanded ? 'enter' : undefined}
+        className={clsx(css.input, editorDisabled && css.inputDisabled)}
+        data-phase={phase}
+        aria-disabled={editorDisabled || undefined}
+        data-placeholder={placeholderText}
+        aria-label={ariaLabel}
+        aria-labelledby={showPlaceholder && placeholderSessionId !== undefined ? placeholderId : undefined}
+        aria-haspopup={workspaceTrigger ? 'menu' : undefined}
+        aria-expanded={workspaceTrigger ? workspacePickerOpen : undefined}
+        tabIndex={workspaceTrigger ? 0 : undefined}
+        onKeyDown={workspaceTrigger ? onWorkspaceKeyDown : undefined}
+        style={hint === null ? undefined : { '--dsh-composer-hint': JSON.stringify(hint) } as CSSProperties}
+      />
+      {showPlaceholder && (
+        <div id={placeholderId} aria-hidden className={css.placeholder} data-composer-placeholder>
+          {placeholderSessionId === undefined
+            ? placeholderText
+            : renderSlotChain('conversation.input.placeholder', { sessionId: placeholderSessionId }, { fallback: placeholderText })}
+        </div>
+      )}
+      <DecoratorPortals editor={workspaceTrigger ? null : editor} renderSlot={renderSlot} />
+    </HoverCardGroup>
   )
 }

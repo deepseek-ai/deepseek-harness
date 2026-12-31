@@ -11,7 +11,7 @@ describe('computer-use provider registration', () => {
   it('rejects a second provider and permits registration after disposal', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(ComputerUseRegistry)
+      await ctx.use(ComputerUseRegistry)
       expect(ctx.computerUse.providerName).toBeUndefined()
       const dispose = ctx.computerUse.register(MCP)
       expect(ctx.computerUse.providerName).toBe(MCP)
@@ -32,8 +32,8 @@ describe('computer-use provider registration', () => {
   it('releases a provider contribution when its plugin unloads', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(ComputerUseRegistry)
-      const provider = ctx.plugin({
+      await ctx.use(ComputerUseRegistry)
+      const provider = ctx.use({
         name: 'test-computer-use-provider',
         inject: ['computerUse'],
         apply(ctx: Context) { ctx.computerUse.register(MCP) },

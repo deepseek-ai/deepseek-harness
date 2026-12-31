@@ -145,24 +145,25 @@ async function setup(options: SetupOptions = {}) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   provideWorkingDirectoryFixture(ctx, dir)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(options.ptc === true ? PtcToolRegistry : NativeToolRegistry)
-  if (options.ptc === true) await ctx.plugin(FakeRuntime)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(LocalFileSystem, { cwd: dir })
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  if (options.ptc === true) await ctx.use(FakeRuntime)
+  await ctx.use(options.ptc === true ? PtcToolRegistry : NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(LocalFileSystem, { cwd: dir })
   if (options.attachments !== false) {
-    await ctx.plugin(LocalAttachmentStore, { dshHome: home, ...typeof options.attachments === 'object' ? options.attachments : {} })
+    await ctx.use(LocalAttachmentStore, { dshHome: home, ...typeof options.attachments === 'object' ? options.attachments : {} })
   }
   if (options.llm !== false) {
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     ctx.llm.registerAdapter(['visual'], new CatalogAdapter())
   }
   const kit = fakeOfficeKit()
   if (options.kit !== false) ctx.provide('officeKit', kit as never)
-  const fiber = await ctx.plugin(ToolDocument, options.config ?? {})
+  const fiber = ctx.use(ToolDocument, options.config ?? {})
+  await fiber
   return { ctx, kit, fiber }
 }
 
@@ -737,7 +738,7 @@ describe('arguments and paths', () => {
 
   it('refuses a cached result once content reads are denied while metadata stays readable', async () => {
     const { ctx } = await setup({ kit: false })
-    await ctx.plugin(OfficeKit, { outputDirectory: join(home, 'office-outputs') })
+    await ctx.use(OfficeKit, { outputDirectory: join(home, 'office-outputs') })
     const agent = await agentOn(ctx, 'vision')
     const args = { operation: 'convert', input: 'deck.pptx', format: 'pdf' }
     expect((await office(ctx, args, agent)).isError).toBe(false)
@@ -801,7 +802,7 @@ describe('PTC dispatch', () => {
 describe('output lifetime', () => {
   it('keeps a subagent conversion until the root Session of its tree is disposed', async () => {
     const { ctx } = await setup({ kit: false })
-    await ctx.plugin(OfficeKit, { outputDirectory: join(home, 'office-outputs') })
+    await ctx.use(OfficeKit, { outputDirectory: join(home, 'office-outputs') })
     const root = await agentOn(ctx, 'vision')
     const child = await agentOn(ctx, 'vision')
     ctx.provide('subagents', { rootOf: (agent: object) => agent === child ? root : agent } as never)
@@ -820,7 +821,7 @@ describe('output lifetime', () => {
 
   it('gives a conversion to the calling Session when its tree root is no longer live', async () => {
     const { ctx } = await setup({ kit: false })
-    await ctx.plugin(OfficeKit, { outputDirectory: join(home, 'office-outputs') })
+    await ctx.use(OfficeKit, { outputDirectory: join(home, 'office-outputs') })
     const child = await agentOn(ctx, 'vision')
     ctx.provide('subagents', { rootOf: () => { throw new SubagentError('agent has no active runtime owner', 'UNAUTHORIZED') } } as never)
     const converted = await office(ctx, { operation: 'convert', input: 'deck.pptx', format: 'pdf' }, child)

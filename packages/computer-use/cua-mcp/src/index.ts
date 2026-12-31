@@ -67,9 +67,9 @@ async function prepareWorkspace(workspace: string): Promise<void> {
  * @throws Error when the plugin runs outside the dsh profile launcher.
  */
 export function apply(ctx: Context, config: Config): void {
-  const ready = ctx.get('appReady')
-  const exit = ctx.get('appExit')
-  const profile = ctx.get('profileContext')
+  // Direct callers of apply can omit the launcher's injected services.
+  const launcher: Partial<Context> = ctx
+  const { appReady: ready, appExit: exit, profileContext: profile } = launcher
   if (ready === undefined || exit === undefined || profile === undefined) throw new Error('Computer Use MCP requires the dsh profile launcher')
   const commandName = `dsh --profile ${profile.name}`
   const program = new Command(commandName)

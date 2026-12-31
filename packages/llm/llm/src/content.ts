@@ -72,13 +72,13 @@ function normalizedAccessText(ref: ImageAttachmentRef, access: ImageAttachmentAc
 }
 
 /**
- * Stable text shown to a model that cannot accept one durable image reference.
+ * Stable text shown to a model that cannot accept one durable image reference. It names the image the way the
+ * handle of a sent image does, so a tool that takes an image by its id takes the id this text shows.
  * @param ref - durable normalized attachment omitted from the request.
  * @returns deterministic text-only placeholder.
  */
 export function textOnlyImageText(ref: ImageAttachmentRef): string {
-  const digest = String(ref.attachmentId).slice('sha256:'.length, 'sha256:'.length + 8)
-  return `[image omitted because this model accepts text only; attachment sha256:${digest}]`
+  return `[image omitted because this model accepts text only; ${imageIdentity(ref)}]`
 }
 
 /**

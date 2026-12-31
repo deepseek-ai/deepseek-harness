@@ -555,6 +555,31 @@ describe('web e2e: resident question composer round trip', () => {
     expect(await reply.getByText('Green', { exact: true }).count()).toBe(0)
     expect(await reply.getByText('A cool recessive hue', { exact: false }).count()).toBe(0)
     expect(await reply.locator('[aria-expanded]').count()).toBe(0)
+    // Narrow the reply so its question wraps; the bubble then ends at the widest text line.
+    const replyBubble = reply.locator('div:has(> div > dl)')
+    await replyBubble.evaluate((element) => { element.parentElement!.style.maxWidth = '180px' })
+    await expect.poll(() => replyBubble.evaluate((element) => {
+      const range = document.createRange()
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      let right = 0
+      const tops = new Set<number>()
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        range.selectNodeContents(node)
+        for (const rect of range.getClientRects()) {
+          if (rect.width === 0) continue
+          right = Math.max(right, rect.right)
+          tops.add(Math.round(rect.top))
+        }
+      }
+      const style = getComputedStyle(element.firstElementChild!)
+      const bounds = element.getBoundingClientRect()
+      return {
+        wrapped: tops.size > 2,
+        fitted: Math.abs(bounds.right - parseFloat(style.paddingRight) - right) < 1,
+        aligned: Math.abs(bounds.right - element.parentElement!.getBoundingClientRect().right) < 1,
+      }
+    })).toEqual({ wrapped: true, fitted: true, aligned: true })
+    await replyBubble.evaluate((element) => { element.parentElement!.style.maxWidth = '' })
     const processControl = page.locator('[data-turn-process]').first()
     const processGroups = page.locator('[data-step-process]')
     await expect.poll(() => processControl.isEnabled(), { timeout: 10_000 }).toBe(true)

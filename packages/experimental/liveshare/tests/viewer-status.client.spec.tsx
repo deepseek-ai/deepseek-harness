@@ -177,7 +177,7 @@ describe('viewer status', () => {
     }
     const ctx = new Context()
     const locale = provideViewerLocale(ctx)
-    const fiber = ctx.plugin({ inject: [...inject], apply })
+    const fiber = ctx.use({ inject: [...inject], apply })
     ctx.provide('sessions', {
       list: {
         getSnapshot: () => createSnapshotStore<{ byId: Record<string, unknown> }>({ byId: {} }).getSnapshot(),
@@ -189,7 +189,7 @@ describe('viewer status', () => {
     ctx.provide('uiWorkspace', { openSession: () => {} } as never)
     provideViewerRemoteAccess(ctx)
     provideViewerConnection(ctx)
-    await fiber.await()
+    await fiber
     try {
       await vi.waitFor(() => {
         expect(document.getElementById(MESSAGE_ID)?.textContent).toBe('分享者当前不在线，会自动重连。')
@@ -236,7 +236,7 @@ describe('viewer status', () => {
     }
     const ctx = new Context()
     provideViewerLocale(ctx)
-    const fiber = ctx.plugin({ inject: [...inject], apply })
+    const fiber = ctx.use({ inject: [...inject], apply })
     ctx.provide('sessions', {
       list: {
         getSnapshot: () => createSnapshotStore<{ byId: Record<string, unknown> }>({ byId: {} }).getSnapshot(),
@@ -248,7 +248,7 @@ describe('viewer status', () => {
     ctx.provide('uiWorkspace', { openSession: () => {} } as never)
     provideViewerRemoteAccess(ctx)
     provideViewerConnection(ctx)
-    await fiber.await()
+    await fiber
     try {
       await vi.waitFor(() => {
         // An unreadable share is not confirmed read-only, and no pending-approval state exists to claim.

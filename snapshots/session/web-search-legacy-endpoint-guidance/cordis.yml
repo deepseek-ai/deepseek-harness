@@ -1,8 +1,13 @@
-# Live-recording patch for a deterministic failed DeepSeek search request. No search provider is
-# configured: the conversation runs on a DeepSeek model route, where a search selects Messages search.
+# Live-recording patch for a deterministic failed DeepSeek search request. Messages search runs only
+# when it is selected, so the web row selects it and keeps the base bundle's fetch provider.
 - insert:
     - id: web-search-error-fixture
       name: './web-search-error-fixture.mjs'
+
+- id: web
+  config:
+    searchProvider: deepseek-official
+    fetchProvider: http
 
 - id: web-search-deepseek
   name: '@deepseek-ai/dsh-web-search-deepseek'

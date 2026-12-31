@@ -20,8 +20,8 @@ it('reports a parse Worker failure as plugin-market/fetch-failed', async () => {
     listBundles() { return Promise.resolve([]) }
     listVersionExemptions() { return { exemptions: {}, warnings: [] } }
   }
-  await ctx.plugin(Manager)
-  await ctx.plugin(PluginMarket, { indexes: ['https://market.example/index.json'], detailCacheDir: UNUSED_CACHE })
+  await ctx.use(Manager)
+  await ctx.use(PluginMarket, { indexes: ['https://market.example/index.json'], detailCacheDir: UNUSED_CACHE })
   const failure = await ctx.pluginMarket.search('https://market.example/index.json', { sort: { kind: 'index' }, offset: 0, limit: 1 })
     .then(() => { throw new Error('resolved') }, (error: unknown) => remoteErrorOf(error))
   expect(failure).toMatchObject({ code: 'plugin-market/fetch-failed', details: { reason: 'parser crashed' } })

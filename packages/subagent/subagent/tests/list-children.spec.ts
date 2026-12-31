@@ -46,18 +46,19 @@ async function setup(
   await mountAgentLoopTestDependencies(ctx)
   const root = mkdtempSync(join(tmpdir(), 'dsh-subagent-list-'))
   roots.push(root)
-  const persistence = await ctx.plugin(JsonlSessionPersistence, {
+  const persistence = ctx.use(JsonlSessionPersistence, {
     root,
     ...options.compression === undefined ? {} : { compression: options.compression },
   })
+  await persistence
   persistenceDisposers.push(() => persistence.dispose())
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(TestSessionQuery)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(TestSessionQuery)
   await mountWorkingDirectoryFixture(ctx)
-  if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
-  await ctx.plugin(SubagentFork, { providerName: 'fork' })
+  if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SubagentRuntime)
+  await ctx.use(SubagentSpawn, { providerName: 'spawn' })
+  await ctx.use(SubagentFork, { providerName: 'fork' })
   ctx.llm.registerAdapter(['mock'], new MockAdapter(script))
   const parent = await createTestAgent(ctx, brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
   return { ctx, parent, root }
@@ -224,13 +225,13 @@ describe('direct-child catalog reader', () => {
 
   it('ignores inherited fork facts and accepts facts in the fork own suffix', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(TestSessionQuery)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(TestSessionQuery)
     await mountWorkingDirectoryFixture(ctx)
-    if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SubagentRuntime)
+    if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SubagentRuntime)
     const ancestor = await createLiveSession(ctx, { id: brandString<SessionId>('catalog-ancestor') })
     ancestor.append('turn/start', { turn: 1 })
     ancestor.append('subagent/catalog', {
@@ -263,13 +264,13 @@ describe('direct-child catalog reader', () => {
 
   it('bounds chunk growth and ignores more than 1,000 unrelated Sessions', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(TestSessionQuery)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(TestSessionQuery)
     await mountWorkingDirectoryFixture(ctx)
-    if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SubagentRuntime)
+    if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SubagentRuntime)
     const parent = await createLiveSession(ctx, { id: brandString<SessionId>('chunk-parent') })
     for (let index = 0; index < 1_001; index += 1) {
       await createLiveSession(ctx, { id: brandString<SessionId>(`unrelated-${String(index).padStart(4, '0')}`) })
@@ -300,11 +301,11 @@ describe('direct-child catalog reader', () => {
 
   it('requires the query service only on a catalog miss', async () => {
     const withoutProjection = new Context()
-    await withoutProjection.plugin(SessionStore)
+    await withoutProjection.use(SessionStore)
     await mountWorkingDirectoryFixture(withoutProjection)
-    await withoutProjection.plugin(PersistedSessionDataService)
-    await withoutProjection.plugin(SessionProjectionRegistry)
-    await withoutProjection.plugin(SubagentRuntime)
+    await withoutProjection.use(PersistedSessionDataService)
+    await withoutProjection.use(SessionProjectionRegistry)
+    await withoutProjection.use(SubagentRuntime)
     const parent = await createLiveSession(withoutProjection, { id: brandString<SessionId>('parent') })
     expect(await listChildren(withoutProjection, parent.id)).toEqual([])
     await expect(listChildren(withoutProjection, brandString<SessionId>('unknown'))).rejects.toMatchObject({
@@ -503,11 +504,11 @@ describe('SubagentRuntime.listDescendants', () => {
   it('fails before reading when the Session store or query service is absent', async () => {
     const ctx = new Context()
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SubagentRuntime)
+    await ctx.use(PersistedSessionDataService)
+    if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SubagentRuntime)
     await expect(ctx.subagents.listDescendants(brandString<SessionId>('root'))).rejects.toMatchObject({ code: 'SUBAGENT_CONTROL_SESSION_STORE_UNAVAILABLE' })
-    await ctx.plugin(SessionStore)
+    await ctx.use(SessionStore)
     await expect(ctx.subagents.listDescendants(brandString<SessionId>('root'))).rejects.toMatchObject({ code: 'SUBAGENT_CONTROL_QUERY_UNAVAILABLE' })
   })
 

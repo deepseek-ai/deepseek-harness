@@ -32,7 +32,7 @@
 
 接收网关需要读取 `x-deepseek-harness-session-type` 来识别 subagent。如有 `x-deepseek-harness-subagent-parent-session-id`，网关还可将请求关联到直接创建者。[`@deepseek-ai/dsh-session-log-deepseek`](../packages/session/session-log-deepseek/README.zh.md#subagent-headers) 根据存活会话保存的元数据注册这两个标头。其 `enabled` 设置只控制日志上传。subagent 的压缩请求可以同时携带 subagent 标头和 Messages 压缩标记。
 
-凭据失败发生在解析匿名用户 id 之前，因此未授权请求既不会发送这些标头，也不会创建身份文件。没有会话的直接请求会省略 `x-deepseek-harness-session-id`。会话标题请求和 Auto 审查请求没有额外的用途标头；请求携带 `sessionId` 时，仍然适用普通的会话 id 规则。
+凭据失败发生在解析匿名用户 id 之前，因此未授权请求既不会发送这些标头，也不会创建身份文件。没有会话的直接请求会省略 `x-deepseek-harness-session-id`。会话标题请求和 Auto 授权请求没有额外的用途标头；请求携带 `sessionId` 时，仍然适用普通的会话 id 规则。
 
 ## 正文扩展事务
 

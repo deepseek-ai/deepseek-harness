@@ -1,17 +1,25 @@
 /**
- * The model-facing `web_search` tool: discover current information on the web.
- * Execution goes through `ctx.web` — this module owns only the model-facing
- * schema, argument validation, the result-count bound, and result formatting,
+ * The model-facing `web_search` tool: discover current information and images on
+ * the web. Execution goes through `ctx.web` — this module owns only the
+ * model-facing schema, argument validation, the lookup of a query image among
+ * the conversation's images, the result-count bound, and result formatting,
  * never provider selection or network access.
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import type {} from '@deepseek-ai/dsh-fs'
+import { resolveImageAttachmentAccess } from '@deepseek-ai/dsh-llm'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
-import type { GenericCallView, ToolResult, WebSearchResultView, WebSource } from '@deepseek-ai/dsh-tools'
+import type { GenericCallView, ToolResult, WebSearchResultView, WebSource, WebSourceImage } from '@deepseek-ai/dsh-tools'
 import { truncateWithoutSplittingSurrogatePair } from '@deepseek-ai/dsh-output-retention'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { WebSearchResult, WebSearchSource } from '@deepseek-ai/dsh-web'
+import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
+import { WebError } from '@deepseek-ai/dsh-web'
+import type {
+  WebImageSearchRequest, WebSearchImageRegion, WebSearchQueryImage, WebSearchResult, WebSearchSource, WebSearchSourceImage,
+} from '@deepseek-ai/dsh-web'
 import { EXTERNAL_WEB_CONTENT_NOTICE } from './trust.ts'
 import { addWhenRouteReady } from './readiness.ts'
 
@@ -32,36 +40,117 @@ export const WEB_SEARCH_MAX_QUERIES = 10
  */
 export const WEB_SEARCH_SUMMARY_MAX_CHARS = 800
 
+/**
+ * Largest conversation image sent as a query image, in bytes: the 32 MiB the
+ * DeepSeek Search guide accepts for one query image.
+ */
+const QUERY_IMAGE_MAX_BYTES = 32 * 1024 * 1024
+
 /** Marker appended to a summary the cap shortened. */
 const SUMMARY_ELLIPSIS = '…'
 
+/** What an `image.source` failure adds for a call that meant to find images from text and filled `image` anyway. */
+const BY_TEXT_HINT = 'omit image and set type to "image" to find images from a text description'
+
+/** Violation reported for an `image.source` that is empty or a URL the tool does not send. */
+const IMAGE_SOURCE_RULE = 'image.source must be an http(s) URL without credentials, or the sha256 id or read-only path of an image in this'
+  + ` conversation; ${BY_TEXT_HINT}`
+
 /** Model-facing `web_search` arguments. */
 interface WebSearchArgs {
-  queries: string[]
+  queries?: string[]
+  type?: string
+  image?: {
+    source: string
+    region?: { x_min?: number; y_min?: number; x_max?: number; y_max?: number }
+  }
+}
+
+/** Where the query image of a validated call comes from. */
+type QueryImageSource =
+  | { readonly kind: 'url'; readonly url: string }
+  /** An image of the calling conversation, by the id or the read-only path the model was shown with it. */
+  | { readonly kind: 'conversation'; readonly name: string }
+
+/** The query image of a validated call, before its bytes are read. */
+interface PlannedQueryImage {
+  readonly source: QueryImageSource
+  /** Omitted = the whole image. */
+  readonly region?: WebSearchImageRegion
 }
 
 /**
- * Validate value constraints the schema DSL can't express: `queries` is
- * non-empty, contains only non-blank strings, and fits the deployment's
- * query-count bound. Exact duplicate strings are collapsed after the bound
- * check. Throws `ToolArgsError` otherwise.
+ * One validated `web_search` call: a web-page search or an image search by text, each with at least one query, or
+ * an image search by a query image with at most one query.
+ */
+export type SearchPlan =
+  | { readonly kind: 'web'; readonly queries: readonly string[] }
+  | { readonly kind: 'image'; readonly queries: readonly string[] }
+  | { readonly kind: 'by-image'; readonly image: PlannedQueryImage; readonly query?: string }
+
+/**
+ * Validate value constraints the schema DSL can't express: `queries` contains
+ * only non-blank strings, fits the deployment's query-count bound, and is
+ * non-empty unless `image` is set; `image` excludes `type: "web"`, allows one
+ * query, names an http(s) URL without credentials or an image of the
+ * conversation, and bounds a region inside the image. Exact duplicate queries
+ * are collapsed after the bound check. Throws `ToolArgsError` otherwise.
  *
  * @param args - the schema-validated `web_search` arguments.
  * @param maxQueries - the deployment's upper bound on queries in one call.
- * @returns the accepted queries in their first-occurrence order.
+ * @returns the validated call, with queries in their first-occurrence order.
  */
-export function parseSearchArgs(
-  args: WebSearchArgs,
-  maxQueries: number,
-): string[] {
-  const queries = args.queries
-  if (queries.length === 0) throw new ToolArgsError(['queries must contain at least one query'])
-  if (queries.length > maxQueries) {
+export function parseSearchArgs(args: WebSearchArgs, maxQueries: number): SearchPlan {
+  const given = args.queries ?? []
+  if (given.length > maxQueries) {
     const noun = maxQueries === 1 ? 'query' : 'queries'
     throw new ToolArgsError([`queries must contain at most ${maxQueries} ${noun}`])
   }
-  if (queries.some(query => query.trim().length === 0)) throw new ToolArgsError(['each query must be a non-empty string'])
-  return [...new Set(queries)]
+  if (given.some(query => query.trim().length === 0)) throw new ToolArgsError(['each query must be a non-empty string'])
+  const queries = [...new Set(given)]
+  if (args.image === undefined) {
+    if (queries.length === 0) throw new ToolArgsError(['queries must contain at least one query unless image is set'])
+    return args.type === 'image' ? { kind: 'image', queries } : { kind: 'web', queries }
+  }
+  if (args.type === 'web') throw new ToolArgsError(['type must be "image" or omitted when image is set'])
+  const [query, ...others] = queries
+  if (others.length > 0) throw new ToolArgsError(['queries must contain at most 1 query when image is set'])
+  const source = parseImageSource(args.image.source)
+  const region = parseRegion(args.image.region)
+  return {
+    kind: 'by-image',
+    image: region === undefined ? { source } : { source, region },
+    ...query === undefined ? {} : { query },
+  }
+}
+
+/**
+ * Classify `image.source` as an http(s) URL or the name of a conversation image; a URL must parse and carry no
+ * credentials.
+ */
+function parseImageSource(source: string): QueryImageSource {
+  const text = source.trim()
+  if (text.length === 0) throw new ToolArgsError([IMAGE_SOURCE_RULE])
+  if (!/^https?:\/\//iu.test(text)) return { kind: 'conversation', name: text }
+  if (!URL.canParse(text)) throw new ToolArgsError([IMAGE_SOURCE_RULE])
+  const { username, password } = new URL(text)
+  if (username !== '' || password !== '') throw new ToolArgsError([IMAGE_SOURCE_RULE])
+  return { kind: 'url', url: text }
+}
+
+/**
+ * Resolve `image.region`: an omitted bound keeps its edge of the image.
+ * @returns the region, or undefined when it covers the whole image.
+ */
+function parseRegion(region: NonNullable<WebSearchArgs['image']>['region']): WebSearchImageRegion | undefined {
+  if (region === undefined) return undefined
+  const bounds = { xMin: region.x_min ?? 0, yMin: region.y_min ?? 0, xMax: region.x_max ?? 1, yMax: region.y_max ?? 1 }
+  const inside = Object.values(bounds).every(bound => bound >= 0 && bound <= 1)
+  if (!inside || bounds.xMin >= bounds.xMax || bounds.yMin >= bounds.yMax) {
+    throw new ToolArgsError(['image.region bounds must be between 0 and 1, with x_min < x_max and y_min < y_max'])
+  }
+  const whole = bounds.xMin === 0 && bounds.yMin === 0 && bounds.xMax === 1 && bounds.yMax === 1
+  return whole ? undefined : bounds
 }
 
 /** Display label for a source: its title, else its hostname. */
@@ -76,13 +165,20 @@ function sourceLabel(url: string, title: string | undefined): string {
   }
 }
 
+/** The `Image:` line under an image source: the address the image loads from, then its alternative text. */
+function imageLine(image: WebSearchSourceImage): string {
+  const alt = image.alt?.replace(/\s+/gu, ' ').trim() ?? ''
+  return alt.length > 0 ? `  Image: ${image.url} — "${alt}"` : `  Image: ${image.url}`
+}
+
 /**
  * Format a search result as one model-facing text block.
  *
  * @param result - the seam's search outcome.
  * @returns the provider answer (when any), a markdown source list with each
- *   source's summary, else its snippet, and date metadata (or `No results found.`),
- *   a refine-the-query note when truncated, and a standing cite-your-sources instruction.
+ *   source's summary, else its snippet, date metadata, and the matched image of
+ *   an image source (or `No results found.`), a refine-the-query note when
+ *   truncated, and a standing instruction to cite sources and show images.
  */
 export function formatSearchOutput(result: WebSearchResult): string {
   const parts: string[] = [EXTERNAL_WEB_CONTENT_NOTICE]
@@ -96,7 +192,8 @@ export function formatSearchOutput(result: WebSearchResult): string {
       if (excerpt !== undefined && excerpt.length > 0) meta.push(excerpt)
       if (source.publishedAt !== undefined && source.publishedAt.length > 0) meta.push(`(${source.publishedAt})`)
       const suffix = meta.length > 0 ? ` — ${meta.join(' ')}` : ''
-      return `- [${label}](${source.url})${suffix}`
+      const line = `- [${label}](${source.url})${suffix}`
+      return source.image === undefined ? line : `${line}\n${imageLine(source.image)}`
     })
     parts.push(`Sources:\n${lines.join('\n')}`)
   } else if (result.content === undefined || result.content.length === 0) {
@@ -104,18 +201,40 @@ export function formatSearchOutput(result: WebSearchResult): string {
   }
 
   if (result.truncated) parts.push(`(Showing the first ${result.sources.length} sources. Refine the query for more.)`)
-  parts.push('Cite the relevant URLs above as markdown links in your answer.')
+  parts.push(result.sources.some(source => source.image !== undefined)
+    ? 'Show relevant images with markdown image syntax and cite their source pages as markdown links.'
+    : 'Cite the relevant URLs above as markdown links in your answer.')
   return parts.join('\n\n')
 }
 
 /**
- * Pending-call presentation: a search card titled by the query list.
+ * The host of a query image URL, or the last segment of any other source. A sha256 id, written with or without its
+ * prefix or as the last segment of a read-only path, is cut to its first eight digits.
+ */
+function queryImageLabel(source: string): string {
+  const text = source.trim()
+  if (/^https?:\/\//iu.test(text) && URL.canParse(text)) return new URL(text).hostname
+  const name = text.split(/[\\/]/u).findLast(segment => segment.length > 0) ?? text
+  const digest = /^(?:sha256:)?([0-9a-f]{8})[0-9a-f]{56}$/u.exec(name)
+  return digest === null ? name : `sha256:${digest[1]}`
+}
+
+/** Card title of one call: its queries, then its query image. */
+function searchTitle(args: WebSearchArgs): string {
+  const queries = (args.queries ?? []).join(', ')
+  if (args.image === undefined) return queries
+  const image = queryImageLabel(args.image.source)
+  return queries.length > 0 ? `${queries} · ${image}` : image
+}
+
+/**
+ * Pending-call presentation: a search card titled by the query list and the query image.
  *
- * @param args - the raw tool arguments; only the query text feeds the view.
+ * @param args - the raw tool arguments; the query text and the image source feed the view.
  * @returns the generic card view (`kind: 'search'`) shown while the call runs.
  */
 export function presentSearchCall(args: WebSearchArgs): GenericCallView {
-  const title = args.queries.join(', ')
+  const title = searchTitle(args)
   return { card: 'generic', title, kind: 'search', rawInput: title }
 }
 
@@ -136,6 +255,21 @@ export interface WebSearchMeta {
   answer?: string
 }
 
+/** Project one seam image into a plain object that omits every absent optional field. */
+function projectImage(image: WebSearchSourceImage): {
+  url: string
+  thumbnailUrl?: string
+  originUrl?: string
+  alt?: string
+} {
+  return {
+    url: image.url,
+    ...image.thumbnailUrl !== undefined ? { thumbnailUrl: image.thumbnailUrl } : {},
+    ...image.originUrl !== undefined ? { originUrl: image.originUrl } : {},
+    ...image.alt !== undefined ? { alt: image.alt } : {},
+  }
+}
+
 /**
  * Project one seam source's display fields into a plain object that omits every
  * absent optional field. Shared by the canonical `execute` result and its
@@ -150,12 +284,14 @@ function projectSource(source: WebSearchSource): {
   title?: string
   snippet?: string
   publishedAt?: string
+  image?: ReturnType<typeof projectImage>
 } {
   return {
     url: source.url,
     ...source.title !== undefined ? { title: source.title } : {},
     ...source.snippet !== undefined ? { snippet: source.snippet } : {},
     ...source.publishedAt !== undefined ? { publishedAt: source.publishedAt } : {},
+    ...source.image !== undefined ? { image: projectImage(source.image) } : {},
   }
 }
 
@@ -193,14 +329,24 @@ export function searchMetaFromValue(value: WebSearchResult): JsonValue {
   }
 }
 
+/** Whether `value` is absent or a string. */
+function isOptionalString(value: unknown): value is string | undefined {
+  return value === undefined || typeof value === 'string'
+}
+
+/** Whether `value` is a valid {@link WebSourceImage} (defensive narrowing from opaque `meta`). */
+function isWebSourceImage(value: unknown): value is WebSourceImage {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const { url, thumbnailUrl, originUrl, alt } = value as Record<string, unknown>
+  return typeof url === 'string' && isOptionalString(thumbnailUrl) && isOptionalString(originUrl) && isOptionalString(alt)
+}
+
 /** Whether `value` is a valid {@link WebSource} (defensive narrowing from opaque `meta`). */
 function isWebSource(value: unknown): value is WebSource {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const { url, title, snippet, publishedAt } = value as Record<string, unknown>
-  return typeof url === 'string'
-    && (title === undefined || typeof title === 'string')
-    && (snippet === undefined || typeof snippet === 'string')
-    && (publishedAt === undefined || typeof publishedAt === 'string')
+  const { url, title, snippet, publishedAt, image } = value as Record<string, unknown>
+  return typeof url === 'string' && isOptionalString(title) && isOptionalString(snippet) && isOptionalString(publishedAt)
+    && (image === undefined || isWebSourceImage(image))
 }
 
 /**
@@ -230,8 +376,9 @@ export function searchMetaFromResult(meta: unknown): WebSearchMeta | undefined {
  * `web` capability falls back to the raw `tool/result` content, which is the
  * same text (see the web-result-card Agent Note).
  *
- * @param args - the raw tool arguments; the queries become the result-state
- *   title so a window-truncated replay that dropped the call head still has one.
+ * @param args - the raw tool arguments; the queries and the query image become
+ *   the result-state title so a window-truncated replay that dropped the call
+ *   head still has one.
  * @param result - the final model-facing tool result; `meta` carries the sources.
  * @returns the search result view, or `undefined` (generic card) on failure or
  *   malformed meta.
@@ -243,7 +390,7 @@ export function presentSearchResult(args: WebSearchArgs, result: ToolResult): We
   return {
     card: 'web',
     kind: 'search',
-    title: args.queries.join(', '),
+    title: searchTitle(args),
     sources: meta.sources,
     truncated: meta.truncated,
     ...meta.answer !== undefined ? { answer: meta.answer } : {},
@@ -251,56 +398,209 @@ export function presentSearchResult(args: WebSearchArgs, result: ToolResult): We
 }
 
 /**
- * Run one or more searches through the web seam. A single query keeps the
- * provider's exact result; multiple queries run concurrently and are merged
- * into one normalized result capped at `maxResults`. A failed search aborts
- * its siblings, and this function waits for every search to settle before
- * rethrowing the first failure.
+ * Run one provider operation per input. A single input runs under the caller's
+ * signal. Several run concurrently: a failed run aborts its siblings, and this
+ * function waits for every run to settle before rethrowing the first failure.
  *
- * @param ctx - context whose `web` service performs the searches.
- * @param queries - validated non-empty queries.
- * @param maxResults - the deployment's source cap for the combined result.
- * @param llmProvider - provider route of the model request that called the tool, when known.
- * @param signal - cancellation signal forwarded to every search.
- * @returns the combined search result.
+ * @param inputs - at least one input.
+ * @param run - the operation; it settles before this function does.
+ * @param signal - cancellation signal forwarded to every run.
+ * @returns the results in input order.
  */
-async function runSearchQueries(
-  ctx: Context,
-  queries: string[],
-  maxResults: number,
-  llmProvider: string | undefined,
-  signal: AbortSignal,
-): Promise<WebSearchResult> {
-  const route = llmProvider === undefined ? {} : { llmProvider }
-  if (queries.length === 1) {
-    return ctx.web.search({ query: queries[0] as string, maxResults, ...route }, signal)
-  }
+async function runEach<I, R>(
+  inputs: readonly I[], run: (input: I, signal: AbortSignal) => Promise<R>, signal: AbortSignal,
+): Promise<R[]> {
+  const [only] = inputs
+  if (inputs.length === 1 && only !== undefined) return [await run(only, signal)]
   const controller = new AbortController()
   const batchSignal = AbortSignal.any([signal, controller.signal])
   let firstFailure: { error: unknown } | undefined
-  const results: WebSearchResult[] = []
-  const searches = queries.map(async (query, index) => {
+  const results: R[] = []
+  const runs = inputs.map(async (input, index) => {
     try {
-      results[index] = await ctx.web.search({ query, maxResults, ...route }, batchSignal)
+      results[index] = await run(input, batchSignal)
     } catch (error) {
       if (firstFailure === undefined) firstFailure = { error }
       controller.abort(error)
       throw error
     }
   })
-  await Promise.allSettled(searches)
+  await Promise.allSettled(runs)
   if (firstFailure !== undefined) throw firstFailure.error
-  return mergeSearchResults(queries, results, maxResults)
+  return results
 }
 
-/** Merge per-query results into one deduplicated, round-robin, capped result. */
-function mergeSearchResults(
-  queries: string[],
-  results: WebSearchResult[],
+/**
+ * Run one or more web-page searches through the web seam. A single query keeps
+ * the provider's exact result; multiple queries are merged into one normalized
+ * result capped at `maxResults`.
+ *
+ * @param ctx - context whose `web` service performs the searches.
+ * @param queries - validated non-empty queries.
+ * @param maxResults - the deployment's source cap for the combined result.
+ * @param signal - cancellation signal forwarded to every search.
+ * @returns the combined search result.
+ */
+async function runSearchQueries(
+  ctx: Context, queries: readonly string[], maxResults: number, signal: AbortSignal,
+): Promise<WebSearchResult> {
+  const results = await runEach(queries, (query, runSignal) => ctx.web.search({ query, maxResults }, runSignal), signal)
+  const [only] = results
+  if (results.length === 1 && only !== undefined) return only
+  return mergeSearchResults(queries, results, maxResults, source => source.url)
+}
+
+/**
+ * Run the image searches by text of one call through the web seam, one per
+ * query. A single search keeps the provider's exact result; several are merged
+ * by image address and capped at `maxResults`.
+ *
+ * @param ctx - context whose `web` service performs the searches.
+ * @param queries - validated non-empty queries.
+ * @param maxResults - the deployment's source cap for the combined result.
+ * @param signal - cancellation signal forwarded to every search.
+ * @returns the combined search result; every source carries its matched image.
+ */
+async function runImageSearches(
+  ctx: Context, queries: readonly string[], maxResults: number, signal: AbortSignal,
+): Promise<WebSearchResult> {
+  const results = await runEach(queries, (query, runSignal) => ctx.web.searchImages({ query, maxResults }, runSignal), signal)
+  const [only] = results
+  if (results.length === 1 && only !== undefined) return only
+  return mergeSearchResults(queries, results, maxResults, source => source.image.originUrl ?? source.image.url)
+}
+
+/**
+ * Run the one image search by a query image of a call through the web seam. A
+ * provider that could not download the image URL fails with what the model can
+ * pass instead.
+ *
+ * @param ctx - context whose `web` service performs the search, and whose optional `attachments` and `fs`
+ *   services find and read a conversation image.
+ * @param plan - the validated search by image.
+ * @param maxResults - the deployment's source cap for the result.
+ * @param agent - the calling Agent, whose conversation holds the image.
+ * @param signal - cancellation signal forwarded to the image read and the search.
+ * @returns the provider's result; every source carries its matched image.
+ */
+async function runSearchByImage(
+  ctx: Context, plan: Extract<SearchPlan, { kind: 'by-image' }>, maxResults: number, agent: Agent, signal: AbortSignal,
+): Promise<WebSearchResult> {
+  const image = await loadQueryImage(ctx, plan.image, agent, signal)
+  const request: WebImageSearchRequest = { image, maxResults, ...plan.query === undefined ? {} : { query: plan.query } }
+  try {
+    return await ctx.web.searchImages(request, signal)
+  } catch (error: unknown) {
+    throw withUnreachableAdvice(error)
+  }
+}
+
+/**
+ * Run one validated call through the web seam.
+ *
+ * @param ctx - context whose services perform the searches.
+ * @param plan - the validated call.
+ * @param maxResults - the deployment's source cap for the result.
+ * @param agent - the calling Agent.
+ * @param signal - cancellation signal of the call.
+ * @returns the search result.
+ */
+function runSearch(
+  ctx: Context, plan: SearchPlan, maxResults: number, agent: Agent, signal: AbortSignal,
+): Promise<WebSearchResult> {
+  switch (plan.kind) {
+    case 'web': return runSearchQueries(ctx, plan.queries, maxResults, signal)
+    case 'image': return runImageSearches(ctx, plan.queries, maxResults, signal)
+    case 'by-image': return runSearchByImage(ctx, plan, maxResults, agent, signal)
+    /* v8 ignore next -- Closed SearchPlan union; assertNever checks exhaustiveness at compile time. */
+    default: return assertNever(plan, 'unhandled web search kind')
+  }
+}
+
+/**
+ * Tell the model what to pass when the provider could not download a query image URL: an image of the
+ * conversation, or no image at all when a text description names the images it wants.
+ * @param error - what a search by image rejected with.
+ * @returns the failure with that advice, or `error` itself for every other failure.
+ */
+function withUnreachableAdvice(error: unknown): unknown {
+  if (!(error instanceof WebError) || error.code !== 'WEB_SEARCH_IMAGE_UNREACHABLE') return error
+  return new WebError(
+    `${error.message} Pass an image in this conversation as image.source instead. To find images from a text`
+    + ' description, omit image and set type to "image".',
+    'WEB_SEARCH_IMAGE_UNREACHABLE',
+    { cause: error },
+  )
+}
+
+/** Resolve the query image of one call into what the seam sends: its URL, or the bytes of the conversation image. */
+async function loadQueryImage(
+  ctx: Context, image: PlannedQueryImage, agent: Agent, signal: AbortSignal,
+): Promise<WebSearchQueryImage> {
+  const region = image.region === undefined ? {} : { region: image.region }
+  if (image.source.kind === 'url') return { kind: 'url', url: image.source.url, ...region }
+  return { kind: 'bytes', data: await readConversationImage(ctx, image.source.name, agent, signal), ...region }
+}
+
+/**
+ * Read the bytes of an image in the calling Agent's conversation from the attachment store. The image is one the
+ * conversation's current messages hold, such as a user attachment or an image a tool returned, and the model names it
+ * by the attachment id its request showed, where a `sha256:` id may drop that prefix, or by the read-only path shown
+ * with the image. A model that accepts text only is shown the same id in place of the image. No file is read by path,
+ * so the model cannot make the tool send a file it was not given.
+ *
+ * @param ctx - context whose optional `attachments` service holds the image and whose optional `fs` service maps
+ *   an attachment to the read-only path the model was shown.
+ * @param name - the model-supplied id or read-only path.
+ * @param agent - the calling Agent.
+ * @param signal - cancellation signal of the call.
+ * @returns the stored image bytes.
+ * @throws ToolContextUnavailableError without an attachment service, and ToolArgsError for a name that matches no
+ *   image of the conversation or an image over {@link QUERY_IMAGE_MAX_BYTES}.
+ */
+async function readConversationImage(ctx: Context, name: string, agent: Agent, signal: AbortSignal): Promise<Uint8Array> {
+  const attachments = ctx.get('attachments')
+  if (attachments === undefined) {
+    throw new ToolContextUnavailableError(
+      'cannot search by an image of this conversation: no attachment service is mounted; pass an http(s) image URL instead',
+    )
+  }
+  const readonlyPath = (ref: ImageAttachmentRef): string | undefined => resolveImageAttachmentAccess(
+    attachments, hostPath => ctx.get('fs')?.processPathFromHostPath(hostPath), ref,
+  )?.readonlyPath
+  const images = agent.session.deriveMessages().flatMap(message => message.content)
+    .flatMap(block => block.type === 'image' ? [block.attachment] : [])
+  const ref = images.find(image => image.attachmentId === name || image.attachmentId === `sha256:${name}` || readonlyPath(image) === name)
+  if (ref === undefined) {
+    throw new ToolArgsError([
+      `image.source: "${name}" is neither an http(s) URL nor an image in this conversation; pass the sha256 id or the`
+      + ` read-only path shown with an image the user attached or a tool returned, or ${BY_TEXT_HINT}`,
+    ])
+  }
+  if (ref.bytes > QUERY_IMAGE_MAX_BYTES) {
+    throw new ToolArgsError([`image.source: the image exceeds the ${QUERY_IMAGE_MAX_BYTES}-byte query image limit`])
+  }
+  return (await attachments.readImage(ref, signal)).data
+}
+
+/**
+ * Merge per-request results into one deduplicated, round-robin, capped result.
+ *
+ * @param queries - the queries the results answer, by index; they title each provider answer.
+ * @param results - one result per request.
+ * @param maxResults - the source cap of the merged result.
+ * @param keyOf - what makes two sources the same: the page address of a web-page source, the image address of an
+ *   image source.
+ * @returns the merged result.
+ */
+function mergeSearchResults<S extends WebSearchSource>(
+  queries: readonly string[],
+  results: readonly { readonly content?: string; readonly sources: readonly S[]; readonly truncated: boolean }[],
   maxResults: number,
+  keyOf: (source: S) => string,
 ): WebSearchResult {
   const seen = new Set<string>()
-  const sources: WebSearchSource[] = []
+  const sources: S[] = []
   let sourceRanks = 0
   for (const result of results) {
     sourceRanks = Math.max(sourceRanks, result.sources.length)
@@ -309,8 +609,8 @@ function mergeSearchResults(
   merge: for (let rank = 0; rank < sourceRanks; rank++) {
     for (const result of results) {
       const source = result.sources[rank]
-      if (source !== undefined && !seen.has(source.url)) {
-        seen.add(source.url)
+      if (source !== undefined && !seen.has(keyOf(source))) {
+        seen.add(keyOf(source))
         if (sources.length === maxResults) {
           droppedSource = true
           break merge
@@ -357,13 +657,40 @@ export function applyWebSearchTool(
   const tools = addWhenRouteReady(ctx, defineTool({
     name: 'web_search',
     host: 'independent',
-    description: 'Search the web for current information. Returns an optional summary answer and a list of source URLs.',
+    description: 'Search the web for current information or images. Returns an optional summary answer and a list of source URLs.',
     parameters: {
       queries: {
         type: 'array',
-        required: true,
         items: { type: 'string' },
-        description: `1–${maxQueries} search queries; their results are merged.`,
+        description: `1–${maxQueries} search queries; their results are merged. Required unless image is set. A search by an existing image takes at most one query, which narrows the match.`,
+      },
+      type: {
+        type: 'string',
+        enum: ['web', 'image'],
+        description: 'What to return: web pages (default) or images with their source pages.',
+      },
+      image: {
+        type: 'object',
+        additionalProperties: false,
+        description: 'An existing image to search by: finds the pages it appears on and similar images. Omit it to find images from a text description; set type to "image" for that.',
+        properties: {
+          source: {
+            type: 'string',
+            required: true,
+            description: 'An http(s) image URL, or an image in this conversation: its sha256 id or the read-only path shown with it.',
+          },
+          region: {
+            type: 'object',
+            additionalProperties: false,
+            description: 'Search with only this part of the image. Bounds are fractions of the image width and height, from 0 at the left and top edges to 1 at the right and bottom edges; an omitted bound keeps that edge.',
+            properties: {
+              x_min: { type: 'number' },
+              y_min: { type: 'number' },
+              x_max: { type: 'number' },
+              y_max: { type: 'number' },
+            },
+          },
+        },
       },
     },
     output: {
@@ -384,6 +711,16 @@ export function applyWebSearchTool(
                 snippet: { type: 'string' },
                 summary: { type: 'string' },
                 publishedAt: { type: 'string' },
+                image: {
+                  type: 'object',
+                  additionalProperties: false,
+                  properties: {
+                    url: { type: 'string', required: true },
+                    thumbnailUrl: { type: 'string' },
+                    originUrl: { type: 'string' },
+                    alt: { type: 'string' },
+                  },
+                },
               },
             },
           },
@@ -399,10 +736,7 @@ export function applyWebSearchTool(
     async execute(args, exec) {
       // Availability follows the calling Agent's model route, so a call without an Agent has none.
       if (exec.agent === undefined) throw new ToolContextUnavailableError('web_search requires a calling agent')
-      const queries = parseSearchArgs(args, maxQueries)
-      // The latest request context names the route that served the model request which called this tool.
-      const llmProvider = exec.agent.session.requestContext()?.provider
-      const result = await runSearchQueries(ctx, queries, maxResults, llmProvider, exec.signal)
+      const result = await runSearch(ctx, parseSearchArgs(args, maxQueries), maxResults, exec.agent, exec.signal)
       return {
         ...result.content !== undefined ? { content: result.content } : {},
         sources: result.sources.map(source => modelSource(source, summaryMaxChars)),

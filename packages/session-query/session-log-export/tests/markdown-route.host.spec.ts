@@ -90,7 +90,7 @@ async function mounted(
   if (persistence !== undefined) ctx.provide('sessionPersistence', persistence as SessionPersistence)
   new ConnectionAuthentication(ctx)
   const connection = new HostConnectionService(ctx, [])
-  const fiber = ctx.plugin({ inject: [...inject], apply })
+  const fiber = ctx.use({ inject: [...inject], apply })
   await fiber
   return {
     shared: connection.createSharedFetchHandler('/api'),

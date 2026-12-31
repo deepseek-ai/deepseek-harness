@@ -34,10 +34,10 @@ async function boot() {
   vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
   const ctx = new Context()
   cleanup.push(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(DeepSeek, { baseURL: 'https://messages.example.test/root' })
+  await ctx.use(LlmRuntime)
+  await ctx.use(DeepSeekLlmApiExtensionRegistry)
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(DeepSeek, { baseURL: 'https://messages.example.test/root' })
   return ctx
 }
 

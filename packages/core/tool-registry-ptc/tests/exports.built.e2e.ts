@@ -25,10 +25,10 @@ assert.equal(Object.hasOwn(ptc, 'renderToolsSdkPy'), false)
 assert.equal(ptc.PtcToolRegistry.Config, ptc.Config)
 const ctx = new Context()
 try {
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(Tools)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(Tools)
   ctx.tools.setRoot(new NativeToolRegistry())
   const runtime = {
     language: 'typescript', programFormat: 'repl', retainsState: false,

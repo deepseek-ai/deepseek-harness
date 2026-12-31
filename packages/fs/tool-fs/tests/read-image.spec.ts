@@ -119,28 +119,30 @@ async function setup(options: SetupOptions = {}) {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin((options.toolMode ?? 'native') === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  // The PTC registry waits for the runtime mounted next.
+  const registry = ctx.use((options.toolMode ?? 'native') === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
   if (options.toolMode === 'ptc') {
-    await ctx.plugin(FakeRuntime)
+    await ctx.use(FakeRuntime)
   }
-  await ctx.plugin(LocalFileSystem, { cwd: dir })
-  await ctx.plugin(FsPolicy)
+  await registry
+  await ctx.use(LocalFileSystem, { cwd: dir })
+  await ctx.use(FsPolicy)
   if (options.attachments !== false) {
-    await ctx.plugin(LocalAttachmentStore, { dshHome: home, ...options.storeConfig })
+    await ctx.use(LocalAttachmentStore, { dshHome: home, ...options.storeConfig })
   }
   if (options.llm !== false) {
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     ctx.llm.registerAdapter(['visual'], new CatalogAdapter(options.models ?? [
       { provider: 'visual', id: 'vision-model', name: 'Vision', inputModalities: ['text', 'image'] },
       { provider: 'visual', id: 'text-model', name: 'Text', inputModalities: ['text'] },
       { provider: 'visual', id: 'legacy-model', name: 'Legacy' },
     ], options.resolvedModels))
   }
-  await ctx.plugin(ToolFs, options.toolFs ?? {})
+  await ctx.use(ToolFs, options.toolFs ?? {})
   return ctx
 }
 
@@ -519,7 +521,7 @@ describe('extension-less paths', () => {
     }
     await writeFile(join(dir, 'avatar'), PNG_1X1)
     const ctx = await setup({ attachments: false })
-    await ctx.plugin(JpegOnlySniffStore)
+    await ctx.use(JpegOnlySniffStore)
     const result = await readImage(ctx, { file_path: 'avatar' }, agentOn('vision-model'))
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('image/png images are not accepted by this deployment')
@@ -552,7 +554,7 @@ describe('extension-less paths', () => {
     }
     await writeFile(join(dir, 'sniffed'), PNG_1X1)
     const ctx = await setup({ attachments: false })
-    await ctx.plugin(MismatchStore)
+    await ctx.use(MismatchStore)
     const result = await readImage(ctx, { file_path: 'sniffed' }, agentOn('vision-model'))
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('the file signature claims image/png, but the bytes decode as a different image format')
@@ -670,7 +672,7 @@ describe('argument and service preconditions', () => {
       }
     }
     const ctx = await setup({ attachments: false })
-    await ctx.plugin(JpegOnlyStore)
+    await ctx.use(JpegOnlyStore)
     const result = await readImage(ctx, { file_path: 'red.png' }, agentOn('vision-model'))
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('image/png images are not accepted by this deployment')
@@ -755,7 +757,7 @@ describe('image admission failures', () => {
   async function failingSave(failure: () => unknown, file = 'red.png', signal = testToolSignal) {
     await writeFile(join(dir, file), PNG_1X1)
     const ctx = await setup({ attachments: false })
-    await ctx.plugin(FailingStore)
+    await ctx.use(FailingStore)
     FailingStore.failure = failure
     return executeToolFixture(ctx, {
       signal,
@@ -875,7 +877,7 @@ describe('image admission failures', () => {
     }
     await writeFile(join(dir, 'red.png'), PNG_1X1)
     const ctx = await setup({ attachments: false })
-    await ctx.plugin(NamelessStore)
+    await ctx.use(NamelessStore)
     const result = await readImage(ctx, { file_path: 'red.png' }, agentOn('vision-model'))
     expect(result.isError).toBe(false)
     const image = result.content[1] as { attachment: ImageAttachmentRef }
@@ -915,7 +917,7 @@ describe('image admission failures', () => {
     }
     await writeFile(join(dir, 'red.png'), PNG_1X1)
     const ctx = await setup({ attachments: false })
-    await ctx.plugin(DownscalingStore)
+    await ctx.use(DownscalingStore)
     const result = await readImage(ctx, { file_path: 'red.png' }, agentOn('vision-model'))
     expect(result.isError).toBe(false)
     expect(text(result)).toContain('image/png image, 2x1 px, 7 bytes (downscaled from 4x2 px; multiply coordinates by 2.00 to locate features in the original file)')
@@ -957,19 +959,21 @@ describe('registration surface', () => {
     const ctx = new Context()
     try {
       provideWorkingDirectoryFixture(ctx)
-      await ctx.plugin(PersistedSessionDataService)
-      await ctx.plugin(SessionProjectionRegistry)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
-      await ctx.plugin(NativeToolRegistry)
-      await ctx.plugin(LocalFileSystem, { cwd: dir })
-      const attachment = await ctx.plugin(LocalAttachmentStore, { dshHome: home })
-      const plugin = await ctx.plugin(ToolFs, { read: false, write: false, edit: false })
+      await ctx.use(PersistedSessionDataService)
+      await ctx.use(SessionProjectionRegistry)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
+      await ctx.use(NativeToolRegistry)
+      await ctx.use(LocalFileSystem, { cwd: dir })
+      const attachment = ctx.use(LocalAttachmentStore, { dshHome: home })
+      await attachment
+      const plugin = ctx.use(ToolFs, { read: false, write: false, edit: false })
+      await plugin
       const names = () => ctx.tools.getAll().map(tool => tool.name).sort()
       expect(names()).toEqual(['read_image'])
       await attachment.dispose()
       expect(names()).toEqual([])
-      await ctx.plugin(LocalAttachmentStore, { dshHome: home })
+      await ctx.use(LocalAttachmentStore, { dshHome: home })
       expect(names()).toEqual(['read_image'])
       await plugin.dispose()
       expect(names()).toEqual([])
@@ -981,15 +985,17 @@ describe('registration surface', () => {
   it('withdraws read_image when the tool-fs fiber or the attachment store is disposed (HMR safety)', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(LocalFileSystem, { cwd: dir })
-    await ctx.plugin(FsPolicy)
-    const attachmentsFiber = await ctx.plugin(LocalAttachmentStore, { dshHome: home })
-    const toolFsFiber = await ctx.plugin(ToolFs)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(NativeToolRegistry)
+    await ctx.use(LocalFileSystem, { cwd: dir })
+    await ctx.use(FsPolicy)
+    const attachmentsFiber = ctx.use(LocalAttachmentStore, { dshHome: home })
+    await attachmentsFiber
+    const toolFsFiber = ctx.use(ToolFs)
+    await toolFsFiber
     const names = () => ctx.tools.getAll().map(schema => schema.name).sort()
     expect(names()).toEqual(['apply_patch', 'edit', 'read', 'read_image', 'write'])
 
@@ -999,7 +1005,8 @@ describe('registration surface', () => {
     expect(names()).toEqual(['apply_patch', 'edit', 'read', 'write'])
 
     // Remounting the store restores the conditional registration.
-    const remounted = await ctx.plugin(LocalAttachmentStore, { dshHome: home })
+    const remounted = ctx.use(LocalAttachmentStore, { dshHome: home })
+    await remounted
     expect(names()).toEqual(['apply_patch', 'edit', 'read', 'read_image', 'write'])
 
     // Disposing the whole plugin withdraws every tool, read_image included.

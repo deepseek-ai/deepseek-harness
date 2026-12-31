@@ -11,6 +11,7 @@ import type { RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 // Merges the generated `workspaceFiles` namespace into the Remote face.
 import type {} from '@deepseek-ai/dsh-api-workspace-files/remote'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { RemoteDecoded } from '@deepseek-ai/dsh-typert-protocol'
 import type { WorkspaceFileBytes, WorkspaceFileText, WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { parseFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
 
@@ -81,13 +82,13 @@ export function createReadPage(remote: WorkspaceFilesReadRemote): ReadWorkspaceF
   return (sessionId, location, offset, signal) => remote.workspaceFiles.read(sessionId, location, { offset }, signal)
 }
 
-/** Document bytes borrowed read-only by renderers; copy before transferring to a Worker. */
-export type DocumentFileBytes = WorkspaceFileBytes<Uint8Array<ArrayBuffer>>
+/** The complete file snapshot returned by the generated Client Remote. */
+export type DocumentFileBytes = RemoteDecoded<WorkspaceFileBytes>
 
 /**
  * Read a complete file through the Host endpoint.
  * @param file - Session and path decoded from the tab address.
  * @param signal - owning tab lifetime.
- * @returns complete native bytes, including declared failures.
+ * @returns a file Blob and metadata, including declared failures.
  */
 export type ReadDocumentBytes = (file: SessionFile, signal: AbortSignal) => Promise<RemoteResult<DocumentFileBytes>>

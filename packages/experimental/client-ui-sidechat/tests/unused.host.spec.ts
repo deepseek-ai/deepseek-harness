@@ -45,11 +45,11 @@ class PointSessionQuery extends SessionQueryEngine {
 async function createDeleteHarness(options: { canDelete?: boolean } = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SystemPrompt)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SystemPrompt)
   await new PointSessionQuery(ctx).init()
   const archived: SessionId[] = []
   const deleted: SessionId[] = []
@@ -74,8 +74,8 @@ async function createDeleteHarness(options: { canDelete?: boolean } = {}) {
   ctx.provide('sessionController', {
     resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }),
   } as never)
-  const sidechatFiber: Fiber = ctx.plugin(SidechatController)
-  await sidechatFiber.await()
+  const sidechatFiber: Fiber = ctx.use(SidechatController)
+  await sidechatFiber
   return { ctx, sidechatFiber, archived, deleteSession, waiting }
 }
 

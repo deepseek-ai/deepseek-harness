@@ -33,7 +33,7 @@ class StubRuntime extends PtcRuntime {
 
 async function setup() {
   const ctx = new Context()
-  await ctx.plugin(StubRuntime)
+  await ctx.use(StubRuntime)
   const runtime = ctx.ptcRuntime as StubRuntime
   return { ctx, runtime }
 }
@@ -82,7 +82,8 @@ describe('PtcRuntime service seam', () => {
 
   it('is removed from the context when the providing fiber disposes (HMR safety)', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(StubRuntime)
+    const fiber = ctx.use(StubRuntime)
+    await fiber
     expect(ctx.get('ptcRuntime')).toBeInstanceOf(StubRuntime)
 
     await fiber.dispose()
@@ -91,7 +92,7 @@ describe('PtcRuntime service seam', () => {
 
   it('rejects a second implementation in the same context (duplicate service)', async () => {
     const { ctx } = await setup()
-    await expect(ctx.plugin(StubRuntime)).rejects.toThrow(/registered/)
+    await expect(ctx.use(StubRuntime)).rejects.toThrow(/registered/)
   })
 
 })

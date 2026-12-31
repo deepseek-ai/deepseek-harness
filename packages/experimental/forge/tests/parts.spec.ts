@@ -266,7 +266,7 @@ describe('forge fetches in parts', () => {
     const reader = provider({ snapshotBatchSize: 2 })
     hold(reader, 'snapshot')
     ctx = await forgeContext(config)
-    const fiber = await provide(ctx, reader)
+    const { fiber } = await provide(ctx, reader)
     const watched = [1, 2, 3].map(number => snapshots(ctx!, ref(number)))
     await vi.advanceTimersByTimeAsync(0)
 

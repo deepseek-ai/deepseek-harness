@@ -3,9 +3,9 @@
 import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { LOADER_SMOKE_TEST_TIMEOUT_MS, runLoaderSmoke } from '@deepseek-ai/dsh-loader-smoke'
+import { mockHeadlessArgs } from './fixtures/mock-headless.ts'
 
 const configPath = fileURLToPath(new URL('../../../../../../packages/mcp/mcp-manager/tests/fixtures/server-rows.patch.yml', import.meta.url))
-const headlessOverlayPath = fileURLToPath(new URL('./fixtures/headless-profile.patch.yml', import.meta.url))
 
 it('reports each refused MCP server row alone and completes the headless task', async () => {
   const { stdout, stderr } = await runLoaderSmoke({
@@ -16,7 +16,7 @@ it('reports each refused MCP server row alone and completes the headless task', 
     configPath,
     binArgs: [
       '--profile', 'headless',
-      '--patch', headlessOverlayPath,
+      ...mockHeadlessArgs,
       '--patch', configPath,
       'Complete the task without the refused MCP server rows.',
     ],

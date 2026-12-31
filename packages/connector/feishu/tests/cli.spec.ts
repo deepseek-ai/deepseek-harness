@@ -27,7 +27,7 @@ beforeEach(async () => {
   fs.accessSync.mockReset()
   fs.accessSync.mockImplementation(() => { if (!present) throw new Error('ENOENT') })
   ctx = new Context()
-  await ctx.plugin(ScriptedSubprocess)
+  await ctx.use(ScriptedSubprocess)
   subprocess = ctx.subprocess as ScriptedSubprocess
 })
 

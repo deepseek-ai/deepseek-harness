@@ -170,11 +170,11 @@ interface ShellSandboxInfo {
 
 ## 后台进程：`ShellProcess`
 
-`start()` 在异步启动准备完成后返回句柄；取消或准备失败会在发布前拒绝调用。该句柄没有 id 或 owner。`dsh-tool-bash` 将它适配为 `ctx.jobs.start()` 钩子；随后由通用运行时拥有任务标识与生命周期。`done` 会在底层进程结算时完成且绝不 reject；subprocess 提供方的 rejection 会生成状态为 `killed` 的进程，并把不声明阶段的错误写入 stderr。进程结算后仍可读取，并且沙箱事实会在 `done` 完成前写入。
+`execute()` 在准备完成后返回句柄。如果调用方在准备期间取消，或准备失败，调用会在发布句柄前被拒绝。句柄不带任务 ID 或所有者。两个 shell 工具都可以向 `ctx.jobs` 登记句柄。任务运行时负责任务标识和生命周期。执行器记录执行结果和适用的沙箱信息后，`done` 完成，且不会被拒绝。提供方失败时，状态变为 `killed`，stderr 上会留下提示。结算后仍可读取输出。
 
 ```ts type-equiv
 /**
- * A background process handle returned by {@link ShellExecutor.start}. It is the
+ * A background process handle returned by {@link ShellExecutor.execute}. It is the
  * only access path; buffered output remains readable after exit. Composition
  * teardown (the subprocess service's disposal) kills running processes and
  * awaits {@link done}; an executor-only reload leaves them running.
@@ -232,7 +232,9 @@ interface ShellProcessRead {
 
 ## 服务
 
-`ShellExecutor` 拥有 `resolve`、前台 `run`、后台进程 `start` 以及 `sandboxMode` 能力事实。`dsh-bash-local` 拥有命令默认值补全、超时/中止分类、终端环境以及后台读取合并；managed-range 终止、有界收集器、spill 文件、凭据清除与 dispose（资源释放）后完全停稳归[子进程服务](subprocess.zh.md)所有。`dsh-tool-bash` 拥有面向模型的渲染，并将后台句柄适配到[通用任务运行时](jobs.zh.md)。`dsh-shell` 拥有 shell 工具共享的退出状态约定：导出的 `parseExitStatus`/`ParsedExitStatus` 是 `dsh-tool-bash` 的 `renderResult` 与 `dsh-tool-pwsh` 的 `renderPwshResult` 所追加的 `[exit code: N]` / `[killed by signal: X]` 标记的逆解析，两个工具的 `presentResult` 都用它把渲染文本拆分为 terminal 卡的输出正文与退出状态 pill。
+`ShellExecutor` 声明 `resolve()` 和 `execute()`，并提供 `sandboxMode` 和 `program`。[`dsh-shell-local`](../../packages/shell/shell-local/README.zh.md) 解析命令设置、区分超时和调用方取消、合并增量读取的内容并结算句柄。`dsh-bash-local` 和 `dsh-pwsh-local` 选择可执行文件、参数和终端环境。[子进程服务](subprocess.zh.md) 清除继承的凭据、收集大小受限的输出、管理 spill 文件，并在释放时终止进程范围内的进程并等待它们退出。
+
+`dsh-tool-bash` 和 `dsh-tool-pwsh` 为模型渲染结果，并向[任务运行时](jobs.zh.md) 登记后台句柄。两者的 `renderResult` 和 `renderPwshResult` 函数按需追加 `[exit code: N]` 或 `[killed by signal: X]`。两个工具都在 `presentResult` 中使用 `dsh-shell` 的 `parseExitStatus` 将终端卡片正文和退出状态分开。`ParsedExitStatus` 描述解析结果。
 
 ## Shell 程序身份
 

@@ -71,11 +71,11 @@ describe('ui-theme host', () => {
 
   it('uses the system preference without a settings provider', async () => {
     const ctx = new Context()
-    await ctx.plugin({ Config, apply }).await()
+    await ctx.use({ Config, apply })
     expect(rowText(collect(ctx)[1])).toContain('const preference = "system"')
   })
 
 
 })
 
-it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(ctx => ctx.plugin(HostPlugin)))
+it('keeps its own instance off the generated Settings pages', () => omitsGeneratedPage(ctx => ctx.use(HostPlugin)))

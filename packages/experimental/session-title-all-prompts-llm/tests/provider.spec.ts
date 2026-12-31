@@ -14,7 +14,7 @@ import { createLiveSession, createUnpublishedSession, MemorySessionDataService }
 async function memoryFixtureContext(): Promise<Context> {
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   return fixtureCtx
 }
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -96,21 +96,21 @@ async function harness(
 ): Promise<Harness> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(SessionTitleService, TITLE_CONFIG)
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(SessionTitleService, TITLE_CONFIG)
   const adapter = new RecordingAdapter(script, reasoningEfforts)
   ctx.llm.registerAdapter(['title-route'], adapter)
   if (!inherit) {
-    await ctx.plugin(AuxiliaryModel)
+    await ctx.use(AuxiliaryModel)
     await liveConfig(ctx, { ...ModelSlot, name: 'auxiliary-model-session-title' }, {
       model: { provider: 'title-route', model: 'title-model' },
     })
   }
-  await ctx.plugin(providerPlugin, LLM_CONFIG)
+  await ctx.use(providerPlugin, LLM_CONFIG)
   return { ctx, adapter }
 }
 
@@ -227,21 +227,21 @@ describe('all-messages LLM title provider', () => {
   it('takes the initial-generation path when no fallback is derivable and no title exists', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(LlmRuntime)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     // A one-byte fallback cap cannot derive a title from the multibyte message,
     // so the service supplies no currentTitle to the provider.
-    await ctx.plugin(SessionTitleService, { fallbackMaxWords: 5, fallbackMaxBytes: 1, maxTitleBytes: 80 })
+    await ctx.use(SessionTitleService, { fallbackMaxWords: 5, fallbackMaxBytes: 1, maxTitleBytes: 80 })
     const adapter = new RecordingAdapter()
     ctx.llm.registerAdapter(['title-route'], adapter)
-    await ctx.plugin(AuxiliaryModel)
+    await ctx.use(AuxiliaryModel)
     await liveConfig(ctx, { ...ModelSlot, name: 'auxiliary-model-session-title' }, {
       model: { provider: 'title-route', model: 'title-model' },
     })
-    await ctx.plugin(providerPlugin, LLM_CONFIG)
+    await ctx.use(providerPlugin, LLM_CONFIG)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('absent-current-title') })
     const message = appendHumanPrompt(session, '番')
 

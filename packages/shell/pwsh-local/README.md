@@ -33,7 +33,7 @@ It is the Windows counterpart of `dsh-bash-local`: choose it where `pwsh` is the
 
 ### Minimal configuration
 
-Load the executor with the budgets you want; every field has a default, so the smallest composition is the plugin entry alone. The settings provider (when composed) layers a user section over this entry, so budgets can change at runtime without a reload (see [Adjusting budgets at runtime](#adjusting-budgets-at-runtime)).
+Load this provider with a subprocess service. All fields have defaults. The [runtime settings](#adjusting-budgets-at-runtime) apply to later commands without a reload.
 
 ```yaml
 - id: bash
@@ -72,7 +72,7 @@ Resolve with `onExpiry: 'none'` and await `execute` to run a command in the back
 <a id="adjusting-budgets-at-runtime"></a>
 ### Adjusting budgets at runtime
 
-Execution budgets are volatile Config fields sampled when resolving each command. The Plugins page edits the active executor’s profile entry. Complete Config validation rejects invalid numbers and timer limits before a form write reaches disk.
+`resolve()` reads the live configuration. It rejects nonpositive or nonfinite budgets and a `graceMs` above `MAX_TIMER_DELAY_MS`. Correct the named field in the active provider's configuration before retrying.
 
 -----
 
@@ -86,13 +86,14 @@ This section explains the design of the executor and points at the code that rea
 
 ### Design concept
 
-The executor is the PowerShell Service Provider for the `ctx.shell` seam built on the subprocess capability: it owns everything pwsh-shaped — executable resolution, command defaulting and caps, deadline fusion and cause classification, UTF-8 output pinning, the model-friendly terminal environment, and the background read merge — while managed-range mechanics (bounded spill-backed output, credential scrub, termination escalation, quiescence, and disposal) belong to the subprocess service. Every call spawns a fresh non-interactive `pwsh -Command` with `-NoLogo -NoProfile -NonInteractive`, so commands are deterministic and profile state never leaks between calls.
+`PwshLocalExecutor` selects the executable, adds the UTF-8 preamble and supplies terminal settings without overriding `TERM`. Each command starts a fresh shell. The [shared executor](../shell-local/README.md) resolves the request, handles deadlines and reads the output that `ctx.subprocess` collects.
 
 ### Source map
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `PwshLocalExecutor`, `Config`, settings wiring, argv seam |
+| [`LocalShellExecutor.executeArgv`](../shell-local/src/index.ts) | Shared deadlines, output collection and process settlement |
+| [`src/index.ts`](src/index.ts) | `PwshLocalExecutor`, `Config`, command arguments and terminal settings |
 | [`src/resolve.ts`](src/resolve.ts) | Pure `resolvePwshPath`/`candidatePwshPaths` executable resolution |
 | `tests/` | Exercised behavior: budgets, classification, resolution, background handles |
 
@@ -104,7 +105,7 @@ The foreground deadline starts before argv preparation and retains the same sign
 
 ### Invariants and ownership
 
-- The `graceMs` budget must be positive, finite, and no greater than `MAX_TIMER_DELAY_MS` so Node can represent it with one timer; invalid values are refused where they are written.
+- `resolve()` checks that `graceMs` fits one Node timer.
 - Environment layering is fixed: terminal overrides first, then the caller's `env`, then the trusted `dshEnv` snapshot last; the subprocess service scrubs ambient credentials and inherited `DSH_*` names independently.
 - Executable resolution is a pure function of `(configured, env, platform)` and re-probes the filesystem only when the stored `pwshPath` differs from the one the current executable was resolved from.
 - A background process belongs to the subprocess service: it survives an executor-only reload and is killed and joined when the service disposes.

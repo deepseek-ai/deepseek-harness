@@ -179,7 +179,7 @@ describe('service lifetime', () => {
     const started = vi.fn()
     const stopped = vi.fn()
     try {
-      const consumer = runtime.ctx.plugin({
+      const consumer = runtime.ctx.use({
         name: 'ui-responsive.test.consumer',
         inject: ['uiResponsive'],
         apply(ctx) {
@@ -190,7 +190,7 @@ describe('service lifetime', () => {
       await runtime.flush()
       expect(started).not.toHaveBeenCalled()
       const provider = await runtime.mount(UiResponsiveService)
-      await consumer.await()
+      await consumer
       expect(runtime.ctx.get('uiResponsive')).toBeInstanceOf(UiResponsiveService)
       expect(started).toHaveBeenCalledOnce()
       await provider.dispose()

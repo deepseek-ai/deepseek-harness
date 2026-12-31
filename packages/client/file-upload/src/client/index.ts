@@ -22,5 +22,5 @@ export const inject = ['remote']
  * @param ctx - Client plugin context.
  */
 export function apply(ctx: Context): void {
-  ctx.plugin(FileUploadRuntime)
+  ctx.use(FileUploadRuntime)
 }

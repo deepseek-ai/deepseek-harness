@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
-describe('lane test budget fixture', () => {
+// The parent counts one timeout per case and project.
+describe('lane test budget fixture', { retry: 0 }, () => {
   it('per-test budget', async () => {
     await sleep(600)
   })

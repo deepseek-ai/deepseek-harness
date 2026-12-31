@@ -54,8 +54,8 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionStore from '@deepseek-ai/dsh-session-store'
 
 const ctx = new Context()
-await ctx.plugin(PersistedSessionDataService)
-await ctx.plugin(SessionStore)
+await ctx.use(PersistedSessionDataService)
+await ctx.use(SessionStore)
 const id = brandString<SessionId>('example')
 const data = await ctx.sessionData.create(buildSessionHeader(id))
 const session = ctx.sessions.prepare(data, { mode: 'create' })
@@ -67,7 +67,7 @@ The package has one entry, its root. Apart from `SessionPreparationOptions`, the
 
 | Export | Use |
 |---|---|
-| `SessionStore` (default export) | The service that a composition row or `ctx.plugin()` loads; it provides `ctx.sessions` |
+| `SessionStore` (default export) | The service that a composition row or `ctx.use()` loads; it provides `ctx.sessions` |
 | `Session` | The class of every Session built over Session data; `Session.fromData(data, options)` is its detached constructor |
 | `SessionPreparation`, `SessionPreparationOptions` | Wraps one unpublished Session; disposing it calls the `release` callback from its options once |
 | `appendPluginRecord`, `pluginRecordOf` | [Write and read experimental plugin records](#write-experimental-plugin-records) |
@@ -117,7 +117,7 @@ export function detached(data: SessionData): SessionInterface {
 
 ### Append and derive
 
-`session.append(type, data, opts?)` commits one typed event. It rejects read-only instances before reading payload fields, snapshots and freezes valid JSON, then rechecks write permission before committing and notifying observers. `session.deriveMessages()` projects the log into the `Message[]` the model sees, incrementally and cached:
+`session.append(type, data, opts?)` commits one typed event. It rejects read-only instances before reading payload fields, snapshots and freezes valid JSON, then rechecks write permission before committing and notifying observers. A store-owned Session dispatches the synchronous `session/before-append` bail with its owner carrier and the frozen candidate before writing: the first returned `Error` rejects with that same thrown value, an unexpected throw propagates unchanged, and `undefined` accepts. A rejected append changes neither the log, derived state, nor event feed. `session.deriveMessages()` projects the log into the `Message[]` the model sees, incrementally and cached:
 
 ```text
 session.append('user/message', { role: 'user', content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } },
@@ -127,7 +127,7 @@ session.deriveMessages()         // the derived model history
 
 Plugins declare content-changing events with `@messageProjection` and register a pure definition through `ctx.sessions.registerMessageProjection()`. Session calls the definition before accepting an event and caches its immutable message updates. Missing definitions reject append and restore; unloading a used definition also blocks cached reads. `Session.fromData(data, { projections })` and `foldSurface(events, projections)` require explicit definitions; `ctx.sessions.prepare` uses the registered set. Reconstructors pass the fold's `projectedMessages` to `deriveEventMessage()`; live instance methods apply the same projections automatically. [Plugin-owned message projections](../../../docs/subsystems/session.md#plugin-owned-message-projections) defines ownership and offline assembly.
 
-The [log format](../session/README.md#event-types-and-the-log-format) defines the `surfaceOp` and `sourceEventSeqs` that each event type requires, and an append that breaks it throws. Rejected appends do not change the log, derived state, or event feed.
+The [log format](../session/README.md#event-types-and-the-log-format) defines the `surfaceOp` and `sourceEventSeqs` that each event type requires, and an append that breaks it throws.
 
 ### Read the log
 
@@ -155,7 +155,7 @@ To start an Agent, use `ctx.agents.createFromData(child, options)`. To manage th
 
 `SessionHeader.isSeeded` reports whether fork history exists without exposing a positional integer. `Session.inheritedEventCount` retains the exact checked `SessionLogOffset`; `ownEvents()` returns events at and after that cut, and `isOwnSeq(seq)` accepts only an existing child-owned position.
 
-`session.append(type, data, ...opts)` appends one event and returns that event. `session.append(inputs)` accepts a readonly array of positional `[type, data, ...opts]` tuples (`SessionEventInput`) and returns the committed events in input order; an empty array appends nothing. Array admission validates every candidate and synchronous dispatch before changing the log or message surface, so observers read the complete committed group. Persistence listeners retain their own durability rules; array admission alone does not guarantee crash-atomic storage.
+`session.append(type, data, ...opts)` appends one event and returns that event. `session.append(inputs)` accepts a readonly array of positional `[type, data, ...opts]` tuples (`SessionEventInput`) and returns the committed events in input order; an empty array appends nothing. Array admission checks every frozen candidate with `session/before-append` in order and validates the complete group before changing the log or message surface, so observers read the complete committed group. Persistence listeners retain their own durability rules; array admission alone does not guarantee crash-atomic storage.
 
 ### Flush durable state
 

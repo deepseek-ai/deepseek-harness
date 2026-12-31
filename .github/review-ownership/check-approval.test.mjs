@@ -52,6 +52,7 @@ test('loads the repository approval score policy', () => {
   assert.deepEqual(policy.productApprovalPaths, [
     'apps/desktop/src/**/*',
     'packages/*/*/locale/**/*',
+    'packages/*/*/package.json',
     'packages/*/*/src/**/*.js',
     'packages/*/*/src/**/*.mjs',
     'packages/*/*/src/**/*.cjs',
@@ -1553,7 +1554,7 @@ test('skips Product Approval team lookup and diff inspection when DSH_PRODUCT_AP
   assert.equal(result.productApproval, null)
 })
 
-test('blocks two-point non-Product-Approver approval when non-comment product files changed', async () => {
+test('blocks two-point non-Product-Approver approval when non-exempt product files changed', async () => {
   let seenPatterns
   const result = await evaluateApproval({
     event: pullRequestEvent({ author: 'product-author' }),

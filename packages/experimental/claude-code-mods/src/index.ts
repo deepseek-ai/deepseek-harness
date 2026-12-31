@@ -221,7 +221,8 @@ export class ClaudeCodeMods extends TypertRemoteService {
     const modCommands = new Set<string>()
     const modTools = new Set<string>()
     const report = (line: string): void => { ctx.logger.warn(`claude-code-mods: ${line}`) }
-    const agentOf = (sessionId: string): Agent | undefined => ctx.get('agents')?.get(brandString<SessionId>(sessionId))
+    const agents = ctx.agents
+    const agentOf = (sessionId: string): Agent | undefined => agents.get(brandString<SessionId>(sessionId))
     const detached = new DetachedRuns(report)
     const surfaces = new SurfaceTable({
       columns: bandColumns,
@@ -247,7 +248,7 @@ export class ClaudeCodeMods extends TypertRemoteService {
     // Deferred by one macrotask: a mod sets its own state right after the `$` call that triggers the redraw resolves.
     const redraw = (sessionId: string): void => {
       setTimeout(() => {
-        if (agentOf(sessionId) !== undefined) void surfaces.refresh(sessionId)
+        if (!detached.controller.signal.aborted && agentOf(sessionId) !== undefined) void surfaces.refresh(sessionId)
       }, 0).unref()
     }
     const modSubmissions = new Map<string, string>()
@@ -278,11 +279,8 @@ export class ClaudeCodeMods extends TypertRemoteService {
       await detached.drain()
     }, 'claude-code-mods: unload mods')
 
-    // Read at each use: the registry may mount after this plugin in a composition.
-    const isRoot = (agent: Agent): boolean => {
-      const agents = ctx.get('agents')
-      return agent.session.header.origin !== 'subagent' && (agents === undefined || agents.get(agent.id) === agent)
-    }
+    const isRoot = (agent: Agent): boolean =>
+      agent.session.header.origin !== 'subagent' && agents.get(agent.id) === agent
     /** Root agents that received `session.start`; the registry no longer lists an agent once it is disposed. */
     const startedRoots = new Set<string>()
     const agentIdOf = (agent: Agent | undefined): { agentId: string } | Record<never, never> =>
@@ -454,7 +452,7 @@ export class ClaudeCodeMods extends TypertRemoteService {
       if (event.type !== 'turn/end') return
       const { turn, reason } = event.data
       startedTurns.get(session.id)?.delete(turn)
-      const agent = ctx.get('agents')?.get(session.id)
+      const agent = agents.get(session.id)
       if (agent === undefined) return
       const turnRecord = turns.get(session.id)
       const folded = turnRecord?.turn === turn ? turnRecord : undefined

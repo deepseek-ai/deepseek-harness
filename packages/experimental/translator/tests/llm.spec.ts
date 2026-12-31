@@ -19,7 +19,7 @@ describe('auxiliary-model translation', () => {
   it('keeps anonymous choices available without any model, Loader or Session service', async () => {
     const ctx = new Context()
     cleanups.push(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(Translator, Translator.Config({}))
+    await ctx.use(Translator, Translator.Config({}))
     expect(await ctx.translator.availableProviders()).toEqual(['bing', 'google'])
     expect(await ctx.translator.translate(ctx.translator.resolve({ text: '', targetLanguage: 'zh' }))).toBe('')
     expect(() => ctx.translator.resolve({ text: 'source', targetLanguage: 'zh', provider: 'llm' }))
@@ -138,7 +138,7 @@ describe('auxiliary-model translation', () => {
   ])('rejects an audit Session $change during model $stage before dispatch', async ({ stage, change }) => {
     const b = await paidFixture(cleanups, { selection: 'automatic' })
     const sessionId = brandString<SessionId>('transient-audit-session')
-    const scope = b.ctx.plugin({ inject: ['sessions'], apply: async (ctx) => {
+    const scope = b.ctx.use({ inject: ['sessions'], apply: async (ctx) => {
       const session = await createLiveSession(ctx, { id: sessionId, meta: { cwd: b.root } })
       session.append('turn/start', { turn: 1 })
       session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
@@ -404,7 +404,7 @@ describe('auxiliary-model translation', () => {
   it('ignores retired limits explicitly set to their defaults', async () => {
     const ctx = new Context()
     cleanups.push(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(Translator, Translator.Config({ deepseekTimeoutMs: 60_000, deepseekMaxOutputTokens: 8192 }))
+    await ctx.use(Translator, Translator.Config({ deepseekTimeoutMs: 60_000, deepseekMaxOutputTokens: 8192 }))
     expect(await ctx.translator.availableProviders()).toEqual(['bing', 'google'])
   })
 
@@ -412,7 +412,7 @@ describe('auxiliary-model translation', () => {
     for (const field of ['deepseekTimeoutMs', 'deepseekMaxOutputTokens']) {
       const ctx = new Context()
       cleanups.push(async () => { await ctx.fiber.dispose() })
-      await expect(ctx.plugin(Translator, Translator.Config({ [field]: 10 }))).rejects.toMatchObject({
+      await expect(ctx.use(Translator, Translator.Config({ [field]: 10 }))).rejects.toMatchObject({
         name: 'TranslationError', code: 'TRANSLATION_INVALID_CONFIG',
         message: 'Replace deepseekTimeoutMs with llmTimeoutMs and deepseekMaxOutputTokens with llmMaxOutputTokens in the translator configuration.',
       })

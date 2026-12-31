@@ -23,7 +23,7 @@ class CatalogAdapter extends LlmAdapter {
 async function fixture(config: object = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   const live = await liveConfig(ctx, AuxiliaryModel, config)
   function register(provider: string, models: readonly string[]) {
     const adapter = new CatalogAdapter(models)
@@ -32,7 +32,7 @@ async function fixture(config: object = {}) {
     return adapter
   }
   const slot = AuxiliaryModel.bindSlot(ctx, task)
-  await ctx.fiber.await()
+  await ctx.fiber
   return { ctx, live, register, slot }
 }
 
@@ -335,7 +335,7 @@ describe('auxiliary model selection', () => {
     })
     const first = await plugin('reports')
     const second = await plugin('scoped-reports')
-    await ctx.fiber.await()
+    await ctx.fiber
     const descriptor = () => ctx.auxiliaryModel.list().find(item => item.id === 'report')
     expect(descriptor()?.rowId).toBe('reports')
     await first.fiber.dispose()
@@ -353,7 +353,7 @@ describe('auxiliary model selection', () => {
         AuxiliaryModel.bindSlot(owner, { ...task, id: 'title' }, 'builtin')
       },
     })
-    await ctx.fiber.await()
+    await ctx.fiber
     expect(ctx.auxiliaryModel.list()).toEqual([
       summaryTask,
       { ...task, id: 'report', rowId: entry.options.id, settingsNs: 'auxiliary-model-report' },
@@ -370,13 +370,14 @@ describe('auxiliary model selection', () => {
     ctx.on('auxiliary-model/changed', changed)
     const descriptor = { id: 'review', label: 'Review', defaultModel: 'primary', defaultEffort: 'inherit' } as const
     const plugin = (owner: Context) => { AuxiliaryModel.bindSlot(owner, descriptor) }
-    const caller = await ctx.plugin(plugin)
-    await ctx.fiber.await()
+    const caller = ctx.use(plugin)
+    await caller
+    await ctx.fiber
     expect(ctx.auxiliaryModel.list()).toEqual([summaryTask, { ...descriptor, settingsNs: 'auxiliary-model-review' }])
     await caller.dispose()
     expect(ctx.auxiliaryModel.list()).toEqual([summaryTask])
     const restored = AuxiliaryModel.bindSlot(ctx, descriptor)
-    await ctx.fiber.await()
+    await ctx.fiber
     expect(changed).toHaveBeenCalledTimes(3)
     expect((await restored.resolve()).route).toEqual(chat)
   })
@@ -386,9 +387,11 @@ describe('auxiliary model selection', () => {
     const change = vi.fn()
     ctx.on('auxiliary-model/changed', change)
     const spec = { ...task, id: 'scoped', label: { en: 'Report' } }
-    const first = await ctx.plugin((owner: Context) => { AuxiliaryModel.bindSlot(owner, spec) })
-    const second = await ctx.plugin((owner: Context) => { AuxiliaryModel.bindSlot(owner, { ...spec, label: { en: 'Report' } }) })
-    await ctx.fiber.await()
+    const first = ctx.use((owner: Context) => { AuxiliaryModel.bindSlot(owner, spec) })
+    await first
+    const second = ctx.use((owner: Context) => { AuxiliaryModel.bindSlot(owner, { ...spec, label: { en: 'Report' } }) })
+    await second
+    await ctx.fiber
     expect(ctx.auxiliaryModel.list().map(item => item.id)).toEqual(['summary', 'scoped'])
     await first.dispose()
     expect(ctx.auxiliaryModel.list().map(item => item.id)).toEqual(['summary', 'scoped'])
@@ -402,11 +405,11 @@ describe('auxiliary model selection', () => {
   it('rejects the conflicting handle when the service loads after its consumers', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     AuxiliaryModel.bindSlot(ctx, task)
     const other = AuxiliaryModel.bindSlot(ctx, { ...task, label: 'Different label' })
-    await ctx.plugin(AuxiliaryModel)
-    await ctx.fiber.await()
+    await ctx.use(AuxiliaryModel)
+    await ctx.fiber
     await expect(other.resolve(chat)).rejects.toMatchObject({ code: 'AUXILIARY_TASK_CONFLICT' })
   })
 
@@ -419,7 +422,7 @@ describe('auxiliary model selection', () => {
     expect(() => AuxiliaryModel.bindSlot(ctx, { ...task, label: 'Duplicate' })).toThrow(/Conflicting declarations/)
     const second = { ...task, id: 'analysis' }
     AuxiliaryModel.bindSlot(ctx, second)
-    await ctx.fiber.await()
+    await ctx.fiber
     expect(ctx.auxiliaryModel.list()).toEqual([summaryTask, { ...second, settingsNs: 'auxiliary-model-analysis' }])
     expect(observed).toHaveBeenCalledOnce()
   })
@@ -429,9 +432,9 @@ describe('auxiliary model selection', () => {
     onTestFinished(() => ctx.fiber.dispose())
     const slot = AuxiliaryModel.bindSlot(ctx, task)
     expect((await slot.resolve(chat)).route).toEqual(chat)
-    await ctx.plugin(LlmRuntime)
+    await ctx.use(LlmRuntime)
     const live = await liveConfig(ctx, AuxiliaryModel, { model: chat })
-    await ctx.fiber.await()
+    await ctx.fiber
     expect(ctx.auxiliaryModel.list()).toEqual([summaryTask])
     expect((await slot.resolve()).route).toEqual(chat)
     await live.fiber.dispose()
@@ -460,7 +463,7 @@ describe('auxiliary model selection', () => {
   it('withdraws the task row’s generated-page suppression on disposal', async () => {
     await omitsGeneratedPage(async (ctx) => {
       ctx.provide('auxiliaryModel', { registerPreference: () => () => {} } as never)
-      return (await row(ctx, 'summary')).fiber
+      return row(ctx, 'summary')
     })
   })
 
@@ -485,8 +488,8 @@ describe('auxiliary model selection', () => {
 
   it('withdraws its generated-page suppression on disposal', async () => {
     await omitsGeneratedPage(async (ctx) => {
-      await ctx.plugin(LlmRuntime)
-      return ctx.plugin(AuxiliaryModel)
+      await ctx.use(LlmRuntime)
+      return { fiber: ctx.use(AuxiliaryModel) }
     })
   })
 })

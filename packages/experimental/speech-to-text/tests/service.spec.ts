@@ -22,7 +22,7 @@ async function mounted(ctx: Context, config: object) {
 }
 
 it('shares Host preparation across observers and does not cancel work when observation ends', async () => {
-  const ctx = new Context(), base = ctx.plugin(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
+  const ctx = new Context(), base = ctx.use(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
   await base
   try {
     const service = ctx.get('speechToText')!, id = 'local' as SpeechProviderId
@@ -76,7 +76,7 @@ it('persists explicit provider and language changes through the profile and publ
 it('refuses to configure without the settings service or a profile entry', async () => {
   const ctx = new Context()
   try {
-    await ctx.plugin(SpeechToText, { defaultProvider: 'local', language: 'auto' })
+    await ctx.use(SpeechToText, { defaultProvider: 'local', language: 'auto' })
     const speech = ctx.get('speechToText')!
     speech.register(provider('local'))
     await expect(speech.configure({ language: 'zh' })).rejects.toThrow('settings service')
@@ -87,7 +87,7 @@ it('refuses to configure without the settings service or a profile entry', async
 })
 
 it('ends waiting observers and rejects registration after service disposal', async () => {
-  const ctx = new Context(), base = ctx.plugin(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
+  const ctx = new Context(), base = ctx.use(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
   await base
   const service = ctx.get('speechToText')!, stream = service.follow(new AbortController().signal)[Symbol.asyncIterator]()
   await stream.next()
@@ -100,7 +100,7 @@ it('ends waiting observers and rejects registration after service disposal', asy
 describe('speech providers', () => {
   it('resolves composition defaults and explicit provider choices without fallback', async () => {
     const ctx = new Context()
-    const base = ctx.plugin(SpeechToText, { defaultProvider: 'local', language: 'zh' })
+    const base = ctx.use(SpeechToText, { defaultProvider: 'local', language: 'zh' })
     await base
     const service = ctx.get('speechToText')!
     const a = provider('local'), b = provider('cloud')
@@ -119,7 +119,7 @@ describe('speech providers', () => {
 
   it('withdraws a provider before joining accepted work and keeps a replacement registration', async () => {
     const ctx = new Context()
-    const base = ctx.plugin(SpeechToText, { defaultProvider: 'local', language: 'auto' })
+    const base = ctx.use(SpeechToText, { defaultProvider: 'local', language: 'auto' })
     await base
     const service = ctx.get('speechToText')!
     let enter!: () => void
@@ -144,7 +144,7 @@ describe('speech providers', () => {
 
   it('rejects pre-aborted and withdrawn queued work before the recognizer starts', async () => {
     const ctx = new Context()
-    const base = ctx.plugin(SpeechToText, { defaultProvider: 'local', language: 'auto' })
+    const base = ctx.use(SpeechToText, { defaultProvider: 'local', language: 'auto' })
     await base
     const service = ctx.get('speechToText')!
     let calls = 0
@@ -160,7 +160,7 @@ describe('speech providers', () => {
 
   it('removes a registration with its contributing fiber', async () => {
     const ctx = new Context()
-    const base = ctx.plugin(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
+    const base = ctx.use(SpeechToText, { defaultProvider: 'sensevoice-local', language: 'auto' })
     await base
     const fiber = ctx.inject(['speechToText'], (owner) => {
       owner.effect(() => owner.speechToText.register(provider('sensevoice-local')))

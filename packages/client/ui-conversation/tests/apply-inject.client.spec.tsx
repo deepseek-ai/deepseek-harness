@@ -28,7 +28,6 @@ import type { SessionInputShell } from '../src/client/input/facade.ts'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm/src/message.ts'
-import type { InboxWireState } from '@deepseek-ai/dsh-agent/types'
 import { continuationTurn } from './continuation-fixture.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -227,19 +226,20 @@ describe('Conversation inject API', () => {
     expect(b.sessionFake.prompt).not.toHaveBeenCalled()
   })
 
-  it('keeps continuation available with injected mode context but excludes pending human steering', async () => {
+  it('keeps continuation available without unsettled inbox inputs and blocks it while unsettled input exists', async () => {
     const b = await bench()
     onTestFinished(() => b.runtime.dispose())
     await b.runtime.sessions.setProjection(ROOT, 'conversationContinuation', SessionSeq(5))
     const composer = b.composerApi(ROOT)
-    const context = { id: 'context', role: 'user', content: [{ type: 'text', text: 'approval policy context' }], source: { kind: 'user-approval' } }
-    const inbox: InboxWireState = { 'next-turn': [], 'next-step': [context] }
-    await b.runtime.sessions.setProjection(ROOT, 'inbox', inbox)
     const user = createUserMessage({ content: [{ type: 'text', text: 'new instruction' }], source: { kind: 'user' } })
-    await b.runtime.sessions.setProjection(ROOT, 'inbox', { ...inbox, 'next-step': [context, user] })
+    await b.runtime.sessions.updateSessionSnapshot(ROOT, (state) => {
+      state.inbox = { ...state.inbox, steering: [user], hasUnsettled: true }
+    })
     composer.retry!(SessionSeq(5))
     expect(b.sessionFake.prompt).not.toHaveBeenCalled()
-    await b.runtime.sessions.setProjection(ROOT, 'inbox', inbox)
+    await b.runtime.sessions.updateSessionSnapshot(ROOT, (state) => {
+      state.inbox = { ...state.inbox, steering: [], hasUnsettled: false }
+    })
     composer.retry!(SessionSeq(5))
     await vi.waitFor(() => { expect(b.sessionFake.prompt).toHaveBeenCalledOnce() })
     expect(b.sessionFake.prompt.mock.calls[0]?.[0]).toEqual([])
@@ -253,10 +253,22 @@ describe('Conversation inject API', () => {
       const composer = b.composerApi(ROOT)
       switch (condition) {
         case 'pending':
-          await b.runtime.sessions.updateSessionSnapshot(ROOT, (state) => { state.pendingSubmissions = [{ requestId: 'pending' as SessionRequestId, placement: 'transcript', time: 0, text: 'newer message', attachments: [] }] })
+          await b.runtime.sessions.updateSessionSnapshot(ROOT, (state) => {
+            state.inbox = {
+              ...state.inbox,
+              queue: [{ requestId: 'pending' as SessionRequestId, placement: 'queued', time: 0, text: 'newer message', attachments: [] }],
+              hasUnsettled: true,
+            }
+          })
           break
         case 'next-turn':
-          await b.runtime.sessions.setProjection(ROOT, 'inbox', { 'next-turn': [createUserMessage({ content: [{ type: 'text', text: 'queued' }], source: { kind: 'user' } })], 'next-step': [] })
+          await b.runtime.sessions.updateSessionSnapshot(ROOT, (state) => {
+            state.inbox = {
+              ...state.inbox,
+              queue: [createUserMessage({ content: [{ type: 'text', text: 'queued' }], source: { kind: 'user' } })],
+              hasUnsettled: true,
+            }
+          })
           break
         case 'block':
           b.runtime.ctx.conversation.blocks.set(ROOT, { reason: 'Choose a model' })
@@ -658,7 +670,7 @@ describe('Conversation inject API', () => {
     }, { discrete: true })
     const off = registerComposerKeymap(editor, {
       arbitrate: () => 'pass', space: () => false, dismissPopup: () => {}, recallHistory: () => false,
-      canSubmit: () => true, submit: () => {}, pasteText: (text) => { composer.keyboard!.paste(text) },
+      canSubmit: () => true, enterInsertsNewline: () => false, submit: () => {}, pasteText: (text) => { composer.keyboard!.paste(text) },
       intakeFiles: (files, directories) => { expect(composer.addFiles?.(files, directories)).toBeNull() },
     })
     onTestFinished(off)

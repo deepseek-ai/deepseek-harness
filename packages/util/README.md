@@ -1,5 +1,5 @@
 ---
-description: "Package map for shared utilities: atomic file writes, branded ids, deques, JSON values, harness home paths, launch environment, native commands, Bubblewrap sandbox arguments, shared file-operation rules, packaged ripgrep, output retention, in-memory search filtering, time and zone vocabulary, timeouts, and official package lists."
+description: "Package map for shared utilities: atomic file writes, file locks, branded ids, deques, JSON values, harness home paths, launch environment, native commands, Bubblewrap sandbox arguments, shared file-operation rules, packaged ripgrep, output retention, in-memory search filtering, time and zone vocabulary, timeouts, and official package lists."
 kind: "package-group"
 ---
 
@@ -40,6 +40,7 @@ Each package provides one primitive or one data set; open a package page for how
 | [`http-proxy/`](http-proxy/README.md) | Resolves one outbound proxy policy and installs it for `fetch`, SDK agents, and spawned children |
 | [`launch-environment/`](launch-environment/README.md) | Frozen launch environment that remembers which layer supplied each value |
 | [`atomic-write/`](atomic-write/README.md) | Atomic file replacement and cross-process writer locking |
+| [`file-lock/`](file-lock/README.md) | Cross-process lock by path that the kernel releases when its holder exits |
 | [`lazy-require/`](lazy-require/README.md) | Loads CommonJS-compatible Host dependencies on first use with caller-relative resolution |
 | [`native-command/`](native-command/README.md) | Runs host-native commands directly, never through a shell string |
 | [`bwrap/`](bwrap/README.md) | Builds the Bubblewrap arguments and diagnostics that confine a Linux command's file writes to a sandbox policy |

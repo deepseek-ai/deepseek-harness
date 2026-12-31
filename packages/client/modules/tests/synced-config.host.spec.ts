@@ -70,7 +70,7 @@ async function harness(plugins: Record<string, object>, configs: Record<string, 
   const ctx = new Context()
   roots.push(ctx)
   ctx.baseUrl = pathToFileURL(dir!).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.internal = { version: 'v2', import: async (name: string) => plugins[name] } as never
   const entries: Record<string, Entry> = {}
   for (const name of Object.keys(plugins)) {
@@ -79,8 +79,8 @@ async function harness(plugins: Record<string, object>, configs: Record<string, 
     }))
   }
   await ctx.loader.await()
-  const fiber = ctx.plugin(ClientModuleRegistry)
-  await fiber.await()
+  const fiber = ctx.use(ClientModuleRegistry)
+  await fiber
   const service = ctx.get('clientModules')!
   const config = (id: string) => service.graph().entries.find(row => row.id === id)?.config
   const changes = vi.fn()

@@ -30,7 +30,7 @@ it.each([
     })
   }
   ctx.baseUrl = 'file:///'
-  await ctx.plugin(Loader).await()
+  await ctx.use(Loader)
   // Keep the real companion in the source-plane loader without native package resolution.
   ctx.loader.builtins.browser = Browser
   await ctx.loader.root.update([{ ...configured[0]!, name: 'cordis:browser' }])

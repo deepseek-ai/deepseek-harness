@@ -60,7 +60,7 @@ it.skipIf(!enabled)('translates a small independent billed query with exact Flas
       host.loader.internal = source
     })
     close = async () => { await ctx.fiber.dispose() }
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('paid-live-translation'), meta: { cwd: root } })
     await using _writer = await ctx.sessionPersistence.create(session.header)
     expect(await ctx.translator.availableProviders()).toContain('llm')

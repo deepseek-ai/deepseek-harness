@@ -1,10 +1,11 @@
 /** The Office Remote service opens Session files read-only and drives native documents through frame-forwarding channels. */
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
+import { RemoteError, remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 import type { FrameChannel, FrameForwardingService, FrameTx } from '@deepseek-ai/dsh-frame-forwarding'
 import type { FrameRxId } from '@deepseek-ai/dsh-frame-forwarding/types'
 import type { EditorDocument, EditorEvent, EditorInfo, OfficeEditorRequest, OfficeKit, RuntimeInfo } from '@deepseek-ai/dsh-office-kit'
+import type { WorkspaceFileScope, WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { afterEach, expect, test, vi } from 'vitest'
 import OfficePreview, { type Config, type OfficeClientId, type OfficeDocumentEvent, type OfficeDocumentId, type OfficeOpenRequest,
@@ -14,7 +15,10 @@ afterEach(() => { vi.restoreAllMocks() })
 
 const nativeRuntime: RuntimeInfo = { backend: 'native', version: '0.2.4', nativePreview: true, cliPath: '/kit/cli.js', nodeApiPath: '/kit' }
 
-const scope = { sessionId: brandString<SessionId>('fixture'), roots: [{ host: { kind: 'local' as const }, rootDir: '/workspace' }] }
+const scope: WorkspaceFileScope = {
+  sessionId: brandString<SessionId>('fixture'),
+  roots: [{ host: { kind: 'local' }, rootDir: '/workspace' }],
+}
 const source: OfficeOpenRequest = { address: 'dsh-resource://file/session/fixture/workspace/file.docx', owner: brandString<OfficeOpenRequest['owner']>('tab'), revision: 1, path: '/workspace/file.docx' }
 const info = { documentType: 'text', renderBackend: 'ganesh', width: 100, height: 100, part: 0,
   rectangles: '0,0,100,100', parts: [{ index: 0, name: 'Page' }] } as const
@@ -54,17 +58,19 @@ function documentMock(close: () => Promise<void>, initialInfo: EditorDocument['i
 type FrameSupport = 'unsupported' | 'unsupported-without-reason' | 'unavailable' | 'unavailable-non-error' | 'absent'
 async function fixture(options: {
   capabilities?: FrameSupport
+  workspaceFiles?: 'absent'
   officeKit?: 'absent' | { readonly runtime?: RuntimeInfo | undefined }
   config?: Partial<Config>
   documentInfo?: EditorDocument['initialInfo']
 } = {}) {
   const ctx = new Context()
-  const fs = {
-    resolve: vi.fn(async (path: string) => ({ targetKey: path, displayPath: path })),
-    processPath: (target: { targetKey: string }) => target.targetKey,
-    processPathFromHostPath: vi.fn((path: string): string | undefined => path),
-    stat: vi.fn(async (): Promise<{ type: string; version: string } | undefined> => ({ type: 'file', version: 'v1' })),
-    readBytes: vi.fn(async () => Uint8Array.of(1)),
+  const files = {
+    stat: vi.fn(async (_scope: WorkspaceFileScope, location: WorkspaceLocation, _signal?: AbortSignal) => ({
+      absolutePath: location.path, version: 'v1', bytes: 1,
+    })),
+    readFileBytes: vi.fn(async (_scope: WorkspaceFileScope, location: WorkspaceLocation, _maxBytes: number, _signal?: AbortSignal) => ({
+      absolutePath: location.path, version: 'v1', data: Uint8Array.of(1),
+    })),
   }
   // Open channels; deleting one models Desktop invalidating it.
   const channels = new Set<FrameRxId>()
@@ -96,8 +102,7 @@ async function fixture(options: {
     ? options.officeKit.runtime : nativeRuntime
   const discoverRuntime = vi.fn(async (): Promise<RuntimeInfo | undefined> => runtime)
   const officeKit = { discoverRuntime, openDocument } satisfies Pick<OfficeKit, 'discoverRuntime' | 'openDocument'>
-  ctx.provide('fs', fs as never)
-  ctx.provide('sandboxPolicy', { workspaceRoot: '/workspace' } as never)
+  if (options.workspaceFiles !== 'absent') ctx.provide('workspaceFiles', files as never)
   if (options.officeKit !== 'absent') ctx.provide('officeKit', officeKit as never)
   if (options.capabilities !== 'absent') ctx.provide('frameForwarding', frameForwarding)
   /** Arrange the next engine the service opens before it is used. */
@@ -110,11 +115,11 @@ async function fixture(options: {
     })
   }
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  await ctx.plugin(OfficePreview, OfficePreview.Config(options.config ?? {})).await()
+  await ctx.use(OfficePreview, OfficePreview.Config(options.config ?? {}))
   const service = ctx.get('officePreview') as OfficePreview
-  const open = async (request: OfficeOpenRequest = source, signal = new AbortController().signal) => {
+  const open = async (request: OfficeOpenRequest = source, signal = new AbortController().signal, target: WorkspaceFileScope = scope) => {
     const stages: string[] = []
-    for await (const item of service.open(scope, request, signal)) {
+    for await (const item of service.open(target, request, signal)) {
       if (item.kind === 'stage') stages.push(item.stage)
       else return { stages, document: item.document }
     }
@@ -122,7 +127,8 @@ async function fixture(options: {
   }
   const dispose = async () => { await ctx.fiber.dispose() }
   return {
-    ctx, service, fs, frameForwarding, officeKit, channels, closed, documents, next, warn, open, dispose, [Symbol.asyncDispose]: dispose,
+    ctx, service, files, frameForwarding, officeKit, channels, closed, documents, next, warn, open, dispose,
+    [Symbol.asyncDispose]: dispose,
   }
 }
 
@@ -187,13 +193,12 @@ test('document operations are published under the officePreview Remote namespace
   ])
 })
 
-test('availability reports local rendering only for a local workspace filesystem with frame forwarding', async () => {
-  const f = await fixture()
-  try {
-    await expect(f.service.availability()).resolves.toEqual({ local: true })
-    f.fs.processPathFromHostPath.mockReturnValueOnce(undefined)
-    await expect(f.service.availability()).resolves.toEqual({ local: false })
-  } finally { await f.dispose() }
+test('availability reports native rendering without workspace file services', async () => {
+  await using f = await fixture({ workspaceFiles: 'absent' })
+  await expect(f.service.availability()).resolves.toEqual({ local: true })
+})
+
+test('unsupported or failed frame forwarding disables native preview', async () => {
   for (const [capabilities, reason] of [
     ['unsupported', 'unsupported-platform'], ['unsupported-without-reason', 'frame forwarding is unsupported'],
     ['unavailable', 'Desktop frame forwarding is unavailable'], ['unavailable-non-error', 'channel closed'],
@@ -260,7 +265,8 @@ test('opening reports loading stages, resolves the path in the Session workspace
     rendering: { operationTimeoutMs: 30000, overscanViewports: 0.5, reanchorHysteresis: 0.25, zoomSettleMs: 120, creditRetryLimit: 3,
       maxPagePreviewBytes: 32 * 1024 * 1024 },
   } satisfies OfficeOpenedDocument)
-  expect(f.fs.resolve).toHaveBeenCalledWith('/workspace/file.docx')
+  expect(f.files.stat).toHaveBeenCalledWith(scope, { path: '/workspace/file.docx' }, expect.any(AbortSignal))
+  expect(f.files.readFileBytes).toHaveBeenCalledWith(scope, { path: '/workspace/file.docx' }, expect.any(Number), expect.any(AbortSignal))
   expect(f.officeKit.openDocument.mock.calls[0]![0]).toMatchObject({ bytes: Uint8Array.of(1), format: 'docx',
     renderBackend: 'ganesh' })
   expect(f.frameForwarding.channel).toHaveBeenCalledExactlyOnceWith()
@@ -278,33 +284,6 @@ test('opening reports loading stages, resolves the path in the Session workspace
   await f.service.release(opened.document!.documentId)
   expect(f.closed).toHaveBeenCalledOnce()
   expect((await f.open({ ...source, path: '/workspace/other.docx' })).document?.documentId).not.toBe(opened.document!.documentId)
-})
-
-test('exposes open through workspaceFileScope and rejects a remote-only scope before engine setup', async () => {
-  await using f = await fixture()
-  const marker = remoteMethods(f.service).find(entry => entry.method === 'open')
-  expect(marker?.resources).toBeUndefined()
-  const result = f.service.open({
-    sessionId: scope.sessionId,
-    roots: [{ host: { kind: 'exec-host', id: 'build' }, rootDir: '/remote' }],
-  }, source, new AbortController().signal)
-  await expect(result[Symbol.asyncIterator]().next()).rejects.toMatchObject({
-    code: 'workspace-file/host-not-authorized', details: { host: 'build' },
-  })
-  expect(f.officeKit.discoverRuntime).not.toHaveBeenCalled()
-  expect(f.frameForwarding.capabilities).not.toHaveBeenCalled()
-  expect(f.documents).toHaveLength(0)
-})
-
-test('rejects an empty authorization scope without naming a host or probing the native engine', async () => {
-  await using f = await fixture()
-  const result = f.service.open({ ...scope, roots: [] }, source, new AbortController().signal)
-  const opening = result[Symbol.asyncIterator]().next()
-  await expect(opening).rejects.toMatchObject({ code: 'workspace-file/host-not-authorized' })
-  await expect(opening).rejects.toHaveProperty('details', {})
-  expect(f.officeKit.discoverRuntime).not.toHaveBeenCalled()
-  expect(f.frameForwarding.capabilities).not.toHaveBeenCalled()
-  expect(f.documents).toHaveLength(0)
 })
 
 test('a restored tab replaces its previous revision and a late release leaves both live views of the file usable', async () => {
@@ -355,17 +334,15 @@ test.each([
   ['equal to', 1000], ['longer than', 1001],
 ] as const)('a channel connect deadline %s the operation deadline fails the plugin load', async (_name, channelConnectTimeoutMs) => {
   const ctx = new Context()
-  ctx.provide('fs', {} as never)
-  ctx.provide('sandboxPolicy', {} as never)
   vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   try {
-    await expect(ctx.plugin(OfficePreview, OfficePreview.Config({ operationTimeoutMs: 1000, channelConnectTimeoutMs })).await())
+    await expect(ctx.use(OfficePreview, OfficePreview.Config({ operationTimeoutMs: 1000, channelConnectTimeoutMs })))
       .rejects.toThrow('Office channelConnectTimeoutMs must be shorter than operationTimeoutMs.')
   } finally { await ctx.fiber.dispose() }
 })
 
 test('every engine connects to the document channel within the configured connect deadline', async () => {
-  await using f = await fixture({ config: { operationTimeoutMs: 1000, channelConnectTimeoutMs: 999 } })
+  await using f = await fixture({ config: { operationTimeoutMs: 2000, channelConnectTimeoutMs: 999 } })
   await f.open()
   expect(f.documents[0]!.mock.attachSurfaceTransport.mock.calls).toEqual([connect(1, 999)])
 })
@@ -391,31 +368,47 @@ test('a Kit document that did not use the GPU rejects open and closes before cre
 test.each([
   ['a negative revision', { ...source, revision: -1 }, 'coordinate'],
   ['an unsafe revision', { ...source, revision: Number.MAX_SAFE_INTEGER + 1 }, 'coordinate'],
-  ['an empty path', { ...source, path: '' }, 'explicit session file and view identity'],
   ['an empty address', { ...source, address: '' }, 'explicit session file and view identity'],
   ['an empty owner', { ...source, owner: brandString<OfficeOpenRequest['owner']>('') }, 'explicit session file and view identity'],
-  ['a relative path', { ...source, path: 'other.docx' }, 'Office path must be absolute.'],
   ['an unsupported format', { ...source, path: '/workspace/file.txt' }, 'Unsupported native Office format.'],
 ] as const)('opening rejects %s before reading the file', async (_name, request, message) => {
   await using f = await fixture()
   await expect(f.open(request)).rejects.toThrow(message)
-  expect(f.fs.readBytes).not.toHaveBeenCalled()
+  expect(f.files.readFileBytes).not.toHaveBeenCalled()
 })
 
-test('opening rejects a relative path with gateway/bad-request before engine setup', async () => {
-  await using f = await fixture()
-  await expect(f.open({ ...source, path: 'other.docx' })).rejects.toMatchObject({ code: 'gateway/bad-request' })
+test.each([
+  ['an empty path', ''],
+  ['a relative path', 'relative/file.docx'],
+  ['a path containing NUL', '/workspace/bad\0.docx'],
+] as const)('opening rejects %s with gateway/bad-request before file access or native discovery', async (_name, path) => {
+  await using f = await fixture({ officeKit: 'absent' })
+  await expect(f.open({ ...source, path })).rejects.toMatchObject({ code: 'gateway/bad-request' })
   expect(f.officeKit.discoverRuntime).not.toHaveBeenCalled()
+  expect(f.frameForwarding.capabilities).not.toHaveBeenCalled()
+  expect(f.files.stat).not.toHaveBeenCalled()
+  expect(f.files.readFileBytes).not.toHaveBeenCalled()
+})
+
+test('opening without workspaceFiles fails before engine startup', async () => {
+  await using f = await fixture({ workspaceFiles: 'absent' })
+  await expect(f.open()).rejects.toThrow('Native Office preview requires workspaceFiles.')
   expect(f.officeKit.openDocument).not.toHaveBeenCalled()
 })
 
-test('file admission rejects remote paths, missing files and changing versions', async () => {
+test('file admission rejects missing files, read failures, stale chunks, and changing versions', async () => {
   await using f = await fixture()
-  f.fs.processPathFromHostPath.mockReturnValueOnce(undefined)
-  await expect(f.open()).rejects.toThrow('Native Office requires a local filesystem.')
-  f.fs.stat.mockResolvedValueOnce(undefined)
+  f.files.stat.mockRejectedValueOnce(new Error('Office file is missing or is not a regular file.'))
   await expect(f.open()).rejects.toThrow('Office file is missing or is not a regular file.')
-  f.fs.stat.mockResolvedValueOnce({ type: 'file', version: 'v1' }).mockResolvedValueOnce({ type: 'file', version: 'v2' })
+  const denied = new Error('read denied')
+  f.files.readFileBytes.mockRejectedValueOnce(denied)
+  await expect(f.open()).rejects.toBe(denied)
+  f.files.readFileBytes.mockRejectedValueOnce(new RemoteError('workspace-file/changed', '"/workspace/file.docx" changed while reading', { path: '/workspace/file.docx' }))
+  await expect(f.open()).rejects.toThrow('Office file changed while opening.')
+  f.files.readFileBytes.mockResolvedValueOnce({ absolutePath: '/workspace/file.docx', version: 'v2', data: Uint8Array.of(1) })
+  await expect(f.open()).rejects.toThrow('Office file changed while opening.')
+  f.files.stat.mockResolvedValueOnce({ absolutePath: '/workspace/file.docx', version: 'v1', bytes: 1 })
+    .mockResolvedValueOnce({ absolutePath: '/workspace/file.docx', version: 'v2', bytes: 1 })
   await expect(f.open()).rejects.toThrow('Office file changed while opening.')
   expect(f.officeKit.openDocument).not.toHaveBeenCalled()
 })
@@ -511,14 +504,258 @@ test('plugin disposal waits for a timed-out open to finish closing its late docu
   }
 })
 
-test('a cancelled open stream still completes its admitted document for the same view', async () => {
+test('cancellation racing a resolving openDocument still closes the document and disposal waits for close', async () => {
+  const f = await fixture()
+  const late = Promise.withResolvers<EditorDocument>()
+  const lateClose = Promise.withResolvers<undefined>()
+  const close = vi.fn(() => lateClose.promise)
+  f.officeKit.openDocument.mockImplementationOnce(() => late.promise)
+  const controller = new AbortController()
+  const work = f.open(source, controller.signal)
+  await vi.waitFor(() => { expect(f.officeKit.openDocument).toHaveBeenCalledOnce() })
+  late.resolve(documentMock(close).document)
+  queueMicrotask(() => { controller.abort() })
+  await expect(work).resolves.toEqual({ stages: [], document: undefined })
+  await vi.waitFor(() => { expect(close).toHaveBeenCalledOnce() })
+  let disposed = false
+  const disposal = f.dispose().then(() => { disposed = true })
+  await Promise.resolve()
+  expect(disposed).toBe(false)
+  lateClose.resolve(undefined)
+  await disposal
+  expect(disposed).toBe(true)
+  expect(f.channels.size).toBe(0)
+})
+
+test('open cancellation aborts kit.openDocument only while opening and does not abort it after the document opens', async () => {
+  const f = await fixture({ config: { operationTimeoutMs: 1000, channelConnectTimeoutMs: 500 } })
+  try {
+    // Aborting open() after receiving the opened document (e.g. stream cancel when for-await returns) must not abort Kit's signal.
+    let openedSignal: AbortSignal | undefined
+    f.officeKit.openDocument.mockImplementationOnce(async (options) => {
+      openedSignal = options.signal
+      const created = documentMock(f.closed)
+      f.documents.push(created)
+      return created.document
+    })
+    const openedController = new AbortController()
+    const opened = await f.open(source, openedController.signal)
+    expect(opened.document).toBeDefined()
+    expect(openedSignal).toBeDefined()
+    expect(openedSignal).not.toBe(openedController.signal)
+    expect(openedSignal?.aborted).toBe(false)
+    openedController.abort(new Error('stream closed after open'))
+    expect(openedSignal?.aborted).toBe(false)
+    await expect(f.service.info(opened.document!.documentId)).resolves.toMatchObject({ documentId: opened.document!.documentId })
+    await f.service.release(opened.document!.documentId)
+
+    // Aborting open() while kit.openDocument is pending forwards the abort and reason to Kit's signal.
+    const pending = Promise.withResolvers<EditorDocument>()
+    let cancelSignal: AbortSignal | undefined
+    f.officeKit.openDocument.mockImplementationOnce((options) => { cancelSignal = options.signal; return pending.promise })
+    const cancelController = new AbortController()
+    const cancelled = f.open(source, cancelController.signal)
+    await vi.waitFor(() => { expect(cancelSignal).toBeDefined() })
+    expect(cancelSignal?.aborted).toBe(false)
+    const cancelReason = new Error('caller cancelled open')
+    cancelController.abort(cancelReason)
+    expect(cancelSignal?.aborted).toBe(true)
+    expect(cancelSignal?.reason).toBe(cancelReason)
+    pending.reject(cancelSignal!.reason)
+    await expect(cancelled).resolves.toEqual({ stages: [], document: undefined })
+    expect(f.warn).not.toHaveBeenCalled()
+
+    // Timing out open() while kit.openDocument is pending also aborts Kit's signal with the deadline error.
+    vi.useFakeTimers()
+    const stalled = Promise.withResolvers<EditorDocument>()
+    let timeoutSignal: AbortSignal | undefined
+    f.officeKit.openDocument.mockImplementationOnce((options) => { timeoutSignal = options.signal; return stalled.promise })
+    const timedOut = expect(f.open()).rejects.toThrow('Office open exceeded 1000ms.')
+    await vi.advanceTimersByTimeAsync(1000)
+    await timedOut
+    expect(timeoutSignal?.aborted).toBe(true)
+    expect(timeoutSignal?.reason).toEqual(new Error('Office open exceeded 1000ms.'))
+    stalled.reject(timeoutSignal!.reason)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(f.warn).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+    await f.dispose()
+  }
+})
+
+test('cancelling an open stream aborts in-flight file reads without opening a document', async () => {
+  await using f = await fixture()
+  const pending = Promise.withResolvers<{ absolutePath: string; version: string; data: Uint8Array<ArrayBuffer> }>()
+  f.files.readFileBytes.mockImplementationOnce(() => pending.promise)
+  const controller = new AbortController()
+  const work = f.open(source, controller.signal)
+  await vi.waitFor(() => { expect(f.files.readFileBytes).toHaveBeenCalledOnce() })
+  controller.abort()
+  pending.resolve({ absolutePath: '/workspace/file.docx', version: 'v1', data: Uint8Array.of(1) })
+  await expect(work).resolves.toEqual({ stages: [], document: undefined })
+  expect(f.officeKit.openDocument).not.toHaveBeenCalled()
+  expect(f.documents).toHaveLength(0)
+})
+
+test('opens a remote exec-host document via workspaceFiles without touching local fs and isolates view host binding', async () => {
+  await using f = await fixture()
+  const marker = remoteMethods(f.service).find(entry => entry.method === 'open')
+  expect(marker?.resources).toBeUndefined()
+  const dualScope: WorkspaceFileScope = {
+    sessionId: scope.sessionId,
+    roots: [
+      { host: { kind: 'local' }, rootDir: '/workspace' },
+      { host: { kind: 'exec-host', id: 'dev-01' }, rootDir: '/workspace' },
+      { host: { kind: 'exec-host', id: 'local' }, rootDir: '/workspace' },
+    ],
+  }
+  const remoteRequest: OfficeOpenRequest = { ...source, hostId: 'dev-01' }
+  const opened = await f.open(remoteRequest, new AbortController().signal, dualScope)
+  expect(opened.document?.format).toBe('docx')
+  expect(f.files.stat).toHaveBeenCalledWith(dualScope, { hostId: 'dev-01', path: '/workspace/file.docx' }, expect.any(AbortSignal))
+  expect(f.files.readFileBytes).toHaveBeenCalledWith(dualScope, { hostId: 'dev-01', path: '/workspace/file.docx' }, expect.any(Number), expect.any(AbortSignal))
+
+  // Reopening the same view key on a different host (including explicit exec-host handle "local") rejects without closing.
+  await expect(f.open(source, new AbortController().signal, dualScope)).rejects.toThrow('Office view is already bound to another file.')
+  const explicitLocalExecHost: OfficeOpenRequest = { ...source, hostId: 'local' }
+  await expect(f.open(explicitLocalExecHost, new AbortController().signal, dualScope))
+    .rejects.toThrow('Office view is already bound to another file.')
+  expect(f.closed).not.toHaveBeenCalled()
+  expect(f.documents).toHaveLength(1)
+  expect((await f.open(remoteRequest, new AbortController().signal, dualScope)).document?.documentId).toBe(opened.document!.documentId)
+
+  // Local host (hostKey === null) and explicit exec-host handle "local" (hostKey === 'local') never alias either.
+  await f.service.release(opened.document!.documentId)
+  const localOpened = await f.open(source, new AbortController().signal, dualScope)
+  expect(localOpened.document).toBeDefined()
+  await expect(f.open(explicitLocalExecHost, new AbortController().signal, dualScope))
+    .rejects.toThrow('Office view is already bound to another file.')
+})
+
+test('channel attachment receives a positive timeout when the open deadline has passed before its timer runs', async () => {
+  await using f = await fixture({ config: { operationTimeoutMs: 1000, channelConnectTimeoutMs: 500 } })
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+  f.next(() => { clock.mockReturnValue(2000) })
+  await f.open()
+  expect(f.documents[0]!.mock.attachSurfaceTransport.mock.calls).toEqual([connect(1, 1)])
+})
+
+test('cancelling during channel creation closes the late channel and reports a cleanup failure', async () => {
   await using f = await fixture()
   const controller = new AbortController()
-  controller.abort()
-  expect(await f.open(source, controller.signal)).toEqual({ stages: [], document: undefined })
-  await vi.waitFor(() => { expect(f.documents).toHaveLength(1) })
-  expect((await f.open()).document?.documentId).toBeDefined()
-  expect(f.documents).toHaveLength(1)
+  const failure = new Error('channel close failed')
+  const rx = brandString<FrameRxId>('late')
+  f.frameForwarding.channel.mockImplementationOnce(async () => {
+    controller.abort()
+    return { rx, tx: brandString<FrameTx>('tx') }
+  })
+  f.frameForwarding.close.mockRejectedValueOnce(failure)
+  expect((await f.open(source, controller.signal)).document).toBeUndefined()
+  await vi.waitFor(() => { expect(f.closed).toHaveBeenCalledOnce() })
+  expect(f.frameForwarding.close).toHaveBeenCalledWith(rx)
+  expect(f.warn).toHaveBeenCalledWith(failure)
+})
+
+test('cancelling at attachment releases the document and observes a late transport error', async () => {
+  await using f = await fixture()
+  const controller = new AbortController()
+  const failure = new Error('attachment failed')
+  const transport = Promise.withResolvers<undefined>()
+  f.next(({ mock }) => {
+    mock.attachSurfaceTransport.mockImplementationOnce(() => {
+      controller.abort()
+      return transport.promise
+    })
+  })
+  expect((await f.open(source, controller.signal)).document).toBeUndefined()
+  await vi.waitFor(() => { expect(f.closed).toHaveBeenCalledOnce() })
+  expect(f.channels.size).toBe(0)
+  transport.reject(failure)
+  await expect(transport.promise).rejects.toBe(failure)
+  expect(f.warn).toHaveBeenCalledWith(failure)
+})
+
+test('cancelling just after attachment resolves closes the document instead of publishing it', async () => {
+  await using f = await fixture()
+  const controller = new AbortController()
+  const transport = Promise.withResolvers<undefined>()
+  f.next(({ mock }) => { mock.attachSurfaceTransport.mockImplementationOnce(() => transport.promise) })
+  const work = f.open(source, controller.signal)
+  await vi.waitFor(() => { expect(f.documents[0]?.mock.attachSurfaceTransport).toHaveBeenCalledOnce() })
+  transport.resolve(undefined)
+  queueMicrotask(() => { controller.abort() })
+  expect((await work).document).toBeUndefined()
+  await vi.waitFor(() => { expect(f.closed).toHaveBeenCalledOnce() })
+  expect(f.documents[0]!.mock.detachSurfaceTransport).toHaveBeenCalledOnce()
+  expect(f.channels.size).toBe(0)
+})
+
+test('cancelling while a reattached document reports its geometry closes it', async () => {
+  await using f = await fixture()
+  await f.open()
+  const controller = new AbortController()
+  f.documents[0]!.mock.getInfo.mockImplementationOnce(async () => { controller.abort(); return info })
+  expect((await f.open(source, controller.signal)).document).toBeUndefined()
+  await vi.waitFor(() => { expect(f.closed).toHaveBeenCalledOnce() })
+  expect(f.channels.size).toBe(0)
+})
+
+test('channel attachment honors remaining operationTimeoutMs budget and never starts after timeout', async () => {
+  const f = await fixture({ config: { operationTimeoutMs: 1000, channelConnectTimeoutMs: 500 } })
+  try {
+    vi.useFakeTimers()
+    // Case 1: 700ms spent before channel attach leaves 300ms (< channelConnectTimeoutMs 500ms).
+    const slowRead = Promise.withResolvers<{ absolutePath: string; version: string; data: Uint8Array<ArrayBuffer> }>()
+    f.files.readFileBytes.mockImplementationOnce(() => slowRead.promise)
+    const opening = f.open()
+    await vi.advanceTimersByTimeAsync(700)
+    slowRead.resolve({ absolutePath: '/workspace/file.docx', version: 'v1', data: Uint8Array.of(1) })
+    const opened = await opening
+    expect(opened.document).toBeDefined()
+    expect(f.documents[0]!.mock.attachSurfaceTransport).toHaveBeenCalledWith('tx-1', { timeoutMs: 300 })
+
+    // Case 2: deadline expires while awaiting capabilities() -> channel() and attachSurfaceTransport() are never called.
+    await f.service.release(opened.document!.documentId)
+    f.frameForwarding.channel.mockClear()
+    const slowCaps = Promise.withResolvers<{ supported: boolean }>()
+    f.frameForwarding.capabilities.mockImplementationOnce(() => slowCaps.promise)
+    const timedOut = expect(f.open()).rejects.toThrow('Office open exceeded 1000ms.')
+    await vi.advanceTimersByTimeAsync(1000)
+    slowCaps.resolve({ supported: true })
+    await timedOut
+    expect(f.frameForwarding.channel).not.toHaveBeenCalled()
+    expect(f.documents[1]!.mock.attachSurfaceTransport).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+    await f.dispose()
+  }
+})
+
+test('shared operationTimeoutMs deadline expires queued and in-flight opens without leaking timers', async () => {
+  const f = await fixture({ config: { operationTimeoutMs: 1000, channelConnectTimeoutMs: 500 } })
+  try {
+    vi.useFakeTimers()
+    const stalled = Promise.withResolvers<{ absolutePath: string; version: string; data: Uint8Array<ArrayBuffer> }>()
+    let readSignal: AbortSignal | undefined
+    f.files.readFileBytes.mockImplementationOnce((_s, _p, _m, sig) => { readSignal = sig; return stalled.promise })
+    const first = f.open()
+    const queued = f.open()
+    const firstRejected = expect(first).rejects.toThrow('Office open exceeded 1000ms.')
+    const queuedRejected = expect(queued).rejects.toThrow('Office open exceeded 1000ms.')
+    await vi.advanceTimersByTimeAsync(1000)
+    await firstRejected
+    await queuedRejected
+    expect(readSignal?.aborted).toBe(true)
+    stalled.resolve({ absolutePath: '/workspace/file.docx', version: 'v1', data: Uint8Array.of(1) })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(f.officeKit.openDocument).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+    await f.dispose()
+  }
 })
 
 test('render-window settings admit their boundaries and reject invalid fractions, delays and retry limits', () => {

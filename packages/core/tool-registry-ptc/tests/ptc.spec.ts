@@ -9,7 +9,7 @@ import SandboxPolicy, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, HarnessError, type ToolCallId  } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
@@ -89,10 +89,10 @@ interface SetupOptions {
 async function setup(options: SetupOptions = {}) {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjections)
-  await ctx.plugin(SystemPrompt, { ...options.toolOrder ? { toolOrder: options.toolOrder } : {} })
-  await ctx.plugin(ToolRuntime)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjections)
+  await ctx.use(SystemPrompt, { ...options.toolOrder ? { toolOrder: options.toolOrder } : {} })
+  await ctx.use(ToolRuntime)
   const executor = options.mode === 'native' ? mountNativeRoot(ctx) : new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config: {
     ...options.maxSubCallsPerMinute !== undefined ? { maxSubCallsPerMinute: options.maxSubCallsPerMinute } : {},
     ...options.maxParallelSubCalls !== undefined ? { maxParallelSubCalls: options.maxParallelSubCalls } : {},
@@ -100,7 +100,7 @@ async function setup(options: SetupOptions = {}) {
   if (executor instanceof PtcToolRegistry) executor.mountRoot()
   let runtime: FakeRuntime | undefined
   if (options.runtime !== false) {
-    await ctx.plugin(FakeRuntime, options.runtime ?? {})
+    await ctx.use(FakeRuntime, options.runtime ?? {})
     runtime = ctx.ptcRuntime as FakeRuntime
   }
   return { ctx, executor, tools: {
@@ -135,7 +135,7 @@ async function mintAgentScope(ctx: Context, name = 'scoped', session?: SessionIn
   const subject = session ?? await createUnpublishedSession(ctx, { id: brandString<SessionId>(name) })
   const agent = { ctx, id: subject.id, session: subject } as Agent
   let scope!: Scope
-  await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, agent) },
+  await ctx.use(Object.assign((inner: Context) => { scope = createScope(inner, agent) },
     { inject: ['tools', 'systemPrompt'] }))
   return { scope, agent }
 }
@@ -463,16 +463,18 @@ describe('mode-aware wire contribution', () => {
   it('waits for its runtime and follows runtime withdrawal and replacement', async () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjections)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    const executor = await ctx.plugin(PtcRegistryPlugin)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjections)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    const executor = ctx.use(PtcRegistryPlugin)
+    expect(await executor.settle()).toMatchObject({ state: FiberState.PENDING })
 
     await expect(runCode(ctx, 'return 1')).rejects.toThrow('selected tool registry is unavailable')
 
-    const runtime = await ctx.plugin(FakeRuntime)
-    await executor.await()
+    const runtime = ctx.use(FakeRuntime)
+    await runtime
+    await executor
     const first = await ctx.systemPrompt.assemble()
     expect(first.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
     expect(first.tools[0]?.description).toContain('TypeScript')
@@ -480,8 +482,8 @@ describe('mode-aware wire contribution', () => {
     await runtime.dispose()
     await expect(runCode(ctx, 'return 1')).rejects.toThrow('selected tool registry is unavailable')
 
-    await ctx.plugin(FakeRuntime)
-    await executor.await()
+    await ctx.use(FakeRuntime)
+    await executor
     const replacement = await ctx.systemPrompt.assemble()
     expect(replacement.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
     expect(replacement.tools[0]?.description).toContain('TypeScript')
@@ -768,15 +770,15 @@ describe('mode-aware wire contribution', () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjections)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(FakeRuntime, { language })
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjections)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    await ctx.use(FakeRuntime, { language })
     const runtime = ctx.ptcRuntime as FakeRuntime
     const calls = registerEcho(ctx)
-    const selection = ctx.plugin(PtcRegistryPlugin)
-    await selection.await()
+    const selection = ctx.use(PtcRegistryPlugin)
+    await selection
     const error = { name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' }
     await expect(ctx.systemPrompt.assemble()).rejects.toThrow(expect.objectContaining(error))
     const result = await executeCall(ctx, {
@@ -880,12 +882,13 @@ describe('mode-aware wire contribution', () => {
   it('removes run_code and the SDK section when the registry fiber disposes (HMR safety)', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjections)
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(FakeRuntime, {})
-    const fiber = await ctx.plugin(ToolRuntime)
-    await ctx.plugin(PtcRegistryPlugin)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjections)
+    await ctx.use(SystemPrompt, {})
+    await ctx.use(FakeRuntime, {})
+    const fiber = ctx.use(ToolRuntime)
+    await fiber
+    await ctx.use(PtcRegistryPlugin)
     // The root entry's programs act on the machine its call runs on.
     expect(ctx.tools.get(RUN_CODE_NAME)?.host).toBe('bound')
     expect(new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, host: 'explicit' }).get(RUN_CODE_NAME)?.host).toBe('explicit')
@@ -2399,10 +2402,10 @@ describe('the run_code dispatch bridge', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjections)
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjections)
+    await ctx.use(SystemPrompt, {})
+    await ctx.use(ToolRuntime)
     new PtcToolRegistry(ctx, { name: RUN_CODE_NAME }).mountRoot()
     const result = await runCode(ctx, 'program')
     expect(result.isError).toBe(true)
@@ -2416,12 +2419,12 @@ describe('the run_code dispatch bridge', () => {
   it('refuses an agent-owned program before dispatch when its directory owner is missing', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjections)
-      await ctx.plugin(SystemPrompt)
-      await ctx.plugin(ToolRuntime)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjections)
+      await ctx.use(SystemPrompt)
+      await ctx.use(ToolRuntime)
       new PtcToolRegistry(ctx, { name: RUN_CODE_NAME }).mountRoot()
-      await ctx.plugin(FakeRuntime)
+      await ctx.use(FakeRuntime)
       const runtime = ctx.ptcRuntime as FakeRuntime
       const calls = registerEcho(ctx)
       const { agent, events } = fakeAgent()
@@ -2827,7 +2830,7 @@ describe('the run_code dispatch bridge', () => {
 
   it('a tool/ptc-dispatch event never derives a model message', async () => {
     const ctx = new Context()
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.use(MemorySessionDataService)
     onTestFinished(() => ctx.fiber.dispose())
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('ptc-derive') })
     session.append('user/message', createUserMessage({
@@ -2850,9 +2853,9 @@ describe('the run_code dispatch bridge', () => {
   it('direct construction rejects a non-positive parallel subcall limit', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(MemorySessionDataService)
-      await ctx.plugin(SessionProjections)
-      await ctx.plugin(SystemPrompt)
+      await ctx.use(MemorySessionDataService)
+      await ctx.use(SessionProjections)
+      await ctx.use(SystemPrompt)
       expect(() => new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config: { maxParallelSubCalls: 0 } })).toThrow('maxParallelSubCalls')
     } finally { await ctx.fiber.dispose() }
   })
@@ -2860,10 +2863,10 @@ describe('the run_code dispatch bridge', () => {
   it('direct construction exposes the PTC transport without configuration', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjections)
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjections)
+    await ctx.use(SystemPrompt, {})
+    await ctx.use(ToolRuntime)
     const registry = new PtcToolRegistry(ctx, { name: RUN_CODE_NAME })
     expect(registry.get(RUN_CODE_NAME)).toBeDefined()
   })
@@ -2871,10 +2874,10 @@ describe('the run_code dispatch bridge', () => {
   it('defaults to native mode under direct construction with no config', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjections)
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjections)
+    await ctx.use(SystemPrompt, {})
+    await ctx.use(ToolRuntime)
     const registry = mountNativeRoot(ctx)
     expect(registry.getAll().map(tool => projectToolSchema(tool, false)).some(tool => tool.name === RUN_CODE_NAME)).toBe(false)
     const assembly = await ctx.systemPrompt.assemble()
@@ -2883,10 +2886,10 @@ describe('the run_code dispatch bridge', () => {
   it('denies a model-direct native-tool call under PTC mode as UNKNOWN_TOOL', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjections)
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjections)
+    await ctx.use(SystemPrompt, {})
+    await ctx.use(ToolRuntime)
     const registry = new PtcToolRegistry(ctx, { name: RUN_CODE_NAME })
     registerEcho(ctx, 'write')
     registry.mountRoot()
@@ -2905,10 +2908,10 @@ describe('the run_code dispatch bridge', () => {
   it('routes a pre-aborted collapsed call through ABORTED_BEFORE_DISPATCH', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjections)
-    await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(ToolRuntime)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjections)
+    await ctx.use(SystemPrompt, {})
+    await ctx.use(ToolRuntime)
     const registry = new PtcToolRegistry(ctx, { name: RUN_CODE_NAME })
     registerEcho(ctx, 'write')
     const aborted = new AbortController()
@@ -3126,7 +3129,7 @@ describe('host environment reset', () => {
     const result = await setup()
     onTestFinished(async () => { await result.ctx.fiber.dispose() })
     vi.spyOn(result.runtime, 'retainsState', 'get').mockReturnValue(true)
-    await result.ctx.plugin(SessionStore)
+    await result.ctx.use(SessionStore)
     const { agent, scope } = await mintAgentScope(result.ctx, 'retained', await createLiveSession(result.ctx, { id: brandString<SessionId>('retained') }))
     const executor = result.executor as PtcToolRegistry
     const step = (enter = true) => result.ctx.waterfall('agent/pre-step', {
@@ -3138,7 +3141,7 @@ describe('host environment reset', () => {
   it('delivers a loss once for the runtime and Agent that owned the environment', async () => {
     const { ctx, runtime, agent, step } = await retainedSetup()
     const other = ctx.isolate('ptcRuntime')
-    await other.plugin(FakeRuntime)
+    await other.use(FakeRuntime)
     expect((await runCode(ctx, 'let value = 1', { agent })).isError).toBe(false)
     const otherRuntime = other.ptcRuntime as FakeRuntime
     otherRuntime.loseState(agent)
@@ -3267,7 +3270,7 @@ describe('PTC standing file policy and sandbox outcomes', () => {
   it('requires a policy owner before dispatching a confined runtime', async () => {
     const { ctx } = await setup({ runtime: false })
     try {
-      await ctx.plugin(ConfinedFakeRuntime)
+      await ctx.use(ConfinedFakeRuntime)
       const result = await runCode(ctx, 'return 1')
       expect(result.isError).toBe(true)
       expect(result.content).toEqual([{ type: 'text', text: 'Error: dsh-tools: confined PTC runtime requires sandboxPolicy' }])
@@ -3279,8 +3282,8 @@ describe('PTC standing file policy and sandbox outcomes', () => {
   it('resolves deployment policy for an agentless program', async () => {
     const { ctx } = await setup({ runtime: false })
     try {
-      await ctx.plugin(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
-      await ctx.plugin(ConfinedFakeRuntime)
+      await ctx.use(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
+      await ctx.use(ConfinedFakeRuntime)
       const result = await runCode(ctx, 'return 1')
       expect(result.isError).not.toBe(true)
       expect((ctx.ptcRuntime as ConfinedFakeRuntime).lastRequest?.sandboxPolicy).toEqual(ctx.sandboxPolicy.resolve())
@@ -3329,9 +3332,9 @@ describe('PTC standing file policy and sandbox outcomes', () => {
 describe('per-program execution controls', () => {
   async function controlledSetup(approval = true) {
     const state = await setup()
-    await state.ctx.plugin(SessionStore)
-    await state.ctx.plugin(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
-    if (approval) await state.ctx.plugin(ApprovalService, { policy: 'ask' })
+    await state.ctx.use(SessionStore)
+    await state.ctx.use(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
+    if (approval) await state.ctx.use(ApprovalService, { policy: 'ask' })
     Object.defineProperties(state.runtime, {
       sandboxMode: { get: () => 'read-only' },
       executionInstructions: { get: () => 'Programs start with an empty environment.' },
@@ -3406,7 +3409,7 @@ describe('per-program execution controls', () => {
     vi.spyOn(runtime, 'retainsState', 'get').mockReturnValue(true)
     agent.inject = vi.fn()
     let registry!: PtcToolRegistry
-    const owner = ctx.plugin(Object.assign((inner: Context) => {
+    const owner = ctx.use(Object.assign((inner: Context) => {
       registry = new PtcToolRegistry(createScope(inner, agent).ctx, { name: RUN_CODE_NAME })
       registry.mountRoot()
     }, { inject: ['tools', 'systemPrompt'] }))
@@ -3587,7 +3590,7 @@ describe('per-program execution controls', () => {
     let nestedObservedMode: string | undefined
     let deepObservedMode: string | undefined
     try {
-      await nestedRoot.plugin(ConfinedFakeRuntime)
+      await nestedRoot.use(ConfinedFakeRuntime)
       const nestedRuntime = nestedRoot.ptcRuntime as ConfinedFakeRuntime
       const nestedCalls = new PtcCalls(ctx)
       const deepTool = defineTool({
@@ -3856,7 +3859,7 @@ describe('per-program execution controls', () => {
   it('names the remote exec host and directory in outer escalation approvals and audits while forwarding escalated mode', async () => {
     const { ctx, runtime, session, execute } = await controlledSetup()
     try {
-      await ctx.plugin(ExecHostRegistry)
+      await ctx.use(ExecHostRegistry)
       const execHosts = ctx.get('execHosts')!
       const hostId = brandString<ToolHostId>('gpu-box')
       execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
@@ -3937,7 +3940,7 @@ describe('per-program execution controls', () => {
     const { ctx, runtime, execute } = await controlledSetup()
     const nestedRoot = new Context()
     try {
-      await ctx.plugin(ExecHostRegistry)
+      await ctx.use(ExecHostRegistry)
       const execHosts = ctx.get('execHosts')!
       const hostId = brandString<ToolHostId>('gpu-box')
       execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
@@ -3950,7 +3953,7 @@ describe('per-program execution controls', () => {
         sandbox: { runners: [], enforcement: 'none' },
       })
 
-      await nestedRoot.plugin(ConfinedFakeRuntime)
+      await nestedRoot.use(ConfinedFakeRuntime)
       const nestedRuntime = nestedRoot.ptcRuntime as ConfinedFakeRuntime
       const nestedCalls = new PtcCalls(ctx)
       let deepObservedMode: string | undefined
@@ -4048,7 +4051,7 @@ describe('per-program execution controls', () => {
       expect(runWithoutService).toMatchObject({ isError: false, value: { logs: ['ok'] } })
       expect(onApproval).not.toHaveBeenCalled()
 
-      await ctx.plugin(ExecHostRegistry)
+      await ctx.use(ExecHostRegistry)
       const execHosts = ctx.get('execHosts')!
       const hostId = brandString<ToolHostId>('gpu-box')
       execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
@@ -4071,7 +4074,7 @@ describe('per-program execution controls', () => {
   it('fails without asking approval when remote host capabilities reject or abort', async () => {
     const { ctx, runtime, execute } = await controlledSetup()
     try {
-      await ctx.plugin(ExecHostRegistry)
+      await ctx.use(ExecHostRegistry)
       const execHosts = ctx.get('execHosts')!
       const hostId = brandString<ToolHostId>('gpu-box')
       execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
@@ -4125,7 +4128,7 @@ describe('per-program execution controls', () => {
   it('fails with SANDBOX_ESCALATION_UNAVAILABLE without calling capabilities when approval is unavailable', async () => {
     const { ctx, runtime, execute } = await controlledSetup(false)
     try {
-      await ctx.plugin(ExecHostRegistry)
+      await ctx.use(ExecHostRegistry)
       const execHosts = ctx.get('execHosts')!
       const hostId = brandString<ToolHostId>('gpu-box')
       execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
@@ -4152,7 +4155,7 @@ describe('per-program execution controls', () => {
   it('omits local escalation retry guidance when a remote-host program hits local sandbox denial', async () => {
     const { ctx, runtime, execute } = await controlledSetup()
     try {
-      await ctx.plugin(ExecHostRegistry)
+      await ctx.use(ExecHostRegistry)
       const execHosts = ctx.get('execHosts')!
       const hostId = brandString<ToolHostId>('gpu-box')
       execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
@@ -4216,7 +4219,7 @@ describe('per-program execution controls', () => {
   it('uses a temporary local process when a nested PTC entry shares an active persistent runtime under remote escalation', async () => {
     const { ctx, agent, runtime, execute } = await controlledSetup()
     try {
-      await ctx.plugin(ExecHostRegistry)
+      await ctx.use(ExecHostRegistry)
       const execHosts = ctx.get('execHosts')!
       const hostId = brandString<ToolHostId>('gpu-box')
       execHosts.register({ handle: execHosts.handle(hostId), displayName: 'Remote GPU' }, {
@@ -4374,7 +4377,7 @@ describe('per-program execution controls', () => {
     const nestedRoot = new Context()
     try {
       setSandboxMode(session, 'workspace-write')
-      await nestedRoot.plugin(ConfinedFakeRuntime)
+      await nestedRoot.use(ConfinedFakeRuntime)
       const nestedRuntime = nestedRoot.ptcRuntime as ConfinedFakeRuntime
       const nestedCalls = new PtcCalls(ctx)
       const deepTool = defineTool({
@@ -4469,12 +4472,13 @@ it.each([
 ] as const)('settles nested calls after the PTC $unload fiber unloads (Agent: $owned)', async ({ owned, unload }) => {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjections)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  const runtimeProvider = await ctx.plugin(FakeRuntime)
-  const provider = ctx.plugin(PtcRegistryPlugin)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjections)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  const runtimeProvider = ctx.use(FakeRuntime)
+  await runtimeProvider
+  const provider = ctx.use(PtcRegistryPlugin)
   await provider
   ctx.tools.register(defineTool({
     name: 'echo', description: 'Retained capability.', parameters: {},
@@ -4517,8 +4521,8 @@ it('releases retained environments on idle and active workspace root changes bef
   onTestFinished(async () => { await ctx.fiber.dispose() })
   vi.spyOn(runtime, 'retainsState', 'get').mockReturnValue(true)
   vi.spyOn(runtime, 'sandboxMode', 'get').mockReturnValue('read-only')
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
+  await ctx.use(SessionStore)
+  await ctx.use(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
   const { agent } = await mintAgentScope(ctx, 'workspace-release', await createLiveSession(ctx, { id: brandString<SessionId>('workspace-release') }))
   const release = vi.spyOn(runtime, 'release').mockImplementation(async (owner) => {
     runtime.loseState(owner)
@@ -4562,8 +4566,8 @@ it('keeps the latest idle release tracked when a prior workspace-root release fa
   onTestFinished(async () => { await ctx.fiber.dispose() })
   vi.spyOn(runtime, 'retainsState', 'get').mockReturnValue(true)
   vi.spyOn(runtime, 'sandboxMode', 'get').mockReturnValue('read-only')
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
+  await ctx.use(SessionStore)
+  await ctx.use(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
   const { agent } = await mintAgentScope(ctx, 'workspace-release-overlap', await createLiveSession(ctx, { id: brandString<SessionId>('workspace-release-overlap') }))
   const first = Promise.withResolvers<undefined>()
   const release = vi.spyOn(runtime, 'release').mockImplementationOnce(() => first.promise)

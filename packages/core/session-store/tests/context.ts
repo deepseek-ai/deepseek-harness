@@ -13,7 +13,7 @@ import SessionStore from '../src/index.ts'
 export async function memoryContext(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionStore)
   return ctx
 }

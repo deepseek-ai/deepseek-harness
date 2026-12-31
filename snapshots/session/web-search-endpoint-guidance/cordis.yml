@@ -10,7 +10,7 @@
     # The fixture maps this recorded authority to its OS-assigned listener.
     searchBaseURL: http://127.0.0.1:43118/api/v1/tools
 
-# The conversation runs on a DeepSeek model route, where an unconfigured search selects Messages search.
+# An unconfigured search uses the DeepSeek Search API when it is ready; this fixture names it explicitly.
 - id: web
   name: '@deepseek-ai/dsh-web'
   config:

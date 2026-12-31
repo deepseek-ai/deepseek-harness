@@ -48,15 +48,15 @@ declare module '@deepseek-ai/dsh-llm/types' {
 
 async function harness(adapter: MockAdapter) {
   const ctx = new Context()
-  await ctx.plugin(LlmRuntime)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(LlmRuntime)
+  await ctx.use(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -779,7 +779,7 @@ describe('worked example: a native hook plugin is just a cordis plugin on the se
   it('all four seams fire for a real allowed turn with a tool call', async () => {
     const adapter = new MockAdapter([toolCallResponse('c1', 'echo', { text: 'hi' }), textResponse('done')])
     const ctx = await harness(adapter)
-    await ctx.plugin(NativeGuard)
+    await ctx.use(NativeGuard)
     ctx.tools.register(defineContentToolFixture({
       name: 'echo', description: 'echo', parameters: { text: { type: 'string' } },
       async execute(args) { return [{ type: 'text', text: String(args.text) }] },
@@ -806,7 +806,7 @@ describe('worked example: a native hook plugin is just a cordis plugin on the se
   it('the same plugin blocks a destructive prompt inside a no-step turn', async () => {
     const adapter = new MockAdapter([textResponse('should not run')])
     const ctx = await harness(adapter)
-    await ctx.plugin(NativeGuard)
+    await ctx.use(NativeGuard)
     const agent = await createTestAgent(ctx, brandString<SessionId>('a2'), { provider: 'mock', model: 'mock' })
 
     const reasons: TurnEndReason[] = []
@@ -822,7 +822,8 @@ describe('worked example: a native hook plugin is just a cordis plugin on the se
   it('HMR-safety: disposing the plugin fiber removes all four listeners', async () => {
     const adapter = new MockAdapter([textResponse('ok')])
     const ctx = await harness(adapter)
-    const fiber = await ctx.plugin(NativeGuard)
+    const fiber = ctx.use(NativeGuard)
+    await fiber
     await fiber.dispose()
 
     // After disposal, a destructive prompt is NOT blocked (the listener is gone).

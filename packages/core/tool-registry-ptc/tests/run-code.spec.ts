@@ -51,20 +51,20 @@ async function setup(definition: ToolDefinition, limits?: Partial<Config>) {
     await runtimeContext.fiber.dispose()
   })
   provideWorkingDirectoryFixture(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjections)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(SessionStore)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjections)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(SessionStore)
   const native = new NativeToolRegistry()
   ctx.tools.setRoot(native)
-  await runtimeContext.plugin(ControlledRuntime)
+  await runtimeContext.use(ControlledRuntime)
   const runtime = runtimeContext.ptcRuntime as ControlledRuntime
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('private-program') })
   session.append('turn/start', { turn: 1 })
   const agent = { ctx: agentContext, id: session.id, session } as Agent
   let programs!: PtcToolRegistry
-  const fiber = await ctx.plugin(Object.assign((owner: Context) => {
+  const fiber = ctx.use(Object.assign((owner: Context) => {
     programs = new PtcToolRegistry(owner, {
       name: 'cua_run_code', description: 'Run computer operations through cua.', runtime,
       ...limits === undefined ? {} : { config: limits },
@@ -72,6 +72,7 @@ async function setup(definition: ToolDefinition, limits?: Partial<Config>) {
     programs.register(definition)
     owner.tools.include(programs)
   }, { inject: ['tools'] }))
+  await fiber
   const execute = (args: Record<string, unknown> = {}, name = 'cua_run_code') => ctx.tools.execute({
     calls: [{ type: 'tool-call', id: brandString<ToolCallId>('program'), name, arguments: JSON.stringify({ code: 'await cua.inspect()', description: 'Inspect the current computer', ...args }) }],
     agent, toolStep: ToolStep.capture(ctx.tools, agent), signal: new AbortController().signal,
@@ -84,7 +85,7 @@ describe('included PTC registry', () => {
     const ctx = new Context()
     onTestFinished(async () => { await ctx.fiber.dispose() })
     class UnsupportedRuntime extends ControlledRuntime { override readonly language = language }
-    await ctx.plugin(UnsupportedRuntime)
+    await ctx.use(UnsupportedRuntime)
     expect(() => new PtcToolRegistry(ctx, {
       name: 'unsupported_program', description: 'Run a program.', runtime: ctx.ptcRuntime,
     })).toThrow(expect.objectContaining({ name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' }))
@@ -126,7 +127,7 @@ describe('included PTC registry', () => {
   it('preserves approval rejection and guard identity for unregistered nested tools', async () => {
     const body = vi.fn(async () => 'private result')
     const { ctx, runtime, session, execute } = await setup(privateTool(body))
-    await ctx.plugin(ApprovalService, { policy: 'ask' })
+    await ctx.use(ApprovalService, { policy: 'ask' })
     let approval: ApprovalOutcome = 'rejected'
     let guarded = false
     ctx.on('approval/request', () => Promise.resolve(approval))
@@ -149,8 +150,8 @@ describe('included PTC registry', () => {
 
   it('uses its own name for escalation and omits the retained owner', async () => {
     const { ctx, runtime, execute } = await setup(privateTool())
-    await ctx.plugin(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
-    await ctx.plugin(ApprovalService, { policy: 'ask' })
+    await ctx.use(SandboxPolicy, { mode: 'read-only', workspaceRoot: process.cwd() })
+    await ctx.use(ApprovalService, { policy: 'ask' })
     vi.spyOn(runtime, 'sandboxMode', 'get').mockReturnValue('read-only')
     const requested: string[] = []
     ctx.on('approval/request', (request) => {

@@ -39,7 +39,7 @@ function request(content: string): SaveTextSpill {
 describe('spill seam', () => {
   it('registers as ctx.spillStore and saves text', async () => {
     const ctx = new Context()
-    await ctx.plugin(StubStore)
+    await ctx.use(StubStore)
     const ref = await ctx.spillStore.saveText(request('hello'))
     expect(ref).toEqual({ locator: '/stub/web_fetch.txt', bytes: 5, retrievalHint: 'Use the stub reader.' })
     expect((ctx.spillStore as StubStore).last?.content).toBe('hello')
@@ -47,13 +47,14 @@ describe('spill seam', () => {
 
   it('rejects a second implementation (one per context)', async () => {
     const ctx = new Context()
-    await ctx.plugin(StubStore)
-    await expect(ctx.plugin(StubStore)).rejects.toThrow()
+    await ctx.use(StubStore)
+    await expect(ctx.use(StubStore)).rejects.toThrow()
   })
 
   it('releases the service on disposal', async () => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(StubStore)
+    const fiber = ctx.use(StubStore)
+    await fiber
     expect(ctx.spillStore).toBeInstanceOf(StubStore)
     await fiber.dispose()
     expect((ctx as Context & { spillStore?: unknown }).spillStore).toBeUndefined()

@@ -28,7 +28,7 @@ async function loadComposition(configPath: string): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
   ctx.baseUrl = pathToFileURL(root as string).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-session-store', SessionStore],
@@ -48,7 +48,7 @@ async function loadComposition(configPath: string): Promise<Context> {
     config: { path: pathToFileURL(configPath).href },
   })
   await ctx.loader.await()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   const unloaded = [...ctx.loader.entries()]
     .filter(entry => entry.fiber === undefined && !entry.disabled)
     .map(entry => entry.options.name)

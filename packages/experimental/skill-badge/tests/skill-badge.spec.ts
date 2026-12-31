@@ -9,8 +9,9 @@ import * as SkillBadge from '@deepseek-ai/dsh-skill-badge'
 describe('dsh-skill-badge', () => {
   it('registers and disposes the bundled badge skill', async () => {
     const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const fiber = await ctx.plugin(SkillBadge)
+    await ctx.use(SkillRegistry)
+    const fiber = ctx.use(SkillBadge)
+    await fiber
     const resourcePath = fileURLToPath(new URL('../assets/', import.meta.url))
 
     expect(await ctx.skills.list()).toEqual([{

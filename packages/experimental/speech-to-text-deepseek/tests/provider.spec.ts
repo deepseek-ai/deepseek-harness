@@ -57,19 +57,19 @@ interface Setup {
 async function host(setup: Setup) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.plugin(SpeechToText, { defaultProvider: 'auto', autoOrder: [id], language: 'auto' })
+  await ctx.use(SpeechToText, { defaultProvider: 'auto', autoOrder: [id], language: 'auto' })
   const stored = new Map(Object.entries(setup.stored ?? {}))
   const read = <T>(value: T): Promise<T> => setup.storeFailure === undefined ? Promise.resolve(value) : Promise.reject(setup.storeFailure)
   ctx.provide('credentials', {
     resolve: (ref: string) => read(stored.has(ref) ? { value: stored.get(ref) } : undefined),
     describe: (ref: string) => read({ configured: (stored.get(ref)?.length ?? 0) > 0 }),
   } as never)
-  await ctx.plugin(DeepSeekAuth)
+  await ctx.use(DeepSeekAuth)
   const { account: source } = setup
   if (source !== undefined) ctx.effect(() => ctx.deepseekAuth.registerSource(source), 'test: account source')
   ctx.deepseekAuth.connect('account', 'deepseek-account', setup.accountConnection ?? (() => ({ baseURL: setup.baseURL })))
   ctx.deepseekAuth.connect('api-key', 'deepseek-official', () => ({ baseURL: setup.baseURL, reference: KEY }))
-  const fiber = ctx.plugin(Provider, {})
+  const fiber = ctx.use(Provider, {})
   await fiber
   const speech = ctx.get('speechToText')!
   const state = (): SpeechPreparationState | undefined => speech.snapshot().providers.find(row => row.id === id)?.preparation
@@ -205,7 +205,7 @@ it('rejects malformed and oversized recordings before reading a credential', asy
   await vi.waitFor(() => { expect(state()).toEqual({ phase: 'ready' }) })
   await expect(speech.transcribe(speech.resolve({ audio: new Uint8Array(8) }), new AbortController().signal))
     .rejects.toMatchObject({ code: 'invalid-audio' })
-  const small = ctx.plugin(Provider, { providerId: 'deepseek-small', maxRequestBytes: 100 })
+  const small = ctx.use(Provider, { providerId: 'deepseek-small', maxRequestBytes: 100 })
   await small
   await expect(speech.transcribe(speech.resolve({ audio: wave(64), providerId: 'deepseek-small' as SpeechProviderId }),
     new AbortController().signal)).rejects.toMatchObject({ code: 'invalid-audio', message: 'Recording is 108 bytes; the service accepts 100' })

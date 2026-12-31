@@ -31,7 +31,7 @@ function bench(apps: readonly string[] | null = ['finder', 'cursor'], cwd: strin
   const controller = new OpenInAppController(fetcher)
   controller.choice.set(''); controller.apps.set(apps)
   const choose = vi.spyOn(controller, 'choose')
-  const fiber = ctx.plugin((scope) => { registerSessionOpenWith(scope, controller, locale.bind(NS), report) })
+  const fiber = ctx.use((scope) => { registerSessionOpenWith(scope, controller, locale.bind(NS), report) })
   const resolve = (kind: 'session' | 'sessionHeader' = 'session') => registry.resolve(kind === 'session'
     ? { kind, value: { sessionId, displayTitle: 'Captured' } }
     : { kind, value: { sessionId } })
@@ -40,13 +40,13 @@ function bench(apps: readonly string[] | null = ['finder', 'cursor'], cwd: strin
 
 it.each([null, [], ['unlabelled']])('omits unavailable catalog %j from both menu targets', async (apps) => {
   const b = bench(apps)
-  await b.fiber.await()
+  await b.fiber
   for (const kind of ['session', 'sessionHeader'] as const) expect(b.resolve(kind).source.getSnapshot()).toEqual([])
 })
 
 it('omits unknown directories and follows metadata, locale and applications without labeling preferences', async () => {
   const b = bench()
-  await b.fiber.await()
+  await b.fiber
   b.list.set({ ...b.list.getSnapshot(), byId: {} })
   const menu = b.resolve(), header = b.resolve('sessionHeader')
   expect(menu.source.getSnapshot()).toEqual([])
@@ -74,7 +74,7 @@ it('omits unknown directories and follows metadata, locale and applications with
 
 it.each(['session', 'sessionHeader'] as const)('launches the captured %s directory, disables all openers, and remembers only after success', async (kind) => {
   const b = bench()
-  await b.fiber.await()
+  await b.fiber
   const menu = b.resolve(kind), observing = b.resolve(kind === 'session' ? 'sessionHeader' : 'session')
   const action = menu.source.getSnapshot()[0]!.children![1]!
   menu.select(action.id)
@@ -96,7 +96,7 @@ it.each(['session', 'sessionHeader'] as const)('launches the captured %s directo
 
 it.each([{ kind: 'failed', failure: 'openError' }, { kind: 'skipped' }] as const)('does not remember a %j launch or duplicate its feedback', async (outcome) => {
   const b = bench()
-  await b.fiber.await()
+  await b.fiber
   vi.spyOn(b.controller, 'launch').mockResolvedValue(outcome)
   const menu = b.resolve()
   menu.select(menu.source.getSnapshot()[0]!.children![1]!.id)
@@ -108,7 +108,7 @@ it.each([{ kind: 'failed', failure: 'openError' }, { kind: 'skipped' }] as const
 
 it('withdraws both registrations and their observers on unload and reinstalls without duplicates', async () => {
   const b = bench()
-  await b.fiber.await()
+  await b.fiber
   const menu = b.resolve(), header = b.resolve('sessionHeader')
   const id = menu.source.getSnapshot()[0]!.children![0]!.id
   await b.fiber.dispose()
@@ -118,8 +118,8 @@ it('withdraws both registrations and their observers on unload and reinstalls wi
   expect(b.fetcher).not.toHaveBeenCalled()
   b.controller.apps.set(['cursor'])
   expect(b.resolve().source.getSnapshot()).toEqual([])
-  const replacement = b.ctx.plugin((scope) => { registerSessionOpenWith(scope, b.controller, b.locale.bind(NS), b.report) })
-  await replacement.await()
+  const replacement = b.ctx.use((scope) => { registerSessionOpenWith(scope, b.controller, b.locale.bind(NS), b.report) })
+  await replacement
   expect(b.resolve().source.getSnapshot()).toHaveLength(1)
   expect(b.resolve('sessionHeader').source.getSnapshot()).toHaveLength(1)
 })

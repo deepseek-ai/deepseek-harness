@@ -181,6 +181,24 @@ tools.bash: (args: {
 }>
 ```
 
+Available `run_code` tool `cordis_inspect`:
+
+Inspect runtime APIs before writing or configuring plugins. Omit query to discover providers, methods, and input schemas; then query an exact entry from that directory. Read-only: cannot invoke business Service methods or modify the runtime. Client queries require a connected page.
+```ts
+tools.cordis_inspect: (args: {
+  query?: {
+    /** Provider platform. */
+    platform: "host" | "client";
+    /** Provider ID from the directory. */
+    provider: string;
+    /** Method name from the directory. */
+    method: string;
+    /** Arguments matching the method's input schema. */
+    input?: JsonValue;
+  };
+}) => Promise<JsonValue>
+```
+
 Available `run_code` tool `create_goal`:
 
 Create a persisted goal that keeps this session working across automatic continuation rounds. Use it when the direct human request is a long-running objective, even if the user did not say "goal"; not for single-turn work.
@@ -1712,11 +1730,25 @@ tools.web_fetch: (args: {
 
 Available `run_code` tool `web_search`:
 
-Search the web for current information. Returns an optional summary answer and a list of source URLs.
+Search the web for current information or images. Returns an optional summary answer and a list of source URLs.
 ```ts
 tools.web_search: (args: {
-  /** 1–10 search queries; their results are merged. */
-  queries: string[];
+  /** 1–10 search queries; their results are merged. Required unless image is set. A search by an existing image takes at most one query, which narrows the match. */
+  queries?: string[];
+  /** What to return: web pages (default) or images with their source pages. */
+  type?: "web" | "image";
+  /** An existing image to search by: finds the pages it appears on and similar images. Omit it to find images from a text description; set type to "image" for that. */
+  image?: {
+    /** An http(s) image URL, or an image in this conversation: its sha256 id or the read-only path shown with it. */
+    source: string;
+    /** Search with only this part of the image. Bounds are fractions of the image width and height, from 0 at the left and top edges to 1 at the right and bottom edges; an omitted bound keeps that edge. */
+    region?: {
+      x_min?: number;
+      y_min?: number;
+      x_max?: number;
+      y_max?: number;
+    };
+  };
 }) => Promise<{
   content?: string;
   sources: {
@@ -1725,6 +1757,12 @@ tools.web_search: (args: {
     snippet?: string;
     summary?: string;
     publishedAt?: string;
+    image?: {
+      url: string;
+      thumbnailUrl?: string;
+      originUrl?: string;
+      alt?: string;
+    };
   }[];
   truncated: boolean;
 }>

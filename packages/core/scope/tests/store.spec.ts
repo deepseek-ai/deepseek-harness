@@ -27,7 +27,7 @@ class TestLayer implements ScopeLayer {
 /** Mint one active scope for lifecycle tests. */
 async function mintScope(ctx: Context, key: ScopeKey): Promise<Scope> {
   let scope!: Scope
-  await ctx.plugin((inner: Context) => { scope = createScope(inner, key) })
+  await ctx.use((inner: Context) => { scope = createScope(inner, key) })
   return scope
 }
 

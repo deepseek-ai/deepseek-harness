@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Buffer } from 'node:buffer'
 import { tmpdir } from 'node:os'
 import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
-import type { Context, Volatile } from '@deepseek-ai/cordis'
+import { Context, type Volatile } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { ComputerUseProviderName } from '@deepseek-ai/dsh-computer-use/types'
@@ -14,7 +14,6 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { NativeClient, NativeError, type NativeClientConfig, type NativeChannelFactory, type NativePrepareObserver } from './native-client.ts'
 import { SystemInputControl } from './system-input.ts'
-import { registerComputerUseSkill } from './skill.ts'
 import { CuaHeldInputs } from './held-inputs.ts'
 import { withHeldInputGuidance, withSystemInputGuidance } from './guidance.ts'
 import { CuaPermissionStore } from './permission-store.ts'
@@ -35,7 +34,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 
 export { CuaAccess } from './access.ts'
 export type { CuaCompanionLauncher, CuaOperationInput, CuaOperationPrepareEvent, CuaOperationSubmitEvent, CuaStartupCapabilities } from './types.ts'
-export type { CuaProgramExtension, CuaPrograms } from './tool-registration.ts'
+export type { CuaProgramExtension, CuaPrograms, CuaTools } from './tool-registration.ts'
 
 const DEFAULT_BLOCK_SYSTEM_INPUT = false
 
@@ -54,12 +53,12 @@ export interface CuaConfig {
    */
   approvalTimeoutMs: number | false
   /**
-   * Preset receiving raw cua; every other Agent, with or without a preset, receives cua_run_code while its
-   * program services are available. False registers raw cua globally.
+   * False limits the provider to raw cua. Preset rows choose their tool form. Legacy string IDs
+   * enable the standalone runtime for program rows and Agents without a preset.
    */
   agentPreset: string | false
   /**
-   * Register the `computer-use` skill by default while this provider runs and a skill registry is mounted.
+   * Offer the `computer-use` skill in scopes with a CUA tool and a skill registry.
    * Set this field in Cordis configuration files. It is absent from settings forms and changes reload the provider.
    */
   offerSkill: boolean
@@ -310,7 +309,7 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
       }
     }
     if (preference && config.blockSystemInput === undefined && backend.capabilities.systemInput) {
-      const runtime = ctx.plugin((scope: Context, inputBlocked: boolean) => {
+      const runtime = ctx.use((scope: Context, inputBlocked: boolean) => {
         installCuaRuntime(scope, config, backend, native, access, !inputBlocked)
       }, blocked())
       yield runtime.dispose
@@ -319,10 +318,6 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
       yield installCuaRuntime(ctx, config, backend, native, access, backend.capabilities.systemInput === true && !blocked())
     }
   }, 'dsh-cua.provider')
-  // When agentPreset is false with progressiveDisclosure on, mountCuaSkill owns the global `computer-use` registration.
-  if (config.offerSkill && (config.agentPreset !== false || !config.progressiveDisclosure)) {
-    ctx.inject(['skills'], registerComputerUseSkill)
-  }
   return native
 }
 
@@ -382,7 +377,6 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
   return ctx.effect(function* () {
     if (heldInputs) yield* heldInputs.install()
     yield async () => {
-      lifetime.abort()
       await Promise.allSettled(pending.keys())
       const owners = [...ownerCleanups.values()]
       const results = await Promise.allSettled(owners.map(owner => owner.close()))
@@ -629,6 +623,8 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       },
     }
     yield installCuaTools(ctx, config, tool, guidance, programGuidance, agent => heldInputs?.release(agent) ?? Promise.resolve())
+    // Stop native acquisition before asynchronous tool and service withdrawal can yield.
+    yield () => { lifetime.abort() }
   }, 'dsh-cua.runtime')
 }
 
@@ -698,8 +694,8 @@ export function apply(ctx: Context, config: Config): void {
   // One preference's consumers do not reload for a change of another.
   const onChange = (field: keyof Config) => (listener: () => void): () => void =>
     ctx.on('loader/volatile-update', (paths) => { if (paths.some(path => path[0] === field)) listener() })
-  ctx.reflect.provide('cuaEnabled', true, () => config.enabled.get())
-  onChange('enabled')(() => { ctx.reflect.notify(['cuaEnabled']) })
+  ctx[Context.services].provide('cuaEnabled', true, () => config.enabled.get())
+  onChange('enabled')(() => { ctx[Context.services].notify(['cuaEnabled']) })
   const registerable = (field: 'blockPreview' | 'blockAnimations', label: string) => {
     const consumers = new Set<symbol>()
     return {

@@ -35,7 +35,7 @@ kind: "package-reference"
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
-| `timeoutMs` | `3000` | 单条 git 命令允许运行的毫秒数，超时则放弃本轮记录 |
+| `timeoutMs` | `3000` | 单条 git 命令允许运行的毫秒数，超时则终止该命令；检查超时会重建私有索引或退回到文件工具捕获 |
 | `outputMaxBytes` | `8388608` | 每条命令保留的 git 输出字节数，diff 列表更大时放弃本轮记录 |
 | `maxFiles` | `500` | 单份摘要携带的最大文件数；`total` 仍报告完整数量 |
 | `maxFileBytes` | `2097152` | 文件在文件工具编辑前后被捕获、或从快照读出做对比所允许的最大字节数；更大的文件不提供对比，其中在文件工具编辑前后被捕获的也不带行数 |
@@ -57,9 +57,17 @@ intent 监听器在策略准入后、提供方修改前捕获 `apply_patch` 的�
 <details>
 <summary>实现细节——点击展开</summary>
 
-每个 Session 一个 `TurnRecorder`，串行化其 git 工作。`turn/start` 排入基线：`rev-parse` 每个 Session 只定位一次仓库并创建 Session 的临时对象目录，然后以仓库 index 为种子在临时 index 上执行 `add --all --ignore-errors` 与 `write-tree` 得到 tree id；不可读的文件被跳过并以 git 的退出码 1 报告，快照接受这个退出码。每轮持有自己的状态对象，因此被中断的轮次仍在运行的记录会在下一轮开始后保留自己那一轮的文件。每条命令都带 `GIT_OBJECT_DIRECTORY` 指向临时目录、`GIT_ALTERNATE_OBJECT_DIRECTORIES` 指向仓库的 objects，因此已提交内容从仓库读取，新对象不会落进仓库。每次 `tools/pre-execute` 都等待该队列，因此没有修改能先于其基线发生；文件系统的 `fs/write-intent`、`fs/edit-intent` 与 `fs/delete-intent` waterfall 委托防护决策，然后排入并等待对已解析目标的捕获，确保副本先于修改，`tool/result` 事件只标记本轮有结果需要记录。`agent/turn-stopping` 在轮内记录：第二次快照、两棵树之间的 `diff-tree -r -M --numstat`、对工作树内已捕获路径的 `check-ignore`、对每个未覆盖路径的第二次复制与逐行对比、追加事件，以及按事件序号保存摘要和每个所列文件两侧的内容来源，即快照树中的路径或一份副本。对比在被请求时计算：`ls-tree -l` 定位快照一侧并取其大小，`cat-file blob` 在 `maxFileBytes` 之内读出，副本从磁盘读取，两侧随后走同一个带超时的逐行对比。`turn/end` 仅在最后一次记录尝试之后仍有工具结果结束时再次记录，这覆盖了中止、失败和被转向的轮次，且不会重复一次失败的尝试；早先记录之后的空列表会取代它。仓库的 index 只读取。
+每个 Session 由一个 `TurnRecorder` 串行执行 Git 操作。每轮独立保存状态，因此被中断的轮次仍能在下一轮开始后完成自己的文件记录。`turn/start` 将当前目录的基线采集加入队列。记录器对每个目录只定位一次仓库，同一 Git 工作树的各目录共用一份私有索引。私有索引和新对象存放在 Session 的临时目录中，仓库对象库挂为只读备用库。
 
-git 通过 `subprocess` 能力运行，使用净化后的环境、`GIT_CONFIG_COUNT=0`（凭据清理会移除索引配置的键，因此不继承这些环境配置）、`GIT_TERMINAL_PROMPT=0`、`GIT_OPTIONAL_LOCKS=0`、配置的超时与有界输出。任何步骤失败都会放弃本轮记录并给出警告；下一轮重新开始。Session 释放与插件释放会中止排队的工作、忘记摘要并删除临时目录。
+首次快照将仓库索引复制为私有索引（没有索引时从空索引开始），并执行 `git -c core.ignoreStat=false -c core.splitIndex=false add --all --ignore-errors` 与 `write-tree`。热快照在仓库索引、`info/exclude`、暂存相关配置与私有索引文件均未变化时，通过 `GIT_INDEX_FILE` 针对该私有索引并行执行两次只读检查：`diff-files --name-only -z --ignore-submodules=dirty` 与 `ls-files -z --others --exclude-standard`。两者均为空时直接返回上次的树，不写入任何内容；有路径修改或新增且未涉及 `.gitignore` 或 `.gitattributes` 文件时，记录器复用同一私有索引：在没有排除 pathspec 且变动路径不超过 500 个时，以 `git -c core.ignoreStat=false -c core.splitIndex=false --literal-pathspecs add --all --ignore-errors --pathspec-from-file=- --pathspec-file-nul` 仅暂存这些路径，否则或在该命令返回非零退出码时回退到完整的 `add --all --ignore-errors`，再执行 `write-tree`。不可读文件会被跳过并通过退出码 1 报告，快照仍产出可用树，但不保留该私有索引。
+
+出现以下情况时，记录器丢弃私有索引并从仓库索引重建：仓库索引、`info/exclude` 或暂存相关配置（含 `core.attributesfile` 与 `core.excludesfile`）变化，私有索引文件缺失或被修改，任意 Git 可见的 `.gitignore` 或 `.gitattributes` 文件新增、修改或删除，或检查命令失败、输出被截断、包含替换字符、向 stderr 输出警告。记录器只读取影响暂存的配置键，且只保留其 SHA-256 摘要。外部取消会向上传播；配置查询失败会保留此前有效的私有索引，而检查或更新开始后的错误或取消会删除私有索引。仓库或工作树配置了过滤器驱动、设置了 `core.sparseCheckout` 或 `core.splitIndex`、`add --ignore-errors` 跳过了路径，或 Git 早于 2.26 时，不保留私有索引。无法确定或应用过滤器策略时，记录器发出警告并仅汇总文件工具捕获的修改。
+
+`tools/pre-execute` 等待基线就绪。`fs/write-intent`、`fs/edit-intent` 和 `fs/delete-intent` waterfall 委托防护决策，并在修改前等待已解析目标的捕获完成。没有 `tool/result` 时跳过轮末快照。否则，`agent/turn-stopping` 通过同一私有索引采集轮末快照，结合 `diff-tree -r -M --numstat` 与 `check-ignore` 的结果，对未覆盖路径再次复制并逐行比较，随后追加事件并按事件序号保存摘要和内容来源。
+
+对比在被请求时计算：`ls-tree -l` 定位快照一侧并取其大小，`cat-file blob` 在 `maxFileBytes` 之内读出，副本从磁盘读取，两侧随后走同一个带超时的逐行对比。`turn/end` 仅在最后一次记录尝试之后仍有工具结果结束时再次记录，这覆盖了中止、失败和被转向的轮次，且不会重复一次失败的尝试；早先记录之后的空列表会取代它。仓库的 index 只读取。
+
+git 通过 `subprocess` 能力运行，使用净化后的环境、`GIT_CONFIG_COUNT=0`（凭据清理会移除索引配置的键，因此不继承这些环境配置）、`GIT_TERMINAL_PROMPT=0`、`GIT_OPTIONAL_LOCKS=0`、配置的超时与有界输出。Git 操作失败且无法恢复时，记录器放弃本轮记录并发出警告，下一轮重新开始。Session 释放与插件释放会中止排队的工作、忘记摘要并删除临时目录。
 
 </details>
 
@@ -91,6 +99,9 @@ git 通过 `subprocess` 能力运行，使用净化后的环境、`GIT_CONFIG_CO
 - 插件先在临时索引中记录改动和删除，再用 `git add --renormalize` 重新读取使用被禁用过滤器的文件，避免复用之前经过过滤的内容。禁用 Git LFS 过滤器后，临时存储可能需要容纳完整文件。如果无法确定过滤器或重新读取文件失败，插件会发出警告，只汇总文件工具的改动。
 - `rev-parse --absolute-git-dir` 需要 Git 2.13 或更高版本。Git 2.26 之前的版本不支持 `--show-scope`，仓库本地配置中有过滤器或 `extensions.worktreeConfig` 时，插件只汇总文件工具的改动。如果仓库格式不受支持或 Git 出现其他错误，插件会发出警告并放弃本轮记录。
 - Session 的首次快照会把工作树里所有未跟踪且未被忽略的文件写进 Session 的临时目录；没有 `.gitignore` 却带着大体积构建产物的仓库，在 Session 释放前会占用同等的临时空间。
+- 每条 git 命令各自受 `timeoutMs` 限制，一次快照没有总时限。
+- 复用私有索引依赖 Git 针对私有索引的工作树元数据检查：原地改写文件但保持字节长度不变并恢复原时间戳的修改可能在元数据变化前被漏掉，仅修改时间戳也可能让 Git 报告该文件已修改并重新暂存，在大小写不敏感的文件系统上纯大小写改名也可能不会触发重建。
+- 复用私有索引只在快照开始时检查一次仓库索引、`info/exclude`、暂存相关配置与 Git 可见的 `.gitignore` 和 `.gitattributes` 文件，且在 `write-tree` 后不复扫工作树。在下一次私有索引重建前，以下变化可能保持陈旧：对被忽略的 `.gitignore` 或 `.gitattributes` 文件、`.git/info/attributes`、外部排除或属性文件以及全局或系统级过滤器驱动读取的外部输入的修改；匹配忽略规则的已跟踪文件删除后在未经仓库索引或规则变化的情况下重新创建；普通目录与嵌套仓库之间的原地切换；以及在 `core.fileMode=false`、`core.symlinks=false` 或 `core.autocrlf` 下的模式、符号链接或换行符边界情况。快照进行期间的并发修改可能要到下一次快照才体现。
 - 用户在轮次进行中自己做的编辑会被算到该轮。
 - 不在任何 git 仓库内的工作目录只列文件工具的编辑，卡片里因此没有 shell 改动；Harness home 下的影子仓库暂缓，直到其排除规则能可靠地代替缺失的 `.gitignore`。
 - 快照覆盖范围之外只捕获文件工具点名的路径：那里只被 shell 命令改动的文件不会出现，在首次文件工具调用之前被两者都改过的文件从该调用起开始对比。

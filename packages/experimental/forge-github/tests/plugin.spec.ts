@@ -38,14 +38,14 @@ class RecordingForgeSession extends Service {
 
 async function forge(): Promise<Context> {
   ctx = new Context()
-  await ctx.plugin(ForgeService)
+  await ctx.use(ForgeService)
   return ctx
 }
 
 describe('forge-github plugin', () => {
   it('registers the GitHub provider for the configured hosts', async () => {
     const context = await forge()
-    await context.plugin(ForgeGitHub, { hosts: ['github.com', 'ghe.corp.example'] })
+    await context.use(ForgeGitHub, { hosts: ['github.com', 'ghe.corp.example'] })
 
     expect(context.forge.changeRequestFromUrl('https://github.com/octo/demo/pull/1')).toEqual({
       repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' },
@@ -56,7 +56,7 @@ describe('forge-github plugin', () => {
 
   it('serves github.com by default', async () => {
     const context = await forge()
-    await context.plugin(ForgeGitHub, {})
+    await context.use(ForgeGitHub, {})
 
     expect(context.forge.repositoryFromRemote('https://github.com/octo/demo.git')).toBeDefined()
     expect(context.forge.repositoryFromRemote('https://ghe.corp.example/team/svc.git')).toBeUndefined()
@@ -64,7 +64,7 @@ describe('forge-github plugin', () => {
 
   it('offers the three viewer lists on its hosts, 50 pull requests per read by default', async () => {
     const context = await forge()
-    await context.plugin(ForgeGitHub, { hosts: ['github.com', 'ghe.corp.example'] })
+    await context.use(ForgeGitHub, { hosts: ['github.com', 'ghe.corp.example'] })
 
     expect(context.forge.viewer.sources()).toEqual([{
       forge: 'github', hosts: ['github.com', 'ghe.corp.example'], filters: new Set(['review-requested', 'authored', 'involved']), maxItems: 50,
@@ -73,8 +73,8 @@ describe('forge-github plugin', () => {
 
   it('registers the gh commands with forge-session while both run', async () => {
     const context = await forge()
-    await context.plugin(RecordingForgeSession)
-    const fiber = context.plugin(ForgeGitHub, {})
+    await context.use(RecordingForgeSession)
+    const fiber = context.use(ForgeGitHub, {})
     await fiber
 
     expect([...registered]).toEqual([GH_COMMANDS])
@@ -84,7 +84,7 @@ describe('forge-github plugin', () => {
 
   it('unregisters the provider when its fiber is disposed', async () => {
     const context = await forge()
-    const fiber = context.plugin(ForgeGitHub, {})
+    const fiber = context.use(ForgeGitHub, {})
     await fiber
 
     await fiber.dispose()
@@ -115,7 +115,7 @@ describe('forge-github plugin', () => {
   ])('rejects %j at load', async (config, message) => {
     const context = await forge()
 
-    await expect(context.plugin(ForgeGitHub, config)).rejects.toThrow(message)
+    await expect(context.use(ForgeGitHub, config)).rejects.toThrow(message)
   })
 
   it('serves the host list a live edit sets without mounting again', async () => {
@@ -151,14 +151,14 @@ describe('forge-github plugin', () => {
 
   it('keeps its own instance off the generated Settings pages', async () => {
     await omitsGeneratedPage(async (context) => {
-      await context.plugin(ForgeService)
-      return context.plugin(ForgeGitHub, {})
+      await context.use(ForgeService)
+      return { fiber: context.use(ForgeGitHub, {}) }
     })
   })
 
   it('reports tool-missing on every platform when no file has the name of a bare ghCommand', async () => {
     const context = await forge()
-    await context.plugin(ForgeGitHub, { ghCommand: 'dsh-forge-github-spec-absent-gh' })
+    await context.use(ForgeGitHub, { ghCommand: 'dsh-forge-github-spec-absent-gh' })
     const signal = new AbortController().signal
     const missing = 'gh was not found: dsh-forge-github-spec-absent-gh'
 
@@ -169,7 +169,7 @@ describe('forge-github plugin', () => {
 
   it('does not apply timer limits to the output byte budget', async () => {
     const context = await forge()
-    await context.plugin(ForgeGitHub, { maxOutputBytes: 2_147_483_648 })
+    await context.use(ForgeGitHub, { maxOutputBytes: 2_147_483_648 })
     expect(context.forge.repositoryFromRemote('https://github.com/octo/demo.git')).toBeDefined()
   })
 })
@@ -230,8 +230,8 @@ describe.skipIf(process.platform === 'win32')('forge-github plugin status querie
     const gh = await recordingGh(level === 'brief' ? briefNode(0) : pullRequestNode(0))
     const context = new Context()
     cleanups.push(async () => { await context.fiber.dispose() })
-    await context.plugin(ForgeService)
-    await context.plugin(ForgeGitHub, { ghCommand: gh.command, ...config })
+    await context.use(ForgeService)
+    await context.use(ForgeGitHub, { ghCommand: gh.command, ...config })
     const seen = new Set<ChangeRequestKey>()
 
     for (const ref of Array.from({ length: count }, (_, index) => pull(index + 1))) {
@@ -249,8 +249,8 @@ describe.skipIf(process.platform === 'win32')('forge-github plugin status querie
     cleanups.push(async () => { await context.fiber.dispose() })
     // The deadline of the registry equals the one of a `gh` run, as it does by default. Five seconds leave the `gh`
     // run that answers enough time on a machine that also runs other specs.
-    await context.plugin(ForgeService, { fetchTimeoutMs: 5_000 })
-    await context.plugin(ForgeGitHub, { ghCommand: gh.command, timeoutMs: 5_000, snapshotBatchSize: 2 })
+    await context.use(ForgeService, { fetchTimeoutMs: 5_000 })
+    await context.use(ForgeGitHub, { ghCommand: gh.command, timeoutMs: 5_000, snapshotBatchSize: 2 })
     const outcomes = new Map<number, string>()
 
     for (const number of [1, 2, 3, 4]) {

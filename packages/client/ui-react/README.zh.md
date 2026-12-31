@@ -80,7 +80,9 @@ window.__ModuleLoader__.load({
 })
 ```
 
-入口登记把这五个分片文件列为 `deps`，`immediately` 层因此在 boot 内核创建任何 Loader 条目之前就把它们下载并登记好，消费者 require 任何 id 时它都已有应答。模块在第一次请求其 id 时才物化。在本包内，每个 id 只被打包进重新导出它的那个文件的分片；`react-dom`、`react-dom/client` 和 TanStack Virtual 的分片改为 require React 的分片，不再各自携带一份，因此页面上只有一个 React。
+入口登记把这五个分片文件列为 `deps`，`immediately` 层因此在 boot 内核创建任何 Loader 条目之前就把它们下载并登记好，消费者 require 任何 id 时它都已有应答。模块在第一次请求其 id 时才物化。
+
+对于本包提供的模块 id，Client 构建按真实路径匹配文件。即使包目录是符号链接，每个模块也只会打包进重新导出它的文件所对应的分片。如果两个 id 共用同一个源文件或编译产物，构建就会失败。`react-dom`、`react-dom/client` 和 TanStack Virtual 的分片都 require React 的分片，因此页面只使用一份 React。
 
 | 文件 | 作用 |
 |---|---|

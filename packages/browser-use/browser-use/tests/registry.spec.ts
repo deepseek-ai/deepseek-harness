@@ -11,7 +11,7 @@ describe('browser-use provider registration', () => {
   it('rejects a second provider and permits registration after disposal', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(BrowserUseRegistry)
+      await ctx.use(BrowserUseRegistry)
       expect(ctx.browserUse.providerName).toBeUndefined()
       const dispose = ctx.browserUse.register(MCP)
       expect(ctx.browserUse.providerName).toBe(MCP)
@@ -32,8 +32,8 @@ describe('browser-use provider registration', () => {
   it('releases a provider contribution when its plugin unloads', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(BrowserUseRegistry)
-      const provider = ctx.plugin({
+      await ctx.use(BrowserUseRegistry)
+      const provider = ctx.use({
         name: 'test-browser-use-provider',
         inject: ['browserUse'],
         apply(ctx: Context) { ctx.browserUse.register(MCP) },

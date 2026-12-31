@@ -3,6 +3,7 @@ import { chatSnapshot, contextMenuHook, responsiveHooks, themeHooks } from '@dee
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { EMPTY_INBOX_DISPLAY } from '@deepseek-ai/dsh-api-session-controller/client'
 import { allowAllAccess } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
@@ -35,7 +36,7 @@ type AttentionState = Parameters<Parameters<QuestionComposerProps['useSessionSta
 
 const sessionState: SessionState = {
   sessionId: SID,
-  pendingSubmissions: [],
+  inbox: EMPTY_INBOX_DISPLAY,
   running: false,
   subagent: null,
   removed: false,

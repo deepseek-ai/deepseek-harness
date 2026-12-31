@@ -9,7 +9,7 @@ import { Context } from 'cordis'
 import ConsoleLogger from '@cordisjs/plugin-logger-console'
 
 const root = new Context()
-await root.plugin(ConsoleLogger, {
+await root.use(ConsoleLogger, {
   showDiff: true,
   levels: {
     default: 2,

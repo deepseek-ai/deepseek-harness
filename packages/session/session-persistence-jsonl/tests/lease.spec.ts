@@ -3,12 +3,10 @@
  * instances over one shared root: kernel `flock` locks conflict between two
  * descriptors even inside one process, so a second instance behaves exactly
  * like a second process. Exclusion while a holder is live, immediate
- * admission after close, lock-file residue rules, and the inode verification
- * that defeats an unlinked-and-recreated lock path. Filesystem and flock
- * refusals are injected through the module mocks below: POSIX modes cannot
- * express them on Windows, and an injected error is the only deterministic
- * cross-platform refusal. Real cross-process exclusion and crash release are
- * pinned by lease.two-process.e2e.ts.
+ * admission after close, lock-file residue rules, and what a failed
+ * acquisition or release leaves behind. The lock's own acquisition rules are
+ * pinned by the dsh-file-lock suites; real cross-process exclusion and crash
+ * release are pinned by lease.two-process.e2e.ts.
  */
 
 import { existsSync } from 'node:fs'
@@ -31,73 +29,22 @@ import type { JsonlSessionHandle } from '../src/storage.ts'
 import { sessionDir } from '../src/format.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-// The lock's base name, duplicated for the hoisted mock factories: they run
-// while `../src/lease.ts` is still evaluating, before LEASE_FILENAME exists.
-const LOCK = vi.hoisted(() => 'session.lock')
-
 const refuse = vi.hoisted(() => ({
-  /** Next open of a lock file fails EACCES (read-only directory). */
-  lockOpen: false,
-  /** Next flock call fails EACCES (a non-contention kernel refusal). */
-  flock: false,
-  /** Next flock call fails EWOULDBLOCK. */
-  flockBusy: false,
-  /** Next stat of a lock file fails EACCES (unreadable path). */
-  lockStat: false,
-  /** For N further lock-path stats: unlink and recreate the file first, so the locked inode is orphaned. */
-  swapLockOnStat: 0,
-  /** Next lock-path stat: unlink the file first, so the verify read finds nothing. */
-  dropLockOnStat: false,
+  /** Next lock acquisition fails EACCES, a refusal that is not contention. */
+  lock: false,
 }))
 
-vi.mock('node:fs/promises', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('node:fs/promises')>()
-  const denied = (syscall: string): never => {
-    throw Object.assign(new Error(`EACCES: injected ${syscall} refusal`), { code: 'EACCES' })
-  }
+vi.mock('@deepseek-ai/dsh-file-lock', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@deepseek-ai/dsh-file-lock')>()
   return {
-    ...actual,
-    open: (async (path: unknown, ...rest: never[]) => {
-      if (refuse.lockOpen && String(path).endsWith(LOCK)) {
-        refuse.lockOpen = false
-        denied('open')
-      }
-      return (actual.open as (path: unknown, ...args: never[]) => Promise<unknown>)(path, ...rest)
-    }) as typeof actual.open,
-    stat: (async (path: unknown, ...rest: never[]) => {
-      const at = String(path)
-      if (at.endsWith(LOCK)) {
-        if (refuse.lockStat) {
-          refuse.lockStat = false
-          denied('stat')
+    FileLock: {
+      tryAcquire: async (path: string) => {
+        if (refuse.lock) {
+          refuse.lock = false
+          throw Object.assign(new Error('EACCES: injected lock refusal'), { code: 'EACCES' })
         }
-        if (refuse.dropLockOnStat) {
-          refuse.dropLockOnStat = false
-          await actual.unlink(at)
-        } else if (refuse.swapLockOnStat > 0) {
-          refuse.swapLockOnStat -= 1
-          await actual.unlink(at)
-          await actual.writeFile(at, '')
-        }
-      }
-      return (actual.stat as (path: unknown, ...args: never[]) => Promise<unknown>)(path, ...rest)
-    }) as typeof actual.stat,
-  }
-})
-
-vi.mock('@deepseek-ai/node-addon-system/flock', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@deepseek-ai/node-addon-system/flock')>()
-  return {
-    tryLockExclusive: async (fd: number): Promise<void> => {
-      if (refuse.flock) {
-        refuse.flock = false
-        throw Object.assign(new Error('EACCES: injected flock refusal'), { code: 'EACCES' })
-      }
-      if (refuse.flockBusy) {
-        refuse.flockBusy = false
-        throw Object.assign(new Error('EWOULDBLOCK: injected contention'), { code: 'EWOULDBLOCK' })
-      }
-      return actual.tryLockExclusive(fd)
+        return actual.FileLock.tryAcquire(path)
+      },
     },
   }
 })
@@ -106,12 +53,7 @@ const dirs: string[] = []
 const contexts: Context[] = []
 
 afterEach(async () => {
-  refuse.lockOpen = false
-  refuse.flock = false
-  refuse.flockBusy = false
-  refuse.lockStat = false
-  refuse.swapLockOnStat = 0
-  refuse.dropLockOnStat = false
+  refuse.lock = false
   for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
 })
@@ -129,7 +71,7 @@ async function freshRoot(): Promise<string> {
 async function mount(root: string): Promise<SessionPersistence> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+  await ctx.use(JsonlSessionPersistence, { root, compression: 'none' })
   return ctx.sessionPersistence
 }
 
@@ -263,88 +205,17 @@ describe('cross-process write lock', () => {
     await creator.close()
   })
 
-  it.skipIf(process.platform === 'win32')('surfaces a filesystem refusal opening the lock file', async () => {
+  it('surfaces a lock failure that is not contention and leaves the id openable', async () => {
     const root = await freshRoot()
     const backend = await mount(root)
-    const writer = await backend.create(meta('open-blocked'))
+    const writer = await backend.create(meta('lock-refused'))
     await writer.append([...EVENTS])
     await writer.close()
 
-    refuse.lockOpen = true
-    await expect(backend.open(brandString<SessionId>('open-blocked'), 'write')).rejects.toThrow(/EACCES/)
-  })
-
-  it.skipIf(process.platform === 'win32')('surfaces a non-contention flock failure', async () => {
-    const root = await freshRoot()
-    const backend = await mount(root)
-    const writer = await backend.create(meta('flock-blocked'))
-    await writer.append([...EVENTS])
-    await writer.close()
-
-    refuse.flock = true
-    await expect(backend.open(brandString<SessionId>('flock-blocked'), 'write')).rejects.toThrow(/EACCES/)
-  })
-
-  it.skipIf(process.platform === 'win32')('maps the EWOULDBLOCK contention spelling to already-owned', async () => {
-    const root = await freshRoot()
-    const backend = await mount(root)
-    const writer = await backend.create(meta('win-contended'))
-    await writer.append([...EVENTS])
-    await writer.close()
-
-    // Some libcs spell flock(2) contention EWOULDBLOCK rather than EAGAIN.
-    refuse.flockBusy = true
-    await expect(backend.open(brandString<SessionId>('win-contended'), 'write')).rejects.toBeInstanceOf(SessionAlreadyOwnedError)
-  })
-
-  it.skipIf(process.platform === 'win32')('surfaces a lock-path stat refusal from the inode verification', async () => {
-    const root = await freshRoot()
-    const backend = await mount(root)
-    const writer = await backend.create(meta('stat-blocked'))
-    await writer.append([...EVENTS])
-    await writer.close()
-
-    refuse.lockStat = true
-    await expect(backend.open(brandString<SessionId>('stat-blocked'), 'write')).rejects.toThrow(/EACCES/)
-  })
-
-  it.skipIf(process.platform === 'win32')('retries when the locked inode is no longer the lock path, and wins on a stable pass', async () => {
-    const root = await freshRoot()
-    const backend = await mount(root)
-    const writer = await backend.create(meta('churned'))
-    await writer.append([...EVENTS])
-    await writer.close()
-
-    // One churn (unlink+recreate under the verify stat) orphans the first
-    // locked inode; the retry locks the fresh file and verifies clean.
-    refuse.swapLockOnStat = 1
-    const reopened = await backend.open(brandString<SessionId>('churned'), 'write')
-    await reopened.append([{ type: 'turn/start', seq: SessionSeq(2), time: 3, data: { turn: 2 } }])
+    refuse.lock = true
+    await expect(backend.open(brandString<SessionId>('lock-refused'), 'write')).rejects.toThrow(/EACCES/)
+    const reopened = await backend.open(brandString<SessionId>('lock-refused'), 'write')
     await reopened.close()
-  })
-
-  it.skipIf(process.platform === 'win32')('retries when the lock path vanishes under the verify read', async () => {
-    const root = await freshRoot()
-    const backend = await mount(root)
-    const writer = await backend.create(meta('vanished'))
-    await writer.append([...EVENTS])
-    await writer.close()
-
-    refuse.dropLockOnStat = true
-    const reopened = await backend.open(brandString<SessionId>('vanished'), 'write')
-    await reopened.close()
-  })
-
-  it.skipIf(process.platform === 'win32')('gives up as already-owned when the lock path never stabilizes', async () => {
-    const root = await freshRoot()
-    const backend = await mount(root)
-    const writer = await backend.create(meta('unstable'))
-    await writer.append([...EVENTS])
-    await writer.close()
-
-    // Churn on every attempt: the bounded retry refuses rather than spinning.
-    refuse.swapLockOnStat = 3
-    await expect(backend.open(brandString<SessionId>('unstable'), 'write')).rejects.toBeInstanceOf(SessionAlreadyOwnedError)
   })
 
   it('a failing lock release still frees the in-process claim on close', async () => {
@@ -412,12 +283,11 @@ describe('cross-process write lock', () => {
     await lease.release()
     // The file survives every release, keeping the stable inode later
     // lockers verify against; the kernel lock died with the descriptor.
-    expect(existsSync(join(dir, LOCK))).toBe(true)
+    expect(existsSync(join(dir, LEASE_FILENAME))).toBe(true)
     const successor = await SessionWriteLease.acquire(dir, brandString<SessionId>('solo'))
     await successor.release()
-    expect(existsSync(join(dir, LOCK))).toBe(true)
+    expect(existsSync(join(dir, LEASE_FILENAME))).toBe(true)
   })
-
 
   it('keeps distinct sessions independently lockable', async () => {
     const root = await freshRoot()
@@ -427,7 +297,7 @@ describe('cross-process write lock', () => {
     await a.append([...EVENTS])
     await b.append([...EVENTS])
     if (process.platform !== 'win32') {
-      expect((await readdir(join(lockPath(root, 'indep-a'), '..'))).filter(name => name === LOCK)).toHaveLength(1)
+      expect((await readdir(join(lockPath(root, 'indep-a'), '..'))).filter(name => name === LEASE_FILENAME)).toHaveLength(1)
     }
     await a.close()
     await b.close()

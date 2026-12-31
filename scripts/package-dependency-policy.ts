@@ -59,6 +59,7 @@ const BUNDLED_HOST_IMPORTS = {
 /** Workspace packages whose complete runtime surface is safe across duplicate installations. */
 const DUPLICATE_SAFE_PACKAGES: readonly string[] = [
   '@deepseek-ai/dsh-brand',
+  '@deepseek-ai/dsh-file-lock',
   '@deepseek-ai/dsh-lazy-require',
   '@deepseek-ai/dsh-typert-protocol',
   '@deepseek-ai/dsh-util-code-language',
@@ -67,6 +68,7 @@ const DUPLICATE_SAFE_PACKAGES: readonly string[] = [
   '@deepseek-ai/dsh-util-text-search',
   '@deepseek-ai/dsh-util-text-secrets',
   '@deepseek-ai/dsh-util-values',
+  '@deepseek-ai/dsh-util-workspace-path',
 ]
 
 /**
@@ -97,8 +99,16 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
   ],
   // The shipped profile templates are plain data; a consumer reads their bundle names only.
   '@deepseek-ai/dsh-official-bundles': ['PROFILE_TEMPLATES'],
-  // Messages and assembled blocks are plain data. Each caller owns its assembler.
-  '@deepseek-ai/dsh-llm': ['BlockAssembler', 'callConfigEquals', 'createUserMessage'],
+  // Brand constructors, message factories, a stream assembler and a failure code: all stateless over caller-owned values.
+  '@deepseek-ai/dsh-llm': [
+    'callConfigEquals', 'BlockAssembler', 'CONTEXT_WINDOW_EXCEEDED_CODE', 'MessageId', 'ToolCallId',
+    'createAssistantMessage', 'createSystemMessage', 'createToolResultMessage', 'createUserMessage',
+  ],
+  // Pure parsing and estimation over caller-owned text and messages.
+  '@deepseek-ai/dsh-fs-patch': ['parsePatch'],
+  '@deepseek-ai/dsh-token-meter/estimate': ['estimateMessage'],
+  // Derives canonical roots from a caller-supplied policy.
+  '@deepseek-ai/dsh-sandbox': ['writableRoots'],
   '@deepseek-ai/dsh-session-format': ['sessionFormatLogFilename'],
   // A string constant: the error code a kernel read reports for an unregistered state key.
   '@deepseek-ai/dsh-session-data': ['SESSION_STATE_UNREGISTERED'],
@@ -144,6 +154,8 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   // Stateless; the injected WebServer remains a peer. The adaptive directory picker's boot resolution hands only a
   // scalar address text to isLoopbackHost, a pure predicate; it shares no WebServer instance through it.
   '@deepseek-ai/dsh-host-webserver': ['isLoopbackHost', 'normalizeBindAddress'],
+  // A fixed preset name; the injected permission-presets service remains a peer.
+  '@deepseek-ai/dsh-permission-presets': ['AUTO_PRESET'],
   // A server saved from the Connectors form must match the installed MCP manager's server row schema.
   '@deepseek-ai/dsh-mcp-manager/server': ['Config'],
   // The IM bot page maps connector failures with `instanceof ImConnectorError`; Status is a stateless constant of the
@@ -152,7 +164,7 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/cordis-plugin-im-core': ['Status'],
   // The forge panel matches ctx.fs failures with `instanceof FsError`.
   '@deepseek-ai/dsh-fs': ['FsError'],
-  '@deepseek-ai/dsh-scope': ['carrierKeyOf', 'createScope', 'scopeChainOf', 'scopeOf', 'scopeTarget'],
+  '@deepseek-ai/dsh-scope': ['carrierKeyOf', 'createScope', 'scopeChainOf', 'scopeOf', 'scopeParentOf', 'scopeTarget'],
   // The DeepSeek chat importer writes its seed header with the installed Session format version.
   // The side conversation's log offsets follow the installed Session log's event validation.
   // The Session Store declares the definition package as a peer: it checks, folds, and forks logs with the installed copy.
@@ -171,6 +183,8 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-session-title': ['normalizeSessionTitle'],
   // Error classes have instance identity; CUA and Liveshare throw the registry's own copy so `instanceof` against it matches.
   '@deepseek-ai/dsh-tools': ['defineTool', 'ToolArgsError', 'ToolContextUnavailableError', 'RUN_CODE_NAME'],
+  // CUA uses the Host's registry so composition failures share the same ToolCompositionError class.
+  '@deepseek-ai/dsh-tools/pipeline': ['AgentToolRegistry'],
   // Readers recognize a deadline's TimeoutReason only by `instanceof` against their own copy.
   '@deepseek-ai/dsh-timeout': ['deadline', 'timeoutOf'],
   // Imported web tool results must render exactly like the installed web tools' results and cards.

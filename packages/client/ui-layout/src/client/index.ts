@@ -3,7 +3,7 @@
  * panel. The Session Controller owns Session selection.
  * @see [Understand the implementation](../../README.md#understand-the-implementation)
  */
-import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { Context as ClientContext } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
@@ -196,7 +196,7 @@ export function apply(ctx: ClientContext): void {
     const layout = new LayoutController(instance.actions, id =>
       ctx.slots.entries('main').some(entry => entry.options.key === id), panelInfo)
     const disposePanelInfo = ctx.slots.provideRoot({ hooks: { panelInfo: layout.panelInfo } })
-    const disposeService = ctx.reflect.provide('layout', layout)
+    const disposeService = ctx[ClientContext.services].provide('layout', layout)
     const disposeRegistration = ctx.slots.register({
       name: 'root',
       locale: 'common',

@@ -1,5 +1,5 @@
 ---
-description: "共享工具家族的包映射：原子文件写入、品牌化 id、双端队列、JSON 值、harness 主目录路径、启动环境、原生命令、Bubblewrap 沙箱参数、共享的文件操作规则、打包 ripgrep、输出保留、内存搜索过滤、时间与时区词汇、超时，以及官方包列表。"
+description: "共享工具家族的包映射：原子文件写入、文件锁、品牌化 id、双端队列、JSON 值、harness 主目录路径、启动环境、原生命令、Bubblewrap 沙箱参数、共享的文件操作规则、打包 ripgrep、输出保留、内存搜索过滤、时间与时区词汇、超时，以及官方包列表。"
 kind: "package-group"
 ---
 
@@ -40,6 +40,7 @@ kind: "package-group"
 | [`http-proxy/`](http-proxy/README.zh.md) | 解析出唯一的出站代理策略，并为 `fetch`、SDK agent（智能体）与 spawn 的子进程安装它 |
 | [`launch-environment/`](launch-environment/README.zh.md) | 冻结的启动环境，记住每个值来自哪一层 |
 | [`atomic-write/`](atomic-write/README.zh.md) | 原子文件替换与跨进程写锁 |
+| [`file-lock/`](file-lock/README.zh.md) | 按路径的跨进程锁，持有者退出时由内核释放 |
 | [`lazy-require/`](lazy-require/README.zh.md) | 在首次使用时按调用方位置加载兼容 CommonJS 的 Host 依赖 |
 | [`native-command/`](native-command/README.zh.md) | 直接运行宿主原生命令，绝不拼 shell 字符串 |
 | [`bwrap/`](bwrap/README.zh.md) | 构建 Bubblewrap 参数与诊断，把 Linux 命令的文件写入限制在沙箱策略之内 |

@@ -45,11 +45,11 @@ const localBin = join(packageDir, 'node_modules', '.bin')
 
 async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
   return ctx
 }
 
@@ -66,8 +66,8 @@ class ImageAdapter extends LlmAdapter {
 
 async function mountImageRegistry(dshHome: string): Promise<Context> {
   const ctx = await mountRegistry()
-  await ctx.plugin(LocalAttachmentStore, { dshHome })
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LocalAttachmentStore, { dshHome })
+  await ctx.use(LlmRuntime)
   ctx.llm.registerAdapter(['visual'], new ImageAdapter())
   return ctx
 }
@@ -305,7 +305,7 @@ describe('fixture server — crash recovery', () => {
 
   it('plugin unload during an outage stops reconnection and unregisters tools', async () => {
     const ctx = await mountRegistry()
-    const fiber = ctx.plugin(
+    const fiber = ctx.use(
       { name: 'mcp-client', inject: ['tools'], apply },
       crashConfig('ephemeral', { initialDelayMs: 8_000, maxDelayMs: 8_000, maxAttempts: 5 }),
     )

@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Context, FiberState, type Plugin } from '@deepseek-ai/cordis'
+import { Context, FiberState, type Component } from '@deepseek-ai/cordis'
 import { PluginPackages, readPluginMeta, type RuntimeResolution } from '@deepseek-ai/dsh-app-boot'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
@@ -18,8 +18,8 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-const activePlugin: Plugin.Function = () => {}
-const pendingPlugin: Plugin.Object = {
+const activePlugin: Component.Function = () => {}
+const pendingPlugin: Component.Object = {
   inject: ['neverReady'],
   apply() {},
 }
@@ -31,10 +31,10 @@ async function harness(baseUrl?: string): Promise<{
   const ctx = new Context()
   contexts.push(ctx)
   if (baseUrl !== undefined) ctx.baseUrl = baseUrl
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   ctx.loader.builtins.active = activePlugin
   ctx.loader.builtins.pending = pendingPlugin
-  await ctx.plugin(PluginInventoryGateway)
+  await ctx.use(PluginInventoryGateway)
   const inventory = ctx.get('pluginInventory') as PluginInventoryGateway
   return { ctx, inventory }
 }
@@ -79,7 +79,7 @@ describe('PluginInventoryGateway', () => {
       expect(readPluginMeta('local-plugin/feature', baseUrl)).toBeUndefined()
     }
     const { ctx, inventory } = await harness(baseUrl)
-    await ctx.plugin(PluginPackages, mode === 'runtime' ? { resolution } : {})
+    await ctx.use(PluginPackages, mode === 'runtime' ? { resolution } : {})
     await ctx.loader.create({ name: 'local-plugin/feature', disabled: true })
     expect((await inventory.list()).entries).toMatchObject([{
       enabled: false, fiberPhase: null, meta: { title: { en: 'Local plugin' }, description: { en: 'Local description' } },
@@ -106,7 +106,7 @@ describe('PluginInventoryGateway', () => {
       expect(readPluginMeta('local-plugin/feature', baseUrl)).toBeUndefined()
     }
     const { ctx, inventory } = await harness(baseUrl)
-    await ctx.plugin(PluginPackages, mode === 'runtime' ? { resolution } : {})
+    await ctx.use(PluginPackages, mode === 'runtime' ? { resolution } : {})
     ctx.provide('agentPresets', {
       compositionInventory: async () => [{
         id: 'local', isDefault: true,
@@ -159,7 +159,7 @@ describe('PluginInventoryGateway', () => {
       },
     }
     const entry = ctx.loader.resolve(await ctx.loader.create({ name: 'cordis:failing', config: { fail: true } }))
-    await expect(entry.fiber!.await()).rejects.toBe(failure)
+    await expect(entry.fiber!).rejects.toBe(failure)
     for (let index = 0; index < 2; index++) {
       expect((await inventory.list()).entries).toContainEqual({
         entryId: entry.id, moduleName: 'cordis:failing', enabled: true,
@@ -167,7 +167,7 @@ describe('PluginInventoryGateway', () => {
       })
     }
     await entry.update({ config: { fail: false } })
-    await entry.fiber!.await()
+    await entry.fiber!
     expect((await inventory.list()).entries).toContainEqual({
       entryId: entry.id, moduleName: 'cordis:failing', enabled: true, fiberPhase: 'active',
     })

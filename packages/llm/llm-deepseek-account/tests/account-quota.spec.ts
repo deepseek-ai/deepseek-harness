@@ -33,10 +33,10 @@ async function finishOf(ctx: Context, provider: string) {
 async function routeFor(token: string | undefined, provider: 'deepseek-account' | 'deepseek-official'): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   registerAccountSource(ctx, { token: () => token })
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(provider === 'deepseek-account' ? Account : ApiKey)
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(provider === 'deepseek-account' ? Account : ApiKey)
   return ctx
 }
 
@@ -68,11 +68,11 @@ it('reports an in-band account balance stream error as ACCOUNT_QUOTA', async () 
 it('still expires the stored credential on an account-route 401', async () => {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(LlmRuntime)
+  await ctx.use(LlmRuntime)
   const rejectToken = vi.fn(async (_token: string): Promise<void> => {})
   registerAccountSource(ctx, { token: () => 'account-token', reject: rejectToken })
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(Account)
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(Account)
   vi.spyOn(globalThis, 'fetch').mockImplementation(messagesOnly(() => new Response('Unauthorized', { status: 401 })))
   await expect(finishOf(ctx, 'deepseek-account')).resolves.toMatchObject({
     kind: 'error', failure: { code: 'ACCOUNT_TOKEN_INVALID' },

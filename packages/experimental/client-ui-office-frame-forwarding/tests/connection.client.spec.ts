@@ -203,12 +203,27 @@ test('paint queued during channel replacement cannot reuse its generation on the
   expect(requested).toBe(0)
 })
 
+test('rejects inconsistent page dimensions before reading pixels and propagates Remote failures', async () => {
+  const f = fixture(); await f.open()
+  const read = vi.spyOn(Blob.prototype, 'arrayBuffer')
+  // Each reply breaks only one of width, height and byte length, so no check can stand in for another.
+  for (const [width, height, bytes] of [[2, 1, 8], [1, 2, 8], [1, 1, 3]] as const) {
+    const result = f.doc.pagePreview(area)
+    ;(await f.next('pagePreview')).reply({ width, height, rgba: new Blob([new Uint8Array(bytes)]) })
+    await expect(result).rejects.toMatchObject({ code: 'gateway/internal', message: 'Invalid Office page response.' })
+  }
+  expect(read).not.toHaveBeenCalled()
+  const failed = f.doc.pagePreview(area)
+  ;(await f.next('pagePreview')).fail('expired')
+  await expect(failed).rejects.toThrow('expired')
+})
+
 test('static page pixels use pagePreview without a shared-frame request', async () => {
   const f = fixture(); await f.open()
   const result = f.doc.pagePreview({ x: 0, y: 0, width: 15, height: 15, pixelWidth: 1, pixelHeight: 1 })
   const call = await f.next('pagePreview'), rgba = Uint8Array.of(1, 2, 3, 4)
   expect(call.args[1]).not.toHaveProperty('frame')
-  call.reply({ width: 1, height: 1, rgba })
+  call.reply({ width: 1, height: 1, rgba: new Blob([rgba]) })
   expect(await result).toEqual({ width: 1, height: 1, rgba })
 })
 
@@ -537,9 +552,89 @@ test('disposal joins a closing view and waits for remaining releases after anoth
   f.wire.dispose()
 })
 
-test('rejects a remote document address before calling the local native Office remote', async () => {
+test('uses explicit hostId in OfficeOpenRequest and does not parse hostId from address', async () => {
   const f = fixture()
-  await expect(f.connection.open({ ...fields, address: 'dsh-resource://file/session/session//remote/file.docx?host=build' }))
-    .rejects.toMatchObject({ code: 'workspace-file/host-not-authorized', details: { host: 'build' } })
-  expect(f.remote.open).not.toHaveBeenCalled()
+  const remoteAddress = 'dsh-resource://file/session/session//remote/file.docx?host=build'
+  await f.connection.open({ ...fields, address: remoteAddress })
+  expect(f.remote.open).toHaveBeenLastCalledWith(
+    'session',
+    { address: remoteAddress, owner: brandString<OfficeOpenRequest['owner']>('tab'), revision: 1, path: 'file.docx' },
+    expect.any(AbortSignal),
+  )
+  await f.connection.open({ ...fields, address: remoteAddress, hostId: 'build' })
+  expect(f.remote.open).toHaveBeenLastCalledWith(
+    'session',
+    { address: remoteAddress, owner: brandString<OfficeOpenRequest['owner']>('tab'), revision: 1, hostId: 'build', path: 'file.docx' },
+    expect.any(AbortSignal),
+  )
+  f.wire.dispose()
+})
+
+test('forwards explicit hostId and releases a late-opened document on cancel', async () => {
+  const f = fixture()
+  const remoteAddress = 'dsh-resource://file/session/session/%2Fshared%2Ffile.docx?host=dev-01'
+  await f.connection.open({ ...fields, address: remoteAddress, hostId: 'dev-01', path: '/shared/file.docx' })
+  expect(f.remote.open).toHaveBeenLastCalledWith(
+    'session',
+    { address: remoteAddress, owner: brandString<OfficeOpenRequest['owner']>('tab'), revision: 1, hostId: 'dev-01', path: '/shared/file.docx' },
+    expect.any(AbortSignal),
+  )
+
+  // Cancelling while open is in flight aborts the Remote signal and releases a late document.
+  const gate = Promise.withResolvers<undefined>()
+  let receivedSignal: AbortSignal | undefined
+  f.setOpen(async function* (sig) {
+    receivedSignal = sig
+    await gate.promise
+    yield { kind: 'opened', document: native() } as never
+  })
+  const cancel = new AbortController()
+  const pending = f.connection.open({ ...fields, hostId: 'dev-02', path: '/shared/file.docx' }, undefined, cancel.signal)
+  const rejected = expect(pending).rejects.toThrow('superseded')
+  expect(f.remote.open).toHaveBeenLastCalledWith(
+    'session',
+    { address: 'address', owner: brandString<OfficeOpenRequest['owner']>('tab'), revision: 1, hostId: 'dev-02', path: '/shared/file.docx' },
+    expect.any(AbortSignal),
+  )
+  cancel.abort(new Error('superseded'))
+  expect(receivedSignal?.aborted).toBe(true)
+  gate.resolve(undefined)
+  const cleanup = await f.next('release')
+  expect(cleanup.args).toEqual(['doc'])
+  cleanup.reply()
+  await rejected
+  f.wire.dispose()
+})
+
+test.each(['before', 'after'] as const)('cancelling %s lease readiness releases the document without connecting a frame channel', async (when) => {
+  vi.useFakeTimers()
+  const wire = fakeFrameForwarding(), connect = vi.spyOn(wire.client, 'connect')
+  const { remote, next } = fakeRemote()
+  const cancel = new AbortController(), reason = new Error('preview replaced')
+  const waiting = Promise.withResolvers<undefined>(), ended = Promise.withResolvers<undefined>()
+  const dispose = vi.fn(async () => { ended.resolve(undefined) })
+  const connection = new OfficeConnection(wire.client, remote, () => ({
+    async *[Symbol.asyncIterator]() {
+      if (when === 'after') yield { value: {}, accept() {} }
+      // The next read starts after the first frame has resolved readiness.
+      waiting.resolve(undefined)
+      await ended.promise
+    },
+    dispose,
+  }))
+  try {
+    const rejected = expect(connection.open(fields, undefined, cancel.signal)).rejects.toBe(reason)
+    await waiting.promise
+    cancel.abort(reason)
+    const cleanup = await next('release')
+    cleanup.reply()
+    await rejected
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(remote.release).toHaveBeenCalledExactlyOnceWith(id)
+    expect(connect).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    ended.resolve(undefined)
+    wire.dispose()
+  }
 })

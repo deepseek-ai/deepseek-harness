@@ -20,9 +20,9 @@ it('cancels running account tasks with their inboxes retained and detaches with 
   ctx.provide('deepseekAccount', {
     registerRunningTaskReport: (report: () => boolean) => { reports.add(report); return () => { reports.delete(report) } },
   } as never)
-  const owner = ctx.plugin((scope) => { installAccountTaskCancellation(scope, 'deepseek-account') })
+  const owner = ctx.use((scope) => { installAccountTaskCancellation(scope, 'deepseek-account') })
   try {
-    await owner.await()
+    await owner
     expect([...reports].map(report => report())).toEqual([true])
     tasks[0]!.status = 'idle'
     expect([...reports].map(report => report())).toEqual([false])

@@ -188,8 +188,8 @@ describe('file actions', () => {
   it.each([false, true])('binds the optional Desktop adapter (%s) for the plugin lifetime', async (desktop) => {
     const bridge = native()
     if (desktop) vi.stubGlobal('dshDesktop', { fileActions: bridge })
-    const ctx = new Context(), fiber = ctx.plugin({ apply: clientApply })
-    await fiber.await()
+    const ctx = new Context(), fiber = ctx.use({ apply: clientApply })
+    await fiber
     expect(hostApply).not.toThrow()
     expect(ctx.fileActions.canSaveAs).toBe(desktop)
     await fiber.dispose()

@@ -181,7 +181,7 @@ interface Maintenance {
  * @returns the Agent, not yet registered.
  */
 export function sessionAgent(ctx: Context, session: Session): TestAgent {
-  const scope = ctx.plugin(() => {})
+  const scope = ctx.use(() => {})
   const inbox = createInboxStub()
   let maintenance: Maintenance | undefined
   let wakes = 0
@@ -387,9 +387,9 @@ export interface Opened {
   /** Data of the worktree service's creation records for the Session, in log order. */
   readonly created: unknown[]
   /** Fiber of the worktree service. */
-  readonly service: ReturnType<Context['plugin']>
+  readonly service: ReturnType<Context['use']>
   /** Fiber of the plugin that holds the turn of entering messages, or undefined in a composition without one. */
-  readonly holder: ReturnType<Context['plugin']> | undefined
+  readonly holder: ReturnType<Context['use']> | undefined
 }
 
 /** What an {@link open} composition mounts beside the worktree service. */
@@ -414,19 +414,19 @@ export async function open(cwd: string, options: OpenOptions = {}): Promise<Open
   const ctx = new Context()
   const sandbox: SandboxRecord = { calls: [], failure: undefined, gate: undefined }
   try {
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(LocalFileSystem, { cwd })
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(RecordingSandbox, sandbox)
-    await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: cwd })
-    await ctx.plugin(WorkingDirectoryService)
-    const service = ctx.plugin(WorktreeService, options.config ?? {})
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(LocalFileSystem, { cwd })
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(RecordingSandbox, sandbox)
+    await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: cwd })
+    await ctx.use(WorkingDirectoryService)
+    const service = ctx.use(WorktreeService, options.config ?? {})
     await service
-    const holder = options.holds === false ? undefined : ctx.plugin(turnHolder)
+    const holder = options.holds === false ? undefined : ctx.use(turnHolder)
     if (holder !== undefined) await holder
     const session = await createLiveSession(ctx, {
       id: brandString<SessionId>(`worktree-session-${Math.random().toString(36).slice(2)}`), meta: { cwd },

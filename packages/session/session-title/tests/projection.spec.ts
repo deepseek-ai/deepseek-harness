@@ -15,11 +15,11 @@ const CONFIG = { fallbackMaxWords: 8, fallbackMaxBytes: 64, maxTitleBytes: 256 }
 
 async function harness(withTitleService: boolean): Promise<{ ctx: Context; session: Session }> {
   const ctx = new Context()
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(AgentRegistry)
-  if (withTitleService) await ctx.plugin(SessionTitleService, CONFIG)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(AgentRegistry)
+  if (withTitleService) await ctx.use(SessionTitleService, CONFIG)
   return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('titled') }) }
 }
 
@@ -87,14 +87,15 @@ describe('title projection unit', () => {
   it('folds titles already in the log when the service mounts late (lazy cell build)', async () => {
     const { ctx, session } = await harness(false)
     appendTitle(session, 'Pre-mount title')
-    await ctx.plugin(SessionTitleService, CONFIG)
+    await ctx.use(SessionTitleService, CONFIG)
     expect(ctx.sessionProjections.getProjections(session).values.title).toBe('Pre-mount title')
   })
 
   it('has no title key without the title service, and drops it when the service unloads (HMR safety)', async () => {
     const { ctx, session } = await harness(false)
     expect('title' in ctx.sessionProjections.getProjections(session).values).toBe(false)
-    const fiber = await ctx.plugin(SessionTitleService, CONFIG)
+    const fiber = ctx.use(SessionTitleService, CONFIG)
+    await fiber
     appendTitle(session, 'Ephemeral')
     expect(ctx.sessionProjections.getProjections(session).values.title).toBe('Ephemeral')
     await fiber.dispose()
@@ -110,7 +111,7 @@ describe('title projection unit', () => {
         source: { kind: 'user' },
       }), { surfaceOp: 'append' })
     }
-    await ctx.plugin(SessionTitleService, CONFIG)
+    await ctx.use(SessionTitleService, CONFIG)
 
     const state = checkpointRowsOf(ctx, session).titleInput?.val
     expect(state).toMatchObject({ count: 5_000, first: { text: 'message 0' }, lastSeq: session.seq - 1 })

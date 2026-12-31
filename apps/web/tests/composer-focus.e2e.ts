@@ -7,7 +7,7 @@ import {
   assertFixtureInventory, compareOrRefreshGolden, launchWebScaffold, seedSession, watchConsole, webSnapshotMode,
 } from './scaffold.ts'
 import { createChatScrollFixture } from './chat-scroll-fixture.ts'
-import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
+import { connectFreshWorkspace, newEnglishPage, saveFailureShot, settleComposerHeight } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./expected/composer-focus', import.meta.url))
 const EXPECTED = join(SNAPSHOT_DIR, 'focus.expected.md')
@@ -123,7 +123,7 @@ async function exerciseComposer(page: Page): Promise<string[]> {
   const points = await page.locator('[data-composer-card]').evaluate((card) => {
     const box = card.getBoundingClientRect()
     const scroll = card.querySelector('[data-input-scroll]')!.getBoundingClientRect()
-    const rowElement = card.querySelector('[data-input-scroll]')!.nextElementSibling!
+    const rowElement = card.lastElementChild!
     const row = rowElement.getBoundingClientRect()
     const tools = rowElement.firstElementChild!.getBoundingClientRect()
     const trailing = rowElement.lastElementChild!.getBoundingClientRect()
@@ -170,6 +170,7 @@ async function exerciseComposer(page: Page): Promise<string[]> {
     expect(await selectionState(page)).toEqual(beforeResize)
   }
   observations.push('- resizing through 390px, 768px and 1680px preserves the editor, focus, draft and caret')
+  await settleComposerHeight(page)
   observations.push(await exerciseKeyboardViewport(page))
   return observations
 }
@@ -262,6 +263,7 @@ it('keeps mobile submission keyboard navigation in the composer while retaining 
             await page.keyboard.press(next)
             expect(await input.evaluate(element => document.activeElement === element)).toBe(true)
             await page.keyboard.press(next)
+            expect(await page.getByRole('button', { name: 'Expand composer', exact: true }).count()).toBe(0)
             const attachment = page.getByRole('button', { name: 'Add files or run commands', exact: true })
             expect(await attachment.evaluate(element => document.activeElement === element)).toBe(true)
             observations.push(`- ${platform}: clears the draft; focus remains on the composer card through response completion, then advances to the editor and attachment button`)

@@ -54,10 +54,10 @@ describe.skipIf(!isWin32 || !pwshAvailable())('pwsh-sandbox real ACL confinement
     escapeFile = join(scratchRoot, 'escaped.txt')
 
     const ctx = new Context()
-    await ctx.plugin(LocalSandboxProvider, {})
-    await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: writableDir })
-    await ctx.plugin(LocalSubprocessRuntime)
-    await ctx.plugin(SandboxPwshExecutor, {})
+    await ctx.use(LocalSandboxProvider, {})
+    await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: writableDir })
+    await ctx.use(LocalSubprocessRuntime)
+    await ctx.use(SandboxPwshExecutor, {})
     executor = ctx.shell as SandboxPwshExecutor
   })
 

@@ -35,8 +35,8 @@ const testToolSignal = new AbortController().signal
 async function harness(config: Config = {}): Promise<Context> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, {})
-  await ctx.plugin(RepeatToolGuard, config)
+  await ctx.use(AgentLoop, {})
+  await ctx.use(RepeatToolGuard, config)
   ctx.tools.register(defineContentToolFixture({ name: 'probe', description: 'p', parameters: {}, async execute() { return [{ type: 'text', text: 'ok' }] } }))
   ctx.tools.register(defineContentToolFixture({ name: 'other', description: 'o', parameters: {}, async execute() { return [{ type: 'text', text: 'ok' }] } }))
   return ctx
@@ -368,9 +368,10 @@ describe('chain semantics', () => {
     // Loop agents are torn down by disposing the scope that created them
     // (the loop.spec pattern): a child plugin fiber owns `first`.
     let first!: Agent
-    const fiber = await ctx.plugin(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       first = await createTestAgent(inner, brandString<SessionId>('reused'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
+    await fiber
     first.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
     await waitForIdle(ctx, first)
     await fiber.dispose()
@@ -481,34 +482,34 @@ describe('config validation fails loud', () => {
   async function spine(): Promise<Context> {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(AgentLoop, {})
     return ctx
   }
 
   it('rejects an empty thresholds list', async () => {
     const ctx = await spine()
-    await expect(ctx.plugin(RepeatToolGuard, { thresholds: [] })).rejects.toThrow(/must not be empty/)
+    await expect(ctx.use(RepeatToolGuard, { thresholds: [] })).rejects.toThrow(/must not be empty/)
   })
 
   it('rejects a threshold below 2', async () => {
     const ctx = await spine()
-    await expect(ctx.plugin(RepeatToolGuard, { thresholds: [1, 3] })).rejects.toThrow(/integer >= 2/)
+    await expect(ctx.use(RepeatToolGuard, { thresholds: [1, 3] })).rejects.toThrow(/integer >= 2/)
   })
 
   it('rejects a non-integer threshold', async () => {
     const ctx = await spine()
-    await expect(ctx.plugin(RepeatToolGuard, { thresholds: [2.5] })).rejects.toThrow(/integer >= 2/)
+    await expect(ctx.use(RepeatToolGuard, { thresholds: [2.5] })).rejects.toThrow(/integer >= 2/)
   })
 
   it('rejects duplicate thresholds', async () => {
     const ctx = await spine()
-    await expect(ctx.plugin(RepeatToolGuard, { thresholds: [3, 3] })).rejects.toThrow(/duplicates/)
+    await expect(ctx.use(RepeatToolGuard, { thresholds: [3, 3] })).rejects.toThrow(/duplicates/)
   })
 
   it('rejects a non-positive or fractional argumentsPreviewChars', async () => {
     const ctx = await spine()
-    await expect(ctx.plugin(RepeatToolGuard, { argumentsPreviewChars: 0 })).rejects.toThrow(/argumentsPreviewChars/)
+    await expect(ctx.use(RepeatToolGuard, { argumentsPreviewChars: 0 })).rejects.toThrow(/argumentsPreviewChars/)
     const ctx2 = await spine()
-    await expect(ctx2.plugin(RepeatToolGuard, { argumentsPreviewChars: 12.5 })).rejects.toThrow(/argumentsPreviewChars/)
+    await expect(ctx2.use(RepeatToolGuard, { argumentsPreviewChars: 12.5 })).rejects.toThrow(/argumentsPreviewChars/)
   })
 })

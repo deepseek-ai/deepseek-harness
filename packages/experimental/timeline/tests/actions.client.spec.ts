@@ -1,11 +1,12 @@
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { describe, expect, it, vi } from 'vitest'
 import { SessionId } from '@deepseek-ai/dsh-session/types'
-import type {
-  ISessions,
-  SessionFace,
-  SessionReference,
-  SessionSnapshot,
+import {
+  EMPTY_INBOX_DISPLAY,
+  type ISessions,
+  type SessionFace,
+  type SessionReference,
+  type SessionSnapshot,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import { createTaskRequester } from '../src/client/actions.ts'
 import type { TaskRequest } from '../src/client/actions.ts'
@@ -26,7 +27,7 @@ function fixture(running = false) {
     running,
     removed: false,
     openState: 'open',
-    pendingSubmissions: [],
+    inbox: EMPTY_INBOX_DISPLAY,
     subagent: null,
     openError: null,
     hasMore: false,

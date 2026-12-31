@@ -346,7 +346,7 @@ describe('official connector cards', () => {
     expect(await action).toEqual({ status: 'unconfirmed', reason: 'closing' })
     expect(f.card()).toEqual({ cardId, action: ACTION, phase: 'unconfirmed' })
     gate.resolve(applied)
-    await f.ctx.plugin(PluginRecommendations)
+    await f.ctx.use(PluginRecommendations)
     f.manager.listBundles.mockResolvedValue([{ ...feishu, enabled: true }])
     expect(await f.act('dismiss')).toEqual(decision('enabled'))
     expect(f.manager.installBundle).toHaveBeenCalledOnce()

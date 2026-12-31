@@ -15,14 +15,14 @@ afterEach(async () => {
 export async function mountQQ(input: Partial<QQConfig> = {}) {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(Http)
-  await ctx.plugin(Satori)
-  await ctx.plugin(Markdown)
+  await ctx.use(Http)
+  await ctx.use(Satori)
+  await ctx.use(Markdown)
   ctx.on('http/fetch', () => {
     throw new Error('unexpected network request')
   })
   const config: QQConfig = Config({ appId: '102106848', secret: 'secret', transport: 'none', ...input } as QQConfig)
-  await ctx.plugin(QQBot, config)
+  await ctx.use(QQBot, config)
   const bot = ctx.bots[0] as QQBot
   // Offline uploads (renderCorpus prepares for real): the file_info is derived from the resource.
   bot.upload = async ref => ({ key: `file_info:${ref.kind}:${ref.src}` })

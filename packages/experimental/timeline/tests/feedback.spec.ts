@@ -120,7 +120,8 @@ describe('user-owned Timeline feedback', () => {
       expect(JSON.stringify(result.content)).toContain('Two restart checks remain.')
       const savedView = f.view()
       await f.plugin.dispose()
-      const loaded = await f.ctx.plugin(Timeline, { intervalMs: 86400000, rollupFactors: [] })
+      const loaded = f.ctx.use(Timeline, { intervalMs: 86400000, rollupFactors: [] })
+      await loaded
       try {
         expect(f.view()).toEqual(savedView)
       } finally {
@@ -163,7 +164,7 @@ describe('user-owned Timeline feedback', () => {
       expect(f.view().annotations).toEqual([])
       put.mockRestore()
       await f.plugin.dispose()
-      await f.ctx.plugin(Timeline, { intervalMs: 86400000, rollupFactors: [] })
+      await f.ctx.use(Timeline, { intervalMs: 86400000, rollupFactors: [] })
       const result = await f.ctx.timeline.edit(request)
       expect(result).toMatchObject({
         action: 'annotate',

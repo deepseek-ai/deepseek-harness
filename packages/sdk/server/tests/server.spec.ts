@@ -51,7 +51,7 @@ function testContext(): Context {
 /** Fresh prompt-fixture Context with its own Memory provider; every call site is inside one test. */
 async function memoryContext(): Promise<Context> {
   const ctx = testContext()
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   return ctx
 }
 
@@ -111,10 +111,10 @@ async function mockCompletionServer(): Promise<{ url: string; requests: unknown[
 async function makeHarness(storageDir: string, workingDirectory = false) {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx, { workingDirectory })
-  await ctx.plugin(AgentLoop, {})
+  await ctx.use(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(SubagentRuntime)
-  await ctx.plugin(JsonlSessionPersistence, { root: storageDir })
+  await ctx.use(SubagentRuntime)
+  await ctx.use(JsonlSessionPersistence, { root: storageDir })
   await new Promise(resolve => setTimeout(resolve, 50))
   return ctx
 }
@@ -552,11 +552,11 @@ describe('HarnessSdkJsonRpcServer', () => {
     await server.shutdown()
   })
 
-  it('reports an unloaded agent registry as a disposed agent', async () => {
+  it.each(['standalone', 'injected'])('reports an unloading or unloaded registry as a disposed agent (%s)', async (mode) => {
     const fixtureCtx = await memoryContext()
     const agent = await promptAgentFixture(fixtureCtx, { id: brandString<SessionId>('unregistered'), followup: vi.fn<Agent['followup']>() })
     const ctx = testContext()
-    const registry = await ctx.plugin({
+    const registry = ctx.use({
       name: 'test-agent-registry',
       apply(registryCtx: Context) {
         registryCtx.provide('agents', {
@@ -565,13 +565,20 @@ describe('HarnessSdkJsonRpcServer', () => {
         })
       },
     })
-    const server = await initializedServer(ctx)
+    await registry
+    const injected = mode === 'injected' ? ctx.inject(['agents'], () => {}) : undefined
+    if (injected !== undefined) await injected
+    const scope = injected?.ctx ?? ctx
+    const server = await initializedServer(scope)
     const prompt = () => server.prompt({ sessionId: 'unregistered', contentBlocks: [{ type: 'text', text: 'hi' }] })
     await prompt()
 
-    await registry.dispose()
-
-    await expect(prompt()).rejects.toThrow(/^session agent was disposed outside the server: unregistered; the agent loop was unloaded$/)
+    const failure = /^session agent was disposed outside the server: unregistered; the agent loop was unloaded$/
+    const disposing = registry.dispose()
+    if (mode === 'injected') expect(scope.agents.get(agent.id)).toBe(agent)
+    await expect(server.wait({ sessionId: 'unregistered' })).rejects.toThrow(failure)
+    await disposing
+    await expect(prompt()).rejects.toThrow(failure)
     await server.shutdown()
   })
 
@@ -606,10 +613,10 @@ describe('HarnessSdkJsonRpcServer', () => {
 
   it('forwards whole-agent status without attributing a turn outcome', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     const transport = new FakeTransport()
     const server = new HarnessSdkJsonRpcServer(ctx, transport)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('message-outcome') })
@@ -1163,8 +1170,8 @@ describe('HarnessSdkJsonRpcServer', () => {
     const storageDir = await mkdtemp(join(tmpdir(), 'dsh-jsonrpc-existing-llm-'))
     const ctx = await makeHarness(storageDir)
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek, { models: [{ id: 'preinstalled-model' }] })
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek, { models: [{ id: 'preinstalled-model' }] })
     try {
       const server = new HarnessSdkJsonRpcServer(ctx, new FakeTransport())
       const inspect = server as unknown as { hasAdapterFor(provider: string): boolean }
@@ -1190,7 +1197,7 @@ describe('HarnessSdkJsonRpcServer', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
     // A loopback endpoint keeps the fallback-mounted official route off the network; no request is sent.
     vi.stubEnv('DEEPSEEK_BASE_URL', 'http://127.0.0.1:9/anthropic')
-    if (mounted) await ctx.plugin(DeepSeekAuth)
+    if (mounted) await ctx.use(DeepSeekAuth)
     const officialRoute = (): boolean => ctx.get('llm')?.listProviders().some(provider => provider.id === 'deepseek-official') ?? false
     // Reported as a boolean: a failed assertion must not print the service and its context.
     const authentication = (): boolean => ctx.get('deepseekAuth') !== undefined
@@ -1215,7 +1222,7 @@ describe('HarnessSdkJsonRpcServer', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
     // The official route rejects a base URL that is no HTTP(S) root while it mounts.
     vi.stubEnv('DEEPSEEK_BASE_URL', 'ftp://deepseek.test/anthropic')
-    if (mounted) await ctx.plugin(DeepSeekAuth)
+    if (mounted) await ctx.use(DeepSeekAuth)
     const authentication = (): boolean => ctx.get('deepseekAuth') !== undefined
     try {
       const server = new HarnessSdkJsonRpcServer(ctx, new FakeTransport())
@@ -1238,7 +1245,7 @@ describe('HarnessSdkJsonRpcServer', () => {
     try {
       const server = new HarnessSdkJsonRpcServer(ctx, new FakeTransport())
       await server.initialize({ cwd: storageDir, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
-      const [route] = ctx.registry.get(LlmDeepSeek)?.fibers ?? []
+      const [route] = ctx[Context.components].get(LlmDeepSeek)?.fibers ?? []
       if (route === undefined) throw new Error('expected the fallback route fiber')
       const rawDispose = route.dispose
       const failure = new Error('route teardown failed')
@@ -1258,8 +1265,8 @@ describe('HarnessSdkJsonRpcServer', () => {
     const storageDir = await mkdtemp(join(tmpdir(), 'dsh-jsonrpc-new-llm-'))
     const ctx = await makeHarness(storageDir)
     vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
-    await ctx.plugin(DeepSeekAuth)
-    await ctx.plugin(LlmDeepSeek)
+    await ctx.use(DeepSeekAuth)
+    await ctx.use(LlmDeepSeek)
     try {
       const server = new HarnessSdkJsonRpcServer(ctx, new FakeTransport())
 
@@ -1474,7 +1481,7 @@ describe('HarnessSdkJsonRpcServer', () => {
   it('resolves a relative cwd before creating the session', async () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, {})
+    await ctx.use(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('answer')], {
       efforts: [{ id: brandString<ReasoningEffortId>('high'), name: 'High' }],
     }))

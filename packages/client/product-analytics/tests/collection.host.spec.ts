@@ -29,7 +29,7 @@ afterEach(async () => { for (const dispose of cleanup.splice(0).reverse()) await
 async function memoryContext(): Promise<Context> {
   const ctx = new Context()
   cleanup.push(() => ctx.fiber.dispose())
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.use(MemorySessionDataService)
   return ctx
 }
 
@@ -42,7 +42,8 @@ async function setup(enabled: boolean, web = false) {
   ctx.provide('deepseekAccount', { getDeviceIdentity } as never)
   ctx.provide('webServer', {} as never)
   ctx.provide('productTelemetry', { emit } as never)
-  const fiber = await ctx.plugin(Analytics, { enabled, appVersion: 'test-version' })
+  const fiber = ctx.use(Analytics, { enabled, appVersion: 'test-version' })
+  await fiber
   return { ctx, fiber, getDeviceIdentity, emit }
 }
 
@@ -113,16 +114,18 @@ it('writes the selected event through the real exporter to an isolated collector
   ctx.provide('credentials', { readRecord: async () => undefined } as never)
   ctx.provide('deepseekAccount', { getDeviceIdentity: async () => undefined } as never)
   ctx.provide('webServer', {} as never)
-  await ctx.plugin(OTel)
-  const exporter = await ctx.plugin(ProductTelemetry, TelemetryConfig({ endpoint: `http://127.0.0.1:${address.port}/v1/logs`, serviceName: 'test', serviceVersion: '1', compression: 'none' }))
-  const analytics = await ctx.plugin(Analytics, { enabled: true })
+  await ctx.use(OTel)
+  const exporter = ctx.use(ProductTelemetry, TelemetryConfig({ endpoint: `http://127.0.0.1:${address.port}/v1/logs`, serviceName: 'test', serviceVersion: '1', compression: 'none' }))
+  await exporter
+  const analytics = ctx.use(Analytics, { enabled: true })
+  await analytics
   await ctx.productAnalytics.report({ eventName: 'api_key_save_click', timestamp: 1_800_000_000_000, attributes: {} })
   await analytics.dispose()
   const { cpu_physical_core_count: _cores, ...partialEnvironment } = environment
   vi.mocked(collectEnvironment).mockResolvedValueOnce({ ...partialEnvironment, os_version_full: '10.0.26300.9458',
     missing_fields: { cpu_physical_core_count: 'timeout' },
   })
-  await ctx.plugin(Analytics, { enabled: true })
+  await ctx.use(Analytics, { enabled: true })
   await ctx.productAnalytics.report({ eventName: 'api_key_save_click', timestamp: 1_800_000_000_001, attributes: {} })
   await exporter.dispose()
   expect(captures).toHaveLength(1)
@@ -173,7 +176,7 @@ it('requires the exporter even when collection is disabled', async () => {
   const ctx = new Context()
   cleanup.push(() => ctx.fiber.dispose())
   ctx.provide('deepseekAccount', { getDeviceIdentity: async () => undefined } as never)
-  const fiber = ctx.plugin(Analytics, { enabled: false })
+  const fiber = ctx.use(Analytics, { enabled: false })
   await Promise.resolve()
   expect(ctx.get('productAnalytics')).toBeUndefined()
   ctx.provide('productTelemetry', { emit: vi.fn() } as never)

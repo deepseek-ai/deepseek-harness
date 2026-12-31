@@ -499,7 +499,7 @@ describe('installFailLoud', () => {
             state: 3,
             inject: {},
             ctx: { get: () => undefined },
-            await: async () => { throw error },
+            settle: async () => ({ state: 3, reason: error }),
           },
         })),
       },
@@ -763,7 +763,7 @@ describe('auditStartupEntries', () => {
       isDisposed: boolean
       inject: Record<string, unknown>
       ctx: { get(name: string): unknown }
-      await(): Promise<unknown>
+      settle(): Promise<{ state: number; value?: unknown; reason?: unknown }>
     }
     disabled?: boolean
     options: { id: string; name: string }
@@ -786,7 +786,7 @@ describe('auditStartupEntries', () => {
     isDisposed: state === 4,
     inject,
     ctx: { get: name => services.includes(name) ? {} : undefined },
-    await: error === undefined ? async () => undefined : async () => { throw error },
+    settle: async () => error === undefined ? { state, value: undefined } : { state, reason: error },
   })
 
   it('ignores active, disabled, and absent required entries', async () => {
@@ -1079,6 +1079,16 @@ describe('boot', () => {
     expect(error.startup?.messages.some(message => message.args.some(arg => arg instanceof Error && arg.message.includes('missing.mjs')))).toBe(true)
   })
 
+  it('reports a module that throws undefined as an import failure', async () => {
+    const dir = tmp()
+    const config = join(dir, 'cordis.yml')
+    writeFileSync(join(dir, 'throws.mjs'), 'throw undefined\n')
+    writeFileSync(config, '- id: webserver\n  name: ./throws.mjs\n')
+    const failure = await boot(NAME, config).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(StartupError)
+    expect((failure as StartupError).entries[0]?.outcome).toStrictEqual({ kind: 'failed', error: undefined, phase: 'failed to import' })
+  })
+
   it('retains warnings and errors from asynchronous failed-startup cleanup', async () => {
     const dir = tmp()
     const marker = join(dir, 'cleanup.txt')
@@ -1291,6 +1301,31 @@ describe('boot', () => {
     ].join('\n'))
     const ctx = await boot(NAME, join(dir, 'cordis.yml'))
     expect(ctx.get('loader')).toBeUndefined()
+  })
+
+  it('skips the startup audit while root teardown still retains the Loader', async () => {
+    const dir = tmp()
+    writeFileSync(join(dir, 'cordis.yml'), '- id: optional\n  name: ./missing.mjs\n')
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const release = Promise.withResolvers<undefined>()
+    let disposing: Promise<void> | undefined
+    try {
+      const ctx = await boot(NAME, join(dir, 'cordis.yml'), [], async (ctx) => {
+        await ctx.inject(['dshPath'], (scope) => { scope.effect(() => () => release.promise) })
+        const settle = ctx.loader.await.bind(ctx.loader)
+        vi.spyOn(ctx.loader, 'await').mockImplementation(async () => {
+          await settle()
+          disposing = ctx.fiber.dispose()
+        })
+      })
+      expect(disposing).toBeDefined()
+      expect(ctx.get('loader')).toBeDefined()
+      expect(write).not.toHaveBeenCalledWith(expect.stringContaining(`${NAME}: warning:`))
+    } finally {
+      write.mockRestore()
+      release.resolve(undefined)
+      await disposing
+    }
   })
 
   it('returns when disposal completes before root entry creation returns', async () => {

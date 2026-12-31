@@ -52,9 +52,9 @@ export async function configurationFixture(
     })
     onTestFinished(async () => { await ctx.fiber.dispose() })
     if (options.hmr !== false) {
-      await ctx.plugin(Timer)
-      const hmr = ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
-      await hmr.await()
+      await ctx.use(Timer)
+      const hmr = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+      await hmr
       await ctx.hmr.runExclusive(async () => {})
     }
     return ctx

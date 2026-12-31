@@ -1,5 +1,5 @@
 /** Cordis dispatch snapshots skip listeners removed before their turn (upstream #242). */
-import { Context } from '@deepseek-ai/cordis'
+import { Context, type Disposable } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 const event = Symbol('events-removal')
@@ -82,9 +82,9 @@ describe('Cordis listener removal during dispatch', () => {
     const removed = vi.fn()
     const remaining = vi.fn()
     const loaded: number[] = []
-    const child = ctx.plugin((fiberCtx: Context, config: { n: number }) => {
+    const child = ctx.use((fiberCtx: Context, config: { n: number }) => {
       loaded.push(config.n)
-      const holder: { dispose?: () => boolean } = {}
+      const holder: { dispose?: Disposable<void> } = {}
       fiberCtx.on('internal/update', (_config, next) => {
         holder.dispose?.()
         return next()

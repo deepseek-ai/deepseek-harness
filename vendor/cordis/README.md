@@ -51,8 +51,8 @@ const greeter = Object.assign((ctx: Context) => {
 })
 
 const root = new Context()
-await root.plugin(Counter)
-await root.plugin(greeter)
+await root.use(Counter)
+await root.use(greeter)
 
 root.emit('app/ready', 'started')
 await root.fiber.dispose()
@@ -61,7 +61,7 @@ await root.fiber.dispose()
 The important pieces are:
 
 - `new Context()` creates the root dependency container.
-- `ctx.plugin()` starts a plugin and returns a `Fiber`.
+- `ctx.use()` starts a plugin and returns its `Fiber`; awaiting the fiber resolves to the class instance once it is active.
 - `inject` tells Cordis which services must exist before the plugin runs.
 - Effects, event listeners, and services are removed when their owning fiber is
   disposed.
@@ -106,10 +106,12 @@ Schemas may return `Volatile<T>` references, whose values are read through `.get
 
 ## Configuration access
 
-`fiber.rawConfig` reads or retains the raw input for a later activation. Assigning it does not validate, update the running instance or trigger a restart. Registry wrappers route raw writes, updates and restarts through the same canonical fiber. `fiber.resolveConfig(candidate)` evaluates the fiber's config hooks and schema without publishing the result; any services used by those hooks must already be available. `fiber.effectiveConfig` returns the object passed to activation or the latest successful update that retained the instance, without re-parsing. Rejected or superseded updates do not replace it. Volatile updates preserve its references. It is undefined before activation and stays readable after unload, so consumers that require a running instance also check the fiber state.
+`fiber.rawConfig` reads or retains the raw input for a later activation. Assigning it does not validate, update the running instance or trigger a restart. `fiber.resolveConfig(candidate)` evaluates the fiber's config hooks and schema without publishing the result; any services used by those hooks must already be available. `fiber.effectiveConfig` returns the object passed to activation or the latest successful update that retained the instance, without re-parsing. Rejected or superseded updates do not replace it. Volatile updates preserve its references. It is undefined before activation and stays readable after unload, so consumers that require a running instance also check the fiber state.
 
 Use `fiber.update()` for an ordinary config change and await its result for completion. The `internal/config(fiber, next)` waterfall resolves candidates, `internal/commit` requests persistence unless `noSave` is set, and `internal/update(config, next)` either retains the instance or awaits the restart returned by `next()`. Loader retains raw input separately when committing only volatile values into the running object.
 
 ## Lifecycle completion
 
 Service providers retain their implementations until dependent fibers finish unloading. Errors from superseded activations are logged without failing the replacement state. A disposed instance cannot access its released injections. A failed fiber requires an explicit `update()` to recover, including after its dependencies change.
+
+A fiber is thenable. `await fiber` waits until no lifecycle phase is in flight, then resolves to the class instance of an `ACTIVE` fiber (`undefined` for other plugin shapes) and rejects with the failure of a `FAILED` fiber, `FiberError('PENDING')` for a fiber waiting for services (its `inject` lists them) or `FiberError('DISPOSED')`. `onFulfilled` receives a thenable instance without unwrapping it. `fiber.settle()` waits the same way and resolves to the settled snapshot without rejecting; `fiber.snapshot` returns the current state with its data (`inject`, `value`, `reason` or the in-flight `inertia`). The deprecated `fiber.await()` resolves without a value and rejects only for a `FAILED` fiber.

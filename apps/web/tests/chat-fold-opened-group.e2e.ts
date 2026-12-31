@@ -1,9 +1,9 @@
 /**
  * Scroll continuity when "On next message" folds a process group the reader opened. The latest Turn has
  * one Step; the reader opened its group and expanded the reasoning inside, so the group body is capped and
- * scrollable, then sends the next message from the floor. Agent maintenance keeps the accepted message in
- * the inbox, so its echo folds the group before the new Turn starts, and only the fold moves the view while
- * the scrollport is sampled on every animation frame.
+ * scrollable, then sends the next message from the floor. An `agent/pre-step` hook holds the claimed
+ * message in `inbox.admitting`, so its echo folds the group before the new Step starts, and only the fold
+ * moves the view while the scrollport is sampled on every animation frame.
  *
  * - A long answer leaves the folded group above the viewport. The scroll position changes in one direction
  *   only: the fold never scrolls the view away and then snaps it back.
@@ -204,7 +204,7 @@ interface World {
   readonly page: Page
   readonly session: SessionId
   readonly tripwire: ReturnType<typeof watchConsole>
-  /** Ends the Agent maintenance that keeps the accepted message in the inbox; the new Turn starts after this. */
+  /** Releases the `agent/pre-step` pause holding the claimed message in `inbox.admitting`. */
   readonly releaseTurn: () => void
   /** Releases the held model stream; the new Step's output arrives after this. */
   readonly releaseModel: () => void
@@ -261,7 +261,11 @@ async function sendFromOpenedGroup(browser: Browser, id: string, answerParagraph
     await toBottom(page)
     const resolved = await scaffold.ctx.sessionController.resolveAgent(session)
     if ('error' in resolved) throw resolved.error
-    maintenance = resolved.agent.runMaintenance(() => turn.promise)
+    const disposePreStep = scaffold.ctx.on('agent/pre-step', async ({ agent }, next) => {
+      if (agent.id === session) await turn.promise
+      return await next()
+    })
+    maintenance = turn.promise.finally(disposePreStep)
     const ended = new Promise<void>((resolveEnded, reject) => {
       const timer = setTimeout(() => { off(); reject(new Error(`${id}: no turn/end within 60000ms`)) }, 60_000)
       const off = scaffold.ctx.on('session/event', (owner: { id: SessionId }, event: SessionEvent) => {
@@ -276,7 +280,7 @@ async function sendFromOpenedGroup(browser: Browser, id: string, answerParagraph
     await startTrace(page)
     await page.locator(`${ROOT} [data-composer-input][contenteditable="true"]`).last().fill(NEXT_INPUT)
     await page.locator(ROOT).getByRole('button', { name: 'Send message', exact: true }).click()
-    await page.locator(`${ROOT} [data-submission-echo]`).waitFor()
+    await page.locator(`${ROOT} [data-chat-flow]`, { hasText: NEXT_INPUT }).waitFor()
     await stableScroll(page)
     return {
       scaffold, page, session, tripwire, ended, close,
@@ -304,10 +308,11 @@ describe.skipIf(MODE === 'record')('web e2e: next-message fold of an opened proc
     const world = await sendFromOpenedGroup(browser, 'long', 30)
     try {
       const { frames } = await readTrace(world.page)
+      const foldStart = frames.findIndex(frame => frame.folding)
       const steps = movements(frames)
       const reversals = steps.filter((step, index) => index > 0 && Math.sign(step) !== Math.sign(steps[index - 1]!)).length
       // Soft assertions let the held Turn finish, so a failure reports the curve instead of replay leftovers.
-      expect.soft(frames.some(frame => frame.folding), 'the message folds the opened group').toBe(true)
+      expect.soft(foldStart >= 0, 'the message folds the opened group').toBe(true)
       expect.soft(reversals, `scroll direction changes; per-frame movements ${JSON.stringify(steps)}`).toBe(0)
       const settled = frames.at(-1)!
       expect.soft(settled.floor - settled.top, 'distance from the floor after the fold').toBeLessThanOrEqual(1)

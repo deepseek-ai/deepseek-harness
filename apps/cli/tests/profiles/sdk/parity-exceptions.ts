@@ -39,6 +39,8 @@ export const parityExceptions: readonly ParityException[] = [
   { kind: 'section', key: 'runtime-context/app:web-surface', side: 'desktop', reason: webSurface },
   { kind: 'section', key: 'harness:source', side: 'desktop', reason: harnessSource },
   { kind: 'section', key: 'runtime-context/harness:source', side: 'desktop', reason: harnessSource },
+  { kind: 'config', key: 'tool-cua', side: 'desktop',
+    reason: 'Desktop opts its standard preset into native Computer use when enabled. The SDK profile has no preset.' },
   { kind: 'config', key: 'tool-plugin-manager:/disabled',
     reason: 'Desktop gates the tool on a profile-backed Host; the SDK always boots a profile, so both expose plugin_manager.' },
   { kind: 'config', key: 'tool-plugin-market', side: 'desktop',
@@ -68,7 +70,7 @@ const graphicalContext: readonly ParityException[] = [
 
 /**
  * Every accepted difference between an Agent of the `sdk-preset` profile and the Desktop Agent of the same agent
- * preset, by preset id. Both sides mount the same declaration, so only Host rows of one side can differ. A preset
+ * preset, by preset id. Both sides mount the same child rows, so only Host rows of one side can differ. A preset
  * whose persona is the complete system prompt renders no Host section. A preset the Web bundle declares needs an
  * entry here.
  */
@@ -76,8 +78,7 @@ export const presetParityExceptions: Readonly<Record<string, readonly ParityExce
   standard: [...graphicalContext, ...computerUseTool, ...computerUseGuidance],
   chat: [],
   ptc: [...graphicalContext, ...computerUseBinding, ...computerUseGuidance],
-  minimal: computerUseTool,
-  cordis: [...graphicalContext, ...computerUseTool, ...computerUseGuidance],
+  minimal: [],
 }
 
 const browserTransport = 'Desktop serves a browser client over its Web server; the row carries that transport, the client module roster, or the client runtime. The SDK serves JSON-RPC over stdio.'
@@ -91,7 +92,7 @@ function desktopOnlyRows(reason: string, ids: readonly string[]): ParityExceptio
 
 /**
  * Every accepted difference between the Host rows of the `sdk-preset` profile and the Desktop composition; the agent
- * preset declarations must be equal and take no exception. Desktop rows of browser UI plugins are not compared.
+ * preset child rows must be equal and take no exception. Desktop rows of browser UI plugins are not compared.
  */
 export const presetConfigParityExceptions: readonly ParityException[] = [
   { kind: 'config', key: 'sdk-app-startup', side: 'sdk', reason: sdkTransport },

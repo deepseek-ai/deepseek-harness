@@ -325,6 +325,23 @@ export interface WebSource {
   snippet?: string
   /** Publication/crawl timestamp as a provider-supplied ISO-8601 string, when present. */
   publishedAt?: string
+  /** The image an image search matched on the page at `url`; absent on a web-page source. */
+  image?: WebSourceImage
+}
+
+/**
+ * The matched image of one image-search {@link WebSource}: the presentation
+ * projection of `dsh-web`'s `WebSearchSourceImage`, which stays authoritative.
+ */
+export interface WebSourceImage {
+  /** Address the image loads from: a provider-hosted copy, which can expire, else the origin address. */
+  url: string
+  /** Provider-hosted reduced copy, which can expire. */
+  thumbnailUrl?: string
+  /** Address on the origin site when it differs from `url`; it can be unreachable. */
+  originUrl?: string
+  /** Alternative text of the image on its page. */
+  alt?: string
 }
 
 /**

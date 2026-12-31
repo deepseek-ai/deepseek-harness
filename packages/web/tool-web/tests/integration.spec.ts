@@ -39,7 +39,7 @@ let server: Server
 let base: string
 let handler: Handler
 let ctx: Context
-let fiber: Awaited<ReturnType<Context['plugin']>>
+let fiber: ReturnType<Context['use']>
 // tool-web adds web_search and web_fetch for an Agent once its creation is announced, so each context announces it.
 const current = (): Readonly<ModelSelection> | undefined => ({ provider: 'test', model: 'test' })
 const agent = { id: brandString<SessionId>('tool-web-integration'), session: { requestContext: () => undefined }, model: { current } } as Agent
@@ -56,27 +56,28 @@ beforeEach(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 
   ctx = new Context()
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
-  await ctx.plugin(SystemPrompt)
-  await ctx.plugin(ToolRuntime)
-  await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(WebRuntime, {
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await ctx.use(SystemPrompt)
+  await ctx.use(ToolRuntime)
+  await ctx.use(NativeToolRegistry)
+  await ctx.use(AgentRegistry)
+  await ctx.use(WebRuntime, {
     searchProvider: WebDeepSeekApi.DEEPSEEK_SEARCH_API_PROVIDER_ID,
     fetchProvider: WebFetchLocal.LOCAL_FETCH_PROVIDER_ID,
   })
-  await ctx.plugin(WebFetchLocal, {})
+  await ctx.use(WebFetchLocal, {})
   ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot([{ source: 'process', values: { DEEPSEEK_API_KEY: 'search-key' } }]))
-  await ctx.plugin(DeepSeekAuth)
-  await ctx.plugin(WebDeepSeekApi, { searchBaseURL: SEARCH_API_BASE, sendOriginalQuestion: false })
+  await ctx.use(DeepSeekAuth)
+  await ctx.use(WebDeepSeekApi, { searchBaseURL: SEARCH_API_BASE, sendOriginalQuestion: false })
   // The shipped deployment shape: the tool-call budget is declared by tool-web
   // config (default 30s, attached as ToolDefinition.timeoutMs) and enforced by
   // the zero-config timeout-policy plugin, set above the provider backstop so the
   // policy normally wins.
-  await ctx.plugin(TimeoutPolicy)
-  fiber = await ctx.plugin(ToolWeb)
-  await ctx.plugin(Object.assign((inner: Context) => { createScope(inner, agent) }, { inject: ['tools'] }))
+  await ctx.use(TimeoutPolicy)
+  fiber = ctx.use(ToolWeb)
+  await fiber
+  await ctx.use(Object.assign((inner: Context) => { createScope(inner, agent) }, { inject: ['tools'] }))
   await announce(ctx)
 })
 
@@ -149,8 +150,8 @@ describe('tool-call timeout policy over the migrated web tools', () => {
     const searchParams = byName.get('web_search')!.parameters as { properties: Record<string, unknown>; required?: string[] }
     expect(Object.keys(fetchParams.properties)).toEqual(['url'])
     expect('timeout_ms' in fetchParams.properties).toBe(false)
-    expect(Object.keys(searchParams.properties)).toEqual(['queries'])
-    expect(searchParams.required).toEqual(['queries'])
+    expect(Object.keys(searchParams.properties)).toEqual(['queries', 'type', 'image'])
+    expect(searchParams.required ?? []).toEqual([])
   })
 })
 
@@ -159,7 +160,7 @@ describe('tool-call timeout returns TOOL_TIMEOUT (deadline wins over a slow fetc
   let slowBase: string
   let openSockets: ServerResponse[]
   let tctx: Context
-  let tfiber: Awaited<ReturnType<Context['plugin']>>
+  let tfiber: ReturnType<Context['use']>
 
   beforeEach(async () => {
     // A server that never responds: it holds the connection open until the
@@ -171,18 +172,19 @@ describe('tool-call timeout returns TOOL_TIMEOUT (deadline wins over a slow fetc
     slowBase = `http://127.0.0.1:${(slowServer.address() as AddressInfo).port}`
 
     tctx = new Context()
-    await tctx.plugin(PersistedSessionDataService)
-    await tctx.plugin(SessionProjectionRegistry)
-    await tctx.plugin(SystemPrompt)
-    await tctx.plugin(ToolRuntime)
-    await tctx.plugin(NativeToolRegistry)
-    await tctx.plugin(AgentRegistry)
-    await tctx.plugin(WebRuntime, { fetchProvider: WebFetchLocal.LOCAL_FETCH_PROVIDER_ID })
+    await tctx.use(PersistedSessionDataService)
+    await tctx.use(SessionProjectionRegistry)
+    await tctx.use(SystemPrompt)
+    await tctx.use(ToolRuntime)
+    await tctx.use(NativeToolRegistry)
+    await tctx.use(AgentRegistry)
+    await tctx.use(WebRuntime, { fetchProvider: WebFetchLocal.LOCAL_FETCH_PROVIDER_ID })
     // Provider backstop well ABOVE the tool-call budget, so the policy wins.
-    await tctx.plugin(WebFetchLocal, { timeoutMs: 30_000 })
-    await tctx.plugin(TimeoutPolicy)
+    await tctx.use(WebFetchLocal, { timeoutMs: 30_000 })
+    await tctx.use(TimeoutPolicy)
     // The tool-call budget is declared by tool-web config, enforced by the policy.
-    tfiber = await tctx.plugin(ToolWeb, { fetchTimeoutMs: 50 })
+    tfiber = tctx.use(ToolWeb, { fetchTimeoutMs: 50 })
+    await tfiber
     await announce(tctx)
   })
 

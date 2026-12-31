@@ -71,9 +71,9 @@ async function harness(options: { systemDocuments?: boolean; sessionDelete?: boo
   tempDirs.push(root)
   const ctx = new Context()
   roots.push(ctx)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
-  await ctx.plugin(Storage)
+  await ctx.use(SessionStore)
+  await ctx.use(MemorySessionDataService)
+  await ctx.use(Storage)
   ctx.storage.backend.register('memory', new MemoryStorageBackend())
   const storageDomain = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', storageDomain)
@@ -82,7 +82,7 @@ async function harness(options: { systemDocuments?: boolean; sessionDelete?: boo
     list: () => Promise.resolve([]),
     capabilities: () => ({ delete: options.sessionDelete ?? false }),
   } as never)
-  await ctx.plugin(WorkspaceRegistry)
+  await ctx.use(WorkspaceRegistry)
   const dispose = (): void => {}
   ctx.provide('typert', {
     lookups: { configure: () => dispose },

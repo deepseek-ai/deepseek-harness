@@ -40,7 +40,7 @@ export function toolResult(session: Session, callId: string): void {
  */
 export interface Bench extends Opened {
   /** Fiber of the worktree surfaces' Remote. */
-  readonly ui: ReturnType<Context['plugin']>
+  readonly ui: ReturnType<Context['use']>
 }
 
 /** A stream reader of the worktree surfaces' Remote that keeps every state it has pulled. */
@@ -120,7 +120,7 @@ export function fixtures(): Fixtures {
     async open(cwd) {
       const opened = await open(cwd, { holds: false })
       cleanups.push(() => opened.ctx.fiber.dispose())
-      const ui = opened.ctx.plugin(WorktreeUiController)
+      const ui = opened.ctx.use(WorktreeUiController)
       await ui
       return { ...opened, ui }
     },

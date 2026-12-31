@@ -26,8 +26,10 @@ async function setup(raw: unknown = completeFacts) {
     }
   }
   const ctx = new Context()
-  const connection = await ctx.plugin(Connection)
-  const fiber = await ctx.plugin(SshSandboxProvider)
+  const connection = ctx.use(Connection)
+  await connection
+  const fiber = ctx.use(SshSandboxProvider)
+  await fiber
   onTestFinished(async () => { await fiber.dispose(); await connection.dispose() })
   return { ctx, dispatch }
 }

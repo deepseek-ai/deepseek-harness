@@ -79,7 +79,7 @@ afterEach(() => {
 /** Boot the browser half over a real slot tree that declares the header utilities and the Chat aside. */
 async function bench() {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   ctx.slots.register({
     name: 'root',
     children: {
@@ -91,11 +91,11 @@ async function bench() {
   ctx.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
   ctx.provide('remote', { $on: () => () => {}, $host: host } as never)
   ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
-  await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
-  await ctx.plugin(StaticUiResponsive).await()
+  await ctx.use({ inject: localeInject, apply: applyLocale })
+  await ctx.use(StaticUiResponsive)
   ctx.locale.setLocale('zh')
-  const fiber = ctx.plugin({ inject: [...inject], apply })
-  await fiber.await()
+  const fiber = ctx.use({ inject: [...inject], apply })
+  await fiber
   return { ctx, fiber, host }
 }
 

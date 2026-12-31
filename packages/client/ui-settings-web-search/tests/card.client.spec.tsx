@@ -396,12 +396,20 @@ describe('WebSearchCard', () => {
     expect(actions.selectProvider).toHaveBeenCalledTimes(1)
   })
 
-  it('explains automatic Search selection with the guide link, and shows no provider panel under it', () => {
+  it('explains automatic Search selection with the guide link above the DeepSeek Search API panel', () => {
     const base = shipped()
-    renderPage({ ...base, search: { ...base.search, selected: '', kind: 'none', auto: true } })
+    renderPage({ ...base, search: { ...base.search, selected: '', auto: true } })
     expect(searchMenu().textContent).toBe(en.providerAuto)
     expect(screen.getByText(en.searchAutoHint)).toBeTruthy()
     expect(screen.getByRole('link', { name: en.searchGuide }).getAttribute('href')).toBe(en.searchGuideUrl)
+    expect(screen.getByLabelText(en.count)).toBeTruthy()
+    expect(billingMenu(en.searchSection).textContent).toBe('Automatic')
+  })
+
+  it('shows no provider panel under automatic Search selection without the DeepSeek Search API controls', () => {
+    const base = shipped()
+    renderPage({ ...base, search: { ...base.search, selected: '', kind: 'none', auto: true }, searchBilling: undefined })
+    expect(screen.getByText(en.searchAutoHint)).toBeTruthy()
     expect(screen.queryByLabelText(en.count)).toBeNull()
   })
 

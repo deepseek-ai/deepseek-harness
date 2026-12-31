@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** CodeBody delegates to the `code.viewer` Factory and falls back to plain text on absence or load failure. */
+/** CodeBody delegates to the `code.viewer` Factory and reports an unavailable viewer on absence or load failure. */
 import { useEffect, useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, waitFor } from '@testing-library/react'
@@ -105,6 +105,7 @@ describe('CodeBody fallback and address validation', () => {
     const base = h.props()
     expect(() => CodeBody({
       ...base,
+      t: key => key,
       resourceAddress: 'not-a-file-address',
       content: { kind: 'text', text, pages: [{ offset: 1, text, lines: 1 }], eof: true },
       wrap: false,
@@ -115,26 +116,26 @@ describe('CodeBody fallback and address validation', () => {
 
     const { sessionId, view, setDocument } = await boot({ registerViewer: true })
     expect(view.container.querySelector('[data-stub-code-viewer="source.ts"]')?.textContent).toBe(text)
-    setDocument(sessionFileAddress(sessionId, 'binary.bin'), { kind: 'bytes', data: new Uint8Array() })
+    setDocument(sessionFileAddress(sessionId, 'binary.bin'), { kind: 'bytes', data: new Blob() })
     expect(view.container.textContent).toBe('')
   })
 
-  it('renders TextBody when the code.viewer Factory is not registered', async () => {
+  it('reports a missing code.viewer Factory without offering retry', async () => {
     const { view } = await boot({ registerViewer: false })
-    expect(view.container.querySelector('[data-textpreview-plain] [data-textpreview-target="1"]')).not.toBeNull()
-    expect(view.container.textContent).toContain(text)
+    expect(view.getByRole('alert').textContent).toBeTruthy()
+    expect(view.container.textContent).not.toContain(text)
+    expect(view.queryByRole('button')).toBeNull()
   })
 
-  it('switches to TextBody on onLoadFailure and resets failure state when switching files', async () => {
+  it('reports a load failure only for the affected file', async () => {
     const { sessionId, view, setDocument } = await boot({
       registerViewer: true,
       failPaths: new Set(['source.ts']),
     })
-    await waitFor(() => {
-      expect(view.container.querySelector('[data-textpreview-plain] [data-textpreview-target="1"]')).not.toBeNull()
-    })
+    expect((await view.findByRole('alert')).textContent).toBeTruthy()
     expect(view.container.querySelector('[data-stub-code-viewer]')).toBeNull()
-    expect(view.container.textContent).toContain(text)
+    expect(view.container.textContent).not.toContain(text)
+    expect(view.queryByRole('button')).toBeNull()
 
     // Switching to another file resets the per-address failure state and uses code.viewer again.
     const nextText = 'export const next = true'
@@ -144,6 +145,6 @@ describe('CodeBody fallback and address validation', () => {
     await waitFor(() => {
       expect(view.container.querySelector('[data-stub-code-viewer="next.ts"]')?.textContent).toBe(nextText)
     })
-    expect(view.container.querySelector('[data-textpreview-plain]')).toBeNull()
+    expect(view.queryByRole('alert')).toBeNull()
   })
 })

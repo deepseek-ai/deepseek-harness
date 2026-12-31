@@ -20,13 +20,13 @@ describe('SharedTexture', () => {
       adapterLuid: async () => null,
       release: vi.fn(),
     }
-    const fiber = ctx.plugin({
+    const fiber = ctx.use({
       apply(scope: Context) {
         const provider = new StubSharedTexture(scope)
         provider.claimed.mockReturnValue(claim)
       },
     })
-    await fiber.await()
+    await fiber
     expect(ctx.get('sharedTexture')).toBeInstanceOf(SharedTexture)
     expect(ctx.sharedTexture.claim()).toBe(claim)
     await fiber.dispose()
@@ -36,8 +36,8 @@ describe('SharedTexture', () => {
 
   it('mounts the Host Loader entry without providing ctx.sharedTexture', async () => {
     const ctx = new Context()
-    const fiber = ctx.plugin({ apply })
-    await fiber.await()
+    const fiber = ctx.use({ apply })
+    await fiber
     expect(ctx.get('sharedTexture')).toBeUndefined()
     await ctx.fiber.dispose()
   })

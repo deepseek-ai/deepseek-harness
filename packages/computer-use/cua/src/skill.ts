@@ -24,7 +24,7 @@ export function readComputerUseRules(): string {
 }
 
 /**
- * Register the packaged rules as the `computer-use` runtime skill for every Agent. Among same-name skills in one
+ * Register the packaged rules as the `computer-use` runtime skill in the mounting scope. Among same-name skills in one
  * registry layer, a project skill replaces it, and it replaces skills from custom and user directories.
  * Read the rules by filesystem path so the packaged SDK resolves them in its virtual filesystem.
  * @param ctx - Context carrying the skill registry.

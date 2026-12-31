@@ -1,0 +1,16 @@
+/* Seat for accessory content beside a disclosure row's header line: outside
+   the line's click target and shimmer, separated from it by the header gap. */
+.seat {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* A seat that shows nothing leaves the header, together with its gap: an
+   empty seat, or one holding a slot outlet whose list items are all empty.
+   Slot anchors use display: contents and carry no content of their own. */
+.seat:empty,
+.seat:has(> [data-slot]:only-child):not(:has([data-slot-item]:not(:empty))) {
+  display: none;
+}

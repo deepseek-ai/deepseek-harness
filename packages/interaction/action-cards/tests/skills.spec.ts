@@ -13,15 +13,17 @@ const cardSkill = { name: 'card-skill', description: 'Use card-skill.', provider
 
 /** Mount the skill registry and a kind plugin that registers {@link cardSkill} through `skillProvider`. */
 async function mountCardSkill(f: Fixture) {
-  await f.ctx.plugin(Skills)
-  return f.ctx.plugin({ name: 'card-skill-kind', inject: ['actionCards', 'skills'], apply: (inner: Context) => {
+  await f.ctx.use(Skills)
+  const fiber = f.ctx.use({ name: 'card-skill-kind', inject: ['actionCards', 'skills'], apply: (inner: Context) => {
     inner.skills.registerProvider(inner.actionCards.skillProvider(cardSkill, () => Promise.resolve({ ...cardSkill, content: 'Offer the card.' })))
   } })
+  await fiber
+  return { fiber }
 }
 
 it('lists a card skill only while the user switch is on, for its registrant\'s lifetime', async () => {
   const f = await fixture()
-  const registrant = await mountCardSkill(f)
+  const { fiber: registrant } = await mountCardSkill(f)
   const listed = async () => (await f.ctx.skills.list()).some(skill => skill.name === cardSkill.name)
   const switchCards = (value: boolean) => {
     updateVolatile((f.cards.effectiveConfig as Config).enabled, createVolatile(value))

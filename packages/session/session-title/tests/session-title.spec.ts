@@ -9,7 +9,7 @@ import { createLiveSession, createUnpublishedSession, MemorySessionDataService }
 async function memoryFixtureContext(): Promise<Context> {
   const fixtureCtx = new Context()
   onTestFinished(() => fixtureCtx.fiber.dispose())
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
   return fixtureCtx
 }
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -59,11 +59,11 @@ describe('session title normalization', () => {
 describe('SessionTitleService', () => {
   it('logs and folds an immediate fallback after the first eligible human text message', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SessionTitleService, CONFIG)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SessionTitleService, CONFIG)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('fresh') })
     session.append('turn/start', {
       turn: 1,
@@ -98,11 +98,11 @@ describe('SessionTitleService', () => {
 
   it('derives a fallback title from the direct prompt instead of injected context', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SessionTitleService, CONFIG)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SessionTitleService, CONFIG)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('prefixed-title') })
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'Referenced session snapshot' }],
@@ -128,11 +128,11 @@ describe('SessionTitleService', () => {
 
   it('waits through synthetic, empty, and non-text messages, then keeps the first fallback', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(SessionTitleService, CONFIG)
+    await ctx.use(SessionStore)
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
+    await ctx.use(SessionTitleService, CONFIG)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('eligibility') })
     session.append('turn/start', {
       turn: 1,

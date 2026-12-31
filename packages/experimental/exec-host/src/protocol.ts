@@ -1,8 +1,9 @@
 /**
  * Length-prefixed `node:v8` frames shared by the execution host service and its daemon, and the hash that names
- * a run's definition on both sides. A message whose encoding exceeds the frame limit travels as `part` frames that the
- * receiver reassembles; parts of different messages may interleave, and the messages a peer sends as parts at one time
- * fit the message limit together.
+ * a run's definition on both sides. A frame whose V8 serialization format version is newer than the receiver supports
+ * closes the connection before decoding, naming both versions. A message whose encoding exceeds the frame limit travels
+ * as `part` frames that the receiver reassembles; parts of different messages may interleave, and the messages a peer
+ * sends as parts at one time fit the message limit together.
  */
 
 import { createHash } from 'node:crypto'
@@ -25,17 +26,18 @@ export interface ExecHostProtocolVersion {
 }
 
 /**
- * Protocol this release speaks, and the version its `auth` request names. In protocol 1.0 a peer sends a message larger
- * than `maxFrameBytes` as `part` frames, a run names by hash a definition its connection already holds, a daemon
+ * Protocol this release speaks, and the version its `auth` request names. Protocol 2.0 requires explicit creation
+ * modes for `env.files` writes. A peer sends a message larger than `maxFrameBytes` as `part` frames.
+ * A run names a definition its connection already holds by hash. The daemon
  * applies the sandbox policy a run carries, and a daemon answers a run, including a cancelled one, only after every
  * process the run started through `exec` has ended, and reports its canonical `home` directory in its `auth` reply.
  */
-export const EXEC_HOST_PROTOCOL_VERSION: ExecHostProtocolVersion = { major: 1, minor: 0 }
+export const EXEC_HOST_PROTOCOL_VERSION: ExecHostProtocolVersion = { major: 2, minor: 0 }
 
 /**
  * Names of the behavior the daemon of this release implements beyond protocol `major.0`, which its `auth` reply and its
  * artifact banner list. A later minor appends names and never reuses one, and a peer ignores a name it does not know.
- * Protocol 1.0 defines none.
+ * Protocol 2.0 defines none.
  */
 export const EXEC_HOST_CAPABILITIES: readonly string[] = []
 
@@ -339,12 +341,55 @@ function join(pieces: readonly Uint8Array[], size: number): Buffer {
   return bytes
 }
 
+/** Tag byte V8 writes before its serialization format version. */
+const V8_VERSION_TAG = 0xff
+
+/**
+ * Read the V8 serialization format version a payload starts with.
+ * @param bytes - a `node:v8` encoding.
+ * @returns the version following the version tag, or undefined when the payload has no complete version.
+ */
+function v8FormatVersion(bytes: Uint8Array): number | undefined {
+  if (bytes[0] !== V8_VERSION_TAG) return undefined
+  let version = 0
+  let shift = 0
+  for (const byte of bytes.subarray(1, 6)) {
+    version += (byte & 0x7f) * 2 ** shift
+    if ((byte & 0x80) === 0) return version
+    shift += 7
+  }
+  return undefined
+}
+
+let localFormatVersion: number | undefined
+
+/**
+ * V8 serialization format version this runtime writes and reads; V8 reads older versions and rejects newer ones.
+ * @returns the format version of this process's `node:v8` implementation.
+ */
+function supportedFormatVersion(): number {
+  if (localFormatVersion === undefined) {
+    const probed = v8FormatVersion(serialize(undefined))
+    /* v8 ignore next -- node:v8 always prefixes its encoding with the version tag and version. */
+    if (probed === undefined) throw /* plain-error: A missing version header is an invariant failure of this Node runtime. */ new Error('Execution host cannot determine its V8 serialization format version')
+    localFormatVersion = probed
+  }
+  return localFormatVersion
+}
+
 /**
  * Decode one frame or reassembled message.
  * @param bytes - the encoding, in memory of its own.
  * @returns the unvalidated value.
  */
 function decode(bytes: Buffer): unknown {
+  const peerVersion = v8FormatVersion(bytes)
+  if (peerVersion !== undefined) {
+    const localVersion = supportedFormatVersion()
+    if (peerVersion > localVersion) {
+      throw /* plain-error: A format version mismatch closes the peer, whose owner reports the close. */ new Error(`Execution host peer sent a frame in V8 serialization format version ${peerVersion}, but this peer supports up to version ${localVersion}; both ends must run Node.js or Electron versions whose V8 serialization format versions match.`)
+    }
+  }
   try {
     return deserialize(bytes)
   } catch (error) {

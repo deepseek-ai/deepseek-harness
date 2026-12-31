@@ -46,6 +46,12 @@ const IDENTIFIER_SEGMENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/u
 const SERVICE_READ_SURFACE = /(?:[A-Za-z_$]*[Cc]tx|[A-Za-z_$]*[Cc]ontext)\s*(?:\.(?:get|set)\s*\(|\[)/u
 const CONTEXT_RECEIVER = /(?:^|\.)(?:ctx|scope|root|child|parent|owner|reflect|provider|context)$/i
 const NON_CONTEXT_PROVIDE_RECEIVER = /(?:^|\.)(?:sources|sessions|slots|store|cache|map|set|records|registry|table)$/i
+const SYMBOL_HOST_RECEIVER = /\[(?:[A-Za-z_$]*[Cc]ontext\.|Symbol\.for\(['"]cordis\.)(?:services|components)['"]?\)?[^\]]*\]$/
+
+/** Whether the receiver denotes a Cordis context or one of its symbol hosts. */
+function isContextReceiver(receiver: string): boolean {
+  return CONTEXT_RECEIVER.test(receiver) || SYMBOL_HOST_RECEIVER.test(receiver)
+}
 
 /**
  * Check whether `key` is a valid Cordis service key: one or more JavaScript identifiers joined by `:`.
@@ -95,7 +101,7 @@ function isCordisInjectHostObject(node: ts.ObjectLiteralExpression, source: ts.S
   const parent = node.parent
   if (ts.isCallExpression(parent)) {
     const callee = parent.expression.getText(source)
-    return /(?:^|\.)(?:plugin|create|update|mount|mountEntry)$/u.test(callee)
+    return /(?:^|\.)(?:use|plugin|create|update|mount|mountEntry)$/u.test(callee)
   }
   return false
 }
@@ -240,7 +246,7 @@ export function findInvalidCordisServiceKeys(file: string, text: string): Cordis
           // Cordis `ctx.intercept(name, config)` takes exactly two arguments; a router or route
           // intercept such as `connection.rpc.intercept('/api', dispatch, handler)` takes more.
           collectKeyExpression(firstArg, source, normalized, 'ctx.intercept', findings)
-        } else if (method === 'mixin' && node.arguments.length >= 2 && CONTEXT_RECEIVER.test(receiver)) {
+        } else if (method === 'mixin' && node.arguments.length >= 2 && isContextReceiver(receiver)) {
           collectKeyExpression(firstArg, source, normalized, 'ctx.mixin source', findings)
           collectKeyExpression(node.arguments[1], source, normalized, 'ctx.mixin', findings, true)
         } else if (method === 'inject') {
@@ -249,7 +255,7 @@ export function findInvalidCordisServiceKeys(file: string, text: string): Cordis
           if ((isArray || isObject) && !/(?:^|\.)(?:slots|agent|agents|session)$/iu.test(receiver)) {
             collectKeyExpression(firstArg, source, normalized, 'ctx.inject', findings)
           }
-        } else if ((method === 'get' || method === 'set') && CONTEXT_RECEIVER.test(receiver)) {
+        } else if ((method === 'get' || method === 'set') && isContextReceiver(receiver)) {
           collectKeyExpression(firstArg, source, normalized, `ctx.${method}`, findings)
         }
       }
@@ -257,7 +263,7 @@ export function findInvalidCordisServiceKeys(file: string, text: string): Cordis
 
     if (ts.isElementAccessExpression(node)) {
       const receiver = node.expression.getText(source)
-      if (CONTEXT_RECEIVER.test(receiver)) {
+      if (isContextReceiver(receiver)) {
         collectKeyExpression(node.argumentExpression, source, normalized, 'ctx[key]', findings)
       }
     }

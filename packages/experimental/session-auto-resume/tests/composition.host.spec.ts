@@ -56,10 +56,10 @@ async function boot(root: string, adapter: MockAdapter, settleMs: number) {
   const workspace = join(root, 'workspace')
   await mkdir(workspace, { recursive: true })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(JsonlPersistence, { root: join(root, 'sessions'), compression: 'none' })
+  await ctx.use(JsonlPersistence, { root: join(root, 'sessions'), compression: 'none' })
   await mountAgentLoopTestHarness(ctx)
   ctx.llm.registerAdapter(['mock'], adapter)
-  await ctx.plugin(TypertRegistry)
+  await ctx.use(TypertRegistry)
   // The controller fixture adds the production Session query engine with search left unconfigured.
   await createSessionTestController(ctx, { cwd: workspace, defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }) })
   const configPath = join(root, 'cordis.yml')
@@ -74,7 +74,7 @@ async function boot(root: string, adapter: MockAdapter, settleMs: number) {
     '',
   ].join('\n'))
   ctx.baseUrl = pathToFileURL(root).href + '/'
-  await ctx.plugin(Loader)
+  await ctx.use(Loader)
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-storage', Storage],
     ['@deepseek-ai/dsh-storage-json', StorageJson],

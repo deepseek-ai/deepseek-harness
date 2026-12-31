@@ -64,21 +64,22 @@ async function opening(
 async function harness(): Promise<{ ctx: Context; sessionContext: Context }> {
   const ctx = new Context()
   ownedContexts.add(ctx)
-  await ctx.plugin(SessionStore)
-  await ctx.plugin(AgentRegistry)
-  await ctx.plugin(PersistedSessionDataService)
-  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(SessionStore)
+  const agents = ctx.use(AgentRegistry)
+  await ctx.use(PersistedSessionDataService)
+  await ctx.use(SessionProjectionRegistry)
+  await agents
   ctx.provide('tools', { register: () => () => {} } as never)
   await ctx.sessionProjections.register(agentPresetProjectionDefinition)
-  await ctx.plugin({ name: turnOutlineName, inject: turnOutlineInject, apply: turnOutlineApply })
-  await ctx.plugin({ name: sessionStatsName, inject: sessionStatsInject, apply: sessionStatsApply })
-  await ctx.plugin({
+  await ctx.use({ name: turnOutlineName, inject: turnOutlineInject, apply: turnOutlineApply })
+  await ctx.use({ name: sessionStatsName, inject: sessionStatsInject, apply: sessionStatsApply })
+  await ctx.use({
     name: toolTodoName,
     inject: toolTodoInject,
     Config: toolTodoConfig,
     apply: toolTodoApply,
   }, { allowParallelInProgress: false })
-  await ctx.plugin(TokenMeter)
+  await ctx.use(TokenMeter)
   // Build the remote (and with it the list owner that registers
   // `sessionListMetadata`) before any Session exists, so every registered unit
   // seeds a cell at `session/created`.

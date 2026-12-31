@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy": Use cua_run_code to select test.fixture,
-  - text: Standard mode
+  - text: Legacy mode
   - button "Session panel"
   - button "More actions"
   - button "Open right sidebar"

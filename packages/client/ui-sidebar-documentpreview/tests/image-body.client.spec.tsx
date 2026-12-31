@@ -36,7 +36,7 @@ afterEach(() => {
   }
 })
 
-function props(path = 'asset.png', data: Uint8Array<ArrayBuffer> = new Uint8Array([1, 2, 3]),
+function props(path = 'asset.png', data: Blob = new Blob([Uint8Array.of(1, 2, 3)]),
   instance = createZoomStore().create(), controller = new AbortController()): ImageBodyProps {
   const subscribe = (listener: () => void) => instance.subscribe(listener)
   const snapshot = () => instance.getSnapshot()
@@ -107,12 +107,12 @@ describe('ImageBody', () => {
     const first = await screen.findByRole('img', { hidden: true })
     fireEvent.error(first)
     expect(screen.getByRole('alert').textContent).toBe(en.failed)
-    const changed = props('asset.png', new Uint8Array([4, 5, 6]))
+    const changed = props('asset.png', new Blob([Uint8Array.of(4, 5, 6)]))
     view.rerender(<ImageBody {...changed} />)
     await screen.findByRole('img', { hidden: true })
     expect(revoke).toHaveBeenCalledWith('blob:https://preview.invalid/1')
     create.mockImplementationOnce(() => { throw new Error('Blob unavailable') })
-    view.rerender(<ImageBody {...props('changed.png', new Uint8Array([7]))} />)
+    view.rerender(<ImageBody {...props('changed.png', new Blob([Uint8Array.of(7)]))} />)
     expect((await screen.findByRole('alert')).textContent).toBe(en.failed)
     view.unmount()
     expect(revoke).toHaveBeenCalledWith('blob:https://preview.invalid/2')
@@ -135,7 +135,7 @@ describe('ImageBody', () => {
 
   it('retains image zoom without recreating the image or Blob URL', async () => {
     const instance = createZoomStore().create()
-    const initial = props('diagram.svg', new Uint8Array([4, 5, 6]), instance)
+    const initial = props('diagram.svg', new Blob([Uint8Array.of(4, 5, 6)]), instance)
     const view = render(<ImageBody {...initial} />)
     const image = await screen.findByRole('img', { hidden: true })
     Object.defineProperty(image, 'naturalWidth', { configurable: true, value: 200 })
@@ -146,7 +146,7 @@ describe('ImageBody', () => {
     expect(instance.getSnapshot().byTab['image-tab' as TabId]).toEqual({ kind: 'fixed', scale: 1.5 })
     expect(screen.getByRole('img')).toBe(image)
     expect(create).toHaveBeenCalledOnce()
-    view.rerender(<ImageBody {...props('diagram.svg', initial.content.kind === 'bytes' ? initial.content.data : new Uint8Array(), instance)} />)
+    view.rerender(<ImageBody {...props('diagram.svg', initial.content.kind === 'bytes' ? initial.content.data : new Blob(), instance)} />)
     expect(screen.getByRole('img')).toBe(image)
     expect(screen.getByRole('button', { name: 'Choose zoom' }).textContent).toContain('150%')
     fireEvent.click(screen.getByRole('button', { name: 'Choose zoom' }))

@@ -26,7 +26,7 @@ function view(ns: string, revision = 0) {
  */
 async function bench(served?: string[]) {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   const locale = new LocaleRuntime(ctx)
   locale.setLocale('zh')
   ctx.provide('locale', locale)
@@ -34,7 +34,7 @@ async function bench(served?: string[]) {
     ? { ok: false, error: new RemoteError('gateway/internal', 'no provider', {}) }
     : { ok: true, value: { writable: true, hasDocument: true, namespaces: served.map(ns => view(ns)) } }))
   const remote = new TestRemote(ctx, { settings: { describe: describeSettings } })
-  await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
+  await ctx.use({ inject: [...settingsInject], apply: settingsApply })
   return { ctx, slots: ctx.get('slots') as SlotRegistry, describeSettings, remote }
 }
 
@@ -59,7 +59,7 @@ describe('ui-settings-shell apply', () => {
     const { ctx, slots } = await bench(['bash-sandbox', 'ui-theme'])
     declareRoot(slots)
 
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
 
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
     const entry = slots.entries('plugins.item')[0]!
@@ -75,7 +75,7 @@ describe('ui-settings-shell apply', () => {
     // A deployment composing no POSIX or PowerShell executor serves neither executor entry.
     const { ctx, slots, describeSettings, remote } = await bench(['agent-loop'])
     declareRoot(slots)
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     await vi.waitFor(() => { expect(describeSettings).toHaveBeenCalled() })
     expect(slots.entries('plugins.item')).toHaveLength(0)
 
@@ -93,7 +93,7 @@ describe('ui-settings-shell apply', () => {
   it('binds the page to the PowerShell executor entry when that is the composed shell', async () => {
     const { ctx, slots } = await bench(['pwsh-sandbox'])
     declareRoot(slots)
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
     const face = (slots.entries('plugins.item')[0]!.inject as () => Pick<ShellCardFace, 'hooks'>)()
     expect(Object.keys(face.hooks)).toEqual(['shellCard'])
@@ -101,7 +101,7 @@ describe('ui-settings-shell apply', () => {
 
   it('registers into a declaration that arrives after apply', async () => {
     const { ctx, slots } = await bench(['bash-sandbox'])
-    await ctx.plugin({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
 
     declareRoot(slots)
 
@@ -111,8 +111,8 @@ describe('ui-settings-shell apply', () => {
   it('collapses the page on teardown', async () => {
     const { ctx, slots } = await bench(['bash-sandbox'])
     declareRoot(slots)
-    const fiber = ctx.plugin({ inject: [...inject], apply })
-    await fiber.await()
+    const fiber = ctx.use({ inject: [...inject], apply })
+    await fiber
     await vi.waitFor(() => { expect(slots.entries('plugins.item')).toHaveLength(1) })
 
     await fiber.dispose()

@@ -5,7 +5,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context, Service, type FiberState } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
 import { emitAgentEvent, type Agent, type AgentPauseId } from '@deepseek-ai/dsh-agent'
@@ -21,6 +21,9 @@ import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition, ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -187,7 +190,8 @@ export class ApprovalService extends Service {
 
     // The complete current value travels after retained history, so switching
     // policy does not rewrite the stable system-prompt cache prefix.
-    await this.ctx.inject(['systemPrompt'], (scope: Context) => {
+    // `systemPrompt` is optional, so the prompt fiber may stay pending; only a failed registration rejects.
+    const prompt = this.ctx.inject(['systemPrompt'], (scope: Context) => {
       scope.systemPrompt.context({
         name: 'approval:policy',
         order: scope.systemPrompt.getContextOrder('APPROVAL_POLICY'),
@@ -200,6 +204,8 @@ export class ApprovalService extends Service {
         },
       })
     })
+    const settled = await prompt.settle()
+    if (settled.state === FIBER_FAILED) throw settled.reason
   }
 
   /**

@@ -171,7 +171,7 @@ export function OfficeView({ useTabInfo, t, revision, connection, registerPresen
   const inputQueue = useRef(new OfficeInput())
   const settling = useRef(false)
   const opening = useRef<Promise<OfficeOpenedDocument | undefined>>(undefined)
-  const openingGeneration = useRef(0)
+  const openingCancel = useRef<AbortController>(undefined)
   const [loadingStage, setLoadingStage] = useState<OfficeLoadingStage>()
   const [initialPaint, setInitialPaint] = useState(true)
   const update = useCallback((info: OfficeDocumentInfo): void => {
@@ -280,24 +280,29 @@ export function OfficeView({ useTabInfo, t, revision, connection, registerPresen
       setRenderStop(undefined)
       setLoadingStage(undefined)
       setInitialPaint(true)
-      const generation = ++openingGeneration.current
       const file = parseFileAddress(tab.contentId)
       if (file?.scope !== 'session') throw new Error('Office requires a session file address.')
       const request: OfficeOpenFields = { address: tab.contentId, owner: tab.id, revision,
-        sessionId: file.sessionId as SessionId, path: file.path }
+        sessionId: file.sessionId as SessionId, path: file.path, ...(file.hostId === undefined ? {} : { hostId: file.hostId }) }
+      // A later open or the view's close replaces the current controller and aborts this open before awaiting any release.
+      openingCancel.current?.abort()
+      const cancel = new AbortController()
+      openingCancel.current = cancel
+      const superseded = (): boolean => !active() || openingCancel.current !== cancel
       const progress = (stage: OfficeLoadingStage): void => {
-        if (active() && openingGeneration.current === generation) setLoadingStage(stage)
+        if (!superseded()) setLoadingStage(stage)
       }
-      const attempt = connection.open(request, progress).catch((error: unknown) => {
+      const attempt = connection.open(request, progress, cancel.signal).catch((error: unknown) => {
         if (remoteErrorOf(error)?.code !== 'office/document-expired' || !retryExpired || !active()) throw error
-        return connection.open(request, progress)
+        return connection.open(request, progress, cancel.signal)
       })
       // Failed opens have no document to settle or release; the action still presents their error.
       opening.current = attempt.catch((_error: unknown) => undefined)
-      const reply = await attempt
-      if (!active() || openingGeneration.current !== generation) {
-        return
-      }
+      const reply = await attempt.catch((error: unknown) => {
+        if (superseded()) return undefined
+        throw error
+      })
+      if (reply === undefined || superseded()) return
       const state: DocumentState = {
         rendering: reply.rendering, id: reply.documentId, info: reply.info,
       }
@@ -326,7 +331,7 @@ export function OfficeView({ useTabInfo, t, revision, connection, registerPresen
     const close = connection.ownView(async () => {
       mounted.current = false
       const opened = opening.current
-      ++openingGeneration.current
+      openingCancel.current?.abort()
       playbackStopRequested.current = true
       try { await surface.current?.stop() }
       catch (error) { console.warn('Office display cleanup failed.', error) }

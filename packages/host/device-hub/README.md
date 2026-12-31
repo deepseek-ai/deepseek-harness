@@ -43,7 +43,7 @@ Set `browserProfileRecognition: false` on Device Hub to disable profile collecti
 
 For evidence collected by a client, pass a verifier as the second argument to `registerRecognition`. It receives the authenticated Peer, the client's JSON evidence and a cancellation signal. Return a verified source-local key or `undefined` when the evidence is insufficient. A client plugin injects `deviceRecognition`, checks its `source`, and calls `report(evidence)` before its `signal` aborts. The Hub leaves the Peer online while the plugin collects or verifies evidence.
 
-When Device Hub mounts or reloads, register the issuer’s active Peers again using `ctx.reflect.trace(scope.deviceHub)` from the issuer’s context. The issuer retains its Peers and connections while the directory reloads.
+When Device Hub mounts or reloads, register the issuer’s active Peers again using `ctx[Context.services].trace(scope.deviceHub)` from the issuer’s context. The issuer retains its Peers and connections while the directory reloads.
 
 Use `ctx.deviceHub.get(deviceId)` to read the current `DeviceInfo` for a known ID, including a pending applicant or a device retained after its last Peer unbinds. An `identified` event supplies the current browser device ID. The method returns `undefined` when the ID has no row in the directory.
 

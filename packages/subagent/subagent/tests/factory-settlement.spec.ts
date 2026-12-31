@@ -17,10 +17,11 @@ it.each([false, true])('settles an activation after factory unload with queue-cl
   const flushing = Promise.withResolvers<undefined>()
   try {
     await mountAgentLoopTestDependencies(ctx)
-    const loop = await ctx.plugin(AgentLoop, {})
+    const loop = ctx.use(AgentLoop, {})
+    await loop
     await mountWorkingDirectoryFixture(ctx)
-    await ctx.plugin(SubagentRuntime)
-    await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
+    await ctx.use(SubagentRuntime)
+    await ctx.use(SubagentSpawn, { providerName: 'spawn' })
     ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('answer')]))
     const parent = await createTestAgent(ctx, brandString<SessionId>('factory-unload-parent'), { provider: 'mock', model: 'mock' })
     ctx.on('session/flush', async (session) => {

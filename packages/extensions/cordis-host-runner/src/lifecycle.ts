@@ -8,7 +8,7 @@
  * @module @deepseek-ai/dsh-cordis-host-runner/lifecycle
  */
 
-import type { Context, Fiber, Plugin } from '@deepseek-ai/cordis'
+import type { Context, Fiber, Component } from '@deepseek-ai/cordis'
 import { guardedPlugin } from './guard.ts'
 
 /**
@@ -17,18 +17,18 @@ import { guardedPlugin } from './guard.ts'
  * @param group - the `cordis-dynamic` group fiber every host half hangs under.
  * @param plugin - the plugin the sandbox returned; wrapped with the registration guard before starting.
  * @param reportGuardFailure - reports post-activation Host guard rejections to the owning Agent.
- * @returns the settled child fiber (possibly pending on unsatisfied `inject`).
+ * @returns the settled child fiber (possibly pending on unsatisfied `inject`), wrapped because a fiber is thenable.
  */
 export async function startHostHalf(
   group: Fiber,
-  plugin: Plugin,
+  plugin: Component,
   reportGuardFailure: (error: Error) => void,
-): Promise<Fiber> {
-  await group.await()
-  const fiber = group.ctx.plugin(guardedPlugin(plugin, reportGuardFailure))
-  try {
-    await fiber.await()
-  } catch (error) {
+): Promise<{ fiber: Fiber }> {
+  await group
+  const fiber = group.ctx.use(guardedPlugin(plugin, reportGuardFailure))
+  const settled = await fiber.settle()
+  if ('reason' in settled) {
+    const error = settled.reason
     await fiber.dispose()
     const message = error instanceof Error ? error.message : String(error)
     // The commonest startup collision is running a NEW version of a package
@@ -41,7 +41,7 @@ export async function startHostHalf(
     }
     throw error instanceof Error ? error : new Error(message)
   }
-  return fiber
+  return { fiber }
 }
 
 /**

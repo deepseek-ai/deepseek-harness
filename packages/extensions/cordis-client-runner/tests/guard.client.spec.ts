@@ -54,10 +54,10 @@ interface Bench {
  */
 async function boot(inject: string[], extras: Record<string, unknown> = {}): Promise<Bench> {
   const ctx = new Context()
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   const themeLayerDispose = vi.fn()
   const overrideTokens = vi.fn(() => themeLayerDispose)
-  ctx.reflect.provide('theme', {
+  ctx[Context.services].provide('theme', {
     overrideTokens,
     getTheme: () => ({ preference: 'light' }),
     reload: () => Promise.resolve('reloaded'),
@@ -65,12 +65,12 @@ async function boot(inject: string[], extras: Record<string, unknown> = {}): Pro
     escape: () => new Context(),
     escapeLater: () => Promise.resolve(new Context()),
   })
-  for (const [name, value] of Object.entries(extras)) ctx.reflect.provide(name, value)
+  for (const [name, value] of Object.entries(extras)) ctx[Context.services].provide(name, value)
   const ledger: DynamicCordisSlotLedgerRow[] = []
   const claimed: unknown[] = []
   let nextPriority = 0
   let facade: Facade | undefined
-  const fiber = ctx.plugin({
+  const fiber = ctx.use({
     name: 'dyn/dyn-1',
     inject,
     apply: (own: Context) => {

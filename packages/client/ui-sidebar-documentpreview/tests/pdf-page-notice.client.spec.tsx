@@ -37,7 +37,7 @@ function renderNotice(initial?: readonly number[], t = makeTranslate(pdfEn)) {
     for (const page of initial) store.actions.failPage(TAB_ID, page)
   }
   const props = {
-    content: { kind: 'bytes', data: new Uint8Array() },
+    content: { kind: 'bytes', data: new Blob() },
     useTabInfo: () => ({ tab: { id: TAB_ID, signal: new AbortController().signal } }),
     useStore, actions: store.actions, useDocumentPortal: () => Portal, t,
   } as PdfPageNoticeActionProps
@@ -69,7 +69,7 @@ it('shows nothing when no pages failed and lists failed pages in an anchored pop
 
 it('supports empty failed-page arrays and localized Chinese copy', () => {
   const emptyProps = {
-    content: { kind: 'bytes', data: new Uint8Array() },
+    content: { kind: 'bytes', data: new Blob() },
     useTabInfo: () => ({ tab: { id: TAB_ID, signal: new AbortController().signal } }),
     useStore: <T,>(selector: (state: PdfState) => T): T => selector({ byTab: { [TAB_ID]: { position: { page: 1 }, failedPages: [] } } }),
     useDocumentPortal: () => Portal, t: makeTranslate(pdfZh),
@@ -88,7 +88,7 @@ it('forwards PDF page warnings through OfficeFontAction alongside missing-font n
   const office = createOfficeStore().create()
   const pdf = createPdfStore().create()
   office.actions.complete(TAB_ID, 1, {
-    data: new Uint8Array([37, 80, 68, 70]), version: 'v1', absolutePath: '/doc.docx',
+    data: new Blob([Uint8Array.of(37, 80, 68, 70)]), version: 'v1', absolutePath: '/doc.docx',
     offset: 0, eof: true, bytes: 4, generation: 'g1' as never, missingFonts: ['Missing Serif'],
   })
   pdf.actions.failPage(TAB_ID, 3)

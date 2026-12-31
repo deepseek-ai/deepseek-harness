@@ -8,7 +8,7 @@
  * holds this package's 'root' row in this compilation unit, but consumers
  * merge keys in; the rule fires on the narrow-map view, not on real
  * redundancy. */
-import { Service } from '@deepseek-ai/cordis'
+import { FiberError, Service } from '@deepseek-ai/cordis'
 import type { Context } from '@deepseek-ai/cordis'
 import { SlotCore, StaleAuthorizationError, standardHookPropName } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
@@ -261,9 +261,16 @@ export class SlotRegistry extends Service {
         try {
           reconcile()
         } catch (error) {
-          if ((error as { code?: unknown } | null)?.code === 'INACTIVE_EFFECT') {
-            stop()
-            return
+          if (FiberError.is(error)) {
+            switch (error.code) {
+              case 'NOT_LIVE':
+              case 'DISPOSED':
+                stop()
+                return
+              /* v8 ignore next 2 -- only awaiting a fiber rejects with PENDING; a reconcile cannot throw it */
+              case 'PENDING':
+                break
+            }
           }
           stop()
           const failure = error instanceof Error ? error : new Error(String(error))

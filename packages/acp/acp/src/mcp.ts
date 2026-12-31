@@ -29,7 +29,7 @@ export async function mountAcpMcpServers(
   sessionCwd: string,
 ): Promise<void> {
   const configs = resolveMcpConfigs(servers, sessionCwd)
-  for (const config of configs) await agentCtx.plugin(McpClient, config)
+  for (const config of configs) await agentCtx.use(McpClient, config)
 }
 
 /** Convert the stable stdio/HTTP ACP transports and reject every other transport. */

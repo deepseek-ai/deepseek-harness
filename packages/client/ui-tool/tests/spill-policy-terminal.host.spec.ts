@@ -44,14 +44,15 @@ const shellArgs = { command: 'fixture-output', description: 'Return shell output
 async function executeShell(text: string, nested: boolean, name = 'bash', maxInlineTokens = 256) {
   const ctx = new Context()
   try {
-    await ctx.plugin(MemorySessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin((nested ? 'ptc' : 'native') === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
+    await ctx.use(MemorySessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await ctx.use(SystemPrompt)
+    await ctx.use(ToolRuntime)
+    // The PTC registry waits for `ptcRuntime`, which the nested branch provides below.
+    const registry = ctx.use((nested ? 'ptc' : 'native') === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
     ctx.provide('workingDirectory', { ensure: async () => process.cwd() })
-    await ctx.plugin(MemorySpillStore)
-    await ctx.plugin(SpillPolicy, { maxInlineTokens })
+    await ctx.use(MemorySpillStore)
+    await ctx.use(SpillPolicy, { maxInlineTokens })
     if (nested) {
       // The real registry and spill policy own nested output; evaluator execution has its own process suite.
       class BindingRuntime extends PtcRuntime {
@@ -69,8 +70,9 @@ async function executeShell(text: string, nested: boolean, name = 'bash', maxInl
           return { output: [{ type: 'text', text: 'true' }] }
         }
       }
-      await ctx.plugin(BindingRuntime)
+      await ctx.use(BindingRuntime)
     }
+    await registry
     ctx.effect(() => ctx.tools.register(defineContentToolFixture({
       name,
       description: 'Return deterministic shell text without spawning a process.',

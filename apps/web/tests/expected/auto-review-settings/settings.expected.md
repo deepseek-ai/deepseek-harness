@@ -1,0 +1,3 @@
+- text: Allow safe calls without review
+- paragraph: Skip the review when every call in a response is safe, such as reading files or editing files that workspace write access allows.
+- switch "Allow safe calls without review" [checked]

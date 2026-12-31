@@ -9,7 +9,7 @@ const ADDRESS = 'dsh-resource://file/session/html/sub/index.html'
 
 describe('HTML relative file reader', () => {
   it('decodes a relative URL once and preserves the returned bytes', async () => {
-    const value = { absolutePath: '/workspace/a b.js', data: new Uint8Array([120]), version: 'v1', offset: 0, bytes: 1, eof: true }
+    const value = { absolutePath: '/workspace/a b.js', data: new Blob([Uint8Array.of(120)]), version: 'v1', offset: 0, bytes: 1, eof: true }
     const readRelated = vi.fn<ReadHtmlRelated>().mockResolvedValue({ ok: true, value })
     const tab = new AbortController()
     const loading = new AbortController()
@@ -25,7 +25,7 @@ describe('HTML relative file reader', () => {
   })
 
   it('observes the Host-resolved dependency instead of a symlink and parent-segment spelling', async () => {
-    const value = { absolutePath: '/workspace/style.css', data: new TextEncoder().encode('x'), version: 'v1', offset: 0, bytes: 1, eof: true }
+    const value = { absolutePath: '/workspace/style.css', data: new Blob(['x']), version: 'v1', offset: 0, bytes: 1, eof: true }
     const readRelated = vi.fn<ReadHtmlRelated>().mockResolvedValue({ ok: true, value })
     const addResource = vi.fn()
     const signal = new AbortController().signal
@@ -85,7 +85,7 @@ describe('HTML relative file reader', () => {
     const result = read('./late.js', loading.signal)
     const rejected = expect(result).rejects.toMatchObject({ name: 'AbortError' })
     loading.abort()
-    pending.resolve({ ok: true, value: { absolutePath: '/workspace/late.js', version: 'v1', bytes: 1, offset: 0, data: new Uint8Array([1]), eof: true } })
+    pending.resolve({ ok: true, value: { absolutePath: '/workspace/late.js', version: 'v1', bytes: 1, offset: 0, data: new Blob([Uint8Array.of(1)]), eof: true } })
     await rejected
   })
 })

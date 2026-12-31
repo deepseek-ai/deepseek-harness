@@ -223,8 +223,9 @@ describe('json backend specifics', () => {
   it('registers on the hub via apply and closes on dispose', async () => {
     const root = await freshRoot()
     const ctx = new Context()
-    await ctx.plugin(Storage)
-    const fiber = await ctx.plugin({ apply, Config, inject: ['storage'] }, { root })
+    await ctx.use(Storage)
+    const fiber = ctx.use({ apply, Config, inject: ['storage'] }, { root })
+    await fiber
     const backend = ctx.storage.backend.get('json')
     expect(ctx.get(storageBackendServiceKey('json'))).toBe(backend)
     const unit = await backend.kv!.open(descriptor)

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { Context, type Plugin } from '@deepseek-ai/cordis'
+import { Context, type Component } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { FSWatcher, type ChokidarOptions } from 'chokidar'
@@ -59,11 +59,12 @@ async function fixture(source = plugin('a'), options: { lateHmr?: boolean; packa
   const trace: string[] = []
   ctx.baseUrl = pathToFileURL(join(root, 'app')).href + '/'
   ctx.provide('manifestTrace', trace)
-  await ctx.plugin(Loader)
-  await ctx.plugin(Timer)
+  await ctx.use(Loader)
+  await ctx.use(Timer)
   const startHmr = async () => {
     const start = watchers.length
-    const fiber = (await ctx.plugin(Hmr, { root: ['../plugins'], ignored: [], debounce: 0 })).ctx.fiber
+    const fiber = ctx.use(Hmr, { root: ['../plugins'], ignored: [], debounce: 0 })
+    await fiber
     return { fiber, watcher: watchers.slice(start).at(-1)! }
   }
   const initialHmr = options.lateHmr ? undefined : await startHmr()
@@ -435,7 +436,7 @@ function cachedNamespace(f: DispatchFixture, filename: string): unknown {
   return job!.module!.getNamespace()
 }
 
-function liveFibers(runtime: Plugin.Runtime | null | undefined) {
+function liveFibers(runtime: Component.Runtime | null | undefined) {
   expect(runtime).toBeDefined()
   expect(runtime).not.toBeNull()
   return [...runtime!.fibers].filter(fiber => !fiber.isDisposed)
@@ -449,8 +450,8 @@ async function sharedEntryFixture(kind: 'default' | 'named') {
   const secondFile = kind === 'default' ? 'c.mjs' : 'b.mjs'
   if (kind === 'default') file(join(f.pkg, secondFile), source)
   const second = await addConfiguredEntry(f, 'shared-second', pathToFileURL(join(f.pkg, secondFile)).href)
-  const firstPlugin = f.ctx.loader.unwrapExports(f.entry.moduleNamespace) as Plugin
-  const secondPlugin = f.ctx.loader.unwrapExports(second.moduleNamespace) as Plugin
+  const firstPlugin = f.ctx.loader.unwrapExports(f.entry.moduleNamespace) as Component
+  const secondPlugin = f.ctx.loader.unwrapExports(second.moduleNamespace) as Component
   expect(f.entry.moduleNamespace).not.toBe(second.moduleNamespace)
   expect(f.entry.moduleNamespace).toBe(cachedNamespace(f, 'a.mjs'))
   expect(second.moduleNamespace).toBe(cachedNamespace(f, secondFile))
@@ -577,9 +578,10 @@ it('restores shared entries and a programmatic instance when split replacements 
   const f = await sharedEntryFixture('default')
   const firstNamespace = f.entry.moduleNamespace
   const secondNamespace = f.second.moduleNamespace
-  const programmatic = (await f.ctx.plugin(f.firstPlugin)).ctx.fiber
+  const programmatic = f.ctx.use(f.firstPlugin)
+  await programmatic
   expect(programmatic.entry).toBeUndefined()
-  expect(liveFibers(f.ctx.registry.get(f.firstPlugin))).toHaveLength(3)
+  expect(liveFibers(f.ctx[Context.components].get(f.firstPlugin))).toHaveLength(3)
   file(join(f.pkg, 'a.mjs'), plugin('a-split'))
   file(join(f.pkg, 'c.mjs'), plugin('c-split'))
   await expect(f.emit(join(f.pkg, 'a.mjs'), join(f.pkg, 'c.mjs'))).rejects.toThrow(
@@ -590,7 +592,7 @@ it('restores shared entries and a programmatic instance when split replacements 
   expect(f.second.moduleNamespace).toBe(secondNamespace)
   expect(cachedNamespace(f, 'a.mjs')).toBe(firstNamespace)
   expect(cachedNamespace(f, 'c.mjs')).toBe(secondNamespace)
-  const restored = f.ctx.registry.get(f.firstPlugin)
+  const restored = f.ctx[Context.components].get(f.firstPlugin)
   const fibers = liveFibers(restored)
   expect(fibers).toHaveLength(3)
   expect(fibers.filter(fiber => fiber.entry === undefined)).toHaveLength(1)
@@ -616,7 +618,7 @@ it.each(['import', 'activation'] as const)('restores every shared entry when one
   expect(f.second.moduleNamespace).toBe(secondNamespace)
   expect(cachedNamespace(f, 'a.mjs')).toBe(firstNamespace)
   expect(cachedNamespace(f, 'c.mjs')).toBe(secondNamespace)
-  const restored = f.ctx.registry.get(f.firstPlugin)
+  const restored = f.ctx[Context.components].get(f.firstPlugin)
   expect(f.entry.fiber?.runtime).toBe(restored)
   expect(f.second.fiber?.runtime).toBe(restored)
   expect(liveFibers(restored)).toHaveLength(2)

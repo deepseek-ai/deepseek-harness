@@ -12,7 +12,7 @@ try {
     process.stdout.write('ready\n')
     await commands.next()
   }
-  await ctx.plugin(persistence, { root, compression: 'none' })
+  await ctx.use(persistence, { root, compression: 'none' })
   if (pause === 'pause') {
     const reader = Reflect.get(ctx.sessionPersistence, 'jsonl')
     const prepare = reader.prepare.bind(reader)

@@ -1,9 +1,9 @@
-# Composer draft scrolling (14-line cap, one editable surface, one scrollport)
+# Composer draft scrolling (default cap, one editable surface, one scrollport)
 
 ## At the start of the draft
 
 - draft overflows the capped box: true
-- visible lines: 14
+- visible lines: 9
 - the surface holds no scroll offset of its own: true
 - scroll offset: 0px
 - first draft line is on screen: true

@@ -262,6 +262,19 @@ describe('the new-session chip controller', () => {
     ])
   })
 
+  it.each([['classic', 'ptc'], ['cordis', 'ptc'], ['standard', 'standard'], ['mine', 'mine']])('drops only a disabled Legacy stage (staged %s)', async (preset, expected) => {
+    const controller = chip([], undefined, { list: async () => ({
+      ok: true,
+      value: {
+        legacyEnabled: false, legacyIds: ['classic', 'cordis'],
+        presets: [{ id: 'ptc', isDefault: true }, { id: 'mine', isDefault: false }, { id: 'standard', isDefault: false }],
+      },
+    }) })
+    controller.stage(preset)
+    await controller.load()
+    expect(controller.store.getSnapshot().current).toBe(expected)
+  })
+
   it('publishes only the newest overlapping roster read', async () => {
     const first = Promise.withResolvers<ReturnType<typeof remoteRoster>>()
     const second = Promise.withResolvers<ReturnType<typeof remoteRoster>>()
@@ -280,14 +293,13 @@ describe('the new-session chip controller', () => {
     })
   })
 
-  it('shows the first preset when the roster marks none default', async () => {
+  it('keeps the picker unselected when the Host marks no default', async () => {
     const controller = chip([{ id: 'minimal', isDefault: false }], undefined)
 
     await controller.load()
 
-    // Settings can name a preset that was since deleted; the chip still has
-    // to open on something rather than render nothing.
-    expect(controller.store.getSnapshot().current).toBe('minimal')
+    expect(controller.store.getSnapshot().current).toBe('')
+    expect(controller.store.getSnapshot().options).toEqual([{ id: 'minimal' }])
   })
 
   it('carries the display metadata into the menu rows', async () => {
@@ -499,6 +511,27 @@ describe('the new-session chip controller', () => {
     expect(controller.store.getSnapshot().current).toBe('minimal')
     controller.introduced()
     expect(controller.store.getSnapshot().introduce).toBe(false)
+  })
+
+  it('keeps display-only rows separate from menu choices and preserves a recorded preset', async () => {
+    const unavailable = { cordis: { id: 'standard', name: 'My mode', description: 'My tools' } }
+    const controller = chip([], { id: 's1' as SessionId, blank: true, projectionValues: { agentPreset: 'cordis' } }, {
+      list: async () => ({
+        ok: true, value: { presets: [{ id: 'ptc', isDefault: true }], unavailable },
+      }),
+    })
+    await controller.load()
+    expect(controller.store.getSnapshot()).toMatchObject({
+      current: 'cordis', options: [{ id: 'ptc' }], unavailable,
+    })
+  })
+
+  it('keeps the recorded id on the first failed roster read', async () => {
+    const controller = chip([], {
+      id: 's1' as SessionId, blank: true, projectionValues: { agentPreset: 'cordis' },
+    }, { failList: 'offline' })
+    await controller.load()
+    expect(controller.store.getSnapshot()).toMatchObject({ current: 'cordis', error: 'offline' })
   })
 
   it('reports a refused roster read without emptying the chip', async () => {

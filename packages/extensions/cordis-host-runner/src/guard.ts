@@ -6,7 +6,7 @@
  */
 
 import { Context, normalizeServiceName } from '@deepseek-ai/cordis'
-import type { Plugin } from '@deepseek-ai/cordis'
+import type { Component } from '@deepseek-ai/cordis'
 import { scopeOf } from '@deepseek-ai/dsh-scope'
 import { assertSupportedJsonSchema, defineTool, projectToolSchema } from '@deepseek-ai/dsh-tools'
 import type { ToolDefinition, ToolExecution } from '@deepseek-ai/dsh-tools'
@@ -804,7 +804,7 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
       `sandbox ctx does not expose "${prop}". Available: ctx.tools.register / ctx.on / ctx.provide / `
       + 'the timer helpers after injecting std:timer, and any service you declared in inject, '
       + 'including std:<name> as ctx.std.<name>. '
-      + 'Framework internals (root, fiber, registry, extend, plugin, …) are withheld by design.',
+      + 'Framework internals (root, fiber, registry, extend, use/plugin, …) are withheld by design.',
     )
   }
   // `get` is optional lookup; property access requires a declaration. `tools`
@@ -874,9 +874,9 @@ function sandboxContext(ctx: Context, reportFailure: (error: Error) => void): Co
  * function, or an object with an `apply` function. (A bare function passes the
  * first arm, so the object arm never sees `Function.prototype.apply`.)
  * @param value - whatever the host half returned.
- * @returns whether the value can be started via `ctx.plugin`.
+ * @returns whether the value can be started via `ctx.use`.
  */
-export function isPlugin(value: unknown): value is Plugin {
+export function isPlugin(value: unknown): value is Component {
   if (typeof value === 'function') return true
   return typeof value === 'object' && value !== null
     && typeof (value as { apply?: unknown }).apply === 'function'
@@ -888,7 +888,7 @@ export function isPlugin(value: unknown): value is Plugin {
  * @param reportFailure - reports a guard rejection to the owning Agent.
  * @returns an equivalent plugin whose `apply` sees the sandbox context façade.
  */
-export function guardedPlugin(plugin: Plugin, reportFailure: (error: Error) => void): Plugin {
+export function guardedPlugin(plugin: Component, reportFailure: (error: Error) => void): Component {
   if (typeof plugin === 'function') {
     const functionPlugin = plugin as (ctx: Context, config?: unknown) => unknown
     return {
@@ -918,7 +918,7 @@ function rejectGuard(reportFailure: (error: Error) => void, message: string): ne
  * @param plugin - the plugin the host half returned.
  * @returns the human-readable name used in run results and inspect output.
  */
-export function pluginName(plugin: Plugin): string {
+export function pluginName(plugin: Component): string {
   const named = (plugin as { name?: unknown }).name
   if (typeof named === 'string' && named.length > 0) return named
   return '<anonymous>'

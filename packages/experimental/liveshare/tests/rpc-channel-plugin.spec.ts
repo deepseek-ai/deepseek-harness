@@ -20,22 +20,22 @@ describe('RPC channel plugin attribution', () => {
   it('reads the plugin name from a real Connection channel registration effect', async () => {
     const ctx = hostContext()
     let remove!: () => Promise<void>
-    const owner = ctx.plugin({
+    const owner = ctx.use({
       name: 'timeline',
       inject: ['connection', 'webServer'],
       apply(scope: Context) {
         remove = scope.connection.rpc.handle('/timeline', async () => ({ ok: true, value: null }))
       },
     })
-    await owner.await()
+    await owner
     const lookup = channelPluginLookup(ctx)
     expect(lookup('/timeline')).toBe('timeline')
     expect(pluginNameOfChannel(ctx, '/missing')).toBeUndefined()
-    await ctx.plugin({
+    await ctx.use({
       apply(scope: Context) {
         scope.effect(() => () => {}, 'client-connection: /root-channel rpc channel')
       },
-    }).await()
+    })
     expect(pluginNameOfChannel(ctx, '/root-channel')).toBeUndefined()
     await remove()
     expect(pluginNameOfChannel(ctx, '/timeline')).toBeUndefined()
@@ -43,25 +43,25 @@ describe('RPC channel plugin attribution', () => {
 
   it('finds a channel effect nested under an outer plugin effect', async () => {
     const ctx = hostContext()
-    const owner = ctx.plugin({
+    const owner = ctx.use({
       name: 'nested-owner',
       apply(scope: Context) {
         scope.effect(() => scope.effect(() => () => {}, 'client-connection: /nested rpc channel'), 'outer effect')
       },
     })
-    await owner.await()
+    await owner
     expect(pluginNameOfChannel(ctx, '/nested')).toBe('nested-owner')
   })
 
   it('leaves an ambiguous channel owner unnamed', async () => {
     const ctx = hostContext()
     for (const name of ['first', 'second']) {
-      await ctx.plugin({
+      await ctx.use({
         name,
         apply(scope: Context) {
           scope.effect(() => () => {}, 'client-connection: /shared rpc channel')
         },
-      }).await()
+      })
     }
     expect(pluginNameOfChannel(ctx, '/shared')).toBeUndefined()
   })

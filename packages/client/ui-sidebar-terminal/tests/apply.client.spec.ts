@@ -91,7 +91,8 @@ async function mountPlugin() {
   } as never)
   // The plugin injects `theme` because its body reads the `useTheme` standard prop that service publishes.
   ctx.provide('theme', {} as never)
-  const fiber = await ctx.plugin({ inject, apply })
+  const fiber = ctx.use({ inject, apply })
+  await fiber
   return {
     tabs, entries, dictionaries, terminals, model, occurrence, openTabIn, tabsIn, closeIn, sidebarTabs, openTabs,
     commandTarget, openTabFromTarget, commands, represented, rosterListeners, releaseRoster,

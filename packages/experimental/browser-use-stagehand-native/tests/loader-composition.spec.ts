@@ -102,7 +102,7 @@ it('loads browser tools from cordis.yml, logs browser results, and admits the sc
   ]).join('\n') + '\n')
   const context = ctx = new Context()
   context.baseUrl = pathToFileURL(root).href + '/'
-  await context.plugin(Loader)
+  await context.use(Loader)
   context.loader.builtins.include = Include
   context.loader.internal = {
     version: 'v2',
@@ -113,7 +113,7 @@ it('loads browser tools from cordis.yml, logs browser results, and admits the sc
   } as unknown as NonNullable<typeof context.loader.internal>
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await context.loader.await()
-  for (const entry of context.loader.entries()) await entry.fiber?.await()
+  for (const entry of context.loader.entries()) await entry.fiber
   const model = new BrowserModel()
   context.llm.registerAdapter(['fixture'], model)
   const agent = await createTestAgent(context, brandString<SessionId>('stagehand-loader'), { provider: 'fixture', model: 'vision' })

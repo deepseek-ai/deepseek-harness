@@ -42,20 +42,20 @@ describe('subagent timing projection', () => {
 
   it('waits for the session projection registry and releases its projections on unload', async () => {
     const ctx = new Context()
-    await ctx.plugin(SessionStore)
+    await ctx.use(SessionStore)
     await mountWorkingDirectoryFixture(ctx)
-    const pending = ctx.plugin(SubagentRuntime)
+    const pending = ctx.use(SubagentRuntime)
     expect(ctx.get('subagents')).toBeUndefined()
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    const serviceFiber = await pending
+    await ctx.use(PersistedSessionDataService)
+    await ctx.use(SessionProjectionRegistry)
+    await pending
 
     const before = ctx.sessionProjections.getProjections(await createLiveSession(ctx, { id: SessionId('subagent-timing-before-unload') })).values
     expect(before.subagentTiming).toEqual({ settledMs: 0 })
     // The identity unit registers alongside timing; an empty log serves its
     // serializable null sentinel.
     expect(before.subagent).toBeNull()
-    await serviceFiber.dispose()
+    await pending.dispose()
     const after = ctx.sessionProjections.getProjections(await createLiveSession(ctx, { id: SessionId('subagent-timing-after-unload') })).values
     expect(after.subagentTiming).toBeUndefined()
     expect(after.subagent).toBeUndefined()

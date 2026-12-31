@@ -517,23 +517,24 @@ it.each(['host', 'client'] as const)('links built-in %s service reads and reflec
     interface Reflections { provide(key: string, value: object): void; get(key: string): unknown }
     interface Log { (scope: string): void; warn(message: string): void }
     declare const internal: unique symbol
-    export interface Runtime { logger: Log; reflect: Reflections; baseUrl: Log; [internal]: Log; events: Bus; registry: Plugins }
-    interface Unrelated { logger: Log; reflect: { provide(key: string, value: object): void } }
+    declare const symbols: { readonly services: unique symbol; readonly components: unique symbol }
+    export interface Runtime { logger: Log; [symbols.services]: Reflections; baseUrl: Log; [internal]: Log; events: Bus; [symbols.components]: Plugins }
+    interface Unrelated { logger: Log; [symbols.services]: { provide(key: string, value: object): void } }
     export function use(ctx: Runtime, other: Unrelated) {
-      ctx.reflect.provide('widget', {})
-      ctx.reflect.get('cache')
+      ctx[symbols.services].provide('widget', {})
+      ctx[symbols.services].get('cache')
       ctx.logger.warn('warn')
       ctx.logger('child')
       ctx.events.emit('ready')
-      ctx.registry.inject(['task'])
+      ctx[symbols.components].inject(['task'])
       ctx.baseUrl.warn('not a service')
       ctx[internal].warn('not a service')
       other.logger.warn('not a service')
-      other.reflect.provide('unrelated', {})
+      other[symbols.services].provide('unrelated', {})
     }`)
   expect(marks.map(site => site.map(mark => [mark.role, mark.key]))).toEqual([
-    [['provide', 'widget'], ['read', 'reflect']], [['get', 'cache'], ['read', 'reflect']],
-    [['read', 'logger']], [['read', 'logger']], [['emit', 'ready'], ['read', 'events']], [['inject', 'task'], ['read', 'registry']],
+    [['provide', 'widget'], ['read', 'services']], [['get', 'cache'], ['read', 'services']],
+    [['read', 'logger']], [['read', 'logger']], [['emit', 'ready'], ['read', 'events']], [['inject', 'task'], ['read', 'components']],
     [], [], [], [],
   ])
 })

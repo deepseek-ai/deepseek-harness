@@ -102,7 +102,7 @@ export class SessionFeedbackService extends TypertRemoteService {
  * @param ctx - Host context.
  */
 export function apply(ctx: Context): void {
-  ctx.plugin(SessionFeedbackService)
+  ctx.use(SessionFeedbackService)
   ctx.commands.register({
     definitionId: brandString<CommandDefinitionId>('@deepseek-ai/dsh-command-feedback'),
     name: 'feedback',

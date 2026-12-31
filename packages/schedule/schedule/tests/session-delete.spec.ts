@@ -135,7 +135,7 @@ describe('workspace/session-deleted', () => {
       ]),
     })
     tests.push(test)
-    await test.ctx.plugin(WorkspaceRegistry)
+    await test.ctx.use(WorkspaceRegistry)
 
     await expect(test.ctx.workspaceRegistry.deleteSession(root))
       .rejects.toBeInstanceOf(WorkspaceSessionDeleteFailedError)

@@ -100,7 +100,7 @@ it('opens and pages a Tool-heavy history within the Cordis allocation budget', a
   const memory = new Context()
   let history: string
   try {
-    await memory.plugin(MemorySessionDataService)
+    await memory.use(MemorySessionDataService)
     history = await syntheticHistory(memory)
   } finally {
     await memory.fiber.dispose()

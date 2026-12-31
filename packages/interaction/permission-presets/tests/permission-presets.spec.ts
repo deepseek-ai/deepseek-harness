@@ -15,6 +15,8 @@ import type { ApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import PermissionPresetService, {
   AUTO_PRESET, CUSTOM_PRESET,
 } from '@deepseek-ai/dsh-permission-presets'
+import { defineTool } from '@deepseek-ai/dsh-tools'
+import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -23,7 +25,7 @@ const configurations = new WeakMap<Context, Awaited<ReturnType<typeof liveConfig
 let fixtureCtx: Context
 beforeEach(async () => {
   fixtureCtx = new Context()
-  await fixtureCtx.plugin(MemorySessionDataService)
+  await fixtureCtx.use(MemorySessionDataService)
 })
 afterEach(async () => {
   await fixtureCtx.fiber.dispose()
@@ -38,7 +40,7 @@ async function mounted(options: {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   if (options.projection === false) {
-    await ctx.plugin(SessionStore)
+    await ctx.use(SessionStore)
   } else {
     await mountAgentLoopTestDependencies(ctx)
     await mountAgentLoopTestHarness(ctx)
@@ -50,7 +52,9 @@ async function mounted(options: {
     start() { throw new Error('permission tests do not execute bash') },
   })
   ctx.provide('approval', { config: { policy: 'approvalDefault' in options ? options.approvalDefault : 'ask' } })
-  await ctx.plugin(PermissionPresetService, options.config ?? {})
+  const presets = ctx.use(PermissionPresetService, options.config ?? {})
+  // Without the projection registry the service waits for it, which one case asserts.
+  await (options.projection === false ? presets.settle() : presets)
   return ctx
 }
 
@@ -64,8 +68,8 @@ async function seededSession(ctx: Context, id: string, seed: readonly SessionEve
   return agent.session
 }
 
-async function mountAuto(ctx: Context, admit: () => void = () => {}) {
-  return ctx.plugin(Object.assign((pluginCtx: Context) => {
+function mountAuto(ctx: Context, admit: () => void = () => {}) {
+  return ctx.use(Object.assign((pluginCtx: Context) => {
     pluginCtx.permissionPresets.registerAuto(admit)
   }, { inject: ['permissionPresets'] }))
 }
@@ -125,19 +129,60 @@ describe('PermissionPresetService', () => {
 
   it('publishes an effect-scoped current-session preset and removes it on unload', async () => {
     const ctx = await mounted()
-    const fiber = await mountAuto(ctx)
+    const fiber = mountAuto(ctx)
+    await fiber
     expect(ctx.permissionPresets.names).toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
     expect(ctx.permissionPresets.resolve(AUTO_PRESET)).toEqual({
       sandbox: 'danger-full-access', approval: 'ask',
     })
+    // Auto alone carries the mark that keeps a client without its warning from offering it.
     expect(ctx.permissionPresets.optionOf(AUTO_PRESET)).toEqual({
       value: AUTO_PRESET,
       name: AUTO_PRESET,
+      requiresConfirmation: true,
     })
+    expect(ctx.permissionPresets.optionOf('danger-full-access')).not.toHaveProperty('requiresConfirmation')
 
     await fiber.dispose()
     expect(ctx.permissionPresets.names).toEqual(['workspace-write', 'danger-full-access'])
     expect(() => ctx.permissionPresets.resolve(AUTO_PRESET)).toThrow(/unknown preset "auto"/)
+  })
+
+  it('refuses calls of a Session that still selects Auto after its integration left', async () => {
+    const ctx = await mounted()
+    const fiber = mountAuto(ctx)
+    await fiber
+    let ran = 0
+    ctx.tools.register(defineTool({
+      name: 'probe', description: 'Probe.', parameters: {},
+      output: { schema: { type: 'json' }, render: () => [] },
+      execute: () => { ran += 1; return Promise.resolve(null) },
+    }))
+    const auto = (await ctx.agents.create({ sessionId: brandString<SessionId>('sess-auto-left') })).agent
+    const other = (await ctx.agents.create({ sessionId: brandString<SessionId>('sess-other') })).agent
+    ctx.permissionPresets.set(auto.session, AUTO_PRESET)
+    const run = async (agent: typeof auto) => (await ctx.tools.execute({
+      agent,
+      calls: [{ type: 'tool-call', name: 'probe', id: ToolCallId(`call-${agent.session.id}-${ran}`), arguments: '{}' }],
+      signal: new AbortController().signal,
+    })).results[0]?.result
+
+    expect(await run(auto)).toMatchObject({ isError: false })
+    await fiber.dispose()
+    expect(await run(auto)).toMatchObject({
+      isError: true,
+      error: {
+        message: 'Auto mode is not available, so this call was not executed.',
+        info: { name: 'AutoPresetUnavailableError', code: 'AUTO_PRESET_UNAVAILABLE' },
+      },
+    })
+    expect(await run(other)).toMatchObject({ isError: false })
+    const standalone = await ctx.tools.execute({
+      calls: [{ type: 'tool-call', name: 'probe', id: ToolCallId('call-standalone'), arguments: '{}' }],
+      signal: new AbortController().signal,
+    })
+    expect(standalone.results[0]?.result).toMatchObject({ isError: false })
+    expect(ran).toBe(3)
   })
 
   it('rejects a duplicate Auto integration', async () => {
@@ -169,7 +214,7 @@ describe('PermissionPresetService', () => {
   it('leaves the session untouched when dynamic admission rejects a selection', async () => {
     const ctx = await mounted()
     await mountAuto(ctx, () => {
-      throw new Error('auto review is closing')
+      throw new Error('auto mode is closing')
     })
     const session = await freshSession(fixtureCtx, 'sess-auto-closed')
     expect(() => {
@@ -486,13 +531,50 @@ describe('new-session default', () => {
     })
   })
 
-  it('fails to read a stored default outside the configured preset table until it is repaired', async () => {
+  it('allows a live dynamic preset such as Auto as default and falls back when absent', async () => {
     const ctx = await mountedStore()
-    await mountAuto(ctx)
+    let admissions = 0
+    const fiber = mountAuto(ctx, () => { admissions += 1 })
+    await fiber
+    expect(ctx.permissionPresets.catalog().defaultOptions.map(option => option.value))
+      .toEqual(['workspace-write', 'danger-full-access', AUTO_PRESET])
+
     await configurations.get(ctx)!.update({ defaultPreset: AUTO_PRESET })
+    expect(ctx.permissionPresets.defaultPreset).toBe(AUTO_PRESET)
+    expect(ctx.permissionPresets.catalog().defaultPreset).toBe(AUTO_PRESET)
+
+    const session = (await ctx.agents.create({ sessionId: brandString<SessionId>('auto-default') })).agent.session
+    expect(admissions).toBe(1)
+    expect(ctx.permissionPresets.current(session)).toBe(AUTO_PRESET)
+
+    // Uninstalling Auto falls back to the composed default rather than breaking catalog reads.
+    await fiber.dispose()
+    expect(ctx.permissionPresets.catalog().defaultOptions.map(option => option.value))
+      .toEqual(['workspace-write', 'danger-full-access'])
+    expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
+    expect(ctx.permissionPresets.catalog().defaultPreset).toBe('workspace-write')
+
+    // A bogus configured preset still fails loud until repaired.
+    await configurations.get(ctx)!.update({ defaultPreset: 'nonexistent' })
     expect(() => ctx.permissionPresets.defaultPreset).toThrow(/unknown default preset/)
     await configurations.get(ctx)!.update({ defaultPreset: 'workspace-write' })
     expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
+  })
+
+  it('defers validating a configured Auto default at startup until its integration mounts', async () => {
+    const ctx = await mounted({ config: { defaultPreset: AUTO_PRESET } })
+    expect(ctx.permissionPresets.defaultPreset).toBe('workspace-write')
+    await mountAuto(ctx)
+    expect(ctx.permissionPresets.defaultPreset).toBe(AUTO_PRESET)
+  })
+
+  it('rejects a static unknown defaultPreset or custom at startup and fails when no fallback exists', async () => {
+    await expect(mounted({ config: { defaultPreset: 'custom' } }))
+      .rejects.toThrow(/unknown default preset "custom"/)
+    await expect(mounted({ config: { defaultPreset: 'plan' } }))
+      .rejects.toThrow(/unknown preset "plan"/)
+    const noFallback = await mounted({ approvalDefault: 'never', config: { defaultPreset: AUTO_PRESET } })
+    expect(() => noFallback.permissionPresets.defaultPreset).toThrow(/unknown default preset "auto"/)
   })
 })
 
@@ -537,13 +619,23 @@ describe('PermissionPresetService.setPreset', () => {
   it('surfaces a listener veto during the switch with its own message', async () => {
     const ctx = await mountedStore()
     const session = (await ctx.agents.create({ sessionId: brandString<SessionId>('set-preset-veto') })).agent.session
-    ctx.on('internal/dispatch', (_mode, name, args) => {
-      if (name !== 'session/event') return
-      if ((args[1] as { type?: string }).type === 'sandbox/mode') throw new Error('close the terminal first')
+    ctx.on('session/before-append', (_session, event) => {
+      if (event.type === 'sandbox/mode') return new Error('close the terminal first')
     })
 
     expect(() => ctx.permissionPresets.setPreset({ sessionId: session.id, preset: 'danger-full-access' }))
       .toThrow(expect.objectContaining({ code: 'gateway/bad-request', message: 'close the terminal first' }))
+  })
+
+  it('surfaces a non-Error before-append throw as text', async () => {
+    const ctx = await mountedStore()
+    const session = (await ctx.agents.create({ sessionId: brandString<SessionId>('set-preset-string-throw') })).agent.session
+    ctx.on('session/before-append', (_session, event) => {
+      if (event.type === 'sandbox/mode') throw 'terminal lock busy'
+    })
+
+    expect(() => ctx.permissionPresets.setPreset({ sessionId: session.id, preset: 'danger-full-access' }))
+      .toThrow(expect.objectContaining({ code: 'gateway/bad-request', message: 'terminal lock busy' }))
   })
 
   it('a wire call names only the Session, so no Agent notice is queued', async () => {

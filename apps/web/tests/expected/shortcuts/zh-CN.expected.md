@@ -64,7 +64,7 @@
       - listitem: 使用互补的 Queue／Steer 方式 ⌘ Enter
       - listitem: 打开引用菜单 @
       - listitem: 换行 ⇧ Enter
-      - listitem: 发送消息 Enter
+      - listitem: 发送（输入框收起时） Enter
       - listitem: 打开命令菜单 /
       - listitem: 停止生成 Esc Esc
   - region "菜单与弹层":

@@ -153,14 +153,14 @@ async function fixture(
     await new Promise<void>((resolve) => { server.close(() => { resolve() }); server.closeAllConnections() })
   })
   const ctx = new Context()
-  const web = ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+  const web = ctx.use(WebServer, { host: '127.0.0.1', port: 0 })
   await web
   const callbackOrigin = `http://127.0.0.1:${ctx.webServer.port}`
-  const credentials = ctx.plugin(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
+  const credentials = ctx.use(LocalCredentialProvider, { path: join(home, 'credentials.yaml'), watch: false })
   await credentials
-  const authorization = ctx.plugin(AuthorizationService)
+  const authorization = ctx.use(AuthorizationService)
   await authorization
-  const auth = ctx.plugin(DeepSeekAuth)
+  const auth = ctx.use(DeepSeekAuth)
   await auth
   await beforeAccount?.(ctx, origin)
   const accountConfig = {
@@ -172,13 +172,13 @@ async function fixture(
   const mountAccount = async () => {
     const registered = Promise.withResolvers<undefined>()
     const stop = ctx.on('deepseek-auth/sources-changed', () => { registered.resolve(undefined) })
-    const mounted = ctx.plugin(DeepSeekAccount, accountConfig)
+    const mounted = ctx.use(DeepSeekAccount, accountConfig)
     await mounted
     await registered.promise
     stop()
-    return mounted
+    return { mounted }
   }
-  let provider = await mountAccount()
+  let provider = (await mountAccount()).mounted
   cleanups.push(async () => {
     await provider.dispose(); await auth.dispose(); await authorization.dispose(); await credentials.dispose(); await web.dispose()
   })
@@ -205,7 +205,7 @@ async function fixture(
     /** Replace the account service as a settings reload does; the stored grant and the other services stay. */
     remount: async () => {
       await provider.dispose()
-      provider = await mountAccount()
+      provider = (await mountAccount()).mounted
       return ctx.deepseekAccount
     },
     /**
@@ -234,8 +234,8 @@ async function fixture(
 
 it('accepts the cross-site OAuth return without relaxing other anonymous routes', async () => {
   const f = await fixture()
-  const connection = f.ctx.plugin(Connection)
-  await connection.await()
+  const connection = f.ctx.use(Connection)
+  await connection
   cleanups.push(async () => { await connection.dispose() })
   const stop = f.ctx.webServer.register({ kind: 'exact', path: '/public', auth: 'anonymous', handler: (_req, res) => { res.end('public') } })
   cleanups.push(async () => { stop() })
@@ -254,12 +254,12 @@ it('accepts the cross-site OAuth return without relaxing other anonymous routes'
 
 it('leaves the attempt unconsumed on a different Host or HTTP listener', async () => {
   const f = await fixture()
-  const connection = f.ctx.plugin(Connection)
-  await connection.await()
+  const connection = f.ctx.use(Connection)
+  await connection
   cleanups.push(async () => { await connection.dispose() })
   const isolated = f.ctx.isolate('webServer')
-  const other = isolated.plugin(WebServer, { host: '127.0.0.1', port: 0 })
-  await other.await()
+  const other = isolated.use(WebServer, { host: '127.0.0.1', port: 0 })
+  await other
   cleanups.push(async () => { await other.dispose() })
   const handled = vi.fn()
   const remove = isolated.webServer.register({ kind: 'exact', path: '/oauth/callback', auth: 'anonymous', handler: (_req, res) => {

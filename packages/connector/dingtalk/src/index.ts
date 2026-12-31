@@ -93,7 +93,7 @@ export function apply(ctx: Context, config: Config): void {
     present: presentAccount,
   })
   // Watched: the first download publishes the root after the catalog may have been listed.
-  ctx.plugin(SkillFilesystem, {
+  ctx.use(SkillFilesystem, {
     providerName: 'dingtalk',
     includeDefaultRoots: false,
     watch: true,

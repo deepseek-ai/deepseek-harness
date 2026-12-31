@@ -40,7 +40,7 @@ async function stored(
     const refs = Object.entries(initialRefs).map(([name, value]) => `  ${name}: ${value}`).join('\n')
     await writeFile(path, `version: 1\nrefs:\n${refs}\n`, { mode: 0o600 })
   }
-  await ctx.plugin(LocalCredentialProvider, { path, watch: false })
+  await ctx.use(LocalCredentialProvider, { path, watch: false })
   return ctx
 }
 

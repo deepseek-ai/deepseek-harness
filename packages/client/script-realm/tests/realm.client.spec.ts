@@ -7,13 +7,13 @@ import { apply as hostApply } from '../src/index.ts'
 it('keeps the Host entry inert and registers factories for their plugin lifetime', async () => {
   expect(() => { hostApply() }).not.toThrow()
   const ctx = new Context()
-  const registry = ctx.plugin(ScriptRealmRegistry)
-  await registry.await()
+  const registry = ctx.use(ScriptRealmRegistry)
+  await registry
   const realm: ScriptRealm = { id: 'test' as ScriptRealmId, expose: async () => {}, execute: async () => {}, dispose: async () => {} }
   const create = vi.fn(async () => realm)
-  const provider = ctx.plugin({ inject: ['scriptRealms'], apply(owner: Context) { owner.scriptRealms.register('test', { create }) } })
+  const provider = ctx.use({ inject: ['scriptRealms'], apply(owner: Context) { owner.scriptRealms.register('test', { create }) } })
   try {
-    await provider.await()
+    await provider
     expect(create).not.toHaveBeenCalled()
     expect(await ctx.get('scriptRealms')!.create('test', { id: realm.id, signal: new AbortController().signal })).toBe(realm)
     await provider.dispose()
@@ -25,8 +25,8 @@ it('keeps the Host entry inert and registers factories for their plugin lifetime
 
 it('does not call a provider for an already cancelled creation', async () => {
   const ctx = new Context()
-  const registry = ctx.plugin(ScriptRealmRegistry)
-  await registry.await()
+  const registry = ctx.use(ScriptRealmRegistry)
+  await registry
   const create = vi.fn()
   const off = ctx.get('scriptRealms')!.register('cancelled', { create })
   const controller = new AbortController()
@@ -43,7 +43,7 @@ it('does not call a provider for an already cancelled creation', async () => {
 
 it('rejects duplicate registrations without replacing the original provider', async () => {
   const ctx = new Context()
-  await ctx.plugin(ScriptRealmRegistry).await()
+  await ctx.use(ScriptRealmRegistry)
   const registry = ctx.get('scriptRealms')!
   const failure = new Error('provider failed')
   const first = vi.fn(() => Promise.reject(failure))

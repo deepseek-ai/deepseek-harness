@@ -17,7 +17,7 @@ it('enables the shared registry in headless and preserves defaults set by an ear
 
   expect(registry([base])).toMatchObject([{ disabled: true }])
   expect(registry([base, headless])).toEqual([{ id, name: '@deepseek-ai/dsh-agent-preset-registry', disabled: false }])
-  expect(registry([base, web, headless])).toMatchObject([{ disabled: false, config: { default: 'standard' } }])
+  expect(registry([base, web, headless])).toMatchObject([{ disabled: false, config: { default: 'ptc' } }])
   const config = { default: 'custom', selectedDefault: 'preferred' }
   expect(registry([base, [{ id, config }], headless])).toMatchObject([{ disabled: false, config }])
 })

@@ -40,7 +40,7 @@ async function fixture(failure = false, preferences: CotTranslationPreferences =
   ctx.provide('locale', new LocaleRuntime(ctx))
   const scope = stubConfigForm<CotTranslationPreferences>()
   ctx.provide('configForms', { get: (name: string) => { expect(name).toBe('cot-translation'); return scope.scope } } as never)
-  await ctx.plugin(SlotRegistry)
+  await ctx.use(SlotRegistry)
   ctx.slots.register({ name: 'root', children: {
     'conversation.chat.reasoning.body': { kind: 'single', scope: 'session' },
     'plugins.bundle.config': { kind: 'keyed', scope: 'root' },
@@ -90,7 +90,7 @@ it.each(['bing', 'google'] as const)('binds %s requests to each reasoning Sessio
 it('registers translated reasoning and preferences, adopts accepted choices, and disposes both before the Remote', async () => {
   const b = await fixture()
   try {
-    const fiber = b.ctx.plugin({ inject: [...inject], apply: ctx => mountTranslation(ctx, contribution) })
+    const fiber = b.ctx.use({ inject: [...inject], apply: ctx => mountTranslation(ctx, contribution) })
     await fiber
     const entry = b.ctx.slots.entries('conversation.chat.reasoning.body')[0]!
     expect(entry.locale).toBe('cotTranslation')
@@ -134,7 +134,7 @@ it('loads the browser entry through its generated optional Remote contribution',
   try {
     const browser = await import('../src/client/index.ts')
     expect(browser.inject).toEqual(inject)
-    const fiber = b.ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
+    const fiber = b.ctx.use({ inject: [...browser.inject], apply: browser.apply })
     await fiber
     expect(b.ctx.slots.entries('conversation.chat.reasoning.body')).toHaveLength(1)
     await fiber.dispose()
@@ -150,7 +150,7 @@ it('uses Host Google preferences while the settings form is loading', async () =
   const preferences: CotTranslationPreferences = { provider: 'google', targetLanguage: 'ja' }
   const b = await fixture(false, preferences)
   try {
-    const fiber = b.ctx.plugin({ inject: [...inject], apply: ctx => mountTranslation(ctx, contribution) })
+    const fiber = b.ctx.use({ inject: [...inject], apply: ctx => mountTranslation(ctx, contribution) })
     await fiber
     const body = injectReasoning(b.ctx.slots.entries('conversation.chat.reasoning.body')[0]!, sourceSessionId)
     bodyFace(body)
@@ -203,20 +203,20 @@ it('refreshes accepted Host preferences and limits on invalidation and reconnect
   } finally { await b.ctx.fiber.dispose() }
 })
 
-it.each(['resolve', 'reject'] as const)('cancels setup, joins the pending read, and excludes a late %s after withdrawal', async (outcome) => {
+it.each(['resolve', 'reject'] as const)('joins the pending read, and excludes a late %s after withdrawal', async (outcome) => {
   const b = await fixture(), pending = Promise.withResolvers<RemoteResult<CotTranslationSnapshot>>()
   b.limits.mockImplementationOnce(() => pending.promise)
   try {
-    const fiber = b.ctx.plugin({ inject: [...inject], apply: ctx => mountTranslation(ctx, contribution) })
+    const fiber = b.ctx.use({ inject: [...inject], apply: ctx => mountTranslation(ctx, contribution) })
     await vi.waitFor(() => { expect(b.limits).toHaveBeenCalledOnce() })
     const querySignal = b.limits.mock.calls[0]![0]
     const disposing = fiber.dispose()
-    await vi.waitFor(() => { expect(querySignal.aborted).toBe(true) })
     expect(b.unmount).not.toHaveBeenCalled()
     if (outcome === 'resolve') pending.resolve({ ok: true,
       value: { maxTextChars: 12, availableProviders: ['bing', 'google'], preferences: { provider: 'google', targetLanguage: 'ja' } } })
     else pending.reject(new Error('late metadata failure'))
     await disposing
+    expect(querySignal.aborted).toBe(true)
     expect(b.ctx.slots.entries('conversation.chat.reasoning.body')).toHaveLength(0)
     expect(b.scope.listenerCount()).toBe(0)
     expect(b.listeners.size).toBe(0)

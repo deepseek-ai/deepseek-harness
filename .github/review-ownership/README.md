@@ -58,9 +58,23 @@ The [approval policy](approval-policy.json) lists ordered path globs for each te
 
 **Tech approval** applies to the default branch and `release/*`, excluding `release/*-to-master` and `release/session-log-*`. The policy names the `tech-approvers` team in `techApprovalTeam` and uses `techApprovalPaths` for all file types, including comment-only changes.
 
-**Product approval** uses `productApprovalPaths` and the team named by the `DSH_PRODUCT_APPROVAL_TEAM` repository variable. Leaving that variable unset disables Product approval. In-place regular-file modifications (unchanged `100644` or `100755` mode) to non-JSX JavaScript and TypeScript files (`.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`) whose diff against the merge base touches only comments (line `//`, block `/* */`, and JSDoc `/** */`) and whitespace do not trigger Product Approval. TypeScript triple-slash directives (`/// <reference ... />`, `/// <amd-module ... />`, `/// <amd-dependency ... />`), `.tsx` and `.jsx` files, non-script files, additions, deletions, renames, mode changes, symlinks, binary files, invalid UTF-8, and unclosed lexical constructs fail closed and require Product Approval.
+**Product approval** uses `productApprovalPaths` and the team named by the `DSH_PRODUCT_APPROVAL_TEAM` repository variable. Leaving that variable unset disables Product approval.
 
-The publisher reads team members from GitHub. A malformed slug, missing team token, failed lookup or empty team fails evaluation and triggers retraction of stale approvals. The publisher skips the diff for teams that have already approved or are exempt. When either team needs a path check, it fetches the base branch and head once into an isolated temporary bare Git repository with `--filter=blob:none`, prefetches missing candidate script blobs in one batch and removes the temporary directory afterward.
+Two kinds of edits can qualify for an exemption. Both compare the PR head with the merge base and require a regular file that keeps its path and mode (`100644` or `100755`). Additions, deletions, renames, mode changes and symlinks on matching paths require review.
+
+**Package manifests.** For `packages/*/*/package.json` within the Product paths, the classifier compares `name`, `description`, `icon`, the presence of `dsh.bundle`, and the following bundle fields.
+
+- `listedByDefault` defaults to `true`. Removing `listedByDefault: false` requires Product approval.
+- `patch` lists configuration files in application order. A single path and a list containing just that path are equivalent.
+- `platforms` lists supported platforms. Order matters because Plugins displays the names in that order.
+
+If these fields match, other edits alone are exempt from Product approval. Examples include versions, dependencies, `exports`, `dsh.client` and formatting. Tech rules still apply independently.
+
+Both manifests must be UTF-8 JSON objects. When present, `dsh` and `dsh.bundle` must be objects, display fields must be strings, and `listedByDefault` must be a boolean. A bundle requires a patch path or a nonempty list of paths. A declared platform list must be nonempty. Each path and platform must be a nonempty string. The classifier requires Product approval if either manifest fails these checks.
+
+**Scripts.** Non-JSX JavaScript and TypeScript files (`.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`) qualify when only comments (`//`, `/* */`, `/** */`) and whitespace change. Changes to TypeScript triple-slash directives (`/// <reference ... />`, `/// <amd-module ... />`, `/// <amd-dependency ... />`), binary files, invalid UTF-8 and unclosed lexical constructs require review. The exemption does not apply to `.tsx` or `.jsx` files.
+
+The publisher reads team members from GitHub. A malformed slug, missing team token, failed lookup or empty team fails evaluation and triggers retraction of stale approvals. The publisher skips the diff for teams that have already approved or are exempt. When either team needs a path check, it fetches the base branch and head once into an isolated temporary bare Git repository with `--filter=blob:none`, prefetches missing script and manifest blobs in one batch and removes the temporary directory afterward.
 
 When team approval is missing, `deepseek-ai-harness` withholds or retracts its approval. The status comment lists up to 20 matched files per team and the overflow count, or identifies the reviewer who requested approval.
 

@@ -216,6 +216,7 @@ describe('web e2e: mid-turn steering lands durably and visibly', () => {
     // Visible: the plain steering bubble plus the reply that obeys it
     // (steer text + final reply each contain the marker word).
     await expect.poll(() => page.getByText(STEER, { exact: true }).count(), { timeout: 15_000 }).toBe(1)
+    expect(await page.locator('[data-submission-echo]').count()).toBe(0)
     expect(await pendingSteering.count()).toBe(0)
     await expect.poll(() => page.getByText('BANANA', { exact: false }).count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(2)
     expect(await page.locator('[data-question-key]').count()).toBe(0)
@@ -383,6 +384,8 @@ describe.each(['reconnect', 'delayed-inbox'] as const)('web e2e: composer shortc
   let tripwire: ReturnType<typeof watchConsole>
   let remoteSocket: WebSocketRoute | undefined
   const sessionEvents: SessionEvent[] = []
+  let followSnapshots = 0
+  let controlBaselines = 0
   let holdInbox = false
   let heldStream: string | undefined
   let heldControl: (() => void)[] = []
@@ -402,9 +405,14 @@ describe.each(['reconnect', 'delayed-inbox'] as const)('web e2e: composer shortc
       const server = route.connectToServer()
       server.onMessage((message) => {
         const frame = parseRemoteStreamServerMessage(String(message))
-        if (holdInbox && frame.type === 'item') {
-          const value = frame.value as { type?: string; changes?: readonly { key: string }[] }
-          if (value.type === 'projection' && value.changes?.some(change => change.key === 'inbox') === true) heldStream = frame.streamId
+        if (frame.type === 'item') {
+          const value = frame.value as { type?: string; projections?: unknown; changes?: readonly { key: string }[] }
+          if (value.type === 'snapshot' && value.projections !== undefined) followSnapshots += 1
+          if (value.type === 'baseline') controlBaselines += 1
+          if (holdInbox && value.type === 'projection'
+            && value.changes?.some(change => change.key === 'inbox' || change.key === 'admitting') === true) {
+            heldStream = frame.streamId
+          }
         }
         // Hold the remaining control stream in FIFO order, while history keeps flowing.
         if (holdInbox && frame.streamId === heldStream) heldControl.push(() => { route.send(message) })
@@ -467,10 +475,19 @@ describe.each(['reconnect', 'delayed-inbox'] as const)('web e2e: composer shortc
         const socket = remoteSocket
         if (socket === undefined) throw new Error('steering page has no Remote connection')
         const warningStart = tripwire.warnings.length
+        const prevFollowSnapshots = followSnapshots
+        const prevControlBaselines = controlBaselines
         await socket.close({ code: 1012, reason: 'steering reconnect checkpoint' })
-        await expect.poll(() => remoteSocket !== socket, { timeout: 10_000 }).toBe(true)
-        await expect.poll(() => page.locator('[data-submission-echo]').count(), { timeout: 10_000 }).toBe(0)
-        expect(await page.getByText(STEER, { exact: true }).count()).toBe(0)
+        await expect.poll(
+          () => remoteSocket !== socket && followSnapshots > prevFollowSnapshots && controlBaselines > prevControlBaselines,
+          { timeout: 10_000 },
+        ).toBe(true)
+        await page.evaluate(() => new Promise<void>((resolve) => {
+          requestAnimationFrame(() => requestAnimationFrame(() => { resolve() }))
+        }))
+        // Reconnect baseline keeps the local echo alive while Host inbox.admitting still holds it, without duplicating the bubble.
+        expect(await page.locator('[data-submission-echo]').filter({ hasText: STEER }).count()).toBe(1)
+        expect(await page.getByText(STEER, { exact: true }).count()).toBe(1)
         acknowledgeReloadConnectionLoss(tripwire, warningStart)
       } else {
         await expect.poll(() => heldControl.length, { timeout: 10_000 }).toBeGreaterThan(0)
@@ -489,6 +506,7 @@ describe.each(['reconnect', 'delayed-inbox'] as const)('web e2e: composer shortc
     const steerEvents = claimedMessages(sessionEvents, STEER)
     expect(steerEvents).toHaveLength(1)
     await expect.poll(() => page.getByText(STEER, { exact: true }).count(), { timeout: 15_000 }).toBe(1)
+    expect(await page.locator('[data-submission-echo]').count()).toBe(0)
     expect(await pendingSteering.count()).toBe(0)
     await expect.poll(() => page.getByText('BANANA', { exact: false }).count(), { timeout: 10_000 })
       .toBeGreaterThanOrEqual(2)
@@ -594,7 +612,7 @@ describe('web e2e: empty-draft Cmd+Enter steers the whole queue', () => {
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
     await connectFreshWorkspace(page, scaffold.workspaceCwd)
-    await page.getByText('Standard mode', { exact: true }).waitFor({ timeout: 10_000 })
+    await page.getByText('Legacy mode', { exact: true }).waitFor({ timeout: 10_000 })
   }, 120_000)
 
   afterAll(async () => {

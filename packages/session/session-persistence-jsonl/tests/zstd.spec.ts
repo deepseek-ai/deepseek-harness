@@ -48,7 +48,7 @@ async function freshRoot(prefix = 'dsh-jsonl-zstd-'): Promise<string> {
 async function mount(root: string, compression?: JsonlCompression): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
-  await ctx.plugin(JsonlSessionPersistence, {
+  await ctx.use(JsonlSessionPersistence, {
     root,
     ...(compression === undefined ? {} : { compression }),
   })
@@ -161,7 +161,8 @@ runPersistenceContract('jsonl-zstd', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-jsonl-zstd-contract-'))
   const instance = async (): Promise<{ context: Context; persistence: SessionPersistence; dispose: () => Promise<void> }> => {
     const ctx = new Context()
-    const fiber = await ctx.plugin(JsonlSessionPersistence, { root })
+    const fiber = ctx.use(JsonlSessionPersistence, { root })
+    await fiber
     return {
       context: ctx,
       persistence: ctx.sessionPersistence,
@@ -472,7 +473,7 @@ describe('JsonlSessionPersistence: default Zstandard encoding', () => {
     const root = await freshRoot()
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.plugin((inner: Context) => JsonlSessionPersistence.apply(inner, { root }))
+    await ctx.use((inner: Context) => JsonlSessionPersistence.apply(inner, { root }))
     const backend = ctx.sessionPersistence
     const header = meta('direct-default')
     const path = logPath(root, header.cwd, header.id, 'zstd')

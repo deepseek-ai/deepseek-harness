@@ -71,8 +71,8 @@ describe('accepted translation write settlement', () => {
   it('keeps storage disposal pending until a write outliving its consumer settles', async () => {
     const b = await storageFixture(cleanups), original = await b.createSession()
     let storage: TranslationStorage | undefined
-    const owner = b.ctx.plugin({ apply(ctx: Context) { storage = new TranslationStorage(ctx) } })
-    await owner.await()
+    const owner = b.ctx.use({ apply(ctx: Context) { storage = new TranslationStorage(ctx) } })
+    await owner
     if (storage === undefined) throw new Error('Storage owner did not activate')
     const entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
     const deadline = Promise.withResolvers<never>()

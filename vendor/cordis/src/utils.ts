@@ -64,6 +64,8 @@ export const symbols = {
   filter: Symbol.for('cordis.filter') as typeof Context.filter,
   isolate: Symbol.for('cordis.isolate') as typeof Context.isolate,
   intercept: Symbol.for('cordis.intercept') as typeof Context.intercept,
+  services: Symbol.for('cordis.services') as typeof Context.services,
+  components: Symbol.for('cordis.components') as typeof Context.components,
 
   // service symbols
   init: Symbol.for('cordis.init') as typeof Service.init,
@@ -186,7 +188,7 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
       // service-key surface, so a hand-written tracker whose `associate` still
       // contains `.` reaches the entry `provide()` stored under `:` (P19).
       const associated = tracker.associate && normalizeServiceName(`${tracker.associate}:${prop}`)
-      if (associated && useSite.reflect.props[associated]) {
+      if (associated && useSite[symbols.services].props[associated]) {
         return Reflect.get(ctx, associated, withProp(ctx, symbols.receiver, receiver))
       }
       let shadow: any, innerValue: any
@@ -215,7 +217,7 @@ function createTraceable(ctx: Context, value: any, tracker: Tracker) {
         return Reflect.set(target, prop, value, receiver)
       }
       const associated = tracker.associate && normalizeServiceName(`${tracker.associate}:${prop}`)
-      if (associated && useSite.reflect.props[associated]) {
+      if (associated && useSite[symbols.services].props[associated]) {
         return Reflect.set(ctx, associated, value, withProp(ctx, symbols.receiver, receiver))
       }
       const shadow = createShadow(useSite, target, tracker.property, receiver)
@@ -252,18 +254,11 @@ interface StackInfo {
 }
 
 function handleError(info: StackInfo, reason: any, getOuterStack: () => string[]): never {
-  const innerLines = info.error.stack!.split('\n')
-
-  // malformed error
-  if (typeof reason?.stack !== 'string') {
-    const outerError = new Error(reason)
-    const lines = outerError.stack!.split('\n')
-    lines.splice(1, Infinity, ...getOuterStack())
-    outerError.stack = lines.join('\n')
-    throw outerError
-  }
+  // a value without a stack is thrown as it is; use `formatError()` when logging it
+  if (typeof reason?.stack !== 'string') throw reason
 
   // long stack trace
+  const innerLines = info.error.stack!.split('\n')
   const lines: string[] = reason.stack.split('\n')
   let index = lines.indexOf(innerLines[2])
   if (index === -1) throw reason
@@ -292,6 +287,30 @@ export function composeError<T>(callback: (info: StackInfo) => T, getOuterStack 
   } catch (reason: any) {
     handleError(info, reason, getOuterStack)
   }
+}
+
+/**
+ * Convert a thrown value into an Error for logging without changing the value a fiber retains.
+ * A value that cannot be converted to a string, or whose `stack` getter throws, becomes an Error with `<unprintable thrown value>`.
+ *
+ * @param reason — the thrown value.
+ * @param getStack — supplies the call-site frames appended to a wrapped value.
+ * @returns the original value when it has a string stack, otherwise an Error carrying it.
+ * @internal
+ */
+export function formatError(reason: unknown, getStack: () => string[]) {
+  let error: Error
+  try {
+    if (typeof (reason as any)?.stack === 'string') return reason
+    // `new Error()` cannot convert a symbol or an object without a prototype
+    error = new Error(typeof reason === 'symbol' ? reason.toString() : reason as any)
+  } catch {
+    error = new Error('<unprintable thrown value>')
+  }
+  const lines = error.stack!.split('\n')
+  lines.splice(1, Infinity, ...getStack())
+  error.stack = lines.join('\n')
+  return error
 }
 
 /** Capture a lazy stack-frame supplier for later error composition. */

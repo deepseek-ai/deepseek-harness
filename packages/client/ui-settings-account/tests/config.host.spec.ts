@@ -12,7 +12,7 @@ it('injects configured contact options and removes the listener on disposal', as
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const config: Config = Config({ contactSource: 'harness' })
-  await ctx.plugin({ Config, apply }, { contactSource: 'harness' })
+  await ctx.use({ Config, apply }, { contactSource: 'harness' })
   const table: IndexInjection[] = []
   ctx.emit('webserver/index-inject', table, PAGE_PEER)
   expect(table).toEqual([{ kind: 'global', name: CONTACT_CONFIG_GLOBAL, value: {
@@ -30,8 +30,9 @@ it('hides the generated account form and releases its policy on disposal', async
   const release = vi.fn()
   const configure = vi.fn(() => release)
   ctx.provide('settings', { configure } as never)
-  const fiber = await ctx.plugin({ Config, apply })
-  await ctx.fiber.await()
+  const fiber = ctx.use({ Config, apply })
+  await fiber
+  await ctx.fiber
   expect(configure).toHaveBeenCalledWith({ auto: false }, fiber)
   await fiber.dispose()
   expect(release).toHaveBeenCalledOnce()

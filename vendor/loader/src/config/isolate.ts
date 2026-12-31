@@ -117,7 +117,7 @@ export default function isolate(ctx: Context) {
       const delim = delims[name] ??= Symbol(`delim:${name}`)
       entry.ctx[delim] = Symbol(`${name}#${entry.id}`)
       for (const symbol of [oldMap[name], newMap[name]]) {
-        const impl = symbol && entry.ctx.reflect.store[symbol]
+        const impl = symbol && entry.ctx[Context.services].store[symbol]
         if (!impl) continue
         const fiber = impl.ctx.fiber
         if (!fiber) {
@@ -140,16 +140,16 @@ export default function isolate(ctx: Context) {
 
     // step 5: replace service impl
     for (const [symbol1, symbol2, flag1, flag2] of Object.values(diff)) {
-      const impl = entry.ctx.reflect.store[symbol1]
-      if (flag1 === flag2 && impl && !entry.ctx.reflect.store[symbol2]) {
-        entry.ctx.reflect.store[symbol2] = impl
-        delete entry.ctx.reflect.store[symbol1]
+      const impl = entry.ctx[Context.services].store[symbol1]
+      if (flag1 === flag2 && impl && !entry.ctx[Context.services].store[symbol2]) {
+        entry.ctx[Context.services].store[symbol2] = impl
+        delete entry.ctx[Context.services].store[symbol1]
         impl.isolate = symbol2
       }
     }
 
     // step 6: reflect notify
-    ctx.reflect.notify(Object.keys(diff), (ctx, name) => {
+    ctx[Context.services].notify(Object.keys(diff), (ctx, name) => {
       const [symbol1, symbol2, flag1, flag2] = diff[name]
       const symbol3 = ctx[Context.isolate][name]
       const flag3 = ctx[delims[name]]

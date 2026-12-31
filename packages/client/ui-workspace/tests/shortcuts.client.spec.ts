@@ -62,11 +62,11 @@ async function bench(runtime: 'web' | 'desktop' = 'desktop', platform: ShortcutP
   const controls = createWorkspaceShortcutControls()
   const reportForkFailure = vi.fn()
   const markSession = vi.fn()
-  const fiber = ctx.plugin((scoped) => {
+  const fiber = ctx.use((scoped) => {
     installWorkspaceShortcuts(scoped, navigation, controls,
       (id) => { void navigation.archiveSession(id) }, reportForkFailure, markSession)
   })
-  await fiber.await()
+  await fiber
   const select = (id: string) => { list.set({ ...list.getSnapshot(), byId: {
     [sid('a')]: row('a', id === 'a'), [sid('b')]: row('b', id === 'b'),
   } }) }

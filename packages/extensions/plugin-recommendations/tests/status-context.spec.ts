@@ -56,6 +56,6 @@ it('reports a recorded decision after this plugin reloads', async () => {
   await f.ctx.actionCards.act(f.agent, cardId, 'dismiss')
   await f.fiber.dispose()
   expect(text(await prepare(f))).toContain('"phase":"dismissed"')
-  await f.ctx.plugin(PluginRecommendations)
+  await f.ctx.use(PluginRecommendations)
   expect(text(await prepare(f))).toContain('dismissed means the user declined it')
 })

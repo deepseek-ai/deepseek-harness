@@ -38,6 +38,12 @@
     },
     {
       "path": "../../credentials/credentials"
+    },
+    {
+      "path": "../../fs/fs"
+    },
+    {
+      "path": "../../attachment/attachment"
     }
   ]
 }

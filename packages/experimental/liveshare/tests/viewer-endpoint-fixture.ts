@@ -59,7 +59,7 @@ export function mountDeclaringPlugin(
   packageName: string,
   apply: (ctx: Context) => void,
   inject?: Inject,
-): Fiber & PromiseLike<Fiber> {
+): Fiber {
   const entry = { options: { id: name, name: packageName } }
   const declaring = new Set<Fiber>()
   host.on('internal/plugin', (fiber) => {
@@ -69,5 +69,5 @@ export function mountDeclaringPlugin(
     declaring.add(fiber)
     Object.defineProperty(fiber, 'entry', { value: entry, configurable: true })
   })
-  return host.plugin(inject === undefined ? { name, apply } : { name, apply, inject })
+  return host.use(inject === undefined ? { name, apply } : { name, apply, inject })
 }

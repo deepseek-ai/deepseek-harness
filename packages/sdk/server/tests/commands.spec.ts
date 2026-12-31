@@ -43,8 +43,9 @@ async function setup(registry = true, peer?: JsonRpcTransportPeer) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  const loop = await ctx.plugin(AgentLoop, {})
-  if (registry) await ctx.plugin(CommandRuntime)
+  const loop = ctx.use(AgentLoop, {})
+  await loop
+  if (registry) await ctx.use(CommandRuntime)
   ctx.llm.registerAdapter(['mock'], new UnusedModel())
   const transport: JsonRpcTransportPeer = peer ?? {
     request: async () => { throw new Error('Unexpected runtime request') },

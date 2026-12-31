@@ -47,14 +47,14 @@ async function bench(
 ) {
   const ctx = new Context()
   await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(PersistedSessionDataService)
-  if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)
+  await ctx.use(PersistedSessionDataService)
+  if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
   if (catalog !== null) {
     ctx.provide('llm', {
       isModelInCatalog: async (provider: string, model: string) => catalog[provider]?.includes(model) === true,
     } as never)
   }
-  await ctx.plugin(SubagentRuntime)
+  await ctx.use(SubagentRuntime)
   if (live !== undefined) {
     ctx.provide('agents', {
       get: (id: SessionId) => {

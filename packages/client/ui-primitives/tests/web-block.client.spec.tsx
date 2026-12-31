@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
-import { LinkIconMedium, WebBlock as LocalizedWebBlock } from '../src/client/index.ts'
+import { cleanup, fireEvent, render } from '@testing-library/react'
+import { LinkIconMedium, WebBlock as LocalizedWebBlock, webImagePreviews } from '../src/client/index.ts'
 import type {
   WebFetchBlockProps, WebSearchBlockProps, WebSourceView,
 } from '../src/client/index.ts'
@@ -176,6 +176,129 @@ describe('WebBlock search card', () => {
     const view = render(<WebBlock kind="search" sources={sources(4)} truncated={false} />)
     const items = [...view.container.querySelectorAll('li[class^="_source_"]')]
     expect(items.map(li => li.getAttribute('value'))).toEqual(['1', '2', '3', '4'])
+  })
+})
+
+describe('WebBlock search card image sources', () => {
+  /** An image-search source: a page with the image found on it. */
+  const imageSource = (index: number, over?: Partial<NonNullable<WebSourceView['image']>>): WebSourceView => ({
+    url: `https://site-${index}.example.com/page`,
+    title: `Picture ${index}`,
+    image: {
+      url: `https://images.example.com/full-${index}.jpg`,
+      thumbnailUrl: `https://images.example.com/thumb-${index}.webp`,
+      alt: `Alt ${index}`,
+      ...over,
+    },
+  })
+
+  it('draws each image source as a thumbnail that links to its source page', () => {
+    const view = render(<WebBlock kind="search" truncated={false} sources={[imageSource(0), imageSource(1)]} />)
+    const thumbnail = view.getByRole('img', { name: 'Alt 0' }) as HTMLImageElement
+    expect(thumbnail.getAttribute('src')).toBe('https://images.example.com/thumb-0.webp')
+    expect(thumbnail.getAttribute('loading')).toBe('lazy')
+    expect(thumbnail.getAttribute('referrerpolicy')).toBe('no-referrer')
+    const link = view.getByRole('link', { name: /Picture 0/u })
+    expect(link.contains(thumbnail)).toBe(true)
+    expect(link.getAttribute('href')).toBe('https://site-0.example.com/page')
+    expect(link.getAttribute('target')).toBe('_blank')
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer')
+    expect(view.getAllByRole('img')).toHaveLength(2)
+    // Every source is a tile, so no citation list remains.
+    expect(view.container.querySelector('ol')).toBeNull()
+  })
+
+  it('loads the full image when a source has no thumbnail, and captions an untitled source by hostname', () => {
+    const view = render(<WebBlock kind="search" truncated={false} sources={[
+      { url: 'https://plain.example.org/b', image: { url: 'https://images.example.com/full.jpg' } },
+    ]} />)
+    expect(view.container.querySelector('img')?.getAttribute('src')).toBe('https://images.example.com/full.jpg')
+    expect(view.getByRole('link', { name: 'plain.example.org' })).toBeTruthy()
+  })
+
+  it('keeps the answer, the truncation note, and the full caption of a long title', () => {
+    const title = 'Most Photographed Attractions in San Francisco: A Complete Photo Guide'
+    const view = render(<WebBlock kind="search" answer="**Answer** text" truncated sources={[{ ...imageSource(0), title }]} />)
+    expect(view.getByText('Answer')).toBeTruthy()
+    expect(view.getByText('来源列表已截断')).toBeTruthy()
+    expect(view.getByText(title).getAttribute('title')).toBe(title)
+  })
+
+  it('draws image sources as tiles and the other sources as the numbered list', () => {
+    const view = render(<WebBlock kind="search" truncated={false} sources={[
+      { url: 'https://a.example.com', title: 'Page A' },
+      imageSource(1),
+      { url: 'https://c.example.com', title: 'Page C', snippet: 'excerpt' },
+    ]} />)
+    expect(view.getAllByRole('img')).toHaveLength(1)
+    const rows = [...view.container.querySelectorAll('ol > li')]
+    expect(rows.map(row => row.textContent)).toEqual(['Page A', 'Page Cexcerpt'])
+    // A list row keeps its position among all sources, not among the list rows.
+    expect(rows.map(row => row.getAttribute('value'))).toEqual(['1', '3'])
+  })
+
+  it('leaves the alt text in place of a thumbnail that fails to load, still linking to the source page', () => {
+    const view = render(<WebBlock kind="search" truncated={false} sources={[imageSource(0)]} />)
+    fireEvent.error(view.getByRole('img'))
+    expect(view.queryByRole('img')).toBeNull()
+    expect(view.getByText('Alt 0')).toBeTruthy()
+    const link = view.getByRole('link', { name: /Picture 0/u })
+    expect(link.getAttribute('href')).toBe('https://site-0.example.com/page')
+  })
+
+  it('leaves only the caption when a failed thumbnail has no alt text of its own', () => {
+    const view = render(<WebBlock kind="search" truncated={false} sources={[
+      imageSource(0, { alt: 'Picture 0' }),
+      { url: 'https://site-1.example.com/page', title: 'Picture 1', image: { url: 'https://images.example.com/full-1.jpg' } },
+    ]} />)
+    for (const image of view.container.querySelectorAll('img')) fireEvent.error(image)
+    expect(view.container.querySelector('img')).toBeNull()
+    expect(view.getAllByText('Picture 0')).toHaveLength(1)
+    expect(view.getAllByText('Picture 1')).toHaveLength(1)
+  })
+
+  it('loads the full image when the thumbnail address is not http(s)', () => {
+    const view = render(<WebBlock kind="search" truncated={false} sources={[
+      imageSource(0, { thumbnailUrl: 'data:image/png;base64,AAAA' }),
+    ]} />)
+    expect(view.getByRole('img', { name: 'Alt 0' }).getAttribute('src')).toBe('https://images.example.com/full-0.jpg')
+  })
+
+  it('never loads an image address that is not http(s)', () => {
+    const view = render(<WebBlock kind="search" truncated={false} sources={[
+      imageSource(0, { url: 'javascript:alert(1)', thumbnailUrl: 'data:image/png;base64,AAAA' }),
+    ]} />)
+    expect(view.container.querySelector('img')).toBeNull()
+    expect(view.getByText('Alt 0')).toBeTruthy()
+    expect(view.getByRole('link', { name: /Picture 0/u })).toBeTruthy()
+  })
+
+  it('draws a tile without a link when its source page url is not http(s)', () => {
+    const view = render(<WebBlock kind="search" truncated={false} sources={[
+      { ...imageSource(0), url: 'javascript:alert(1)' },
+    ]} />)
+    expect(view.queryByRole('link')).toBeNull()
+    expect(view.getByRole('img', { name: 'Alt 0' })).toBeTruthy()
+    expect(view.getByText('Picture 0')).toBeTruthy()
+  })
+})
+
+describe('webImagePreviews', () => {
+  it('lists the address each tile loads with its caption and source page, in source order', () => {
+    expect(webImagePreviews([
+      { url: 'https://photos.example.com/bridge', title: 'Bridge', image: { url: 'https://images.example.com/full.jpg', thumbnailUrl: 'https://images.example.com/thumb.webp' } },
+      { url: 'https://docs.example.com/page', title: 'A page result' },
+      // Without an http(s) thumbnail the image itself loads, and the hostname stands in for a missing title.
+      { url: 'https://photos.example.com/tower', image: { url: 'https://images.example.com/tower.jpg', thumbnailUrl: 'data:image/png;base64,AAAA' } },
+      // A source page that is not http(s) is named but not linked.
+      { url: 'file:///tmp/page.html', title: 'Local page', image: { url: 'https://images.example.com/local.jpg' } },
+      // An image with no http(s) address has no tile image, so no preview.
+      { url: 'https://photos.example.com/blocked', image: { url: 'javascript:alert(1)' } },
+    ])).toEqual([
+      { url: 'https://images.example.com/thumb.webp', name: 'Bridge', href: 'https://photos.example.com/bridge' },
+      { url: 'https://images.example.com/tower.jpg', name: 'photos.example.com', href: 'https://photos.example.com/tower' },
+      { url: 'https://images.example.com/local.jpg', name: 'Local page' },
+    ])
   })
 })
 

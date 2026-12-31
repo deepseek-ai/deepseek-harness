@@ -35,21 +35,22 @@ async function setup() {
   const config = JSON.parse(readFileSync(configPath as string, 'utf8')) as Config
   if (config.launch.kind !== 'node-script') throw new Error('live.e2e requires a Node script deployment; executable acceptance is owned by ssh-helper-runtime')
   const ctx = new Context()
-  const data = ctx.plugin(PersistedSessionDataService)
-  const projection = ctx.plugin(SessionProjectionRegistry)
-  const policy = ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: config.workspace })
-  const connection = ctx.plugin(SshConnection, config)
-  const fs = ctx.plugin(SshFileSystem)
-  const subprocess = ctx.plugin(SshSubprocessRuntime)
-  const sandbox = ctx.plugin(SshSandboxProvider)
+  const data = ctx.use(PersistedSessionDataService)
+  const projection = ctx.use(SessionProjectionRegistry)
+  const policy = ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: config.workspace })
+  const connection = ctx.use(SshConnection, config)
+  const fs = ctx.use(SshFileSystem)
+  const subprocess = ctx.use(SshSubprocessRuntime)
+  const sandbox = ctx.use(SshSandboxProvider)
   const fibers = [data, projection, policy, connection, fs, subprocess, sandbox]
   const dispose = async (): Promise<void> => { for (const fiber of fibers.reverse()) await fiber.dispose() }
   try {
-    await Promise.all(fibers)
+    // Awaited in dependency order: a fiber awaited while its dependency still loads is pending and rejects.
+    for (const fiber of fibers) await fiber
     const hello = await ctx.ssh.ready
     const root = `${hello.workspace}/ssh-test-${randomUUID()}`
     const initial = await ctx.fs.resolve(`${root}/initial`)
-    await ctx.fs.writeText(initial, 'initial')
+    await ctx.fs.writeText(initial, 'initial', { createMode: 0o644 })
     return { ctx, hello, root, dispose }
   } catch (error) { await dispose(); throw error }
 }
@@ -112,8 +113,8 @@ describe.skipIf(!enabled)('POSIX SSH runtime acceptance', () => {
     const { ctx, root, hello } = test
     try {
       const target = await ctx.fs.resolve(`${root}/text.txt`)
-      const first = await ctx.fs.writeText(target, 'alpha\n', { kind: 'createIfAbsent' })
-      await expect(ctx.fs.writeText(target, 'stale', { kind: 'replaceIfVersion', version: 'stale' as never }))
+      const first = await ctx.fs.writeText(target, 'alpha\n', { createMode: 0o644, expected: { kind: 'createIfAbsent' } })
+      await expect(ctx.fs.writeText(target, 'stale', { createMode: 0o644, expected: { kind: 'replaceIfVersion', version: 'stale' as never } }))
         .rejects.toMatchObject({ code: 'FS_STALE_VERSION' })
       const edited = await ctx.fs.editText(target, { oldString: 'alpha', newString: 'beta', replaceAll: false }, { version: first.version })
       expect(edited).toMatchObject({ before: 'alpha\n', after: 'beta\n' })
@@ -128,7 +129,7 @@ describe.skipIf(!enabled)('POSIX SSH runtime acceptance', () => {
       }))
       expect(result).toMatchObject({ exitCode: 0, stdout: 'beta\n', stderr: '' })
       expect(await ctx.fs.readText(target)).toBe('shell\n')
-      await expect(ctx.fs.writeText(target, 'denied', undefined, undefined, { ...policy, mode: 'read-only' }))
+      await expect(ctx.fs.writeText(target, 'denied', { createMode: 0o644 }, undefined, { ...policy, mode: 'read-only' }))
         .rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
       const createLink = 'const fs=require(\'node:fs\');const root=process.argv[1];fs.mkdirSync(root+\'/physical/child\',{recursive:true});fs.mkdirSync(root+\'/lexical\');fs.symlinkSync(root+\'/physical/child\',root+\'/lexical/link\');'
       await processResult(ctx.subprocess.spawn({
@@ -138,7 +139,7 @@ describe.skipIf(!enabled)('POSIX SSH runtime acceptance', () => {
       const resolved = await ctx.fs.resolve('file.txt', { cwd: `${root}/lexical/link/..` })
       expect(ctx.fs.processPath(resolved)).toBe(`${root}/physical/file.txt`)
       expect(ctx.fs.fileUrl(resolved)).toBe(`file://${root}/physical/file.txt`)
-      await ctx.fs.writeText(resolved, 'physical')
+      await ctx.fs.writeText(resolved, 'physical', { createMode: 0o644 })
       expect(await ctx.fs.readText(await ctx.fs.resolve(`${root}/physical/file.txt`))).toBe('physical')
     } finally { await removeOwned(test) }
   }, 60_000)
@@ -255,7 +256,7 @@ describe.skipIf(!enabled)('POSIX SSH runtime acceptance', () => {
 
   it.skipIf(bootstrap === undefined).each(PTC_MODES)('runs $mode PTC remotely with empty environment, bindings, denial and a bounded hot loop', async (mode) => {
     const test = await setup()
-    const fiber = test.ctx.plugin(NodePtcRuntime, { ...mode.config, launch: test.ctx.ssh.ptcLaunch })
+    const fiber = test.ctx.use(NodePtcRuntime, { ...mode.config, launch: test.ctx.ssh.ptcLaunch })
     try {
       await fiber
       const runtime = test.ctx.ptcRuntime
@@ -281,13 +282,13 @@ describe.skipIf(!enabled)('POSIX SSH runtime acceptance', () => {
 
   it.skipIf(languageServer === undefined)('queries a remote TypeScript language server through the shared filesystem and subprocess providers', async () => {
     const test = await setup()
-    const lsp = test.ctx.plugin(Lsp)
-    let stdio: ReturnType<Context['plugin']> | undefined
+    const lsp = test.ctx.use(Lsp)
+    let stdio: ReturnType<Context['use']> | undefined
     try {
       await lsp
-      await test.ctx.fs.writeText(await test.ctx.fs.resolve(`${test.root}/tsconfig.json`), '{"compilerOptions":{"strict":true}}')
-      await test.ctx.fs.writeText(await test.ctx.fs.resolve(`${test.root}/source.ts`), 'export const answer: number = 42\nexport const doubled = answer * 2\n')
-      stdio = test.ctx.plugin(LspStdio, { servers: { remoteTypescript: {
+      await test.ctx.fs.writeText(await test.ctx.fs.resolve(`${test.root}/tsconfig.json`), '{"compilerOptions":{"strict":true}}', { createMode: 0o644 })
+      await test.ctx.fs.writeText(await test.ctx.fs.resolve(`${test.root}/source.ts`), 'export const answer: number = 42\nexport const doubled = answer * 2\n', { createMode: 0o644 })
+      stdio = test.ctx.use(LspStdio, { servers: { remoteTypescript: {
         command: test.hello.executable, args: [languageServer as string, '--stdio'], extensionToLanguage: { '.ts': 'typescript' },
       } } })
       await stdio
@@ -304,7 +305,7 @@ describe.skipIf(!enabled)('POSIX SSH runtime acceptance', () => {
   it('rejects a mismatched helper artifact before exposing remote operations', async () => {
     const config = JSON.parse(readFileSync(configPath as string, 'utf8')) as Config
     const ctx = new Context()
-    const fiber = ctx.plugin(SshConnection, { ...config, helperHash: '0'.repeat(64) })
+    const fiber = ctx.use(SshConnection, { ...config, helperHash: '0'.repeat(64) })
     try { await expect(fiber).rejects.toThrow('digest differs') }
     finally { await fiber.dispose() }
   }, 60_000)

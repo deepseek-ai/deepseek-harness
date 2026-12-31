@@ -384,7 +384,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
 
   private collectSrcClaims(): ReadonlySet<string> {
     const claims = new Set<string>()
-    for (const [serviceKey, definition] of Object.entries(this.ctx.reflect.props)) {
+    for (const [serviceKey, definition] of Object.entries(this.ctx[Context.services].props)) {
       if (definition.type !== 'service') continue
       const receiver: unknown = this.ctx.get(serviceKey)
       if (!isObject(receiver)) continue
@@ -874,7 +874,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
 
   private resolveSrcDescriptor(namespace: string, method: string, endpoint: string): InvocationDescriptor {
     const candidates: InvocationDescriptor[] = []
-    for (const [serviceKey, definition] of Object.entries(this.ctx.reflect.props)) {
+    for (const [serviceKey, definition] of Object.entries(this.ctx[Context.services].props)) {
       if (definition.type !== 'service') continue
       const receiver: unknown = this.ctx.get(serviceKey)
       if (!isObject(receiver)) continue
