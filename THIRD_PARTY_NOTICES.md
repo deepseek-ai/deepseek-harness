@@ -80,10 +80,10 @@ External packages installed for runtime use or embedded in distributed Host or b
 | [`@jridgewell/gen-mapping`](https://github.com/jridgewell/sourcemaps) | MIT |
 | [`@js-temporal/polyfill`](https://github.com/js-temporal/temporal-polyfill) | ISC |
 | [`@larksuite/cli`](https://github.com/larksuite/cli) | MIT |
-| [`@lexical/history`](https://github.com/facebook/lexical) | MIT |
-| [`@lexical/plain-text`](https://github.com/facebook/lexical) | MIT |
-| [`@lexical/text`](https://github.com/facebook/lexical) | MIT |
-| [`@lexical/utils`](https://github.com/facebook/lexical) | MIT |
+| [`@lexical/history`](https://github.com/meta/lexical) | MIT |
+| [`@lexical/plain-text`](https://github.com/meta/lexical) | MIT |
+| [`@lexical/text`](https://github.com/meta/lexical) | MIT |
+| [`@lexical/utils`](https://github.com/meta/lexical) | MIT |
 | [`@lezer/highlight`](https://code.haverbeke.berlin/lezer/highlight) | MIT |
 | [`@modelcontextprotocol/client`](https://github.com/modelcontextprotocol/typescript-sdk) | MIT |
 | [`@modelcontextprotocol/core`](https://github.com/modelcontextprotocol/typescript-sdk) | MIT |
@@ -150,7 +150,7 @@ External packages installed for runtime use or embedded in distributed Host or b
 | [`js-yaml`](https://github.com/nodeca/js-yaml) | MIT |
 | [`katex`](https://github.com/KaTeX/KaTeX) | MIT |
 | [`koffi`](https://github.com/Koromix/koffi) | MIT |
-| [`lexical`](https://github.com/facebook/lexical) | MIT |
+| [`lexical`](https://github.com/meta/lexical) | MIT |
 | [`mdast-util-from-markdown`](https://github.com/syntax-tree/mdast-util-from-markdown) | MIT |
 | [`mdast-util-gfm`](https://github.com/syntax-tree/mdast-util-gfm) | MIT |
 | [`mdast-util-to-hast`](https://github.com/syntax-tree/mdast-util-to-hast) | MIT |
@@ -222,7 +222,7 @@ pnpm applies local patches to the following packages at install time, so shipped
 - `@yao-pkg/pkg@6.21.0` — [`patches/@yao-pkg__pkg@6.21.0.patch`](patches/@yao-pkg__pkg@6.21.0.patch)
 - `app-builder-lib@26.17.0` — [`patches/app-builder-lib@26.17.0.patch`](patches/app-builder-lib@26.17.0.patch)
 - `exceljs@4.4.0` — [`patches/exceljs@4.4.0.patch`](patches/exceljs@4.4.0.patch)
-- `lexical@0.49.0` — [`patches/lexical@0.49.0.patch`](patches/lexical@0.49.0.patch)
+- `lexical@0.54.0` — [`patches/lexical@0.54.0.patch`](patches/lexical@0.54.0.patch)
 - `mdast-util-gfm-autolink-literal@2.0.1` — [`patches/mdast-util-gfm-autolink-literal@2.0.1.patch`](patches/mdast-util-gfm-autolink-literal@2.0.1.patch)
 - `micromark-extension-gfm-autolink-literal@2.1.0` — [`patches/micromark-extension-gfm-autolink-literal@2.1.0.patch`](patches/micromark-extension-gfm-autolink-literal@2.1.0.patch)
 - `node-pty@1.2.0-beta.15` — [`patches/node-pty@1.2.0-beta.15.patch`](patches/node-pty@1.2.0-beta.15.patch)
@@ -267,7 +267,7 @@ External packages **directly declared** for development, tests, types, or toolin
 | [`@electron/get`](https://github.com/electron/get) | MIT |
 | [`@electron/notarize`](https://github.com/electron/notarize) | MIT |
 | [`@jridgewell/trace-mapping`](https://github.com/jridgewell/sourcemaps) | MIT |
-| [`@lexical/headless`](https://github.com/facebook/lexical) | MIT |
+| [`@lexical/headless`](https://github.com/meta/lexical) | MIT |
 | [`@modelcontextprotocol/node`](https://github.com/modelcontextprotocol/typescript-sdk) | MIT |
 | [`@modelcontextprotocol/server-everything`](https://github.com/modelcontextprotocol/servers) | MIT / Apache-2.0 |
 | [`@modelcontextprotocol/server-filesystem`](https://github.com/modelcontextprotocol/servers) | MIT / Apache-2.0 |

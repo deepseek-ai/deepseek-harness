@@ -94,7 +94,6 @@ export class QuoteNode extends DecoratorNode<JSX.Element> {
     return {
       ...super.exportJSON(),
       type: 'quote',
-      version: 1,
       text: this.__text,
       ...(this.__summary === undefined ? {} : { summary: this.__summary }),
     }
