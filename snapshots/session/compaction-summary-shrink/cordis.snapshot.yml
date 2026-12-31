@@ -1,4 +1,4 @@
-# Reserving 3,060 tokens in a 10,098-token window triggers compaction at 7,038.
+# Reserving 3,060 tokens in a 10,278-token window triggers compaction at 7,218.
 # After the second tool result, the full summary request leaves fewer than
 # 2,295 output tokens, so compaction shortens the long tool result before sending.
 
@@ -34,7 +34,7 @@
             name: DeepSeek
             models:
               - id: deepseek-v4-flash
-                contextWindow: 10098
+                contextWindow: 10278
                 defaultMaxTokens: 1000
     - id: compaction-working-directory
       name: '../../../packages/test-support/session-snapshot/tests/fixtures/compaction-working-directory.ts'

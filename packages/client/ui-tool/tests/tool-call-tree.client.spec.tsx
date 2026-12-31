@@ -342,6 +342,36 @@ describe('ToolCallTree', () => {
     expect(previews({ isError: true, error: { name: 'InterruptedError', code: 'interrupted' } })).toBe(0)
   })
 
+  it('adds the images nested searches found to a closed program row, in call order with the images read', () => {
+    const attachment = { attachmentId: brandString<AttachmentId>('a.png'), mediaType: 'image/png' as const, bytes: 1, width: 1, height: 1, name: 'a.png' }
+    const read: ToolResultNode = {
+      ...root('read', { name: 'read_image', argsRaw: '{"file_path":"a.png"}' }), parentCallId: 'program',
+      content: [{ type: 'text', text: '<path>a.png</path>\n<type>image</type>\n<content>\nimage/png image\n</content>' }, { type: 'image', attachment }],
+    }
+    const search = (callId: string, sources: object[], over?: Partial<ToolResultNode>): ToolResultNode => ({
+      ...root(callId, { name: 'web_search', argsRaw: '{"queries":["bridge"],"type":"image"}' }), parentCallId: 'program',
+      meta: { truncated: false, sources }, ...over,
+    })
+    const bridge = { url: 'https://photos.example/bridge', title: 'Bridge', image: { url: 'https://images.example/bridge.jpg', thumbnailUrl: 'https://images.example/bridge.webp' } }
+    const block: ToolResultNode = {
+      ...root('program', { name: 'run_code', argsRaw: '{"code":"","description":"Find images"}' }),
+      subCalls: [
+        search('found', [bridge, { url: 'https://docs.example/page', title: 'A page' }]), read,
+        search('failed', [bridge], { isError: true }), search('unrecorded', [bridge], { meta: undefined }),
+      ],
+    }
+    const renderFactorySlot = vi.fn((_name: string, _input: object) => <i data-testid="images" />)
+    const input = { ...props(block), renderFactorySlot: renderFactorySlot as ToolTreeProps['renderFactorySlot'] }
+    render(<ToolCallTree {...input} />)
+    expect(renderFactorySlot).toHaveBeenCalledExactlyOnceWith('conversation.images.content', {
+      images: [
+        { remote: { url: 'https://images.example/bridge.webp', name: 'Bridge', href: 'https://photos.example/bridge' } },
+        { attachment },
+      ],
+      loadImage: input.loadImage, align: 'start', inline: true,
+    })
+  })
+
   it('supplies the annotations of each call to the seat of its row, outside the disclosure target', () => {
     const block = {
       ...root('parent', { name: 'custom_parent', argsRaw: '{}' }),

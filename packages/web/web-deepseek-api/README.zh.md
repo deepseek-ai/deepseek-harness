@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-通过 DeepSeek Search 与 Fetch API 搜索和抓取网页：每次操作只发起一次直接请求，无需辅助模型请求。插件注册 `deepseek-search-api` 和 `deepseek-fetch-api`；每个能力的计费方式决定它的 DeepSeek 凭据：默认在 DeepSeek 模型提供方上沿用会话的账号或 API 密钥，否则先用 API 密钥，再用已登录的账号；也可以固定为其中一种。也可以在 YAML 中为任一能力单独配置基础地址与密钥。Search 返回标题、URL、snippet、summary 与发布时间；Fetch 返回页面 Markdown。面向模型的工具由 `dsh-tool-web` 提供；[旧版 Messages 搜索](../web-search-deepseek/README.zh.md)仍是独立提供方。
+通过 DeepSeek Search 与 Fetch API 搜索和抓取网页：每次操作只发起一次直接请求，无需辅助模型请求。插件注册 `deepseek-search-api` 和 `deepseek-fetch-api`；每个能力的计费方式决定它的 DeepSeek 凭据：默认在 DeepSeek 模型提供方上沿用会话的账号或 API 密钥，否则先用 API 密钥，再用已登录的账号；也可以固定为其中一种。也可以在 YAML 中为任一能力单独配置基础地址与密钥。Search 返回标题、URL、snippet、summary 与发布时间，图片搜索另有图片地址；Fetch 返回页面 Markdown。面向模型的工具由 `dsh-tool-web` 提供；[旧版 Messages 搜索](../web-search-deepseek/README.zh.md)仍是独立提供方。
 
 ## 目录
 
@@ -24,7 +24,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用此包
 
-将插件与 `dsh-web` 以及为它释放凭据的 [`dsh-deepseek-auth`](../../account/deepseek-auth/README.zh.md) 一起挂载，并选择它的提供方。内置配置挂载此插件，不配置搜索提供方，并为抓取选择本地 HTTP 抓取；未配置时搜索使用它的 Search API（`deepseek-search-api`），但为 DeepSeek 模型路由上的模型请求发起的搜索使用[旧版 Messages 搜索](../web/README.zh.md#provider-selection)。在**插件 > 内置插件配置 > 网页搜索与获取**中，在**搜索**下拉框选择 **DeepSeek Search API** 会选中 `deepseek-search-api`，在**获取**下拉框选择 **DeepSeek Fetch API** 会选中 `deepseek-fetch-api`；两个下拉框分别保存，选择其他条目即改用其他提供方。下拉框选中这两个提供方之一时，其下方的**计费方式**下拉框写入 `searchBilling` 或 `fetchBilling`：**自动**、**已登录的 DeepSeek 账号**或 **DeepSeek API Key**。保存的选择从下一次操作开始生效。
+将插件与 `dsh-web` 以及为它释放凭据的 [`dsh-deepseek-auth`](../../account/deepseek-auth/README.zh.md) 一起挂载，并选择它的提供方。内置配置挂载此插件，不配置搜索提供方，并为抓取选择本地 HTTP 抓取；未配置时，所有模型路由上的搜索都使用它的 Search API（`deepseek-search-api`）（[提供方选择](../web/README.zh.md#provider-selection)）。在**插件 > 内置插件配置 > 网页搜索与获取**中，在**搜索**下拉框选择 **DeepSeek Search API** 会选中 `deepseek-search-api`，在**获取**下拉框选择 **DeepSeek Fetch API** 会选中 `deepseek-fetch-api`；两个下拉框分别保存，选择其他条目即改用其他提供方。下拉框选中这两个提供方之一，或**搜索**下拉框选中**自动选择**时，其下方的**计费方式**下拉框写入 `searchBilling` 或 `fetchBilling`：**自动**、**已登录的 DeepSeek 账号**或 **DeepSeek API Key**。保存的选择从下一次操作开始生效。
 
 ```yaml
 - name: '@deepseek-ai/dsh-web'
@@ -73,7 +73,11 @@ Search 与 Fetch 每次操作各自从同一份设置快照解析端点和凭据
 
 ### 结果与失败
 
-Search API 接收 `query`、`count`（配置的结果数，或请求中更小的 `maxResults`）、`need_content: false`，以及在 `sendOriginalQuestion` 未关闭时的 `ori_question`：发起会话中最近一条用户提示的文本，空白折叠后截取至 128 个字符。在会话之外或没有此类提示的搜索不发送该字段。提供者将 `results[].snippet` 映射为展示用摘录，将 `results[].summary` 映射为面向模型的摘录，并将可为 null 的 `date` 映射为可选的 `publishedAt`；`dsh-tool-web` 限制每条摘要的长度。空结果数组表示成功。Fetch 发送 `url`，以文本正文返回原始 Markdown，并报告 HTTP 状态 200，因为目标没有可用内容时 API 会返回错误状态。返回 URL 为请求 URL：API 不报告重定向后的最终 URL。
+Search API 接收 `query`、`count`（配置的结果数，或请求中更小的 `maxResults`）、`need_content: false`，以及在 `sendOriginalQuestion` 未关闭时的 `ori_question`：发起会话中最近一条用户提示的文本，空白折叠后截取至 128 个字符。在会话之外或没有此类提示的搜索不发送该字段。提供者将 `results[].snippet` 映射为展示用摘录，将 `results[].summary` 映射为面向模型的摘录，并将可为 null 的 `date` 映射为可选的 `publishedAt`；`dsh-tool-web` 限制每条摘要的长度。空结果数组表示成功。
+
+`searchImages()` 在请求不带图片时发送 `type: "text_to_image"` 与 `query`，带图片时发送 `type: "image_to_image"`：地址用 `image.url`，字节由本提供者编码后放入 `image.base64`，可选的 `image.region` 写作 `x_min`、`y_min`、`x_max` 与 `y_max`，另有可选的 `query`。两者都像文本搜索一样发送 `count`、`need_content: false` 与 `ori_question`，使用文本搜索的端点、凭据与计费方式，并共用它的请求速率窗口。每条结果按文本结果映射，并增加 `image`：`url` 是托管的 `image.url`，服务未返回托管副本时为 `image.originurl`；`thumbnailUrl` 是 `image.thumbnail_url`；`originUrl` 是与 `url` 不同时的 `image.originurl`；`alt` 是 `image.image_alt`。两个图片地址都没有的结果会被丢弃。托管地址是临时的：按 [Search 指南](https://api-docs.deepseek.com/guides/search)，它们 7 天内有效，之后返回 HTTP 410。服务无法下载查询图片地址时返回 HTTP 400，搜索以 `WEB_SEARCH_IMAGE_UNREACHABLE` 失败并带上服务的消息，不附端点指引。API 没有给这种失败单独的错误码，因此请求依据 HTTP 400 状态码加 JSON 响应体中的错误文本来识别它；其他状态码即使带有相同文本仍是 `WEB_PROVIDER_ERROR`，被网关替换了文本的响应也是如此。
+
+Fetch 发送 `url`，以文本正文返回原始 Markdown，并报告 HTTP 状态 200，因为目标没有可用内容时 API 会返回错误状态。返回 URL 为请求 URL：API 不报告重定向后的最终 URL。
 
 单独配置的基础地址无法解析或内嵌凭据时，该能力的提供者不可用；`count` 不在 1 至 50 之间时，Search 不可用。凭据缺失以 `WEB_PROVIDER_CREDENTIAL_MISSING` 失败；所需模型路由的设置无法解析时以 `WEB_PROVIDER_MISCONFIGURED` 失败，并点名解析器的失败原因、模型页面以及该能力的 `*BaseURL` 与 `*ApiKeyEnv`；取消使用 `WEB_ABORTED`；传输、HTTP 和响应格式错误使用 `WEB_PROVIDER_ERROR`。请求携带的凭据被撤回时（例如账号退登通过授权的 `revoked` 信号撤回），请求随即结束：以 `WEB_PROVIDER_ERROR` 失败并提供重新登录的指引，其他种类的凭据则指引用户在模型页面检查该凭据；调用方同时取消时仍为 `WEB_ABORTED`。重定向在联系目标前即被拒绝。Fetch API 的非成功状态表示抓取失败，不代表目标页面的状态。账号鉴权的 HTTP 401 响应只作废该请求实际发送的 token，并提供重新登录指引；更新的登录不受影响，凭据删除失败不会替换原 HTTP 错误。API 密钥失败与 HTTP 403 从不作废账号 token；其他请求失败指出端点及其来源：路由端点指导用户在模型页面检查该提供方的基础地址，或设置该能力的 `*BaseURL` 与 `*ApiKeyEnv`；单独配置指导用户修改或删除这两个字段。不会自动重试或回退至其他提供者。
 
@@ -100,7 +104,7 @@ Search API 接收 `query`、`count`（配置的结果数，或请求中更小的
 
 #### 模型看到什么
 
-`web_search` 和 `web_fetch` 工具在外部内容提示下呈现搜索来源或 Markdown。Fetch 结果包含请求 URL 和 HTTP 200。错误保留可操作的凭据或端点指引；被账号退登结束的请求报告 `The DeepSeek account signed out before this web request finished. Guide the user to sign in to DeepSeek again; the endpoint does not need changing.`Search 将查询连同触发问题直接发送给 Search API。
+`web_search` 和 `web_fetch` 工具在外部内容提示下呈现搜索来源或 Markdown。Fetch 结果包含请求 URL 和 HTTP 200。错误保留可操作的凭据或端点指引；被账号退登结束的请求报告 `The DeepSeek account signed out before this web request finished. Guide the user to sign in to DeepSeek again; the endpoint does not need changing.`Search 将查询连同触发问题直接发送给 Search API。图片搜索为每个来源增加图片地址与替代文本，并把查询图片的地址或字节发送给 Search API。
 
 #### Token 影响
 
@@ -129,6 +133,8 @@ Search API 接收 `query`、`count`（配置的结果数，或请求中更小的
 <a id="known-limitations-and-deferred-work"></a>
 
 - 共享搜索请求不暴露 `localization`；提供者不请求搜索全文，也不消费 `site_name`、`site_icon`、`rerank_score` 或 `authority`。2026-10-16 实测返回的 `summary` 长度为 1,000–2,300 个字符，超过消费方的默认上限。
+- 图片搜索返回的是地址，不是图片字节。托管的 `image.url` 与 `image.thumbnail_url` 在搜索 7 天后失效，`image.originurl` 可能无法访问。查询图片地址由 Search API 自行下载；传入图片字节可以避免这次下载。
+- 2026-12-26 在 `api.deepseek.com` 上用账号登录凭据实测：`text_to_image`，以及按地址、按 Base64、带区域加查询的 `image_to_image` 都返回 HTTP 200；区域以左上角为原点；服务无法下载的图片地址在约 10 秒后返回 HTTP 400 `unable to fetch image from 'image.url'`。
 - 2026-10-16 的探测中，不同的 `ori_question` 未改变结果顺序、评分或摘要；由于指南将其列为意图信号，提供者仍会发送。
 - 查询和 URL 约束由远端服务执行。2026-10-16 抓取无法解析的目标域名时返回 HTTP 500，而非文档所述的 404，其失败信息与端点失败附带相同的端点指引。Fetch 既不暴露目标状态，也不暴露最终重定向 URL，因此结果报告 HTTP 200 和请求 URL；提供者丢弃 API 返回的页面标题。
 - `available()` 无法查询异步凭据存储；`ready()` 可以，因此凭据存储缺少密钥时，模型步骤会撤下这两个工具。直接调用 `ctx.web.search()` 或 `ctx.web.fetch()` 仍可能因凭据缺失失败。

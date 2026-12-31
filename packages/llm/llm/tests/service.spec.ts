@@ -1337,7 +1337,7 @@ describe('LlmRuntime', () => {
     expect(waterfall[0]?.messages[0]?.content).toEqual([{ type: 'image', attachment }])
     expect(seen[0]?.messages[0]?.content).toEqual([{
       type: 'text',
-      text: '[image omitted because this model accepts text only; attachment sha256:aaaaaaaa]',
+      text: `[image omitted because this model accepts text only; sha256:${'a'.repeat(64)}]`,
     }])
 
     const frozen = Object.freeze({

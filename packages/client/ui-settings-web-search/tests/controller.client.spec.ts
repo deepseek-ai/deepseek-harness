@@ -1056,11 +1056,38 @@ describe('WebSearchCardController automatic selection', () => {
       expect(b.web.mutate).toHaveBeenLastCalledWith([{ op: 'set', path: ['searchProvider'], value: 'deepseek-search-api' }], undefined)
       expect(b.state().search).toMatchObject({ selected: 'deepseek-search-api', auto: true })
       b.face.selectProvider('searchProvider', '')
-      expect(b.state()).toMatchObject({ dirty: true, search: { selected: '', kind: 'none' } })
+      expect(b.state()).toMatchObject({ dirty: true, search: { selected: '', kind: 'deepseek' } })
       b.face.save()
       await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
       expect(b.web.mutate).toHaveBeenLastCalledWith([{ op: 'unset', path: ['searchProvider'] }], undefined)
       expect(b.state().search).toMatchObject({ selected: '', auto: true })
+    } finally { b.controller.dispose() }
+  })
+
+  it('shows the DeepSeek Search API controls under automatic Search selection while the Host registers that provider', async () => {
+    const b = bench()
+    try {
+      serve(b, { value: { fetchProvider: 'http' }, base: { fetchProvider: 'http' } })
+      expect(b.state()).toMatchObject({
+        search: { selected: '', kind: 'deepseek', auto: true }, count: { text: '10' },
+        searchBilling: { value: 'auto', overridden: false }, legacyKey: undefined,
+      })
+      b.api.publish({ status: 'unavailable' })
+      expect(b.state()).toMatchObject({ search: { kind: 'none' }, searchBilling: undefined })
+      b.api.publish({ status: 'ready', writable: true, value: API_DEFAULTS, base: API_DEFAULTS, user: {} })
+      b.credentials.listProviders.mockResolvedValue({ ok: true, value: { search: [{ id: 'exa' }], fetch: [{ id: 'http' }] } })
+      b.controller.refreshProviders()
+      await vi.waitFor(() => { expect(b.state().search.options).toEqual([{ id: 'exa', missing: false }]) })
+      expect(b.state()).toMatchObject({ search: { selected: '', kind: 'none', auto: true }, searchBilling: undefined })
+    } finally { b.controller.dispose() }
+  })
+
+  it('shows no Search controls for an empty selection while the deployment composes a provider', () => {
+    const b = bench()
+    try {
+      serve(b)
+      b.web.publish({ value: { fetchProvider: 'http' } })
+      expect(b.state()).toMatchObject({ search: { selected: '', kind: 'none', auto: false }, searchBilling: undefined })
     } finally { b.controller.dispose() }
   })
 })

@@ -10,7 +10,7 @@ import {
 import type { ToolCallBlock } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ToolTreeProps } from '../../contract/slots.ts'
 import { localizeAutoReviewDenial } from '../models/auto-review-denial.ts'
-import { programImages } from '../models/image-card-model.ts'
+import { programImages } from '../models/program-images.ts'
 import { sharedSubCallActivity, type SubCallActivity } from '../models/sub-call-activity.ts'
 import { toolRowModel } from '../models/tool-call-model.ts'
 import { stateStatus, type ToolRowProps } from './ToolRow.tsx'
@@ -68,7 +68,7 @@ type ProgramCallRowProps = Pick<ToolRowProps, 't'> & Pick<ToolTreeProps, 'loadIm
  * description, or by the generic tool title when the description has not arrived. A failed or
  * interrupted call shows that state last; a call that Auto mode kept from running keeps its
  * description and shows the failed or stopped state Auto mode left it in. While the row is closed,
- * thumbnails of the images its nested calls read follow it, outside its toggle; a row that shows a
+ * thumbnails of the images its nested calls read or found follow it, outside its toggle; a row that shows a
  * failed or stopped state has none. Preparation has no disclosure.
  * @param props - Program call stage, open state, and the nested rows.
  * @returns The header row with its nested rows while open.

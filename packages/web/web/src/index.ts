@@ -2,8 +2,7 @@
  * Service Definition for the web access capability seam (`ctx.web`): registries and provider-selecting execution for search and
  * fetch. Duplicate ids are rejected. At execution time, a configured provider must exist and
  * be usable; without one, exactly one usable provider is required, except that a search prefers the
- * usable DeepSeek provider assigned to the route of the model request it serves, so selection never
- * depends on registration order.
+ * usable DeepSeek Search API provider, so selection never depends on registration order.
  * @module @deepseek-ai/dsh-web
  */
 
@@ -14,6 +13,8 @@ import type {
   WebFetchProvider,
   WebFetchRequest,
   WebFetchResult,
+  WebImageSearchRequest,
+  WebImageSearchResult,
   WebProviderInfo,
   WebProviderList,
   WebSearchProvider,
@@ -30,12 +31,17 @@ export type {
   WebFetchProvider,
   WebFetchRequest,
   WebFetchResult,
+  WebImageSearchRequest,
+  WebImageSearchResult,
   WebProviderInfo,
   WebProviderList,
+  WebSearchImageRegion,
   WebSearchProvider,
+  WebSearchQueryImage,
   WebSearchRequest,
   WebSearchResult,
   WebSearchSource,
+  WebSearchSourceImage,
 } from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -54,17 +60,11 @@ interface Selection<P> {
   readonly preferredId?: string
 }
 
-/** Provider routes of the DeepSeek API-key and account models. */
-const DEEPSEEK_MODEL_ROUTES: ReadonlySet<string> = new Set(['deepseek-official', 'deepseek-account'])
-
 /**
- * Search provider preferred for a model request on a DeepSeek model route while none is configured: DeepSeek
- * Messages search, which DeepSeek serves without a per-search charge.
+ * Search provider preferred while none is configured: the DeepSeek Search API, which returns structured
+ * sources in one request and has image search.
  */
-const DEEPSEEK_ROUTE_SEARCH_PROVIDER = 'deepseek-official'
-
-/** Search provider preferred on every other route and outside a model request while none is configured. */
-const OTHER_ROUTE_SEARCH_PROVIDER = 'deepseek-search-api'
+const PREFERRED_SEARCH_PROVIDER = 'deepseek-search-api'
 
 /**
  * Config for the web seam. `searchProvider` / `fetchProvider` pin which provider
@@ -76,8 +76,8 @@ const OTHER_ROUTE_SEARCH_PROVIDER = 'deepseek-search-api'
  */
 export interface WebRuntimeConfig {
   /**
-   * Explicit search provider id. Omitted = the usable DeepSeek provider assigned to the route of the model
-   * request, and otherwise auto-select when exactly one usable.
+   * Explicit search provider id. Omitted = the usable DeepSeek Search API provider, and otherwise
+   * auto-select when exactly one usable.
    */
   readonly searchProvider: Volatile<string | undefined>
   /** Explicit fetch provider id. Omitted = auto-select when exactly one usable. */
@@ -93,10 +93,8 @@ export interface WebRuntimeConfig {
  * - A configured id not registered → `WEB_PROVIDER_CONFIGURED_MISSING`.
  * - A configured id registered but unavailable →
  *   `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`.
- * - No search id configured, and the provider assigned to the route of the model request
- *   the search serves is usable → that provider: `deepseek-official` (Messages search) on the
- *   `deepseek-official` and `deepseek-account` routes, `deepseek-search-api` on every other
- *   route and outside a model request.
+ * - No search id configured, and `deepseek-search-api` (DeepSeek Search API) is usable → that
+ *   provider.
  * - No id configured, exactly one registered usable provider → that provider.
  * - No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.
  * - No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.
@@ -200,13 +198,30 @@ export class WebRuntime extends TypertRemoteService {
    * time with the selection rules above; throws {@link WebError} when the
    * capability cannot run. The seam enforces `request.maxResults` on the result:
    * if the provider over-returns, `sources[]` is truncated and `truncated` set.
-   * @param request - the query, the optional result limit, and the route of the model request the search serves.
+   * @param request - the query and the optional result limit.
    * @param signal - optional cancellation signal forwarded to the provider.
    * @returns the provider's results, capped to `request.maxResults`.
    */
   async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult> {
-    const result = await this.selectSearchProvider(request.llmProvider).search(request, signal)
+    const result = await this.selectSearchProvider().search(request, signal)
     return capSources(result, request.maxResults)
+  }
+
+  /**
+   * Run one image search through the provider `search()` would select. Throws
+   * {@link WebError} when the capability cannot run, and `WEB_IMAGE_SEARCH_UNSUPPORTED`
+   * when the selected provider has no image search; no other provider is tried.
+   * The seam enforces `request.maxResults` as `search()` does.
+   * @param request - the query text, the query image, or both, and the optional result limit.
+   * @param signal - optional cancellation signal forwarded to the provider.
+   * @returns the matched images with their source pages, capped to `request.maxResults`.
+   */
+  async searchImages(request: WebImageSearchRequest, signal?: AbortSignal): Promise<WebImageSearchResult> {
+    const provider = this.selectSearchProvider()
+    if (provider.searchImages === undefined) {
+      throw new WebError(`web search provider "${provider.id}" has no image search`, 'WEB_IMAGE_SEARCH_UNSUPPORTED')
+    }
+    return capSources(await provider.searchImages(request, signal), request.maxResults)
   }
 
   /**
@@ -218,22 +233,18 @@ export class WebRuntime extends TypertRemoteService {
    * @returns false only when the selected provider reports that it cannot authenticate.
    */
   async searchReady(llmProvider?: string): Promise<boolean> {
-    return await selectedProviderReady(() => this.selectSearchProvider(llmProvider), llmProvider)
+    return await selectedProviderReady(() => this.selectSearchProvider(), llmProvider)
   }
 
   /**
    * Select the search provider with the rules above, throwing the matching {@link WebError}.
-   * @param llmProvider - provider route id of the model request the search serves, when known.
-   * @returns the provider the search runs through.
+   * @returns the provider a search or image search runs through.
    */
-  private selectSearchProvider(llmProvider: string | undefined): WebSearchProvider {
+  private selectSearchProvider(): WebSearchProvider {
     const configuredId = this.config.searchProvider.get() ?? this.searchProviderEnv
-    const preferredId = llmProvider !== undefined && DEEPSEEK_MODEL_ROUTES.has(llmProvider)
-      ? DEEPSEEK_ROUTE_SEARCH_PROVIDER
-      : OTHER_ROUTE_SEARCH_PROVIDER
     return resolveProvider({
       providers: this.searchProviders,
-      preferredId,
+      preferredId: PREFERRED_SEARCH_PROVIDER,
       ...configuredId !== undefined ? { configuredId } : {},
     })
   }
@@ -328,8 +339,8 @@ function resolveProvider<P extends ResolvableProvider>(selection: Selection<P>):
   return single
 }
 
-/** Enforce `maxResults` on a search result: truncate `sources[]` and flag it. */
-function capSources(result: WebSearchResult, maxResults: number | undefined): WebSearchResult {
+/** Enforce `maxResults` on a search or image-search result: truncate `sources[]` and flag it. */
+function capSources<R extends WebSearchResult | WebImageSearchResult>(result: R, maxResults: number | undefined): R {
   if (maxResults === undefined || result.sources.length <= maxResults) return result
   return { ...result, sources: result.sources.slice(0, maxResults), truncated: true }
 }

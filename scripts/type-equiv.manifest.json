@@ -1660,6 +1660,31 @@
     },
     {
       "doc": "docs/subsystems/web.md",
+      "symbol": "WebImageSearchRequest",
+      "source": "packages/web/web/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/web.md",
+      "symbol": "WebSearchQueryImage",
+      "source": "packages/web/web/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/web.md",
+      "symbol": "WebSearchImageRegion",
+      "source": "packages/web/web/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/web.md",
+      "symbol": "WebImageSearchResult",
+      "source": "packages/web/web/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/web.md",
+      "symbol": "WebSearchSourceImage",
+      "source": "packages/web/web/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/web.md",
       "symbol": "WebFetchRequest",
       "source": "packages/web/web/src/types.ts"
     },

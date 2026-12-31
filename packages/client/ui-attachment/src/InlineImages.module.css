@@ -32,6 +32,14 @@
   cursor: pointer;
 }
 
+.thumbnail[data-remote='link'] {
+  cursor: pointer;
+}
+
+.thumbnail[data-remote='image'] {
+  cursor: default;
+}
+
 .thumbnail img {
   display: block;
   width: 100%;
@@ -61,10 +69,11 @@
 }
 
 /* A container of at most 460px, a narrow conversation, keeps the first thumbnail and counts the others, so the
-   row's text keeps its width. */
+   row's text keeps its width. A group whose first image was left out has no thumbnail to keep. */
 @container (max-width: 460px) {
   .item[data-rest],
-  .more[data-layout='wide'] {
+  .more[data-layout='wide'],
+  .group[data-first-missing] {
     display: none;
   }
 

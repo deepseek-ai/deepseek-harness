@@ -4,6 +4,8 @@ import WebRuntime, {
   WebError,
   type WebFetchProvider,
   type WebFetchResult,
+  type WebImageSearchRequest,
+  type WebImageSearchResult,
   type WebSearchProvider,
   type WebSearchRequest,
   type WebSearchResult,
@@ -211,36 +213,27 @@ describe('WebRuntime execution resolution', () => {
       return web
     }
 
-    it.each(['deepseek-official', 'deepseek-account'])('runs Messages search for a model request on the %s route', async (llmProvider) => {
+    it('runs the Search API', async () => {
       const web = await mountDeepSeek()
-      await expect(web.search({ query: 'q', llmProvider })).resolves.toMatchObject({ content: 'messages' })
+      await expect(web.search({ query: 'q' })).resolves.toMatchObject({ content: 'api' })
     })
 
-    it.each([['another route', 'openai'], ['a search that serves no model request', undefined]])(
-      'runs the Search API for %s', async (_label, llmProvider) => {
-        const web = await mountDeepSeek()
-        await expect(web.search({ query: 'q', ...llmProvider === undefined ? {} : { llmProvider } })).resolves.toMatchObject({ content: 'api' })
-      },
-    )
-
-    it('runs the one usable provider when the preferred one is unavailable', async () => {
-      await expect((await mountDeepSeek({ messages: unavailable })).search({ query: 'q', llmProvider: 'deepseek-official' }))
-        .resolves.toMatchObject({ content: 'api' })
-      await expect((await mountDeepSeek({ api: unavailable })).search({ query: 'q', llmProvider: 'openai' }))
-        .resolves.toMatchObject({ content: 'messages' })
+    it('runs Messages search when the Search API is unavailable', async () => {
+      await expect((await mountDeepSeek({ api: unavailable })).search({ query: 'q' })).resolves.toMatchObject({ content: 'messages' })
     })
 
-    it('runs the configured provider on every route', async () => {
-      const web = await mountDeepSeek({}, { searchProvider: 'deepseek-search-api' })
-      await expect(web.search({ query: 'q', llmProvider: 'deepseek-official' })).resolves.toMatchObject({ content: 'api' })
+    it('runs the configured Messages search', async () => {
+      const web = await mountDeepSeek({}, { searchProvider: 'deepseek-official' })
+      await expect(web.search({ query: 'q' })).resolves.toMatchObject({ content: 'messages' })
     })
 
-    it('still fails as ambiguous when the preferred provider is not registered', async () => {
+    it('runs the Search API beside another usable provider, and fails as ambiguous without it', async () => {
       const { web } = await mountWeb()
-      web.registerSearchProvider(makeSearchProvider('deepseek-search-api', available, () => Promise.resolve(searchResult('api'))))
+      web.registerSearchProvider(makeSearchProvider('deepseek-official', available, () => Promise.resolve(searchResult('messages'))))
       web.registerSearchProvider(makeSearchProvider('exa', available, () => Promise.resolve(searchResult('exa'))))
-      await expect(web.search({ query: 'q', llmProvider: 'deepseek-official' })).rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_AMBIGUOUS' }))
-      await expect(web.search({ query: 'q', llmProvider: 'openai' })).resolves.toMatchObject({ content: 'api' })
+      await expect(web.search({ query: 'q' })).rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_AMBIGUOUS' }))
+      web.registerSearchProvider(makeSearchProvider('deepseek-search-api', available, () => Promise.resolve(searchResult('api'))))
+      await expect(web.search({ query: 'q' })).resolves.toMatchObject({ content: 'api' })
     })
   })
 
@@ -304,17 +297,17 @@ describe('WebRuntime search readiness', () => {
     await expect(web.searchReady(undefined)).resolves.toBe(false)
   })
 
-  it('asks the provider preferred for the request route when none is configured', async () => {
+  it('asks the Search API on every route when none is configured', async () => {
     const { web } = await mountWeb()
     const legacyAsked: (string | undefined)[] = []
     const apiAsked: (string | undefined)[] = []
     web.registerSearchProvider(readyProvider('deepseek-official', available, false, legacyAsked))
     web.registerSearchProvider(readyProvider('deepseek-search-api', available, true, apiAsked))
-    await expect(web.searchReady('deepseek-official')).resolves.toBe(false)
+    await expect(web.searchReady('deepseek-official')).resolves.toBe(true)
     await expect(web.searchReady('other')).resolves.toBe(true)
     await expect(web.searchReady(undefined)).resolves.toBe(true)
-    expect(legacyAsked).toEqual(['deepseek-official'])
-    expect(apiAsked).toEqual(['other', undefined])
+    expect(legacyAsked).toEqual([])
+    expect(apiAsked).toEqual(['deepseek-official', 'other', undefined])
   })
 
   it('treats a selected provider without ready() as ready', async () => {
@@ -365,6 +358,70 @@ describe('WebRuntime maxResults enforcement', () => {
     const result = await web.search({ query: 'q' })
     expect(result.sources).toHaveLength(2)
     expect(result.truncated).toBe(false)
+  })
+})
+
+describe('WebRuntime image search', () => {
+  const image = { url: 'https://img.test/a.png' }
+
+  /** A search provider that also answers image searches and records their requests. */
+  function imageProvider(id: string, sources: WebImageSearchResult['sources'], seen: WebImageSearchRequest[] = []): WebSearchProvider {
+    return {
+      ...makeSearchProvider(id, available, () => Promise.resolve(searchResult('pages'))),
+      searchImages: (request) => {
+        seen.push(request)
+        return Promise.resolve({ sources, truncated: false })
+      },
+    }
+  }
+
+  it('runs the image search of the provider search() selects and passes the request through', async () => {
+    const { web } = await mountWeb()
+    const seen: WebImageSearchRequest[] = []
+    web.registerSearchProvider(imageProvider('deepseek-search-api', [{ url: 'https://page.test', image }], seen))
+    web.registerSearchProvider(makeSearchProvider('deepseek-official', available, () => Promise.resolve(searchResult('messages'))))
+    const request: WebImageSearchRequest = { query: 'q', image: { kind: 'url', url: 'https://query.test/q.png' }, maxResults: 5 }
+    await expect(web.searchImages(request)).resolves.toEqual({ sources: [{ url: 'https://page.test', image }], truncated: false })
+    expect(seen).toEqual([request])
+  })
+
+  it('fails as WEB_IMAGE_SEARCH_UNSUPPORTED when the selected provider has no image search, without trying another', async () => {
+    const { web } = await mountWeb({ searchProvider: 'deepseek-official' })
+    const seen: WebImageSearchRequest[] = []
+    web.registerSearchProvider(imageProvider('deepseek-search-api', [], seen))
+    web.registerSearchProvider(makeSearchProvider('deepseek-official', available, () => Promise.resolve(searchResult('messages'))))
+    await expect(web.searchImages({ query: 'q' })).rejects.toThrow(expect.objectContaining({ code: 'WEB_IMAGE_SEARCH_UNSUPPORTED' }))
+    expect(seen).toEqual([])
+  })
+
+  it('reports the selection failure of search()', async () => {
+    const { web } = await mountWeb()
+    await expect(web.searchImages({ query: 'q' })).rejects.toThrow(expect.objectContaining({ code: 'WEB_PROVIDER_UNAVAILABLE' }))
+  })
+
+  it('truncates sources to maxResults and sets truncated', async () => {
+    const { web } = await mountWeb()
+    web.registerSearchProvider(imageProvider('img', [
+      { url: 'https://1', image }, { url: 'https://2', image }, { url: 'https://3', image },
+    ]))
+    const result = await web.searchImages({ query: 'q', maxResults: 2 })
+    expect(result.sources.map(source => source.url)).toEqual(['https://1', 'https://2'])
+    expect(result.truncated).toBe(true)
+  })
+
+  it('propagates the abort signal to the provider', async () => {
+    const { web } = await mountWeb()
+    let received: AbortSignal | undefined
+    web.registerSearchProvider({
+      ...makeSearchProvider('img', available, () => Promise.resolve(searchResult('pages'))),
+      searchImages: (_request, signal) => {
+        received = signal
+        return Promise.resolve({ sources: [], truncated: false })
+      },
+    })
+    const controller = new AbortController()
+    await web.searchImages({ query: 'q' }, controller.signal)
+    expect(received).toBe(controller.signal)
   })
 })
 

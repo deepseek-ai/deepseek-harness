@@ -35,6 +35,12 @@ const file: FileAttachmentRef = {
   attachmentId: brandString<AttachmentId>(`sha256:${'b'.repeat(64)}`), name: 'notes.txt', bytes: 23,
 }
 const durable: UserContentAttachment = { type: 'image', image: { attachment: image } }
+/** The name the image Slot probe prints for one image. */
+function sourceName(source: Extract<UserContentAttachment, { type: 'image' }>['image']): string | undefined {
+  if ('attachment' in source) return source.attachment.name
+  return 'preview' in source ? source.preview.name : source.remote.name
+}
+
 const preview: UserContentAttachment = {
   type: 'image', image: { preview: { url: 'blob:local-preview', name: 'preview.png', width: 4, height: 3 } },
 }
@@ -88,7 +94,7 @@ async function bench() {
       imageCalls.push(props)
       const source = props.images[0]
       if (source === undefined) throw new Error('User content must pass one image to the image Slot')
-      const name = 'attachment' in source ? source.attachment.name : source.preview.name
+      const name = sourceName(source)
       return <span data-testid="image" data-session={props.sessionId}
         data-current-session={props.useSession(snapshot => snapshot.sessionId)}>{name}</span>
     }))

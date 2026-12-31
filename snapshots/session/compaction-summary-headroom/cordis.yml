@@ -1,4 +1,4 @@
-# The trigger is 5,050 tokens, 64.34% of the 7,850-token window. The summary
+# The trigger is 5,216 tokens, 65.07% of the 8,016-token window. The summary
 # cap follows the 1,800-token headroom, which the 2,800 tokens above the
 # trigger give a summary request in full.
 
@@ -9,12 +9,12 @@
   config:
     models:
       - id: deepseek-v4-flash
-        contextWindow: 7850
+        contextWindow: 8016
         maxTokens: 1000
 
 - id: compaction-basic
   config:
-    thresholdRatio: 0.6434
+    thresholdRatio: 0.6507
     headroomTokens: 1800
     quoteTokens: 20
 

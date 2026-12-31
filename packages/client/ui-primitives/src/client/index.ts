@@ -120,9 +120,10 @@ export type {
   SearchBlockProps, SearchMatchesBlockProps, SearchPathsBlockProps, SearchFileGroup, SearchBlockLineMatch,
   SearchBlockLabels,
 } from './SearchBlock.tsx'
-export { WebBlock } from './WebBlock.tsx'
+export { WebBlock, webImagePreviews } from './WebBlock.tsx'
 export type {
-  WebBlockProps, WebSearchBlockProps, WebFetchBlockProps, WebSourceView, WebBlockLabels,
+  WebBlockProps, WebSearchBlockProps, WebFetchBlockProps, WebSourceView, WebSourceImageView, WebBlockLabels,
+  WebImagePreview,
 } from './WebBlock.tsx'
 export { CodeBlock } from './markdown/CodeBlock.tsx'
 export type { CodeBlockProps } from './markdown/CodeBlock.tsx'

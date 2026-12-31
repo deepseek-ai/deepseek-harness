@@ -434,25 +434,6 @@ describe('inline thumbnails', () => {
     expect(view.getByText('+1')).toBeTruthy()
   })
 
-  it('keeps the first thumbnail and counts the others in a container of at most 460px', () => {
-    const load = Object.assign(async () => 'blob:x', { peek: () => 'blob:x' })
-    const counts = (container: HTMLElement) => [...container.querySelectorAll('[data-layout]')]
-      .map(count => [count.getAttribute('data-layout'), count.textContent])
-    const view = inline([shot('a.png', '1'), shot('b.png', '2'), shot('c.png', '3'), shot('d.png', '4'), shot('e.png', '5')], load)
-    expect(counts(view.container)).toEqual([['wide', '+2'], ['narrow', '+4']])
-    const rest = [...view.container.querySelectorAll('[data-rest]')]
-    expect(rest.map(item => item.querySelector('img')?.getAttribute('alt'))).toEqual(['b.png', 'c.png'])
-    expect(view.getByAltText('a.png').closest('[data-rest]')).toBeNull()
-    expect(counts(inline([shot('x.png', '6'), shot('y.png', '7')], load).container)).toEqual([['narrow', '+1']])
-    expect(counts(inline([shot('z.png', '8')], load).container)).toEqual([])
-
-    const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/InlineImages.module.css'), 'utf8')
-      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')
-    expect(stylesheet).toContain('.more[data-layout=\'narrow\'] { display: none; }')
-    expect(stylesheet).toContain('@container (max-width: 460px) { .item[data-rest], .more[data-layout=\'wide\'] { display: none; } '
-      + '.more[data-layout=\'narrow\'] { display: inline; } }')
-  })
-
   it('magnifies the image under the pointer with its name, then opens the original', async () => {
     vi.useFakeTimers()
     onTestFinished(() => { vi.useRealTimers() })
@@ -550,5 +531,94 @@ describe('inline thumbnails', () => {
     expect(await view.findByRole('button', { name: 'a.png，点击查看原图' })).toBeTruthy()
     expect(load).toHaveBeenCalledOnce()
     expect(disconnect).toHaveBeenCalled()
+  })
+
+  const found = (name: string) => ({
+    remote: { url: `https://cdn.example/${name}`, name, href: `https://site.example/${name}.html` },
+  })
+  const cached = Object.assign(async () => 'blob:a', { peek: () => 'blob:a' })
+
+  it('links a web image to the page it was found on and loads it without a Referer', () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const load = vi.fn(async () => 'blob:unused')
+    const view = inline([found('lighthouse'), found('harbor')], load)
+    const link = view.getByRole('link', { name: 'harbor' })
+    expect([link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')])
+      .toEqual(['https://site.example/harbor.html', '_blank', 'noopener noreferrer'])
+    const thumbnail = link.querySelector('img')!
+    expect([thumbnail.getAttribute('src'), thumbnail.getAttribute('referrerpolicy'), thumbnail.getAttribute('loading')])
+      .toEqual(['https://cdn.example/harbor', 'no-referrer', 'lazy'])
+    pointAt(link)
+    // The card names the image and gives no place among the others.
+    const caption = view.getByText('harbor')
+    const magnified = caption.previousElementSibling!
+    expect([magnified.getAttribute('src'), magnified.getAttribute('referrerpolicy')]).toEqual(['https://cdn.example/harbor', 'no-referrer'])
+    expect(caption.parentElement?.textContent).toBe('harbor')
+    fireEvent.click(link)
+    expect(view.queryByRole('dialog')).toBeNull()
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('draws a web image without a source page in a box that is not a link', () => {
+    const view = inline([{ remote: { url: 'https://cdn.example/unnamed' } }], cached)
+    expect(view.queryByRole('link')).toBeNull()
+    expect(view.getByAltText('图片').parentElement?.getAttribute('data-remote')).toBe('image')
+  })
+
+  it('leaves out a web image that fails to load, and draws nothing once none of the thumbnails remain', () => {
+    const view = inline([found('a'), shot('b.png', '2'), found('c'), found('d')], cached)
+    const group = view.getByText('+1').parentElement!
+    expect(group.hasAttribute('data-first-missing')).toBe(false)
+    fireEvent.error(view.getByAltText('c'))
+    expect(view.queryByAltText('c')).toBeNull()
+    expect(view.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['https://site.example/a.html'])
+    expect(view.getByText('+1')).toBeTruthy()
+    fireEvent.error(view.getByAltText('a'))
+    expect(group.hasAttribute('data-first-missing')).toBe(true)
+    expect(view.getByRole('button', { name: 'b.png，点击查看原图' })).toBeTruthy()
+
+    const failing = inline([found('x'), found('y')], cached)
+    fireEvent.error(failing.getByAltText('x'))
+    fireEvent.error(failing.getByAltText('y'))
+    expect(failing.container.childElementCount).toBe(0)
+  })
+
+  it('keeps the first thumbnail and counts the others in a container of at most 460px', () => {
+    const view = inline([shot('a.png', '1'), found('b'), found('c'), found('d'), found('e')], cached)
+    const counts = [...view.container.querySelectorAll('[data-layout]')]
+    expect(counts.map(count => [count.getAttribute('data-layout'), count.textContent])).toEqual([['wide', '+2'], ['narrow', '+4']])
+    const rest = [...view.container.querySelectorAll('[data-rest]')]
+    expect(rest.map(item => item.querySelector('img')?.getAttribute('alt'))).toEqual(['b', 'c'])
+    expect(view.getByAltText('a.png').closest('[data-rest]')).toBeNull()
+
+    const pair = inline([found('x'), found('y')], cached)
+    expect([...pair.container.querySelectorAll('[data-layout]')].map(count => [count.getAttribute('data-layout'), count.textContent]))
+      .toEqual([['narrow', '+1']])
+    // A lone image has nothing to count at either width.
+    expect(inline([shot('z.png', '8')], cached).container.querySelectorAll('[data-layout]')).toHaveLength(0)
+
+    const stylesheet = readFileSync(resolve(import.meta.dirname, '../src/InlineImages.module.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')
+    expect(stylesheet).toContain('.more[data-layout=\'narrow\'] { display: none; }')
+    expect(stylesheet).toContain('@container (max-width: 460px) { .item[data-rest], .more[data-layout=\'wide\'], '
+      + '.group[data-first-missing] { display: none; } .more[data-layout=\'narrow\'] { display: inline; } }')
+  })
+})
+
+describe('web images outside the inline layout', () => {
+  const gallery = (images: readonly MessageImageSpec[]) => render(<ImageGallery
+    getTriggerProps={contextMenuHook()().getTriggerProps} fileDrag={fileDrag} images={images}
+    load={vi.fn(async () => 'blob:unused')} align="start" labels={labels} />)
+
+  it('leaves a web image out and sizes the stored images as if it were not there', () => {
+    const view = gallery([{ remote: { url: 'https://cdn.example/a', name: 'a', href: 'https://site.example/a.html' } }, { attachment }])
+    expect(view.queryByRole('link')).toBeNull()
+    expect(view.container.querySelector('img[src="https://cdn.example/a"]')).toBeNull()
+    expect([...view.container.querySelectorAll('[data-variant]')].map(box => box.getAttribute('data-variant'))).toEqual(['single'])
+  })
+
+  it('draws nothing for web images alone', () => {
+    expect(gallery([{ remote: { url: 'https://cdn.example/a' } }]).container.innerHTML).toBe('')
   })
 })

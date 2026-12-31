@@ -3037,7 +3037,7 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
 
 ### `web_search`
 
-在 Web 上搜索最新信息。返回可选的摘要答案和来源 URL 列表。
+在 Web 上搜索最新信息或图片。返回可选的摘要答案和来源 URL 列表。
 
 ```json
 {
@@ -3045,15 +3045,53 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
   "properties": {
     "queries": {
       "type": "array",
-      "description": "1–10 search queries; their results are merged.",
+      "description": "1–10 search queries; their results are merged. Required unless image is set. A search by an existing image takes at most one query, which narrows the match.",
       "items": {
         "type": "string"
       }
+    },
+    "type": {
+      "type": "string",
+      "description": "What to return: web pages (default) or images with their source pages.",
+      "enum": [
+        "web",
+        "image"
+      ]
+    },
+    "image": {
+      "type": "object",
+      "description": "An existing image to search by: finds the pages it appears on and similar images. Omit it to find images from a text description; set type to \"image\" for that.",
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "An http(s) image URL, or an image in this conversation: its sha256 id or the read-only path shown with it."
+        },
+        "region": {
+          "type": "object",
+          "description": "Search with only this part of the image. Bounds are fractions of the image width and height, from 0 at the left and top edges to 1 at the right and bottom edges; an omitted bound keeps that edge.",
+          "additionalProperties": false,
+          "properties": {
+            "x_min": {
+              "type": "number"
+            },
+            "y_min": {
+              "type": "number"
+            },
+            "x_max": {
+              "type": "number"
+            },
+            "y_max": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "required": [
+        "source"
+      ]
     }
-  },
-  "required": [
-    "queries"
-  ]
+  }
 }
 ```
 

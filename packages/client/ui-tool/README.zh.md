@@ -49,7 +49,7 @@ ctx.slots.inject('tool.call.toolview', () =>
   }, BusinessToolRow))
 ```
 
-owner 载荷为 `ToolCallOwnerProps`：`callId`、`toolName`、`phase` 判别字段及对应阶段的 `block`、可选 `cwd` 与 `home`、经 Gateway 授权的 `loadImage` loader（供结果携带持久图像的视图使用），以及普通的 `openFile`/`inspect` 回调。PTC dispatch 块保留事件的 `parentCallId`；根会话调用没有该字段，因此后代调用都走同一条按 key 分发路径：已注册视图的调用（如 `read_image`）也会在嵌套处渲染对应卡片，未注册的后代调用则保持通用压平形式。路径摘要先相对会话 cwd 缩短，再把剩余的 POSIX Host home 写成 `~`；`filePath` 与 Host 打开优先使用操作发生时记录的绝对结果路径，显示标签仍保留原始参数。成功的旧根调用结果继续回退到原参数；运行中的相对路径等待结果。注册项会收到常规的会话 slot 运行时共享数据，但不会收到 React 节点或运行时服务。 通用结果输出保留块的顺序，并以附件名称或 ID、尺寸和字节数展示图片引用。
+owner 载荷为 `ToolCallOwnerProps`：`callId`、`toolName`、`phase` 判别字段及对应阶段的 `block`、可选 `cwd` 与 `home`、经 Gateway 授权的 `loadImage` loader（供结果携带持久图像的视图使用），以及普通的 `openFile`/`inspect` 回调。PTC dispatch 块保留事件的 `parentCallId`；根会话调用没有该字段，因此后代调用都走同一条按 key 分发路径：已注册视图的调用（如 `read_image`、`web_search`、`web_fetch`）也会在嵌套处渲染对应卡片，未注册的后代调用则保持通用压平形式。路径摘要先相对会话 cwd 缩短，再把剩余的 POSIX Host home 写成 `~`；`filePath` 与 Host 打开优先使用操作发生时记录的绝对结果路径，显示标签仍保留原始参数。成功的旧根调用结果继续回退到原参数；运行中的相对路径等待结果。注册项会收到常规的会话 slot 运行时共享数据，但不会收到 React 节点或运行时服务。 通用结果输出保留块的顺序，并以附件名称或 ID、尺寸和字节数展示图片引用。
 
 ### 注册调用注解
 
@@ -93,7 +93,7 @@ owner 载荷为 `ToolCallAnnotationOwnerProps`：该调用的 `callId` 和 `tool
 
 ### 渲染约定
 
-`ToolCallTree` 接收一个 Tool 节点、会话 `cwd` 和导航回调。每个分支接收稳定的 block，并缓存显式阶段 props，因此一个子调用变化不会重渲染未变化的兄弟分支。它通过 `tool.call.toolview` 按工具名分发。已派发的根调用保留递归 `subCalls`，准备阶段没有子调用。调用的 `subCalls` 渲染在 `data-subcalls` 容器内。子调用超过 `SUB_CALL_LIST_LIMIT` 个时，容器只挂载前 `SUB_CALL_LIST_INITIAL` 个分支，其后是一个 `data-subcalls-omitted` 按钮行；被省略的调用不分发工具视图。每次激活该行，挂载的数量翻倍，直到全部挂载。该数量是 `data-subcalls` 容器的本地状态，因此容器重新挂载时会重置。工具的行变体为 `code` 的调用渲染一个 `data-program-call` 标题行，该属性的值是 wire 工具名称，同时带有 `data-state`。`sharedSubCallActivity` 按内置工具名称的硬编码映射和 `subagent_` 名称前缀给出该调用的直接子调用共同所属的活动，标题行的标题和图标取自该活动；其他工具名称不属于任何活动。该行默认折叠，展示策略的 `programCallsOpen` 为真时始终展开且没有开合控件；只在展开时挂载调用自身的工具视图及其 `data-subcalls` 容器，因此折叠的程序调用不分发任何工具视图；准备阶段的程序调用不可展开。折叠的程序调用除标题行外不挂载任何行：标题行的标题、图标和数量就是对程序正在做什么的完整实时说明，其后以 `inline` 小图显示嵌套的 `read_image` 调用返回的图片，小图不属于该行的展开区域。失败或中断的程序调用不显示小图，该行以状态文字结尾。描述的剩余宽度不足 32px 时，描述连同它前面的分隔点一起不显示。展开的程序调用由各嵌套行显示图片。程序工具自身的行 `SourceCodeRow` 不显示描述，因为描述已由标题行显示。标题行与其他行使用同一个 `useDisclosure` Hook，并随所属 Turn 重置。每个根调用和已挂载的子调用包装层都保留 `data-chat-anchor-key="call:<id>"` 与 `data-chat-call-id` DOM 约定，供分页和选择使用。Tool 节点在三个阶段保持同一个 callId。
+`ToolCallTree` 接收一个 Tool 节点、会话 `cwd` 和导航回调。每个分支接收稳定的 block，并缓存显式阶段 props，因此一个子调用变化不会重渲染未变化的兄弟分支。它通过 `tool.call.toolview` 按工具名分发。已派发的根调用保留递归 `subCalls`，准备阶段没有子调用。调用的 `subCalls` 渲染在 `data-subcalls` 容器内。子调用超过 `SUB_CALL_LIST_LIMIT` 个时，容器只挂载前 `SUB_CALL_LIST_INITIAL` 个分支，其后是一个 `data-subcalls-omitted` 按钮行；被省略的调用不分发工具视图。每次激活该行，挂载的数量翻倍，直到全部挂载。该数量是 `data-subcalls` 容器的本地状态，因此容器重新挂载时会重置。工具的行变体为 `code` 的调用渲染一个 `data-program-call` 标题行，该属性的值是 wire 工具名称，同时带有 `data-state`。`sharedSubCallActivity` 按内置工具名称的硬编码映射和 `subagent_` 名称前缀给出该调用的直接子调用共同所属的活动，标题行的标题和图标取自该活动；其他工具名称不属于任何活动。该行默认折叠，展示策略的 `programCallsOpen` 为真时始终展开且没有开合控件；只在展开时挂载调用自身的工具视图及其 `data-subcalls` 容器，因此折叠的程序调用不分发任何工具视图；准备阶段的程序调用不可展开。折叠的程序调用除标题行外不挂载任何行：标题行的标题、图标和数量就是对程序正在做什么的完整实时说明，其后按调用顺序以 `inline` 小图显示嵌套的 `read_image` 调用返回的图片和嵌套的 `web_search` 结果里的图片，小图不属于该行的展开区域。失败或中断的程序调用不显示小图，该行以状态文字结尾。描述的剩余宽度不足 32px 时，描述连同它前面的分隔点一起不显示。展开的程序调用由各嵌套行显示图片。程序工具自身的行 `SourceCodeRow` 不显示描述，因为描述已由标题行显示。标题行与其他行使用同一个 `useDisclosure` Hook，并随所属 Turn 重置。每个根调用和已挂载的子调用包装层都保留 `data-chat-anchor-key="call:<id>"` 与 `data-chat-call-id` DOM 约定，供分页和选择使用。Tool 节点在三个阶段保持同一个 callId。
 
 Tool 所有者属性将 Chat 注入的稳定 `useDisclosure` 钩子传给根调用及嵌套调用。工具行在拥有展开正文的位置调用它，程序调用的分支也因渲染该行及其展开正文而调用它；其余中间 renderer 不订阅。每次调用拥有独立展开状态，外层轮次收起时重置该状态，不替换 React 身份。展示模式切换保留该状态。程序调用行在工作步骤展示策略的 `programCallsOpen` 为真或其自身开合状态为展开时展开，因此离开完全展开后恢复用户的选择。
 
@@ -103,7 +103,7 @@ Tool Definition 拥有[懒计算参数视图](../../util/values/README.zh.md)。
 ### 卡片
 
 
-每张卡片都直接在调用树中查看；选中调用后不会再显示第二个全高视图。行 renderer 为 terminal、read、diff、search 和 web 卡片各复用同一个纯 card model，image 卡片的图库经由工具自有 `tool.call.images` slot 渲染，其下显示完整的记录路径以及每张附件图片的像素尺寸（缩小时附原图尺寸）和字节数。图片行折叠时，同一个 slot 在行尾以 `inline` 小图显示这些图片，小图不属于该行的展开区域；没有插件填充该 slot 时，该行保持纯文字。这些 model 校验原始调用参数、结果内容、失败状态、持久 metadata、PTC dispatch 的 `parentCallId` 与会话路径信息。不受支持或格式错误的输入使用压平的工具结果文本。文件路径摘要经属主的 `openFile` 打开文件，chat 视图把它路由到右侧 Sidebar 的文本预览；`inspect` 打开轨迹视图；该视图不可用时不提供此回调，卡片随之隐藏 Inspect。terminal、diff、read、search 与 web 卡片的上限与 fallback 规则仍由 [ui-primitives README](../ui-primitives/README.zh.md) 负责；image 卡片的 fallback 规则由本包内的 card model 自行承载。
+每张卡片都直接在调用树中查看；选中调用后不会再显示第二个全高视图。行 renderer 为 terminal、read、diff、search 和 web 卡片各复用同一个纯 card model，image 卡片的图库经由工具自有 `tool.call.images` slot 渲染，其下显示完整的记录路径以及每张附件图片的像素尺寸（缩小时附原图尺寸）和字节数。图片行折叠时，同一个 slot 在行尾以 `inline` 小图显示这些图片，小图不属于该行的展开区域；没有插件填充该 slot 时，该行保持纯文字。折叠的 `web_search` 行在卡片有可加载的图片时以同样方式显示它们，经由 root 作用域的 `conversation.images.content` Factory 渲染：每张小图就是对应图块加载的图片，以图块标题命名并链接到来源页。程序发起的 `web_search` 或 `web_fetch` 调用在其 dispatch 记录带有展示 metadata 时使用同样的 web 卡片和预览；read、search 与 diff 卡片仍只用于根调用。只以会话里的图片为输入的搜索，摘要显示为「会话里的图片」，因为调用是用内容 id 或只读路径指代这张图片的。这些 model 校验原始调用参数、结果内容、失败状态、持久 metadata、PTC dispatch 的 `parentCallId` 与会话路径信息。不受支持或格式错误的输入使用压平的工具结果文本。文件路径摘要经属主的 `openFile` 打开文件，chat 视图把它路由到右侧 Sidebar 的文本预览；`inspect` 打开轨迹视图；该视图不可用时不提供此回调，卡片随之隐藏 Inspect。terminal、diff、read、search 与 web 卡片的上限与 fallback 规则仍由 [ui-primitives README](../ui-primitives/README.zh.md) 负责；image 卡片的 fallback 规则由本包内的 card model 自行承载。
 
 搜索卡片将值恰好为空字符串的 `include` 视为省略；类型错误、仅含空白的值、否定过滤器和逗号分隔列表仍使用通用显示。
 

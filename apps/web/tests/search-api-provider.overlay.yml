@@ -1,5 +1,4 @@
-# The replayed conversation runs on a DeepSeek model route, where an unconfigured search selects
-# legacy Messages search. This scenario exercises the DeepSeek Search API.
+# An unconfigured search uses the DeepSeek Search API when it is ready; this scenario names it explicitly.
 - id: web
   config:
     searchProvider: deepseek-search-api
