@@ -185,7 +185,8 @@ describe('SubagentRuntime', () => {
     await ctx.use(SessionProjectionRegistry)
 
     await mountWorkingDirectoryFixture(ctx)
-    const fiber = await ctx.use(SubagentRuntime)
+    const fiber = ctx.use(SubagentRuntime)
+    await fiber
     const parent = await createUnpublishedSession(ctx, { id: brandString<SessionId>('catalog-parent') })
     parent.append('subagent/catalog', {
       version: 0,

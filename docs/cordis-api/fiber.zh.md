@@ -55,6 +55,8 @@ fiber: Fiber
 
 fiber 会跟踪 `ctx.use()` 返回的插件上下文所对应的依赖状态、原始配置与有效配置、生命周期作用和清理操作。
 
+fiber 是 thenable：await 它会等待其进入稳定状态，参见 Fiber.then。
+
 [源码](../../vendor/cordis/src/fiber.ts)
 
 ### fiber.id
@@ -186,6 +188,23 @@ get isDisposed()
 ```
 
 一旦开始永久释放，此属性就为真，即使 fiber 仍处于存活状态。
+
+[源码](../../vendor/cordis/src/fiber.ts)
+
+### fiber.snapshot
+
+```ts cordis-catalog
+/**
+ * Snapshot of the current lifecycle state of this fiber and its associated data.
+ * A `PENDING` snapshot lists the unavailable required services in `inject`; `LOADING` and `UNLOADING`
+ * carry the in-flight phase as `inertia` ({@link Fiber.inertia}); `ACTIVE` carries the instance of the
+ * current execution of a class plugin as `value`; `FAILED` carries the failure as `reason`; `DISPOSED`
+ * carries no data.
+ */
+get snapshot(): Fiber.Snapshot<T>
+```
+
+此 fiber 当前生命周期状态及其关联数据的快照。`PENDING` 快照在 `inject` 中列出不可用的必需服务；`LOADING` 和 `UNLOADING` 以 `inertia` 携带进行中的阶段（Fiber.inertia）；`ACTIVE` 以 `value` 携带 class 插件当前执行的实例；`FAILED` 以 `reason` 携带失败原因；`DISPOSED` 不携带数据。
 
 [源码](../../vendor/cordis/src/fiber.ts)
 
@@ -365,21 +384,72 @@ resolveConfig(config: unknown): unknown
 
 [源码](../../vendor/cordis/src/fiber.ts)
 
+### fiber.settle()
+
+```ts cordis-catalog
+/**
+ * Wait for all in-flight lifecycle phases to finish and return the settled snapshot.
+ * A pending fiber settles without waiting for missing services. Unlike {@link Fiber.then},
+ * the returned promise resolves to the snapshot in every settled state without rejecting.
+ *
+ * @returns the snapshot of this fiber once no lifecycle phase is in flight.
+ */
+async settle(): Promise<Fiber.Settled<T>>
+```
+
+等待所有进行中的生命周期阶段结束，并返回稳定状态的快照。等待依赖的 fiber 不会等待缺失的服务即进入稳定状态。与 Fiber.then 不同，返回的 promise 在任何稳定状态下都解析为快照，不会拒绝。
+
+**返回**：此 fiber 不再有进行中的生命周期阶段时的快照。
+
+[源码](../../vendor/cordis/src/fiber.ts)
+
+### fiber.then(onFulfilled?, onRejected?)
+
+```ts cordis-catalog
+/**
+ * Wait until the fiber settles. An `ACTIVE` fiber calls `onFulfilled` with the class instance, or
+ * `undefined` for other plugin shapes. A `FAILED` fiber calls `onRejected` with the original reason,
+ * a `PENDING` fiber with a {@link FiberError} with code `PENDING`, and a `DISPOSED` fiber with a
+ * {@link FiberError} with code `DISPOSED`.
+ *
+ * Unlike a `Promise`, `onFulfilled` receives a thenable instance as is without unwrapping it;
+ * `await fiber` and {@link Fiber.then} without `onFulfilled` still unwrap it through `Promise` resolution.
+ *
+ * @param onFulfilled — called with the instance of an active fiber.
+ * @param onRejected — called with the failure or the {@link FiberError} of an inactive fiber.
+ * @returns a promise for the callback result.
+ */
+then<R1 = T, R2 = never>( onFulfilled?: ((value: T) => R1) | null, onRejected?: ((reason: unknown) => R2) | null, ): Promise<Awaited<R1 | R2>>
+```
+
+等待 fiber 进入稳定状态。`ACTIVE` 的 fiber 以 class 实例调用 `onFulfilled`，其他插件形式则传入 `undefined`。`FAILED` 的 fiber 以原始原因调用 `onRejected`，`PENDING` 的 fiber 传入代码为 `PENDING` 的 FiberError，`DISPOSED` 的 fiber 传入代码为 `DISPOSED` 的 FiberError。
+
+与 `Promise` 不同，`onFulfilled` 会原样收到 thenable 实例而不展开它；`await fiber` 以及不带 `onFulfilled` 的 Fiber.then 仍会通过 `Promise` 解析展开它。
+
+- `onFulfilled`：以已激活 fiber 的实例调用。
+- `onRejected`：以失败原因或未激活 fiber 的 `FiberError` 调用。
+
+**返回**：回调结果的 promise。
+
+[源码](../../vendor/cordis/src/fiber.ts)
+
 ### fiber.await()
 
 ```ts cordis-catalog
 /**
- * Wait for current lifecycle work and rethrow the startup failure.
+ * Wait for all in-flight lifecycle phases to finish and rethrow the failure of a failed fiber.
+ * Resolves without a value for pending, active and disposed fibers.
  *
- * @returns this fiber, once it has settled into a stable state.
+ * @returns a promise resolving once the fiber settled.
  * @throws the config-validation or plugin-startup value that failed this fiber, unchanged.
+ * @deprecated Use {@link Fiber.settle} or `await fiber` instead.
  */
-async await()
+async await(): Promise<void>
 ```
 
-等待当前生命周期工作完成，并重新抛出导致启动失败的原始值。
+等待所有进行中的生命周期阶段结束，并在 fiber 失败时重新抛出失败原因。对于等待依赖、已激活和已释放的 fiber，解析时不带值。
 
-**返回**：进入稳定状态后的此 fiber。
+**返回**：fiber 进入稳定状态后解析的 promise。
 
 [源码](../../vendor/cordis/src/fiber.ts)
 
@@ -491,8 +561,13 @@ class FiberError extends Error {
   /**
    * @param code — the stable error code.
    * @param message — optional human-readable override.
+   * @param inject — missing injections when the fiber settled in {@link FiberState.PENDING}.
    */
-  constructor(public code: FiberError.Code, message = FiberError.messages[code])
+  constructor(
+    public code: FiberError.Code,
+    message = FiberError.messages[code],
+    readonly inject?: readonly string[],
+  )
 }
 
 /** Fiber error code definitions. */
@@ -502,6 +577,7 @@ namespace FiberError {
   export const messages = {
     NOT_LIVE: 'fiber is not live',
     DISPOSED: 'fiber has been disposed',
+    PENDING: 'fiber is pending',
   }
 }
 ```

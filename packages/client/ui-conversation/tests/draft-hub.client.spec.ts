@@ -170,7 +170,7 @@ it('reuses one shell during synchronous catalog retention and restores its initi
       } finally { warming = false }
     },
   })
-  await provider.await()
+  await provider
 
   const first = b.hub.shellFor(b.binding)
   const initial = first.draftSnapshot
@@ -223,7 +223,7 @@ it('subscribes when a provider arrives and disconnects each withdrawn provider',
   expect(textReferences(b.shell)).toEqual([])
   const first = catalog([])
   const firstProvider = b.ctx.use(TriggerProvider, { controller: controller(() => first.source) })
-  await firstProvider.await()
+  await firstProvider
   await vi.waitFor(() => {
     expect(first.subscribers).toBe(1)
     expect(textReferences(b.shell)).toEqual([])
@@ -241,7 +241,7 @@ it('subscribes when a provider arrives and disconnects each withdrawn provider',
   expect(b.hub.shellFor(b.binding)).toBe(b.shell)
   const second = catalog(['saved'])
   const secondProvider = b.ctx.use(TriggerProvider, { controller: controller(() => second.source) })
-  await secondProvider.await()
+  await secondProvider
   await vi.waitFor(() => {
     expect(second.subscribers).toBe(1)
     expect(textReferences(b.shell)).toEqual([])
@@ -268,7 +268,7 @@ it('reconnects a replacement lexicon source on an explicit subscription refresh'
   const second = catalog([])
   let current = first.source
   const provider = b.ctx.use(TriggerProvider, { controller: controller(() => current) })
-  await provider.await()
+  await provider
   await vi.waitFor(() => { expect(first.subscribers).toBe(1) })
   const draft = b.shell.draftSnapshot
   const subscriptions = first.subscriptions
@@ -294,7 +294,7 @@ it('unsubscribes the lexicon and refuses the old binding after Session disposal'
   const b = await fixture(saved)
   const source = catalog(['saved'])
   const provider = b.ctx.use(TriggerProvider, { controller: controller(() => source.source) })
-  await provider.await()
+  await provider
   await vi.waitFor(() => { expect(source.subscribers).toBe(1) })
   b.reference.release()
   await b.sessions.disposeScopes()

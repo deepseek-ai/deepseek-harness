@@ -248,7 +248,7 @@ describe('Loader config interpolation', () => {
       await provider?.update({ disabled: false })
       await ctx.loader.await()
       const reader = [...ctx.loader.entries()].find(entry => entry.options.id === 'reader')
-      await expect(reader?.fiber?.await()).rejects.toThrow('rejected provider')
+      await expect(reader?.fiber).rejects.toThrow('rejected provider')
       expect(ctx.get('readerResult')).toBeUndefined()
 
       await provider?.update({ disabled: true })
@@ -258,7 +258,7 @@ describe('Loader config interpolation', () => {
       // rc.11 keeps a failed fiber failed after its dependency recovers; recovery requires an explicit update.
       const failed = reader?.fiber
       if (failed === undefined) throw new Error('reader entry has no fiber')
-      await expect(failed.await()).rejects.toThrow('rejected provider')
+      await expect(failed).rejects.toThrow('rejected provider')
       await failed.update(failed.rawConfig, true)
       expect(ctx.get('readerResult')).toEqual({ value: 'recovered' })
     } finally {

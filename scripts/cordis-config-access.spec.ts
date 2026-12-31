@@ -20,7 +20,7 @@ describe('Fiber configuration access', () => {
     const raw = { value: { __jsExpr: '1 + 1' } }
     const id = await ctx.loader.create({ name: 'cordis:consumer', config: raw })
     const fiber = ctx.loader.resolve(id).fiber!
-    await fiber.await()
+    await fiber
     const running = applied.mock.calls[0]![1] as ReturnType<typeof Config>
     expect(fiber.rawConfig).toBe(raw)
     expect(fiber.effectiveConfig).toBe(running)
@@ -67,7 +67,7 @@ describe('Fiber configuration access', () => {
     await wrapper
     const raw = { value: 2 }
     await wrapper.update(raw)
-    await wrapper.await()
+    await wrapper
     expect(apply).toHaveBeenLastCalledWith(wrapper.ctx, raw)
     expect(wrapper.rawConfig).toBe(raw)
     expect(wrapper.effectiveConfig).toBe(raw)

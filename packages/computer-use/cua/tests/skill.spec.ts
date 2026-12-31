@@ -51,7 +51,8 @@ it('registers no skill when offerSkill is false', async () => {
   const ctx = await host()
   await ctx.use(SkillRegistry)
   const { agent: scope } = await ctx.agents.create({ sessionId: brandString<SessionId>('skill') })
-  const entry = await ctx.use(provider, { offerSkill: false, agentPreset: false })
+  const entry = ctx.use(provider, { offerSkill: false, agentPreset: false })
+  await entry
 
   expect(entry.state).toBe(FiberState.ACTIVE)
   expect(await ctx.skills.list({ scope })).toEqual([])
@@ -62,7 +63,8 @@ it('lists the skill by default, loads the packaged rules, and withdraws both wit
   const ctx = await host()
   await ctx.use(SkillRegistry)
   const { agent: scope } = await ctx.agents.create({ sessionId: brandString<SessionId>('skill') })
-  const entry = await ctx.use(provider, { agentPreset: false })
+  const entry = ctx.use(provider, { agentPreset: false })
+  await entry
 
   expect(await ctx.skills.list({ scope })).toEqual([SUMMARY])
   const packaged = await readFile(new URL('../assets/computer-use.md', import.meta.url), 'utf8')

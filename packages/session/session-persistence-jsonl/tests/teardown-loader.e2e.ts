@@ -85,8 +85,8 @@ it('waits for injected consumer teardown, persists its final event, and releases
     const entries = [...ctx.loader.entries()]
     const provider = entries.find(entry => entry.options.id === 'persistence')!
     const consumingEntry = entries.find(entry => entry.options.id === 'consumer')!
-    await provider.fiber!.await()
-    await consumingEntry.fiber!.await()
+    await provider.fiber!
+    await consumingEntry.fiber!
     expect(session).toBeDefined()
     const live = session!
     const oldReader = await ctx.sessionPersistence.open(live.id, 'read')
@@ -123,7 +123,7 @@ it('waits for injected consumer teardown, persists its final event, and releases
     // Self-disposal records disabled: true; re-enable through Loader so the journal agrees with the runtime.
     await ctx.loader.update(provider.id, { disabled: false })
     await (provider.parent.tree as Include).flush()
-    await provider.fiber!.await()
+    await provider.fiber!
     expect(provider.disabled).toBe(false)
     const reopened = await ctx.sessionPersistence.open(live.id, 'write')
     try {

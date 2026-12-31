@@ -337,27 +337,28 @@ static is(value: any): value is Context
 
 ## 服务存储与混入
 
-### ctx.get(name, strict?)
+### ctx.get(name)
 
 ```ts cordis-catalog
 /**
- * Read a service from the store without the inject requirement.
+ * Get a service value without requiring `inject`.
+ *
+ * Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not ready (`fiber.isReady` is false) is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
  *
  * @param name — the service name.
- * @param strict — when `true` (default), only return implementations
- * whose providing fiber is currently active.
- * @returns the service value, or `undefined` when not (yet) provided.
+ * @returns the service value, or `undefined` when not available.
  */
-get<K extends string & keyof this>(name: K, strict?: boolean): undefined | this[K]
-get(name: string, strict?: boolean): any
+get<K extends string & keyof this>(name: K): undefined | this[K]
+get(name: string): any
 ```
 
-从存储中读取服务，无需满足注入要求。
+获取服务值，无需满足 `inject` 要求。
+
+如果当前隔离域中没有 fiber 提供该服务，则返回 `undefined`。当调用方 fiber 或其祖先提供该服务，或调用代码已注入该服务时，即使提供方尚未就绪（`fiber.isReady` 为 false），仍会返回该实现。
 
 - `name`：服务名称。
-- `strict`：设为 `true`（默认值）时，仅返回其提供方 fiber 当前处于活动状态的实现。
 
-**返回**服务值；如果尚未提供，则返回 `undefined`。
+**返回**服务值；不可用时返回 `undefined`。
 
 [源码](../../vendor/cordis/src/reflect.ts)
 

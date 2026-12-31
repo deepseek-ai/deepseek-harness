@@ -300,20 +300,22 @@ describe('real @openai/codex 0.153.4 product', () => {
       text: 'NAMED_CODEX_BYPASS_RESULT',
     }])
     const { ctx, handles, spawnSpecs } = await realRuntime()
-    const safeFiber = await ctx.use(codex, {
+    const safeFiber = ctx.use(codex, {
       providerName: 'codex-safe',
       model: 'codex-safe-model',
       env: safeInstance.env,
       permissionMode: 'never',
       disposeGraceMs: 2_000,
     })
-    const bypassFiber = await ctx.use(codex, {
+    await safeFiber
+    const bypassFiber = ctx.use(codex, {
       providerName: 'codex-bypass',
       model: 'codex-bypass-model',
       env: bypassInstance.env,
       permissionMode: 'dangerously-bypass-approvals-and-sandbox',
       disposeGraceMs: 2_000,
     })
+    await bypassFiber
     const safeParent = {
       id: 'safe-parent',
       session: { header: { cwd: safeInstance.workspace } },

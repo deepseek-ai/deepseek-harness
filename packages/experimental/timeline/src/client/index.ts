@@ -12,8 +12,7 @@ import type {} from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-commands/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
-import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
+import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import { Panel } from './Panel.tsx'
 import type { PanelInjected } from './Panel.tsx'
 import { TaskDock } from './TaskDock.tsx'
@@ -56,7 +55,7 @@ export function apply(ctx: Context): void {
   const selection = createSnapshotStore<SessionId | null>(null)
   ctx.effect(() => ctx.locale.register('timeline', dictionaries), 'timeline: labels')
   const t = ctx.locale.bind('timeline')
-  const connection = ctx.get('connection') as ConnectionHandle
+  const connection = ctx.connection
   ctx.effect(() => {
     const controller = new AbortController()
     let sent: string | undefined
@@ -80,7 +79,7 @@ export function apply(ctx: Context): void {
       controller.abort()
     }
   }, 'timeline: browser language')
-  const sessions = ctx.get('sessions') as ISessions
+  const sessions = ctx.sessions
   const sidebar = ctx.sidebarRight
   const isSidebarOpen = (sessionId: SessionId) =>
     sidebar.mounted.getSnapshot() === sessionId && sidebar.isExpanded() && sidebar.active()?.kind === 'timeline'

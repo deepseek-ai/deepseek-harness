@@ -347,7 +347,8 @@ runPersistenceContract('jsonl-none', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-jsonl-'))
   const instance = async (): Promise<{ context: Context; persistence: SessionPersistence; dispose: () => Promise<void> }> => {
     const ctx = new Context()
-    const fiber = await ctx.use(JsonlSessionPersistence, { root: dir, compression: 'none' })
+    const fiber = ctx.use(JsonlSessionPersistence, { root: dir, compression: 'none' })
+    await fiber
     return {
       context: ctx,
       persistence: ctx.sessionPersistence,
@@ -539,10 +540,11 @@ describe('JsonlSessionPersistence: format helpers', () => {
   it('resolves a relative custom root before storing a session', async () => {
     const absoluteRoot = await freshRoot()
     const ctx = new Context()
-    const fiber = await ctx.use(JsonlSessionPersistence, {
+    const fiber = ctx.use(JsonlSessionPersistence, {
       root: relative(process.cwd(), absoluteRoot),
       compression: 'none',
     })
+    await fiber
     const m = meta('relative-location', '/work')
     await writeLog(ctx.sessionPersistence, m, oneTurnLog())
     expect((await stat(rawLogPath(resolve(absoluteRoot), '/work', m.id))).isFile()).toBe(true)
@@ -2064,7 +2066,8 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
 
   it('backend dispose aggregates open-handle close failures into one reported error', async () => {
     const ctx2 = new Context()
-    const fiber = await ctx2.use(JsonlSessionPersistence, { root, compression: 'none' })
+    const fiber = ctx2.use(JsonlSessionPersistence, { root, compression: 'none' })
+    await fiber
     const reported = vi.spyOn(ctx2.logger, 'error').mockImplementation(() => undefined)
     const handle = await ctx2.sessionPersistence.create(meta('dispose-fail'))
     const failure = new Error('close exploded')

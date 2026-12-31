@@ -321,7 +321,7 @@ it('loads the real tool through Cordis, exposes payload paths in place, and unre
     await writeFile(config, `- name: cordis:agents\n- name: cordis:systemPrompt\n- name: cordis:tools\n- name: cordis:toolRegistry\n- name: cordis:dependencies\n  config:\n    source: ${JSON.stringify(source)}\n`)
     await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(config).href } })
     await ctx.loader.await()
-    for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+    for (const entry of ctx.loader.entries()) await entry.fiber
     const environment = { ...process.env }
     const request = { signal: new AbortController().signal, name: 'load_workspace_dependencies', arguments: {} }
     const results = await Promise.all(['first', 'second'].map(id => executeToolFixture(ctx, { ...request, callId: brandString<ToolCallId>(id) })))

@@ -32,11 +32,12 @@ async function setup() {
   const ctx = new Context()
   await ctx.use(SessionStore)
   await ctx.use(MemorySessionDataService)
-  const fiber = await ctx.use({
+  const fiber = ctx.use({
     name: 'fake-telemetry',
     inject: ['sessions'],
     apply: (inner: Context) => void new SessionTelemetryCoordinator(inner, backend),
   })
+  await fiber
   return { ctx, backend, fiber }
 }
 

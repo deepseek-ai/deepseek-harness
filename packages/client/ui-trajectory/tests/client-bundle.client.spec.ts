@@ -105,7 +105,7 @@ describe('tsdown client artifact', () => {
     const locale = await import('@deepseek-ai/dsh-client-locale/client')
     await ctx.use({ inject: [...locale.inject], apply: locale.apply })
     const fiber = ctx.use(exports as { apply: (ctx: Context) => void })
-    await fiber.await()
+    await fiber
     expect(slots.entries('conversation.view').map(e => e.options.id)).toEqual(['trajectory'])
     expect(events.entries().length).toBeGreaterThan(0)
     expect(views.entries()).toHaveLength(1)

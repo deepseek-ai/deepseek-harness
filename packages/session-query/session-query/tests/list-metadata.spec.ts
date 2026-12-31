@@ -58,7 +58,8 @@ describe('Session-list metadata', () => {
 
   it('releases the projection registration when the query service is disposed', async () => {
     const ctx = await setup()
-    const fiber = await ctx.use(TestSessionQueryEngine)
+    const fiber = ctx.use(TestSessionQueryEngine)
+    await fiber
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('list-metadata-released-registration') })
     session.append('turn/start', { turn: 1 })
     expect(ctx.sessionProjections.getProjections(session).values.sessionListMetadata)

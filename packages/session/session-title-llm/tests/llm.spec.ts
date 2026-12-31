@@ -183,7 +183,7 @@ it('gives title providers a built-in page unless they select their bundle', asyn
     name: 'custom-title',
     apply(owner: Context) { bindSessionTitleModel(owner) },
   })
-  await ctx.fiber.await()
+  await ctx.fiber
   const [title] = ctx.auxiliaryModel.list()
   expect(title).toMatchObject({
     id: 'session-title', settingsNs: 'auxiliary-model-session-title', defaultEffort: 'lowest', notice: 'sessionLog',
@@ -194,7 +194,7 @@ it('gives title providers a built-in page unless they select their bundle', asyn
     name: 'bundle-title',
     apply(owner: Context) { bindSessionTitleModel(owner, 'bundle') },
   })
-  await ctx.fiber.await()
+  await ctx.fiber
   expect(ctx.auxiliaryModel.list()).toEqual([{ ...title, rowId: bundle.entry.options.id }])
 })
 

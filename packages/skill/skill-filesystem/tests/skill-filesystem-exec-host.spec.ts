@@ -452,10 +452,11 @@ describe('skill roots in a non-local execution host', () => {
     const { home, workspace } = await checkouts()
     const ctx = new Context()
     await ctx.use(SkillRegistry)
-    const execHostFiber = await ctx.use(ExecHostRegistry, {
+    const execHostFiber = ctx.use(ExecHostRegistry, {
       maxFrameBytes: 64 * 1024, maxMessageBytes: 1024 * 1024, maxPending: 8,
       cancelGraceMs: 2000, killGraceMs: 500, connectTimeoutMs: 10_000,
     })
+    await execHostFiber
     const registry = ctx.get('execHosts')!
     ctx.effect(() => registry.register({ handle: registry.handle('build'), displayName: 'Build host' }, {
       async open() {

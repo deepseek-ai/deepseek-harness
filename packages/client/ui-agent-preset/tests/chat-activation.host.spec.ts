@@ -20,7 +20,7 @@ async function mount(ctx: Context) {
     describe: () => [{ ns: entry, revision: 7 }],
     update,
   } as never)
-  await ctx.fiber.await()
+  await ctx.fiber
   const enabled = () => (live.fiber.effectiveConfig as HostPlugin.Config).chatEnabled.get()
   return { live, entry, update, enabled }
 }

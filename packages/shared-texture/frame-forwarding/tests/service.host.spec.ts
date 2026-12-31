@@ -57,7 +57,7 @@ async function fixture(options: { desktop?: boolean; receiver?: boolean; config?
   const sharedTexture = { claim: vi.fn(() => claim) }
   if (options.desktop !== false) ctx.provide('sharedTexture', sharedTexture as never)
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  await ctx.use(FrameForwarding, FrameForwarding.Config(options.config ?? {})).await()
+  await ctx.use(FrameForwarding, FrameForwarding.Config(options.config ?? {}))
   const service = ctx.get('frameForwarding') as FrameForwarding
   return { ctx, service, sharedTexture, claim, warn, dispose: () => ctx.fiber.dispose() }
 }
@@ -178,7 +178,7 @@ test('reports the shared textures claimed when another consumer holds their clai
   ctx.provide('sharedTexture', sharedTexture as never)
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   const fiber = ctx.use(FrameForwarding, FrameForwarding.Config({}))
-  await fiber.await()
+  await fiber
   try {
     const service = ctx.get('frameForwarding')!
     expect(await service.capabilities()).toEqual({ supported: false, reason: 'desktop-shared-texture-claimed' })
@@ -193,7 +193,7 @@ test('a channel closes with the scope that opened it, and an explicit close ends
   try {
     const frames = (scope: Context) => scope.get('frameForwarding')!
     const owner = f.ctx.use(async (scope) => { await frames(scope).channel() })
-    await owner.await()
+    await owner
     expect(forwarder.methods.close).not.toHaveBeenCalled()
     await owner.dispose()
     expect(forwarder.methods.close.mock.calls).toEqual([[rx]])
@@ -202,7 +202,7 @@ test('a channel closes with the scope that opened it, and an explicit close ends
       const { rx: opened } = await frames(scope).channel()
       await frames(scope).close(opened)
     })
-    await closing.await()
+    await closing
     await closing.dispose()
     expect(forwarder.methods.close.mock.calls).toEqual([[rx], ['rx-2']])
     // A scope disposed while its channel opens cannot own it, so the channel closes and the call rejects.
@@ -210,7 +210,7 @@ test('a channel closes with the scope that opened it, and an explicit close ends
     forwarder.methods.channel.mockReturnValueOnce(opening.promise)
     let late: Promise<unknown> | undefined
     const gone = f.ctx.use((scope) => { late = frames(scope).channel() })
-    await gone.await()
+    await gone
     await gone.dispose()
     opening.resolve({ tx: 'tx', rx: 'rx-3' })
     await expect(late).rejects.toThrow('fiber is not live')
@@ -363,7 +363,7 @@ test('a channel the forwarder closed itself releases the scope that opened it', 
   const f = await fixture()
   try {
     const owner = f.ctx.use(async (scope) => { await scope.get('frameForwarding')!.channel() })
-    await owner.await()
+    await owner
     forwarder.methods.close.mockRejectedValueOnce(new Error('receiver teardown failed'))
     forwarder.listeners!.event({ kind: 'state', rx, sequence: 5, channel: { state: 'closed', cause: 'lost', reason: 'Desktop invalidated a presented frame' } })
     expect(forwarder.methods.close.mock.calls).toEqual([[rx]])

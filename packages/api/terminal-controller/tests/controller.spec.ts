@@ -425,7 +425,8 @@ describe('TerminalController', () => {
   it('cleans up a Session when its real Agent plugin fiber is disposed', async () => {
     const { controller, ctx, handle } = fixture()
     let agent: Agent | undefined
-    const fiber = await ctx.use((child) => { agent = owner(child) })
+    const fiber = ctx.use((child) => { agent = owner(child) })
+    await fiber
     if (agent === undefined) throw new Error('Agent plugin did not load')
     await controller.create(agent, request, signal())
     await fiber.dispose()
@@ -582,7 +583,8 @@ describe('shell resolution', () => {
 it.skipIf(process.platform === 'win32')('runs a real interactive shell with completion, TERM and live window dimensions', async () => {
   const cwd = await mkdtemp(join(tmpdir(), 'dsh-web-terminal-'))
   const ctx = new Context()
-  const runtime = await ctx.use(LocalSubprocessRuntime)
+  const runtime = ctx.use(LocalSubprocessRuntime)
+  await runtime
   try {
     const handle = await ctx.subprocess.spawnTerminal({ argv: ['/bin/bash', '--noprofile', '--norc', '-i'], cwd, rows: 24, cols: 80, terminalType: 'xterm-256color', graceMs: 100, env: { PS1: 'READY> ', PS2: '' } })
     let output = ''

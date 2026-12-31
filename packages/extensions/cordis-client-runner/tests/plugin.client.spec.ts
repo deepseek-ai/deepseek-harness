@@ -82,9 +82,6 @@ async function boot(ctx = new Context()): Promise<Bench> {
     create: (options: { name: string }) => {
       const entryId = `entry-${++next}`
       const fiber = ctx.use(factories.get(options.name)?.() as Parameters<Context['use']>[0])
-      // The runner reads activation failure through fiber.await(); terminate this
-      // handle too, or a failing package also lands as an unhandled rejection.
-      void Promise.resolve(fiber).catch(() => {})
       fibers.set(entryId, { fiber })
       return Promise.resolve(entryId)
     },

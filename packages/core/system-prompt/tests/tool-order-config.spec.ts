@@ -68,7 +68,7 @@ it('records the lifecycle states of a remount, which keeps the same Fiber', asyn
   const { live } = await boot({})
   const fiber = live.fiber
   await fiber.restart()
-  await fiber.await()
+  await fiber
   expect(live.entry.fiber === fiber).toBe(true)
   expect(live.transitions).not.toEqual([])
 })

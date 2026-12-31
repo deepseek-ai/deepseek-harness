@@ -33,7 +33,7 @@ describe('StaticRemoteAccess', () => {
         stopRefused = ctx.remoteAccess.whenAccess('session/fork', refused)
       },
     })
-    await caller.await()
+    await caller
     expect(refused).not.toHaveBeenCalled()
     expect(() => { stopRefused() }).not.toThrow()
     stopAllowed()
@@ -63,7 +63,7 @@ describe('staticAccessPlugin', () => {
     const root = new Context()
     let contribution: RootStandardSourceContribution | undefined
     root.provide('slots', { provideRoot: (value: RootStandardSourceContribution) => { contribution = value; return () => {} } } as never)
-    await root.use(staticAccessPlugin(action => action === GUARDED)).await()
+    await root.use(staticAccessPlugin(action => action === GUARDED))
     const hook = contribution?.keyedHooks?.['remoteAccess']
     expect(hook?.(GUARDED)?.getSnapshot()).toBe(true)
     expect(hook?.('session/fork')?.getSnapshot()).toBe(false)
@@ -75,7 +75,7 @@ describe('staticAccessPlugin', () => {
     const root = new Context()
     let contribution: RootStandardSourceContribution | undefined
     root.provide('slots', { provideRoot: (value: RootStandardSourceContribution) => { contribution = value; return () => {} } } as never)
-    await root.use(allowAllAccessPlugin).await()
+    await root.use(allowAllAccessPlugin)
     expect(contribution?.keyedHooks?.['remoteAccess']?.('session/fork')?.getSnapshot()).toBe(true)
     await root.fiber.dispose()
   })

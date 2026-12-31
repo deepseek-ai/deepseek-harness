@@ -290,7 +290,7 @@ describe('real Loader composition', () => {
         return { kind: 'allow', peer }
       })
     } })
-    await listener.await()
+    await listener
     const later = vi.fn(() => ({ kind: 'deny' as const, status: 403 as const }))
     const removeLater = ctx.on('webserver/authorize', later)
     expect((await request(server.port, '/missing')).status).toBe(404)
@@ -490,7 +490,7 @@ describe('real Loader composition', () => {
         calls.push('after')
       })
     } })
-    await middleware.await()
+    await middleware
     expect((await request(server.port, '/resource')).body).toBe('resource')
     expect(calls).toEqual(['before', 'resource', 'after'])
     calls.length = 0
@@ -552,7 +552,7 @@ describe('real Loader composition', () => {
     const denied = await loadComposition(0, false, '::ffff:0.0.0.0')
     const fiber = webserverFiber(denied)
     expect(fiber?.state).toBe(FiberState.FAILED)
-    await expect(fiber?.await()).rejects.toThrow(/is an unspecified \(wildcard\) address/)
+    await expect(fiber).rejects.toThrow(/is an unspecified \(wildcard\) address/)
   })
 
   it('classifies loopback bind addresses from the parsed value, including mapped and zone forms', () => {
@@ -1249,7 +1249,7 @@ describe('real Loader composition', () => {
         const fiber = webserverFiber(denied)
         expect(fiber?.state, label).toBe(FiberState.FAILED)
         if (fiber === undefined) throw new Error(`${label}: webserver row is missing from the composition`)
-        const failure = await fiber.await().then(() => '', (error: unknown) => error instanceof Error ? error.message : String(error))
+        const failure = await fiber.then().then(() => '', (error: unknown) => error instanceof Error ? error.message : String(error))
         expect(failure, label).toMatch(expected)
         expect(failure, label).not.toMatch(/EADDRINUSE/)
         // Diagnostics carry the paths that failed and never the material itself.
@@ -1349,6 +1349,6 @@ describe('real Loader composition', () => {
     const second = await loadComposition(first.webServer.port)
     const fiber = webserverFiber(second)
     expect(fiber?.state).toBe(FiberState.FAILED)
-    await expect(fiber?.await()).rejects.toThrow('EADDRINUSE')
+    await expect(fiber).rejects.toThrow('EADDRINUSE')
   })
 })

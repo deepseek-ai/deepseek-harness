@@ -285,7 +285,8 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
         (error: unknown) => error,
       )
     })
-    const fiber = await ctx.use(SessionTitleService, CONFIG)
+    const fiber = ctx.use(SessionTitleService, CONFIG)
+    await fiber
     lifecycle.fiber = fiber
     const session = await startSession(ctx, 'service-dispose-fallback')
     lifecycle.session = session
@@ -307,7 +308,8 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(AgentRegistry)
-    const fiber = await ctx.use(SessionTitleService, CONFIG)
+    const fiber = ctx.use(SessionTitleService, CONFIG)
+    await fiber
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
     const session = await startSession(ctx, 'service-unload-started-fallback')
     appendPrompt(session, 'Start fallback before unloading the service')
@@ -325,7 +327,8 @@ describe('SessionTitleService configuration and refresh boundaries', () => {
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(AgentRegistry)
-    const fiber = await ctx.use(SessionTitleService, CONFIG)
+    const fiber = ctx.use(SessionTitleService, CONFIG)
+    await fiber
     const result = deferred<SessionTitleProviderResult>()
     const requests: SessionTitleProviderRequest[] = []
     ctx.sessionTitle.register({

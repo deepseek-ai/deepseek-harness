@@ -1,0 +1,11 @@
+# The catalog server's labeled instructions take 115 bytes; this limit cuts them.
+- id: mcp-resource-catalog
+  config:
+    transport: stdio
+    serverName: catalog
+    command: !!js process.execPath
+    args: !!js '[process.env.DSH_MCP_RESOURCES_FIXTURE]'
+    maxInstructionBytes: 98
+    failOnStartupError: true
+    reconnect:
+      enabled: false

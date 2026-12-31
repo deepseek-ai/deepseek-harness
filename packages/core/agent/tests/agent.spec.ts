@@ -495,10 +495,11 @@ describe('AgentRegistry factory seam', () => {
     await ctx.use(MemorySessionDataService)
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(AgentRegistry)
-    const owner = await ctx.use(Object.assign((inner: Context) => {
+    const owner = ctx.use(Object.assign((inner: Context) => {
       inner.agents.setFactory(stubFactory(ctx).factory)
       expect(() => inner.agents.setFactory(stubFactory(ctx).factory)).toThrow(/already registered/)
     }, { inject: ['agents'] }))
+    await owner
     await expect(ctx.agents.create({ sessionId: brandString<SessionId>('before-s') })).resolves.toBeDefined()
     await owner.dispose()
     await expect(ctx.agents.create({ sessionId: brandString<SessionId>('after-s') })).rejects.toThrow(/no agent factory/)

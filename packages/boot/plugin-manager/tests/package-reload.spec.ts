@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { FiberState, type Context, type Plugin } from '@deepseek-ai/cordis'
+import { FiberState, type Context, type Component } from '@deepseek-ai/cordis'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
 import {
   boot, createRuntimeResolution, initProfile, loadProfileDirectory, PluginPackages, ProfileRuntimeResolution,
@@ -464,7 +464,7 @@ it('starts a bundle reinstalled from another link target while a plugin outside 
   writeFileSync(extra, "export function apply(ctx) { ctx.get('packageReloadTrace')?.push('start:extra') }\n")
   // A file written before HMR's last observation is not suspected of changing after it loaded.
   utimesSync(extra, new Date(Date.now() - 3_600_000), new Date(Date.now() - 3_600_000))
-  await ctx.use(ctx.loader.unwrapExports(await ctx.loader.import(pathToFileURL(extra).href)) as Plugin)
+  await ctx.use(ctx.loader.unwrapExports(await ctx.loader.import(pathToFileURL(extra).href)) as Component)
   await removeAddon(manager, dir, trace)
   trace.length = 0
   mockPnpm(dir, trace, () => { linkTo(dir, join(dir, '..', 'addon-source-3'), 3) })
@@ -509,7 +509,7 @@ it('requires a restart when a reinstalled plugin also runs outside a Loader entr
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   onTestFinished(() => { warn.mockRestore() })
   const url = pathToFileURL(join(dir, 'node_modules', 'addon', 'node_modules', 'addon-plugin', 'plugin.mjs')).href
-  await ctx.use(ctx.loader.unwrapExports(await ctx.loader.import(url)) as Plugin)
+  await ctx.use(ctx.loader.unwrapExports(await ctx.loader.import(url)) as Component)
   // Removing the files of a plugin that keeps running outside a Loader entry waits for a restart too.
   mockPnpm(dir, trace, () => { removeFiles(dir) })
   expect(await manager.removeBundle('addon')).toMatchObject({ application: 'restart-required', restartReason: 'unmanaged-plugin' })

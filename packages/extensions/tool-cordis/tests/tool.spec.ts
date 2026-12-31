@@ -19,7 +19,8 @@ async function fixture() {
   await ctx.use(ToolRegistry)
   ctx.tools.setRoot(new NativeToolRegistry())
   await ctx.use(CordisInspectRegistryService, 10_000)
-  const fiber = await ctx.use(ToolCordis)
+  const fiber = ctx.use(ToolCordis)
+  await fiber
   const tool = ctx.tools.get('cordis_inspect')!
   const exec = { signal: new AbortController().signal } as ToolRunContext
   return { ctx, fiber, tool, exec }

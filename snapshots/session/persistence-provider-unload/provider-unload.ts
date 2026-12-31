@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-tool-todo'
 import { scheduler } from 'node:timers/promises'
 
 export const name = 'snapshot-persistence-provider-unload'
-export const inject = ['loader', 'sessions']
+export const inject = ['loader', 'sessions', 'sessionPersistence']
 
 /**
  * Hold the completed turn's flush until persistence and its consumer unload.

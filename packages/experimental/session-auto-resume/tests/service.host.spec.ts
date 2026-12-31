@@ -142,7 +142,7 @@ describe('running markers', () => {
     await vi.waitFor(() => { expect(held?.mock.calls).toHaveLength(1) })
     session!.append('turn/start', { turn: 1 })
     opened.resolve(undefined)
-    await run.fiber.await()
+    await run.fiber
     await vi.waitFor(async () => { expect((await stored(run.pool)).markers).toEqual({ early: { title: 'Early' } }) })
   })
 
@@ -224,7 +224,7 @@ describe('disposal', () => {
     // Another registration of the same key at a different version is refused.
     await run.ctx.sessionProjections.register({ ...turnProjection, stateVersion: 99 })
     const fiber = run.ctx.use(SessionAutoResumeService, DEFAULT_CONFIG)
-    await expect(fiber.await()).rejects.toThrow(/stateVersion/u)
+    await expect(fiber).rejects.toThrow(/stateVersion/u)
     // The domain was never opened, so it opens again.
     const domain = await run.ctx.storageDomain.open(autoResumeDomain)
     await domain.close()
@@ -243,7 +243,7 @@ describe('disposal', () => {
     const early = await createLiveSession(run.ctx, { id: sid('early') })
     early.append('turn/start', { turn: 1 })
     opening.reject(new Error('storage offline'))
-    await expect(run.fiber.await()).rejects.toThrow('storage offline')
+    await expect(run.fiber).rejects.toThrow('storage offline')
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(warn).not.toHaveBeenCalled()
     expect((await stored(run.pool)).running).toEqual([])
@@ -254,7 +254,7 @@ describe('disposal', () => {
     await run.fiber.dispose()
     const held = await run.ctx.storageDomain.open(autoResumeDomain)
     const fiber = run.ctx.use(SessionAutoResumeService, DEFAULT_CONFIG)
-    await expect(fiber.await()).rejects.toThrow(/already open/u)
+    await expect(fiber).rejects.toThrow(/already open/u)
     await held.close()
   })
 })
@@ -734,7 +734,7 @@ describe('startup failure', () => {
     const pool = new MemoryMediaPool()
     const run = await harness({ pool, expectActive: false, beforeService: () => { pool.failNextWrites = 1 } })
     contexts.push(run.ctx)
-    await expect(run.fiber.await()).rejects.toThrow()
+    await expect(run.fiber).rejects.toThrow()
     // The teardown closes the domain after the failed start, so it opens again in the same facility.
     await vi.waitFor(async () => {
       const domain = await run.ctx.storageDomain.open(autoResumeDomain)

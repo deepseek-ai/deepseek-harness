@@ -29,7 +29,8 @@ async function setup() {
   await ctx.use(SessionStore)
   await ctx.use(MemorySessionDataService)
   await ctx.use(SessionProjectionRegistry)
-  const owner = await ctx.use(Object.assign(function registrationOwner() {}, { inject: ['sessionProjections'] }))
+  const owner = ctx.use(Object.assign(function registrationOwner() {}, { inject: ['sessionProjections'] }))
+  await owner
   const session = await createLiveSession(ctx, { id: SessionId('registration-reader-retained') })
   return { ctx, owner, session }
 }

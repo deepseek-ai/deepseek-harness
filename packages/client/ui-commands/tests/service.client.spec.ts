@@ -153,7 +153,7 @@ async function bench(opts: BenchOptions = {}) {
     },
   })
   const fiber = ctx.use(CommandUiRuntime)
-  await fiber.await()
+  await fiber
   const command = ctx.get('commandUi')
   if (!(command instanceof CommandUiRuntime)) throw new Error('command provider not mounted')
   const source = registered.get('/ command')
@@ -973,6 +973,32 @@ describe('detached admission notices', () => {
       level: 'error',
       text: 'command.execute failed: gateway/internal: network down',
     }])
+  })
+
+  it('drops a detached failure that settles after the command service unloads', async () => {
+    const reply = Promise.withResolvers<never>()
+    const { source, mint, warm, notices, fiber } = await bench({ execute: () => reply.promise })
+    mint('s1')
+    await warm(proj('s1'))
+    menuPick(source, 'plan', proj('s1'))
+    await fiber.dispose()
+    reply.reject(new Error('late failure'))
+    await flush()
+    expect(notices).toEqual([])
+  })
+
+  it('drops a detached failure that settles after the command service restarts', async () => {
+    const reply = Promise.withResolvers<never>()
+    const { source, mint, warm, notices, fiber } = await bench({ execute: () => reply.promise })
+    mint('s1')
+    await warm(proj('s1'))
+    menuPick(source, 'plan', proj('s1'))
+    await fiber.restart()
+    await fiber
+    expect(fiber.isLive).toBe(true)
+    reply.reject(new Error('late failure'))
+    await flush()
+    expect(notices).toEqual([])
   })
 
   it('a torn-down scope drops the failure notice', async () => {

@@ -82,7 +82,7 @@ async function harness(config: Partial<OfficeLimits> = {}, missing?: 'remote' | 
   const fiber = ctx.use({ apply: (scope: Context) => {
     apply(scope, { ...OFFICE_DEFAULTS, ...config })
   } })
-  await fiber.await()
+  await fiber
   const entry = recorded.find(entry => entry.component === OfficeBody)!.options
   const instance = entry.store.create()
   const injected = entry.inject(file.sessionId, instance.actions)
@@ -289,7 +289,7 @@ it.each([undefined, 'render'] as const)('routes workbooks through Office without
   const h = await harness({}, missing)
   const excel = h.ctx.use({ apply: (scope: Context) => { registerExcel(scope, EXCEL_DEFAULTS) } })
   try {
-    await excel.await()
+    await excel
     for (const path of ['book.xlsx', 'legacy.xls'])
       expect(h.registry.candidates(path).map(candidate => candidate.id)).toEqual(['@deepseek-ai/dsh-client-ui-sidebar-documentpreview/office'])
     expect(h.registry.candidates('table.csv').map(candidate => candidate.id)[0]).toBe('@deepseek-ai/dsh-client-ui-sidebar-documentpreview/excel')

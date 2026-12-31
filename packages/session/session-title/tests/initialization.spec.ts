@@ -173,7 +173,8 @@ describe('SessionTitleService activation', () => {
   it('ignores a message that arrives while the service unloads', async () => {
     const { ctx, release } = await setup('title')
     release.resolve(undefined)
-    const fiber = await ctx.use(SessionTitleService, CONFIG)
+    const fiber = ctx.use(SessionTitleService, CONFIG)
+    await fiber
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('title-message-during-unload') })
     const held = Promise.withResolvers<undefined>()
     void fiber.task(() => held.promise)

@@ -273,7 +273,8 @@ describe('durable plugin projection', () => {
     const ctx = new Context()
     await ctx.use(Sessions)
     await ctx.use(PersistedSessionDataService)
-    const registry = await ctx.use(Projections)
+    const registry = ctx.use(Projections)
+    await registry
     const reader = await registerProjection(ctx)
     const session = await createLiveSession(ctx, { id: SessionId('replay'), meta: { cwd: process.cwd() } })
     const events: SessionEvent[] = []

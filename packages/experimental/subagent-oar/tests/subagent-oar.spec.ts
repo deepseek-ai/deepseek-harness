@@ -63,8 +63,10 @@ describe('OAR provider composition', () => {
       await ctx.use(SessionProjectionRegistry)
       await mountWorkingDirectoryFixture(ctx)
       await ctx.use(SubagentRuntime)
-      const first = await ctx.use(oar, { runtime: 'codex', providerName: 'codex-test', timeoutMs: 120_000 })
-      const second = await ctx.use(oar, { runtime: 'claude', providerName: 'claude-test' })
+      const first = ctx.use(oar, { runtime: 'codex', providerName: 'codex-test', timeoutMs: 120_000 })
+      await first
+      const second = ctx.use(oar, { runtime: 'claude', providerName: 'claude-test' })
+      await second
       expect(ctx.subagents.getProvider('codex-test')).toMatchObject({
         name: 'codex-test',
         capabilities: { agentOptions: false, agentPreset: false, depthLimit: false },

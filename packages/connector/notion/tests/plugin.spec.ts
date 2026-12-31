@@ -59,7 +59,7 @@ it('registers Notion for the plugin lifetime and reuses the saved grant after re
   const b = await fixture()
   // Eager tools register for the Host, so the test calls them without an agent.
   const first = b.mount({ toolLoading: 'eager' })
-  await first.await()
+  await first
   await b.state('waiting-authorization')
   expect(b.view()?.status).toMatchObject({ reason: 'missing' })
   expect(await b.prompt()).toContain(GUIDANCE)
@@ -75,7 +75,7 @@ it('registers Notion for the plugin lifetime and reuses the saved grant after re
   expect(await b.grant()).toBe(true)
 
   const tokens = b.tokens()
-  await b.mount({ toolLoading: 'eager' }).await()
+  await b.mount({ toolLoading: 'eager' })
   await b.state('connected')
   expect(await b.ping()).toMatchObject({ isError: false })
   expect(b.view()?.authorization).toBeUndefined()
@@ -87,7 +87,7 @@ it('keeps Notion tools hidden from an agent until it loads them, unless loading 
   const b = await fixture()
   const agent = await b.agent()
   const onDemand = b.mount()
-  await onDemand.await()
+  await onDemand
   await b.authorize()
   expect(b.ctx.tools.get('mcp__notion__ping', agent)).toBeUndefined()
   expect(b.ctx.tools.get('mcp__notion__load_tools', agent)).toBeDefined()
@@ -99,7 +99,7 @@ it('keeps Notion tools hidden from an agent until it loads them, unless loading 
 
   await onDemand.dispose()
   const other = await b.agent()
-  await b.mount({ toolLoading: 'eager' }).await()
+  await b.mount({ toolLoading: 'eager' })
   await b.state('connected')
   expect(b.ctx.tools.get('mcp__notion__ping', other)).toBeDefined()
 })
@@ -121,7 +121,7 @@ it('shows the Notion account on the Plugins page while the account registry runs
   await b.ctx.use(McpAccounts)
   const stream = b.ctx.connectorAccounts.watch(new AbortController().signal)[Symbol.asyncIterator]()
   const plugin = b.mount()
-  await plugin.await()
+  await plugin
   const shown = await until(stream, view => view.accounts[0]?.display.phase === 'disconnected')
   expect(shown.accounts).toHaveLength(1)
   expect(shown.accounts[0]).toMatchObject({
@@ -134,6 +134,6 @@ it('shows the Notion account on the Plugins page while the account registry runs
 
 it('refuses to load when a configured server already uses the Notion name', async () => {
   const b = await fixture({ notion: { transport: 'streamable-http', url: 'https://notion.example/mcp', enabled: false } })
-  await expect(b.mount().await()).rejects.toThrow('server "notion" is already configured or registered')
+  await expect(b.mount()).rejects.toThrow('server "notion" is already configured or registered')
   expect(await b.prompt()).not.toContain(GUIDANCE)
 })

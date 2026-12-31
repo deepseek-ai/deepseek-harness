@@ -947,7 +947,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     ctx.on('agent/created', () => void published.push('agent/created'))
 
     let resuming!: ReturnType<typeof ctx.agents.resume>
-    const owner = await ctx.use(Object.assign((inner: Context) => {
+    const owner = ctx.use(Object.assign((inner: Context) => {
       resuming = inner.agents.resume({
         resumeSessionId: sessionId,
         agentOptions: { provider: 'mock', model: 'mock' },
@@ -957,6 +957,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
         },
       })
     }, { inject: ['agents'] }))
+    await owner
     await setupStarted.promise
 
     await owner.dispose()
@@ -994,9 +995,10 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     ctx.on('agent/created', () => void published.push('agent/created'))
 
     let resuming!: ReturnType<typeof ctx.agents.resume>
-    const owner = await ctx.use(Object.assign((inner: Context) => {
+    const owner = ctx.use(Object.assign((inner: Context) => {
       resuming = inner.agents.resume({ resumeSessionId: sessionId, agentOptions: { provider: 'mock', model: 'mock' } })
     }, { inject: ['agents'] }))
+    await owner
     await openStarted.promise
 
     const result = promptly(resuming).catch((error: unknown) => error)
@@ -1037,7 +1039,8 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     await ctx.use(ToolRuntime)
     await ctx.use(NativeToolRegistry)
     await ctx.use(AgentRegistry)
-    const loopFiber = await ctx.use(AgentLoop, {})
+    const loopFiber = ctx.use(AgentLoop, {})
+    await loopFiber
     await ctx.use(JsonlSessionPersistence, { root })
     ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('next')]))
 

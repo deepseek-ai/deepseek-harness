@@ -2837,9 +2837,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Serialize a caller-owned mutation with all automatic reload paths.',
         parameters: [{ name: 'operation', description: 'Work that must not overlap module or configuration replacement.' }],
         returns: 'The operation result after its asynchronous work completes.',
+        throws: ['If a transaction is nested or shutdown begins before the operation starts.'],
       },
       {
-        signature: 'async watchConfig(filename: string, refresh: () => Promise<void>): Promise<() => Promise<void>>',
+        signature: 'watchConfig(filename: string, refresh: () => Promise<void>): Promise<() => Promise<void>>',
         description: 'Watch a configuration path through the same queue as module replacement.',
         parameters: [{ name: 'filename', description: 'Absolute path, which may not exist yet.' }, { name: 'refresh', description: 'Rebuilds configuration from its current files and awaits Loader completion.' }],
         returns: 'Disposer closing this registration and waiting for its pending refresh.',
@@ -3039,7 +3040,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'state(id: ImBotId): ImBotState',
         description: 'Run state of one bot.',
         parameters: [{ name: 'id', description: 'the bot id.' }],
-        returns: 'its state; a running bot reports the current Satori status of its adapter and its own user\'s avatar.',
+        returns: 'its state; a running bot reports the current Satori status of its adapter and its own user\'s avatar. A starting bot whose adapter waited for services runs once its adapter has created its Satori bot, and reports a later failure of that adapter as `failed` without notifying observers.',
         throws: ['ImConnectorError `not-found` for an unknown bot.'],
       },
       {
@@ -7362,7 +7363,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
   {
     name: 'hmr/reload',
     mode: 'emit',
-    signature: '\'hmr/reload\'(reloads: Map<Plugin, Reload>): void',
+    signature: '\'hmr/reload\'(reloads: Map<Component, Reload>): void',
     summary: 'Module replacements have finished loading.',
     description: 'Module replacements have finished loading.',
     parameters: [{ name: 'reloads', description: 'Replaced plugins and their module locations.' }],
@@ -10365,7 +10366,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImConnectorPlatform',
-    declaration: 'export interface ImConnectorPlatform<O = unknown> {\n    id: string;\n    options: z<Record<string, unknown>, O>;\n    adapter: Plugin;\n    satoriId(appId: string): string;\n    adapterConfig(bot: ImBot, options: O, secret: string): unknown;\n    provision?(session: ImProvisionSession<O>): Promise<ImProvisioned>;\n    check?(bot: ImBot, options: O, secret: string, signal: AbortSignal): Promise<ImBotReadiness>;\n    userAvatar?(bot: ImBot, userId: string): string | undefined;\n}',
+    declaration: 'export interface ImConnectorPlatform<O = unknown> {\n    id: string;\n    options: z<Record<string, unknown>, O>;\n    adapter: Component;\n    satoriId(appId: string): string;\n    adapterConfig(bot: ImBot, options: O, secret: string): unknown;\n    provision?(session: ImProvisionSession<O>): Promise<ImProvisioned>;\n    check?(bot: ImBot, options: O, secret: string, signal: AbortSignal): Promise<ImBotReadiness>;\n    userAvatar?(bot: ImBot, userId: string): string | undefined;\n}',
   },
   {
     name: 'ImConnectorSnapshot',
@@ -12077,7 +12078,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'Reload',
-    declaration: 'export interface Reload {\n    filename: string;\n    modules: ReloadModules;\n    runtime?: Plugin.Runtime | undefined;\n}',
+    declaration: 'export interface Reload {\n    filename: string;\n    modules: ReloadModules;\n    runtime?: Component.Runtime | undefined;\n}',
   },
   {
     name: 'RemoteAccessAction',

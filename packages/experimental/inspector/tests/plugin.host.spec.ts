@@ -43,7 +43,7 @@ describe('experimental Inspector Host plugin', () => {
     const routes: Pick<WebServer, 'register' | 'registerUpgrade'> = { register: registerRoute, registerUpgrade }
     let authenticated = false
     context.provide('webServer', routes as WebServer)
-    await context.use(Connection).await()
+    await context.use(Connection)
     const connection = context.connection
     registerRoute.mockClear()
     context.connection.authentication.register({ authenticate: () => authenticated ? connection.browserPeer : undefined })
@@ -51,7 +51,7 @@ describe('experimental Inspector Host plugin', () => {
       { name, inject: [...inject], Config, apply },
       { port: 0, captureFetch: false, profileStalls: false },
     )
-    await fiber.await()
+    await fiber
 
     const rows: IndexInjection[] = []
     context.emit('webserver/index-inject', rows, connection.browserPeer)
@@ -131,12 +131,12 @@ describe('experimental Inspector Host plugin', () => {
     context.provide('webServer', routes as WebServer)
     new ConnectionAuthentication(context)
     new HostConnectionService(context, [])
-    await context.use(SkillRegistry).await()
+    await context.use(SkillRegistry)
     const fiber = context.use(
       { name, inject: [...inject], Config, apply },
       { port: 0, captureFetch: false, profileStalls: false, traceSkill: false },
     )
-    await fiber.await()
+    await fiber
     expect(context.get('inspector')).toBeDefined()
     expect(await context.skills.get('inspector-trace')).toBeUndefined()
     await fiber.dispose()
@@ -158,7 +158,7 @@ describe('experimental Inspector Host plugin', () => {
       { name, inject: [...inject], Config, apply },
       { port, captureFetch: false, profileStalls: false },
     )
-    await expect(fiber.await()).rejects.toThrow('service "inspector" has been registered')
+    await expect(fiber).rejects.toThrow('service "inspector" has been registered')
 
     const replacement = await startInspector({ port, captureFetch: false, profileStalls: false })
     expect(new URL(replacement.endpoint.httpUrl).port).toBe(String(port))
@@ -174,7 +174,7 @@ describe('experimental Inspector Host plugin', () => {
     const connection = new HostConnectionService(context, [])
     vi.mocked(open).mockRejectedValueOnce(new Error('Chrome unavailable'))
     const fiber = context.use({ name, inject: [...inject], Config, apply }, { port: 0, captureFetch: false, profileStalls: false })
-    await fiber.await()
+    await fiber
     expect(context.get('inspector')).toBeDefined()
     expect(open).toHaveBeenCalledOnce()
     expect(open).toHaveBeenCalledWith(expect.stringMatching(/^devtools:\/\//u), {

@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { basename, join, relative, sep } from 'node:path'
 import { scheduler } from 'node:timers/promises'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import Storage from '@deepseek-ai/dsh-storage'
 import type { StorageBackend } from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
@@ -83,7 +83,8 @@ async function harness(options: HarnessOptions = {}) {
 
   const changes: DomainChanged[] = []
   ctx.on('domain/changed', (change) => { changes.push(change) })
-  const fiber = await ctx.use(WorkspaceRegistry, options.config)
+  const fiber = ctx.use(WorkspaceRegistry, options.config)
+  await fiber
   const initChanges = [...changes]
   changes.length = 0
   return {
@@ -222,13 +223,14 @@ describe('WorkspaceRegistry lifecycle and bootstrap', () => {
   it('stays pending without sessionPersistence and never opens or marks the domain', async () => {
     const pool = new MemoryMediaPool()
     const ctx = await storageContext(pool)
-    const fiber = await ctx.use(WorkspaceRegistry)
+    const fiber = ctx.use(WorkspaceRegistry)
+    expect(await fiber.settle()).toEqual({ state: FiberState.PENDING, inject: ['sessionPersistence'] })
     expect(ctx.get('workspaceRegistry')).toBeUndefined()
     expect(pool.media.has('workspace')).toBe(false)
 
     const list = vi.fn(async () => [] as SessionPersistenceSnapshot[])
     ctx.provide('sessionPersistence', { list } as never)
-    await fiber.await()
+    await fiber
     expect(ctx.workspaceRegistry.list()).toEqual([])
     expect(list).toHaveBeenCalledTimes(1)
     expect(storedState(pool)).toEqual({ initialized: true, workspaceIds: [], archivedSessionIds: [], pinnedSessionIds: [] })
@@ -392,7 +394,8 @@ describe('WorkspaceRegistry lifecycle and bootstrap', () => {
     const result = await harness()
     const first = await result.registry.create(dir)
     await result.fiber.dispose()
-    const nextFiber = await result.ctx.use(WorkspaceRegistry)
+    const nextFiber = result.ctx.use(WorkspaceRegistry)
+    await nextFiber
     expect(result.ctx.workspaceRegistry.list().map(workspace => workspace.id)).toEqual([first.id])
     await nextFiber.dispose()
   })

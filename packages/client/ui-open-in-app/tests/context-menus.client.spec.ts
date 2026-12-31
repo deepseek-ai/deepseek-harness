@@ -43,7 +43,7 @@ it('offers image actions on file targets, copies absolute paths, and keeps save 
     registerContextMenus(plugin, paths, key => key, directories, vi.fn())
     registerFileMenus(plugin, ctx.fileActions, key => key)
   } })
-  await fiber.await()
+  await fiber
   try {
     const file = { kind: 'file' as const, value: { sessionId: id, path: 'original.svg', line: 42 } }
     const copying = registry.resolve(file)

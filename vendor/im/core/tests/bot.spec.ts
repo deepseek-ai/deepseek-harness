@@ -780,7 +780,8 @@ describe('bot status', () => {
     // gone and reading `ctx.bots` in the bot's own fiber throws `cannot get property "bots" without inject`, burying
     // the real startup error; going offline must survive that.
     const ctx = new Context()
-    const satori = await ctx.use(Satori)
+    const satori = ctx.use(Satori)
+    await satori
     let adapter!: TestAdapter
     const host = ctx.use({ inject: ['satori'], apply(context: Context) { adapter = new TestAdapter(context, {}) } })
     await host

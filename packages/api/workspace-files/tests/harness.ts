@@ -82,7 +82,8 @@ export async function openWorkspace(prefix: string): Promise<Harness> {
   await mkdir(workspace, { recursive: true })
   await mkdir(outside, { recursive: true })
   const ctx = new Context()
-  const fiber = await ctx.use(LocalFileSystem, { cwd: workspace })
+  const fiber = ctx.use(LocalFileSystem, { cwd: workspace })
+  await fiber
   ctx.provide('sandboxPolicy', {
     workspaceRoot: workspace,
     resolve: () => ({ mode: 'workspace-write', workspaceRoot: workspace }),

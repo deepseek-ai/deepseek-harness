@@ -274,7 +274,7 @@ describe('real Loader composition', () => {
     backendImportFailures = 1
     const { ctx } = await loadComposition('127.0.0.1', { tolerateLoadFailure: true })
     const chooser = [...ctx.loader.entries()].find(entry => entry.options.name === AUTO)!
-    await expect(chooser.fiber!.await()).rejects.toThrow(/directory-picker-auto: failed to load/)
+    await expect(chooser.fiber!).rejects.toThrow(/directory-picker-auto: failed to load/)
 
     // The Loader reports an import failure and still resolves the id with no
     // fiber. Setup owns the entry it created until it returns its disposer, so
@@ -290,7 +290,7 @@ describe('real Loader composition', () => {
     chooser.ctx[Context.components].delete(failed.runtime!.callback)
     delete chooser.fiber
     await chooser.refresh()
-    await chooser.fiber!.await()
+    await chooser.fiber!
     expect(entryNames(ctx)).toContain(NATIVE)
     expect(ctx.get('directoryPicker')?.capability().kind).toBe('native')
     expect(indexInjections(ctx)).toEqual([

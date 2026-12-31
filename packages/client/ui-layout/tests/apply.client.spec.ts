@@ -55,16 +55,16 @@ async function bench() {
   let ctx: Context | undefined
   const owner = root.use((ownedContext: Context) => { ctx = ownedContext })
   owners.add(owner)
-  await owner.await()
+  await owner
   if (ctx === undefined) throw new Error('the fixture owner did not activate')
   const slotsFiber = ctx.use(SlotRegistry)
   ctx.provide('locale', new LocaleRuntime(ctx))
-  await ctx.use(ShortcutsService, syncedConfig({})).await()
+  await ctx.use(ShortcutsService, syncedConfig({}))
   // ui-theme's Appearance row binds a durable scope through these two.
   ctx.provide('remote', { $on: () => () => {} } as never)
   ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
-  await ctx.use({ inject: themeInject, apply: themeApply }).await()
-  await slotsFiber.await()
+  await ctx.use({ inject: themeInject, apply: themeApply })
+  await slotsFiber
   const slots = ctx.get('slots') as SlotRegistry
   let host: SlotRendererHost | undefined
   slots.install({ renderRoot: (value) => { host = value; return null } })
@@ -84,7 +84,7 @@ describe('ui-layout client apply', () => {
   it('provides ctx.layout and declares the root-scoped frame slots', async () => {
     const { ctx, slots } = await bench()
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     expect(ctx.get('layout')).toBeInstanceOf(LayoutController)
     expect(slots.entries('root')).toHaveLength(1)
     expect(slots.spec('sidebar')).toEqual({ kind: 'single', scope: 'root' })
@@ -100,7 +100,7 @@ describe('ui-layout client apply', () => {
     const shortcuts = ctx.get('shortcuts')
     if (shortcuts === undefined) throw new Error('shortcuts service is unavailable')
     const register = vi.spyOn(shortcuts, 'register')
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     const command = register.mock.calls.find(([entry]) => entry.id === 'sidebar.left.toggle')?.[0]
     if (command === undefined) throw new Error('sidebar shortcut was not registered')
     const registry = new ShortcutRegistry('desktop', 'macos')
@@ -121,7 +121,7 @@ describe('ui-layout client apply', () => {
   it('shares a pre-created instance between service actions, root rendering, and panelInfo', async () => {
     const { ctx, slots, rendererHost } = await bench()
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     const entry = slots.entries('root')[0]!
     expect(entry.inject).toBeTypeOf('function')
     const handle = entry.store as ReturnType<typeof createLayoutStore>
@@ -153,7 +153,7 @@ describe('ui-layout client apply', () => {
     localStorage.setItem(LAYOUT_WIDTHS_STORAGE_KEY, JSON.stringify({ sidebar: 360, rightbar: 700 }))
     const { ctx, slots } = await bench()
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     const instance = (slots.entries('root')[0]!.store as ReturnType<typeof createLayoutStore>).create()
     expect(instance.getSnapshot().layoutInfo).toMatchObject({ sidebar: 360, rightbar: 700 })
     const saved = (): unknown => JSON.parse(localStorage.getItem(LAYOUT_WIDTHS_STORAGE_KEY) ?? 'null')
@@ -167,7 +167,7 @@ describe('ui-layout client apply', () => {
     expect(saved()).toEqual({ sidebar: 0, rightbar: 820 })
 
     const reloaded = ctx.use({ inject: [...inject], apply })
-    await reloaded.await()
+    await reloaded
     const restored = (slots.entries('root')[0]!.store as ReturnType<typeof createLayoutStore>).create()
     expect(restored.getSnapshot().layoutInfo).toMatchObject({ sidebar: 280, rightbar: 820 })
   })
@@ -175,7 +175,7 @@ describe('ui-layout client apply', () => {
   it('theme presenter applies the initial snapshot, follows theme/change, and unwinds on dispose', async () => {
     const { ctx } = await bench()
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     // Initial getter application: jsdom has no matchMedia, system resolves light.
     expect(document.documentElement.style.colorScheme).toBe('light')
     expect(document.body.hasAttribute('data-ds-dark-theme')).toBe(false)
@@ -203,7 +203,7 @@ describe('ui-layout client apply', () => {
       ? query : Object.assign(new EventTarget(), { matches: false }))
     const { ctx, slots } = await bench()
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     const entry = slots.entries('root')[0]
     if (entry?.inject === undefined) throw new Error('the root entry must inject its media source')
     const first = entry.inject() as { hooks: { foldedLandscape: HostObservable<boolean> } }
@@ -227,7 +227,7 @@ describe('ui-layout client apply', () => {
   it('injects whether a plugin occupies the sidebar slot', async () => {
     const { ctx, slots } = await bench()
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     const entry = slots.entries('root')[0]
     if (entry?.inject === undefined) throw new Error('the root entry must inject its sidebar occupancy')
     const source = (entry.inject() as { hooks: { sidebarOccupied: HostObservable<boolean> } }).hooks.sidebarOccupied
@@ -247,7 +247,7 @@ describe('ui-layout client apply', () => {
     vi.stubGlobal('matchMedia', undefined)
     const { ctx, slots } = await bench()
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     const entry = slots.entries('root')[0]
     if (entry?.inject === undefined) throw new Error('the root entry must inject its media source')
     const source = (entry.inject() as { hooks: { foldedLandscape: HostObservable<boolean> } }).hooks.foldedLandscape
@@ -260,7 +260,7 @@ describe('ui-layout client apply', () => {
   it('teardown unwinds the service, the root registration, and the child declarations', async () => {
     const { ctx, slots, rendererHost } = await bench()
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     const host = rendererHost()
     expect(host.root.getSnapshot().hooks.panelInfo).toBeDefined()
     await fiber.dispose()

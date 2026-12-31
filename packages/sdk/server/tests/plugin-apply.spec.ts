@@ -36,7 +36,7 @@ type WireEvent =
 interface ApplyHarness {
   ctx: Context
   /** The plugin fiber used by the bare-dispose case. */
-  fiber: Awaited<ReturnType<Context['use']>>
+  fiber: ReturnType<Context['use']>
   /** Frames, write completions, and exits in observation order. */
   events: WireEvent[]
   /** Stands in for `process`; SIGTERM has an owner, as under the launcher. */
@@ -132,13 +132,14 @@ async function mountPlugin(
   ctx.effect(() => () => { events.push({ kind: 'root-disposed' }) }, 'jsonrpc test root-disposal witness')
   const processEvents = new EventEmitter()
   processEvents.on('SIGTERM', () => {})
-  const fiber = await ctx.use(jsonrpc, {
+  const fiber = ctx.use(jsonrpc, {
     input,
     output,
     exit,
     processEvents,
     ...options.startupWaitMs === undefined ? {} : { startupWaitMs: options.startupWaitMs },
   })
+  await fiber
 
   const frames = (): Record<string, unknown>[] =>
     events.flatMap(event => event.kind === 'frame' ? [event.frame] : [])
@@ -544,7 +545,8 @@ describe('dsh-sdk-jsonrpc-server plugin apply', () => {
       expect(initialized.result).toEqual({ serverInfo: { name: 'deepseek-harness-sdk-runtime', version: '0.0.1' } })
       expect((await request('absent', 'session/working-directory/get', { sessionId: 'directory' })).error).toEqual(unavailable)
 
-      const provider = await harness.ctx.use(FixtureWorkingDirectory)
+      const provider = harness.ctx.use(FixtureWorkingDirectory)
+      await provider
       const read = await request('mounted', 'session/working-directory/get', { sessionId: 'directory' })
       expect(read.result).toEqual({ cwd: storageDir })
 

@@ -99,14 +99,16 @@ async function setupWith(
   if (options.persistence !== false) {
     root = mkdtempSync(join(tmpdir(), 'dsh-subagent-continuation-'))
     const persistedRoot = root
-    const persistenceFiber = await ctx.use(JsonlSessionPersistence, { root })
+    const persistenceFiber = ctx.use(JsonlSessionPersistence, { root })
+    await persistenceFiber
     disposePersistence = () => persistenceFiber.dispose()
     cleanups.push(async () => {
       await persistenceFiber.dispose()
       rmSync(persistedRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
     })
   }
-  const loop = await ctx.use(AgentLoop, {})
+  const loop = ctx.use(AgentLoop, {})
+  await loop
   if (options.sessionQuery !== false) await ctx.use(TestSessionQuery)
   await mountWorkingDirectoryFixture(ctx)
   if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
@@ -2550,7 +2552,8 @@ describe('continuable durability and teardown', () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
     const root = mkdtempSync(join(tmpdir(), 'dsh-subagent-continuation-'))
-    const persistence = await ctx.use(JsonlSessionPersistence, { root })
+    const persistence = ctx.use(JsonlSessionPersistence, { root })
+    await persistence
     cleanups.push(async () => {
       await ctx.fiber.dispose()
       await persistence.dispose()
@@ -4943,7 +4946,8 @@ describe('continuable errors', () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
     const root = mkdtempSync(join(tmpdir(), 'dsh-subagent-continuation-'))
-    const persistenceFiber = await ctx.use(JsonlSessionPersistence, { root })
+    const persistenceFiber = ctx.use(JsonlSessionPersistence, { root })
+    await persistenceFiber
     cleanups.push(async () => {
       await persistenceFiber.dispose()
       rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
@@ -4951,7 +4955,8 @@ describe('continuable errors', () => {
     await ctx.use(AgentLoop, {})
     await mountWorkingDirectoryFixture(ctx)
     if (ctx.get('sessionProjections') === undefined) await ctx.use(SessionProjectionRegistry)
-    const serviceFiber = await ctx.use(SubagentRuntime)
+    const serviceFiber = ctx.use(SubagentRuntime)
+    await serviceFiber
     await ctx.use(SubagentSpawn, { providerName: 'spawn' })
     ctx.llm.registerAdapter(['mock'], adapter)
     const parent = await createTestAgent(ctx, brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })

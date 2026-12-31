@@ -71,7 +71,7 @@ describe('ui-chat Host settings', () => {
 
   it('loads without a settings provider', async () => {
     const ctx = new Context()
-    await expect(ctx.use({ Config, apply }).await()).resolves.toBeDefined()
+    await expect(ctx.use({ Config, apply })).resolves.toBeUndefined()
   })
 })
 

@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import type { Readable, Writable } from 'node:stream'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, type Fiber } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { FsError, isFsCreateMode, type FsCreateMode, type FsTarget, type FsWriteIntent, type FsWriteOptions, type FsVersion } from '@deepseek-ai/dsh-fs'
 import { SandboxedFileSystem } from '@deepseek-ai/dsh-fs-sandbox'
@@ -51,12 +51,17 @@ function parseWriteRequest<T>(schema: z.ZodType<T>, raw: unknown): T {
 
 async function services() {
   const ctx = new Context()
-  const fibers = [await ctx.use(PersistedSessionDataService)]
-  fibers.push(await ctx.use(SessionProjectionRegistry))
-  fibers.push(await ctx.use(SandboxPolicyService, { mode: 'read-only', workspaceRoot: process.cwd() }))
-  fibers.push(await ctx.use(SandboxedFileSystem, { cwd: process.cwd() }))
-  fibers.push(await ctx.use(LocalSubprocessRuntime))
-  fibers.push(await ctx.use(LocalSandboxProvider))
+  const fibers: Fiber[] = []
+  const use = async (fiber: Fiber) => {
+    fibers.push(fiber)
+    await fiber
+  }
+  await use(ctx.use(PersistedSessionDataService))
+  await use(ctx.use(SessionProjectionRegistry))
+  await use(ctx.use(SandboxPolicyService, { mode: 'read-only', workspaceRoot: process.cwd() }))
+  await use(ctx.use(SandboxedFileSystem, { cwd: process.cwd() }))
+  await use(ctx.use(LocalSubprocessRuntime))
+  await use(ctx.use(LocalSandboxProvider))
   return { ctx, close: async () => { for (const fiber of fibers.reverse()) await fiber.dispose() } }
 }
 

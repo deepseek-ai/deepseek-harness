@@ -9,7 +9,7 @@ description: "Cordis 将 CordisError 重命名为 FiberError，并以 NOT_LIVE �
 
 ## 变更
 
-导出的 `CordisError` 类现在名为 `FiberError`。它保留稳定的 `code` 与可选的消息覆盖，新增跨 Cordis 副本判断错误类型的 `FiberError.is(error)`，并用 `FiberError.messages` 提供默认消息。`INACTIVE_EFFECT` 错误码拆为两种：要求 fiber 存活的操作用 `NOT_LIVE`（注册 effect、监听器或任务，以及调用 `assertLive()`）；要求 fiber 尚未永久释放的操作用 `DISPOSED`（`restart()`、`update()` 和 `ctx.schedule.submit()`）。上游还为 `fiber.settle()` 定义了 `PENDING`；本 Core 没有 `settle()` API，也不会发出该错误码。
+导出的 `CordisError` 类现在名为 `FiberError`。它保留稳定的 `code` 与可选的消息覆盖，新增跨 Cordis 副本判断错误类型的 `FiberError.is(error)`，并用 `FiberError.messages` 提供默认消息。`INACTIVE_EFFECT` 错误码拆为两种：要求 fiber 存活的操作用 `NOT_LIVE`（注册 effect、监听器或任务，以及调用 `assertLive()`）；要求 fiber 尚未永久释放的操作用 `DISPOSED`（`restart()`、`update()` 和 `ctx.schedule.submit()`）。`PENDING` 是 `await fiber` 对等待依赖的 fiber 的拒绝，见 [Cordis 可等待的 fiber](../cordis-fiber-settle/guide.zh.md)。
 
 ## 迁移
 

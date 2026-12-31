@@ -2,7 +2,7 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, type Component } from '@deepseek-ai/cordis'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { FsVersion } from '@deepseek-ai/dsh-fs'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -34,7 +34,8 @@ export const remove = (path: string) => `*** Delete File: ${path}`
 export const move = (source: string, destination: string, before = 'old', after = 'new') =>
   `*** Update File: ${source}\n*** Move to: ${destination}\n@@\n-${before}\n+${after}`
 
-export async function setup(options: { policy?: boolean; mode?: SandboxMode; provider?: typeof LocalFileSystem; applyPatch?: boolean; toolMode?: 'native' | 'ptc' } = {}) {
+/** `ptcRuntime` is the runtime plugin the PTC registry (`toolMode: 'ptc'`) waits for. */
+export async function setup(options: { policy?: boolean; mode?: SandboxMode; provider?: typeof LocalFileSystem; applyPatch?: boolean; toolMode?: 'native' | 'ptc'; ptcRuntime?: Component } = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-patch-executor-')))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const workspace = join(root, 'workspace')
@@ -49,13 +50,16 @@ export async function setup(options: { policy?: boolean; mode?: SandboxMode; pro
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(SystemPrompt)
   await ctx.use(ToolRuntime)
-  await ctx.use((options.toolMode ?? 'native') === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
+  const registry = ctx.use((options.toolMode ?? 'native') === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
+  if (options.ptcRuntime !== undefined) await ctx.use(options.ptcRuntime)
+  await registry
   if (options.mode !== undefined) {
     await ctx.use(SandboxPolicyService, { mode: options.mode })
     await ctx.use(SandboxedFileSystem, { cwd: providerRoot })
   } else await ctx.use(options.provider ?? LocalFileSystem, { cwd: providerRoot })
   if (options.policy !== false) await ctx.use(FsPolicy)
-  const toolFiber = await ctx.use(ToolFs, { applyPatch: options.applyPatch ?? true })
+  const toolFiber = ctx.use(ToolFs, { applyPatch: options.applyPatch ?? true })
+  await toolFiber
   const fs = ctx.fs as LocalFileSystem
   const controller = new AbortController()
   const exec: ToolExecution = {

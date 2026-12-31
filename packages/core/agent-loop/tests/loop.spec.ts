@@ -98,7 +98,7 @@ describe('agent loop', () => {
     const ctx = new Context()
     try {
       await mountAgentLoopTestDependencies(ctx)
-      await ctx.use(AgentLoop, { maxParallelToolCalls: 4, ...legacy }).await()
+      await ctx.use(AgentLoop, { maxParallelToolCalls: 4, ...legacy })
       expect(ctx.agentLoop.config.maxParallelToolCalls.get()).toBe(4)
       expect(ctx.agents.list()).toEqual([])
       const warnings = ctx.logger.buffer
@@ -1909,9 +1909,10 @@ describe('agent loop', () => {
     const ctx = await harness(adapter)
 
     let agent!: Agent
-    const fiber = await ctx.use(Object.assign(async (inner: Context) => {
+    const fiber = ctx.use(Object.assign(async (inner: Context) => {
       agent = await createTestAgent(inner, brandString<SessionId>('scoped'), { provider: 'mock', model: 'mock' })
     }, { inject: ['agents'] }))
+    await fiber
 
     expect(ctx.agents.get(brandString<SessionId>('scoped'))).toBe(agent)
     send(agent, 'go')

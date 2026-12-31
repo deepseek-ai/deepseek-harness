@@ -733,7 +733,8 @@ describe('web-search-deepseek plugin registration', () => {
     const ctx = new Context()
     await ctx.use(WebRuntime, { searchProvider: DEEPSEEK_PROVIDER_ID })
     await ctx.use(DeepSeekAuth)
-    const fiber = await ctx.use(deepseekPlugin, { apiKey: 'ds-key' })
+    const fiber = ctx.use(deepseekPlugin, { apiKey: 'ds-key' })
+    await fiber
     await expect(ctx.web.search({ query: 'q' })).resolves.toMatchObject({ truncated: false })
     await fiber.dispose()
     await expect(ctx.web.search({ query: 'q' }))
@@ -787,7 +788,8 @@ describe('web-search-deepseek plugin registration', () => {
     const unwrapped = loader.unwrapExports(deepseekPlugin) as Parameters<Context['use']>[0]
     // A collapsed export shape (dropped inject) would throw "without inject" here.
     await ctx.use(DeepSeekAuth)
-    const fiber = await ctx.use(unwrapped, { apiKey: 'ds-key' })
+    const fiber = ctx.use(unwrapped, { apiKey: 'ds-key' })
+    await fiber
     await expect(ctx.web.search({ query: 'q' })).resolves.toMatchObject({ truncated: false })
     await fiber.dispose()
   })

@@ -48,7 +48,8 @@ async function executeShell(text: string, nested: boolean, name = 'bash', maxInl
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
-    await ctx.use((nested ? 'ptc' : 'native') === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
+    // The PTC registry waits for `ptcRuntime`, which the nested branch provides below.
+    const registry = ctx.use((nested ? 'ptc' : 'native') === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
     ctx.provide('workingDirectory', { ensure: async () => process.cwd() })
     await ctx.use(MemorySpillStore)
     await ctx.use(SpillPolicy, { maxInlineTokens })
@@ -71,6 +72,7 @@ async function executeShell(text: string, nested: boolean, name = 'bash', maxInl
       }
       await ctx.use(BindingRuntime)
     }
+    await registry
     ctx.effect(() => ctx.tools.register(defineContentToolFixture({
       name,
       description: 'Return deterministic shell text without spawning a process.',

@@ -347,7 +347,8 @@ describe('plugin lifetime', () => {
     const { base, repo } = await scratch()
     const linked = await worktree(repo, base, 'linked')
     const ctx = await compose(base)
-    const fiber = await ctx.use(sandboxPolicyGit)
+    const fiber = ctx.use(sandboxPolicyGit)
+    await fiber
     const { agent } = await announced(ctx, repo, 'late-access')
     ctx.on('working-directory/access', async (_event, next) => {
       const directory = await next()

@@ -79,7 +79,8 @@ async function harness(script: StreamChunk[][] = [], options: {
   await ctx.use(SkillRegistry)
   for (const name of [...SKILLS, 'office-docx', 'other', 'custom-office']) ctx.skills.register({ name, source: 'runtime', description: name, content: `${name} instructions` })
   if (!options.officeFirst) await ctx.use(ToolSkill)
-  const fiber = await ctx.use(ToolDocument, options.skills === undefined ? {} : { activationSkills: options.skills })
+  const fiber = ctx.use(ToolDocument, options.skills === undefined ? {} : { activationSkills: options.skills })
+  await fiber
   if (options.officeFirst) await ctx.use(ToolSkill)
   const adapter = new ScriptedAdapter(script)
   ctx.llm.registerAdapter(['fixture'], adapter)

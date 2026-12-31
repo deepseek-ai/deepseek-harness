@@ -1,5 +1,5 @@
 /** Test fixtures using the same Loader updates as profile reconciliation. */
-import { Context, type Fiber, type FiberState, type Plugin } from '@deepseek-ai/cordis'
+import { Context, type Fiber, type FiberState, type Component } from '@deepseek-ai/cordis'
 import { expect, vi } from 'vitest'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 
@@ -15,7 +15,7 @@ function merge(base: Record<string, unknown>, patch: Record<string, unknown>): R
 }
 
 /** Mount a consumer behind Loader and edit its raw configuration. */
-export async function liveConfig(ctx: Context, plugin: Plugin, initial: object = {}) {
+export async function liveConfig(ctx: Context, plugin: Component, initial: object = {}) {
   if (ctx.get('loader') === undefined) {
     await ctx.use(Loader)
   }
@@ -24,12 +24,12 @@ export async function liveConfig(ctx: Context, plugin: Plugin, initial: object =
   const options = { id: plugin.name ?? name, name: `cordis:${name}`, config: initial }
   const id = await ctx.loader.create(options)
   const entry = ctx.loader.resolve(id)
-  await entry.fiber!.await()
+  await entry.fiber!
   const replace = async (next: Record<string, unknown>) => {
     const fiber = entry.fiber!
     fiber.resolveConfig(next)
     await entry.update({ config: next })
-    await entry.fiber!.await()
+    await entry.fiber!
     ctx.emit('app-boot/config-reload')
   }
   const transitions: FiberState[] = []
@@ -46,15 +46,18 @@ export async function liveConfig(ctx: Context, plugin: Plugin, initial: object =
 }
 
 /** Assert a plugin keeps its own fiber off the generated pages while Settings is mounted and withdraws on disposal.
- * @param mount Starts the plugin under test in the supplied context and returns its fiber.
+ * @param mount Starts the plugin under test in the supplied context and returns its fiber, or a promise for it
+ *   wrapped in `{ fiber }` after mounting dependencies first, because a promise would adopt a bare fiber.
  */
-export async function omitsGeneratedPage(mount: (ctx: Context) => Fiber | Promise<Fiber>): Promise<void> {
+export async function omitsGeneratedPage(mount: (ctx: Context) => Fiber | Promise<{ fiber: Fiber }>): Promise<void> {
   const ctx = new Context()
   const release = vi.fn()
   const configure = vi.fn(() => release)
   ctx.provide('settings', { configure } as never)
-  const fiber = await mount(ctx)
-  await ctx.fiber.await()
+  const mounted = mount(ctx)
+  const fiber = mounted instanceof Promise ? (await mounted).fiber : mounted
+  await fiber
+  await ctx.fiber
   expect(configure).toHaveBeenCalledOnce()
   const [policy, owner] = configure.mock.calls[0] as unknown[]
   expect(policy).toEqual({ auto: false })

@@ -1,5 +1,3 @@
-/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
-
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
@@ -284,7 +282,8 @@ describe('section admission', () => {
     const plugin = Object.assign((inner: Context) => {
       inner.systemPrompt.section({ name: 'plugin', order: 1, text, retirement: 'Plugin instructions no longer apply.' })
     }, { inject: ['systemPrompt'] })
-    const producer = await h.ctx.use(plugin)
+    const producer = h.ctx.use(plugin)
+    await producer
     expect(await h.commit()).toEqual(['Plugin instructions.'])
     const history = [...h.session.snapshotEvents()]
     const messages = h.session.deriveMessages()
@@ -694,10 +693,12 @@ describe('section admission', () => {
   it('waits for projection composition before exposing the service', async () => {
     const ctx = new Context()
     contexts.push(ctx)
-    await ctx.use(SystemPrompt)
+    const activation = ctx.use(SystemPrompt)
+    expect(await activation.settle()).toMatchObject({ state: FiberState.PENDING })
     expect(ctx.systemPrompt).toBeUndefined()
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
+    await activation
     const assembly = await ctx.systemPrompt.assemble()
     expect(admittedMessages(assembly)).toEqual([])
   })
@@ -727,24 +728,17 @@ describe('section admission', () => {
     }
   })
 
-  it.each([false, true])('preserves captured definitions when a new registration fails, previous=%s', async (previous) => {
+  it.each([false, true])('preserves captured definitions when prompt installation fails, previous=%s', async (previous) => {
     const h = await harness()
     if (previous) {
       const release = h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: 'Instructions.', retirement: 'Retired.' })
       await h.commit()
       release()
     }
-    let rejected = false
-    const off = h.ctx.on('system-prompt/change', () => {
-      if (!rejected) {
-        rejected = true
-        throw new Error('notification failed')
-      }
-    })
-    expect(() => h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: 'Rejected instructions.' })).toThrow(expect.objectContaining({
-      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('notification failed') })]),
-    }))
-    off()
+    expect(() => h.ctx.effect(function* () {
+      yield h.ctx.systemPrompt.section({ name: 'policy', order: 1, text: 'Rejected instructions.' })
+      throw new Error('prompt installation failed')
+    })).toThrow('prompt installation failed')
     expect(await h.commit()).toEqual(previous ? ['Retired.'] : [''])
   })
 

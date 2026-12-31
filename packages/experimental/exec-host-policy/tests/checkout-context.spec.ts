@@ -210,7 +210,7 @@ async function boot(): Promise<Booted> {
   Object.assign(ctx.loader.builtins, modules)
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(file).href } })
   await ctx.loader.await()
-  for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  for (const entry of ctx.loader.entries()) await entry.fiber
   return { ctx, adapter, local, remote, remoteHome }
 }
 

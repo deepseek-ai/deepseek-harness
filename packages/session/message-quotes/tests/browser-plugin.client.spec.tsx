@@ -22,10 +22,10 @@ async function fixture() {
   sessions.retainFor(ctx, sessionId)
   ctx.provide('sessions', sessions)
   const conversation = new UiConversation(ctx, sessions)
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const fiber = ctx.use(plugin)
-  await fiber.await()
+  await fiber
   const declareSlots = () => ctx.slots.register({
     name: 'root',
     children: {
@@ -88,7 +88,7 @@ describe('Quote browser plugin', () => {
     expect(ctx.slots.entries('conversation.chat.text-interaction')).toEqual([])
     expect(ctx.slots.entries('conversation.user.text.node')).toEqual([])
 
-    await ctx.use(plugin).await()
+    await ctx.use(plugin)
     expect(conversation.interactions.dispatch(sessionId, selection())).toBe('quote')
     expect(evaluate({ text: '> excerpt', facts: {} })[0]?.id).toBe('quote')
     expect(ctx.slots.entries('conversation.chat.text-interaction')).toHaveLength(1)

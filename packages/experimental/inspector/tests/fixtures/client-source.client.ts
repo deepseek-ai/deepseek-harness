@@ -52,7 +52,7 @@ console.log = () => {}
 
 const context = new Context()
 const childFiber = context.use({ name: 'client-child', apply() {} })
-await childFiber.await()
+await childFiber
 Reflect.set(globalThis, '__cordisClientProbe', context)
 Reflect.set(globalThis, '__cordisClientFiberProbe', childFiber)
 
@@ -126,7 +126,7 @@ async function dispatch(message: ClientFixtureRequest): Promise<unknown> {
       return undefined
     case 'add-fiber':
       addedFiber = context.use({ name: 'dynamic-client-child', apply() {} }).ctx.fiber
-      await addedFiber.await()
+      await addedFiber
       return addedFiber.id
     case 'remove-fiber':
       await addedFiber?.dispose()

@@ -148,7 +148,8 @@ async function mount(options: {
   }
   await ctx.sessionProjections.register(titleProjectionDefinition)
   await ctx.use(ListingQuery)
-  const fiber = await ctx.use(ToolSessionList)
+  const fiber = ctx.use(ToolSessionList)
+  await fiber
   const read = vi.spyOn(ctx.sessionQuery, 'readSession')
   const titles = vi.spyOn(ctx.sessionQuery, 'readTitleSnapshots')
   const open = vi.spyOn(ctx.sessionPersistence, 'open').mockRejectedValue(new Error('listing must not open an event log'))

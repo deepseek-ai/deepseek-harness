@@ -18,7 +18,8 @@
   max-width: 100%;
   padding: 10px 16px;
   overflow-wrap: anywhere;
-  border-radius: var(--dsw-radius-xl);
+  /* The user bubble's radius: one pixel inside the panel radius. */
+  border-radius: calc(var(--dsw-radius-panel) - 1px * var(--dsw-corner-radius-scale, 1));
   background: var(--dsw-specific-bubble);
   color: var(--dsw-alias-label-primary);
   /* The command echo is a user message: it inherits the body face like the

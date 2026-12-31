@@ -212,7 +212,8 @@ describe('SandboxPolicyService', () => {
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(SystemPrompt)
-    const fiber = await ctx.use(SandboxPolicyService, {})
+    const fiber = ctx.use(SandboxPolicyService, {})
+    await fiber
     expect(ctx.sandboxPolicy).toBeDefined()
     expect(await policyContext(ctx, await session(fixtureCtx, 'sess-hmr'))).toContain('read-only')
     await fiber.dispose()
@@ -248,7 +249,7 @@ describe('session writable-root registrations', () => {
     const ctx = await mounted({ mode: 'workspace-write', additionalWritableRoots: ['/shared'] })
     onTestFinished(() => ctx.fiber.dispose())
     const active = await session(fixtureCtx, 'duplicates')
-    const fiber = await ctx.use({
+    const fiber = ctx.use({
       inject: ['sandboxPolicy'],
       apply(scope: Context) {
         scope.sandboxPolicy.registerWritableRoot(active, '/memory')
@@ -256,6 +257,7 @@ describe('session writable-root registrations', () => {
         scope.sandboxPolicy.registerWritableRoot(active, '/shared')
       },
     })
+    await fiber
     const remove = ctx.sandboxPolicy.registerWritableRoot(active, '/memory')
     expect(ctx.sandboxPolicy.resolve({ session: active }).additionalWritableRoots).toEqual(['/shared', '/memory', '/plugin-only'])
     await fiber.dispose()

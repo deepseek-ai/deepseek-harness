@@ -133,7 +133,7 @@ async function scopedBench(register?: (inputTriggers: InputTriggerService) => vo
   const reference = runtime.sessions.retain(sessionId)
   await reference.ready
   onTestFinished(() => { reference.release() })
-  await ctx.use(InputTriggerService).await()
+  await ctx.use(InputTriggerService)
   const inputTriggers = ctx.get('inputTriggers') as InputTriggerService
   register?.(inputTriggers)
   const actx = runtime.sessions.scope(sessionId)!

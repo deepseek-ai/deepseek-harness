@@ -960,9 +960,10 @@ describe('PTC mode native-tool denial through the agent loop', () => {
     await ctx.use(SessionProjectionRegistry)
     await ctx.use(SystemPrompt, { personaPrefix: '' })
     await ctx.use(ToolRuntime)
-    await ctx.use(PtcToolRegistry)
+    const ptcRegistry = ctx.use(PtcToolRegistry)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- FakePtcRuntime is an internal test helper with an opaque type shape
     await ctx.use(FakePtcRuntime as any)
+    await ptcRegistry
     await ctx.use(AgentRegistry)
     await ctx.use(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)

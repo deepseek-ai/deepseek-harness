@@ -1,6 +1,6 @@
 /** Remote connection settings registration; invitation credentials stay in this plugin's memory. */
 import type { Context } from '@deepseek-ai/cordis'
-import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
+import type {} from '@deepseek-ai/dsh-client-connection/client'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import remoteConnectionRemote from '@deepseek-ai/dsh-client-remote-connection/remote'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
@@ -80,7 +80,7 @@ export async function apply(ctx: Context): Promise<void> {
   const t = ctx.locale.bind('remoteConnection')
   ctx.inject(['remote:remoteConnection'], (scope) => {
     const remote = scope.remote.remoteConnection
-    const { generation } = scope.get('connection') as ConnectionHandle
+    const { generation } = scope.connection
     const controller = new RemoteConnectionController({
       status: checkOnFailure(remote.status), create: checkOnFailure(remote.create), cancel: checkOnFailure(remote.cancel),
     })

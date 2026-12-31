@@ -329,6 +329,25 @@ describe('Lark event acknowledgement', () => {
     expect(socket.closed).toBe(true)
   })
 
+  it('withholds the ACK when a satori/receive listener rejects', async () => {
+    const mounted = await mount()
+    const socket = await dial(mounted)
+    const error = vi.spyOn(mounted.ctx.logger, 'error')
+    vi.spyOn(mounted.bot, 'decodeEvent').mockResolvedValue([
+      mounted.bot.session({ type: 'message', id: 'ev_1' }),
+    ])
+    const seen: string[] = []
+    mounted.ctx.on('satori/receive', () => {
+      seen.push('reject')
+      throw new Error('store down')
+    })
+    socket.receive(eventFrame(mounted, envelope('im.message.receive_v1', {})))
+    await vi.waitFor(() => { expect(seen).toEqual(['reject']) })
+    await vi.waitFor(() => { expect(error).toHaveBeenCalled() })
+    expect(acks(mounted, socket)).toHaveLength(0)
+    await mounted.bot.disconnect()
+  })
+
   it('acknowledges an unselected family without admitting it', async () => {
     const mounted = await mount()
     const socket = await dial(mounted)

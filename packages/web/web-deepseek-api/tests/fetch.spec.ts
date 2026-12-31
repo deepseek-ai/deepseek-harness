@@ -69,7 +69,8 @@ describe('DeepSeek Fetch API', () => {
       await ctx.use(WebRuntime, { searchProvider: 'deepseek-search-api', fetchProvider: 'deepseek-fetch-api' })
       ctx.provide(DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot([{ source: 'process', values: { DEEPSEEK_API_KEY: 'ds-key' } }]))
       await ctx.use(DeepSeekAuth)
-      const fiber = await ctx.use(webApiPlugin, { fetchBaseURL: BASE })
+      const fiber = ctx.use(webApiPlugin, { fetchBaseURL: BASE })
+      await fiber
       await expect(ctx.web.fetch({ url: 'https://example.com' })).resolves.toMatchObject({ body: { content: 'body' } })
       await fiber.dispose()
       await expect(ctx.web.fetch({ url: 'https://example.com' })).rejects.toMatchObject({ code: 'WEB_PROVIDER_CONFIGURED_MISSING' })

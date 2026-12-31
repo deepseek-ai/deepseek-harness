@@ -10,7 +10,7 @@ import { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
-import { apply } from '../src/index.ts'
+import { apply, inject } from '../src/index.ts'
 import { internals } from '../src/runner-internals.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -72,7 +72,10 @@ describe('headless terminal failures', () => {
     const test = await harness(adapter)
     // Disposal removes the plugin's own listeners before the cancelled turn closes.
     let result!: ReturnType<typeof test.run>
-    const runner = test.ctx.use({ name: 'headless-runner', apply: (runnerCtx: Context) => { result = test.run(true, runnerCtx) } })
+    const runner = test.ctx.use({
+      name: 'headless-runner', inject,
+      apply: (runnerCtx: Context) => { result = test.run(true, runnerCtx) },
+    })
     await adapter.streamed.promise
     await runner.dispose()
 

@@ -109,7 +109,7 @@ export interface DynamicCordisRunnerEnv {
   /** Client cordis Loader: dynamic packages become entries under it. */
   loader: Loader
   /** Module table, for factory invalidation before every (re-)registration. */
-  modules: ClientModuleSystem
+  modules: Pick<ClientModuleSystem, 'invalidate'>
   /** Slot registry, for the entry-crash supervision seam. */
   slots: SlotRegistry
   /** Route one `host.call` to the package's host half through the Remote namespace. */
@@ -357,11 +357,10 @@ export class DynamicCordisPackageRunner {
       await this.teardown(half.pluginId, entryId, styles)
       return { ok: false, cause: 'module-import', message: 'module import failed (see the browser console)' }
     }
-    try {
-      await fiber.await()
-    } catch (error) {
+    const snapshot = await fiber.settle()
+    if ('reason' in snapshot) {
       await this.teardown(half.pluginId, entryId, styles)
-      return { ok: false, cause: 'activate', ...errorDetails(error), error }
+      return { ok: false, cause: 'activate', ...errorDetails(snapshot.reason), error: snapshot.reason }
     }
     // Settled but not active = legal pending on an unsatisfied declaration. The
     // record is seated only now, so an error mirrored during `apply` cannot

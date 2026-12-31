@@ -1,6 +1,6 @@
 /** Optional Computer Use controls mounted through existing plugin-page and overlay slots. */
 import { createElement, type ReactNode } from 'react'
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, FiberState } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-cua/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
@@ -25,6 +25,9 @@ import { PermissionToast, type CuaPreferences } from './PermissionPanel.tsx'
 import { sessionAppsResource } from './session-apps-resource.ts'
 import { COMPUTER_USE_ACTIVITY_ID, observeSessionAppsActivity } from './app-activity.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type CuaPermissionLocaleKey } from './locales.ts'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   interface LocaleNamespaceMap {
@@ -159,6 +162,9 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
     yield transport.dispose
     yield ui.dispose
   }, 'cua-permissions.mount')
-  try { await Promise.all([transport, ui]) } catch (error) { await dispose(); throw error }
+  for (const fiber of [transport, ui]) {
+    const settled = await fiber.settle()
+    if (settled.state === FIBER_FAILED) { await dispose(); throw settled.reason }
+  }
   return dispose
 }

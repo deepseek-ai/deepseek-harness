@@ -185,8 +185,8 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
   ctx.provide('productAnalytics', { enabled: true, track } as never)
   ctx.provide('uiResponsive', {} as never)
   const fiber = ctx.use({ inject: [...inject], apply })
-  await fiber.await()
-  await ctx.use(function probe() {}).await()
+  await fiber
+  await ctx.use(function probe() {})
   const mint = (key: string, blank = false) => {
     const id = sid(key)
     const handle = createScope(ctx, id)

@@ -85,7 +85,8 @@ it('connects its route id, key reference and deployment, so other DeepSeek consu
     await ctx.use(LlmRuntime)
     await ctx.use(DeepSeekAuth)
     const search = { consumer: 'web-test', accepts: ['api-key'], billing: 'api-key', destination: { path: '/v1/tools/search' } } as const
-    const route = await ctx.use(ApiKey, { baseURL: 'https://route.deepseek.test/anthropic', apiKeyEnv: 'ROUTE_KEY' })
+    const route = ctx.use(ApiKey, { baseURL: 'https://route.deepseek.test/anthropic', apiKeyEnv: 'ROUTE_KEY' })
+    await route
     expect(ctx.deepseekAuth.routeKind('deepseek-official')).toBe('api-key')
     expect(await ctx.deepseekAuth.authorize(search)).toEqual({
       kind: 'api-key', endpoint: 'https://route.deepseek.test/v1/tools/search', reference: 'ROUTE_KEY', headers: { authorization: 'Bearer fixture-api-key' },

@@ -186,7 +186,7 @@ it('ends the open presence stream when a lifecycle listener cancels it during id
 it('ends a listener on disposal without publishing directory teardown as device removal', async () => {
   const { ctx, hub, fiber, device, peer } = await fixture()
   const observer = ctx.use({ inject: ['deviceHub'], apply() {} })
-  await observer.await()
+  await observer
   const scoped = vi.fn()
   observer.ctx.deviceHub.observeLifecycle(scoped)
   const manual = vi.fn()

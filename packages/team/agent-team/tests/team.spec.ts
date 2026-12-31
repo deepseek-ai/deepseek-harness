@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { createTestAgent, createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -68,7 +68,8 @@ async function setup(
   await ctx.use(SubagentService)
   await ctx.use(SubagentSpawn, { providerName: 'spawn' })
   await ctx.use(SubagentFork, { providerName: 'fork' })
-  const teamFiber = await ctx.use(TeamService, config)
+  const teamFiber = ctx.use(TeamService, config)
+  await teamFiber
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
   const lead = await createTestAgent(ctx, brandString<SessionId>('team-root'), { provider: 'mock', model: 'mock' })
@@ -266,7 +267,7 @@ describe('Tree-owned task boards', () => {
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('team-flush-observer') })
     expect(await ctx.sessions.flush(session)).toBe(hasFlushObserver)
 
-    await ctx.use(TeamService)
+    expect(await ctx.use(TeamService).settle()).toEqual({ state: FiberState.PENDING, inject: ['sessionPersistence'] })
 
     expect(ctx.get('sessionPersistence')).toBeUndefined()
     expect(ctx.get('agentTeams') === undefined).toBe(true)

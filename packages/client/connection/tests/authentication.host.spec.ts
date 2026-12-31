@@ -68,7 +68,7 @@ it('withdraws registrations with their plugin scope while retaining a separately
       scope.connection.authentication.register({ authenticate: () => peer })
     },
   })
-  await plugin.await()
+  await plugin
   expect(authentication.authenticate(request)).toEqual({ peer })
   await plugin.dispose()
   expect(authentication.authenticate(request)).toEqual({ rejection: 401 })
@@ -105,7 +105,7 @@ it('rejects new work after the Connection owner unloads', async () => {
   const ctx = new Context()
   roots.push(ctx)
   const plugin = ctx.use((owner) => { new ConnectionAuthentication(owner); new HostConnectionService(owner, []) })
-  await plugin.await()
+  await plugin
   const connection = ctx.get('connection') as HostConnectionService
   const authentication = ctx['connection:authentication']
   const peer = connection.createPeer({ principal: { kind: 'owner' } })
@@ -143,7 +143,7 @@ it('refuses admission when its service owner is disposed inside verification', a
   const ctx = new Context()
   roots.push(ctx)
   const plugin = ctx.use(ConnectionAuthentication)
-  await plugin.await()
+  await plugin
   const authentication = ctx['connection:authentication']
   const peer = new Peer(ctx, { principal: { kind: 'owner' } })
   let disposed: Promise<void> | undefined
@@ -160,12 +160,12 @@ it('withdraws a dependent Connection before its authentication service leaves', 
   const ctx = new Context()
   roots.push(ctx)
   const service = ctx.use(ConnectionAuthentication)
-  await service.await()
+  await service
   const consumer = ctx.use({
     inject: ['connection:authentication'],
     apply(owner: Context) { new HostConnectionService(owner, []) },
   })
-  await consumer.await()
+  await consumer
   const connection = ctx.connection
   const peer = new Peer(ctx, { principal: { kind: 'owner' } })
   ctx['connection:authentication'].register({ authenticate: () => peer })

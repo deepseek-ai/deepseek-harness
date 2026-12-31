@@ -1,5 +1,5 @@
 /** Vendor HMR re-registration and rollback with live Core fiber sets. */
-import { Context, type Plugin } from '@deepseek-ai/cordis'
+import { Context, type Component } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { expect, it, onTestFinished } from 'vitest'
@@ -30,7 +30,7 @@ async function setup(replacements: object[]) {
     entries.push(ctx.loader.resolve(id))
   }
   await ctx.loader.await()
-  const { default: Hmr } = await import(vendorHmr) as { default: Plugin }
+  const { default: Hmr } = await import(vendorHmr) as { default: Component }
   await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
   const hmr = ctx.get('hmr') as object
   const stashed = Reflect.get(hmr, 'stashed') as Set<string>

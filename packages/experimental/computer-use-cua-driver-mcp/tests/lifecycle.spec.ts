@@ -78,7 +78,8 @@ describe('installed Cua Driver ownership', () => {
   it('retains the reservation until child teardown completes, then permits reload', async () => {
     const ctx = await context()
     const childClosed: PromiseWithResolvers<void> = Promise.withResolvers()
-    const first = await ctx.use(Provider, {})
+    const first = ctx.use(Provider, {})
+    await first
     fake.close.mockReturnValueOnce(childClosed.promise)
     const closing = first.dispose()
     try {
@@ -90,7 +91,8 @@ describe('installed Cua Driver ownership', () => {
       await closing
     }
     expect(ctx.computerUse.providerName).toBeUndefined()
-    const replacement = await ctx.use(Provider, { command: '/configured/driver', args: ['mcp', '--verbose'], toolCallTimeoutMs: 1234, reconnect: { enabled: false } })
+    const replacement = ctx.use(Provider, { command: '/configured/driver', args: ['mcp', '--verbose'], toolCallTimeoutMs: 1234, reconnect: { enabled: false } })
+    await replacement
     expect(fake.configurations[1]).toMatchObject({
       command: '/configured/driver', args: ['mcp', '--verbose'], toolCallTimeoutMs: 1234,
       reconnect: { enabled: false },
@@ -104,7 +106,7 @@ describe('installed Cua Driver ownership', () => {
     const childClosed: PromiseWithResolvers<void> = Promise.withResolvers()
     fake.start.mockRejectedValueOnce(new Error('driver unavailable'))
     fake.close.mockReturnValueOnce(childClosed.promise)
-    const failure = Promise.resolve(ctx.use(Provider, {})).then(
+    const failure = ctx.use(Provider, {}).then(
       () => { throw new Error('activation unexpectedly succeeded') },
       (error: unknown) => error,
     )

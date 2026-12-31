@@ -84,13 +84,14 @@ async function setup(
   await ctx.use(SessionStore)
   await ctx.use(MemorySessionDataService)
   let coordinator!: SessionTelemetryCoordinator
-  const fiber = await ctx.use({
+  const fiber = ctx.use({
     name: 'fake-telemetry',
     inject: ['sessions'],
     apply: (inner: Context) => {
       coordinator = new SessionTelemetryCoordinator(inner, backend, { capture })
     },
   })
+  await fiber
   return { ctx, backend, coordinator, fiber }
 }
 
@@ -840,9 +841,10 @@ describe('SessionTelemetryCoordinator lifecycle and containment', () => {
     // activity and no marker as crashed, so a normally closed session in a
     // long-running host must not look like a crash), and the session retires
     // from the adopted set so unload neither retains it nor re-marks it.
-    const owner = await ctx.use(Object.assign(async (inner: Context) => {
+    const owner = ctx.use(Object.assign(async (inner: Context) => {
       await createLiveSession(inner, { id: brandString<SessionId>('ephemeral'), meta: {} })
     }, { inject: ['sessions'] }))
+    await owner
     await owner.dispose()
     const atEdge = backend.records.filter(r => r.channel === 'ops')
     expect(atEdge.map(r => r.attributes['session.id'])).toEqual(['ephemeral'])

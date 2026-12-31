@@ -57,7 +57,8 @@ async function setup(options: {
     }),
   }
   ctx.provide('ssh', connection as never)
-  const fiber = await ctx.use(SshSubprocessRuntime)
+  const fiber = ctx.use(SshSubprocessRuntime)
+  await fiber
   let closing: Promise<void> | undefined
   const dispose = (): Promise<void> => closing ??= fiber.dispose()
   const close = (): Promise<void> => {

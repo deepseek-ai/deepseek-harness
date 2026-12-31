@@ -190,7 +190,7 @@ describe('single-slot shadow rank', () => {
   it('pins the shipped-rank failure the viewer seats must not repeat', async () => {
     const ctx = new Context()
     const fiber = ctx.use(SlotRegistry)
-    await fiber.await()
+    await fiber
     const slots = ctx.get('slots') as SlotRegistry
     slots.register({
       name: 'root',

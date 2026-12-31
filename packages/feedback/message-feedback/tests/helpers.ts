@@ -375,7 +375,8 @@ export async function setupHarness(
         persistence.persist(session)
       })
     }
-    const feedbackFiber = await ctx.use(MessageFeedbackService, { maxNoteBytes })
+    const feedbackFiber = ctx.use(MessageFeedbackService, { maxNoteBytes })
+    await feedbackFiber
     return {
       ctx,
       persistence,

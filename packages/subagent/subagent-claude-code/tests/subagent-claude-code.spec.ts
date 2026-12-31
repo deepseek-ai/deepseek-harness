@@ -446,7 +446,8 @@ describe('task admission and package contracts', () => {
     await mountWorkingDirectoryFixture(ctx)
     await ctx.use(SubagentRuntime)
     await ctx.use(LocalSubprocessRuntime)
-    const fiber = await ctx.use(claudeCode, {})
+    const fiber = ctx.use(claudeCode, {})
+    await fiber
     expect(ctx.subagents.getProvider('claude-code')).toMatchObject({
       name: 'claude-code',
       capabilities: {
@@ -508,20 +509,22 @@ describe('task admission and package contracts', () => {
     ctx.on('subagent/start', info => void started.push(info.provider))
     ctx.on('subagent/end', info => void ended.push(info.provider))
     ctx.on('subagent/provider-removed', providerName => void removed.push(providerName))
-    const safeFiber = await ctx.use(claudeCode, {
+    const safeFiber = ctx.use(claudeCode, {
       providerName: 'claude-safe',
       model: 'claude-safe-model',
       env: { DSH_CLAUDE_INSTANCE: 'safe' },
       permissionMode: 'dontAsk',
       disposeGraceMs: 11,
     })
-    const bypassFiber = await ctx.use(claudeCode, {
+    await safeFiber
+    const bypassFiber = ctx.use(claudeCode, {
       providerName: 'claude-bypass',
       model: 'claude-bypass-model',
       env: { DSH_CLAUDE_INSTANCE: 'bypass' },
       permissionMode: 'bypassPermissions',
       disposeGraceMs: 29,
     })
+    await bypassFiber
     expect(ctx.subagents.getProvider('claude-safe')).toBeDefined()
     expect(ctx.subagents.getProvider('claude-bypass')).toBeDefined()
     expect(added).toEqual(['claude-safe', 'claude-bypass'])
@@ -580,9 +583,10 @@ describe('task admission and package contracts', () => {
     await mountWorkingDirectoryFixture(ctx)
     await ctx.use(SubagentRuntime)
     await ctx.use(LocalSubprocessRuntime)
-    const firstFiber = await ctx.use(claudeCode, {
+    const firstFiber = ctx.use(claudeCode, {
       providerName: 'claude-duplicate',
     })
+    await firstFiber
     const first = ctx.subagents.getProvider('claude-duplicate')
     await expect(ctx.use(claudeCode, {
       providerName: 'claude-duplicate',

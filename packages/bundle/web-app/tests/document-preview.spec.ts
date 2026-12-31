@@ -99,7 +99,7 @@ it('loads the shipped Office rows with separately patched settings and authorize
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
   const entries = new Map([...ctx.loader.entries()].map(entry => [entry.options.id, entry]))
-  for (const row of configured) await entries.get(row.id)!.fiber!.await()
+  for (const row of configured) await entries.get(row.id)!.fiber!
   expect(ctx.officeKit.outputDirectory).toBe(outputDirectory)
   const preview = entries.get('ui-sidebar-documentpreview')!.fiber!.effectiveConfig as DocumentPreview.Config
   expect(preview.office.get()).toEqual({ maxCachedEntries: 3, maxCachedBytes: 8192, maxPending: 8, maxReaders: 32,

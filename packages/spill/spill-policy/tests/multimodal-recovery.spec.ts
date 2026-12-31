@@ -59,7 +59,9 @@ async function setup(mode: 'native' | 'ptc' = 'native', maxInlineTokens = CAP) {
   await ctx.use(SessionProjections)
   await ctx.use(SystemPrompt)
   await ctx.use(ToolRuntime)
-  await ctx.use(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
+  const registry = ctx.use(mode === 'ptc' ? PtcToolRegistry : NativeToolRegistry)
+  // The PTC registry activates once the test mounts its runtime; the test awaits it then.
+  if (mode === 'native') await registry
   await ctx.use(FileSystem, { cwd: root })
   await ctx.use(LocalAttachments, { dshHome: join(root, 'home') })
   await ctx.use(ToolFs)
@@ -127,16 +129,17 @@ async function setup(mode: 'native' | 'ptc' = 'native', maxInlineTokens = CAP) {
       return dominant.r > 200 ? 'red' : dominant.g > 200 ? 'green' : dominant.b > 200 ? 'blue' : 'unexpected'
     }))
   }
-  return { ctx, root, session, execute, originals, green, cost, requestImages, gates }
+  return { ctx, root, session, execute, originals, green, cost, requestImages, gates, registry }
 }
 
 describe('multimodal recovery through real providers', () => {
   it('reports a spilled image notice to the program without restoring the omitted image', async () => {
-    const { ctx, root, green, session, execute } = await setup('ptc', 512)
+    const { ctx, root, green, session, execute, registry } = await setup('ptc', 512)
     await ctx.use(Subprocess)
     await ctx.use(Sandbox, {})
     await ctx.use(SandboxPolicy, { mode: 'danger-full-access' })
     await ctx.use(NodeRuntime, {})
+    await registry
     await writeFile(join(root, 'large.png'), green)
     const result = await execute('run_code', {
       code: `try {
@@ -215,11 +218,12 @@ describe('multimodal recovery through real providers', () => {
   })
 
   it.each(['sequential', 'parallel'] as const)('keeps budgets and image identities separate across %s Node PTC calls', async (mode) => {
-    const { ctx, session, execute, cost, requestImages, gates } = await setup('ptc')
+    const { ctx, session, execute, cost, requestImages, gates, registry } = await setup('ptc')
     await ctx.use(Subprocess)
     await ctx.use(Sandbox, {})
     await ctx.use(SandboxPolicy, { mode: 'danger-full-access' })
     await ctx.use(NodeRuntime, {})
+    await registry
     if (mode === 'parallel') {
       const overlap = Promise.withResolvers<undefined>()
       onTestFinished(() => { overlap.resolve(undefined) })

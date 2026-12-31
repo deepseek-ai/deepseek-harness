@@ -26,7 +26,7 @@ describe('keymap keydown routing', () => {
     editor.setRootElement(first)
     const unregister = registerComposerKeymap(editor, {
       arbitrate: () => 'pass', space: () => false, dismissPopup: () => {}, recallHistory: () => false,
-      canSubmit: () => false, submit: () => {}, intakeFiles: () => {}, pasteText: () => {},
+      canSubmit: () => false, enterInsertsNewline: () => false, submit: () => {}, intakeFiles: () => {}, pasteText: () => {},
     })
     onTestFinished(unregister)
     fireEvent.compositionStart(first)
@@ -59,6 +59,7 @@ describe('keymap keydown routing', () => {
       space: () => false,
       dismissPopup: () => {}, recallHistory: () => false,
       canSubmit: () => true,
+      enterInsertsNewline: () => false,
       submit,
       intakeFiles: () => {},
       pasteText: () => {},
@@ -89,6 +90,7 @@ describe('keymap keydown routing', () => {
     const arbitrate = vi.fn(() => 'pass' as const)
     onTestFinished(registerComposerKeymap(editor, {
       arbitrate, space: () => false, dismissPopup: () => {}, recallHistory: () => false, canSubmit: () => true,
+      enterInsertsNewline: () => false,
       submit, intakeFiles: () => {}, pasteText: () => {},
     }))
     editor.update(() => {
@@ -127,6 +129,7 @@ describe('keymap keydown routing', () => {
       space: () => false,
       dismissPopup: () => {}, recallHistory: () => false,
       canSubmit: () => true,
+      enterInsertsNewline: () => false,
       submit: () => {},
       intakeFiles: () => {},
       pasteText: () => {},
@@ -165,6 +168,7 @@ describe('keymap keydown routing', () => {
       onTestFinished(registerPlainText(editor))
       onTestFinished(registerComposerKeymap(editor, {
         arbitrate: () => 'pass', space: () => false, dismissPopup: () => {}, recallHistory: () => false, canSubmit: () => true,
+        enterInsertsNewline: () => false,
         submit: () => {}, intakeFiles: () => {}, pasteText: () => {},
       }))
       return { editor, root, modify }

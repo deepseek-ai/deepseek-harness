@@ -9,7 +9,7 @@ import SandboxPolicy, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { ESCALATION_SCHEMA_FIELDS } from '@deepseek-ai/dsh-sandbox'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, HarnessError, type ToolCallId  } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
@@ -467,12 +467,14 @@ describe('mode-aware wire contribution', () => {
     await ctx.use(SessionProjections)
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
-    const executor = await ctx.use(PtcRegistryPlugin)
+    const executor = ctx.use(PtcRegistryPlugin)
+    expect(await executor.settle()).toMatchObject({ state: FiberState.PENDING })
 
     await expect(runCode(ctx, 'return 1')).rejects.toThrow('selected tool registry is unavailable')
 
-    const runtime = await ctx.use(FakeRuntime)
-    await executor.await()
+    const runtime = ctx.use(FakeRuntime)
+    await runtime
+    await executor
     const first = await ctx.systemPrompt.assemble()
     expect(first.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
     expect(first.tools[0]?.description).toContain('TypeScript')
@@ -481,7 +483,7 @@ describe('mode-aware wire contribution', () => {
     await expect(runCode(ctx, 'return 1')).rejects.toThrow('selected tool registry is unavailable')
 
     await ctx.use(FakeRuntime)
-    await executor.await()
+    await executor
     const replacement = await ctx.systemPrompt.assemble()
     expect(replacement.tools.map(tool => tool.name)).toEqual([RUN_CODE_NAME])
     expect(replacement.tools[0]?.description).toContain('TypeScript')
@@ -776,7 +778,7 @@ describe('mode-aware wire contribution', () => {
     const runtime = ctx.ptcRuntime as FakeRuntime
     const calls = registerEcho(ctx)
     const selection = ctx.use(PtcRegistryPlugin)
-    await selection.await()
+    await selection
     const error = { name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' }
     await expect(ctx.systemPrompt.assemble()).rejects.toThrow(expect.objectContaining(error))
     const result = await executeCall(ctx, {
@@ -884,7 +886,8 @@ describe('mode-aware wire contribution', () => {
     await ctx.use(SessionProjections)
     await ctx.use(SystemPrompt, {})
     await ctx.use(FakeRuntime, {})
-    const fiber = await ctx.use(ToolRuntime)
+    const fiber = ctx.use(ToolRuntime)
+    await fiber
     await ctx.use(PtcRegistryPlugin)
     // The root entry's programs act on the machine its call runs on.
     expect(ctx.tools.get(RUN_CODE_NAME)?.host).toBe('bound')
@@ -4473,7 +4476,8 @@ it.each([
   await ctx.use(SessionProjections)
   await ctx.use(SystemPrompt)
   await ctx.use(ToolRuntime)
-  const runtimeProvider = await ctx.use(FakeRuntime)
+  const runtimeProvider = ctx.use(FakeRuntime)
+  await runtimeProvider
   const provider = ctx.use(PtcRegistryPlugin)
   await provider
   ctx.tools.register(defineTool({

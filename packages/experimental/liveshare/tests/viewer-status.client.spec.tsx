@@ -189,7 +189,7 @@ describe('viewer status', () => {
     ctx.provide('uiWorkspace', { openSession: () => {} } as never)
     provideViewerRemoteAccess(ctx)
     provideViewerConnection(ctx)
-    await fiber.await()
+    await fiber
     try {
       await vi.waitFor(() => {
         expect(document.getElementById(MESSAGE_ID)?.textContent).toBe('分享者当前不在线，会自动重连。')
@@ -248,7 +248,7 @@ describe('viewer status', () => {
     ctx.provide('uiWorkspace', { openSession: () => {} } as never)
     provideViewerRemoteAccess(ctx)
     provideViewerConnection(ctx)
-    await fiber.await()
+    await fiber
     try {
       await vi.waitFor(() => {
         // An unreadable share is not confirmed read-only, and no pending-approval state exists to claim.

@@ -17,7 +17,8 @@ it.each([false, true])('settles an activation after factory unload with queue-cl
   const flushing = Promise.withResolvers<undefined>()
   try {
     await mountAgentLoopTestDependencies(ctx)
-    const loop = await ctx.use(AgentLoop, {})
+    const loop = ctx.use(AgentLoop, {})
+    await loop
     await mountWorkingDirectoryFixture(ctx)
     await ctx.use(SubagentRuntime)
     await ctx.use(SubagentSpawn, { providerName: 'spawn' })

@@ -15,7 +15,7 @@ const contexts: Context[] = []
 afterEach(async () => {
   for (const ctx of contexts.splice(0)) {
     await ctx.fiber.dispose()
-    await ctx.fiber.await()
+    await ctx.fiber
   }
   document.body.replaceChildren()
   vi.restoreAllMocks()
@@ -211,9 +211,10 @@ describe('client manifest entries', () => {
     })
     expect(own).toEqual([{ limit: 3 }])
     const schemaFiber = [...b.ctx.loader.entries()].find(entry => entry.options.name === 'schema')!.fiber!
-    await expect(schemaFiber.await()).rejects.toThrow('exports a Config schema')
+    await expect(schemaFiber).rejects.toThrow('exports a Config schema')
     // A fiber outside the managed entries resolves its own config.
-    const plain = await b.ctx.use({ apply(_ctx: Context, config: unknown) { own.push(config) } }, { plain: true })
+    const plain = b.ctx.use({ apply(_ctx: Context, config: unknown) { own.push(config) } }, { plain: true })
+    await plain
     expect(plain.state).toBe(2)
     expect(own.at(-1)).toEqual({ plain: true })
   })
@@ -325,6 +326,15 @@ describe('client manifest entries', () => {
     expect(b.modules.entries.state.getSnapshot().failures).toEqual([])
     expect(effects.mounted).toBe(1)
     expect(effects.disposed).toBe(0)
+  })
+
+  it('rejects a rebuilt module whose replacement fails to activate', async () => {
+    let broken = false
+    const b = await bench(graph(row('flaky')), {
+      flaky: () => ({ apply() { if (broken) throw new Error('replacement apply failed') } }),
+    })
+    broken = true
+    await expect(b.modules.entries.reload('flaky', 'r1')).rejects.toThrow('replacement apply failed')
   })
 
   it('deduplicates rebuilt and graph revisions and retries after failed code arrival', async () => {

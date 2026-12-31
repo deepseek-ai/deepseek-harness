@@ -9,7 +9,7 @@ import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState, type Fiber } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -26,6 +26,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession, registerTestAgent } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const roots: string[] = []
+
+/** `settle()` of a faked prompt fiber: the installation succeeded. */
+const settledActive = (): Promise<Fiber.Settled> => Promise.resolve({ state: FiberState.ACTIVE, value: undefined })
 
 afterEach(async () => {
   vi.restoreAllMocks()
@@ -219,10 +222,10 @@ describe('LocalFileReferenceService', () => {
     await fiber
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
     const inject = vi.spyOn(ctx, 'inject')
-      .mockReturnValueOnce({ dispose: () => Promise.reject(new Error('error cleanup')) } as never)
+      .mockReturnValueOnce({ settle: settledActive, dispose: () => Promise.reject(new Error('error cleanup')) } as never)
       // Deliberately proves cleanup tolerates JavaScript callers rejecting non-Error values.
       // oxlint-disable-next-line typescript/prefer-promise-reject-errors
-      .mockReturnValueOnce({ dispose: () => Promise.reject('string cleanup') } as never)
+      .mockReturnValueOnce({ settle: settledActive, dispose: () => Promise.reject('string cleanup') } as never)
     const first = await stubAgent(ctx, 'cleanup-one')
     const second = await stubAgent(ctx, 'cleanup-two')
     expect(inject).toHaveBeenCalledTimes(2)
@@ -251,7 +254,7 @@ const inProcess: ExecHostTransport = {
 /** Load the execution-host registry with one execution host for each named transport; `maxMessageBytes` bounds each message. */
 async function mountExecHosts(
   ctx: Context, transports: Readonly<Record<string, ExecHostTransport>>, maxMessageBytes = 1024 * 1024,
-): Promise<ReturnType<Context['use']>> {
+): Promise<{ fiber: ReturnType<Context['use']> }> {
   const fiber = ctx.use(ExecHostRegistry, {
     maxFrameBytes: Math.min(64 * 1024, maxMessageBytes), maxMessageBytes, maxPending: 8,
     cancelGraceMs: 2000, killGraceMs: 500, connectTimeoutMs: 10_000,
@@ -261,7 +264,7 @@ async function mountExecHosts(
   for (const [handle, transport] of Object.entries(transports)) {
     ctx.effect(() => execHosts.register({ handle: execHosts.handle(handle), displayName: handle }, transport))
   }
-  return fiber
+  return { fiber }
 }
 
 /** A checkout an execution host serves, holding one top-level file, one nested file, and hidden and excluded entries. */
@@ -416,7 +419,7 @@ describe('LocalFileReferenceService on an execution host', () => {
   it('keeps answering bare queries from the index, and fails directory queries, once the registry unloads', async () => {
     const ctx = await harness()
     try {
-      const registry = await mountExecHosts(ctx, { build: inProcess })
+      const { fiber: registry } = await mountExecHosts(ctx, { build: inProcess })
       const { agent } = await stubAgent(ctx)
       const remote = await checkout('remote')
       await ctx.use(LocalFileReferenceService)
@@ -453,7 +456,7 @@ describe('LocalFileReferenceService on an execution host', () => {
       await expect(list('remote')).rejects.toMatchObject(unavailable)
 
       // The registry may load after the provider and unload before it.
-      const registry = await mountExecHosts(ctx, { build: inProcess })
+      const { fiber: registry } = await mountExecHosts(ctx, { build: inProcess })
       expect(await list('remote')).toEqual([
         { path: 'remote.md', kind: 'file' },
         { path: 'src/remote-view.ts', kind: 'file' },
@@ -486,7 +489,7 @@ describe('LocalFileReferenceService on an execution host', () => {
       const plugin = ctx.use(LocalFileReferenceService)
       await plugin
       if (cleanupFails) {
-        vi.spyOn(ctx, 'inject').mockReturnValueOnce({ dispose: () => Promise.reject(new Error('cleanup failed')) } as never)
+        vi.spyOn(ctx, 'inject').mockReturnValueOnce({ settle: settledActive, dispose: () => Promise.reject(new Error('cleanup failed')) } as never)
       }
       const { agent } = await stubAgent(ctx)
       agent.session.append('workspace-root/change', { cwd: agent.session.header.cwd!, host: { id: 'build', cwd: '/srv/project' } })

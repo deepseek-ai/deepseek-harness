@@ -1336,7 +1336,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
 /** TypeScript lib and pinned framework types with no repository-owned data page. */
 export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
   'Entry', 'Array',
-  'Plugin',
+  'Component',
   'AbortSignal',
   'Headers',
   'URL',

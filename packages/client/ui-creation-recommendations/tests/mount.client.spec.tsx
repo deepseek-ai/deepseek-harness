@@ -24,7 +24,8 @@ it('registers the page body and its copy for the plugin lifetime', async () => {
   ctx.provide('actionCards', { register })
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
-  const fiber = await ctx.use({ inject, apply })
+  const fiber = ctx.use({ inject, apply })
+  await fiber
   const descriptor = register.mock.calls[0]![0]
   expect(descriptor).toMatchObject({ action: 'create_personalized_page', locale: 'creationRecommendations' })
   expect(locale.bind('creationRecommendations')('heading')).toBe('Personalized pages')

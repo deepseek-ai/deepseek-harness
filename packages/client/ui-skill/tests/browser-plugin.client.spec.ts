@@ -93,7 +93,7 @@ async function bench(list: ListFn, addressed?: SessionId, opening: Pick<SessionF
   const presentation = providePresentation(ctx)
   const fiber = ctx.use({ inject: [...inject], apply })
   onTestFinished(async () => { await fiber.dispose() })
-  await fiber.await()
+  await fiber
   return { ctx, source: captured!, remote, fiber, openResource, sessions, presentation }
 }
 
@@ -135,7 +135,7 @@ describe('apply', () => {
     ctx.provide('sessions', { subagentAddress: () => undefined })
     new TestRemote(ctx, { skills: { list: listOk(CATALOG) } })
     const presentation = providePresentation(ctx)
-    await ctx.use({ inject: [...inject], apply }).await()
+    await ctx.use({ inject: [...inject], apply })
     const entry = presentation.slots.entries('tool.call.toolview')[0]
     expect(entry?.options).toMatchObject({ key: 'skill' })
     expect(entry?.locale).toBe('skill')
@@ -183,11 +183,11 @@ describe('apply', () => {
     ctx.provide('sidebarRight', { openResource: vi.fn() })
     // InputTriggerService itself injects 'sessions'; the stub unblocks its fiber.
     ctx.provide('sessions', {})
-    await ctx.use(InputTriggerService).await()
+    await ctx.use(InputTriggerService)
     new TestRemote(ctx, { skills: { list: listOk(CATALOG) } })
     const presentation = providePresentation(ctx)
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     const inputTriggers = ctx.get('inputTriggers') as InputTriggerService
     const rival = {
       trigger: '/' as const,

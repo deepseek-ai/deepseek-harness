@@ -111,7 +111,8 @@ describe('ArraySessionData', () => {
 
   it('expires with an in-place restart of its plugin, while the restarted instance creates', async () => {
     const ctx = new Context()
-    const fiber = await ctx.use(MemorySessionDataService)
+    const fiber = ctx.use(MemorySessionDataService)
+    await fiber
     const first = ctx.sessionData
     await fiber.restart()
     expect(original(ctx.sessionData)).not.toBe(original(first))

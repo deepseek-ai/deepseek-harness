@@ -84,7 +84,8 @@ describe('scripted subagent provider fixture', () => {
     await ctx.use(SessionProjectionRegistry)
     await mountWorkingDirectoryFixture(ctx)
     await ctx.use(SubagentRuntime)
-    const fiber = await scripted.mountScriptedProvider(ctx, { name: 'mock' })
+    const fiber = scripted.mountScriptedProvider(ctx, { name: 'mock' })
+    await fiber
     expect(ctx.subagents.getProvider('mock')).toBeDefined()
     expect(ctx.subagents.getProvider('spawn')).toBeUndefined()
     await fiber.dispose()

@@ -29,7 +29,8 @@ describe('fixed report limits', () => {
       ] } as never)
       let value: unknown
       f.ctx.provide('settings', { describe: () => [{ ns: 'other' }, { ns: 'locale', value }] } as never)
-      const integrated = await f.ctx.use(Timeline, {})
+      const integrated = f.ctx.use(Timeline, {})
+      await integrated
       for (const invalid of [undefined, null, {}, { preference: 1 }]) {
         value = invalid
         const prompt = await f.ctx.systemPrompt.assemble({ agent: f.agent, scope: f.agent })

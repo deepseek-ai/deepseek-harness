@@ -126,7 +126,7 @@ describe('WorkspaceFiles.readFileBytes', () => {
       cancelGraceMs: 2000,
       killGraceMs: 500,
       connectTimeoutMs: 10_000,
-    }).await()
+    })
     harness.ctx.effect(() => harness!.ctx.execHosts.register(
       { handle: harness!.ctx.execHosts.handle('dev-01'), displayName: 'dev-01' },
       inProcessTransport(),

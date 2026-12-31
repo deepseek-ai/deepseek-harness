@@ -1,5 +1,5 @@
 /** Remote's public root page and independent credentials over real HTTP admission. */
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import * as Connection from '@deepseek-ai/dsh-client-connection'
 import * as FrontendStatic from '@deepseek-ai/dsh-host-frontend-static'
 import * as Token from '@deepseek-ai/dsh-host-authentication-token'
@@ -64,10 +64,10 @@ async function mounted(withToken = false, releaseHeldRead?: () => void, publicSc
   })
   await ctx.use(FrontendStatic, { distIndex: index })
   const token = withToken ? ctx.use(Token, { cookieMaxAgeDays: 30 }) : undefined
-  await token?.await()
+  await token
   const config = RemoteConnection.Config({ ticketLifetimeMs: 120_000, pollIntervalMs: 1000 })
   const remote = ctx.use(RemoteConnection, config)
-  await remote.await()
+  await remote
   const service = owner(ctx)
   const send = (path: string, method = 'GET', headers: Record<string, string> = {}, body?: string): Promise<Reply> =>
     new Promise((resolve, reject) => {
@@ -311,7 +311,7 @@ it('keeps copied Token links and Remote credentials independent across provider 
   expect((await send('/', 'GET', { cookie: tokenCookie })).status).toBe(200)
 
   const resumed = ctx.use(RemoteConnection, config)
-  await resumed.await()
+  await resumed
   const restored = ctx.connection.admit({ headers: { host: authority, cookie: remoteCookie } })
   if ('rejection' in restored) throw new Error('Remote Cookie did not survive provider reload')
   expect(restored.peer).not.toBe(remoteAdmission.peer)
@@ -448,12 +448,13 @@ it.each(['signer', 'logout journal'])('withdraws Remote admission when disposed 
   const registerProvider = vi.spyOn(ctx.connection.authentication, 'register')
   const createPeer = vi.spyOn(ctx.connection, 'createPeer')
   const remote = ctx.use(RemoteConnection, RemoteConnection.Config({}))
-  const initializing = Promise.allSettled([remote.await()])
+  const initializing = remote.settle()
   await entered.promise
   const disposing = remote.dispose()
   release.resolve(undefined)
   await disposing
-  expect((await initializing).map(result => result.status)).toEqual(['fulfilled'])
+  // Initialization does not fail; the fiber ends disposed.
+  expect(await initializing).toMatchObject({ state: FiberState.DISPOSED })
   // Disposal requested during loading lets initialization finish; the unload that follows withdraws what it registered.
   expect(registerRoute).toHaveBeenCalled()
   expect(registerProvider).toHaveBeenCalled()

@@ -1,6 +1,6 @@
 /** Agent-scoped raw CUA and persistent program tool registrations. */
 import { extname } from 'node:path'
-import type { Context, Fiber } from '@deepseek-ai/cordis'
+import type { Context, Fiber, FiberState } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { scopeOf, scopeParentOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
 import NodePtcRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
@@ -25,6 +25,9 @@ import {
   readComputerUseRules,
   registerComputerUseSkill,
 } from './skill.ts'
+
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
 
 const programDescription = 'Run a TypeScript program to observe and operate desktop applications. '
   + 'The global cua object is ready to use; retain application and window objects across calls. '
@@ -449,9 +452,14 @@ var cua = connectCua(() => tools.cua);
           })
           return {
             async awaitReady(): Promise<void> {
-              if (!runtime.isDisposed) await runtime.await()
-              await initializer.await()
-              await programs?.await()
+              // Program tools wait for `workingDirectory`, which may be absent; only failed starts reject readiness.
+              for (const fiber of [runtime.isDisposed ? undefined : runtime, initializer]) {
+                const settled = await fiber?.settle()
+                if (settled?.state === FIBER_FAILED) throw settled.reason
+              }
+              // The initializer creates `programs` while it activates, so read it only after the initializer settled.
+              const settled = await programs?.settle()
+              if (settled?.state === FIBER_FAILED) throw settled.reason
               if (failedRemoval) throw failedRemoval.error
             },
             async dispose(): Promise<void> {

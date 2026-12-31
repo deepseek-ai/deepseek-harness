@@ -76,7 +76,7 @@ export async function apply(ctx: Context): Promise<void> {
       apply: mountRuntime,
     })
     yield child.dispose
-    ready = Promise.resolve(child).then(() => {})
+    ready = child.then(() => {})
   }, 'computer-use-cua-driver-native.runtime')
   try {
     await ready

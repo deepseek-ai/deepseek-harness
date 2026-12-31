@@ -386,7 +386,7 @@ export class ImMediaStore {
       const fetched = await this.fetch(ref, signal)
       const bytes = fetched.data.byteLength
       if (bytes > this.config.media.maxBytes) return { ref, bytes, skipped: 'too-large' }
-      const attachments = this.ctx.get('attachments')
+      const attachments = this.ctx.attachments
       return as === 'image'
         ? await this.storeImage(ref, fetched, attachments)
         : await this.storeFile(ref, fetched, attachments)

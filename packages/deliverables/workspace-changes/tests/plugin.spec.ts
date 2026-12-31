@@ -30,7 +30,8 @@ async function boot(config: Partial<WorkspaceChanges.Config> = {}) {
   await ctx.use(MemorySessionDataService)
   await ctx.use(LocalSubprocessRuntime)
   await ctx.use(LocalFileSystem)
-  const fiber = await ctx.use(WorkspaceChanges, config as WorkspaceChanges.Config)
+  const fiber = ctx.use(WorkspaceChanges, config as WorkspaceChanges.Config)
+  await fiber
   return { ctx, fiber }
 }
 
@@ -371,6 +372,125 @@ describe('workspace-changes in a repository', () => {
     await ctx.use(LocalFileSystem)
     await expect(ctx.use(WorkspaceChanges, { maxFiles: 0 } as WorkspaceChanges.Config)).rejects.toThrow('positive integer maxFiles')
     await expect(ctx.use(WorkspaceChanges, { diffTimeoutMs: 1.5 } as WorkspaceChanges.Config)).rejects.toThrow('positive integer diffTimeoutMs')
+  })
+
+  function spyGitCalls(ctx: Context) {
+    const calls: Array<{ subcommand: string; indexFile?: string | undefined }> = []
+    const realSpawn = ctx.subprocess.spawn.bind(ctx.subprocess)
+    vi.spyOn(ctx.subprocess, 'spawn').mockImplementation((spec) => {
+      // GitRunner prepends `-c core.hooksPath=/dev/null -c core.fsmonitor=false` before the subcommand.
+      const subcommand = spec.argv.slice(1).find((arg, index, list) => !arg.startsWith('-') && list[index - 1] !== '-c')
+      if (subcommand !== undefined) calls.push({ subcommand, indexFile: spec.env?.GIT_INDEX_FILE })
+      return realSpawn(spec)
+    })
+    return {
+      expectCounts(expected: Record<string, number>) {
+        for (const [name, count] of Object.entries(expected)) {
+          expect(calls.filter(call => call.subcommand === name), name).toHaveLength(count)
+        }
+      },
+      writeIndexes: () => calls.filter(call => call.subcommand === 'write-tree').map(call => call.indexFile),
+      clear: () => { calls.length = 0 },
+    }
+  }
+
+  it('reuses a persistent private index across multi-turn bash, file-tool, and between-turn flows', async () => {
+    const cwd = await repository()
+    const { ctx } = await boot()
+    const gitSpy = spyGitCalls(ctx)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('reuse-turns'), meta: { cwd } })
+    const agent = { session } as never
+    const runTurn = async (turn: number, work?: () => Promise<void>) => {
+      startTurn(session, turn)
+      await settle(ctx, session)
+      await work?.()
+      endTurn(session, turn)
+      await settle(ctx, session)
+    }
+
+    // Turn 1: cold seed writes once; read-only turn end reuses with no add, write-tree, or diff-tree.
+    let indexFile: string | undefined
+    await runTurn(1, async () => {
+      gitSpy.expectCounts({ add: 1, 'write-tree': 1 })
+      indexFile = gitSpy.writeIndexes()[0]
+      expect(indexFile).toBeDefined()
+      gitSpy.clear()
+      toolCall(session, 1, 'read', { file_path: 'a.txt' })
+    })
+    gitSpy.expectCounts({ add: 0, 'write-tree': 0, 'diff-tree': 0 })
+
+    // Turn 2: no tool results skips turn-end snapshot.
+    gitSpy.clear()
+    await runTurn(2)
+    gitSpy.expectCounts({ add: 0, 'write-tree': 0, 'diff-files': 1 })
+
+    // Turn 3: Bash edit updates on the same private index at turn-stopping; a later read-only tool writes nothing.
+    let turn3Seq = -1
+    gitSpy.clear()
+    await runTurn(3, async () => {
+      gitSpy.expectCounts({ add: 0, 'write-tree': 0 })
+      await writeFile(join(cwd, 'a.txt'), 'l1\nl2 bash\nl3\n')
+      toolCall(session, 3, 'bash', { command: 'edit a.txt' })
+      await ctx.serial('agent/turn-stopping', { agent, turn: 3, signal })
+      gitSpy.expectCounts({ add: 1, 'write-tree': 1 })
+      expect(gitSpy.writeIndexes()).toEqual([indexFile])
+      turn3Seq = announcedSeq(session)
+      gitSpy.clear()
+      toolCall(session, 3, 'read', { file_path: 'a.txt' })
+    })
+    gitSpy.expectCounts({ add: 0, 'write-tree': 0 })
+    expect(changes(ctx, session).filter(s => s.turn === 3).at(-1)?.files).toEqual([{ path: 'a.txt', display: 'a.txt', added: 1, deleted: 1 }])
+
+    // Between-turn user file enters turn 4's baseline on the same private index and stays out of turn 4's summary.
+    await writeFile(join(cwd, 'user-between.txt'), 'from user\n')
+    gitSpy.clear()
+    await runTurn(4, async () => {
+      gitSpy.expectCounts({ add: 1, 'write-tree': 1 })
+      expect(gitSpy.writeIndexes()).toEqual([indexFile])
+      gitSpy.clear()
+      toolCall(session, 4, 'read', { file_path: 'user-between.txt' })
+    })
+    gitSpy.expectCounts({ add: 0, 'write-tree': 0 })
+    expect(changes(ctx, session).filter(s => s.turn === 4)).toEqual([])
+
+    // Turn 5: file-tool mutation updates on the same private index and keeps earlier turn diffs readable.
+    await runTurn(5, async () => {
+      gitSpy.clear()
+      await mutate(ctx, session, 5, 'write', { file_path: 'b.txt', content: 'from tool\n' }, 'b.txt',
+        () => writeFile(join(cwd, 'b.txt'), 'from tool\n'))
+    })
+    gitSpy.expectCounts({ add: 1, 'write-tree': 1 })
+    expect(gitSpy.writeIndexes()).toEqual([indexFile])
+    expect(changes(ctx, session).filter(s => s.turn === 5)[0]?.files).toEqual([{ path: 'b.txt', display: 'b.txt', added: 1, deleted: 1 }])
+    expect(await ctx.workspaceChanges.diff(session.id, turn3Seq, 0, signal)).toMatchObject({ kind: 'text', path: 'a.txt' })
+
+    // Turn 6: failed file-tool call leaves disk unchanged and writes nothing.
+    await runTurn(6, async () => {
+      gitSpy.clear()
+      await mutate(ctx, session, 6, 'write', { file_path: 'b.txt', content: 'x' }, 'b.txt', () => Promise.resolve(), { isError: true })
+    })
+    gitSpy.expectCounts({ add: 0, 'write-tree': 0, 'hash-object': 0 })
+    expect(changes(ctx, session).filter(s => s.turn === 6)).toEqual([])
+  })
+
+  it('seeds an unborn repository on turn 1 and reuses its private index on turn 2', async () => {
+    const cwd = await scratchDir('dsh-workspace-changes-unborn-', cleanups)
+    git(cwd, 'init', '-q', '-b', 'main')
+    await writeFile(join(cwd, 'draft.txt'), 'draft\n')
+    const { ctx } = await boot()
+    const gitSpy = spyGitCalls(ctx)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('unborn'), meta: { cwd } })
+    for (const turn of [1, 2]) {
+      if (turn === 2) gitSpy.clear()
+      startTurn(session, turn)
+      await settle(ctx, session)
+      if (turn === 1) gitSpy.expectCounts({ 'write-tree': 1 })
+      toolCall(session, turn, 'read', { file_path: 'draft.txt' })
+      endTurn(session, turn)
+      await settle(ctx, session)
+    }
+    gitSpy.expectCounts({ add: 0, 'write-tree': 0 })
+    expect(changes(ctx, session)).toEqual([])
   })
 })
 

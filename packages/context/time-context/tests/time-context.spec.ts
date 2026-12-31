@@ -51,7 +51,8 @@ async function mount(config: Config = {}) {
   await ctx.use(MemorySessionDataService)
   await ctx.use(SessionProjectionRegistry)
   await ctx.use(AgentRegistry)
-  const fiber = await ctx.use(timeContext, config)
+  const fiber = ctx.use(timeContext, config)
+  await fiber
   return { ctx, fiber }
 }
 

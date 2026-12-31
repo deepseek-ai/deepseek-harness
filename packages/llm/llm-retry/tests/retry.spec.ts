@@ -123,9 +123,10 @@ async function harness(
   await ctx.use(AgentRegistry)
   beforeRetry?.(ctx)
   adapter.configureRetryPolicies(policies)
-  const retryFiber = await ctx.use(Object.assign(async (inner: Context) => {
+  const retryFiber = ctx.use(Object.assign(async (inner: Context) => {
     await retry.apply(inner, {}, internals)
   }, { inject: retry.inject }))
+  await retryFiber
   await ctx.use(AgentLoop, {})
   const disposeAdapter = ctx.llm.registerAdapter(['mock', 'other'], adapter)
   return { ctx, retryFiber, disposeAdapter }

@@ -77,7 +77,8 @@ async function setupWith(adapter: MockAdapter | GatedAdapter, park = true) {
   await ctx.use(SubagentRuntime)
   await ctx.use(SubagentSpawn, { providerName: 'spawn' })
   await ctx.use(SubagentFork, { providerName: 'fork' })
-  const controlFiber = await ctx.use(tool)
+  const controlFiber = ctx.use(tool)
+  await controlFiber
   ctx.llm.registerAdapter(['mock'], adapter)
   const parent = await createTestAgent(ctx, brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
   if (park) parkParent(ctx, parent)
@@ -498,7 +499,8 @@ describe('dsh-tool-subagent-control', () => {
     await ctx.use(AgentLoop, {})
     await mountWorkingDirectoryFixture(ctx)
     await ctx.use(SubagentRuntime)
-    const fiber = await ctx.use(tool, config)
+    const fiber = ctx.use(tool, config)
+    await fiber
     const parent = await createTestAgent(ctx, brandString<SessionId>('hmr-parent'), { provider: 'mock', model: 'mock' })
     const { agent: child } = await ctx.agents.create({
       sessionId: brandString<SessionId>('hmr-child'),
@@ -519,7 +521,8 @@ describe('dsh-tool-subagent-control', () => {
     await fiber.dispose()
     for (const name of names) expect(ctx.tools.get(name)).toBeUndefined()
     expect(await communication()).not.toContain('You are a subagent delegated by agent')
-    const reloaded = await ctx.use(tool)
+    const reloaded = ctx.use(tool)
+    await reloaded
     expect(await communication()).toContain('You are a subagent delegated by agent')
     for (const name of ['send_message', 'interrupt_agent', 'list_agents', 'wait_agent']) {
       expect(ctx.tools.getAll().filter(schema => schema.name === name)).toHaveLength(1)

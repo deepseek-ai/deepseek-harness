@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { watchConfig as watchExactConfig } from './watch-config.ts'
-import { Context, Inject, Service, type Fiber, type Plugin } from '@deepseek-ai/cordis'
+import { Context, Inject, Service, type Component, type Fiber, type FiberState } from '@deepseek-ai/cordis'
 import type { Entry, ModuleLoader, ModuleJob, ResolveResult } from '@deepseek-ai/cordis-plugin-loader'
 import type { Include } from '@deepseek-ai/cordis-plugin-include'
 import { FSWatcher, watch, type ChokidarOptions } from 'chokidar'
@@ -21,6 +21,9 @@ import { createRequire } from 'node:module'
 import picomatch from 'picomatch'
 import z from '@deepseek-ai/schemastery'
 
+/** Value mirror of the `FiberState.FAILED` const enum member, which has no runtime object to import. */
+const FIBER_FAILED = 3 as FiberState.FAILED
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Serialized plugin-code and configuration reloads. */
@@ -37,7 +40,7 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      * @param reloads Replaced plugins and their module locations.
      */
-    'hmr/reload'(reloads: Map<Plugin, Reload>): void
+    'hmr/reload'(reloads: Map<Component, Reload>): void
   }
 }
 
@@ -86,7 +89,7 @@ export interface Reload {
   filename: string
   /** Original namespaces and URLs of all entry modules participating in this runtime replacement. */
   modules: ReloadModules
-  runtime?: Plugin.Runtime | undefined
+  runtime?: Component.Runtime | undefined
 }
 
 /** Entry names with distinct namespaces; iteration falls back to undefined only for names without a loaded namespace. */
@@ -145,13 +148,18 @@ type ReloadFiber = {
   moduleNamespace: unknown
 }
 
-type ReloadModule = { filename: string; moduleNamespace: unknown; plugin: Plugin }
+type ReloadModule = { filename: string; moduleNamespace: unknown; plugin: Component }
 
 /** Entry modules belonging to one runtime, keyed by their original namespaces across replacement. */
 class ReloadModules {
   private readonly modules = new Map<unknown, ReloadModule>()
 
-  static include(reloads: ReadonlyMap<Plugin, Reload>, plugin: Plugin, job: ModuleJob, runtime: Plugin.Runtime | undefined): boolean {
+  static include(
+    reloads: ReadonlyMap<Component, Reload>,
+    plugin: Component,
+    job: ModuleJob,
+    runtime: Component.Runtime | undefined,
+  ): boolean {
     let info = reloads.get(plugin)
     if (info === undefined && runtime) info = [...reloads.values()].find(info => info.runtime === runtime)
     if (info === undefined) return false
@@ -159,7 +167,7 @@ class ReloadModules {
     return true
   }
 
-  add(job: ModuleJob, plugin: Plugin): this {
+  add(job: ModuleJob, plugin: Component): this {
     assert(job.module, `HMR pending module is missing: ${job.url}`)
     const moduleNamespace: unknown = job.module.getNamespace()
     this.modules.set(moduleNamespace, { filename: job.url, moduleNamespace, plugin })
@@ -174,18 +182,18 @@ class ReloadModules {
         continue
       }
       const moduleNamespace: unknown = await loader.import(filename, getOuterStack)
-      const plugin = loader.unwrapExports(moduleNamespace) as Plugin
+      const plugin = loader.unwrapExports(moduleNamespace) as Component
       replacements.modules.set(originalNamespace, { filename, moduleNamespace, plugin })
     }
     return replacements
   }
 
-  *getActiveImplementations(ctx: Context, plugin: Plugin, fibers: readonly ReloadFiber[]): Generator<[ReloadFiber, Plugin]> {
+  *getActiveImplementations(ctx: Context, plugin: Component, fibers: readonly ReloadFiber[]): Generator<[ReloadFiber, Component]> {
     const callbacks = new Set([...this.modules.values()].map(value => ctx[Context.components].resolve(value.plugin)))
     const implementations = fibers.map((previousFiber) => {
       if (previousFiber.entry === undefined) return [previousFiber, plugin] as const
       const replacement = this.modules.get(previousFiber.moduleNamespace)
-      const implementation = replacement ? replacement.plugin : ctx.loader.unwrapExports(previousFiber.moduleNamespace) as Plugin
+      const implementation = replacement ? replacement.plugin : ctx.loader.unwrapExports(previousFiber.moduleNamespace) as Component
       callbacks.add(ctx[Context.components].resolve(implementation))
       return [previousFiber, implementation] as const
     })
@@ -253,7 +261,7 @@ class Hmr extends Service {
   private stashed = new Set<string>()
   private operations: Promise<unknown> = Promise.resolve()
   private readonly executing = new AsyncLocalStorage<boolean>()
-  private applicationReady: Promise<boolean> = Promise.resolve(true)
+  private profileScope?: ProfileScope
   private closing = false
   private readonly configPaths = new Set<string>()
   private readonly manifests = new PackageManifests()
@@ -261,23 +269,49 @@ class Hmr extends Service {
   /** Every module statically reachable from the process entry point, including those under node_modules; collected on first use. */
   private hostModules!: () => Promise<Set<string>>
 
+  // Include can still keep HMR active while an unloading ancestor waits for this queue to drain.
+  private isClosing(): boolean {
+    let fiber = this.ownerContext.fiber
+    while (true) {
+      if (!fiber.isLive) return true
+      if (!fiber.runtime) return this.closing
+      fiber = fiber.parent.fiber
+    }
+  }
+
   /** Serialize a caller-owned mutation with all automatic reload paths.
    * @param operation Work that must not overlap module or configuration replacement.
    * @returns The operation result after its asynchronous work completes.
+   * @throws If a transaction is nested or shutdown begins before the operation starts.
    */
   runExclusive<T>(operation: () => Promise<T>): Promise<T> {
     if (this.executing.getStore()) return Promise.reject(new Error('HMR transactions cannot be nested'))
+    if (this.isClosing()) return Promise.reject(disposedError())
     const task = this.operations.then(async () => {
-      if (this.closing) throw new Error('HMR is disposed')
+      if (this.isClosing()) throw disposedError()
       return this.executing.run(true, operation)
     })
     this.operations = task.catch(() => {})
     return task
   }
 
-  private runReload(operation: () => Promise<void>): Promise<void> {
+  /**
+   * Queue an automatic reload after application startup.
+   * @param operation Reload to run inside the transaction queue.
+   * @param scope Profile scope whose watch queued the reload; the reload is skipped once that scope ends.
+   */
+  private runReload(operation: () => Promise<void>, scope?: ProfileScope): Promise<void> {
+    if (this.isClosing()) return Promise.resolve()
     return this.runExclusive(async () => {
-      if (await this.applicationReady) await operation()
+      if (scope !== undefined) {
+        if (!await scope.ready || scope !== this.profileScope) return
+      } else {
+        // A module or standalone configuration reload waits for the current profile's startup, but outlives that
+        // profile: a scope resolves `ready` to false only when it ends, so the loop moves on to its successor, if any.
+        let current = this.profileScope
+        while (current !== undefined && !await current.ready) current = this.profileScope
+      }
+      if (!this.isClosing()) await operation()
     })
   }
 
@@ -286,20 +320,31 @@ class Hmr extends Service {
    * @param refresh Rebuilds configuration from its current files and awaits Loader completion.
    * @returns Disposer closing this registration and waiting for its pending refresh.
    */
-  async watchConfig(filename: string, refresh: () => Promise<void>): Promise<() => Promise<void>> {
+  watchConfig(filename: string, refresh: () => Promise<void>): Promise<() => Promise<void>> {
+    return this.watchInScope(this.ownerContext, filename, refresh)
+  }
+
+  private async watchInScope(
+    ctx: Context, filename: string, refresh: () => Promise<void>, scope?: ProfileScope,
+  ): Promise<() => Promise<void>> {
     const paths = [resolve(filename), canonicalPath(filename)]
     if (paths.some(path => this.configPaths.has(path))) throw new Error(`config path already registered: ${filename}`)
-    for (const path of paths) this.configPaths.add(path)
+    const release = ctx.effect(() => {
+      for (const path of paths) this.configPaths.add(path)
+      return () => { for (const path of paths) this.configPaths.delete(path) }
+    })
     try {
+      // HMR's own disposal drains the operation queue. A profile scope's disposal only closes its watches: an in-flight
+      // recomposition can wait for the provider whose removal ends that scope.
+      const drained = scope === undefined ? () => this.executing.getStore() === true : () => true
       const dispose = await this.executing.exit(() => watchExactConfig(
-        this.ownerContext, filename, this.config, () => this.runReload(refresh), () => this.executing.getStore() === true,
+        ctx, filename, this.config, () => this.runReload(refresh, scope), drained,
       ))
       return async () => {
-        await dispose()
-        for (const path of paths) this.configPaths.delete(path)
+        try { await dispose() } finally { await release() }
       }
     } catch (error) {
-      for (const path of paths) this.configPaths.delete(path)
+      await release()
       throw error
     }
   }
@@ -364,12 +409,12 @@ class Hmr extends Service {
       this.manifests.dispose()
     }
 
-    const profile = this.ownerContext.get('profileContext')
-    if (profile !== undefined) {
-      const ready = this.ownerContext.get('appReady')
+    // Standalone HMR runs without a profile; only a failed profile watch registration rejects activation.
+    const profileInject = this.ownerContext.inject(['profileContext'], async (ctx) => {
+      const profile = ctx.profileContext
+      const ready = ctx.get('appReady')
       if (ready === undefined) throw new Error('Profile HMR requires application readiness')
       const started = Promise.withResolvers<boolean>()
-      this.applicationReady = started.promise
       const unsubscribe = ready.onReady(() => {
         // Plugins started with the application are recorded; modules loaded later are compared by modification time.
         try {
@@ -380,7 +425,13 @@ class Hmr extends Service {
         }
         started.resolve(true)
       })
-      yield () => { unsubscribe(); started.resolve(false); return Promise.resolve() }
+      const scope: ProfileScope = { ctx, ready: started.promise }
+      this.profileScope = scope
+      ctx.effect(() => () => {
+        delete this.profileScope
+        started.resolve(false)
+        unsubscribe()
+      })
       const manifestPath = join(profile.dir, 'package.json')
       // A file named by several layers or repeated `--patch` options, under any spelling, is watched and compared once.
       const canonicalFiles = new Set<string>()
@@ -410,9 +461,11 @@ class Hmr extends Service {
         lastBundles = bundles
         for (const diagnostic of warnings) this.ctx.logger.warn(diagnostic)
       }
-      for (const filename of patchFiles) await this.watchConfig(filename, () => refresh(false))
-      await this.watchConfig(manifestPath, () => refresh(true))
-    }
+      for (const filename of patchFiles) await this.watchInScope(ctx, filename, () => refresh(false), scope)
+      await this.watchInScope(ctx, manifestPath, () => refresh(true), scope)
+    })
+    const profileSettled = await profileInject.settle()
+    if (profileSettled.state === FIBER_FAILED) throw profileSettled.reason
 
     const { loader } = this.ctx
     const { root, ignored } = this.config
@@ -442,8 +495,7 @@ class Hmr extends Service {
 
     const changed = new Set<string>()
     const dispatch = this.ctx.debounce(() => {
-      void this.runExclusive(async () => {
-        if (!await this.applicationReady) return
+      void this.runReload(async () => {
         const batch = [...changed]
         changed.clear()
         const includes = new Set<Include>()
@@ -590,12 +642,12 @@ class Hmr extends Service {
   private async partialReload() {
     await this.analyzeChanges()
 
-    const pending = new Map<ModuleJob, Plugin>()
-    const reloads = new Map<Plugin, Reload>()
+    const pending = new Map<ModuleJob, Component>()
+    const reloads = new Map<Component, Reload>()
     const moduleUrls = EntryNamespaces.getModuleUrls(this.internal)
 
     // Build a map of plugin names per config tree URL.
-    // Plugin entry files are treated as atomic reload units.
+    // Component entry files are treated as atomic reload units.
     const nameMap = new Map<string, EntryNamespaces>()
     for (const entry of this.ctx.loader.entries()) {
       const baseUrl = entry.parent.tree.ctx.baseUrl
@@ -612,7 +664,7 @@ class Hmr extends Service {
           const { url } = await names.resolve(name, baseUrl, moduleNamespace)
           if (this.declined.has(url)) continue
           const job = this.esmJob(url)
-          const plugin = this.ctx.loader.unwrapExports(job?.module?.getNamespace()) as Plugin | undefined
+          const plugin = this.ctx.loader.unwrapExports(job?.module?.getNamespace()) as Component | undefined
           if (!job || !plugin) continue
           pending.set(job, plugin)
           this.declined.add(url)
@@ -661,7 +713,7 @@ class Hmr extends Service {
       }),
     }))
     type ReloadAttempt = (typeof generations)[number] & {
-      replacement: Plugin
+      replacement: Component
       replacements: ReloadModules
       activated: Fiber[]
     }
@@ -669,7 +721,7 @@ class Hmr extends Service {
     try {
       for (const generation of generations) {
         const moduleNamespace: unknown = await this.ctx.loader.import(generation.filename, this.getOuterStack)
-        const replacement = this.ctx.loader.unwrapExports(moduleNamespace) as Plugin
+        const replacement = this.ctx.loader.unwrapExports(moduleNamespace) as Component
         const replacements = await generation.modules.importRemaining(this.ctx.loader, this.getOuterStack, {
           filename: generation.filename, moduleNamespace, plugin: replacement,
         })
@@ -682,34 +734,34 @@ class Hmr extends Service {
     }
 
     const reload = async (
-      plugin: Plugin,
+      plugin: Component,
       fibers: (typeof generations)[number]['fibers'],
       replacements = new ReloadModules(),
       activated: Fiber[] = [],
     ) => {
       for (const [previousFiber, implementation] of replacements.getActiveImplementations(this.ctx, plugin, fibers)) {
-        const wrapper = previousFiber.fiber.parent[Context.components].use(implementation, previousFiber.config, this.getOuterStack)
-        const fiber = wrapper.ctx.fiber
+        const fiber = previousFiber.fiber.parent[Context.components].use(implementation, previousFiber.config, this.getOuterStack)
         if (previousFiber.entry !== undefined) {
           fiber.entry = previousFiber.entry
-          // Like Loader activation, store the registry wrapper; identity checks compare `.ctx.fiber`.
-          previousFiber.entry.fiber = wrapper
+          previousFiber.entry.fiber = fiber
         }
         activated.push(fiber)
       }
-      await Promise.all(activated.map(fiber => fiber.await()))
+      // A replacement waiting for services is as pending as the fiber it replaced; only a failed start rolls back.
+      for (const settled of await Promise.all(activated.map(fiber => fiber.settle()))) {
+        if (settled.state === FIBER_FAILED) throw settled.reason
+      }
     }
 
-    const removed = new Set<Plugin>()
+    const removed = new Set<Component>()
     try {
       for (const { previous: plugin, replacement, filename, runtime, fibers, replacements, activated } of attempts) {
         if (!runtime) continue
         const path = relative(this.baseDir, fileURLToPath(filename))
 
         removed.add(plugin)
-        // Disposal clears a fiber's stored failure, so awaiting a deleted fiber only waits for its teardown.
         this.ctx[Context.components].delete(plugin)
-        await Promise.all(fibers.map(({ fiber }) => fiber.await()))
+        await Promise.all(fibers.map(({ fiber }) => fiber.settle()))
 
         try {
           await reload(replacement, fibers, replacements, activated)
@@ -730,7 +782,7 @@ class Hmr extends Service {
             if (runtime && this.ctx[Context.components].get(runtime.callback) === runtime) {
               const replacementFibers = [...runtime.fibers]
               this.ctx[Context.components].delete(runtime.callback)
-              await Promise.all(replacementFibers.map(fiber => fiber.await()))
+              await Promise.all(replacementFibers.map(fiber => fiber.settle()))
             }
           }
           await reload(plugin, fibers)
@@ -866,11 +918,11 @@ class Hmr extends Service {
    * @param url Loaded module URL.
    * @returns The exported plugins.
    */
-  private pluginsOf(url: string): Plugin[] {
+  private pluginsOf(url: string): Component[] {
     const namespace = namespaceOf(this.esmJob(url))
     const required = url.startsWith('file:') ? commonJsCache()[fileURLToPath(url)] : undefined
     const exports: unknown = required?.loaded === true ? required.exports : undefined
-    return [namespace, exports].filter(value => value !== undefined).map(value => this.ctx.loader.unwrapExports(value) as Plugin)
+    return [namespace, exports].filter(value => value !== undefined).map(value => this.ctx.loader.unwrapExports(value) as Component)
   }
 
   /**
@@ -884,7 +936,7 @@ class Hmr extends Service {
     // Deleting the runtime stops its fibers without the Loader recording the entries as disabled.
     for (const plugin of plan.plugins) this.ctx[Context.components].delete(plugin)
     // Cordis contains disposal failures in the fiber, which logs them.
-    await Promise.allSettled([...plan.fibers].map(fiber => fiber.await()))
+    await Promise.all([...plan.fibers].map(fiber => fiber.settle()))
   }
 
   /**
@@ -931,8 +983,10 @@ class Hmr extends Service {
    */
   async reconcileProfile(requiredIds: readonly string[] = []): Promise<ProfileReconciliation> {
     if (this.executing.getStore() !== true) throw new Error('HMR profile reconciliation must run inside runExclusive')
-    const profile = this.ownerContext.get('profileContext')
-    if (profile === undefined) throw new Error('HMR profile reconciliation requires profileContext')
+    const scope = this.profileScope
+    if (!scope) throw new Error('HMR profile reconciliation requires profileContext')
+    if (this.isClosing()) throw disposedError()
+    const profile = scope.ctx.profileContext
     // Entries this recomposition stops start again, and fail it when they cannot.
     const running = [...this.ctx.loader.entries()].filter(entry => entry.fiber?.isReady)
     // Read while the packages are still on disk, so a removed link's target is known in its real spellings.
@@ -973,6 +1027,8 @@ class Hmr extends Service {
           return job !== undefined && namespaceOf(job) === undefined
         }))
       }, undefined)
+      // Entries stopped above start again only through this recomposition, so only shutdown abandons it.
+      if (this.isClosing()) throw disposedError()
       const result = await recomposeProfile(this.ownerContext[Context.root], patches, 'dsh', { requiredIds, running })
       const restartReason = compared === undefined || unavailable ? 'module-comparison' : result.restartReason
       return { warnings: result.warnings, pending, ...restartReason === undefined ? {} : { restartReason } }
@@ -992,6 +1048,16 @@ class Hmr extends Service {
   }
 }
 
+/** The `profileContext` child scope HMR watches the profile from, with its application-startup outcome. */
+interface ProfileScope {
+  readonly ctx: Context
+  readonly ready: Promise<boolean>
+}
+
+function disposedError(): Error {
+  return new Error('HMR is disposed')
+}
+
 /** Loaded profile modules compared with disk, with the roots that bound them. */
 interface ProfileComparison {
   roots: string[]
@@ -1004,7 +1070,7 @@ interface ReplacementPlan {
   pending: PendingModule[]
   evicted: Set<string>
   manifests: Set<string>
-  plugins: Set<Plugin>
+  plugins: Set<Component>
   fibers: Set<Fiber>
 }
 

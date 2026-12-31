@@ -83,7 +83,7 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   ctx.provide('remote:workspaceFiles', { read, readBytes } as never)
   const fiber = ctx.use({ inject: [...inject], apply }, syncedConfig<DocumentPreviewConfig>(values))
   onTestFinished(async () => { await fiber.dispose() })
-  await fiber.await()
+  await fiber
   return { ctx, tabs, registered, dictionaries, fiber, read, readBytes }
 }
 

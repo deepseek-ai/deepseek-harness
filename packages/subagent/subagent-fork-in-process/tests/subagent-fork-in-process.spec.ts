@@ -331,7 +331,8 @@ describe('dsh-subagent-fork-in-process', () => {
     await mountWorkingDirectoryFixture(ctx)
     await ctx.use(SubagentRuntime)
     await ctx.use(AgentRegistry)
-    const fiber = await ctx.use(fork, { providerName: 'fork' })
+    const fiber = ctx.use(fork, { providerName: 'fork' })
+    await fiber
     expect(ctx.subagents.getProvider('fork')).toBeDefined()
     await fiber.dispose()
     expect(ctx.subagents.getProvider('fork')).toBeUndefined()

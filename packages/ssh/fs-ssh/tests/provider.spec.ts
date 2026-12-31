@@ -26,7 +26,14 @@ async function setup() {
     resolve(): SandboxExecutionPolicy { return { mode: 'read-only', workspaceRoot: '/remote/work' } }
   }
   const ctx = new Context()
-  const fibers = [await ctx.use(WireConnection), await ctx.use(Policy), await ctx.use(SshFileSystem)]
+  // Each provider is active before its consumer mounts: a fiber awaited while its dependency still loads is pending.
+  const connection = ctx.use(WireConnection)
+  await connection
+  const policy = ctx.use(Policy)
+  await policy
+  const fileSystem = ctx.use(SshFileSystem)
+  await fileSystem
+  const fibers = [connection, policy, fileSystem]
   onTestFinished(async () => { for (const fiber of fibers.reverse()) await fiber.dispose() })
   return { fs: ctx.fs, dispatch }
 }

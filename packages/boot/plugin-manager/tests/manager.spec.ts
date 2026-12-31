@@ -101,7 +101,8 @@ async function fixture(reload: 'live' | 'startup' = 'live', overlay = false, pre
   let stopHmr = async () => {}
   if (reload === 'live') {
     await ctx.use(Timer)
-    const owner = await ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+    const owner = ctx.use(Hmr, { root: [], ignored: [], debounce: 0 })
+    await owner
     stopHmr = () => owner.dispose()
     await ctx.hmr.runExclusive(async () => {})
   }

@@ -13,7 +13,7 @@ describe('mountClient', () => {
     const ctx = new Context()
     const unmount = vi.fn()
     const mount = vi.fn((_container: HTMLElement) => unmount)
-    provideRenderer(ctx, mount)
+    await provideRenderer(ctx, mount)
     const container = document.createElement('div')
 
     await mountClient(ctx, container)

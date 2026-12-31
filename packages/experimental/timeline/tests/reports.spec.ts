@@ -1126,7 +1126,8 @@ describe('background summaries through a real agent loop', () => {
     const f = await setup()
     fixtures.push(f)
     await f.ctx.use(AuxiliaryModel)
-    const scoped = await createScope(f.ctx, {}).ctx.isolate('timeline').use(Timeline, { intervalMs: 60000 })
+    const scoped = createScope(f.ctx, {}).ctx.isolate('timeline').use(Timeline, { intervalMs: 60000 })
+    await scoped
     const tasks = () => f.ctx.auxiliaryModel.list().map(task => task.id)
     expect(tasks()).toEqual(['timeline-report'])
     await f.plugin.dispose()
@@ -1138,7 +1139,8 @@ describe('background summaries through a real agent loop', () => {
     const f = await setup({ intervalMs: 60000 })
     fixtures.push(f)
     const parent = {}
-    const scoped = await createScope(f.ctx, parent).ctx.isolate('timeline').use(Timeline, { intervalMs: 60000 })
+    const scoped = createScope(f.ctx, parent).ctx.isolate('timeline').use(Timeline, { intervalMs: 60000 })
+    await scoped
     try {
       const { agent } = await f.ctx.agents.create({
         sessionId: SessionId('timeline-shared-projection'),
@@ -1164,7 +1166,8 @@ describe('background summaries through a real agent loop', () => {
     const f = await setup({ intervalMs: 60000 })
     fixtures.push(f)
     const parent = {}
-    const scoped = await createScope(f.ctx, parent).ctx.isolate('timeline').use(SecondTimeline, { intervalMs: 60000 })
+    const scoped = createScope(f.ctx, parent).ctx.isolate('timeline').use(SecondTimeline, { intervalMs: 60000 })
+    await scoped
     try {
       const { agent } = await f.ctx.agents.create({
         sessionId: SessionId('timeline-second-copy'),
@@ -1206,7 +1209,8 @@ describe('background summaries through a real agent loop', () => {
     const f = await setup({ intervalMs: 60000 })
     fixtures.push(f)
     const parent = {}
-    const scoped = await createScope(f.ctx, parent).ctx.isolate('timeline').use(Timeline, { intervalMs: 60000 })
+    const scoped = createScope(f.ctx, parent).ctx.isolate('timeline').use(Timeline, { intervalMs: 60000 })
+    await scoped
     f.ctx.tools.register(defineTool({
       name: 'todo_write', description: 'Inherited Todo', parameters: {}, output: textOutput,
       execute: () => Promise.resolve('Unexpected write'),

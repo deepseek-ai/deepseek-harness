@@ -94,7 +94,7 @@ async function serviceBench() {
     sessionOf: (ctx: Context) => [...bindings.values()].find(binding => binding.ctx === ctx)?.session,
     binding: (id: SessionId) => bindings.get(id),
   } as never)
-  await root.use(InputTriggerService).await()
+  await root.use(InputTriggerService)
   const inputTriggers = root.get('inputTriggers') as InputTriggerService
   const mint = (key: string) => {
     const id = sid(key)
@@ -165,7 +165,7 @@ describe('registerSource', () => {
         )
       },
     })
-    await fiber.await()
+    await fiber
     controller.track('/g', 2, { tier: 'plain' }, 1)
     await tick()
     expect(controller.menu.getSnapshot().open).toBe(true)

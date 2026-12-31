@@ -263,7 +263,7 @@ describe('Session status pending interactions', () => {
         service = b.create(scope)
       },
     })
-    await fiber.await()
+    await fiber
     if (service === undefined) throw new Error('UiSessionStatus did not start')
     expect(b.subscribed()).toBe(true)
     const before = service.getSnapshot()

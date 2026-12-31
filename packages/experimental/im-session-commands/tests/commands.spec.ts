@@ -888,7 +888,8 @@ describe('lifecycle', () => {
     await disposing
 
     // The domain opened during the cancelled startup was closed, so mounting again succeeds without `already-open`.
-    const remounted = await ctx.use(sessionCommandsPlugin, Config({}))
+    const remounted = ctx.use(sessionCommandsPlugin, Config({}))
+    await remounted
     await remounted.dispose()
     await ctx.fiber.dispose()
   })

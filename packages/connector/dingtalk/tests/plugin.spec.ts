@@ -87,7 +87,8 @@ describe('DingTalk plugin', () => {
   })
 
   it('gives the dws path and the script PATH prefix in runtime context, and withdraws them and the skills on disposal', async () => {
-    const fiber = await ctx.use(Dingtalk, { ...CONFIG, binDir, skillsDir })
+    const fiber = ctx.use(Dingtalk, { ...CONFIG, binDir, skillsDir })
+    await fiber
     expect(await runtimeContext()).toEqual([{
       name: 'dingtalk:cli',
       text: cliPathContextText(
@@ -103,7 +104,8 @@ describe('DingTalk plugin', () => {
   })
 
   it('shows the account on the Plugins page while the registry runs, and withdraws it with the plugin', async () => {
-    const fiber = await ctx.use(Dingtalk, { ...CONFIG, binDir, skillsDir })
+    const fiber = ctx.use(Dingtalk, { ...CONFIG, binDir, skillsDir })
+    await fiber
     expect(host.pages).toHaveLength(1)
     expect(host.pages[0]).toMatchObject({ key: DINGTALK_PACKAGE, packageName: DINGTALK_PACKAGE })
 

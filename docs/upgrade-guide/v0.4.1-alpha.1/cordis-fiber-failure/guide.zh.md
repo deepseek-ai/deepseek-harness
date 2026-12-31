@@ -9,7 +9,7 @@ description: "Cordis fiber 现在以被抛出的原值拒绝等待调用，并�
 
 ## 变更
 
-插件抛出非 `Error` 值而导致 fiber 失败时，`fiber.await()` 现在拒绝为被抛出的原值，而不是包裹它的 `Error`。`undefined`、`null`、`0`、`''` 和 symbol 都是合法的失败值，并使 fiber 进入 `FAILED`。fiber 自身的错误日志仍会把这类值包装为带调用栈的 `Error`。释放 fiber 会清除保存的失败，因此在失败加载仍在卸载时被释放的 fiber，等待其结果不再重抛旧错误。捕获 `fiber.await()` 拒绝或在日志中记录被拒绝插件值的插件会受影响。
+插件抛出非 `Error` 值而导致 fiber 失败时，`fiber.await()` 现在拒绝为被抛出的原值，而不是包裹它的 `Error`。`undefined`、`null`、`0`、`''` 和 symbol 都是合法的失败值，并使 fiber 进入 `FAILED`。fiber 自身的错误日志仍会把这类值包装为带调用栈的 `Error`。释放 fiber 会清除保存的失败，因此对在失败加载仍在卸载时被释放的 fiber，已弃用的 `fiber.await()` 正常解析、不再重抛旧错误，`await fiber` 则以 `FiberError('DISPOSED')` 拒绝，而不是旧的失败。捕获 `fiber.await()` 拒绝或在日志中记录被拒绝插件值的插件会受影响。
 
 ## 迁移
 

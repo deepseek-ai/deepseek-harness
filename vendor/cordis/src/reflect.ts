@@ -7,16 +7,16 @@ import { Fiber } from './fiber.ts'
 declare module './context.ts' {
   interface Context {
     /**
-     * Read a service from the store without the inject requirement.
+     * Get a service value without requiring `inject`.
+     *
+     * Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not ready (`fiber.isReady` is false) is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
      *
      * @param name — the service name.
-     * @param strict — when `true` (default), only return implementations
-     * whose providing fiber is currently active.
-     * @returns the service value, or `undefined` when not (yet) provided.
+     * @returns the service value, or `undefined` when not available.
      */
-    get<K extends string & keyof this>(name: K, strict?: boolean): undefined | this[K]
+    get<K extends string & keyof this>(name: K): undefined | this[K]
     /** Same as above for service names outside the typed `Context` surface. */
-    get(name: string, strict?: boolean): any
+    get(name: string): any
     /**
      * Overwrite a provided service's value.
      *
@@ -209,7 +209,7 @@ export class ServiceRegistry {
 
         // a fiber-less def site cannot declare `inject` at all, so it keeps the unchecked root access.
         const defSite = (ctx[symbols.shadow] as Context | undefined) ?? ctx
-        if (!defSite.fiber.runtime) return ctx[symbols.services].get(name, false)
+        if (!defSite.fiber.runtime) return getTraceable(ctx, ctx[symbols.services]._getImpl(name, false)?.value)
         return ctx.events.waterfall('internal/get', ctx, name, error, () => {
           const result = locate(defSite, name)
           if (!result) throw error
@@ -277,15 +277,21 @@ export class ServiceRegistry {
   }
 
   /**
-   * Read a service from the store without the inject requirement.
+   * Get a service value without requiring `inject`.
+   *
+   * Returns `undefined` when no fiber provides the service in the current isolation realm. An implementation from a provider that is not ready (`fiber.isReady` is false) is still returned when the calling fiber or one of its ancestors provides it, or when the calling code has the service injected.
    *
    * @param name — the service name.
-   * @param strict — when `true`, only return implementations whose providing
-   * fiber is currently active.
-   * @returns the service value, or `undefined` when not (yet) provided.
+   * @returns the service value, or `undefined` when not available.
    */
-  get(name: string, strict = true) {
-    return getTraceable(this.ctx, this._getImpl(name, strict)?.value)
+  get(name: string) {
+    const impl = this._getImpl(name, false)
+    if (!impl) return
+    if (!impl.ctx.fiber.isReady) {
+      const defSite = this[symbols.caller] ?? this.ctx
+      if (locate(defSite, name)?.impl !== impl) return
+    }
+    return getTraceable(this.ctx, impl.value)
   }
 
   _getImpl(name: string, strict = true) {

@@ -36,7 +36,7 @@
     - button "Detailed"
   - region "Interaction and shortcuts":
     - heading "Interaction and shortcuts" [level=3]
-    - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
+    - text: Send behavior while busy While the agent is running, Send uses this mode, as does Enter when the composer is collapsed. Cmd/Ctrl+Enter uses the other mode.
     - button "Queue"
     - text: Keyboard shortcuts
     - paragraph: View and edit available shortcuts and input actions

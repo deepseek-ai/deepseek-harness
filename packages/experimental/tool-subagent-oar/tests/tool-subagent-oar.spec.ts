@@ -39,9 +39,10 @@ async function setup() {
 it('selects one configured provider per call and exposes only task inputs', async (test) => {
   const { ctx, parent, calls } = await setup()
   test.onTestFinished(() => ctx.fiber.dispose())
-  const fiber = await ctx.use(externalTool, {
+  const fiber = ctx.use(externalTool, {
     providers: { codex: 'codex-provider', claude: 'claude-provider', future: 'future-provider' },
   })
+  await fiber
   const schema = ctx.tools.getAll().find(tool => tool.name === 'subagent_oar')
   expect(schema?.parameters.required).toEqual(['runtime', 'description', 'prompt'])
   expect(Object.keys(schema?.parameters.properties as Record<string, unknown>).sort()).toEqual(['description', 'name', 'prompt', 'runtime'])

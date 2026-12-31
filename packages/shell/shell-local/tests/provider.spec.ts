@@ -1,5 +1,5 @@
 /** Shared provider activation, budget validation and cancellation before spawn. */
-import { Context, Service } from '@deepseek-ai/cordis'
+import { Context, FiberState, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { expect, it, onTestFinished } from 'vitest'
 import { LocalShellConfigFields, LocalShellExecutor } from '../src/index.ts'
@@ -28,9 +28,11 @@ class Subprocess extends Service {
 it('activates only while the inherited subprocess service is available', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await ctx.use(TestProvider)
+  const provider = ctx.use(TestProvider)
+  expect(await provider.settle()).toMatchObject({ state: FiberState.PENDING, inject: ['subprocess'] })
   expect(ctx.get('shell')).toBeUndefined()
-  const backend = await ctx.use(Subprocess)
+  const backend = ctx.use(Subprocess)
+  await backend
   expect(ctx.shell).toBeInstanceOf(TestProvider)
   await backend.dispose()
   expect(ctx.get('shell')).toBeUndefined()

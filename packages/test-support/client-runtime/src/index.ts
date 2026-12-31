@@ -9,7 +9,7 @@
  * this compilation unit sees only the runtime's 'root' row, but consumer
  * programs merge their own keys in; the rule fires on the narrow-map view. */
 import { Context, Inject } from '@deepseek-ai/cordis'
-import type { Fiber, Plugin } from '@deepseek-ai/cordis'
+import type { Fiber, Component } from '@deepseek-ai/cordis'
 import { createElement, Fragment, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { act, render, within } from '@testing-library/react'
@@ -306,14 +306,14 @@ export class SlotTestRuntime {
     registerDomSnapshotSerializer()
     const ctx = new Context()
     const fiber = ctx.use(SlotRegistry)
-    await fiber.await()
+    await fiber
     const runtime = new SlotTestRuntime(ctx, ctx.get('slots') as SlotRegistry)
-    await ctx.use(allowAllAccessPlugin).await()
+    await ctx.use(allowAllAccessPlugin)
     const responsive = ctx.use(StaticUiResponsive)
-    await responsive.await()
+    await responsive
     runtime.releaseResponsive = () => runtime.stabilizer(() => responsive.dispose())
-    await ctx.use({ inject: [...uiSessionInject], apply: applyUiSession }).await()
-    await ctx.use({ inject: [...sessionStatusInject], apply: applySessionStatus }).await()
+    await ctx.use({ inject: [...uiSessionInject], apply: applyUiSession })
+    await ctx.use({ inject: [...sessionStatusInject], apply: applySessionStatus })
     return runtime
   }
 
@@ -325,7 +325,7 @@ export class SlotTestRuntime {
    * @param config - the plugin's `apply` config, such as a {@link syncedConfig} object for a Client face with synced fields.
    * @returns handle owning the fiber's explicit disposal.
    */
-  async mount(plugin: Plugin, config?: unknown): Promise<FeatureHandle> {
+  async mount(plugin: Component, config?: unknown): Promise<FeatureHandle> {
     const required = Object.keys(Inject.resolve((plugin as { inject?: Inject }).inject))
     const missing = required.filter(name => this.ctx.get(name) === undefined)
     if (missing.length > 0) {
@@ -333,7 +333,7 @@ export class SlotTestRuntime {
     }
     const fiber = this.ctx.use(plugin, config)
     await this.stabilizer(async () => {
-      await fiber.await()
+      await fiber
     })
     let disposed = false
     const handle: FeatureHandle = {

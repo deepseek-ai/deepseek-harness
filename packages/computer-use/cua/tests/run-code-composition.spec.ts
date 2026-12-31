@@ -140,7 +140,7 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
   Object.assign(ctx.loader.builtins, modules, { include: Include, 'tool-cua': ToolCua })
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await ctx.loader.await()
-  for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  for (const entry of ctx.loader.entries()) await entry.fiber
   const model = new ProgramModel(programs)
   ctx.llm.registerAdapter(['cua-fixture'], model)
   const handle = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-standard-composition'), meta: { cwd: directory },
@@ -307,7 +307,7 @@ it('merges cuaPrograms extensions into cua_run_code and reloads on extension cha
   ])
   const tab = { id: '1', browserId: 'fixture-edge' }
   const initialTool = ctx.tools.get('cua_run_code', agent)
-  const extensionPlugin = await ctx.use({
+  const extensionPlugin = ctx.use({
     inject: ['cuaPrograms'],
     apply(owner: Context) {
       owner.effect(() => owner.cuaPrograms.registerExtension({
@@ -323,6 +323,7 @@ it('merges cuaPrograms extensions into cua_run_code and reloads on extension cha
       }))
     },
   })
+  await extensionPlugin
   await expect.poll(() => ctx.tools.get('cua_run_code', agent)).not.toBe(initialTool)
   await expect.poll(() => ctx.tools.get('cua_run_code', agent)).toBeDefined()
   await run()
@@ -391,7 +392,7 @@ it('applies pre-registered extensions on first mount and skips reload after disp
   await cuaEntry.update({ disabled: true })
   await cuaEntry.update({ disabled: false })
   await ctx.loader.await()
-  await cuaEntry.fiber?.await()
+  await cuaEntry.fiber
   // Second manual disposal is a no-op; disposal during teardown skips mounting a new stack.
   const extraDispose = ctx.cuaPrograms.registerExtension({
     tool: {
@@ -447,7 +448,7 @@ it.each([
 
   await entry.update({ disabled: false })
   await ctx.loader.await()
-  await entry.fiber?.await()
+  await entry.fiber
   expect(ctx.tools.get('cua_run_code', agent)).toBeDefined()
   model.restart(['inspect(typeof saved === "undefined" ? "absent" : saved)'])
   await run()
@@ -503,7 +504,7 @@ it('resets a retained process while workingDirectory is disabled', async () => {
   await ctx.cuaPrograms.release(agent)
   await entry.update({ disabled: false })
   await ctx.loader.await()
-  await entry.fiber?.await()
+  await entry.fiber
   model.restart(['inspect(typeof saved === "undefined" ? "absent" : saved)'])
   await run()
   expect(JSON.stringify(model.requests[1]!.messages.at(-1)?.content)).toContain('absent')

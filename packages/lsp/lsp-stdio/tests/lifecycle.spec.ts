@@ -594,12 +594,13 @@ describe('lsp-stdio end to end over a fake server', () => {
       providers.push(provider)
       return register(provider)
     })
-    const fiber = await ctx.use(LspLocal, {
+    const fiber = ctx.use(LspLocal, {
       servers: {
         first: fakeServer(),
         second: fakeServer({}, { extensionToLanguage: { '.js': 'javascript' } }),
       },
     })
+    await fiber
     registrationSpy.mockRestore()
     expect(providers).toHaveLength(2)
     const failure = new Error('provider cleanup failed')

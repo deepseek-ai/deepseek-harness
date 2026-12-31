@@ -142,11 +142,9 @@ export async function auditRows(tree: EntryTree): Promise<RowAudit> {
       failed.push(`${entry.options.id} (${entry.options.name}): never started`)
       continue
     }
-    try {
-      await fiber.await()
-    } catch (error) {
-      const detail = mountDetail(error)
-      failed.push(`${entry.options.id} (${entry.options.name}): ${detail}`)
+    const settled = await fiber.settle()
+    if ('reason' in settled) {
+      failed.push(`${entry.options.id} (${entry.options.name}): ${mountDetail(settled.reason)}`)
       continue
     }
     const missing = Object.keys(fiber.inject).filter(name => fiber.ctx.get(name) === undefined)
@@ -203,7 +201,7 @@ function mountDetail(error: unknown): string {
  */
 export async function mountPreset(ctx: Context, id: string, plugins: PresetDefinition['plugins']): Promise<PresetMount> {
   if (scopeOf(ctx) === undefined) throw new Error('agent-preset: mounting requires a scope')
-  await ctx.fiber.await()
+  await ctx.fiber
   const tree = new PresetTree(ctx)
   ctx.effect(() => () =>{  tree.root.stop() }, 'agent-preset.tree')
   await tree.root.update(prepareProfileEntries(ctx, plugins as EntryOptions[], ctx.baseUrl))

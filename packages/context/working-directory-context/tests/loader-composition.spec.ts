@@ -72,7 +72,7 @@ async function boot(): Promise<{ ctx: Context; local: string; moved: string }> {
   Object.assign(ctx.loader.builtins, modules)
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(file).href } })
   await ctx.loader.await()
-  for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  for (const entry of ctx.loader.entries()) await entry.fiber
   return { ctx, local, moved }
 }
 

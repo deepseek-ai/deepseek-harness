@@ -232,7 +232,8 @@ describe('timeout-policy disposal (HMR safety)', () => {
     let seenSignal: AbortSignal | undefined
     ctx.tools.register(defineContentToolFixture({ name: 'probe', description: 'd', parameters: {}, timeoutMs: 10_000,
       async execute(_a, exec) { seenSignal = exec.signal; return [{ type: 'text' as const, text: 'ok' }] } }))
-    const fiber = await ctx.use(timeoutPolicy)
+    const fiber = ctx.use(timeoutPolicy)
+    await fiber
     const upstream = new AbortController().signal
     await executeToolFixture(ctx, { callId: brandString<ToolCallId>('c1'), name: 'probe', arguments: {}, signal: upstream })
     expect(seenSignal).not.toBe(upstream)
@@ -264,7 +265,8 @@ describe('dsh-tool-call-timeout-policy real-load-path guard', () => {
       async execute() { return [{ type: 'text' as const, text: 'ok' }] } }))
     const loader = Object.create(Loader.prototype) as Loader
     const unwrapped = loader.unwrapExports(timeoutPolicy) as Parameters<Context['use']>[0]
-    const fiber = await ctx.use(unwrapped)
+    const fiber = ctx.use(unwrapped)
+    await fiber
     const result = await executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('c1'), name: 'fast', arguments: {} } satisfies ToolExecutionInput)
     expect(result.isError).toBe(false)
     await fiber.dispose()

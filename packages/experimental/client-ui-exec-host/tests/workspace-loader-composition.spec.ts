@@ -107,7 +107,7 @@ async function boot(): Promise<{ ctx: Context; local: string; remote: string; st
   })
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(file).href, patches: [...layer, ...operator] } })
   await ctx.loader.await()
-  for (const entry of ctx.loader.entries()) await entry.fiber?.await()
+  for (const entry of ctx.loader.entries()) await entry.fiber
   return { ctx, local, remote, store }
 }
 

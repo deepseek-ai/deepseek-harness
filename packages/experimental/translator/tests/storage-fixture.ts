@@ -137,7 +137,7 @@ export async function storageFixture(cleanups: Array<() => Promise<void>>, optio
       scope = ctx.use({ inject: ['sessions'], async apply(owner: Context) {
         session = await createLiveSession(owner, { id: id, meta: { createdAt: 1, cwd: root, isSeeded: false, delegationDepth: 0 } })
       } })
-      await scope.await()
+      await scope
       if (session === undefined) throw new Error('Live Session was not published')
       writer = await ctx.sessionPersistence.create(session.header)
       for (const event of events) {

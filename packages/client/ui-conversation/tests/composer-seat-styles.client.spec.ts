@@ -43,16 +43,18 @@ describe('docked composer seat styles', () => {
     expect(seat).toMatch(/overflow-anchor:\s*none;/)
   })
 
-  it('stops the scrollport\'s published heights and the end inset at the seat, which reads none of them', () => {
+  it('stops the composer height and end inset at the seat while passing the viewport height to the draft', () => {
     const base = rule(conversationCss, '.composerSeat')
-    for (const name of ['--dsh-composer-height', '--dsh-conversation-viewport-height', '--dsh-chat-end-inset']) {
+    for (const name of ['--dsh-composer-height', '--dsh-chat-end-inset']) {
       expect(base, name).toMatch(new RegExp(`${name}:\\s*initial;`))
     }
-    // The seat is the composer's only shared ancestor; no descendant of it reads either measurement.
+    expect(base).not.toContain('--dsh-conversation-viewport-height: initial')
+    // The seat stops its own height; the draft reads only the inherited viewport height.
     for (const file of ['InputBar.module.css', 'TodoPanel.module.css', 'ContextMeter.module.css', 'ConversationRoot.module.css']) {
-      const readers = [...readStyles(`../src/client/skeleton/${file}`).matchAll(/var\(--dsh-(?:composer-height|conversation-viewport-height)/g)]
+      const readers = [...readStyles(`../src/client/skeleton/${file}`).matchAll(/var\(--dsh-composer-height/g)]
       expect(readers, file).toEqual([])
     }
+    expect([...inputBarCss.matchAll(/var\(--dsh-conversation-viewport-height/g)]).not.toHaveLength(0)
   })
 
   it('follows the Session panel entrance and exit on the scrollport alone, while it carries the mark', () => {
@@ -73,5 +75,33 @@ describe('composer statistics row styles', () => {
     const trigger = rule(contextMeterCss, '.trigger')
     expect(trigger).toContain('line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px))')
     expect(trigger).toMatch(/padding:\s*1px 8px;/)
+  })
+})
+
+describe('composer resize control styles', () => {
+  it('anchors the resize button above the text and beside the attachment rail', () => {
+    expect(rule(inputBarCss, '.draft')).toMatch(/position:\s*relative;/)
+    expect(rule(inputBarCss, '.resizeButton')).toMatch(/inset:\s*2px 10px auto auto;/)
+    expect(rule(inputBarCss, ".scroll:not([data-draft-over-two-lines]) + .resizeButton[aria-expanded='false']"))
+      .toMatch(/visibility:\s*hidden;/)
+    expect(rule(inputBarCss, '.card[data-composer-expanded] > .draft > .scroll'))
+      .toMatch(/height:\s*var\(--composer-expanded-height\);/)
+  })
+
+  it('bounds both draft heights by the Conversation viewport and composer chrome', () => {
+    const area = rule(inputBarCss, '.draft')
+    expect(area)
+      .toContain('--composer-rest-height: max(36px, min(230px, 50dvh, calc(var(--dsh-conversation-viewport-height, 100dvh) - 160px)));')
+    expect(area)
+      .toContain('--composer-expanded-height: max(var(--composer-rest-height), min(62dvh, 720px));')
+    expect(area).toContain('max-height: var(--composer-expanded-height);')
+    expect(inputBarCss)
+      .toContain('--composer-expanded-height: max(var(--composer-rest-height), min(55dvh, 720px));')
+    expect(rule(inputBarCss, '.root'))
+      .toMatch(/max-height:\s*var\(--dsh-conversation-viewport-height, 100dvh\);/)
+    expect(rule(conversationCss, '.composerStack'))
+      .toMatch(/max-height:\s*var\(--dsh-conversation-viewport-height, 100dvh\);/)
+    expect(rule(inputBarCss, '.draft')).toMatch(/display:\s*flex;/)
+    expect(rule(inputBarCss, '.scroll')).toMatch(/min-height:\s*36px;/)
   })
 })

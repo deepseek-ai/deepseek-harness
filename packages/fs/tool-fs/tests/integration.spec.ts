@@ -33,7 +33,7 @@ const testToolSignal = new AbortController().signal
 
 let dir: string
 let ctx: Context
-let fiber: Awaited<ReturnType<Context['use']>>
+let fiber: ReturnType<Context['use']>
 // The consumer fixture supplies the configured temporary workspace.
 const session = { header: { get cwd() { return dir } } }
 
@@ -76,13 +76,15 @@ describe('guarded deployment (with dsh-fs-observation-policy)', () => {
     await ctx.use(NativeToolRegistry)
     await ctx.use(LocalFileSystem, { cwd: dir })
     await ctx.use(FsPolicy)
-    fiber = await ctx.use(ToolFs)
+    fiber = ctx.use(ToolFs)
+    await fiber
   })
 
   describe('write → disk', () => {
     it('without read, creates and edits a new file while protecting unobserved existing files', async () => {
       await fiber.dispose()
-      fiber = await ctx.use(ToolFs, { read: false })
+      fiber = ctx.use(ToolFs, { read: false })
+      await fiber
       await writeFile(join(dir, 'existing.txt'), 'original')
       expect((await call('write', { file_path: 'new.txt', content: 'created' })).isError).toBe(false)
       expect((await call('edit', { file_path: 'new.txt', old_string: 'created', new_string: 'edited' })).isError).toBe(false)
@@ -352,7 +354,8 @@ describe('bare provider (no dsh-fs-observation-policy)', () => {
     await ctx.use(ToolRuntime)
     await ctx.use(NativeToolRegistry)
     await ctx.use(LocalFileSystem, { cwd: dir })
-    fiber = await ctx.use(ToolFs)
+    fiber = ctx.use(ToolFs)
+    await fiber
   })
 
   it('read works (it never needed policy)', async () => {
@@ -446,7 +449,8 @@ describe('per-session cwd', () => {
     await ctx.use(NativeToolRegistry)
     await ctx.use(LocalFileSystem, { cwd: dir }) // config.cwd = dir, NOT sessionDir
     await ctx.use(FsPolicy)
-    fiber = await ctx.use(ToolFs)
+    fiber = ctx.use(ToolFs)
+    await fiber
   })
   afterEach(async () => { await rm(sessionDir, { recursive: true, force: true }) })
 
@@ -495,7 +499,8 @@ describe('signal, concurrency, and the fs/observed contract', () => {
     await ctx.use(NativeToolRegistry)
     await ctx.use(LocalFileSystem, { cwd: dir })
     await ctx.use(FsPolicy)
-    fiber = await ctx.use(ToolFs)
+    fiber = ctx.use(ToolFs)
+    await fiber
   })
 
   const session = { header: { get cwd() { return dir } } }
@@ -611,7 +616,8 @@ describe('current working directory', () => {
       await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
       await ctx.use(AgentLoop, {})
       await ctx.use(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: dir })
-      fiber = await ctx.use(ToolFs)
+      fiber = ctx.use(ToolFs)
+      await fiber
       const handle = await ctx.agents.create({
         sessionId: brandString<SessionId>('current-directory-files'), meta: { cwd: dir },
         agentOptions: { provider: 'mock', model: 'mock' },

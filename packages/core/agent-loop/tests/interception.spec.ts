@@ -822,7 +822,8 @@ describe('worked example: a native hook plugin is just a cordis plugin on the se
   it('HMR-safety: disposing the plugin fiber removes all four listeners', async () => {
     const adapter = new MockAdapter([textResponse('ok')])
     const ctx = await harness(adapter)
-    const fiber = await ctx.use(NativeGuard)
+    const fiber = ctx.use(NativeGuard)
+    await fiber
     await fiber.dispose()
 
     // After disposal, a destructive prompt is NOT blocked (the listener is gone).

@@ -306,9 +306,15 @@ export class HarnessSdkJsonRpcServer {
     if (!this.hasAdapterFor(provider)) {
       if (provider !== 'deepseek-official') throw new Error(`no adapter registered for provider "${provider}"`)
       // The route requires the DeepSeek authentication service; a composition without one gets it with the fallback route.
-      if (this.ctx.get('deepseekAuth') === undefined) this.authFiber = await this.ctx.use(DeepSeekAuth)
+      if (this.ctx.get('deepseekAuth') === undefined) {
+        const auth = this.ctx.use(DeepSeekAuth)
+        await auth
+        this.authFiber = auth
+      }
       try {
-        this.llmFiber = await this.ctx.use(LlmDeepSeek)
+        const llm = this.ctx.use(LlmDeepSeek)
+        await llm
+        this.llmFiber = llm
       } catch (error: unknown) {
         // Without the route nothing here uses the authentication service this call mounted.
         const mounted = this.authFiber
@@ -518,8 +524,12 @@ export class HarnessSdkJsonRpcServer {
 
   /** Reject a retained record whose Agent left the registry, naming what the server observed. */
   private assertLiveAgent(rec: SessionRecord, sessionId: string): void {
-    // Root disposal also unloads the registry; reading it as optional keeps one failure for both stages.
-    if (this.ctx.get('agents')?.get(rec.handle.agent.id) === rec.handle.agent) return
+    // The plugin retains its registry during teardown. A standalone server
+    // has no injection and can outlive an independently unloaded registry.
+    if (this.ctx.fiber.isLive) {
+      const agents = this.ctx.fiber.runtime ? this.ctx.agents : this.ctx.get('agents')
+      if (agents?.get(rec.handle.agent.id) === rec.handle.agent) return
+    }
     throw new Error(`session agent was disposed outside the server: ${sessionId}; ${this.disposalContext(rec)}`)
   }
 

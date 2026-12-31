@@ -336,7 +336,8 @@ async function setup(
   await ctx.use(TerminalSessionService)
   const stub = stubBackend(initialMode)
   ctx.terminals.registerBackend(stub.backend)
-  const fiber = await ctx.use(ToolPwshPersistent, config)
+  const fiber = ctx.use(ToolPwshPersistent, config)
+  await fiber
   return { ctx, stub, fiber, owner: await agent(ctx, '/workspace') }
 }
 
@@ -823,7 +824,8 @@ describe('tool-pwsh-persistent', () => {
         }, { once: true })
       }),
     })
-    const fiber = await ctx.use(ToolPwshPersistent, { backendType: 'slow' })
+    const fiber = ctx.use(ToolPwshPersistent, { backendType: 'slow' })
+    await fiber
     const owner = await agent(ctx, '/workspace')
     const running = call(ctx, owner, 'pwd')
     await spawnStarted.promise

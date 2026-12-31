@@ -12,6 +12,7 @@ This is a focused semantic review of Cordis ownership and lifecycle. Start a rep
 - [Repository conventions](../../../AGENTS.md): Cordis ownership requirements.
 - [Lifecycle and effects](../../../docs/cordis-tutorial/02-lifecycle-and-effects.md): effect acquisition and disposal.
 - [Services](../../../docs/cordis-tutorial/03-services.md): dependency tracking and service availability.
+- [Cordis service access](../../../docs/core-guidelines/backend.md#b3): check the binding scope and distinguish an optional lookup from permission to start work.
 - [Defensive patterns](../../../docs/defensive-patterns/general.md): quiescent teardown and required completion listeners.
 
 ## Review workflow

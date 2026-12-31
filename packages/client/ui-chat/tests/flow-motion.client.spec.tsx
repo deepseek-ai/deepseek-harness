@@ -133,7 +133,7 @@ describe('flow motion', () => {
     expect(row.style.opacity).toBe('0')
     expect(row.style.height).toBe('0px')
     await Promise.resolve()
-    expect(driver).toHaveBeenCalledTimes(1)
+    expect(driver).toHaveBeenCalled()
     transitionEnd(row, 'opacity')
     transitionEnd(child, 'height')
     expect(done).not.toHaveBeenCalled()
@@ -193,6 +193,7 @@ describe('flow motion', () => {
   })
 
   it('cancels before the batch starts without hiding the row or retaining callbacks', async () => {
+    const calls = batchDriver()
     const row = rowWithHeight(80)
     const done = vi.fn()
     motion.collapse(row, done)
@@ -202,7 +203,7 @@ describe('flow motion', () => {
     expect(hiddenOrCollapsing(row)).toBe(false)
     expectCleared(row)
     await Promise.resolve()
-    expect(driver).not.toHaveBeenCalled()
+    expect(calls.begin).not.toHaveBeenCalled()
     transitionEnd(row, 'height')
     vi.runAllTimers()
     expect(done).not.toHaveBeenCalled()
@@ -227,6 +228,15 @@ describe('flow motion', () => {
       [parent, 180, true], [sibling, 50, true], [opening, 30, false],
     ])
     expect(motion.inputActive()).toBe(true)
+  })
+
+  it('starts no transition for a row that the scheduled batch will drive', () => {
+    batchDriver()
+    const row = rowWithHeight(80)
+    motion.collapse(row, vi.fn())
+    expect(row.style.transition).toBe('none')
+    expect(row.style.height).toBe('80px')
+    expect(row.style.opacity).toBe('')
   })
 
   it('leaves a reveal-only commit to its CSS transition', async () => {
@@ -530,13 +540,14 @@ describe('flow motion', () => {
   })
 
   it('clears pending reservations and idle work with its owner', async () => {
+    const calls = batchDriver()
     const row = rowWithHeight(80)
     const idle = vi.fn()
     motion.collapse(row, vi.fn())
     motion.onFoldIdle(idle)
     motion.clear()
     await Promise.resolve()
-    expect(driver).not.toHaveBeenCalled()
+    expect(calls.begin).not.toHaveBeenCalled()
     expect(idle).not.toHaveBeenCalled()
     expectCleared(row)
   })
@@ -592,10 +603,11 @@ describe('flow motion', () => {
     Object.defineProperty(row, 'offsetHeight', { value: 80 })
     view.rerender(<div data-chat-motion=""><SearchableHiddenRow motion={motion} hidden onReveal={vi.fn()} /></div>)
     await Promise.resolve()
+    const asked = driver.mock.calls.length
     act(() => { vi.advanceTimersByTime(100) })
     view.rerender(<div data-chat-motion=""><SearchableHiddenRow motion={motion} hidden onReveal={vi.fn()} /></div>)
     expect(changed.mock.calls).toEqual([[true]])
-    expect(driver).toHaveBeenCalledTimes(1)
+    expect(driver).toHaveBeenCalledTimes(asked)
     act(() => { vi.advanceTimersByTime(140) })
     expect(row.getAttribute('hidden')).toBe('until-found')
     expect(changed.mock.calls).toEqual([[true], [false]])
@@ -640,6 +652,7 @@ describe.each([
   })
 
   it('cancels an unfinished collapse on unmount without delivering its hidden state', async () => {
+    const calls = batchDriver()
     const onReveal = vi.fn()
     const view = render(<div data-chat-motion=""><Component motion={motion} hidden={false} onReveal={onReveal} /></div>)
     const row = view.getByTestId('motion-row')
@@ -650,7 +663,7 @@ describe.each([
     expect(motion.foldActive()).toBe(false)
     expectCleared(row)
     await Promise.resolve()
-    expect(driver).not.toHaveBeenCalled()
+    expect(calls.begin).not.toHaveBeenCalled()
     act(() => { vi.runAllTimers() })
     transitionEnd(row, 'height')
     expect(row.hasAttribute('hidden')).toBe(false)

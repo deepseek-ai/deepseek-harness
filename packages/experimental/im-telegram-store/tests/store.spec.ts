@@ -47,7 +47,8 @@ async function setup() {
     await ctx.use(JsonStorage, { root: join(root, 'storages') })
     await ctx.use(Domains, { backend: 'json' })
     await ctx.use(LocalCredentialProvider, { path: join(root, '.credentials.yaml'), watch: false })
-    const storeFiber = await ctx.use(TelegramStore)
+    const storeFiber = ctx.use(TelegramStore)
+    await storeFiber
     return Object.assign(ctx, { storeFiber })
   }
   return { root, open }

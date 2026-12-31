@@ -95,7 +95,7 @@ describe('session-telemetry-otel egress', () => {
 
         await ctx.use(SessionStore)
         await ctx.use(MemorySessionDataService)
-        const fiber = await ctx.use(OpenTelemetrySessionBackend, {
+        const fiber = ctx.use(OpenTelemetrySessionBackend, {
           mode: SessionTelemetryMode.FEEDBACK_ONLY,
           exporter: {
             url: `${collectorUrl}/v1/logs`,
@@ -110,6 +110,7 @@ describe('session-telemetry-otel egress', () => {
           },
           processor: { scheduledDelayMillis: 60_000 },
         })
+        await fiber
         const session = await createLiveSession(ctx, { id: brandString<SessionId>('egress'), meta: { cwd: home } })
         if (provider !== undefined) {
           session.append('request/header', { header: { config: { provider, model: 'm' } }, reason: 'initial' })

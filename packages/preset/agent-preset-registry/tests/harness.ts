@@ -38,8 +38,8 @@ export async function harness(options: { live?: boolean } = {}): Promise<Context
   else await ctx.use(AgentPresets, { default: 'standard' })
   return ctx
 }
-export async function declare(ctx: Context, config: PresetDefinition) {
-  return await ctx.use({
+export function declare(ctx: Context, config: PresetDefinition) {
+  return ctx.use({
     inject: ['agentPresets'],
     async* apply(child: Context) { yield await child.agentPresets.register(config) },
   })

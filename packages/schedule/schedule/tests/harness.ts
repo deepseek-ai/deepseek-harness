@@ -124,7 +124,8 @@ export async function harness(options: {
     await service[Service.init]()
     fiber = ctx.fiber
   } else {
-    fiber = await ctx.use(ScheduleService, options.config)
+    fiber = ctx.use(ScheduleService, options.config)
+    await fiber
   }
   const resolveAgent = async (sessionId: SessionId): Promise<Agent> => {
     const controller = ctx.get('sessionController')

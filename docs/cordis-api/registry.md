@@ -16,9 +16,9 @@ Plugin loading and dependency injection.
  *
  * @param deps — required services, as an array or a name → config map.
  * @param callback — plugin body called with `(ctx, config)`.
- * @returns the fiber; awaiting it settles once loading finished.
+ * @returns the fiber; awaiting it waits until the fiber settles (see {@link Fiber.then}).
  */
-inject(deps: Inject, callback: Plugin.Function<void>): Fiber & PromiseLike<Fiber>
+inject(deps: Inject, callback: Component.Function<void>): Fiber<void>
 ```
 
 Run a callback once the requested services are available.
@@ -28,7 +28,7 @@ Shorthand for `ctx.use({ inject, apply: callback })`: the callback is unloaded a
 - `deps` — required services, as an array or a name → config map.
 - `callback` — plugin body called with `(ctx, config)`.
 
-**Returns** the fiber; awaiting it settles once loading finished.
+**Returns** the fiber; awaiting it waits until the fiber settles (see `Fiber.then`).
 
 [Source](../../vendor/cordis/src/registry.ts)
 
@@ -40,10 +40,10 @@ Shorthand for `ctx.use({ inject, apply: callback })`: the callback is unloaded a
  *
  * @param plugin — a function, class, or `{ apply }` object plugin.
  * @param args — the plugin config, validated against its `Config` schema.
- * @returns the fiber; awaiting it settles once loading finished
- * (rejecting on config or startup errors).
+ * @returns the fiber; awaiting it resolves to the class instance once the fiber is active
+ * and rejects if it settles in another state (see {@link Fiber.then}).
  */
-use<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & PromiseLike<Fiber>
+use<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
 ```
 
 Load a plugin in the current context.
@@ -51,7 +51,7 @@ Load a plugin in the current context.
 - `plugin` — a function, class, or `{ apply }` object plugin.
 - `args` — the plugin config, validated against its `Config` schema.
 
-**Returns** the fiber; awaiting it settles once loading finished (rejecting on config or startup errors).
+**Returns** the fiber; awaiting it resolves to the class instance once the fiber is active and rejects if it settles in another state (see `Fiber.then`).
 
 [Source](../../vendor/cordis/src/registry.ts)
 
@@ -63,11 +63,11 @@ Load a plugin in the current context.
  *
  * @param plugin — a function, class, or `{ apply }` object plugin.
  * @param args — the plugin config, validated against its `Config` schema.
- * @returns the fiber; awaiting it settles once loading finished
- * (rejecting on config or startup errors).
+ * @returns the fiber; awaiting it resolves to the class instance once the fiber is active
+ * and rejects if it settles in another state (see {@link Fiber.then}).
  * @deprecated Use {@linkcode Context.use} instead.
  */
-plugin<P extends Plugin>(plugin: P, ...args: Spread<GetPluginConfig<P>>): Fiber & PromiseLike<Fiber>
+plugin<P extends Component>(plugin: P, ...args: Spread<GetComponentConfig<P>>): Fiber<GetComponentInstance<P>>
 ```
 
 Load a plugin in the current context.
@@ -75,23 +75,23 @@ Load a plugin in the current context.
 - `plugin` — a function, class, or `{ apply }` object plugin.
 - `args` — the plugin config, validated against its `Config` schema.
 
-**Returns** the fiber; awaiting it settles once loading finished (rejecting on config or startup errors).
+**Returns** the fiber; awaiting it resolves to the class instance once the fiber is active and rejects if it settles in another state (see `Fiber.then`).
 
 [Source](../../vendor/cordis/src/registry.ts)
 
-## Plugin
+## Component
 
 Supported plugin entrypoint shapes.
 
 ```ts cordis-catalog
 /** Supported plugin entrypoint shapes. */
-type Plugin<T = any> =
-  | Plugin.Function<T>
-  | Plugin.Constructor<T>
-  | Plugin.Object<T>
+type Component<T = any> =
+  | Component.Function<T>
+  | Component.Constructor<T>
+  | Component.Object<T>
 
 /** Types associated with plugin entrypoints and runtime records. */
-namespace Plugin {
+namespace Component {
   /** Shared metadata understood by the plugin registry and related tooling. */
   export interface Base<T = any> {
     /** Display name used for fiber diagnostics and logger names. */

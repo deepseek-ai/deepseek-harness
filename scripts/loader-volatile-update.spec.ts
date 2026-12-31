@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Awaitable } from '@deepseek-ai/cosmokit'
-import { Context, type Fiber, type Plugin } from '@deepseek-ai/cordis'
+import { Context, type Fiber, type Component } from '@deepseek-ai/cordis'
 import Loader, { Group } from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Timer from '@deepseek-ai/cordis-plugin-timer'
@@ -26,18 +26,19 @@ async function runtimeContext() {
   return ctx
 }
 
-async function mountEntry(ctx: Context, plugin: Plugin, config: unknown = {}): Promise<Fiber> {
+/** Mount a Loader entry and wait for it to activate, or only to settle when it may wait for services. */
+async function mountEntry(ctx: Context, plugin: Component, config: unknown = {}, pending = false): Promise<{ fiber: Fiber }> {
   const name = `consumer-${Object.keys(ctx.loader.builtins).length}`
   ctx.loader.builtins[name] = plugin
   const id = await ctx.loader.create({ name: `cordis:${name}`, config })
   const fiber = ctx.loader.resolve(id).fiber!
-  await fiber.await()
-  return fiber
+  await (pending ? fiber.settle() : fiber)
+  return { fiber }
 }
 
-async function update(fiber: Fiber, config: unknown): Promise<void> {
+async function update(fiber: Fiber, config: unknown, pending = false): Promise<void> {
   await fiber.entry!.update({ config })
-  await fiber.await()
+  await (pending ? fiber.settle() : fiber)
 }
 
 describe('volatile Loader updates', () => {
@@ -45,7 +46,7 @@ describe('volatile Loader updates', () => {
     const ctx = await runtimeContext()
     const Config = z.object({ title: z.string() }).volatile()
     const events = vi.fn()
-    const fiber = await mountEntry(ctx, { Config, apply(owner: Context) {
+    const { fiber } = await mountEntry(ctx, { Config, apply(owner: Context) {
       owner.on('loader/volatile-update', events)
     } }, { title: 'first' })
     const reference = fiber.effectiveConfig as ReturnType<typeof Config>
@@ -62,14 +63,14 @@ describe('volatile Loader updates', () => {
       configs.push(config)
       owner.on('loader/volatile-update', paths => observed.push({ paths, title: config.title.get(), count: config.nested.count.get() }))
     })
-    const first = await mountEntry(ctx, { Config, apply: mount }, {})
+    const { fiber: first } = await mountEntry(ctx, { Config, apply: mount }, {})
     await mountEntry(ctx, { Config, apply: mount }, {})
     const initial = configs[0]!
     const title = initial.title
     await update(first, { title: 'hello' })
     expect(observed).toEqual([])
     await update(first, { title: 'next', nested: { count: 2 } })
-    await first.await()
+    await first
     expect(mount).toHaveBeenCalledTimes(2)
     expect(first.effectiveConfig).toBe(initial)
     expect(initial.title).toBe(title)
@@ -93,13 +94,13 @@ describe('volatile Loader updates', () => {
       owner.on('loader/volatile-update', notifications)
       owner.effect(() => disposed)
     } }
-    const fiber = await mountEntry(ctx, plugin, {})
+    const { fiber } = await mountEntry(ctx, plugin, {})
     const before = configs[0]!
     await update(fiber, { title: 'invalid candidate', nested: { count: -1 } })
     expect(before.title.get()).toBe('hello')
     expect(notifications).not.toHaveBeenCalled()
     await update(fiber, { title: 'new', fixed: 'restart' })
-    await fiber.await()
+    await fiber
     expect(configs).toHaveLength(2)
     expect(disposed).toHaveBeenCalledOnce()
     expect(notifications).not.toHaveBeenCalled()
@@ -113,7 +114,7 @@ describe('volatile Loader updates', () => {
     const hooks: string[] = []
     const globalHook = vi.fn((_config: unknown, next: () => Awaitable<void>) => next())
     ctx.on('internal/update', globalHook, { global: true })
-    const fiber = await mountEntry(ctx, { Config, apply(owner: Context) {
+    const { fiber } = await mountEntry(ctx, { Config, apply(owner: Context) {
       owner.on('internal/update', (config: ReturnType<typeof Config>) => {
         hooks.push(config.title.get())
       })
@@ -134,37 +135,38 @@ describe('volatile Loader updates', () => {
     const ctx = await runtimeContext()
     const schema = z.object({ live: z.string().volatile(), date: z.date(), list: z.array(z.string()) })
     const apply = vi.fn(function () {})
-    const fiber = await mountEntry(ctx, { Config: schema, apply }, { live: 'a', date: '2026-01-01', list: ['a'] })
+    const { fiber } = await mountEntry(ctx, { Config: schema, apply }, { live: 'a', date: '2026-01-01', list: ['a'] })
     await update(fiber, { live: 'b', date: '2026-01-01', list: ['a'] })
-    await fiber.await()
+    await fiber
     expect(apply).toHaveBeenCalledOnce()
     await update(fiber, { live: 'c', date: '2026-01-02', list: ['a'] })
-    await fiber.await()
+    await fiber
     expect(apply).toHaveBeenCalledTimes(2)
     await update(fiber, { live: 'd', date: '2026-01-02', list: ['b'] })
-    await fiber.await()
+    await fiber
     expect(apply).toHaveBeenCalledTimes(3)
-    const ordinary = await mountEntry(ctx, { Config: z.object({ value: z.string() }), apply() { apply() } }, { value: 'same' })
+    const { fiber: ordinary } = await mountEntry(ctx, { Config: z.object({ value: z.string() }), apply() { apply() } }, { value: 'same' })
     await ordinary.update({ value: 'same' })
-    await ordinary.await()
+    await ordinary
     expect(apply).toHaveBeenCalledTimes(5)
   })
 
   it('resolves pending updates and creates fresh references after dependency replacement', async () => {
     const ctx = await runtimeContext()
     const configs: ReturnType<typeof Config>[] = []
-    const consumer = await mountEntry(ctx, { Config, inject: ['volatileTestProvider'], apply(_ctx: Context, config: ReturnType<typeof Config>) {
+    const { fiber: consumer } = await mountEntry(ctx, { Config, inject: ['volatileTestProvider'], apply(_ctx: Context, config: ReturnType<typeof Config>) {
       configs.push(config)
-    } }, {})
-    await update(consumer, { title: 'pending' })
-    const provider = await ctx.use({ apply(owner: Context) { owner.provide('volatileTestProvider', {}) } })
-    await consumer.await()
+    } }, {}, true)
+    await update(consumer, { title: 'pending' }, true)
+    const provider = ctx.use({ apply(owner: Context) { owner.provide('volatileTestProvider', {}) } })
+    await provider
+    await consumer
     expect(configs[0]!.title.get()).toBe('pending')
     await update(consumer, { title: 'live' })
     await provider.dispose()
     const before = configs[0]!.title
     await ctx.use({ apply(owner: Context) { owner.provide('volatileTestProvider', {}) } })
-    await consumer.await()
+    await consumer
     expect(configs).toHaveLength(2)
     expect(configs[1]!.title.get()).toBe('live')
     expect(configs[1]!.title).not.toBe(before)
@@ -180,10 +182,10 @@ describe('volatile Loader updates', () => {
     const apply = vi.fn(function () {})
     const oldUrl = 'https://a.example/'
     const newUrl = 'https://b.example/'
-    const fiber = await mountEntry(ctx, { Config: schema, apply }, { live: 'a', url: oldUrl })
+    const { fiber } = await mountEntry(ctx, { Config: schema, apply }, { live: 'a', url: oldUrl })
     const before = fiber.effectiveConfig as ReturnType<typeof schema>
     await update(fiber, { live: 'b', url: newUrl })
-    await fiber.await()
+    await fiber
     expect(apply).toHaveBeenCalledTimes(2)
     expect((fiber.effectiveConfig as ReturnType<typeof schema>).url.href).toBe(newUrl)
     expect(before.live.get()).toBe('a')
@@ -196,7 +198,7 @@ describe('volatile Loader updates', () => {
     const ctx = await runtimeContext()
     const schema = z.object({ values: z.array(z.any()).volatile() })
     const events = vi.fn()
-    const fiber = await mountEntry(ctx, { Config: schema, apply(owner: Context) {
+    const { fiber } = await mountEntry(ctx, { Config: schema, apply(owner: Context) {
       owner.on('loader/volatile-update', events)
     } }, { values: [undefined] })
     await update(fiber, { values: [null] })
@@ -332,7 +334,7 @@ it('commits volatile edits in place and retains direct Fiber updates', async () 
   const ctx = await runtimeContext()
   const notifications = vi.fn()
   const apply = vi.fn(function (owner: Context) { owner.on('loader/volatile-update', notifications) })
-  const fiber = await mountEntry(ctx, { Config, apply }, {})
+  const { fiber } = await mountEntry(ctx, { Config, apply }, {})
   const original = fiber.effectiveConfig as ReturnType<typeof Config>
   await ctx.loader.create({ name: 'cordis:disabled', disabled: true })
   await update(fiber, { title: 'enabled' })
@@ -351,7 +353,7 @@ it('commits volatile edits in place and retains direct Fiber updates', async () 
   const hook = vi.fn((_config: unknown, next: () => Awaitable<void>) => next())
   fiber.ctx.on('internal/update', hook)
   await fiber.update({ title: 'direct' })
-  await fiber.await()
+  await fiber
   expect(hook).toHaveBeenCalledOnce()
   expect(apply).toHaveBeenCalledTimes(3)
   expect(current.title.get()).toBe('mixed')
@@ -363,7 +365,7 @@ it('parses a volatile-only update through the config hook without patching the e
   const trace: string[] = []
   const trim = vi.fn((value: string) => { trace.push('validate'); return value.trim() })
   const Config = z.object({ block: z.object({ title: z.transform(z.string(), trim, true) }).volatile() })
-  const fiber = await mountEntry(ctx, { Config, apply(owner: Context) {
+  const { fiber } = await mountEntry(ctx, { Config, apply(owner: Context) {
     owner.on('loader/volatile-update', () => { trace.push('notify') })
   } }, { block: { title: 'initial' } })
   const current = fiber.effectiveConfig as ReturnType<typeof Config>
@@ -475,8 +477,8 @@ it('logs an invalid candidate and keeps its references while other entries commi
   const ctx = await runtimeContext()
   const events = vi.fn()
   const plugin = { Config, apply(owner: Context) { owner.on('loader/volatile-update', events) } }
-  const invalid = await mountEntry(ctx, plugin)
-  const healthy = await mountEntry(ctx, plugin)
+  const { fiber: invalid } = await mountEntry(ctx, plugin)
+  const { fiber: healthy } = await mountEntry(ctx, plugin)
   const warning = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   onTestFinished(() => { warning.mockRestore() })
   await invalid.entry!.update({ config: { title: 'invalid', nested: { count: -1 } } })
@@ -493,18 +495,19 @@ it.each([false, true])('retains raw expression edits for dependency restoration 
   const schema = z.object({ value: volatile ? z.string().volatile() : z.string() })
   const values: unknown[] = []
   const provide = (a: string, b: string) => ctx.use({ apply(owner: Context) { owner.provide('volatileExpressionSource', { a, b }) } })
-  const provider = await provide('same', 'same')
-  const fiber = await mountEntry(ctx, { Config: schema, inject: ['volatileExpressionSource'], apply(_owner: Context, config: ReturnType<typeof schema>) {
+  const provider = provide('same', 'same')
+  await provider
+  const { fiber } = await mountEntry(ctx, { Config: schema, inject: ['volatileExpressionSource'], apply(_owner: Context, config: ReturnType<typeof schema>) {
     values.push(typeof config.value === 'string' ? config.value : config.value.get())
   } }, { value: { __jsExpr: "ctx.get('volatileExpressionSource').a" } })
   const raw = { value: { __jsExpr: "ctx.get('volatileExpressionSource').b" } }
   await fiber.entry!.update({ config: raw })
-  await fiber.await()
+  await fiber
   expect(values).toEqual(volatile ? ['same'] : ['same', 'same'])
   expect(fiber.rawConfig).toBe(raw)
   await provider.dispose()
   await provide('old-route', 'new-route')
-  await fiber.await()
+  await fiber
   expect(values).toEqual(volatile ? ['same', 'new-route'] : ['same', 'same', 'new-route'])
 })
 
@@ -514,7 +517,7 @@ it('remounts when changed expressions resolve to ordinary values different from 
   ctx.provide('volatileExpressionSource', source)
   const configs: ReturnType<typeof Config>[] = []
   const events = vi.fn()
-  const fiber = await mountEntry(ctx, { Config, apply(owner: Context, config: ReturnType<typeof Config>) {
+  const { fiber } = await mountEntry(ctx, { Config, apply(owner: Context, config: ReturnType<typeof Config>) {
     configs.push(config)
     owner.on('loader/volatile-update', events)
   } }, { fixed: { __jsExpr: "ctx.get('volatileExpressionSource').a" }, title: 'old' })
@@ -540,7 +543,7 @@ it('compares ordinary URL transforms by value and remounts when an expression re
   const mount = vi.fn(function (owner: Context) { owner.on('loader/volatile-update', events) })
   const fixed = { __jsExpr: "ctx.get('volatileTransformSource').value" }
   const raw = { url: 'https://example.com/', fixed, live: 'old' }
-  const fiber = await mountEntry(ctx, { Config: schema, apply: mount }, raw)
+  const { fiber } = await mountEntry(ctx, { Config: schema, apply: mount }, raw)
   const current = fiber.effectiveConfig as ReturnType<typeof schema>
   await update(fiber, { ...raw, live: 'new' })
   expect(mount).toHaveBeenCalledOnce()
@@ -568,7 +571,7 @@ it('remounts when an ordinary parent expression removes a live reference path', 
   const events = vi.fn()
   const mount = vi.fn(function (owner: Context) { owner.on('loader/volatile-update', events) })
   const raw = { block: { __jsExpr: "ctx.get('volatilePathSource').block" }, live: 'old' }
-  const fiber = await mountEntry(ctx, { Config: schema, apply: mount }, raw)
+  const { fiber } = await mountEntry(ctx, { Config: schema, apply: mount }, raw)
   const current = fiber.effectiveConfig as ReturnType<typeof schema>
   source.block = undefined
   await update(fiber, { ...raw, live: 'new' })
@@ -582,7 +585,7 @@ it('keeps an ordinary plugin mounted when an absent object becomes its explicit 
   const ctx = await runtimeContext()
   const Config = z.object({ nested: z.object({ fixed: z.string() }).default({ fixed: 'default' }) })
   const mount = vi.fn()
-  const fiber = await mountEntry(ctx, { Config, apply: mount }, {})
+  const { fiber } = await mountEntry(ctx, { Config, apply: mount }, {})
   const config: unknown = fiber.effectiveConfig
   await update(fiber, { nested: { fixed: 'default' } })
   expect(fiber.effectiveConfig).toBe(config)
@@ -594,9 +597,9 @@ it('keeps an ordinary plugin mounted when an absent object becomes its explicit 
 
 it('keeps a noSave volatile value as the pending raw config across a no-op entry update', async () => {
   const ctx = await runtimeContext()
-  const fiber = await mountEntry(ctx, { Config, apply() {} }, { title: 'saved' })
+  const { fiber } = await mountEntry(ctx, { Config, apply() {} }, { title: 'saved' })
   await fiber.update({ title: 'ephemeral' }, true)
-  await fiber.await()
+  await fiber
   expect((fiber.effectiveConfig as ReturnType<typeof Config>).title.get()).toBe('ephemeral')
   expect(fiber.entry!.options.config).toEqual({ title: 'saved' })
   await fiber.entry!.update({ config: { title: 'saved' } })
@@ -607,10 +610,10 @@ it('keeps a noSave volatile value as the pending raw config across a no-op entry
 it('isolates a failing notification listener and dispatches with a Context receiver', async () => {
   const ctx = await runtimeContext()
   const receivers: unknown[] = []
-  const fiber = await mountEntry(ctx, { Config, apply(owner: Context) {
+  const { fiber } = await mountEntry(ctx, { Config, apply(owner: Context) {
     owner.on('loader/volatile-update', function (this: Context) { receivers.push(this.fiber); throw new Error('listener boom') })
   } }, {})
-  const other = await mountEntry(ctx, { Config, apply() {} }, {})
+  const { fiber: other } = await mountEntry(ctx, { Config, apply() {} }, {})
   const warning = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   onTestFinished(() => { warning.mockRestore() })
   await update(fiber, { title: 'committed' })
@@ -626,7 +629,7 @@ it('remounts instead of committing when an ordinary field parses into a fresh cl
   class Handle { constructor(public readonly name: string) {} }
   const schema = z.object({ handle: z.transform(z.string(), value => new Handle(value)), live: z.string().volatile() })
   const mount = vi.fn()
-  const fiber = await mountEntry(ctx, { Config: schema, apply: mount }, { handle: 'h', live: 'old' })
+  const { fiber } = await mountEntry(ctx, { Config: schema, apply: mount }, { handle: 'h', live: 'old' })
   const before = fiber.effectiveConfig as ReturnType<typeof schema>
   await update(fiber, { handle: 'h', live: 'new' })
   expect(mount).toHaveBeenCalledTimes(2)

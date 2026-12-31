@@ -2,7 +2,7 @@ import { executeToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-to
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import { createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
@@ -255,10 +255,14 @@ describe('foldPlanMode', () => {
 describe('ctx.planMode: get/set', () => {
   it('does not activate without the required projection registry', async () => {
     const ctx = new Context()
-    await ctx.use(SystemPrompt)
-    await ctx.use(ToolRuntime)
-    await ctx.use(NativeToolRegistry)
-    await ctx.use(PlanModeController, PLAN_CONFIG)
+    // SystemPrompt requires the projection registry, so it and the services depending on it stay pending as well.
+    await ctx.use(SystemPrompt).settle()
+    await ctx.use(ToolRuntime).settle()
+    await ctx.use(NativeToolRegistry).settle()
+    expect(await ctx.use(PlanModeController, PLAN_CONFIG).settle()).toEqual({
+      state: FiberState.PENDING,
+      inject: ['tools', 'systemPrompt', 'sessionProjections', 'agents'],
+    })
     expect(ctx.get('planMode')).toBeUndefined()
   })
 
@@ -357,7 +361,8 @@ describe('the boundary flush', () => {
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
     await ctx.use(NativeToolRegistry)
-    const fiber = await ctx.use(PlanModeController, PLAN_CONFIG)
+    const fiber = ctx.use(PlanModeController, PLAN_CONFIG)
+    await fiber
     const agent = await agentWithSession(ctx)
     openTurn(agent.session)
     ctx.planMode.set(agent, true)
@@ -541,8 +546,8 @@ describe('the soft layer', () => {
     await mountProjectionSeam(ctx)
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
-    await ctx.use(PtcToolRegistry)
     await ctx.use(FakeRuntime)
+    await ctx.use(PtcToolRegistry)
     await ctx.use(PlanModeController, PLAN_CONFIG)
     registerNamedTools(ctx, ['read', 'write'])
     const agent = await agentWithSession(ctx, 'agent-1', { active: true })
@@ -566,8 +571,8 @@ describe('the soft layer', () => {
     await mountProjectionSeam(withPlanMode)
     await withPlanMode.use(SystemPrompt)
     await withPlanMode.use(ToolRuntime)
-    await withPlanMode.use(PtcToolRegistry)
     await withPlanMode.use(FakeRuntime)
+    await withPlanMode.use(PtcToolRegistry)
     await withPlanMode.use(PlanModeController, PLAN_CONFIG)
     registerNamedTools(withPlanMode, ['read', 'write'])
     const agent = await agentWithSession(withPlanMode)
@@ -585,8 +590,8 @@ describe('the soft layer', () => {
     await bare.use(SessionProjectionRegistry)
     await bare.use(SystemPrompt)
     await bare.use(ToolRuntime)
-    await bare.use(PtcToolRegistry)
     await bare.use(FakeRuntime)
+    await bare.use(PtcToolRegistry)
     registerNamedTools(bare, ['read', 'write'])
     const bareSdk = (await assembleFor(bare, agent)).sections.find(section => section.name === 'tools:sdk')?.text ?? ''
     expect(bareSdk).not.toContain('exit_plan_mode:')
@@ -803,7 +808,8 @@ describe('/plan', () => {
     await ctx.use(ToolRuntime)
     await ctx.use(NativeToolRegistry)
     await ctx.use(CommandRuntime)
-    const fiber = await ctx.use(PlanModeController, PLAN_CONFIG)
+    const fiber = ctx.use(PlanModeController, PLAN_CONFIG)
+    await fiber
     await new Promise(resolve => setImmediate(resolve))
     const agent = await agentWithSession(ctx)
     expect(ctx.commands.list(agent).map(command => command.name)).toEqual(['plan'])
@@ -1052,8 +1058,8 @@ describe('exit_plan_mode', () => {
     await mountProjectionSeam(ctx)
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
-    await ctx.use(PtcToolRegistry)
     await ctx.use(ExitRuntime)
+    await ctx.use(PtcToolRegistry)
     provideWorkingDirectoryFixture(ctx)
     await ctx.use(PlanModeController, PLAN_CONFIG)
     await ctx.use(UserQuestionService)
@@ -1245,7 +1251,8 @@ describe('exit_plan_mode', () => {
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
     await ctx.use(NativeToolRegistry)
-    const fiber = await ctx.use(PlanModeController, PLAN_CONFIG)
+    const fiber = ctx.use(PlanModeController, PLAN_CONFIG)
+    await fiber
     await ctx.use(UserQuestionService)
     let answer!: (value: { answers: { id: string; selected: string[] }[] }) => void
     registerQuestionAnswerer(ctx, {
@@ -1312,7 +1319,8 @@ describe('HMR disposal', () => {
     await ctx.use(SystemPrompt)
     await ctx.use(ToolRuntime)
     await ctx.use(NativeToolRegistry)
-    const fiber = await ctx.use(PlanModeController, PLAN_CONFIG)
+    const fiber = ctx.use(PlanModeController, PLAN_CONFIG)
+    await fiber
     const agent = await agentWithSession(ctx, 'disposed-recovery')
     openTurn(agent.session)
     ctx.planMode.set(agent, true)

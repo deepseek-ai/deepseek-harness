@@ -31,12 +31,13 @@ describe('MCP server context', () => {
   it('publishes literal instructions and withdraws the prompt and resource provider together', async () => {
     const ctx = await setup()
     let instructions = 'MCP server: docs\nKeep {{server.template}} literal.'
-    const fiber = await ctx.use({ apply(inner: Context) {
+    const fiber = ctx.use({ apply(inner: Context) {
       registerServerContext(inner, 'docs', {
         resources: { request: async () => ({ resources: [] }) },
         instructions: () => instructions,
       })
     } })
+    await fiber
     expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain(instructions)
     instructions = 'MCP server: docs\nUpdated instructions.'
     expect(renderPrompt(await ctx.systemPrompt.assemble())).toContain(instructions)

@@ -463,6 +463,20 @@ export async function connectFreshWorkspaceZh(page: Page, root: string, name = '
 }
 
 /**
+ * Wait for the composer draft's height transition to finish before sampling
+ * layout geometry that assumes the composer box is stable.
+ * @param page - the scenario page.
+ */
+export async function settleComposerHeight(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const inputs = [...document.querySelectorAll<HTMLElement>('[data-composer-input]')]
+    const scroll = inputs.at(-1)?.closest<HTMLElement>('[data-input-scroll]')
+    if (scroll === null || scroll === undefined) return
+    await Promise.all(scroll.getAnimations().map(animation => animation.finished.catch(() => undefined)))
+  })
+}
+
+/**
  * Replace the composer draft through per-key gestures. `fill()` issues
  * select-all and insertText inside one task; directly after a trigger-menu or
  * chip interaction Lexical's internal selection has not yet absorbed the DOM

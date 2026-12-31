@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { z } from 'zod'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
@@ -29,7 +29,8 @@ describe.skipIf(!existsSync(daemon))('built daemon bundle (plain node, outside t
     await copyFile(daemon, copy)
     await ctx.use(LocalSubprocessRuntime)
     await ctx.use(LocalSandbox, {})
-    await ctx.use(SandboxPolicyService, { mode: 'danger-full-access' })
+    // The sandbox policy waits for the Session projections, which this composition does not mount.
+    expect(await ctx.use(SandboxPolicyService, { mode: 'danger-full-access' }).settle()).toEqual({ state: FiberState.PENDING, inject: ['sessionProjections'] })
     await ctx.use(ExecHostRegistry, {
       maxFrameBytes: 65536, maxMessageBytes: 1024 * 1024, maxPending: 4, cancelGraceMs: 10_000, killGraceMs: 2000, connectTimeoutMs: 10_000,
     })

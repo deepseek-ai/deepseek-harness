@@ -73,7 +73,8 @@ describe('Tencent Meeting plugin', () => {
 
   it('gives the executable path in runtime context, and withdraws it and the skills on disposal', async () => {
     await start()
-    const fiber = await ctx.use(TencentMeeting, { binDir, skillsDir })
+    const fiber = ctx.use(TencentMeeting, { binDir, skillsDir })
+    await fiber
     expect(await runtimeContext()).toEqual([{
       name: 'tencent-meeting:cli',
       text: cliPathContextText({
@@ -90,7 +91,8 @@ describe('Tencent Meeting plugin', () => {
 
   it('shows the account on the Plugins page while the registry runs, and withdraws it with the plugin', async () => {
     await start()
-    const fiber = await ctx.use(TencentMeeting, { binDir, skillsDir })
+    const fiber = ctx.use(TencentMeeting, { binDir, skillsDir })
+    await fiber
     expect(host.pages).toHaveLength(1)
     expect(host.pages[0]).toMatchObject({ key: TENCENT_MEETING_PACKAGE, packageName: TENCENT_MEETING_PACKAGE })
     expect(host.pages[0]!.source.snapshot().account).toEqual({ state: 'unchecked' })

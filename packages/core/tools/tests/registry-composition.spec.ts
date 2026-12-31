@@ -158,6 +158,42 @@ describe('root registries', () => {
     expect(names(ctx.tools.getAll(preset.key))).toEqual(['read'])
   })
 
+  it('keeps the inherited root and removes the failed selection\'s inclusion when root composition fails', async () => {
+    const ctx = await mount({ root: false })
+    const preset = await presetScope(ctx)
+    const read = tool('read')
+    preset.scope.ctx.tools.register(read)
+    const previous = new NativeToolRegistry()
+    const presetTool = tool('preset')
+    previous.register(presetTool)
+    ctx.tools.setRoot(previous)
+    expect(names(ctx.tools.getAll(preset.key))).toEqual(['preset', 'read'])
+
+    const failing = new NativeToolRegistry()
+    failing.register(tool('read', 'conflicting'))
+    const include = failing.include.bind(failing)
+    const included = vi.fn()
+    const removed = vi.fn()
+    failing.include = (source) => {
+      const remove = include(source)
+      included()
+      return () => {
+        remove()
+        removed()
+      }
+    }
+    expect(() => preset.scope.ctx.tools.setRoot(failing)).toThrow('tool "read" has several definitions')
+    // The failed selection included the registrations once and removed them exactly once.
+    expect(included).toHaveBeenCalledTimes(1)
+    expect(removed).toHaveBeenCalledTimes(1)
+    expect(names(failing.getAll())).toEqual(['read'])
+    // The preset keeps the root it inherited before the failed selection.
+    expect(names(ctx.tools.getAll())).toEqual(['preset'])
+    expect(names(ctx.tools.getAll(preset.key))).toEqual(['preset', 'read'])
+    expect(ctx.tools.get('preset', preset.key)).toBe(presetTool)
+    expect(ctx.tools.get('read', preset.key)).toBe(read)
+  })
+
   it('fails a later lookup through a root that reads ctx.tools instead of recursing', async () => {
     const ctx = await mount({ root: false })
     const { agent } = await agentScope(ctx, 'a')

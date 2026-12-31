@@ -18,7 +18,6 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type {
   CordisDynamicPackageId, CordisDynamicPluginId, CordisDynamicPluginRunId, SessionId,
 } from '@deepseek-ai/dsh-api-remotes/client'
-import type { ClientModuleSystem } from '@deepseek-ai/dsh-client-modules/client'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { DYNAMIC_CLIENT_REDIRECTS } from '../src/client/evaluator.ts'
 import { DynamicCordisPackageRunner } from '../src/client/runtime.ts'
@@ -71,16 +70,6 @@ interface Bench {
   settle: () => Promise<void>
 }
 
-/**
- * Terminate the awaitable fiber handle. The runner reads activation failure
- * through `fiber.await()`; without a handler on the fiber itself, a deliberately
- * failing package would also surface as an unhandled rejection.
- */
-function seated<T>(fiber: T): T {
-  void Promise.resolve(fiber).catch(() => {})
-  return fiber
-}
-
 async function boot(): Promise<Bench> {
   const ctx = new Context()
   await ctx.use(SlotRegistry)
@@ -100,7 +89,7 @@ async function boot(): Promise<Bench> {
       const factory = factories.get(options.name)
       if (factory === undefined) throw new Error(`no factory for ${options.name}`)
       const entryId = `entry-${++next}`
-      fibers.set(entryId, { fiber: seated(ctx.use(factory() as Parameters<Context['use']>[0])) })
+      fibers.set(entryId, { fiber: ctx.use(factory() as Parameters<Context['use']>[0]) })
       return Promise.resolve(entryId)
     },
     resolve: (entryId: string) => fibers.get(entryId) ?? { fiber: undefined },
@@ -122,7 +111,7 @@ async function boot(): Promise<Bench> {
   const runner = new DynamicCordisPackageRunner({
     ctx,
     loader,
-    modules: { invalidate: (id: string) => { invalidated.push(id) } } as unknown as ClientModuleSystem,
+    modules: { invalidate: (id: string) => { invalidated.push(id) } },
     slots: {
       onEntryError: (fn: EntryErrorListener) => {
         listener = fn

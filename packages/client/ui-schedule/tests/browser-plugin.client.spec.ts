@@ -93,7 +93,7 @@ async function baseContext(
   allows: (action: string) => boolean = () => true,
 ): Promise<Context> {
   const ctx = new Context()
-  await ctx.use(SlotRegistry).await()
+  await ctx.use(SlotRegistry)
   new StaticRemoteAccess(ctx, allows)
   new UiConversation(ctx, { binding: () => undefined } as never)
   ctx.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
@@ -103,7 +103,7 @@ async function baseContext(
   new RemoteStub(ctx, remote.$on)
   await ctx.use({ apply(provider: Context) {
     provider.provide('remote:schedule', (remote.schedule ?? {}) as never)
-  } }).await()
+  } })
   ctx.provide('uiWorkspace', { openSession: vi.fn(), startSession: vi.fn() } as never)
   ctx.provide('sidebarRightTabs', { register: sidebar.register } as never)
   ctx.provide('sidebarRight', { openTab: sidebar.openTab, tabsIn: sidebar.tabsIn } as never)
@@ -119,7 +119,7 @@ async function baseContext(
   } as never)
   ctx.provide('workspaces', { list: { getSnapshot: () => workspaces } } as never)
   ctx.provide('conversation', {} as never)
-  await ctx.use({ inject: localeInject, apply: applyLocale }).await()
+  await ctx.use({ inject: localeInject, apply: applyLocale })
   return ctx
 }
 
@@ -170,7 +170,7 @@ interface HostPage {
 async function hostPage(schedule: object): Promise<HostPage> {
   const ctx = await baseContext({ schedule, $on: () => () => {} })
   ctx.slots.register({ name: 'root', children: { main: { kind: 'keyed', scope: 'root' } } } as never, Empty)
-  await ctx.use({ inject: [...inject], apply }).await()
+  await ctx.use({ inject: [...inject], apply })
   const face = injectedFace(ctx.slots.entries('main')[0]!, undefined as never) as TaskManagerInjected
   const dispose = face.hooks.catalog.subscribe(vi.fn())
   await face.onRetry()
@@ -193,7 +193,7 @@ describe('ui-schedule browser half', () => {
     try {
       const owner = ctx.slots.register({ name: 'root', children: { main: { kind: 'keyed', scope: 'root' } } } as never, Empty)
       try {
-        await ctx.use({ inject: [...inject], apply }).await()
+        await ctx.use({ inject: [...inject], apply })
         const face = injectedFace(ctx.slots.entries('main')[0]!, undefined as never) as TaskManagerInjected
         await expect(face.hostActions.loadNewSessionInterval()).resolves.toBe(7200)
         await expect(face.hostActions.loadNewSessionInterval()).resolves.toBeUndefined()
@@ -217,7 +217,7 @@ describe('ui-schedule browser half', () => {
       const ctx = await baseContext(undefined, sidebar, allows)
       const header = declareHeader(ctx)
       const fiber = ctx.use({ inject: [...inject], apply })
-      await fiber.await()
+      await fiber
       expect(allows).toHaveBeenCalledWith('schedule/catalog')
       // The Session-header reminder catalog is this plugin's entry point into the page.
       expect(headerEntryIds(ctx)).toEqual(allowed ? ['schedule-catalog'] : [])
@@ -232,7 +232,7 @@ describe('ui-schedule browser half', () => {
   it('waits for the header declaration, orders between static context and Jobs, and tears down', async () => {
     const ctx = await baseContext()
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     expect(headerEntryIds(ctx)).toEqual([])
 
     const header = declareHeader(ctx)
@@ -265,7 +265,7 @@ describe('ui-schedule browser half', () => {
     const ctx = await baseContext({ schedule: { catalog: list, edit: remove }, $on: subscribe })
     declareHeader(ctx)
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     const entry = ctx.slots.entries('conversation.session.header.utilities')[0]!
     const face = injectedFace(entry, sessionId as never) as CatalogInjected
     const other = injectedFace(entry, 'other-session' as never) as CatalogInjected
@@ -315,7 +315,7 @@ describe('ui-schedule browser half', () => {
       },
     } as never, Empty)
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     try {
       const overlay = ctx.slots.entries('shell.overlay')[0]!
       expect(overlay.component).toBe(ScheduleDeleteToast)
@@ -353,7 +353,7 @@ describe('ui-schedule browser half', () => {
     const ctx = await baseContext({ schedule: { catalog: list }, $on: () => () => {} })
     declareHeader(ctx)
     const fiber = ctx.use({ inject: inject.filter(key => key !== 'remote:schedule'), apply })
-    await fiber.await()
+    await fiber
     const entry = ctx.slots.entries('conversation.session.header.utilities')[0]!
     const face = injectedFace(entry, 'original' as never) as CatalogInjected
     const dispose = face.hooks.catalog.subscribe(vi.fn())
@@ -377,7 +377,7 @@ describe('ui-schedule browser half', () => {
       },
     } as never, Empty)
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     try {
       expect(sidebar.register).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({ id: SCHEDULE_TASK_ID, kind: SCHEDULE_TASK_KIND, priority: 'builtin' }),
@@ -408,7 +408,7 @@ describe('ui-schedule browser half', () => {
     } as never, Empty)
     const startSession = vi.spyOn(ctx.uiWorkspace, 'startSession')
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     try {
       const sessionId = 'bound-session' as SessionId
       const page = { id: 'tab-1', kind: SCHEDULE_TASK_KIND, contentId: SCHEDULE_TASK_ID }
@@ -456,7 +456,7 @@ describe('ui-schedule browser half', () => {
     } as never, Empty)
     const startSession = vi.spyOn(ctx.uiWorkspace, 'startSession')
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     try {
       const panel = injectedFace(ctx.slots.entries('main')[0]!, undefined as never) as TaskManagerInjected
       for (const dictionary of Object.values(managerLocales)) {
@@ -495,7 +495,7 @@ describe('ui-schedule browser half', () => {
     const ctx = await baseContext(undefined, sidebar)
     declareHeader(ctx)
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     const entry = ctx.slots.entries('conversation.session.header.utilities')[0]!
     expect(entry.component).toBe(ScheduleCatalogAction)
     expect(entry.options).toMatchObject({ id: 'schedule-catalog' })
@@ -516,7 +516,7 @@ describe('ui-schedule browser half', () => {
     const ctx = await baseContext(undefined, sidebar)
     const owner = declareTranscriptSeats(ctx)
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     try {
       // The card is a Turn-tail element; the generic ui-tool detail card owns
       // the `tool.call.toolview` cell for `schedule_create`, so this plugin
@@ -554,7 +554,7 @@ describe('ui-schedule browser half', () => {
     } })
     const openSession = vi.spyOn(ctx.uiWorkspace, 'openSession')
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     expect(ctx.slots.entries('main')).toEqual([])
     const owner = ctx.slots.register({
       name: 'root',
@@ -640,7 +640,7 @@ describe('ui-schedule browser half', () => {
       },
     } as never, Empty)
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     try {
       const face = injectedFace(ctx.slots.entries('main')[0]!, undefined as never) as TaskManagerInjected
       const toast = injectedFace(ctx.slots.entries('shell.overlay')[0]!) as Omit<DeleteToastSource, 'report' | 'reportClear'>
@@ -678,7 +678,7 @@ describe('ui-schedule browser half', () => {
       },
     } as never, Empty)
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     let claimed = false
     try {
       const face = injectedFace(ctx.slots.entries('main')[0]!, undefined as never) as TaskManagerInjected
@@ -710,7 +710,7 @@ describe('ui-schedule browser half', () => {
       },
     } as never, Empty)
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     try {
       const mark = ctx.slots.entries('sidebar.session.row.leading')[0]!
       expect(mark.component).toBe(SessionScheduleMark)
@@ -743,7 +743,7 @@ describe('ui-schedule browser half', () => {
     declareHeader(ctx)
     ctx.locale.setLocale('zh')
     const fiber = ctx.use({ inject: [...inject], apply })
-    await fiber.await()
+    await fiber
     const translate = ctx.locale.bind(NS)
     expect(translate('list.aria')).toBe(zh['list.aria'])
     ctx.locale.setLocale('en')

@@ -685,10 +685,12 @@ describe('Chat scroll collapse timing', () => {
     }
   })
 
-  it('keeps intent cancellation through a resize before the first scroll delivery', () => {
+  it('keeps intent cancellation through a resize before the first scroll delivery', async () => {
     const h = mountScroll()
     h.startFold()
     h.update({ submissionId: 'first' })
+    // The batch starts before the browser can deliver input.
+    await act(async () => { await Promise.resolve() })
     fireEvent.wheel(h.scroller, { deltaY: -80 })
     h.resize()
     h.finishFold()

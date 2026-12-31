@@ -27,7 +27,7 @@ async function harness() {
   }
   ctx.provide('clientModules', modules as ClientModuleRegistry)
   const fiber = ctx.use(PluginEvents)
-  await fiber.await()
+  await fiber
   // No Context merge is declared for the service; its Remote namespace is the public face.
   const service = ctx.get('pluginEvents') as PluginEvents
   return {

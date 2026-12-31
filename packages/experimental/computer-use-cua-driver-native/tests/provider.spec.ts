@@ -245,7 +245,7 @@ describe('Cua Driver native provider', () => {
       return discovered.promise
     }
     const fiber = ctx.use(NativeProvider)
-    const readiness = Promise.resolve(fiber).catch(() => undefined)
+    const readiness = fiber.settle()
     await started.promise
     const disposing = fiber.dispose()
     // Disposal waits for the in-flight discovery; the fiber signal aborts when unloading starts.

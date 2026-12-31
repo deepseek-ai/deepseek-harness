@@ -258,7 +258,7 @@
   },
   "packages/boot/app-boot/tests/app-boot.spec.ts": {
     "46749c86ea74f896ecf7a25e5839d4b49f839497cec757f3ef09ad551d99a933": 1,
-    "f66725b07f595b27258f0e9fe86618d8c44652052e6150704f0488ecc7d176b9": 1
+    "9e7fb829cc7e4ffc641f05df54af1533c3ec5e867eebb3893c0947323f6be29f": 1
   },
   "packages/boot/app-boot/tests/profile-resolution.spec.ts": {
     "595612a86672eea9eaae2da6c5e42de22708304549218489fa2b9f851305ac35": 1
@@ -392,7 +392,6 @@
     "f5a208f3ac88b7d5c0de75f72c4a4652b85e21f4ebddf397bd2ff3265a66f6e2": 2
   },
   "packages/client/ui-chat/tests/chat-view.client.spec.tsx": {
-    "6061de0a1e01547eb1abf9d4e1b5fa79fda112fa35dda980775491123413dcce": 3,
     "6787497d471fc8faaa78ffcbd497c36ceba82c1b8ee16d0d450b405ad4dddc25": 1
   },
   "packages/client/ui-chat/tests/conversation-node-definitions.client.spec.ts": {
@@ -591,9 +590,6 @@
   },
   "packages/client/ui-sidebar-terminal/tests/terminal-theme.client.spec.ts": {
     "1fa946c54b497010d85a36dcb586ae0a99991d8eb4eab8ef709eb34af373fdc5": 1
-  },
-  "packages/client/ui-sidebar/src/client/index.ts": {
-    "4c73f40f3ce989f285848573d7154fb295886bba707ad829e2c8c089e326aeea": 1
   },
   "packages/client/ui-subagent/tests/browser-plugin.client.spec.ts": {
     "810a8e63d34628d25866491b3c6455a51b2d114261b67e62b42728b765370993": 1
@@ -1057,10 +1053,10 @@
   },
   "packages/extensions/cordis-client-runner/tests/runner.client.spec.ts": {
     "463dd61bf42165d77fd5d1d62cf689b2d41531528254cd4865f01f4fa1d96092": 1,
-    "1aaf3f9024ea046abad786b06f0959331ef5f1b8b58176ae5d8e5411b1525247": 1,
     "d470f11b9753557d36e52dcc1e2ce1157944fe476c3cc0d430cf9575d7bc5305": 1,
     "d513598748767304a49e495ac89be92ab699e22deb9d57e25d3cc8b1d6d19b29": 1,
-    "e9ed591c66dcf1bd6eac4a95f1cd595cc54f32eb88c0dc366aa81d1c2c28f947": 1
+    "e9ed591c66dcf1bd6eac4a95f1cd595cc54f32eb88c0dc366aa81d1c2c28f947": 1,
+    "1a09e6430ba9916d6160404d20c1b955b1ba2d3c2b86533ba8ca2d1ed3312832": 1
   },
   "packages/extensions/cordis-host-runner/src/guard.ts": {
     "6fe9024d30e0d4757a348b83d246925b3f5aeaf2e79a0eff4bf12f3c9fb5826b": 1

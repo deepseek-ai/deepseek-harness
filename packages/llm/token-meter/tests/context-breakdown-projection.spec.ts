@@ -508,7 +508,8 @@ describe('contextBreakdown session projection', () => {
     await ctx.use(SessionStore)
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
-    const meterFiber = await ctx.use(TokenMeter)
+    const meterFiber = ctx.use(TokenMeter)
+    await meterFiber
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('token-breakdown-checkpoint-restore') })
     appendSystem(session, 'You are terse.')
     appendUser(session, 'abcd')

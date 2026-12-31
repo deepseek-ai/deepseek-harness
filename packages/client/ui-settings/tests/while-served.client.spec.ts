@@ -25,7 +25,7 @@ async function bench(namespaces: readonly string[]) {
   const ctx = new Context()
   new TestRemote(ctx, { settings: { describe: describeCall } })
   const mirror = new SettingsDescribeMirror({ remote: { settings: { describe: describeCall } } } as never)
-  await ctx.use(ConfigForms, { mirror, schema: new SettingsSchemaService(ctx) }).await()
+  await ctx.use(ConfigForms, { mirror, schema: new SettingsSchemaService(ctx) })
   return { ctx, mirror, describeCall }
 }
 
@@ -41,7 +41,7 @@ describe('ConfigForms.whileServed', () => {
         off = plugin.configForms.whileServed(['shell', 'subagent'], register)
       },
     })
-    await fiber.await()
+    await fiber
     await mirror.ensure()
     expect(register).not.toHaveBeenCalled()
 
@@ -83,7 +83,7 @@ describe('ConfigForms.whileServed', () => {
       apply: (plugin: Context) => {
         off = plugin.configForms.whileServed(['shell'], () => dispose)
       },
-    }).await()
+    })
 
     expect(dispose).not.toHaveBeenCalled()
     off()

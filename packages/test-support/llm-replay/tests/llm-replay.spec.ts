@@ -1661,9 +1661,10 @@ describe('installLlmReplay (through the real LlmRuntime)', () => {
     }
     ctx.llm.registerAdapter(['m'], new FallthroughAdapter())
 
-    const fiber = await ctx.use(Object.assign((inner: Context) => {
+    const fiber = ctx.use(Object.assign((inner: Context) => {
       installLlmReplay(inner, { file })
     }, { inject: ['llm'] }))
+    await fiber
 
     // While installed, replay short-circuits to the derived fixture ('hi').
     expect(await drain(ctx.llm.stream({ provider: 'm', model: 'm', messages: [] }))).toEqual(TEXT_CHUNKS)

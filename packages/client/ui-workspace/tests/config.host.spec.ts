@@ -19,7 +19,7 @@ describe('ui-workspace host', () => {
       Config,
       apply: (_ctx: Context, config: Config) => { received = config; apply() },
     }, { recentViewLimit: 4 })
-    await expect(fiber.await()).resolves.toBeDefined()
+    await expect(fiber).resolves.toBeUndefined()
     expect(received?.recentViewLimit.get()).toBe(4)
   })
 })

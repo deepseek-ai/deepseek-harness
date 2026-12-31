@@ -415,9 +415,9 @@ export async function open(cwd: string, options: OpenOptions = {}): Promise<Open
   const sandbox: SandboxRecord = { calls: [], failure: undefined, gate: undefined }
   try {
     await ctx.use(SessionStore)
-    await ctx.use(AgentRegistry)
     await ctx.use(PersistedSessionDataService)
     await ctx.use(SessionProjectionRegistry)
+    await ctx.use(AgentRegistry)
     await ctx.use(SystemPrompt)
     await ctx.use(LocalFileSystem, { cwd })
     await ctx.use(LocalSubprocessRuntime)

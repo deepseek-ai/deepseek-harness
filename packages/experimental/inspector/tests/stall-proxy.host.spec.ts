@@ -30,11 +30,11 @@ describe('experimental Inspector Host capture route', () => {
       registerUpgrade: () => () => {},
     }
     context.provide('webServer', routes as WebServer)
-    await context.use(Connection).await()
+    await context.use(Connection)
     const connection = context.connection
     let authenticated = true
     connection.authentication.register({ authenticate: () => authenticated ? connection.browserPeer : undefined })
-    await context.use(SkillRegistry).await()
+    await context.use(SkillRegistry)
     const fiber = context.use(
       { name, inject: [...inject], Config, apply },
       {
@@ -42,7 +42,7 @@ describe('experimental Inspector Host capture route', () => {
         stallWindowMs: 200,
       },
     )
-    await fiber.await()
+    await fiber
     await vi.waitFor(async () => { expect(await context!.skills.get('inspector-trace')).toBeDefined() })
     const route = registrations.find(candidate => candidate.path === INSPECTOR_STALL_PROFILE_PATH)!
     const server = createServer((request, response) => { void dispatchHttp(context!, route, request, response) })
