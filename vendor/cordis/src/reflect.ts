@@ -265,6 +265,8 @@ export class ServiceRegistry {
   /** Declared context properties (services and accessors), by name. */
   public props: Dict<Property> = Object.create(null)
   private _implCounter = 0
+  /** Fibers indexed by declaration, including those still waiting for a provider. */
+  private readonly _dependents: Dict<Set<Fiber>> = Object.create(null)
 
   constructor(public ctx: Context) {
     defineProperty(this, symbols.tracker, {
@@ -387,24 +389,28 @@ export class ServiceRegistry {
    */
   notify(names: string[], filter = (ctx: Context, name: string) => ctx[symbols.isolate][name] === this.ctx[symbols.isolate][name]) {
     names = names.map(normalizeServiceName)
-    for (const runtime of this.ctx[symbols.components].values()) {
-      for (const fiber of runtime.fibers) {
-        let hasUpdate = false
-        for (const name of names) {
-          if (!(name in fiber.inject)) continue
-          if (!filter(fiber.ctx, name)) continue
-          hasUpdate = true
-          fiber._checkImpl(name)
-        }
-        if (!hasUpdate) continue
-        fiber._refresh()
-      }
+    // A refresh can synchronously add or remove declarations.
+    const fibers = new Set<Fiber>()
+    for (const name of names) {
+      for (const fiber of this._dependents[name] ?? []) fibers.add(fiber)
     }
+    for (const fiber of fibers) fiber._notifyInject(names, filter)
     for (const name of names) {
       const self: Context = Object.create(this.ctx)
       self[symbols.filter] = (target: Context) => filter(target, name)
       this.ctx.events.emit(self, 'internal/service', name, this._getImpl(name, false)?.value)
     }
+  }
+
+  /** @internal */
+  _track(fiber: Fiber, name: string) {
+    (this._dependents[name] ??= new Set()).add(fiber)
+  }
+
+  /** @internal */
+  _untrack(fiber: Fiber, name: string) {
+    const fibers = this._dependents[name]
+    if (fibers?.delete(fiber) && !fibers.size) delete this._dependents[name]
   }
 
   /**
